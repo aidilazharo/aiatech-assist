@@ -174,11 +174,11 @@ async function installNpmWithCacheRecovery(options,onProgress){
    if(error.cancelled||options.signal?.aborted)throw error;
    const details=String(error.diagnosticLogs||error.message||error),denial=policyRecovery.parse403(details);
    const evidence=recovery.npmAccessEvidence(details,declared,options.stack);
-   const failure=recovery.parseFailure('npm',details);
+   const failure=evidence.category==='registry-denial'||evidence.category==='authentication'||evidence.category==='not-found-or-restricted'?null:recovery.parseFailure('npm',details);
    const summary='--- npm dependency access evidence (AI advisory) ---\n'+JSON.stringify(evidence)+'\n';
    error.diagnosticLogs=details+'\n'+summary;
    await (options.onDiagnostic||(()=>{}))(summary);
-   await recovery.record({manager:'npm',package:evidence.package||failure?.package||'',version:evidence.version||failure?.version||'',kind:failure?'version':'failure',error:details,evidence},{file:options.historyFile});
+   await recovery.record({manager:'npm',package:failure?.package||evidence.package||'',version:failure?.version||evidence.version||'',kind:failure?'version':'failure',error:details,evidence},{file:options.historyFile});
    if(evidence.category==='registry-denial')await onProgress('Recorded registry denial '+evidence.code+' for '+(evidence.package||'unidentified package')+'. AI can use this evidence for approved stack recommendations; no registry bypass.');
    if(denial&&Object.prototype.hasOwnProperty.call(declared,denial.package)){
     const ctx=await scope(denial.package);
@@ -309,7 +309,9 @@ async function inspectExistingNpm(cwd,{runner=execute,onDiagnostic=async()=>{},s
 async function ensureForTarget(root,target,{runner=execute,onDiagnostic=async()=>{},onProgress=async()=>{},installMode='auto',signal,historyFile,allowManifestRecovery=false}={}){
  if(!target||!['npm','dotnet','maven'].includes(target.kind))throw Error('Unsupported project dependency manager.');
  const cwd=await directory(root,target.relative||'');
- const options={cwd,runner,onDiagnostic,signal,historyFile,stack:(await fs.readFile(path.join(root,'atgv.bootstrap.json'),'utf8').then(JSON.parse,()=>null))?.stacks?.[0]||'custom'};
+ const marker=await fs.readFile(path.join(root,'atgv.bootstrap.json'),'utf8').then(JSON.parse).catch(()=>null);
+ const stack=typeof marker?.stacks?.[0]==='string'&&/^[a-z0-9_-]{1,50}$/i.test(marker.stacks[0])?marker.stacks[0]:'custom';
+ const options={cwd,runner,onDiagnostic,signal,historyFile,stack};
  if(target.kind==='npm'&&!['auto','fresh'].includes(installMode))throw Error('Unsupported npm dependency installation mode.');
  let existingRuntime=null;
  if(target.kind==='npm')await onProgress('Scanning existing modules: '+(target.relative||'repository root')+'…');
@@ -367,7 +369,7 @@ async function ensureForTarget(root,target,{runner=execute,onDiagnostic=async()=
   // Positive evidence is written only after module, tree and platform validation.
   // A local/cache hit is not proof that the registry currently authorizes a package.
   try{
-   const rows=[],lock=await fs.readFile(path.join(cwd,'package-lock.json'),'utf8').then(JSON.parse,()=>null);
+   const rows=[],lock=await fs.readFile(path.join(cwd,'package-lock.json'),'utf8').then(JSON.parse).catch(()=>null);
    for(const name of (await npmManifest(cwd)).slice(0,150)){
     const file=path.join(cwd,'node_modules',...name.split('/'),'package.json');
     const pkg=await fs.readFile(file,'utf8').then(JSON.parse,()=>null);
