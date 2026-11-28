@@ -29,7 +29,7 @@ function pageFixture(){
  const source=[
   "const startupFieldMap={jiraUrl:'startupJiraUrl',email:'startupEmail',githubUrl:'startupGithubUrl',projectRepository:'startupProjectRepository'};",
   "let startupSetupRequired=true,startupPage=1,startupVerifying=false,startupInstallingModule='',startupConnectionVerified=false,startupConnectionEditSnapshot=null,startupScanComplete=true,startupFormInitialized=false,startupReturnToConnections=false,startupPrereqRequested=true,startupOpenStackId='',startupCopilotModalOpen=false;",
-  "let startupConnectionCheckSequence=0,startupConnectionCheckPending=false,startupConnectionHealthError=false;const startupConnectionCheckResults=new Map();",
+  "let startupConnectionCheckSequence=0,startupConnectionCheckPending=false,startupConnectionHealthError=false,startupConnectionTestFinished=false,startupMappingDraft=null,startupMappingProjectId='',startupProjectMappings={};const startupConnectionCheckResults=new Map();",
   "const STARTUP_CONNECTION_CHECK_LABELS=[['jira','Jira API'],['confluence','Confluence API'],['github','GitHub account'],['organization','GitHub organization'],['project','Project repository · optional'],['extension','Extension · read required / write optional'],['library','Library · read required / write optional'],['extension-releases','Extension releases · optional'],['library-releases','Library releases · optional']];function updateStartupIssueSummary(){}",
   "let startupProceedMode='',startupStackData=null,gateBusy=false,gateError='',workspaceOpened=false,opening={phase:'search'};",
   segment('function startupRing(', 'function updateStartupStackProgress('),
@@ -59,7 +59,7 @@ test('Verified connection settings expose a manual read-only test',()=>{
  assert.equal(sent.length,0,'saved checks are only run on request');
  assert.equal(node('startupConnectionChecks').children.length,0,'idle checks must not appear in the interface');
  assert.equal(node('startupConnectionProgress').children.length,0,'progress is hidden until a check starts');
- assert.equal(node('startupTestSavedConnections').classList.contains('hidden'),false);
+ assert.equal(node('startupTestSavedConnections').classList.contains('hidden'),true);
  page.checkSavedStartupConnections();
  assert.equal(sent.at(-1).type,'startupCheckConnections');
  assert.deepEqual(Object.keys(sent.at(-1).settings).sort(),['email','githubUrl','jiraUrl','projectRepository']);
@@ -67,11 +67,10 @@ test('Verified connection settings expose a manual read-only test',()=>{
  assert.equal(node('startupEditConnections').classList.contains('hidden'),false);
  assert.equal(node('startupJiraUrl').disabled,true);
 });
-test('Editing invalidates an in-flight test, keeps edits through stale state and restores saved fields on cancel',()=>{
+test('Editing keeps draft values through stale state and failed tests return to Edit',()=>{
  const {node,sent,page}=pageFixture();
  page.renderStartupConfig(config);
- page.checkSavedStartupConnections();
- const staleRequest=sent.at(-1).requestId;
+ const staleRequest=0;
  page.toggleStartupConnectionEdit();
  assert.equal(page.isVerified(),false);
  assert.equal(node('startupProceed').disabled,false,'manual Next must work with unverified credentials');
@@ -89,11 +88,12 @@ test('Editing invalidates an in-flight test, keeps edits through stale state and
  page.toggleStartupConnectionEdit();assert.equal(page.isVerified(),false,'cannot cancel while a save is in flight');
  page.receive({type:'startupConnectionsResult',requestId:attempt.requestId,success:false,message:'Cannot connect'});
  assert.equal(node('startupGithubToken').value,'temporary-git');
+ assert.equal(node('startupEditConnections').textContent,'Edit');
  page.toggleStartupConnectionEdit();
- assert.equal(node('startupJiraUrl').value,config.saved.jiraUrl);
- assert.equal(node('startupAtlassianToken').value,'');assert.equal(node('startupGithubToken').value,'');
- assert.equal(page.isVerified(),true);assert.equal(node('startupProceed').disabled,false);
- assert.equal(sent.length,2,'cancel does not repeat a network test');
+ assert.equal(node('startupJiraUrl').value,'https://other.atlassian.net');
+ assert.equal(node('startupJiraUrl').disabled,false);
+ assert.equal(page.isVerified(),false);assert.equal(node('startupProceed').disabled,false);
+ assert.equal(sent.length,1,'editing does not repeat a network test');
 });
 test('Successful re-verification clears tokens and locks all edited fields',()=>{
  const {node,sent,page}=pageFixture();page.renderStartupConfig(config);page.toggleStartupConnectionEdit();

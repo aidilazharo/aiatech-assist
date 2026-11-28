@@ -38,7 +38,7 @@ test('startup mapping renderer switches project scope, preserves selections and 
  };
  const doc={createElement:()=>({value:'',textContent:''})};
  const create=new Function('$','document','projects','startupProjectMappings',`
- let activeId='',startupMappingProjectId='',startupConnectionVerified=false;
+ let activeId='',startupMappingProjectId='',startupConnectionVerified=false,startupConnectionTestFinished=false,startupVerifying=false,startupConnectionCheckPending=false,startupProceedMode='',startupMappingDraft=null;
  ${ui.slice(a,b)}
  return {render:renderStartupMappings,select:id=>activeId=id,verify:v=>startupConnectionVerified=v};
  `);
@@ -49,8 +49,8 @@ test('startup mapping renderer switches project scope, preserves selections and 
 
  page.select('a');page.render();
  assert.equal(node('overviewJiraProjectKey').value,'AA');assert.equal(node('overviewConfluenceSpaceKey').value,'AC');
- assert.equal(node('overviewJiraProjectKey').disabled,true);assert.equal(node('overviewConfluenceSpaceKey').disabled,true);
- page.verify(true);page.render();assert.equal(node('overviewJiraProjectKey').disabled,false);assert.equal(node('overviewConfluenceSpaceKey').disabled,false);
+ assert.equal(node('overviewJiraProjectKey').disabled,false);assert.equal(node('overviewConfluenceSpaceKey').disabled,false);
+ page.verify(true);page.render();assert.equal(node('overviewJiraProjectKey').disabled,true);assert.equal(node('overviewConfluenceSpaceKey').disabled,true);
  page.select('b');page.render();
  assert.equal(node('overviewJiraProjectKey').value,'BB');assert.equal(node('overviewConfluenceSpaceKey').value,'BC');
 
@@ -126,13 +126,11 @@ test('startup token icons dispatch only the allowlisted provider, without a URL 
  handlers.guideJiraTokenLink();assert.deepEqual(modals,['jira']);
 });
 
-test('edited startup key opens verified modal without saving unverified data',()=>{
+test('edited startup key is staged until Test & Save instead of opening another dialog',()=>{
  const a=ui.indexOf('function editStartupMapping('),b=ui.indexOf('for(const [id,kind]',a);
- const opened=[];
- const edit=new Function('startupMappingProjectId','openProjectConnectionModal',ui.slice(a,b)+';return editStartupMapping;')('p',(...args)=>opened.push(args));
- const input={value:' new ',dataset:{savedKey:'OLD',projectId:'p'},disabled:false};
- edit(input,'jira');assert.equal(input.value,'OLD');assert.deepEqual(opened,[['jira','NEW']]);
- input.value='OLD';edit(input,'jira');assert.equal(opened.length,1);
- input.dataset.projectId='other';input.value='WRONG';edit(input,'jira');assert.equal(opened.length,1);
- input.dataset.projectId='p';input.disabled=true;input.value='DENIED';edit(input,'jira');assert.equal(opened.length,1);
+ const edit=new Function('startupMappingProjectId','let startupMappingDraft=null;'+ui.slice(a,b)+';return {edit:editStartupMapping,draft:()=>startupMappingDraft};')('p');
+ const input={id:'overviewJiraProjectKey',value:' new ',dataset:{savedKey:'OLD',projectId:'p'},disabled:false};
+ edit.edit(input,'jira');assert.equal(input.value,' new ');assert.equal(edit.draft().values[input.id],' new ');
+ input.dataset.projectId='other';input.value='WRONG';edit.edit(input,'jira');assert.equal(edit.draft().values[input.id],' new ');
+ input.dataset.projectId='p';input.disabled=true;input.value='DENIED';edit.edit(input,'jira');assert.equal(edit.draft().values[input.id],' new ');
 });

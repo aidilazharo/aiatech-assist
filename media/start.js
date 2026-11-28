@@ -1548,17 +1548,17 @@ function openProjectConnectionModal(kind,proposedKey){
 }
 // A changed field proposes a mapping; only the existing verified modal can save it.
 function editStartupMapping(input,kind){
- const key=input.value.trim().toUpperCase(),saved=input.dataset.savedKey||'';
- input.value=saved;
- if(input.disabled||!startupMappingProjectId||input.dataset.projectId!==startupMappingProjectId||key===saved)return;
- openProjectConnectionModal(kind,key);
+ if(input.disabled||!startupMappingProjectId||input.dataset.projectId!==startupMappingProjectId)return;
+ if(startupMappingDraft?.projectId!==startupMappingProjectId)startupMappingDraft={projectId:startupMappingProjectId,values:{}};
+ startupMappingDraft.values[input.id]=input.value;
 }
 for(const [id,kind] of [['overviewJiraProjectKey','jira'],['overviewConfluenceSpaceKey','confluence']]){
  const input=$(id);
+ input.addEventListener('input',()=>editStartupMapping(input,kind));
  input.addEventListener('change',()=>editStartupMapping(input,kind));
  input.addEventListener('keydown',event=>{
   if(event.key==='Enter'){event.preventDefault();editStartupMapping(input,kind);}
-  if(event.key==='Escape'){event.preventDefault();input.value=input.dataset.savedKey||'';}
+  if(event.key==='Escape'){event.preventDefault();input.value=input.dataset.savedKey||'';editStartupMapping(input,kind);}
  });
 }
 // A single project-scoped Jira scan powers Overview and Business Analyst My Work.
@@ -2318,13 +2318,14 @@ function renderStartupMappings(){
  const jira=data?.jira||{},space=data?.confluence||{};
  const renderKey=(id,record)=>{
   const input=$(id),saved=record.key||'';
-  const enabled=!!startupMappingProjectId&&startupConnectionVerified;
+  const enabled=!!startupMappingProjectId&&!startupConnectionVerified&&!startupConnectionTestFinished&&!startupVerifying&&!startupConnectionCheckPending&&!startupProceedMode;
   const sameScope=input.dataset.projectId===startupMappingProjectId;
-  // Do not overwrite an in-progress edit on an unrelated state refresh.
-  if(!sameScope||input.dataset.savedKey!==saved||!enabled||document.activeElement!==input)input.value=saved;
+  const draft=startupMappingDraft?.projectId===startupMappingProjectId?startupMappingDraft.values[id]:undefined;
+  if(draft!==undefined)input.value=draft;
+  else if(!sameScope||input.dataset.savedKey!==saved||document.activeElement!==input)input.value=saved;
   input.dataset.projectId=startupMappingProjectId;input.dataset.savedKey=saved;
   input.disabled=!enabled;
-  input.title=enabled?'Edit key, then press Enter or leave the field to verify and save':'Select a project and verify connections before editing';
+  input.title=enabled?'Edit key, then test and save connections':!startupMappingProjectId?'Select a project before editing its connection keys':'Click Edit to change the connection key';
  };
  renderKey('overviewJiraProjectKey',jira);
  renderKey('overviewConfluenceSpaceKey',space);
@@ -9479,6 +9480,7 @@ const startupFieldMap={jiraUrl:'startupJiraUrl',email:'startupEmail',githubUrl:'
 let startupFormInitialized=false,startupPrereqRequested=false,startupConnectionVerified=false,startupSetupRequired=true,startupReturnToConnections=false;
 let startupWizardCompletedThisSession=false;
 let startupConnectionEditSnapshot=null;
+let startupConnectionTestFinished=false,startupMappingDraft=null;
 let startupConnectionCheckSequence=0,startupConnectionCheckPending=false,startupConnectionHealthError=false;
 const startupConnectionCheckResults=new Map();
 const STARTUP_CONNECTION_CHECK_LABELS=[
@@ -9578,6 +9580,13 @@ function renderStartupScanPlaceholders(){
  }
 }
 function startupPayload(){return Object.fromEntries(Object.entries(startupFieldMap).map(([key,id])=>[key,$(id).value.trim()]));}
+function startupMappingPayload(){
+ if(!startupMappingProjectId||startupMappingDraft?.projectId!==startupMappingProjectId)return null;
+ const values={};for(const [id,kind] of [['overviewJiraProjectKey','jira'],['overviewConfluenceSpaceKey','confluence']]){
+  const input=$(id);if(Object.hasOwn(startupMappingDraft.values,id)&&input.value.trim().toUpperCase()!==(input.dataset.savedKey||'').trim().toUpperCase())values[kind]=input.value.trim().toUpperCase();
+ }
+ return Object.keys(values).length?{projectId:startupMappingProjectId,values}:null;
+}
 function updateStartupRepositoryPreview(){
  // Keep the connection field and value for validation, but never display the repository URL.
  const preview=$('startupProjectRepositoryPreview');
@@ -9703,25 +9712,27 @@ function renderStartupPage(){
  if(startupPage!==0&&startupOpenStackId)closeStartupStackModal();
  if(startupPage!==0&&startupCopilotModalOpen)closeStartupCopilotModal();
  // Saved connections remain read-only until the user chooses Edit.
- const busy=startupVerifying||!!startupProceedMode;
- $('startupTestConnections').disabled=busy||startupConnectionVerified;
- $('startupTestConnections').classList.toggle('hidden',startupConnectionVerified);
- $('startupTestSavedConnections').disabled=busy||startupConnectionCheckPending||!startupConnectionVerified;
- $('startupTestSavedConnections').classList.toggle('hidden',!startupConnectionVerified);
+ const busy=startupVerifying||startupConnectionCheckPending||!!startupProceedMode;
+ const locked=startupConnectionVerified||startupConnectionTestFinished;
+ $('startupTestConnections').disabled=busy||locked;
+ $('startupTestConnections').classList.toggle('hidden',locked);
+ $('startupTestConnections').textContent=startupVerifying?'Testing…':'Test & Save Connections';
+ $('startupTestSavedConnections').disabled=true;
+ $('startupTestSavedConnections').classList.toggle('hidden',true);
  for(const id of [...Object.values(startupFieldMap),'startupAtlassianToken','startupGithubToken'])
-  $(id).disabled=busy||startupConnectionVerified;
+  $(id).disabled=busy||locked;
  const editButton=$('startupEditConnections');
- editButton.classList.toggle('hidden',!startupConnectionVerified&&!startupConnectionEditSnapshot);
+ editButton.classList.toggle('hidden',!locked&&!startupConnectionEditSnapshot);
  editButton.disabled=busy;
- editButton.textContent=startupConnectionEditSnapshot?'Cancel':'Edit';
- editButton.setAttribute('aria-label',startupConnectionEditSnapshot?'Cancel editing connections':'Edit Atlassian and GitHub connections');
+ editButton.textContent=locked?'Edit':'Cancel';
+ editButton.setAttribute('aria-label',locked?'Edit Atlassian and GitHub connections':'Cancel editing connections');
  $('startupComputerCard').classList.toggle('hidden',startupPage!==0);
  $('startupConnectionForm').classList.toggle('hidden',startupPage!==1);
  $('startupPrevious').classList.toggle('hidden',startupPage===0);
  $('startupUnifiedLog').classList.toggle('hidden',startupPage!==0);
  $('startupPrevious').disabled=startupPage===0||busy||!!startupInstallingModule;
  $('startupProceed').disabled=busy||!!startupInstallingModule;
- $('startupProceed').textContent=startupPage===0&&!startupConnectionVerified?'Next →':'Next: Projects →';
+ $('startupProceed').textContent=startupPage===0?'Next →':'Next: Projects →';
  renderStartupMappings();
  $('startupProceedInfo').textContent=startupProceedMode?'Loading projects…':
   startupPage===0?(startupScanComplete?'Review available modules, then select Next.':'Checking computer prerequisites…'):
@@ -9772,7 +9783,7 @@ function renderStartupConfig(config){
   // Always show the first Technology stack prerequisites screen on ATGV: Start,
   // even when a previous session verified this machine and saved credentials.
   startupPage=0;
- }else if(config.verified===true&&!startupConnectionEditSnapshot&&!startupVerifying){
+ }else if(config.verified===true&&!startupConnectionEditSnapshot&&!startupVerifying&&!startupConnectionTestFinished&&!startupConnectionHealthError){
   startupConnectionVerified=true;
  }
  if(startupConnectionVerified&&!startupConnectionHealthError&&!startupConnectionCheckPending){
@@ -9893,26 +9904,29 @@ function renderStartupStackDetails(stack){
 }
 function invalidateStartupConnection(){
  if(!startupSetupRequired)return;
+ startupConnectionTestFinished=false;
  startupConnectionVerified=false;
  $('startupConnectionMessage').textContent='Connection settings changed. Test and save again before proceeding.';
  renderStartupPage();
 }
 function toggleStartupConnectionEdit(){
- if(startupVerifying||startupProceedMode)return;
- if(startupConnectionEditSnapshot){
-  for(const [key,id] of Object.entries(startupFieldMap))$(id).value=startupConnectionEditSnapshot[key];
-  $('startupAtlassianToken').value='';$('startupGithubToken').value='';
-  startupConnectionEditSnapshot=null;startupConnectionVerified=true;
-  updateHeaderUserName(read('startupEmail'));
-  $('startupConnectionMessage').textContent='Changes discarded. Saved connections remain available.';
-  $('startupConnectionMessage').className='test-status success';
- }else if(startupConnectionVerified){
-  startupConnectionHealthError=false;
-  startupConnectionCheckSequence++;startupConnectionCheckPending=false;resetStartupConnectionChecks();
-  startupConnectionEditSnapshot=Object.fromEntries(Object.entries(startupFieldMap).map(([key,id])=>[key,$(id).value]));
-  startupConnectionVerified=false;
+ if(startupVerifying||startupProceedMode||startupConnectionCheckPending)return;
+ if(startupConnectionVerified||startupConnectionTestFinished){
+  startupConnectionEditSnapshot={fields:Object.fromEntries(Object.entries(startupFieldMap).map(([key,id])=>[key,$(id).value])),verified:startupConnectionVerified,finished:startupConnectionTestFinished,healthError:startupConnectionHealthError,draft:startupMappingDraft?{projectId:startupMappingDraft.projectId,values:{...startupMappingDraft.values}}:null};
+  startupConnectionHealthError=false;startupConnectionCheckSequence++;resetStartupConnectionChecks();
+  startupConnectionVerified=false;startupConnectionTestFinished=false;
   $('startupConnectionMessage').textContent='Update the connection details, then test and save them.';
   $('startupConnectionMessage').className='test-status';
+ }else if(startupConnectionEditSnapshot){
+  const snapshot=startupConnectionEditSnapshot;
+  for(const [key,id] of Object.entries(startupFieldMap))$(id).value=snapshot.fields[key];
+  $('startupAtlassianToken').value='';$('startupGithubToken').value='';
+  startupMappingDraft=snapshot.draft;
+  startupConnectionVerified=snapshot.verified;startupConnectionTestFinished=snapshot.finished;startupConnectionHealthError=snapshot.healthError;
+  startupConnectionEditSnapshot=null;
+  updateHeaderUserName(read('startupEmail'));
+  $('startupConnectionMessage').textContent='Changes discarded.';
+  $('startupConnectionMessage').className=startupConnectionVerified?'test-status success':'test-status muted';
  }
  renderStartupPage();
  if(startupConnectionEditSnapshot)$('startupJiraUrl').focus();
@@ -9985,16 +9999,17 @@ $('startupPrevious').addEventListener('click',()=>{
 });
 $('startupEmail').addEventListener('input',()=>updateHeaderUserName(read('startupEmail')));
 $('startupConnectionForm').addEventListener('submit',event=>{
- event.preventDefault();if(startupVerifying||startupConnectionVerified||startupProceedMode)return;
+ event.preventDefault();if(startupVerifying||startupConnectionVerified||startupConnectionTestFinished||startupConnectionCheckPending||startupProceedMode)return;
+ const projectMappings=startupMappingPayload();
  startupConnectionVerified=false;startupVerifying=true;
  renderStartupPage();
  $('startupConnectionMessage').textContent='Testing Jira, Confluence and GitHub account…';
- send('startupTestConnections',{settings:startupPayload(),atlassianToken:read('startupAtlassianToken'),githubToken:read('startupGithubToken'),requestId:beginStartupConnectionChecks()});
+ send('startupTestConnections',{settings:startupPayload(),projectMappings,atlassianToken:read('startupAtlassianToken'),githubToken:read('startupGithubToken'),requestId:beginStartupConnectionChecks()});
 });
 $('startupProceed').addEventListener('click',()=>{
  if(startupVerifying||startupInstallingModule||startupProceedMode)return;
- if(startupPage===0&&!startupConnectionVerified){
-  startupPage=1;renderStartupPage();$('startupJiraUrl').focus();return;
+ if(startupPage===0){
+  startupPage=1;renderStartupPage();(startupConnectionVerified||startupConnectionTestFinished?$('startupEditConnections'):$('startupJiraUrl')).focus();return;
  }
  requestStartupProceed();
 });
@@ -10060,6 +10075,7 @@ window.addEventListener('message',event=>{
   startupConnectionCheckPending=false;
   if(Array.isArray(message.checks)){for(const check of message.checks)if(startupConnectionCheckResults.has(check.id))startupConnectionCheckResults.set(check.id,check);renderStartupConnectionChecks();}
   else resetStartupConnectionChecks();
+  startupConnectionTestFinished=true;
   startupConnectionHealthError=!message.success||!!message.checks?.some(check=>check.state==='offline'||check.state==='error');
   if(startupConnectionHealthError){
    $('startupConnectionMessage').textContent=message.success?'Some GitHub checks need attention. Select Next to continue.':'Some connections need attention. You can select Next and configure them later in Settings.';
@@ -10074,15 +10090,22 @@ window.addEventListener('message',event=>{
   else resetStartupConnectionChecks();
   startupVerifying=false;
   startupConnectionVerified=message.success===true;
+  startupConnectionTestFinished=true;startupConnectionEditSnapshot=null;
   $('startupConnectionMessage').textContent=message.message||'Connection test did not complete.';
   if(!startupConnectionVerified&&Array.isArray(message.checks)){
    const failed=message.checks.filter(check=>check.state==='error').map(check=>check.label);
    if(failed.length)$('startupConnectionMessage').textContent='Check '+failed.join(', ')+'. Open Connection Logs for details.';
   }
   $('startupConnectionMessage').className=startupConnectionVerified?(startupConnectionHealthError?'test-status muted':'test-status success'):'test-status error';
-  if(startupConnectionVerified){
-   startupConnectionEditSnapshot=null;
+  if(startupConnectionVerified||message.connectionsSaved){
    $('startupAtlassianToken').value='';$('startupGithubToken').value='';
+  }
+  if(startupConnectionVerified){
+   if(message.savedMappings?.projectId===startupMappingProjectId){
+    const current=startupProjectMappings[startupMappingProjectId]||{};
+    startupProjectMappings[startupMappingProjectId]={...current,...message.savedMappings.records};
+   }
+   startupMappingDraft=null;
    if(startupStackData&&!startupStackData.catalog?.available)send('startupReadiness');
   }
   renderStartupPage();
@@ -10095,7 +10118,7 @@ window.addEventListener('message',event=>{
    // Never choose or open a remembered project on behalf of the user.
    $('gateProjectsHeading').focus();
   }else{
-   if(message.verified===false){startupConnectionVerified=false;startupPage=1;}
+   if(message.verified===false){startupConnectionVerified=false;startupConnectionTestFinished=true;startupPage=1;}
    showStartupStep(true);
    $('startupProceedInfo').textContent=message.message||'Unable to continue.';
   }

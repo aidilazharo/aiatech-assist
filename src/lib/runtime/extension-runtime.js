@@ -2529,6 +2529,34 @@ async function projectMappingTarget(msg){
   if(!await storedStartupVerification())throw Error('Verify Atlassian and GitHub connections before changing a project mapping.');
   return registry.read(msg.projectId);
 }
+async function saveStartupProjectMappings(mapping){
+ if(!mapping)return null;
+ const generation=openingGeneration,epoch=activationEpoch,projectRegistry=registry;
+ const project=await projectMappingTarget(mapping);
+ const entries=Object.entries(mapping.values||{});
+ if(!entries.length||entries.length>2||entries.some(([kind])=>!['jira','confluence'].includes(kind)))throw Error('Invalid project connection keys.');
+ const config=effectiveConfig(project),token=await getAtlassianToken(project),settings={...project.settings},records={};
+ for(const [kind,value] of entries){
+  const key=normalizeMapping(kind,value);
+  const previous=String(config.get(kind==='jira'?'jira.projectKey':'confluence.spaceKey')||'').trim().toUpperCase();
+  if(kind==='jira'&&previous!==key){
+   const register=await brWorkflow.load(registry,project.id);
+   if(Object.values(register.synced||{}).some(x=>x?.key)||Object.keys(register.pending||{}).length)throw Error('Existing Jira publication or pending work prevents changing this project key. Migrate or reconcile it first. No project mappings saved.');
+  }
+  const outcome=await validateProjectConnection({kind,key,config,token});
+  if(kind==='jira')settings.jira={...settings.jira,projectKey:key};
+  else settings.confluence={...settings.confluence,spaceKey:key,spaceId:outcome.id,spaceName:outcome.name,...(previous!==key?{parentPageId:''}:{})};
+  records[kind]={key,source:'project'};
+ }
+ const latest=await projectRegistry.read(project.id);
+ if(generation!==openingGeneration||epoch!==activationEpoch||projectRegistry!==registry||(activeProject&&activeProject.id!==project.id)||latest.updatedAt!==project.updatedAt)throw Error('Project configuration changed during testing. No project mappings saved.');
+ for(const [kind,value] of entries)if(projectMappingProof(latest,kind,normalizeMapping(kind,value),await getAtlassianToken(latest))!==projectMappingProof(project,kind,normalizeMapping(kind,value),token))throw Error('Connection identity changed during testing. No project mappings saved.');
+ const updated=await projectRegistry.update(project.id,{...latest,settings});
+ if(activeProject?.id===updated.id&&epoch===activationEpoch)activeProject=updated;
+ pendingProjectMappingTests.clear();approvedJiraPreviewRevision=null;approvedJiraPreviewBinding=null;
+ return {projectId:updated.id,records};
+}
+
 async function testProjectMapping(msg){
   const generation=openingGeneration,epoch=activationEpoch,projectRegistry=registry;
   const project=await projectMappingTarget(msg);
@@ -6919,10 +6947,14 @@ async function handleDashboardMessage(msg){
         const started=Date.now();
         await recordStartupDiagnostic({stage:'connection-result',tool:'Jira, Confluence & GitHub',status:'started',detail:'Test & Save Connections requested.'});
         try{
-          const result=await testAndSaveStartupConnections(msg,{onProgress:check=>dashboard?.webview.postMessage({type:'startupConnectionCheck',requestId:msg.requestId,check})});
+          let result=await testAndSaveStartupConnections(msg,{onProgress:check=>dashboard?.webview.postMessage({type:'startupConnectionCheck',requestId:msg.requestId,check})});
+          if(result.success&&msg.projectMappings){
+           try{result={...result,savedMappings:await saveStartupProjectMappings(msg.projectMappings)};}
+           catch(error){result={...result,success:false,connectionsSaved:true,message:'Account connections saved; project keys not saved. '+startupConnectionFailure(error)};await recordStartupConnectionError(error,'save');}
+          }
           await recordStartupConnectionResults(result,{mode:'save',elapsedMs:Date.now()-started});
           await dashboard?.webview.postMessage({type:'startupConnectionsResult',requestId:msg.requestId,...result});
-          if(result.success)await refreshDashboard();
+          if(result.success||result.connectionsSaved)await refreshDashboard();
         }catch(error){
           startupSessionVerified=false;
           await recordStartupConnectionError(error,'save');

@@ -35,7 +35,7 @@ function createPageHarness(){
  const create=new Function('$',[
   "const startupFieldMap={jiraUrl:'startupJiraUrl',email:'startupEmail',githubUrl:'startupGithubUrl',projectRepository:'startupProjectRepository'};",
   "let startupSetupRequired=true,startupPage=1,startupVerifying=false,startupInstallingModule='',startupScanComplete=true,startupConnectionVerified=true,startupConnectionEditSnapshot=null,startupOpenStackId='',startupCopilotModalOpen=false;",
-  "let startupProceedMode='',startupConnectionCheckPending=false,startupConnectionHealthError=false;",
+  "let startupProceedMode='',startupConnectionCheckPending=false,startupConnectionHealthError=false,startupConnectionTestFinished=false;",
   'function renderStartupMappings(){}', // separately exercised by the startup mapping regression test
   ui.slice(start,end),
   ui.slice(invalidateStart,invalidateEnd),
@@ -52,8 +52,8 @@ test('successful Test & Save hides and disables action, changes restore it, and 
  assert.equal(node('startupTestConnections').hiddenClasses.has('hidden'),true);
  assert.equal(node('startupProceed').disabled,false);
  assert.equal(node('startupPrevious').disabled,false);
- assert.equal(node('startupTestSavedConnections').disabled,false);
- assert.equal(node('startupTestSavedConnections').hiddenClasses.has('hidden'),false);
+ assert.equal(node('startupTestSavedConnections').disabled,true);
+ assert.equal(node('startupTestSavedConnections').hiddenClasses.has('hidden'),true);
  assert.match(node('startupProceedInfo').textContent,/Connections verified/);
 
  page.invalidateStartupConnection();

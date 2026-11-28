@@ -110,7 +110,7 @@ function webviewFixture(startPage=0){
  const source=[
   "const startupFieldMap={jiraUrl:'startupJiraUrl',email:'startupEmail',githubUrl:'startupGithubUrl',projectRepository:'startupProjectRepository'};",
   "let startupSetupRequired=true,startupPage="+startPage+",startupVerifying=false,startupInstallingModule='',startupConnectionVerified=false,startupConnectionEditSnapshot=null,startupScanComplete=true,startupFormInitialized=false,startupReturnToConnections=false,startupPrereqRequested=false,startupOpenStackId='',startupCopilotModalOpen=false; let gateBusy=false,gateError='',workspaceOpened=false,opening={phase:'search'};",
-  "let startupProceedMode='',startupConnectionHealthError=false,startupConnectionCheckPending=false; function resetStartupConnectionChecks(){}",
+  "let startupProceedMode='',startupConnectionHealthError=false,startupConnectionCheckPending=false,startupConnectionTestFinished=false; function resetStartupConnectionChecks(){}",
   'function updateStartupRepositoryPreview(){}',
   'function renderStartupMappings(){}', // separately exercised by the startup mapping regression test
   ui.slice(a,z),
@@ -124,13 +124,14 @@ test('Verified settings still open the prerequisite page first and retain locked
  client.renderStartupConfig({required:true,verified:true,saved:setup.DEFAULTS,defaults:setup.DEFAULTS});
  assert.equal(client.isVerified(),true);
  assert.equal(client.getPage(),0,'ATGV: Start must not skip Technology stack prerequisites');
- assert.equal(find('startupProceed').textContent,'Next: Projects →');
+ assert.equal(find('startupProceed').textContent,'Next →');
  assert.equal(find('startupProceed').disabled,false);
  assert.equal(find('startupPrevious').disabled,true,'Previous is unavailable on the first screen');
  assert.equal(find('startupComputerCard').classList.contains('hidden'),false);
  assert.equal(find('startupConnectionForm').classList.contains('hidden'),true);
- assert.equal(find('startupTestSavedConnections').disabled,false);
- assert.equal(find('startupTestSavedConnections').classList.contains('hidden'),false);
+ assert.equal(find('startupTestSavedConnections').disabled,true);
+ assert.equal(find('startupTestSavedConnections').classList.contains('hidden'),true);
+ assert.equal(find('startupEditConnections').classList.contains('hidden'),false);
  assert.equal(find('startupTestConnections').disabled,true);
  assert.equal(find('startupTestConnections').classList.contains('hidden'),true);
  for(const id of ['startupJiraUrl','startupEmail','startupAtlassianToken','startupGithubUrl','startupProjectRepository','startupGithubToken'])
