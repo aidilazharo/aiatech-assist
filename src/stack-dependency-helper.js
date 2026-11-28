@@ -12,8 +12,6 @@ const diagnostic=require('./stack-process-diagnostics');
 const {npmCommand,mavenCommand}=require('./platform-process');
 const recovery=require('./dependency-recovery');
 const policyRecovery=require('./npm-policy-recovery');
-const windowsBundle=require('./windows-dependency-bundle');
-const libraryOffline=require('./library-offline-dependencies');
 const execute=promisify(execFile);
 const LIMIT=8*1024*1024;
 function commandFor(name,args){return name==='npm'?npmCommand(args):name==='mvn'?mavenCommand(args):{bin:name,args};}
@@ -119,7 +117,7 @@ async function installNpmWithCacheRecovery(options,onProgress){
  // Never first attempt a known-unwritable ~/.npm cache. npm uses the same
  // private content-addressed cache across fresh worktrees on this machine.
  // Explicitly setting both forms prevents npm inheriting a stale global cache.
- const env={...(options.env||{}),npm_config_cache:cache,NPM_CONFIG_CACHE:cache};
+ const env={...(options.env||{}),npm_config_cache:cache,NPM_CONFIG_CACHE:cache,npm_config_offline:'false',NPM_CONFIG_OFFLINE:'false'};
  const manifest=JSON.parse(await fs.readFile(path.join(options.cwd,'package.json'),'utf8'));
  const declared={...(manifest.dependencies||{}),...(manifest.devDependencies||{}),...(manifest.optionalDependencies||{})};
  const selected=Object.create(null),scopes=new Map(),policySelections=new Map();
@@ -309,48 +307,8 @@ async function ensureForTarget(root,target,{runner=execute,onDiagnostic=async()=
  const options={cwd,runner,onDiagnostic,signal,historyFile};
  if(target.kind==='npm'&&!['auto','fresh'].includes(installMode))throw Error('Unsupported npm dependency installation mode.');
  let existingRuntime=null;
- const checkExisting=installMode==='auto'?async runtimeNode=>{
-  existingRuntime=await inspectExistingNpm(cwd,{runner,onDiagnostic,signal,runtimeNode});
-  return !!existingRuntime;
- }:null;
  if(target.kind==='npm')await onProgress('Scanning existing modules: '+(target.relative||'repository root')+'…');
- const pack=await libraryOffline.locate(root,cwd);
- if(pack){
-  if(pack.kind!==target.kind)throw Error('Offline Library package does not match application type.');
-  const env=libraryOffline.env(pack);
-  await onProgress('Using offline Library dependencies for '+pack.id+'…');
-  if(target.kind==='npm'){
-   const runtimeNode=await libraryOffline.restoreNpm(pack,cwd,{runner,signal,checkExisting,force:installMode==='fresh'});
-   if(existingRuntime){await onProgress('All required npm modules verified; installation and offline restoration skipped.');return {kind:'npm',cwd,installed:false,restored:false,verified:true,runtime:existingRuntime,offline:true};}
-   const missing=await missingNpmPackages(cwd);
-   if(missing.length||await nativePlatformMismatch(cwd))throw Error('Offline Library modules incomplete or incompatible; import a verified package.');
-   await run({stage:'Offline Library npm validation',bin:'npm',args:['ls','--all','--json','--offline'],...options,env});
-   const runtime=await verifyPlatformPackages(cwd,{runner,onDiagnostic,runtimeNode});
-   return {kind:'npm',cwd,installed:false,verified:true,runtime,offline:true};
-  }
-  if(target.kind==='dotnet'){
-   await run({stage:'Offline NuGet restore',bin:'dotnet',args:['restore','Api.csproj','--source',env.NUGET_PACKAGES,'-p:NuGetAudit=false'],...options,env});
-   await run({stage:'Offline NuGet test restore',bin:'dotnet',args:['restore','tests/Atgv.Tests/Atgv.Tests.csproj','--source',env.NUGET_PACKAGES,'-p:NuGetAudit=false'],...options,env});
-  }else await run({stage:'Offline Maven resolution',bin:'mvn',args:['-o','-B','-ntp','test-compile'],...options,env});
-  return {kind:target.kind,cwd,installed:true,verified:true,offline:true};
- }
  if(target.kind==='npm'){
-  if(!['auto','fresh'].includes(installMode))throw Error('Unsupported npm dependency installation mode.');
-  let bundled=await windowsBundle.prepare(root,cwd,{runner,onProgress,signal,checkExisting,force:installMode==='fresh'});
-   if(bundled){
-    if(existingRuntime){await onProgress('All required npm modules verified; installation and offline restoration skipped.');return {kind:'npm',cwd,installed:false,restored:false,verified:true,runtime:existingRuntime};}
-    let incomplete=(await missingNpmPackages(cwd)).length>0||await nativePlatformMismatch(cwd);
-    if(incomplete&&!bundled.restored){
-     await onProgress('Cached offline dependencies incomplete; restoring verified archive again (no npm install)…');
-     bundled=await windowsBundle.prepare(root,cwd,{runner,onProgress,signal,force:true});
-     incomplete=(await missingNpmPackages(cwd)).length>0||await nativePlatformMismatch(cwd);
-    }
-    if(incomplete)throw Error('Bundled Windows dependencies are incomplete or incompatible. Restore the published bundle; npm installation is disabled.');
-   await run({stage:'Bundled npm dependency validation (read-only)',bin:'npm',args:['ls','--all','--json','--offline'],...options,env:await windowsBundle.offlineEnv(root,cwd)});
-   const runtime=await verifyPlatformPackages(cwd,{runner,onDiagnostic,runtimeNode:bundled.node});
-   await onProgress('Verified bundled Windows dependencies; npm install and npm ci skipped.');
-   return {kind:'npm',cwd,installed:false,restored:bundled.restored,verified:true,runtime};
-  }
   const nodeModulesPath=path.join(cwd,'node_modules');
   const nodeModules=await fs.lstat(nodeModulesPath).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
   if(nodeModules&&(!nodeModules.isDirectory()||nodeModules.isSymbolicLink()))throw Error('Unsafe existing node_modules folder.');
