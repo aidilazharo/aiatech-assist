@@ -1548,7 +1548,7 @@ function openProjectConnectionModal(kind,proposedKey){
 }
 // A changed field proposes a mapping; only the existing verified modal can save it.
 function editStartupMapping(input,kind){
- if(input.disabled||!startupMappingProjectId||input.dataset.projectId!==startupMappingProjectId)return;
+ if(input.disabled||input.dataset.projectId!==startupMappingProjectId)return;
  if(startupMappingDraft?.projectId!==startupMappingProjectId)startupMappingDraft={projectId:startupMappingProjectId,values:{}};
  startupMappingDraft.values[input.id]=input.value;
 }
@@ -2311,21 +2311,21 @@ function renderOverviewConnections(data){
 }
 function renderStartupMappings(){
  if(!$('overviewJiraProjectKey'))return;
- // Before opening a project, show only an unambiguous saved project.
- // Do not guess which project's remote settings should be edited.
+ // Before opening a project, use its explicit mapping if unambiguous;
+ // otherwise the empty scope edits extension defaults, not a guessed project.
  startupMappingProjectId=projects.some(p=>p.id===activeId)?activeId:projects.length===1?projects[0].id:'';
  const data=startupProjectMappings[startupMappingProjectId]||{};
  const jira=data?.jira||{},space=data?.confluence||{};
  const renderKey=(id,record)=>{
   const input=$(id),saved=record.key||'';
-  const enabled=!!startupMappingProjectId&&!startupConnectionVerified&&!startupConnectionTestFinished&&!startupVerifying&&!startupConnectionCheckPending&&!startupProceedMode;
+  const enabled=!startupConnectionVerified&&!startupConnectionTestFinished&&!startupVerifying&&!startupConnectionCheckPending&&!startupProceedMode;
   const sameScope=input.dataset.projectId===startupMappingProjectId;
   const draft=startupMappingDraft?.projectId===startupMappingProjectId?startupMappingDraft.values[id]:undefined;
   if(draft!==undefined)input.value=draft;
   else if(!sameScope||input.dataset.savedKey!==saved||document.activeElement!==input)input.value=saved;
   input.dataset.projectId=startupMappingProjectId;input.dataset.savedKey=saved;
   input.disabled=!enabled;
-  input.title=enabled?'Edit key, then test and save connections':!startupMappingProjectId?'Select a project before editing its connection keys':'Click Edit to change the connection key';
+  input.title=enabled?(startupMappingProjectId?'Edit key, then test and save connections':'Edit the default key for projects without a mapping, then test and save connections'):'Click Edit to change the connection key';
  };
  renderKey('overviewJiraProjectKey',jira);
  renderKey('overviewConfluenceSpaceKey',space);
@@ -9581,7 +9581,7 @@ function renderStartupScanPlaceholders(){
 }
 function startupPayload(){return Object.fromEntries(Object.entries(startupFieldMap).map(([key,id])=>[key,$(id).value.trim()]));}
 function startupMappingPayload(){
- if(!startupMappingProjectId||startupMappingDraft?.projectId!==startupMappingProjectId)return null;
+ if(!startupMappingDraft||startupMappingDraft.projectId!==startupMappingProjectId)return null;
  const values={};for(const [id,kind] of [['overviewJiraProjectKey','jira'],['overviewConfluenceSpaceKey','confluence']]){
   const input=$(id);if(Object.hasOwn(startupMappingDraft.values,id)&&input.value.trim().toUpperCase()!==(input.dataset.savedKey||'').trim().toUpperCase())values[kind]=input.value.trim().toUpperCase();
  }
