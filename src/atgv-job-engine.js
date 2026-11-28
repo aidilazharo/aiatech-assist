@@ -11,7 +11,7 @@ const SAFE_PROJECT=/^[a-z][a-z0-9-]{0,48}$/;
 const SAFE_COMMAND=/^[a-zA-Z][a-zA-Z0-9]{0,90}$/;
 const STATES=new Set(['running','completed','failed','interrupted','reconcile-required','cancelled']);
 const KINDS=new Set(['ai','read','write','local','install','external']);
-const MAX_JOBS=120, MAX_FILE=1024*1024;
+const MAX_JOBS=120, MAX_FILE=1024*1024, MAX_JOB_ATTEMPTS=5;
 function fingerprint(value){return crypto.createHash('sha256').update(typeof value==='string'?value:JSON.stringify(value??null)).digest('hex');}
 function safeError(error){
  let m=String(error?.message||error||'Unknown error');
@@ -26,11 +26,13 @@ function category(command){
  if(!SAFE_COMMAND.test(String(command||'')))throw Error('Invalid workflow command.');
  // Read-only checks can be retried; mutating API requests, Git actions, and
  // installation/development processes require a fresh state inspection.
- const role=/^(?:processDiscoverySources|generateBusinessRequirements|generateDrafts|applyDiscoveryReview|brJira|brRoleTask)/.test(command)?'BA':
+ const role=/^(?:ba[A-Z]|processDiscoverySources|generateBusinessRequirements|generateDrafts|applyDiscoveryReview|brJira|brRoleTask)/.test(command)?'BA':
   /^architect/.test(command)?'Solution Architect':
   /^(?:ux|design)/.test(command)?'UI/UX Designer':
   /^(?:developer|devCopilot)/.test(command)?'Developer':
   /^pm/.test(command)?'Project Manager':
+  /^uat/i.test(command)?'UAT Tester':
+  /^qa/i.test(command)?'QA Engineer':
   /^workspace/.test(command)?'Workspace':
   /^(?:catalog|startup|checkSoftware)/.test(command)?'Setup':
   /^(?:sync|refreshConnected)/.test(command)?'Workspace':'ATGV';
@@ -43,6 +45,26 @@ function category(command){
  if(/^(?:processDiscoverySources|generateBusinessRequirements|generateDrafts|applyDiscoveryReview|devCopilotStart|developerBrPreviewDraft|designGenerate|designRegenerateAffected|uxPipelineGenerate|uxDesignGenerate|aiServiceRun|architectRecommend|architectValidate)$/.test(command))
   return {role,kind:'ai',retryable:true};
  return {role,kind:'local',retryable:false};
+}
+function canResume(job){
+ return ['failed','interrupted'].includes(job.status)&&job.retryable===true&&['ai','read'].includes(job.kind);
+}
+function assertResumeBudget(job){
+ if(!Number.isSafeInteger(job.attempts)||job.attempts<1||job.attempts>=MAX_JOB_ATTEMPTS)
+  throw Error('Workflow retry budget exhausted or invalid. Review the failure before starting a new operation.');
+}
+function validateStages(command,inputHash,stages){
+ if(!['read','ai'].includes(category(command).kind))throw Error('Only classified read or AI commands can use automatic stage recovery.');
+ if(!/^[a-f0-9]{64}$/.test(String(inputHash||'')))throw Error('Workflow stages require an exact input digest.');
+ if(!Array.isArray(stages)||!stages.length||stages.length>40)throw Error('Invalid workflow stages.');
+ const seen=new Set();
+ for(const stage of stages){
+  if(!stage||!/^[a-zA-Z][a-zA-Z0-9_-]{0,65}$/.test(stage.id)||typeof stage.execute!=='function'||!/^[a-f0-9]{64}$/.test(String(stage.inputHash||''))||seen.has(stage.id))
+   throw Error('Invalid or duplicated stage declaration.');
+  if(!['read','ai'].includes(stage.kind||'ai'))throw Error('Only read or AI stages can be automatically retried.');
+  if(stage.restore!==undefined&&typeof stage.restore!=='function')throw Error('Invalid stage restoration callback.');
+  seen.add(stage.id);
+ }
 }
 async function secureFolder(root){
  const resolved=path.resolve(root);
@@ -222,7 +244,8 @@ class DurableWorkflowEngine{
    const job=jobs.find(j=>j.id===id);
    if(!job)throw Error('Unknown workflow job.');
    if(!['failed','interrupted','reconcile-required'].includes(job.status))throw Error('Job does not need recovery.');
-   if(!job.retryable||job.kind==='write'||job.kind==='install')throw Error('Verify external state and initiate this action manually; automatic replay is unsafe.');
+   if(!canResume(job))throw Error('Verify external state and initiate this action manually; automatic replay is unsafe.');
+   assertResumeBudget(job);
    if(inputHash&&inputHash!==job.inputHash)throw Error('Job input changed. Start a new operation instead of replaying.');
    // A retry authorization never replays stored webview messages or bypasses approvals.
    job.status='interrupted';job.phase='ready-to-resume';job.error='';job.updatedAt=this.now();
@@ -235,48 +258,50 @@ class DurableWorkflowEngine{
    const job=jobs.find(j=>j.id===id);
    if(!job)throw Error('Unknown workflow job.');
    if(job.command!==command||job.inputHash!==inputHash)throw Error('Source, project, model or command changed; start a new job.');
-   if(!['failed','interrupted'].includes(job.status)||!job.retryable||!['ai','read'].includes(job.kind))
+   if(!canResume(job))
     throw Error('Resume not permitted; reconcile external state or start a new approved operation.');
-   job.status='running';job.phase='resuming';job.attempts=Math.min(100,job.attempts+1);
+   assertResumeBudget(job);
+   job.status='running';job.phase='resuming';job.attempts+=1;
    job.error='';job.completedAt='';job.updatedAt=this.now();
    return {changed:true,value:structuredClone(job)};
   });
  }
  async runStages(projectId,{command,inputHash,stages,signal,retry={},resumeJobId=null}={}){
-  if(!Array.isArray(stages)||!stages.length||stages.length>40)throw Error('Invalid workflow stages.');
+  validateStages(command,inputHash,stages);
+  throwIfCancelled(signal);
   const job=resumeJobId?
    await this.resume(projectId,resumeJobId,{command,inputHash}):
-   await this.begin(projectId,{command,inputHash,kind:'ai',retryable:true});
+   await this.begin(projectId,{command,inputHash,kind:category(command).kind,retryable:true});
   const result={jobId:job.id,results:[],restored:[]};
   try{
-   const seen=new Set();
    for(const [index,stage] of stages.entries()){
-    if(signal?.aborted)throw Object.assign(Error('Workflow cancelled.'),{name:'AbortError'});
-    if(!stage||!/^[a-zA-Z][a-zA-Z0-9_-]{0,65}$/.test(stage.id)||typeof stage.execute!=='function'||!/^[a-f0-9]{64}$/.test(stage.inputHash)||seen.has(stage.id))
-     throw Error('Invalid or duplicated stage declaration.');
-    seen.add(stage.id);
-    const completed=job.steps?.[stage.id];
+    throwIfCancelled(signal);
+    const completed=Object.hasOwn(job.steps||{},stage.id)?job.steps[stage.id]:null;
+    if(completed&&completed.inputHash!==stage.inputHash)throw Error('Saved stage input changed; start a new job.');
     let value,restored=false;
     if(completed?.inputHash===stage.inputHash&&completed.outputHash&&typeof stage.restore==='function'){
      // Never trust a stored "done" flag by itself. Re-open the actual local
      // artifact and compare its digest before reusing work from another run.
      value=await stage.restore({jobId:job.id,step:stage.id,signal});
+     throwIfCancelled(signal);
      if(fingerprint(value)!==completed.outputHash)
       throw Error('Saved stage artifact was changed or is incomplete; manual review required.');
      restored=true;
     }else{
      // Without an explicit restore and verification callback there is no
      // durable output to reuse, even though the previous step was marked done.
-     value=await retryRecoverable(()=>stage.execute({signal,jobId:job.id}),{signal,...retry,kind:stage.kind||'ai'});
+     value=await retryRecoverable(()=>stage.execute({signal,jobId:job.id}),{...retry,signal,kind:stage.kind||'ai'});
      await this.checkpoint(projectId,job.id,{step:stage.id,inputHash:stage.inputHash,outputHash:fingerprint(value),percent:Math.round((index+1)/stages.length*99)});
     }
     result.results.push(value);
     if(restored)result.restored.push(stage.id);
    }
+   throwIfCancelled(signal);
    await this.finish(projectId,job.id);
    return result;
   }catch(e){
-   await this.update(projectId,job.id,{status:e.name==='AbortError'?'cancelled':'failed',error:e,phase:'failed'});
+   const cancelled=e?.name==='AbortError'||signal?.aborted===true;
+   await this.update(projectId,job.id,{status:cancelled?'cancelled':'failed',error:cancelled?Error('Workflow cancelled.'):e,phase:cancelled?'cancelled':'failed'});
    throw e;
   }
  }
@@ -314,4 +339,4 @@ async function retryRecoverable(operation,{kind='read',maxAttempts=3,baseDelayMs
   }
  }
 }
-module.exports={DurableWorkflowEngine,retryRecoverable,fingerprint,safeError,category,transient};
+module.exports={DurableWorkflowEngine,retryRecoverable,fingerprint,safeError,category,transient,MAX_JOB_ATTEMPTS};

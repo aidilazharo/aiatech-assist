@@ -2,11 +2,11 @@
 
 Baseline: `d26dcc7543348aae7cf9941c44768b7d544ce89c` (extension 0.1.66). 2026-11-29 MYT.
 
-0/40 fully verified; items 02, 03, 11, 13, 17, 18, 28, 29, 31, 34, 36 and 37 are in progress; item 05 implemented — cross-role verification pending. Pending means not yet verified against the complete acceptance criteria.
+0/40 fully verified; items 01, 02, 03, 10, 11, 13, 17, 18, 28, 29, 31, 34, 36 and 37 are in progress; item 05 implemented — cross-role verification pending. Pending means not yet verified against the complete acceptance criteria.
 
 | ID | Priority | Description | Status |
 |---|---|---|---|
-| 01 | P0 | Unified workflow state engine | Pending |
+| 01 | P0 | Unified workflow state engine | In progress |
 | 02 | P0 | Role AI access to logs and artifacts | In progress |
 | 03 | P0 | Automatic root cause analysis, repair and retry | In progress |
 | 04 | P0 | Stall detection and checkpoint resume | Pending |
@@ -15,7 +15,7 @@ Baseline: `d26dcc7543348aae7cf9941c44768b7d544ce89c` (extension 0.1.66). 2026-11
 | 07 | P0 | Mandatory BR review acknowledgement | Pending |
 | 08 | P0 | Affected-only artifact regeneration | Pending |
 | 09 | P0 | Standard/custom SA approval consistency | Pending |
-| 10 | P0 | Persist workflow and recovery checkpoints | Pending |
+| 10 | P0 | Persist workflow and recovery checkpoints | In progress |
 | 11 | P1 | Consolidate CSS | In progress |
 | 12 | P1 | Shared UI components | Pending |
 | 13 | P1 | Standardize controls typography and alignment | In progress |
@@ -104,3 +104,12 @@ Baseline: `d26dcc7543348aae7cf9941c44768b7d544ce89c` (extension 0.1.66). 2026-11
 - Modified: src/ux-revision-comparison.js, src/ux-design-pipeline.js, media/start.js, media/atgv-consistency.css, test/ux-revision-comparison.test.js, this tracker. Approval checks and canonical record persistence preserved; comparison is computed, not saved into approval records.
 - Node v22.16.0: node --test test/ux-revision-comparison.test.js — 4 passed, 0 failed using actual temporary filesystem and SHA-256. Tested helper blob 9533180af36a81861fa705c80b8259b0a18d5b4b; tested test blob a1b678be9e122eeb803fb22e1800b8a5bdd1ed3f. Patched pipeline and webview syntax compile in JS harness. Full host integration and rendered comparison not verified. Item 29 remains In progress. Arbitrary older-version selection not implemented; current vs previous only.
 - Execution 3: eleven focused cases passed (seven in-memory source/helper contracts, four Node filesystem tests); generated stylesheet check passed. Full regression, live SDLC, screenshots, package/release still outstanding. No version increment, main only.
+
+## Execution 4 — durable recovery and stage validation (01, 03, 05, 10)
+
+- Baseline: `c4effef034bb89c453664e19ebef8258d73e161a` (0.1.66), existing verified VSIX release commit; this does not verify the complete redesign.
+- Root causes: persisted attempts capped numerically at 100 but did not stop retries; retry preparation allowed kinds/statuses that actual resume rejects; stage validation was interleaved with execution; restored stages could ignore cancellation or changed input; QA/UAT and ba-prefixed commands lost role attribution.
+- Implementation: five total attempts per durable job (initial attempt plus four resumes), enforce eligibility and budget before authorization and resume, validate complete stage plan before any execution, reject changed checkpoint input, recheck cancellation after restore and before completion, prevent retry options replacing cancellation signal, preserve conservative command classification. New jobs still require original role workflow authorization; no automatic reset of a spent budget.
+- Modified: src/atgv-job-engine.js, test/shared-durable-resume-budget.test.js, this tracker.
+- Verification: six exact test cases passed in isolated JavaScript harness with actual engine methods, in-memory transaction adapter, JSON clone and minimal abort signal adapters; full source syntax compiled. Counter tested across new engine instances sharing records, not actual filesystem restart. Existing JSON/SQLite tests and live integration still require execution. Items 01 and 10 In progress; 05 verification pending. No version bump or mirror changes.
+- Commit SHA: see commit introducing this entry. Next: verify full journal integration and role recovery, then BA completeness/review gates. No full suite, live Cat CRUD test or new release verified in this execution.
