@@ -2,7 +2,7 @@
 
 Baseline: `d26dcc7543348aae7cf9941c44768b7d544ce89c` (extension 0.1.66). 2026-11-29 MYT.
 
-0/40 fully verified; items 01, 02, 03, 10, 11, 13, 17, 18, 28, 29, 31, 34, 36 and 37 are in progress; item 05 implemented — cross-role verification pending. Pending means not yet verified against the complete acceptance criteria.
+0/40 fully verified; items 01, 02, 03, 06, 10, 11, 13, 17, 18, 28, 29, 31, 34, 36 and 37 are in progress; item 05 implemented — cross-role verification pending. Pending means not yet verified against the complete acceptance criteria.
 
 | ID | Priority | Description | Status |
 |---|---|---|---|
@@ -11,7 +11,7 @@ Baseline: `d26dcc7543348aae7cf9941c44768b7d544ce89c` (extension 0.1.66). 2026-11
 | 03 | P0 | Automatic root cause analysis, repair and retry | In progress |
 | 04 | P0 | Stall detection and checkpoint resume | Pending |
 | 05 | P0 | Bound repeated recovery loops | Implemented — verification pending |
-| 06 | P0 | Process every BR document and section | Pending |
+| 06 | P0 | Process every BR document and section | In progress |
 | 07 | P0 | Mandatory BR review acknowledgement | Pending |
 | 08 | P0 | Affected-only artifact regeneration | Pending |
 | 09 | P0 | Standard/custom SA approval consistency | Pending |
@@ -113,3 +113,12 @@ Baseline: `d26dcc7543348aae7cf9941c44768b7d544ce89c` (extension 0.1.66). 2026-11
 - Modified: src/atgv-job-engine.js, test/shared-durable-resume-budget.test.js, this tracker.
 - Verification: six exact test cases passed in isolated JavaScript harness with actual engine methods, in-memory transaction adapter, JSON clone and minimal abort signal adapters; full source syntax compiled. Counter tested across new engine instances sharing records, not actual filesystem restart. Existing JSON/SQLite tests and live integration still require execution. Items 01 and 10 In progress; 05 verification pending. No version bump or mirror changes.
 - Commit SHA: see commit introducing this entry. Next: verify full journal integration and role recovery, then BA completeness/review gates. No full suite, live Cat CRUD test or new release verified in this execution.
+
+### Execution 4 continued — actual source coverage before publication (06)
+
+- Prior main: `1d465af2975a270d3ce0b84f1d489f07b53ff28f`.
+- Root cause: br-workflow stores sourceDigests as the complete upload snapshot and digests as actual processed selection. Host publicationIssues and four BA UI source checks preferred the snapshot, allowing a partial source mapping to look complete.
+- Implementation: prefer explicit mapped digests, reject malformed coverage, retain compatibility for legacy records without digests; apply identical precedence to section progress, readiness and publication blocker messages. Existing ownership and Jira transition protections retained.
+- Modified: src/ba-automatic-workflow.js, media/ba-automatic-ui.js, test/ba-source-coverage-gate.test.js, tracker.
+- Verification: four new focused source/helper tests passed in isolated JS harness using complete host source and actual discovery question definitions; UI syntax compilation passed. Cases: partial/empty mapped set, full coverage, new upload, legacy records and malformed explicit coverage. Execution 4 total: ten focused tests passed; no full suite/live Jira or packaging verified here. Item 06 remains In progress: per-section Markdown evidence and live multi-source workflow still require verification. Item 07 remains Pending; explicit per-revision user review acknowledgements not changed. No version bump or mirror changes.
+- Commit SHA: see commit introducing this entry.

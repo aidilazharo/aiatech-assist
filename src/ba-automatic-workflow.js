@@ -227,7 +227,9 @@ function repairOutcome(register,ids){
 function publicationIssues(register){
  const blockers=[];
  const sources=register.sourceDocuments||[];
- const mapped=new Set(register.mappingCompleted?.sourceDigests||register.mappingCompleted?.digests||[]);
+ // sourceDigests is the upload snapshot, not proof that every source was mapped.
+ const coverage=register.mappingCompleted?.digests??register.mappingCompleted?.sourceDigests??[];
+ const mapped=new Set(Array.isArray(coverage)?coverage:[]);
  if(!sources.length||!register.mappingCompleted||sources.some(doc=>!doc.digest||!mapped.has(doc.digest)))
   blockers.push('Business Documents: complete source mapping.');
  const answers=register.discoveryAnswers||{};

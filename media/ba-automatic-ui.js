@@ -423,7 +423,7 @@
   return !!state?.preview&&state.projectId===activeId&&state.preview.revision===brState?.revision&&Array.isArray(state.preview.conflicts)&&state.preview.conflicts.length===0;
  }
  function canPublishPrepared(phase,unsaved,completed=false){
-  const mapped=new Set(brState?.mappingCompleted?.sourceDigests||brState?.mappingCompleted?.digests||[]);
+  const mapped=new Set(Array.isArray(brState?.mappingCompleted?.digests??brState?.mappingCompleted?.sourceDigests??[])?(brState?.mappingCompleted?.digests??brState?.mappingCompleted?.sourceDigests??[]):[]);
   const sources=brState?.sourceDocuments||[];
   const sourceReady=sources.length>0&&sources.every(doc=>doc.digest&&mapped.has(doc.digest));
   const discoveryReady=!!brState?.discoveryRevision&&brState.reviewRevision===brState.discoveryRevision&&Object.values(brState?.discoveryAnswers||{}).filter(value=>typeof value==='string'&&value.trim()).length>=12;
@@ -437,7 +437,7 @@
   const settle=(id,value)=>['ready','completed'].includes(statuses[id])?100:
    statuses[id]==='not-started'?0:Math.min(99,value);
   const sources=(register.sourceDocuments||[]).filter(doc=>doc?.digest);
-  const mapped=new Set(register.mappingCompleted?.sourceDigests||register.mappingCompleted?.digests||[]);
+  const mapped=new Set(Array.isArray(register.mappingCompleted?.digests??register.mappingCompleted?.sourceDigests??[])?(register.mappingCompleted?.digests??register.mappingCompleted?.sourceDigests??[]):[]);
   const sourceDone=sources.filter(doc=>mapped.has(doc.digest)).length;
   const answers=Number.isFinite(discoveryFilled)?discoveryFilled:Object.values(register.discoveryAnswers||{}).filter(value=>typeof value==='string'&&value.trim()).length;
   const excluded=new Set((register.baDraftQuality?.excluded||[]).map(row=>row.id));
@@ -518,7 +518,7 @@
   const excluded=!!brState?.baDraftQuality?.excluded?.some(row=>requirements().some(br=>br.id===row.id))||!!state?.preview?.reviewIssues?.some(issue=>issue.startsWith('Generated Requirements:'));
   const allApproved=requirementsReady&&requirements().every(br=>['approved','published','completed'].includes(String(br.status||'').toLowerCase())&&!br.needsRefresh&&!br.externalReviewRequired&&!br.roleReviewRequired&&!br.dependencyReviewRequired);
   const previewCurrent=currentJiraPreview();
-  const mappedSources=new Set(brState?.mappingCompleted?.sourceDigests||brState?.mappingCompleted?.digests||[]);
+  const mappedSources=new Set(Array.isArray(brState?.mappingCompleted?.digests??brState?.mappingCompleted?.sourceDigests??[])?(brState?.mappingCompleted?.digests??brState?.mappingCompleted?.sourceDigests??[]):[]);
   const sourceStatus=!sourceReady?'not-started':artifactDirty()||!(brState.sourceDocuments||[]).every(doc=>mappedSources.has(doc.digest))?'in-progress':'ready';
   const discoveryStatus=!sourceReady?'not-started':discoveryDirty?'in-progress':discoveryReady?'ready':'in-progress';
   const requirementsStatus=generatedRequirementsStatus({sourceReady,discoveryReady,excluded,requirementsReady,allApproved,phase,previewCurrent,unsaved:dirty()});
@@ -620,7 +620,7 @@
   const messages={idle:source()?'Preparing source…':'Upload a document to start.',running:'Preparing affected artifacts…',draft:'Draft. Refresh affected artifacts to continue.',
    ready:!currentJiraPreview()?'Jira preview is out of date. Refresh affected artifacts.':reopen?reopen+' linked Jira item'+(reopen===1?'':'s')+' will move to To Do.':'Jira preview is ready.',
    publishing:'Publishing approved changes to Jira…',published:'Jira publication is up to date.'};
-  const mapped=new Set(brState?.mappingCompleted?.sourceDigests||brState?.mappingCompleted?.digests||[]);
+  const mapped=new Set(Array.isArray(brState?.mappingCompleted?.digests??brState?.mappingCompleted?.sourceDigests??[])?(brState?.mappingCompleted?.digests??brState?.mappingCompleted?.sourceDigests??[]):[]);
   const missingSources=(brState?.sourceDocuments||[]).filter(doc=>!doc.digest||!mapped.has(doc.digest)).length;
   const answers=Object.values(brState?.discoveryAnswers||{}).filter(value=>typeof value==='string'&&value.trim()).length;
   const excluded=(brState?.baDraftQuality?.excluded||[]).filter(row=>requirements().some(br=>br.id===row.id)).length;
