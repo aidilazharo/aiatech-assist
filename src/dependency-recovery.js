@@ -22,12 +22,55 @@ function record(entry,{file=defaultFile()}={}){
   }
   if(!locked)throw Error('Dependency history is busy in another VS Code window. Retry the installation.');
   try{
-   const data=await read(file),ctx=context();const item={manager:String(entry.manager||'').slice(0,20),package:String(entry.package||'').slice(0,180),version:String(entry.version||'').slice(0,100),error:redact(entry.error,3000),kind:String(entry.kind||'failure').slice(0,40),time:new Date().toISOString(),...ctx};
+   const data=await read(file),ctx=context();const item={manager:String(entry.manager||'').slice(0,20),package:String(entry.package||'').slice(0,180),version:String(entry.version||'').slice(0,100),error:redact(String(entry.error||'').replace(/(https?:\/\/[^\s?'"<>]+)\?[^\s'"<>]*/gi,'$1?[REDACTED]').replace(/((?:_authToken|_auth|authorization)\s*[:=]\s*)(?:Bearer\s+)?[^\s,;]+/gi,'$1[REDACTED]'),3000),kind:String(entry.kind||'failure').slice(0,40),time:new Date().toISOString(),...ctx};
+   if(entry.evidence)item.evidence=entry.evidence;
+   if(entry.verifiedNpm){
+    const rows=Array.isArray(data.verifiedNpm)?data.verifiedNpm:[];
+    for(const row of entry.verifiedNpm.slice(0,150)){
+     if(!NPM_NAME.test(row.package)||!/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/i.test(row.version))continue;
+     const next={package:row.package,version:row.version,stack:row.stack,registryHost:row.registryHost||'',time:item.time,...ctx};
+     const index=rows.findIndex(x=>x.package===next.package&&x.version===next.version&&x.stack===next.stack&&x.registryHost===next.registryHost&&x.platform===next.platform&&x.arch===next.arch&&x.nodeMajor===next.nodeMajor);
+     if(index>=0)rows.splice(index,1);rows.push(next);
+    }
+    data.verifiedNpm=rows.slice(-500);
+   }else{
    if(!item.manager||!item.error)throw Error('Dependency failure requires a manager and error.');
-   data.failures.push(item);const tmp=file+'.'+crypto.randomUUID()+'.tmp';await fs.writeFile(tmp,JSON.stringify(data,null,2)+'\n',{mode:0o600});await fs.rename(tmp,file);return item;
+   data.failures.push(item);}
+   const tmp=file+'.'+crypto.randomUUID()+'.tmp';await fs.writeFile(tmp,JSON.stringify(data,null,2)+'\n',{mode:0o600});await fs.rename(tmp,file);return item;
   }finally{await fs.rm(lock,{force:true}).catch(()=>{});}
  });pending=task;return task;
 }
+
+// Structured observations are evidence, not an enterprise allowlist.
+function npmAccessEvidence(output,declared={},stack=''){
+ const text=String(output||'');
+ const match=/\b(E403|E401|E404|E429|E451|ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETARGET|EBADENGINE|ERESOLVE|EACCES|EPERM)\b/i.exec(text);
+ const status=/\b(403|401|404|429|451)\s+(?:Forbidden|Unauthorized|Not Found|Too Many Requests|Unavailable For Legal Reasons)\b/i.exec(text);
+ const code=match?.[1]?.toUpperCase()||(status?'E'+status[1]:'UNKNOWN');
+ const category=['E403','E451'].includes(code)?'registry-denial':code==='E401'?'authentication':code==='E404'?'not-found-or-restricted':code==='E429'?'rate-limit':/ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN|ECONNREFUSED/.test(code)?'network':code==='ETARGET'?'version-unavailable':code==='EBADENGINE'?'runtime-incompatible':code==='ERESOLVE'?'dependency-conflict':/EACCES|EPERM/.test(code)?'local-permission':'unknown';
+ let name='',version='',registryHost='';
+ const hit=/(?:GET|HEAD|PUT)\s+(https?:\/\/[^\s'"<>]+)/i.exec(text);
+ if(hit)try{
+  const u=new URL(hit[1]);registryHost=u.hostname;
+  const p=decodeURIComponent(u.pathname),m=/\/((?:@[a-z0-9_.-]+\/)?[a-z0-9_.-]+)\/-\/([a-z0-9_.-]+)-(\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?)\.tgz$/i.exec(p);
+  if(m&&m[1].split('/').at(-1)===m[2]){name=m[1];version=m[3];}
+  else{
+   const matches=Object.keys(declared).filter(n=>NPM_NAME.test(n)&&p.endsWith('/'+n));
+   if(matches.length===1)name=matches[0];
+  }
+ }catch{}
+ const ordinary=parseFailure('npm',text);if(!name&&ordinary){name=ordinary.package;version=ordinary.version;}
+ const direct=!!name&&Object.prototype.hasOwnProperty.call(declared,name);
+ return {code,category,httpStatus:/^E(?:401|403|404|429|451)$/.test(code)?Number(code.slice(1)):null,package:name,version,registryHost,dependencyScope:name?(direct?'direct':'transitive-or-undeclared'):'unknown',requestedRange:direct?npmRange(declared[name]):'',stack:/^[a-z0-9_-]{1,50}$/i.test(stack)?stack:'unknown',outcome:'failed'};
+}
+async function npmEvidence({file=defaultFile()}={}){
+ await pending.catch(()=>{});const data=await read(file),ctx=context();
+ const same=x=>x.platform===ctx.platform&&x.arch===ctx.arch&&x.nodeMajor===ctx.nodeMajor;
+ const failures=data.failures.filter(x=>x.manager==='npm'&&same(x)&&x.evidence).slice(-30).map(x=>({...x.evidence,time:x.time}));
+ const verified=(data.verifiedNpm||[]).filter(same).slice(-80).map(({package:name,version,stack,time,registryHost})=>({package:name,version,stack,time,registryHost,outcome:'locally-verified'}));
+ return {failures,verified,guidance:'Observed on this machine/runtime only. Registry denials are not a global package ban; cached successful packages are not proof of current registry permission. Prefer functionally compatible, enterprise-approved dependencies and verify their complete dependency tree with the configured registry. Do not change registries, disable TLS, bypass policy, or automatically replace a framework. Seek architecture/IT approval for technology substitutions.'};
+}
+
 async function failedVersions(manager,name,{file=defaultFile()}={}){
  await pending.catch(()=>{});const data=await read(file),ctx=context();
  return new Set(data.failures.filter(x=>x.manager===manager&&x.package.toLowerCase()===String(name).toLowerCase()&&x.platform===ctx.platform&&x.arch===ctx.arch&&(manager!=='npm'||x.nodeMajor===ctx.nodeMajor)&&x.kind==='version'&&VERSION.test(x.version)).map(x=>x.version));
@@ -130,4 +173,4 @@ async function applyNativeResolution(root,item,to,manager){
  meta.dependencyResolutions=records;await fs.writeFile(full,updated);try{await fs.writeFile(marker,JSON.stringify(meta,null,2)+'\n');}catch(e){await fs.writeFile(full,raw).catch(()=>{});throw e;}
  return {path:rel,from:item.version,to};
 }
-module.exports={defaultFile,context,read,record,failedVersions,parseFailure,orderVersions,npmCandidates,npmRange,rewriteManifest,nativeManifests,nugetCandidates,mavenCandidates,applyNativeResolution};
+module.exports={npmAccessEvidence,npmEvidence,defaultFile,context,read,record,failedVersions,parseFailure,orderVersions,npmCandidates,npmRange,rewriteManifest,nativeManifests,nugetCandidates,mavenCandidates,applyNativeResolution};
