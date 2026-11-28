@@ -113,12 +113,14 @@ test('Private npm cache failure reports the actual installation error without re
  await assert.rejects(helper.ensureForTarget(root,{kind:'npm',relative:''},{runner:async()=>{
   attempts++;
   throw Object.assign(Error('registry not reachable'),{code:2,stderr:'npm error code ENOTFOUND\nDNS lookup failed'});
- },onDiagnostic:x=>diagnostics.push(x)}),error=>{
+ },historyFile:path.join(root,'history.json'),onDiagnostic:x=>diagnostics.push(x)}),error=>{
   assert.match(error.diagnosticLogs,/ENOTFOUND/);
   assert.equal(attempts,1);
+  assert.equal(diagnostics[0],error.diagnosticLogs);
   return true;
  });
  assert.equal(diagnostics.length,1);
+ assert.match(diagnostics[0],/"category":"network"/);
 }));
 
 test('existing modules inspection checks full tree offline and rejects missing or invalid transitive modules',async()=>fixture(async root=>{

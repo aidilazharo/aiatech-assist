@@ -56,7 +56,7 @@ async function nativePlatformMismatch(cwd,{platform=process.platform,arch=proces
  return false;
 }
 const RUN_TIMEOUT=6*60*1000;
-async function run({stage,bin,args,cwd,runner=execute,onDiagnostic=async()=>{},env={},signal}){
+async function run({stage,bin,args,cwd,runner=execute,onDiagnostic=async()=>{},env={},signal,reportFailure=true}){
  const command=commandFor(bin,args),cmd=command.bin,commandArgs=command.args,options={cwd,timeout:RUN_TIMEOUT,maxBuffer:LIMIT,windowsHide:true,shell:false,
   signal,env:{...process.env,CI:'1',GIT_TERMINAL_PROMPT:'0',...env}};
  try{
@@ -65,7 +65,7 @@ async function run({stage,bin,args,cwd,runner=execute,onDiagnostic=async()=>{},e
   return {stdout,stderr};
  }catch(error){
   const record=diagnostic.capture({stage,bin:cmd,args:commandArgs,cwd,stdout:error.stdout,stderr:error.stderr,error});
-  await onDiagnostic(record);
+  if(reportFailure)await onDiagnostic(record);
   let message=stage+' failed. Download the error log for command output.';
   if(error.code==='ENOENT')message=cmd+' was not found. Install its official runtime/SDK, restart VS Code, and retry. No system software was installed automatically.';
   const failure=Error(message);failure.diagnosticLogs=record;
@@ -167,17 +167,23 @@ async function installNpmWithCacheRecovery(options,onProgress){
   const override=Object.entries(selected).map(([name,version])=>name+'@'+version);
   const plan=override.length?['install','--no-save','--package-lock=false','--ignore-scripts','--include=optional','--include=dev','--no-audit','--no-fund',...override]:args;
   try{
-   const result=await run({...options,stage:override.length?'npm install (compatible recovery)':stage,bin:'npm',args:plan,env});
+   // Report failed installs after combining command output and dependency evidence.
+   const result=await run({...options,stage:override.length?'npm install (compatible recovery)':stage,bin:'npm',args:plan,env,reportFailure:false});
    return {...result,policySelections:[...policySelections.values()]};
   }
   catch(error){
-   if(error.cancelled||options.signal?.aborted)throw error;
-   const details=String(error.diagnosticLogs||error.message||error),denial=policyRecovery.parse403(details);
+   const details=String(error.diagnosticLogs||error.message||error);
+   if(error.cancelled||options.signal?.aborted){
+    if(error.diagnosticLogs)await options.onDiagnostic?.(details);
+    throw error;
+   }
+   const denial=policyRecovery.parse403(details);
    const evidence=recovery.npmAccessEvidence(details,declared,options.stack);
    const failure=evidence.category==='registry-denial'||evidence.category==='authentication'||evidence.category==='not-found-or-restricted'?null:recovery.parseFailure('npm',details);
    const summary='--- npm dependency access evidence (AI advisory) ---\n'+JSON.stringify(evidence)+'\n';
    error.diagnosticLogs=details+'\n'+summary;
-   await (options.onDiagnostic||(()=>{}))(summary);
+   await options.onDiagnostic?.(error.diagnosticLogs);
+   if(options.signal?.aborted)throw error;
    await recovery.record({manager:'npm',package:failure?.package||evidence.package||'',version:failure?.version||evidence.version||'',kind:failure?'version':'failure',error:details,evidence},{file:options.historyFile});
    if(evidence.category==='registry-denial')await onProgress('Recorded registry denial '+evidence.code+' for '+(evidence.package||'unidentified package')+'. AI can use this evidence for approved stack recommendations; no registry bypass.');
    if(denial&&Object.prototype.hasOwnProperty.call(declared,denial.package)){
