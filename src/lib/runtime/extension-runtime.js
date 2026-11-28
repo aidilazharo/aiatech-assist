@@ -4914,6 +4914,11 @@ async function publishPreparedBRs(msg){
   ...(preview?.fieldPlansHash!==sha(JSON.stringify(jiraPreviewFieldPlans))?['Field plan changed']:[])
  ];
  const refreshReasons=previewIssues();
+ const reviewedPreview=preview;
+ const reviewedRevision=msg.revision;
+ const reviewedReady=session?.phase==='ready'&&!!preview&&preview.revision===reviewedRevision&&(!preview.projectId||preview.projectId===projectId)&&!preview.conflicts?.length;
+ // The visible button is the approval gesture; show activity while preflight runs.
+ await postBAPreparation(projectId,{phase:'publishing',stage:'publish',error:''});
  if(refreshReasons.length){
   if(typeof recordBAProcess==='function')await recordBAProcess({stage:'publish',action:'refresh-publication-preview',status:'running',details:refreshReasons.join('; ')});
 
@@ -4945,22 +4950,34 @@ async function publishPreparedBRs(msg){
    await notice('Approved and Published: '+confirmed+' existing Jira BR Epic(s) verified. No duplicate issues created.');
    return;
   }
-  await postBAPreparation(projectId,{phase:'running',stage:'jira',error:''});
+  await postBAPreparation(projectId,{phase:'publishing',stage:'jira',error:''});
   const refreshed=await prepareBRJiraPreview({automatic:true});
   if(activeProject?.id!==projectId)throw Error('Project changed during publication preview refresh.');
   register=await brWorkflow.load(registry,projectId);
   if(refreshed.revision!==register.revision||refreshed.fieldPlansHash!==sha(JSON.stringify(jiraPreviewFieldPlans)))
    throw Error('Business Requirements changed during publication verification. Refresh affected artifacts.');
   preview=refreshed;
-  session=await postBAPreparation(projectId,{phase:refreshed.conflicts.length?'draft':'ready',stage:'jira',preview:refreshed,sourceNotes:refreshed.sourceNotes,reopenSkipped:refreshed.reopenSkipped||[],error:refreshed.conflicts[0]||''});
+  session=await postBAPreparation(projectId,{phase:refreshed.conflicts.length?'draft':'publishing',stage:'jira',preview:refreshed,sourceNotes:refreshed.sourceNotes,reopenSkipped:refreshed.reopenSkipped||[],error:refreshed.conflicts[0]||''});
   if(typeof dashboard!=='undefined')await dashboard?.webview.postMessage({type:'brUpdated',register});
   if(refreshed.conflicts.length){
    await notice('Jira preview refreshed; review the remaining publication conflicts.');
    return;
   }
-  // Continue to the explicit confirmation below using the freshly verified
-  // remaining plan. Never silently return to Ready or create already linked issues.
-  if(typeof recordBAProcess==='function')await recordBAProcess({stage:'publish',action:'refresh-publication-preview',status:'completed',details:preview.changes.length+' remaining Jira changes verified; awaiting approval.'});
+  // Refreshing an expired verification does not require another approval if
+  // the displayed revision, destination, plan and field content are identical.
+  // A genuinely changed plan must be presented before a new explicit click.
+  const unchanged=reviewedReady&&reviewedPreview.revision===preview.revision&&
+   reviewedPreview.planHash===preview.planHash&&reviewedPreview.fieldPlansHash===preview.fieldPlansHash&&
+   reviewedPreview.site===preview.site&&reviewedPreview.jiraProject===preview.jiraProject&&
+   JSON.stringify(reviewedPreview.reopenRoots||[])===JSON.stringify(preview.reopenRoots||[])&&
+   JSON.stringify(reviewedPreview.reopenRows||[])===JSON.stringify(preview.reopenRows||[])&&
+   JSON.stringify(reviewedPreview.reopenSkipped||[])===JSON.stringify(preview.reopenSkipped||[]);
+  if(!unchanged){
+   await postBAPreparation(projectId,{phase:'ready',stage:'jira',error:''});
+   await notice('Jira preview changed. Review the updated work items before publishing.');
+   return;
+  }
+  if(typeof recordBAProcess==='function')await recordBAProcess({stage:'publish',action:'refresh-publication-preview',status:'completed',details:preview.changes.length+' remaining Jira changes reverified under the original button approval.'});
  }
  if(typeof baAutomatic!=='undefined'){
   const issues=baAutomatic.publicationIssues(register);
@@ -4974,16 +4991,10 @@ async function publishPreparedBRs(msg){
  const scope=new Set([...preview.changes.map(item=>item.path.split('/')[0]),...preview.reopenRoots]);
  for(const id of scope)await requireBAOwner('ba-br-'+id);
  const actor=await verifiedBAActor();
- const reopenLines=preview.reopenRows.map(row=>row.key+'  '+row.from+' → '+row.to);
- const retired=preview.changes.filter(item=>item.action==='retire').map(item=>item.key);
  const skipped=[...(preview.reopenSkipped||[])];
- const action='Approved and Publish';
- const decision=await uiWarning(action+' for '+scope.size+' Business Requirement(s)?\n\n'+preview.changes.length+
-  ' Jira issue change(s), '+reopenLines.length+' status reset(s), and '+skipped.length+' status reset(s) skipped.',
-  {modal:true,detail:[reopenLines.length?'Move to To Do:\n'+reopenLines.join('\n'):'',retired.length?'Mark obsolete:\n'+retired.join('\n'):'',
-   skipped.length?'Jira status warnings (status unchanged):\n'+skipped.map(row=>row.message).join('\n'):'',preview.sourceNotes?.length?'BR findings for follow-up:\n'+preview.sourceNotes.join('\n'):''].filter(Boolean).join('\n\n').slice(0,14000)},action);
- if(decision!==action){if(typeof recordBAProcess==='function')await recordBAProcess({stage:'publish',action:'publication-confirmation',status:'cancelled',details:'User did not confirm the reviewed Jira plan.'});await postBAPreparation(projectId,{phase:'ready'});return;}
- if(activeProject?.id!==projectId||baPreparationRun||jiraSyncBusy)throw Error('The project or operation changed during Jira confirmation.');
+ // Approved and Publish was clicked in the ready BA workspace. No second
+ // confirmation is necessary; the existing preflight and binding remain mandatory.
+ if(!reviewedReady||activeProject?.id!==projectId||baPreparationRun||jiraSyncBusy)throw Error('The project or reviewed plan changed before Jira publication.');
  const token=await getAtlassianToken(activeProject);
  const fresh=await baJiraRepublish.preview(register,preview.reopenRoots,{...reopenServices(register,config,token),retiring:preview.changes.filter(item=>item.action==='retire').map(item=>item.path)});
  if(fresh.blocked.length)throw Error('Jira identity or status could not be verified: '+fresh.blocked.join('; '));
@@ -4998,7 +5009,7 @@ async function publishPreparedBRs(msg){
  approvedJiraPreviewRevision=saved.revision;
  const items=brWorkflow.plan(saved);
  approvedJiraPreviewBinding=sha(JSON.stringify({atgvProjectId:projectId,site:preview.site,project:config.get('jira.projectKey'),actor,items,fields:jiraPreviewFieldPlans}));
- if(typeof recordBAProcess==='function')await recordBAProcess({stage:'publish',action:'publication-confirmation',status:'confirmed',details:items.length+' remaining Jira changes approved.'});
+ if(typeof recordBAProcess==='function')await recordBAProcess({stage:'publish',action:'publication-confirmation',status:'confirmed',details:items.length+' remaining Jira changes approved by the Approved and Publish button.'});
  await postBAPreparation(projectId,{phase:'publishing',stage:'publish',error:''});
  try{
   await syncApprovedBRs(saved.revision,{confirmed:true,projectId,roots:preview.reopenRoots,skipped});
