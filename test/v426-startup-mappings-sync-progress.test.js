@@ -56,6 +56,8 @@ test('startup mapping renderer switches project scope, preserves selections and 
 
  projects.splice(1);page.render();assert.equal(node('overviewJiraProjectKey').value,'AA');
  projects.splice(0);page.render();assert.equal(node('overviewJiraProjectKey').value,'');assert.equal(node('overviewConfluenceSpaceKey').disabled,true);
+ page.verify(false);page.render();assert.equal(node('overviewJiraProjectKey').disabled,false);assert.equal(node('overviewConfluenceSpaceKey').disabled,false);
+ mappings['']={jira:{key:'DEFAULT'},confluence:{key:'DOCS'}};page.render();assert.equal(node('overviewJiraProjectKey').value,'DEFAULT');assert.equal(node('overviewConfluenceSpaceKey').value,'DOCS');
 });
 
 test('guide token help uses a modal without raw URLs; startup icons open official sites directly',()=>{
@@ -133,4 +135,19 @@ test('edited startup key is staged until Test & Save instead of opening another 
  edit.edit(input,'jira');assert.equal(input.value,' new ');assert.equal(edit.draft().values[input.id],' new ');
  input.dataset.projectId='other';input.value='WRONG';edit.edit(input,'jira');assert.equal(edit.draft().values[input.id],' new ');
  input.dataset.projectId='p';input.disabled=true;input.value='DENIED';edit.edit(input,'jira');assert.equal(edit.draft().values[input.id],' new ');
+});
+
+
+test('empty startup project scope stages Jira and Confluence defaults for verification',()=>{
+ const a=ui.indexOf('function editStartupMapping('),b=ui.indexOf('for(const [id,kind]',a);
+ const c=ui.indexOf('function startupMappingPayload(){'),d=ui.indexOf('function updateStartupRepositoryPreview(){',c);
+ const nodes={overviewJiraProjectKey:{id:'overviewJiraProjectKey',dataset:{projectId:'',savedKey:''},value:' new ',disabled:false},overviewConfluenceSpaceKey:{id:'overviewConfluenceSpaceKey',dataset:{projectId:'',savedKey:''},value:' docs ',disabled:false}};
+ const page=new Function('$','startupMappingProjectId','let startupMappingDraft=null;'+ui.slice(a,b)+ui.slice(c,d)+';return {edit:editStartupMapping,payload:startupMappingPayload};')(id=>nodes[id],'');
+ page.edit(nodes.overviewJiraProjectKey,'jira');page.edit(nodes.overviewConfluenceSpaceKey,'confluence');
+ assert.deepEqual(page.payload(),{projectId:'',values:{jira:'NEW',confluence:'DOCS'}});
+ assert.ok(host.includes("if(mapping.projectId==='')return saveStartupDefaultMappings(mapping);"));
+ const save=host.slice(host.indexOf('async function saveStartupDefaultMappings('),host.indexOf('async function saveStartupProjectMappings('));
+ assert.ok(save.includes('validateProjectConnection({kind,key,config,token})'));
+ assert.ok(save.indexOf('validateProjectConnection')<save.indexOf('persistConnectionSettings'));
+ assert.ok(save.includes('published or pending work'));
 });
