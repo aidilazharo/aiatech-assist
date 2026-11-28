@@ -173,6 +173,13 @@ async function installNpmWithCacheRecovery(options,onProgress){
   catch(error){
    if(error.cancelled||options.signal?.aborted)throw error;
    const details=String(error.diagnosticLogs||error.message||error),denial=policyRecovery.parse403(details);
+   const evidence=recovery.npmAccessEvidence(details,declared,options.stack);
+   const failure=recovery.parseFailure('npm',details);
+   const summary='--- npm dependency access evidence (AI advisory) ---\n'+JSON.stringify(evidence)+'\n';
+   error.diagnosticLogs=details+'\n'+summary;
+   await (options.onDiagnostic||(()=>{}))(summary);
+   await recovery.record({manager:'npm',package:evidence.package||failure?.package||'',version:evidence.version||failure?.version||'',kind:failure?'version':'failure',error:details,evidence},{file:options.historyFile});
+   if(evidence.category==='registry-denial')await onProgress('Recorded registry denial '+evidence.code+' for '+(evidence.package||'unidentified package')+'. AI can use this evidence for approved stack recommendations; no registry bypass.');
    if(denial&&Object.prototype.hasOwnProperty.call(declared,denial.package)){
     const ctx=await scope(denial.package);
     if(policyRecovery.matches(ctx,denial)){
@@ -181,8 +188,6 @@ async function installNpmWithCacheRecovery(options,onProgress){
      await choosePolicy(ctx,denial.version);continue;
     }
    }
-   const failure=recovery.parseFailure('npm',details);
-   await recovery.record({manager:'npm',package:failure?.package||'',version:failure?.version||'',kind:failure?'version':'failure',error:details},{file:options.historyFile});
    if(!failure||!Object.prototype.hasOwnProperty.call(declared,failure.package))throw error;
    const ctx=await scope(failure.package);
    if(ctx){await policyRecovery.record(ctx,failure.version,'rejected');await choosePolicy(ctx,failure.version);}
@@ -304,7 +309,7 @@ async function inspectExistingNpm(cwd,{runner=execute,onDiagnostic=async()=>{},s
 async function ensureForTarget(root,target,{runner=execute,onDiagnostic=async()=>{},onProgress=async()=>{},installMode='auto',signal,historyFile,allowManifestRecovery=false}={}){
  if(!target||!['npm','dotnet','maven'].includes(target.kind))throw Error('Unsupported project dependency manager.');
  const cwd=await directory(root,target.relative||'');
- const options={cwd,runner,onDiagnostic,signal,historyFile};
+ const options={cwd,runner,onDiagnostic,signal,historyFile,stack:(await fs.readFile(path.join(root,'atgv.bootstrap.json'),'utf8').then(JSON.parse,()=>null))?.stacks?.[0]||'custom'};
  if(target.kind==='npm'&&!['auto','fresh'].includes(installMode))throw Error('Unsupported npm dependency installation mode.');
  let existingRuntime=null;
  if(target.kind==='npm')await onProgress('Scanning existing modules: '+(target.relative||'repository root')+'…');
@@ -359,6 +364,24 @@ async function ensureForTarget(root,target,{runner=execute,onDiagnostic=async()=
    await policyRecovery.record(ctx,version,'dependency-verified');
    await onProgress('Remembered dependency-verified '+ctx.name+'@'+version+'; application startup validation remains separate.');
   }
+  // Positive evidence is written only after module, tree and platform validation.
+  // A local/cache hit is not proof that the registry currently authorizes a package.
+  try{
+   const rows=[],lock=await fs.readFile(path.join(cwd,'package-lock.json'),'utf8').then(JSON.parse,()=>null);
+   for(const name of (await npmManifest(cwd)).slice(0,150)){
+    const file=path.join(cwd,'node_modules',...name.split('/'),'package.json');
+    const pkg=await fs.readFile(file,'utf8').then(JSON.parse,()=>null);
+    if(!pkg||typeof pkg.version!=='string')continue;
+    let registryHost='';
+    const entry=lock?.packages?.['node_modules/'+name]||lock?.dependencies?.[name];
+    if(entry?.version===pkg.version&&entry.resolved)try{const u=new URL(entry.resolved);if(['https:','http:'].includes(u.protocol))registryHost=u.hostname;}catch{}
+    rows.push({package:name,version:pkg.version,registryHost,stack:options.stack});
+   }
+   if(rows.length){
+    await recovery.record({manager:'npm',verifiedNpm:rows},{file:historyFile});
+    await onDiagnostic('--- npm locally verified dependency evidence ---\n'+JSON.stringify(rows)+'\n');
+   }
+  }catch{await onProgress('Dependency verification succeeded; local evidence history could not be saved.');}
   return {kind:'npm',cwd,installed:needsInstall,verified:true,runtime};
  }
  if(target.kind==='dotnet'){
