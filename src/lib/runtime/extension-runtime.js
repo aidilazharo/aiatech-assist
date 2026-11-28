@@ -4503,8 +4503,28 @@ function reopenServices(state,config,token){
  };
 }
 
+// A finished cycle is recognized from durable local publication evidence,
+ // not an in-memory badge, an approved Epic alone, or elapsed progress.
+function baPublicationComplete(register){
+ const active=(register.brs||[]).filter(br=>!br.archivedFromRestart&&br.status!=='retired');
+ const sources=register.sourceDocuments||[];
+ const covered=new Set(register.mappingCompleted?.digests??register.mappingCompleted?.sourceDigests??[]);
+ if(!sources.length||!register.mappingCompleted||sources.some(doc=>!doc.digest||!covered.has(doc.digest))||
+    !register.discoveryRevision||register.reviewRevision!==register.discoveryRevision||
+    Object.values(register.discoveryAnswers||{}).filter(value=>typeof value==='string'&&value.trim()).length<12)return false;
+ if(!active.length||register.baPendingReopen||Object.keys(register.pending||{}).length)return false;
+ if(active.some(br=>br.status!=='approved'||!br.approvedContent||!register.synced?.[br.id]?.key||
+    br.needsRefresh||br.externalReviewRequired||br.roleReviewRequired||br.dependencyReviewRequired||
+    baAutomatic.hasQualityFinding(register,br)))return false;
+ return brWorkflow.plan(register).length===0;
+}
+
 async function postBAPreparation(projectId,properties={}){
  const state={...baPreparationSessions.get(projectId),...properties,projectId};
+ if(properties.phase==='published'){
+  const register=await brWorkflow.load(registry,projectId);
+  state.publishedRevision=baPublicationComplete(register)?register.revision:null;
+ }else if(properties.phase)state.publishedRevision=null;
  baPreparationSessions.set(projectId,state);
  if(activeProject?.id===projectId){
   if(typeof recordBAProcess==='function'&&(properties.phase||properties.stage)){
@@ -10992,6 +11012,9 @@ async function handleDashboardMessage(msg){
         if(!register.sourceDocuments?.length){
          await postBAPreparation(projectId,{phase:'idle',stage:'source',title:'',preview:null,sourceNotes:[],error:''});break;
         }
+        if(baPublicationComplete(register)){
+         await postBAPreparation(projectId,{phase:'published',stage:'publish',preview:null,error:'',title:brPreparationTitle(register)});break;
+        }
         if(session?.preview?.revision===register.revision&&Date.now()-session.preview.verifiedAt<=300000||session?.phase==='draft'){
          await postBAPreparation(projectId);break;
         }
@@ -11011,6 +11034,11 @@ async function handleDashboardMessage(msg){
       case 'baRefreshArtifacts':{
         requireBAWorkspace(msg);
         if(baPreparationRun||baAttentionRun||jiraSyncBusy||baPublishIntent){await postBAPreparation(activeProject.id);break;}
+        const projectId=activeProject.id,register=await brWorkflow.load(registry,projectId);
+        if(activeProject?.id!==projectId)throw Error('Project changed while checking publication state.');
+        if(baPublicationComplete(register)){
+         await postBAPreparation(projectId,{phase:'published',stage:'publish',preview:null,error:'',title:brPreparationTitle(register)});break;
+        }
         await runBRPreparation();
         break;
       }

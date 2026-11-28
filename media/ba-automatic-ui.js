@@ -419,6 +419,9 @@
   if(phase==='publishing'||(phase==='ready'||phase==='published')&&previewCurrent)return 'ready';
   return 'in-progress';
  }
+ function publishedArtifactsLocked(session,register,projectId){
+  return session?.projectId===projectId&&session.phase==='published'&&!!register?.revision&&session.publishedRevision===register.revision;
+ }
  function currentJiraPreview(){
   return !!state?.preview&&state.projectId===activeId&&state.preview.revision===brState?.revision&&Array.isArray(state.preview.conflicts)&&state.preview.conflicts.length===0;
  }
@@ -606,8 +609,9 @@
   const refresh=get('baAutoRefresh'),stop=get('baAutoStop'),publish=get('baAutoPublish');
    const ownership=get('baAutoOwnership');ownership.hidden=!foreignOwners().length;ownership.textContent=ownership.hidden?'':readOnlyMessage();
   get('baAutoProcessLog').disabled=!activeId||baProcessLogPendingProject===activeId;
-  refresh.disabled=sharedReadOnly()||!source()||busy()||unsaved||!!baBusyTask||discoveryImportBusy;
-   refresh.title=foreignOwners().length?readOnlyMessage():'Refresh Affected Artifacts';
+  const publicationComplete=publishedArtifactsLocked(state,brState,activeId);
+  refresh.disabled=sharedReadOnly()||!source()||busy()||unsaved||!!baBusyTask||discoveryImportBusy||publicationComplete;
+  refresh.title=foreignOwners().length?readOnlyMessage():publicationComplete?'All requirements are published. Save new changes to refresh affected artifacts.':'Refresh Affected Artifacts';
   stop.classList.toggle('hidden',phase!=='running');
   const publishLabel=phase==='publishing'?'Publishing…':'Approved and Publish';publish.textContent=publishLabel;
   publish.title=publishLabel;publish.setAttribute('aria-label',publishLabel);
