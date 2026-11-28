@@ -9,16 +9,44 @@ const host=fs.readFileSync(path.join(base,'test/generated/extension-source.txt')
 const ui=fs.readFileSync(path.join(base,'media/start.js'),'utf8');
 const config={get:key=>({'jira.baseUrl':'https://example.atlassian.net','jira.email':'developer@example.org','confluence.baseUrl':'https://example.atlassian.net/wiki'})[key]||''};
 
-test('project modal is accessible and opens from edited project key fields',()=>{
+test('project modal keeps its accessibility controls and startup key edits wait for Test & Save',()=>{
  for(const id of ['overviewJiraProjectKey','overviewConfluenceSpaceKey','projectConnectionKey','projectConnectionTest','projectConnectionSave','projectConnectionModal'])assert.match(host,new RegExp(`id="${id}"`));
  assert.match(host,/role="dialog" aria-modal="true" aria-labelledby="projectConnectionModalTitle"/);
- assert.match(ui,/overviewJiraProjectKey','jira'/);
- assert.match(ui,/overviewConfluenceSpaceKey','confluence'/);
- assert.match(ui,/openProjectConnectionModal\(kind,key\)/);
+ assert.match(ui,/function openProjectConnectionModal\(kind,proposedKey\)/);
  assert.match(ui,/invalidateMappingTest\(\)/);
  assert.match(ui,/send\('testProjectConnectionMapping'/);
  assert.match(ui,/send\('saveProjectConnectionMapping'/);
  assert.match(ui,/m.kind!==mappingModalKind/);
+
+ const segment=(start,end)=>{
+  const from=ui.indexOf(start),to=ui.indexOf(end,from);
+  assert.ok(from>=0&&to>from,start);
+  return ui.slice(from,to);
+ };
+ const node=id=>({id,dataset:{projectId:'p',savedKey:'OLD'},value:'',textContent:'',disabled:false,events:{},
+  addEventListener(event,handler){this.events[event]=handler;}});
+ const nodes=Object.fromEntries(['overviewJiraProjectKey','overviewConfluenceSpaceKey','startupConnectionForm','startupConnectionMessage'].map(id=>[id,node(id)]));
+ const sent=[];
+ const bindStartup=new Function('$','send','openProjectConnectionModal',`
+  const startupMappingProjectId='p';
+  let startupMappingDraft=null,startupVerifying=false,startupConnectionVerified=false,
+   startupConnectionTestFinished=false,startupConnectionCheckPending=false,startupProceedMode='';
+  const renderStartupPage=()=>{},startupPayload=()=>({}),read=()=>'',beginStartupConnectionChecks=()=>1;
+  ${segment('function editStartupMapping(', 'let jiraInventoryRequest=')}
+  ${segment('function startupMappingPayload(){','function updateStartupRepositoryPreview(){')}
+  ${segment("$('startupConnectionForm').addEventListener('submit'", "$('startupProceed').addEventListener('click'")}
+ `);
+ bindStartup(id=>nodes[id],(type,payload)=>sent.push({type,...payload}),()=>assert.fail('Key edits opened the project connection modal'));
+ nodes.overviewJiraProjectKey.value=' new ';
+ nodes.overviewJiraProjectKey.events.input();
+ nodes.overviewConfluenceSpaceKey.value=' docs ';
+ nodes.overviewConfluenceSpaceKey.events.change();
+ assert.deepEqual(sent,[],'Key edits must wait for form submission');
+
+ nodes.startupConnectionForm.events.submit({preventDefault(){}});
+ assert.equal(sent.length,1);
+ assert.equal(sent[0].type,'startupTestConnections');
+ assert.deepEqual(sent[0].projectMappings,{projectId:'p',values:{jira:'NEW',confluence:'DOCS'}});
 });
 
 test('project mappings are saved only after host-side permission proof on the same project and key',()=>{
