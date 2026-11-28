@@ -2336,6 +2336,7 @@ async function dashboardState(){
   const mappingView=require('../../overview-connections').overviewConnections;
   const projectConnections=mappingView(openingFlow.phase==='open'?activeProject:null,extensionSettings,cfg());
   const startupProjectMappings=Object.fromEntries(projects.map(project=>[project.id,mappingView(project,extensionSettings,cfg())]));
+  startupProjectMappings['']={jira:{key:extensionSettings.jira?.projectKey||'',source:'extension'},confluence:{key:extensionSettings.confluence?.spaceKey||'',source:'extension'}};
   const roleSettings=openingFlow.phase==='open'&&activeProject?await getRoleSettings(registry,activeProject.id):null;
   const timeline=openingFlow.phase==='open'&&activeProject?await readTimeline(registry,activeProject.id):null;
   const aiService=openingFlow.phase==='open'&&activeProject?await aiStatus():null;
@@ -2529,8 +2530,41 @@ async function projectMappingTarget(msg){
   if(!await storedStartupVerification())throw Error('Verify Atlassian and GitHub connections before changing a project mapping.');
   return registry.read(msg.projectId);
 }
+async function saveStartupDefaultMappings(mapping){
+ if(openingFlow.phase!=='search'||openingLocked||activeProject||!registry||!vscode.workspace.isTrusted)throw Error('Return to the connections screen before changing default keys.');
+ const generation=openingGeneration,epoch=activationEpoch,projectRegistry=registry,proof=await storedStartupVerification();
+ if(!proof)throw Error('Verify Atlassian and GitHub connections before saving default keys.');
+ const entries=Object.entries(mapping.values||{});
+ if(!entries.length||entries.length>2||entries.some(([kind])=>!['jira','confluence'].includes(kind)))throw Error('Invalid default connection keys.');
+ const baseline=extensionSettings,settings={...baseline},config=effectiveConfig(null),token=await readToken(globalSecretKey('atlassian'),globalCredentialEndpoint('atlassian')),records={};
+ if(!token)throw Error('Save the Atlassian token before testing default keys.');
+ // Defaults must never silently redirect an already published project.
+ const projects=await projectRegistry.list();
+ for(const [kind,value] of entries){
+  const key=normalizeMapping(kind,value);
+  const previous=String(config.get(kind==='jira'?'jira.projectKey':'confluence.spaceKey')||'').trim().toUpperCase();
+  if(previous!==key){
+   for(const project of projects){
+    if(kind==='jira'&&!project.settings?.jira?.projectKey){
+     const register=await brWorkflow.load(projectRegistry,project.id);
+     if(Object.values(register.synced||{}).some(x=>x?.key)||Object.keys(register.pending||{}).length)throw Error('An existing project inherits the Jira default and has published or pending work. Select that project and reconcile its mapping first.');
+    }
+    if(kind==='confluence'&&!project.settings?.confluence?.spaceKey&&previous)throw Error('An existing project inherits the Confluence default. Select the project before changing its space.');
+   }
+  }
+  const outcome=await validateProjectConnection({kind,key,config,token});
+  if(kind==='jira')settings.jira={...settings.jira,projectKey:key,...(previous!==key?{jql:''}:{})};
+  else settings.confluence={...settings.confluence,spaceKey:key,spaceId:outcome.id,spaceName:outcome.name,...(previous!==key?{parentPageId:''}:{})};
+  records[kind]={key,source:'extension'};
+ }
+ if(generation!==openingGeneration||epoch!==activationEpoch||projectRegistry!==registry||activeProject||extensionSettings!==baseline||(await storedStartupVerification())?.signature!==proof.signature||await readToken(globalSecretKey('atlassian'),globalCredentialEndpoint('atlassian'))!==token)throw Error('Connection settings changed during testing. No default keys saved.');
+ await persistConnectionSettings({extension:settings});
+ pendingProjectMappingTests.clear();approvedJiraPreviewRevision=null;approvedJiraPreviewBinding=null;
+ return {projectId:'',records};
+}
 async function saveStartupProjectMappings(mapping){
  if(!mapping)return null;
+ if(mapping.projectId==='')return saveStartupDefaultMappings(mapping);
  const generation=openingGeneration,epoch=activationEpoch,projectRegistry=registry;
  const project=await projectMappingTarget(mapping);
  const entries=Object.entries(mapping.values||{});
