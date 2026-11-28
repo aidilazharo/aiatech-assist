@@ -132,3 +132,35 @@ test('existing modules inspection checks full tree offline and rejects missing o
  const abort=new AbortController();abort.abort();
  await assert.rejects(helper.inspectExistingNpm(root,{runner,signal:abort.signal}),/stopped/);
 }));
+
+
+test('Catalog 0.0.11 React starter installs online without importing Windows packages',async()=>fixture(async root=>{
+ await manifest(root,{dependencies:{react:'^19',express:'^4.21.0'}});
+ await fs.writeFile(path.join(root,'atgv.bootstrap.json'),JSON.stringify({source:'github-main-catalog',stacks:['react'],catalogVersion:'0.0.11'}));
+ const legacy=path.join(root,'vendor','windows-x64');
+ await fs.mkdir(legacy,{recursive:true});
+ await fs.writeFile(path.join(legacy,'bundle-policy.json'),'{invalid legacy policy');
+ const commands=[],fake=await fakeNpm(root,commands);
+ let installs=0;
+ const result=await helper.ensureForTarget(root,{kind:'npm',relative:''},{runner:async(bin,args,opts)=>{
+  const [,logicalArgs]=logicalCommand(bin,args);
+  if(logicalArgs[0]==='install'||logicalArgs[0]==='ci'){
+   installs++;
+   assert.equal(opts.env.npm_config_offline,'false');
+   assert.equal(opts.env.NPM_CONFIG_OFFLINE,'false');
+   assert.ok(!logicalArgs.includes('--offline'));
+  }
+  return fake(bin,args,opts);
+ }});
+ assert.equal(installs,1);
+ assert.equal(result.verified,true);
+ assert.equal(result.installed,true);
+ assert.deepEqual(await helper.missingNpmPackages(root),[]);
+}));
+
+test('Application dependency and runtime flows do not require legacy offline packs',async()=>{
+ for(const name of ['stack-dependency-helper.js','developer-git.js','architect-custom-fullstack.js','architect-custom-workflow.js','architect-repository.js']){
+  const code=await fs.readFile(path.join(__dirname,'../src',name),'utf8');
+  assert.doesNotMatch(code,/library-offline-dependencies|windows-dependency-bundle|bundle-policy\.json/);
+ }
+});
