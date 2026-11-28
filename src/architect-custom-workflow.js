@@ -88,10 +88,6 @@ async function installAndRun(root,{expectedSha='',relative,previewUrl='',onProgr
   // Local application edits are valid development state: do not stash, reset,
   // switch branches or commit them behind the user's back. Run in-place instead.
   const dirty=inspection.clean!==true;
-  // Bundled Windows projects use the normal checkout and ephemeral mock overlay;
-  // do not switch away from the branch that receives dependency bundles.
-  const bundlePolicy=process.platform==='win32'&&process.arch==='x64'?await fs.readFile(path.join(key,'vendor','windows-x64','bundle-policy.json'),'utf8').then(JSON.parse,error=>{if(error.code==='ENOENT')return null;throw error;}):null;
-  const preserveCheckout=bundlePolicy?.schema===1&&bundlePolicy.required===true&&bundlePolicy.platform==='win32'&&bundlePolicy.arch==='x64';
   if(driver.localLogs().running)throw Error('Stop the currently managed application before Install & Run.');
   const chosen=selectPreviewTarget(inspection,relative);
   if(!chosen){
@@ -113,18 +109,6 @@ async function installAndRun(root,{expectedSha='',relative,previewUrl='',onProgr
   // the detected frontend root, never the NestJS health endpoint.
   const selectedUrl=relative===chosen.relative&&previewUrl?stack.loopbackPreview(previewUrl):null;
   const url=selectedUrl&&new URL(selectedUrl).pathname==='/'&&new URL(selectedUrl).port===new URL(chosen.previewUrl).port?selectedUrl:stack.loopbackPreview(chosen.previewUrl);
-  if(preserveCheckout&&bundlePolicy.applications?.includes(chosen.relative)){
-   const runtime=require('./platform-process'),options={cwd:path.join(key,chosen.relative),signal:state.controller.signal,onProgress:message=>report(12,1,message)};
-   await report(11,1,'Checking Windows x64 Node.js 24 runtime before installing modules…');
-   try{await runtime.resolveWindowsNode24(options);}
-   catch(error){
-    cancelled(state);
-    if(error.code!=='ATGV_NODE24_REQUIRED'||typeof onRuntimeMissing!=='function')throw error;
-    if(!await onRuntimeMissing(error,options))throw error;
-    cancelled(state);
-    await runtime.resolveWindowsNode24(options);
-   }
-  }
   const analysis=await repairs.analyse(key,inspection);
   if(typeof onAiReview==='function'){
    await report(17,1,'1/6 AI reviewing application architecture and blockers (advisory only)…',true);
@@ -133,11 +117,9 @@ async function installAndRun(root,{expectedSha='',relative,previewUrl='',onProgr
    await report(21,1,'1/6 Repository analysis finished. Continuing with verified local actions…');
   }
   cancelled(state);
-  await report(24,2,preserveCheckout?'2/6 Keeping the project Git branch for future pulls…':dirty?'2/6 Preserving local edits and running in-place (no stash, reset, branch switch, or commit)…':'2/6 Preparing isolated local fix branch; main remains untouched…');
+  await report(24,2,dirty?'2/6 Preserving local edits and running in-place (no stash, reset, branch switch, or commit)…':'2/6 Preparing isolated local fix branch; main remains untouched…');
   let branch=inspection.branch;
-  if(preserveCheckout){
-   await report(45,3,'3/6 Using current Git checkout and ephemeral preview overlay; no local fix branch.');
-  }else if(dirty){
+  if(dirty){
    await report(45,3,'3/6 Existing uncommitted files are preserved. No Git operations will modify this checkout.');
   }else if(/^fix\/atgv-custom-stack-[a-f0-9]{10}$/.test(branch)){
    await assertPreviewScaffold(key);
@@ -154,7 +136,7 @@ async function installAndRun(root,{expectedSha='',relative,previewUrl='',onProgr
   if(after.branch!==branch||!after.sha||(!dirty&&!after.clean)||
      (dirty&&after.sha!==inspection.sha)||(!dirty&&branch===inspection.branch&&after.sha!==inspection.sha))
    throw Error('Local branch/revision verification failed. No service was started.');
-  if(!dirty&&!preserveCheckout)await assertPreviewScaffold(key);
+  if(!dirty)await assertPreviewScaffold(key);
   const fullStackPair=fullStack.detectPair(after);
   const hasBackendEnv=fullStackPair ? await fullStack.hasEnvironment(key,fullStackPair.backend) : false;
   let runMode=fullStack.modeForPair(fullStackPair,hasBackendEnv,fullStackMode);
