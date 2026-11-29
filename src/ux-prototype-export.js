@@ -7,7 +7,7 @@ function htmlEscape(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&'
 function safeJson(value){return JSON.stringify(value).replace(/</g,'\\u003c').replace(/>/g,'\\u003e').replace(/&/g,'\\u0026').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');}
 function renderRepository(record,options={}){
  const screens=record.prototype.screens;
- const contract=screens.length===1?require('./ux-screen-contract').derive(screens[0],record.repositorySource):null;
+ const contract=screens.length===1?require('./ux-screen-contract').resolve(screens[0],record.repositorySource):null;
  if(contract)return require('./ux-crud-preview').render(contract,{safeJson,htmlEscape,contrast:repositoryStyle.contrast,key:safeKey(record.key)});
  const source=record.repositorySource,p=repositoryStyle.palette(source),key=safeKey(record.key);
  const data={source:{repository:String(source.repository||'').slice(0,200),branch:String(source.branch||'').slice(0,120),sha:String(source.sha||'').slice(0,64),styleEvidence:(source.style?.evidence||[]).slice(0,12).map(x=>String(x).slice(0,200))},screens:record.prototype.screens.slice(0,500).map(s=>({name:String(s.name||'Screen').slice(0,150),purpose:String(s.purpose||'').slice(0,800),components:(s.components||[]).slice(0,24).map(x=>String(x).slice(0,230)),interactions:(s.interactions||[]).slice(0,24).map(x=>String(x).slice(0,260))}))};
