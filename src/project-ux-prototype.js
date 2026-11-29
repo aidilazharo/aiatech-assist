@@ -19,6 +19,7 @@ function cleanScreen(screen,key,index,storyKey){return {
  purpose:String(screen.purpose||'').slice(0,800),
  components:(screen.components||[]).slice(0,24).map(x=>String(x).slice(0,230)),
  interactions:(screen.interactions||[]).slice(0,24).map(x=>String(x).slice(0,260)),
+ ...(Object.hasOwn(screen,'visualContract')?{visualContract:require('./ux-screen-contract').validate(screen.visualContract,screen)}:{}),
  jiraKey:key,storyKey,sourceJiraKeys:[key]
 };}
 function contribution(record){
