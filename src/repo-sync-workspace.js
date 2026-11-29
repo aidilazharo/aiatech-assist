@@ -409,7 +409,7 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
  async function postSavedRepos(kind){
   const entries=[];
   for(const repo of knownRepos(kind)){
-   entries.push({safeUrl:repo.webUrl,repo:repo.name,credentialSaved:!!(await secrets?.get?.(patKey(kind,repo)))});
+   entries.push({safeUrl:repo.webUrl,repo:repo.name,credentialSaved:!!(await secrets?.get?.(patKey(kind,repo))||await sharedCredential())});
   }
   await post({type:'repoSyncSavedList',kind,entries});
  }
@@ -426,7 +426,7 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
    await postSavedRepos(kind);
    const repo=safeStoredRepo(preferences?.get?.(urlKeys[kind],''))||(kind==='Source'&&profile==='library'&&preferences?.get?.(listKeys[kind],null)===null?safeStoredRepo(LIBRARY_SOURCE):null);
    if(!repo)continue;
-   const credentialSaved=!!(await secrets?.get?.(patKey(kind,repo)));
+   const credentialSaved=!!(await secrets?.get?.(patKey(kind,repo))||await sharedCredential());
    await post({type:'repoSyncSaved',kind,safeUrl:repo.webUrl,repo:repo.name,credentialSaved});
   }
  }
@@ -467,8 +467,18 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
   return {key,token:String(token).trim(),save:!saved||!!repo.token};
  }
  async function verifiedPat(kind,repo){
-  const credentials=await readPat(kind,repo);
-  const access=await testConnection(repo,credentials.token,kind);
+  let credentials=await readPat(kind,repo);
+  let access;
+  try{access=await testConnection(repo,credentials.token,kind);}
+  catch(error){
+   if(!credentials.shared)throw error;
+   // A shared account may lack access to a particular repository. Only accept
+   // an explicitly entered alternative, and verify it before storing it.
+   const token=await vscode.window.showInputBox({title:'GitHub '+kind+' repository credential',prompt:'The shared GitHub connection could not access '+repo.name+'. Enter an authorized repository-specific PAT, or cancel.',password:true,ignoreFocusOut:true,validateInput:value=>value&&value.trim().length>=20?null:'Enter a PAT of at least 20 characters.'});
+   if(!token)throw error;
+   credentials={key:credentials.key,token:String(token).trim(),save:true,shared:false};
+   access=await testConnection(repo,credentials.token,kind);
+  }
   if(credentials.save)await secrets.store(credentials.key,credentials.token);
   return {...credentials,access};
  }
