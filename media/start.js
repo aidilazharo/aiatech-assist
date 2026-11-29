@@ -10551,11 +10551,6 @@ requestNetworkHealth();
  * Legacy controls remain mounted but are hidden and never receive independent
  * state. Only the host resolves the selected page, ownership and revision. */
 let atgvIndependentBRSession=null;
-function atgvIndependentBRRoot(){
- const page=$('discoveryView');let root=$('atgvIndependentBR');
- if(!root){root=document.createElement('section');root.id='atgvIndependentBR';root.className='atgv-independent-br';page.append(root);}
- return root;
-}
 function atgvIndependentBRClose(sendClose=false){
  const session=atgvIndependentBRSession;if(!session)return;
  atgvIndependentBRSession=null;
@@ -10568,7 +10563,7 @@ function atgvIndependentBRRender(message){
   vscode.postMessage({type:'atgvIndependentBRAnswer',session:message.session,projectId:message.projectId,close:true});return;
  }
  if(atgvIndependentBRSession&&atgvIndependentBRSession.session!==message.session)atgvIndependentBRClose(true);
- const root=atgvIndependentBRRoot(),page=$('discoveryView');
+ const root=$('atgvIndependentBR'),page=$('discoveryView');
  atgvIndependentBRSession=message;page.dataset.independentBr='true';root.hidden=false;
  if(view!=='discovery')setView('discovery');
  root.replaceChildren();let sent=false;
