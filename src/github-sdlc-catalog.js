@@ -766,10 +766,10 @@ async function syncGitCatalogCheckout(workspace, remoteUrl, repository, token=''
         if (!existing.isDirectory() || existing.isSymbolicLink()) throw Error('Existing library is not a safe directory.');
         const origin = await git(target, ['remote', 'get-url', 'origin']);
         if (!sameGitRemote(origin, remoteUrl)) {
-            // Only the approved mirror-to-public fallback may switch origins. Keep the entire old checkout, including local edits and Git history.
+            // Only the two approved Library sources may switch origins. Keep the entire old checkout, including local edits and Git history.
             const fallback=require('./lib/updates/library-source-fallback');
-            if(options.allowApprovedFallback===true&&options.expectedSha&&sameGitRemote(origin,fallback.PRIMARY)&&sameGitRemote(remoteUrl,fallback.FALLBACK)){
-                const saved=await gitInstalled(workspace,{repositoryUrl:fallback.PRIMARY});
+            if(options.allowApprovedFallback===true&&options.expectedSha&&((sameGitRemote(origin,fallback.PRIMARY)&&sameGitRemote(remoteUrl,fallback.FALLBACK))||(sameGitRemote(origin,fallback.FALLBACK)&&sameGitRemote(remoteUrl,fallback.PRIMARY)))){
+                const saved=await gitInstalled(workspace,{repositoryUrl:sameGitRemote(origin,fallback.PRIMARY)?fallback.PRIMARY:fallback.FALLBACK});
                 const branch=await git(target,['branch','--show-current']);
                 const originalSha=await git(target,['rev-parse','HEAD']);
                 if(!saved?.checkout||saved.sha!==originalSha||branch!=='main')throw Error('Original Library checkout could not be verified. No files changed.');
