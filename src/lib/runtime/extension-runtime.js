@@ -13301,7 +13301,7 @@ function activate(ctx){
     await recordStartupDiagnostic({stage:'extension-cache-cleanup',status:'error',detail:error.message});
    }
    await initialize();
-   ctx.subscriptions.push(repoSyncWorkspace.startReleaseSync({preferences:context.globalState,secrets:context.secrets,onLog:report}));
+   ctx.subscriptions.push(repoSyncWorkspace.startReleaseSync({preferences:context.globalState,secrets:context.secrets,sharedCredential:()=>githubIssueAccessToken({interactive:false}),workspaceScope:()=>getWorkspace()?workspaceHash():'',onLog:report}));
   })().catch(e=>{captureLocalIssue('initialization',e);report('Initialization error: '+e.message);uiError('ATGV projects could not load: '+e.message);});
                                                                                            
   const refreshUnifiedArtifacts=async()=>{
@@ -13336,6 +13336,7 @@ function activate(ctx){
    },
    version:require('../../../package.json').version,onLog:report,
    secrets:context.secrets,preferences:context.globalState,workspaceRoot:getWorkspace()?.uri.fsPath||'',
+   sharedCredential:()=>githubIssueAccessToken({interactive:false}),
    planSync:async facts=>{
     // Verified local source-code structures and Git metadata only; never PATs,
     // workspace paths, raw source bodies, README text or secret files.
