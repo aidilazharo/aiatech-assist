@@ -818,11 +818,12 @@
       "id": "UI-21",
       "priority": "P2",
       "area": "BA",
-      "title": "Five-stage BA workflow",
+      "title": "Shared multi-BR interface (four-stage workflow)",
       "status": "in_progress",
       "acceptance": [
         "Unify legacy and independent BR webviews into one five-stage flow; retire single-BR architecture only after publication parity and migration tests.",
-        "No separate independent BR editor tab; verify guided embedded BA workflow, navigation, account isolation and full publishing parity in VS Code."
+        "No separate independent BR editor tab; verify guided embedded BA workflow, navigation, account isolation and full publishing parity in VS Code.",
+        "Use the existing four-stage Business Requirements screen for every selected record. No Independent BRs label, separate tab or screen ownership. Keep record-level permissions and persistent Select BR/New Business Requirements controls. Verify legacy and new record publication parity."
       ],
       "dependsOn": [
         "BR-004",

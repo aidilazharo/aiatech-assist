@@ -28,7 +28,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  const base=baseConfluence(config).replace(/\/$/,'');
  const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
  const jiraKey=String(config.get('jira.projectKey')||'').trim();
- if(!jiraKey)throw Error('Select the Jira project before opening independent BRs.');
+ if(!jiraKey)throw Error('Select the Jira project before opening Business Requirements.');
  const jiraSite=baseAtlassian(config);
  const remoteProject=await requestJson(jiraSite+'/rest/api/3/project/'+encodeURIComponent(jiraKey),auth);
  check();
@@ -100,7 +100,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   });
  }
  async function generate(row){
-  return busy('Generating independent requirements',async({signal,verify})=>{
+  return busy('Generating requirements',async({signal,verify})=>{
    const raw=await ai(workflow.promptForGeneration(row.state.answers,[]),600000,{json:true,signal});verify();
    return store.save(row.pageId,row.revision,'generate',{requirements:workflow.parseGenerated(raw)},actor);
   });
@@ -116,7 +116,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   await guard();const file=picked[0].fsPath,stat=await fs.lstat(file);
   if(!stat.isFile()||stat.isSymbolicLink()||stat.size>12*1024*1024)throw Error('Select a regular source file of 12 MB or less.');
   const saved=await store.attach(row.pageId,row.revision,path.basename(file),await fs.readFile(file),actor,{replace});
-  await notify('Independent BR source verified: '+saved.state.id);
+  await notify('BR source verified: '+saved.state.id);
   // Upload automatically maps the source; a mapping failure leaves the source
   // saved and retryable, not an empty or destructive reset.
   try{return await mapAndReview(saved);}catch(error){await notify('Source saved. Discovery mapping can be retried: '+String(error.message||error),true);return saved;}
@@ -127,7 +127,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  }
  async function workspace(row,autoUpload=false,personalOnly=false){
   await guard();row=await store.read(row.pageId);await guard();
-  const personal=row.state.ownerId===actor;
+  let personal=row.state.ownerId===actor;
   if(personalOnly&&(!personal||row.state.archivedAt)){
    if(lastPage===row.pageId){await remember('');lastPage='';}
    await notify('This BR is no longer your active draft. Returning to My BRs.',true);return;
@@ -140,7 +140,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    if((!own||s.archivedAt)&&lastPage===row.pageId){await remember('');lastPage='';}
    if((personal||personalOnly)&&!own&&s.transfer?.to!==actor&&s.transfer?.from!==actor)return;
    if(own&&!s.archivedAt&&lastPage!==row.pageId){await remember(row.pageId);lastPage=row.pageId;}
-   const items=[{label:'View BR details',action:'view'},{label:'Back to BR list',action:'back'}];
+   const items=[{label:'View BR details',action:'view'},{label:'Select BR',action:'back'},{label:'New Business Requirements',action:'new'}];
    if(own&&s.publicationJournal)items.unshift({label:'View publication recovery journal',action:'journal-view'});
    if(writable){
     if(!s.source)items.unshift({label:'Upload business document',action:'upload'});
@@ -161,14 +161,17 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    }else if(own&&s.archivedAt)items.unshift({label:'Restore archived draft',action:'restore'});
    else if(s.transfer?.from===actor)items.unshift({label:'Cancel transfer',action:'cancel'});
    else if(s.transfer?.to===actor)items.unshift({label:'Accept transfer',action:'accept'},{label:'Reject transfer',action:'reject'});
-   const stage=!s.source?0:!discovery.assess(s.answers).canReview?1:!s.review?.confirmed?2:!s.requirements.length?3:4;
-   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,source:s.source?.name||'',id:s.id,
+   const stage=!s.source?0:!s.requirements.length?1:!s.publicationIntent?2:3;
+   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,reviewConfirmed:!!s.review?.confirmed,planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
    if(!choice||choice.action==='back')return;
    try{
     await guard();
     switch(choice.action){
+     case 'new':{
+      row=await store.create();personal=true;await remember(row.pageId);lastPage=row.pageId;row=await upload(row);break;
+     }
      case 'archive':
       if(await confirm('Archive this draft? Its documents and requirements are retained. Other BAs and BRs are unaffected.','Archive draft'))row=await store.save(row.pageId,row.revision,'archive',{},actor);
       break;
@@ -224,7 +227,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       const found=new Map(result.state.reservations.map(r=>[r.root,r.number]));
       await view(['# Shared BR numbering registry','', 'Confluence page: '+result.pageId,'Revision: '+result.revision,'High-water mark: '+result.state.highWater,'',
        ...roots.map(root=>root+' · '+(found.has(root)?'BR-'+String(found.get(root)).padStart(3,'0'):'Not reserved')),
-       '', 'Read-only check. All clients must use the shared registry. Jira publication from independent BRs remains disabled.'].join('\n'));
+       '', 'Read-only check. All clients must use the shared registry. Jira publication for this BR remains disabled.'].join('\n'));
       break;
      }
      case 'jira-preflight-saved':await view(publicationIntent.markdown(s.publicationIntent));break;
@@ -271,8 +274,8 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   }
  }
  if(createImmediately){
-  const row=await store.create();await notify('Independent BR created: '+row.state.id);
-  await workspace(row,openUpload,true);return;
+  const row=await store.create();await notify('Business Requirement created: '+row.state.id);
+  await workspace(row,openUpload,true);
  }
  let firstVisit=true;
  while(!ui.closed){
@@ -282,16 +285,17 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     const {rows,errors}=await store.list();await guard();
     const landing=personalLanding(rows,actor,errors);
     if(lastPage&&!errors.length&&!landing.active.some(row=>row.pageId===lastPage)){await remember('');lastPage='';}
-    if(landing.auto){await workspace(landing.auto,false,true);continue;}
+    // Selection is project-wide; never automatically open a specific draft here.
     if(landing.incoming.length){
      const offer=await pick(landing.incoming.map(row=>({label:row.state.title,description:'Incoming ownership transfer',detail:row.state.id,row})),'Pending ownership transfers');
      if(offer){await workspace(offer.row);continue;}
     }
    }catch(error){await guard();await notify('Could not load personal BRs: '+String(error.message||error),true);}
   }
-  const choice=await pick([{label:'My BRs',action:'mine'},{label:'New Business Requirements',action:'new'},{label:'All BRs',action:'all'},{label:'Transfers',action:'transfers'},{label:'Archived drafts',action:'archived'},{label:'Legacy local-keyed drafts',action:'legacy'},{label:'Shared numbering registry setup (project administrator)',action:'ledger-setup'},...(lastPage?[{label:'Resume last selected independent BR',action:'resume'}]:[])],'Independent Business Requirements');
+  const choice=await pick([{label:'All Business Requirements',action:'all'},{label:'My BRs',action:'mine'},{label:'New Business Requirements',action:'new'},{label:'Transfers',action:'transfers'},{label:'Archived drafts',action:'archived'},{label:'Existing project BR',action:'shared-legacy'},{label:'Older drafts',action:'legacy'},{label:'Shared numbering registry setup (project administrator)',action:'ledger-setup'},...(lastPage?[{label:'Resume last selected BR',action:'resume'}]:[])],'Business Requirements');
   if(!choice)return;
   if(choice.action==='new'){await guard();await workspace(await store.create(),true,true);continue;}
+  if(choice.action==='shared-legacy'){ui.selectLegacy();return;}
   if(choice.action==='resume'){
    try{
     await guard();const row=await store.read(lastPage);await guard();
@@ -333,9 +337,9 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    continue;
   }
   const {rows,errors}=await store.list();
-  if(errors.length)await notify(errors.length+' independent BR record(s) need review; valid BRs remain available.',true);
+  if(errors.length)await notify(errors.length+' BR record(s) need review; valid BRs remain available.',true);
   const visible=rows.filter(r=>choice.action==='archived'?r.mine&&!!r.state.archivedAt:!r.state.archivedAt&&(choice.action==='mine'?r.mine:choice.action==='transfers'?r.state.transfer&&(r.state.transfer.to===actor||r.state.transfer.from===actor):true));
-  const selected=await pick(visible.map(r=>({label:r.state.title,description:(r.mine?'Mine':'Read-only')+' · '+r.progress+'% · '+r.status,detail:r.state.id+' · '+r.state.ownerId,row:r})),visible.length?'Select independent BR (search by title, status or ID)':'No matching independent BRs');
+  const selected=await pick(visible.map(r=>({label:r.state.title,description:(r.mine?'Mine':'Read-only')+' · '+r.progress+'% · '+r.status,detail:r.state.id+' · '+r.state.ownerId,row:r})),visible.length?'Select Business Requirement':'No matching Business Requirements');
   if(selected)await workspace(selected.row,false,choice.action==='mine'&&!selected.row.state.archivedAt);
  }
  }finally{ui.dispose();}
@@ -382,6 +386,7 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
   input(title,value,maxLength){return ask('input',title,{value,maxLength});},
   async confirm(title,label){return (await ask('confirm',title,{label}))===true;},
   async view(content){await ask('view','BR details',{content:String(content)});},
+  selectLegacy(){if(!closed)void Promise.resolve(panel.webview.postMessage({type:'atgvSelectLegacyBR',session,projectId})).catch(()=>{});},
   dispose(){close(true);}
  };
  activeDashboardSessions.set(panel,ui);return ui;

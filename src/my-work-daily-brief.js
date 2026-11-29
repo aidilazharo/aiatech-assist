@@ -87,7 +87,7 @@ function baNext({register={},ownership,accountId,cycleKey='',writable=false,publ
  if(writable&&!published&&(pending.length||sourceOwned&&hasSource||owned.length&&hasSource))
   return result('resume',pending.length?'Resume '+clean(pending[0].id,40)+' and continue its requirements workflow.':'Resume your Business Requirements and continue the next milestone.','Resume Business Requirements',personal);
  if(!writable&&!published&&(hasSource||active.length))
-  return result('new','Start your own Business Requirement or open Independent BRs to find your drafts. The existing shared BR is not opened automatically.','New Business Requirements');
+  return result('new','Select a Business Requirement or create a new one. Ownership applies to the selected record, not the workspace.','New Business Requirements');
  return result('new','You have no Business Requirements in progress. Create a new Business Requirement to begin.','New Business Requirements');
 }
 function build({

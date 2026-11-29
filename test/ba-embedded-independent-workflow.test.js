@@ -19,5 +19,5 @@ test('independent workflow has no separate panel and is embedded in the BA page'
  const runtime=fs.readFileSync(path.join(root,'src/lib/runtime/extension-runtime.js'),'utf8');
  const ui=fs.readFileSync(path.join(root,'media/start.js'),'utf8');
  assert.doesNotMatch(host,/createWebviewPanel\(/);assert.match(runtime,/dashboardPanel:dashboard/);
- assert.match(ui,/page\.dataset\.independentBr='true'/);assert.match(ui,/Discovery questions/);
+ assert.match(ui,/page\.dataset\.independentBr='true'/);assert.match(ui,/section\('Discovery','12 questions'/);
 });

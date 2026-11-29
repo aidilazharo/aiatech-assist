@@ -15,9 +15,10 @@
  root.dataset.baPersonalBlocked='true';
  const empty=document.createElement('section');empty.className='ba-personal-empty';
  const emptyMessage=document.createElement('p');emptyMessage.setAttribute('role','status');
- const reviewLegacy=document.createElement('button');reviewLegacy.type='button';reviewLegacy.className='secondary';reviewLegacy.textContent='Review shared legacy BR';
+ const reviewLegacy=document.createElement('button');reviewLegacy.type='button';reviewLegacy.className='secondary';reviewLegacy.textContent='View existing project BR';
  empty.append(emptyMessage,reviewLegacy);root.append(empty);
  let explicitLegacy='',personalAccount='';
+ window.addEventListener('atgv:select-legacy-br',()=>reviewLegacy.click());
  reviewLegacy.addEventListener('click',()=>{
   if(!baOwnerState?.me||baOwnerState.cached||baOwnerState.offline||baOwnerState.scope!=='jira-confluence')return;
   explicitLegacy=JSON.stringify([activeId,baOwnerState.me,source()?.digest||'']);render();
@@ -72,7 +73,7 @@
   root.dataset.baPersonalBlocked=String(!visible);
   empty.hidden=visible;
   reviewLegacy.hidden=!verified||!doc;
-  emptyMessage.textContent=verified?'Open Independent BRs to find your own drafts, or create a new Business Requirement. Shared legacy requirements are not opened automatically.':'Verifying your account. Your BR workspace will open only after ownership is confirmed.';
+  emptyMessage.textContent=verified?'Select a Business Requirement or create a new one. The screen is available to every authorised BA.':'Verifying your account. Select a Business Requirement after connection verification.';
   return visible;
  }
  let transferBusy=false;
@@ -633,6 +634,7 @@
  function render(){
   restoreTransferControls();
   placeSkill();
+  if(root.dataset.independentBr==='true')return; // The selected record controls its own state.
   const showingBusinessRequirements=selectedRole==='business-analyst'&&['baOverview','discovery'].includes(view);
   const aiWorking=showingBusinessRequirements&&(
    state?.projectId===activeId&&['running','publishing'].includes(state?.phase)||aiResolve.running||discoveryImportBusy);
@@ -886,7 +888,7 @@
   render();
  });
  root.addEventListener('click',event=>{
-  if(!transferPending())return;
+  if(root.dataset.independentBr==='true'||!transferPending())return;
   const control=event.target.closest('button,input,select,textarea,[role="button"]');
   if(control&&![get('baAutoTransferCancel'),get('baNewRequirement'),get('baIndependentWorkspace'),get('baAutoBack'),reviewLegacy].includes(control)){event.preventDefault();event.stopImmediatePropagation();}
  },true);

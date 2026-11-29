@@ -21,5 +21,5 @@ test('pending incoming and outgoing transfers prevent automatic resume',()=>{
 test('personal workspace rechecks ownership after selection and clears archived resume state',()=>{
  assert.match(source,/personalOnly&&\(!personal\|\|row\.state\.archivedAt\)/);
  assert.match(source,/\(!own\|\|s\.archivedAt\)&&lastPage===row\.pageId/);
- assert.match(source,/await workspace\(landing\.auto,false,true\)/);
+ assert.doesNotMatch(source,/await workspace\(landing\.auto,false,true\)/);
 });

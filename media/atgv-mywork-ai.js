@@ -110,7 +110,7 @@
         create.addEventListener('click',()=>window.dispatchEvent(new CustomEvent('atgv:mywork-open-task',{detail:{projectId:project,roleId:role,target:'new-business-requirements'}})));
         if(kind==='view'||!kind)list.prepend(create);else list.append(create);
       }
-      const independent=document.createElement('button');independent.type='button';independent.className='atgv-mywork-ai-button';independent.textContent='Independent BRs';
+      const independent=document.createElement('button');independent.type='button';independent.className='atgv-mywork-ai-button';independent.textContent='Select BR';
       independent.addEventListener('click',()=>window.dispatchEvent(new CustomEvent('atgv:mywork-open-task',{detail:{projectId:project,roleId:role,target:'independent-business-requirements'}})));
       list.append(independent);
     }

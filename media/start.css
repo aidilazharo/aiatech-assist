@@ -3348,12 +3348,16 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #uxPreviewView .ux-preview-hero-actions .ux-preview-external-actions{width:auto;max-width:100%;flex:0 1 auto;margin-left:auto}
 
 /* Personal BA landing: legacy project artifacts are never auto-displayed to another account. */
-#discoveryView[data-ba-personal-blocked="true"] > :not(.ba-auto-heading):not(.ba-personal-empty):not(#atgvIndependentBR){display:none!important}
+#discoveryView[data-ba-personal-blocked="true"]:not([data-independent-br="true"]) > :not(.ba-auto-heading):not(.ba-personal-empty):not(#atgvIndependentBR){display:none!important}
 #discoveryView .ba-personal-empty{padding:20px 0}
 #discoveryView .ba-personal-empty[hidden],#discoveryView .ba-personal-empty button[hidden]{display:none!important}
 
 /* Independent BRs share the existing discovery view and design tokens. */
-#discoveryView[data-independent-br="true"] > :not(#atgvIndependentBR){display:none!important}
+#discoveryView[data-independent-br="true"] > :not(#atgvIndependentBR):not(.ba-auto-heading):not(.ba-auto-progress){display:none!important}
+#discoveryView[data-independent-br="true"]:not([data-independent-mode="workflow"]) > .ba-auto-progress{display:none!important}
+#atgvIndependentBR .ba-auto-artifacts{display:grid;gap:8px}
+#atgvIndependentBR .ba-auto-footer{justify-content:space-between}
+#atgvIndependentBR .ba-auto-body>p{margin:6px 0}
 #atgvIndependentBR[hidden]{display:none!important}
 #atgvIndependentBR{display:grid;gap:12px;width:100%;min-width:0;padding:0 0 16px}
 #atgvIndependentBR h2,#atgvIndependentBR h3,#atgvIndependentBR p{margin:0;overflow-wrap:anywhere}
