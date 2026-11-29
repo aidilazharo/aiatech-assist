@@ -9795,7 +9795,7 @@ function renderStartupConfig(config){
    startupConnectionTestFinished=false;startupConnectionHealthError=false;startupMappingDraft=null;
    resetStartupConnectionChecks();updateStartupRepositoryPreview();updateHeaderUserName(saved.email);
   }
-  startupConnectionVerified=config.verified===true;
+  if(changed||renderStartupConfig.settingsChanged||!startupConnectionTestFinished||!startupConnectionHealthError)startupConnectionVerified=config.verified===true;
   if(!startupConnectionVerified&&(changed||renderStartupConfig.settingsChanged)){
    $('startupConnectionMessage').textContent='Saved connection settings changed. Test and save to verify.';
    $('startupConnectionMessage').className='test-status muted';
