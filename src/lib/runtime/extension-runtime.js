@@ -446,8 +446,8 @@ async function catalogToken(config,{interactive=false,enteredToken=''}={}){
   if(!session?.accessToken)throw Error('Sign in to GitHub using VS Code, or choose a read-only personal access token.');
   return session.accessToken;
 }
-async function resolveLibrarySource(config,{interactive=false,onFallback=()=>{}}={}){
- return librarySourceFallback.resolve(config,{tokenFor:c=>catalogToken(c,{interactive}),remoteVersion:sdlcCatalog.remoteVersion,normalize:sdlcCatalog.normalizeConfig,onFallback});
+async function resolveLibrarySource(config,{interactive=false,onFallback=()=>{},retryBoth=false,accept=null}={}){
+ return librarySourceFallback.resolve(config,{tokenFor:c=>catalogToken(c,{interactive}),remoteVersion:sdlcCatalog.remoteVersion,normalize:sdlcCatalog.normalizeConfig,onFallback,retryBoth,accept});
 }
 async function refreshUxFrameworkCatalog(workspace, projectId, { force = false, interactive = false } = {}) {
   if (!workspace || !projectId) return;
@@ -10658,27 +10658,32 @@ async function handleDashboardMessage(msg){
             throw error;
           });
           await progress('running',20,'Checking Library source','Verifying the Library version and manifest.');
-          const resolved=await resolveLibrarySource(config,{interactive:true,onFallback:()=>progress('running',30,'Checking alternative source','The primary source is unavailable. Verifying an alternative.')});
-          config=resolved.config;const {token,remote}=resolved;
-          if(!remote?.sha||!remote?.version)
-            throw Error('Cannot verify the GitHub Library main branch. Update your GitHub credentials in Settings, then retry Pull Library.');
-          catalogRemote={repository:remote.repository,version:remote.version,sha:remote.sha};
           const verified=await verifiedActiveLibrary(workspace,installed);
-          const newer=!installed||libraryUpdateVersion.compareInstalledRemote(installed.version,remote.version).available||libraryUpdateVersion.compareInstalledSource(installed,remote).available;
-          const sourceSwitch=resolved.fallback&&!!installed?.repository&&installed.repository.toLowerCase()!==remote.repository.toLowerCase();
-          const repairSameVersion=(sourceSwitch||msg.requiredLibrary===true&&!verified)&&installed?.version===remote.version;
-          if(!newer&&!repairSameVersion){
-            if(!verified)throw Error('The active Library is invalid and the configured source does not provide an equal or newer verified version. Check Library settings.');
-            const message='Active Library v'+installed.version+' is equal to or newer than available v'+remote.version+'. No downgrade was performed.';
+          const resolved=await resolveLibrarySource(config,{interactive:!msg.requiredLibrary,retryBoth:true,onFallback:()=>progress('running',30,'Checking alternative source','The primary source is unavailable. Verifying an alternative.'),accept:async resolved=>{
+            const {config,token,remote}=resolved;
+            if(!remote?.sha||!remote?.version)throw Error('Cannot verify the GitHub Library main branch.');
+            const newer=!installed||libraryUpdateVersion.compareInstalledRemote(installed.version,remote.version).available||libraryUpdateVersion.compareInstalledSource(installed,remote).available;
+            const sourceSwitch=!!installed?.repository&&installed.repository.toLowerCase()!==remote.repository.toLowerCase();
+            const repairSameVersion=(sourceSwitch||msg.requiredLibrary===true&&!verified)&&installed?.version===remote.version;
+            if(!newer&&!repairSameVersion){
+              if(!verified)throw Error('The active Library is invalid and the selected source does not provide an equal or newer verified version.');
+              return {upToDate:true,message:'Active Library v'+installed.version+' is equal to or newer than available v'+remote.version+'. No downgrade was performed.'};
+            }
+            await progress('running',55,'Pulling verified Library main','Cloning or fast-forwarding the selected source after verifying its commit and manifest.');
+            await sdlcCatalog.syncGitWorkspace(config,token,workspace,context.globalStorageUri.fsPath,{expectedSha:remote.sha,allowApprovedFallback:resolved.fallback||sourceSwitch});
+            const active=await sdlcCatalog.activeRoot(workspace);
+            if(active.version!==remote.version||active.sha!==remote.sha||!await verifiedActiveLibrary(workspace,active))throw Error('Pulled Library does not match the verified main commit. Review local changes.');
+            return {active};
+          }});
+          config=resolved.config;const {remote}=resolved;
+          catalogRemote={repository:remote.repository,version:remote.version,sha:remote.sha};
+          if(resolved.accepted.upToDate){
+            const message=resolved.accepted.message;
             await dashboard?.webview.postMessage({type:'catalogAction',action:'pull',success:true,message});
             await progress('completed',100,'SDLC Library up to date',message);
             activeLibraryUpdatePullRequestId=null;return;
           }
-          await progress('running',55,'Pulling verified Library main','Cloning or fast-forwarding the selected source after verifying its commit and manifest.');
-          const pulled=await sdlcCatalog.syncGitWorkspace(config,token,workspace,context.globalStorageUri.fsPath,{expectedSha:remote.sha,allowApprovedFallback:resolved.fallback});
-          const active=await sdlcCatalog.activeRoot(workspace);
-          if(active.version!==remote.version||active.sha!==remote.sha||!await verifiedActiveLibrary(workspace,active))
-            throw Error('Pulled Library does not match the verified main commit. Review local changes.');
+          const {active}=resolved.accepted;
           await persistConnectionSettings({library:config});
           await prepareVendorAssets({syncIfMissing:false});
           const message='Library v'+active.version+' verified and installed.';
