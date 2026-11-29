@@ -16,4 +16,23 @@ function derive(screen,repositorySource){
  const contract={schema:1,kind:'single-field-crud',screen:String(screen.name),field,min,max,empty:empty[1],actions:['Add','Edit','Delete','Save','Cancel'],layout:{navigation:'existing-shell',content:'single-card',form:'label-input-action',list:'below-form'},palette:style.palette(repositorySource)};
  return {...contract,sha:crypto.createHash('sha256').update(JSON.stringify(contract)).digest('hex')};
 }
-module.exports={derive};
+
+// This is only a source-level prerequisite, never visual approval. Labels may
+// reside in reusable components or translations; runtime fidelity is separate.
+function inspectSources(handoffs,sources){
+ const code=sources.join('\n').replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g,' ').replace(/^\s*\/\/.*$/gm,' ');
+ const problems=[];
+ for(const item of handoffs||[]){
+  const contract=item.derivedVisualContract;if(contract?.kind!=='single-field-crud')continue;
+  const {sha,...body}=contract;
+  if(crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex')!==sha){problems.push('Derived visual contract checksum mismatch: '+contract.screen);continue;}
+  const lower=code.toLowerCase();
+  if(!/<(?:input|[A-Za-z][\w.]*Input)\b|createElement\(\s*['"]input['"]/i.test(code))problems.push('Derived visual contract requires an actual input control: '+contract.screen);
+  for(const label of [contract.field,contract.empty,...contract.actions]){
+   if(!lower.includes(label.toLowerCase()))problems.push('Derived visual contract label not found in frontend source: '+label);
+  }
+ }
+ return problems;
+}
+
+module.exports={derive,inspectSources};
