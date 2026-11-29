@@ -127,7 +127,11 @@ function workspaceSettingsBridge({state,workspaceRoot}){
   get(name,fallback){
    if(!SCOPED_SETTINGS.has(name))return state.get(name,fallback)??fallback;
    const ws=workspaceRoot();
-   return ws?(state.get(scopedSettingsKey(ws,name))??fallback):fallback;
+   if(!ws)return fallback;
+   const staged=state.get(scopedSettingsKey(ws,name))??fallback;
+   // Lazy import avoids a module cycle. Connection readers always prefer SQLite.
+   const settings=require('./workspace-connection-settings');
+   return Object.values(settings.KEYS).includes(name)?settings.read(ws,name,staged):staged;
   },
   async update(name,value){
    if(!SCOPED_SETTINGS.has(name))return state.update(name,value);
