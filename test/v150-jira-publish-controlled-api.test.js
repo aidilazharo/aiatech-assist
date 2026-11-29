@@ -2,11 +2,13 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
+const {createRequire}=require('node:module');
 const path=require('node:path');
 const crypto=require('node:crypto');
 const jiraFieldValues=require('../src/jira-field-values');
 const jiraMappingAudit=require('../src/jira-mapping-audit');
-const source=fs.readFileSync(path.join(__dirname,'../test/generated/extension-source.txt'),'utf8');
+const runtimePath=path.resolve(__dirname,'../src/lib/runtime/extension-runtime.js');
+const source=fs.readFileSync(runtimePath,'utf8');
 const code=source.slice(source.indexOf('async function syncApprovedBRs('),source.indexOf('\nlet aiChangeResolutionRuntime=null;'));
 const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
 function setup({failCreate=false,approval='Publish Jira'}={}){
@@ -21,7 +23,7 @@ function setup({failCreate=false,approval='Publish Jira'}={}){
   jiraSyncBusy:false,jiraPreviewQuality:{assess:()=>({eligible:true,errors:[]})},jiraPreviewFieldPlans,jiraFieldValues,approvedJiraPreviewRevision:1,approvedJiraPreviewBinding:sha(binding),activeProject:{id:'test-project'},registry:{},
   requireOnline(){}, effectiveConfig(){return config;},getAtlassianToken:async()=> 'unused-token',
   verifiedBAActor:async()=> 'mock-actor',sha,baseAtlassian:()=> 'https://mock.atlassian.test',
-  require,report:()=>{},baseConfluence:()=> 'https://mock.atlassian.test/wiki',
+  require:createRequire(runtimePath),report:()=>{},baseConfluence:()=> 'https://mock.atlassian.test/wiki',
   getConfluenceSpace:async()=>({id:'2',key:'TC'}),
   requestJson:async url=>{
    if(url.endsWith('/rest/api/3/project/TC'))return {id:'101',key:'TC'};
