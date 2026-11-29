@@ -180,3 +180,18 @@ test('explicit owner-confirmed migration renames the original page and preserves
  assert.equal(pages.size,1);assert.equal((await legacy.list()).rows.length,0);
  assert.equal((await shared.list()).rows.length,1);
 });
+
+test('non-overlapping manual discovery edits merge, same-answer and concurrent review conflicts fail closed',async()=>{
+ const {store}=fixture(),a=store('a');let x=await a.create();
+ x=await a.attach(x.pageId,x.revision,'source.pdf',bytes);
+ const base=x,keys=QUESTIONS.filter(([k])=>k!=='questions').map(([k])=>k);
+ const patch=(row,key,value)=>({key,value,previousValue:row.state.answers[key],sourceChecksum:row.state.source.checksum,sourceHistoryLength:(row.state.sourceHistory||[]).length,baseUnreviewed:!row.state.review&&!row.state.requirements.length});
+ x=await a.editAnswer(x.pageId,base.revision,patch(base,keys[0],'First answer'),'a');
+ x=await a.editAnswer(x.pageId,base.revision,patch(base,keys[1],'Second answer'),'a');
+ assert.equal(x.state.answers[keys[0]],'First answer');assert.equal(x.state.answers[keys[1]],'Second answer');
+ await assert.rejects(a.editAnswer(x.pageId,base.revision,patch(base,keys[0],'Conflicting answer'),'a'),/selected answer changed/);
+ x=await a.save(x.pageId,x.revision,'discovery',{answers});const beforeReview=x;
+ x=await a.save(x.pageId,x.revision,'review',{text:'Concurrent review'});
+ await assert.rejects(a.editAnswer(x.pageId,beforeReview.revision,patch(beforeReview,keys[0],'Stale edit'),'a'),/review or BR revision changed/);
+ assert.equal((await a.read(x.pageId)).state.review.text,'Concurrent review');
+});
