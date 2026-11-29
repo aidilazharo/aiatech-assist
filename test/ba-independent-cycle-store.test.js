@@ -252,3 +252,30 @@ test('logical Jira preview rejects duplicate child paths',()=>{
  x=await a.save(x.pageId,x.revision,'transfer',{to:'b',eligible:true});
  assert.equal(x.state.publicationIntent,undefined);
 });
+
+test('durable journal persists exact transitions and blocks edits or stale writers',async()=>{
+ const {store}=fixture(),a=store('a'),b=store('b'),preview=require('../src/ba-independent-jira-preview');
+ let x=await a.create();x=await a.attach(x.pageId,x.revision,'source.pdf',bytes);
+ x=await a.save(x.pageId,x.revision,'discovery',{answers});
+ x=await a.save(x.pageId,x.revision,'review',{text:'Reviewed source-backed requirements.'});
+ x=await a.save(x.pageId,x.revision,'confirm-review');
+ x=await a.save(x.pageId,x.revision,'generate',{requirements:[requirement]});
+ const plan=preview.prepare(x.state);
+ x=await a.save(x.pageId,x.revision,'prepare-jira',{binding:plan.binding});
+ x=await a.save(x.pageId,x.revision,'approve-jira-plan',{binding:plan.binding,warningsAccepted:true});
+ const report={binding:plan.binding,actor:'a',projectId:'101',projectKey:'DEMO',checkedAt:new Date().toISOString(),checksPassed:true,publicationEnabled:false,errors:[],rows:plan.items.map(i=>({path:i.path,marker:i.marker,parent:i.parent,kind:i.kind,issueTypeId:'1',issueType:'Epic',subtask:false,schema:{},fields:[],blocking:[],existing:[]}))};
+ x=await a.save(x.pageId,x.revision,'record-jira-preflight',{report});
+ const verifyReservations=async({roots})=>roots.map(root=>({root,brId:'BR-021'}));
+ await assert.rejects(b.startPublicationJournal(x.pageId,x.revision,{expectedActor:'a',verifyReservations}),/host/);
+ x=await a.startPublicationJournal(x.pageId,x.revision,{expectedActor:'a',verifyReservations});
+ const root=plan.items[0].path,attemptId='attempt-0000000001',rev=x.revision;
+ await assert.rejects(a.save(x.pageId,rev,'transfer',{to:'b',eligible:true}),/journal exists/);
+ x=await a.advancePublicationJournal(x.pageId,rev,{expectedActor:'a',action:'begin',path:root,attemptId});
+ assert.equal((await a.read(x.pageId)).state.publicationJournal.items[0].status,'in-flight');
+ await assert.rejects(a.advancePublicationJournal(x.pageId,rev,{expectedActor:'a',action:'begin',path:root,attemptId}),/revision/);
+ x=await a.advancePublicationJournal(x.pageId,x.revision,{expectedActor:'a',action:'uncertain',path:root,attemptId});
+ await assert.rejects(a.advancePublicationJournal(x.pageId,x.revision,{expectedActor:'a',action:'begin',path:root,attemptId}),/already attempted/);
+ await assert.rejects(a.advancePublicationJournal(x.pageId,x.revision,{expectedActor:'a',action:'confirm',path:root,attemptId}),/verification required/);
+ x=await a.advancePublicationJournal(x.pageId,x.revision,{expectedActor:'a',action:'confirm',path:root,attemptId,verifyIssue:async()=>({verified:true,attemptId,projectId:'101',reporterId:'a',issueTypeId:'1',key:'DEMO-21',markers:[plan.items[0].marker],parentKey:''})});
+ assert.equal((await a.read(x.pageId)).state.publicationJournal.items[0].key,'DEMO-21');
+});

@@ -47,4 +47,30 @@ function transition(journal,{action,path,actor,attemptId,evidence}){
   throw Error('Jira write identity has not been independently verified.');
  row.status='confirmed';row.key=evidence.key;return next;
 }
-module.exports={start,transition};
+function validate(intent,journal){
+ const expected=start(intent,journal?.assignments);
+ for(const key of ['schema','actor','projectId','projectKey','binding','fingerprint']){
+  if(journal[key]!==expected[key])throw Error('Journal binding or owner mismatch.');
+ }
+ if(!Array.isArray(journal.items)||journal.items.length!==expected.items.length)throw Error('Invalid publication journal item count.');
+ const attempts=new Set(),keys=new Set(),seen=new Map();
+ for(let i=0;i<expected.items.length;i++){
+  const row=journal.items[i],item=expected.items[i];
+  if(!row||['path','marker','parent','issueTypeId'].some(key=>row[key]!==item[key])||
+   !['pending','in-flight','uncertain','confirmed'].includes(row.status))throw Error('Invalid journal work item.');
+  if(row.status==='pending'){
+   if(row.attemptId!==undefined||row.key!==undefined)throw Error('Pending journal item contains write evidence.');
+  }else{
+   if(typeof row.attemptId!=='string'||!/^[a-zA-Z0-9-]{16,100}$/.test(row.attemptId)||attempts.has(row.attemptId)||
+    row.parent!==null&&seen.get(row.parent)?.status!=='confirmed')throw Error('Invalid journal attempt or parent.');
+   attempts.add(row.attemptId);
+   if(row.status==='confirmed'){
+    if(!KEY.test(row.key)||!row.key.startsWith(journal.projectKey+'-')||keys.has(row.key))throw Error('Invalid confirmed Jira identity.');
+    keys.add(row.key);
+   }else if(row.key!==undefined)throw Error('Unconfirmed journal item contains a Jira key.');
+  }
+  seen.set(row.path,row);
+ }
+ return journal;
+}
+module.exports={start,transition,validate};

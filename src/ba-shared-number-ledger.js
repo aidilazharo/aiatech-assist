@@ -87,4 +87,25 @@ async function reserve({projectScope,spaceId,pageId,readPage,updatePage,identity
   throw Error('Shared BR number reservation could not be verified. Do not publish.');
  return next.assignments;
 }
-module.exports={scope,titleFor,blank,validate,allocate,encode,decode,reserve};
+// Read-only discovery of the canonical ledger in the configured space.
+// Missing/duplicate pages are blockers, never implicit permission to initialize.
+async function inspect({projectScope,spaceId,listPages,readPage,check=()=>{}}){
+ check();const pages=await listPages(String(spaceId));check();
+ if(!Array.isArray(pages))throw Error('Invalid Confluence page inventory.');
+ const matches=pages.filter(page=>page.title===titleFor(projectScope));
+ if(matches.length!==1)throw Error(matches.length?'Multiple shared BR number ledgers found.':'Shared BR number ledger not provisioned in this space.');
+ const pageId=String(matches[0].id||'');
+ const record=decode(await readPage(pageId),{projectScope,spaceId,pageId});check();
+ return {pageId,...record};
+}
+function assignmentsFor(state,roots){
+ validate(state,state.projectScope);
+ if(!Array.isArray(roots)||!roots.length||new Set(roots).size!==roots.length)throw Error('Invalid reservation lookup.');
+ const byRoot=new Map(state.reservations.map(r=>[r.root,r]));
+ return roots.map(root=>{
+  const record=byRoot.get(root);
+  if(!record)throw Error('No verified shared BR number reserved for '+root);
+  return {root,brId:brId(record.number)};
+ });
+}
+module.exports={scope,titleFor,blank,validate,allocate,encode,decode,reserve,inspect,assignmentsFor};

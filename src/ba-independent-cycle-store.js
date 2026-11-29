@@ -8,6 +8,7 @@ const {QUESTIONS,MAX_ANSWER_LENGTH,assess}=require('./ba-discovery');
 const {validateProposal}=require('./br-workflow');
 const jiraPreview=require('./ba-independent-jira-preview');
 const publicationIntent=require('./ba-independent-publication-intent');
+const writeJournal=require('./ba-independent-write-journal');
 const ID=/^BR-DRAFT-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const PROJECT=/^[a-z][a-z0-9-]{0,48}$/;
 const PAGE=/^\d+$/;
@@ -46,6 +47,7 @@ function status(s){
  if(!s.review)return 'AI Review';
  if(!s.review.confirmed)return 'Confirm AI Review';
  if(!s.requirements.length)return 'Generate Requirements';
+ if(s.publicationJournal)return 'Jira publication journal · '+s.publicationJournal.items.filter(i=>i.status==='confirmed').length+'/'+s.publicationJournal.items.length+' verified';
  if(s.publicationIntent)return 'Jira preflight saved · publication pending';
  if(s.jiraPlanApproval)return 'Jira plan approved · publication pending';
  if(s.jiraPlan)return 'Review Jira preview';
@@ -88,6 +90,7 @@ function validate(s,projectId,id){
  if(s.jiraPlan!==undefined&&(!s.requirements.length||!SHA.test(s.jiraPlan?.binding)||!Number.isSafeInteger(s.jiraPlan.itemCount)||s.jiraPlan.itemCount<1||typeof s.jiraPlan.preparedBy!=='string'||s.jiraPlan.preparedBy!==s.ownerId||typeof s.jiraPlan.at!=='string'))throw Error('Invalid independent Jira preview record.');
  if(s.jiraPlanApproval!==undefined&&(!s.jiraPlan||s.jiraPlanApproval?.binding!==s.jiraPlan.binding||s.jiraPlanApproval.actor!==s.ownerId||typeof s.jiraPlanApproval.at!=='string'||s.jiraPlanApproval.warningsAccepted!==true))throw Error('Invalid independent Jira plan approval.');
  if(s.publicationIntent!==undefined)publicationIntent.validate(s,s.publicationIntent);
+ if(s.publicationJournal!==undefined)writeJournal.validate(s.publicationIntent,s.publicationJournal);
  if(s.archivedAt!==undefined&&(typeof s.archivedAt!=='string'||!s.archivedAt||typeof s.archivedBy!=='string'||!s.archivedBy||s.transfer))throw Error('Invalid archived draft state.');
  if(s.migratedFrom!==undefined&&(!PROJECT.test(s.migratedFrom)||s.migratedFrom===projectId))throw Error('Invalid migration source scope.');
  return s;
@@ -115,6 +118,7 @@ function assertWritable(state,actor){
  if(state.ownerId!==actor)throw Error('Read-only: this BR belongs to another account.');
  if(state.transfer)throw Error('This BR has a pending ownership transfer.');
  if(state.archivedAt)throw Error('This BR is archived. Restore it before editing.');
+ if(state.publicationJournal)throw Error('Publication journal exists. Recover the publication before editing this BR.');
 }
 function event(s,actor,action,extra={}){
  s.updatedAt=now();
@@ -151,6 +155,7 @@ function clearJiraPlan(s){delete s.jiraPlan;delete s.jiraPlanApproval;delete s.p
 function invalidate(s){identityLedger(s);s.review=null;s.requirements=[];clearJiraPlan(s);}
 function change(s,actor,action,payload={}){
  const next=structuredClone(s);
+ if(next.publicationJournal)throw Error('Publication journal exists. Recover the publication before editing this BR.');
  if(action==='accept'||action==='reject'||action==='cancel'){
   const transfer=next.transfer;
   if(!transfer||(action==='cancel'?actor!==transfer.from:actor!==transfer.to))throw Error('This account cannot respond to this transfer.');
@@ -262,6 +267,50 @@ class CycleStore{
   await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
   const saved=await this.read(pageId);
   if(action==='record-jira-preflight'&&(saved.revision<=current.revision||saved.state.publicationIntent?.fingerprint!==next.publicationIntent.fingerprint))throw Error('Saved Jira preparation could not be verified. Reopen the BR before retrying.');
+  return saved;
+ }
+ // Host-only journal persistence. The caller must obtain canonical shared
+ // reservations independently; neither webview input nor a search hit is proof.
+ async startPublicationJournal(pageId,revision,{expectedActor,verifyReservations}={}){
+  const actor=await this.actor();
+  if(!expectedActor||actor!==expectedActor||typeof verifyReservations!=='function')throw Error('Verified publication host required.');
+  const current=await this.read(pageId);
+  if(current.revision!==revision)throw Error('This BR changed before journal initialization.');
+  assertWritable(current.state,actor);
+  const intent=publicationIntent.validate(current.state,current.state.publicationIntent);
+  const checked=Date.parse(intent.checkedAt);
+  if(checked>Date.now()+5000||Date.now()-checked>300000)throw Error('Refresh live Jira preflight before initializing the journal.');
+  const roots=intent.items.filter(i=>i.kind==='Epic').map(i=>i.path);
+  const assignments=await verifyReservations({intent:structuredClone(intent),roots,actor});
+  const next=structuredClone(current.state);
+  next.publicationJournal=writeJournal.start(intent,assignments);
+  event(next,actor,'initialize-publication-journal');
+  return this.persistPublicationJournal(current,next,actor);
+ }
+ async advancePublicationJournal(pageId,revision,{expectedActor,action,path,attemptId,verifyIssue}={}){
+  const actor=await this.actor();
+  if(!expectedActor||actor!==expectedActor)throw Error('Verified publication host required.');
+  const current=await this.read(pageId);
+  if(current.revision!==revision||current.state.ownerId!==actor||current.state.transfer||current.state.archivedAt||!current.state.publicationJournal)throw Error('Publication journal ownership or revision changed.');
+  const journal=writeJournal.validate(current.state.publicationIntent,current.state.publicationJournal);
+  let evidence;
+  if(action==='confirm'){
+   if(typeof verifyIssue!=='function')throw Error('Independent Jira issue verification required.');
+   evidence=await verifyIssue({journal:structuredClone(journal),path,attemptId});
+  }
+  const next=structuredClone(current.state);
+  next.publicationJournal=writeJournal.transition(journal,{action,path,actor,attemptId,evidence});
+  event(next,actor,'publication-journal-'+action,{path});
+  return this.persistPublicationJournal(current,next,actor);
+ }
+ async persistPublicationJournal(current,next,actor){
+  validate(next,this.projectId,current.state.id);
+  if(await this.actor()!==actor)throw Error('Verified account changed before saving publication journal.');
+  await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
+  const saved=await this.read(current.pageId);
+  if(await this.actor()!==actor||saved.revision<=current.revision||saved.state.ownerId!==actor||
+   JSON.stringify(saved.state.publicationJournal)!==JSON.stringify(next.publicationJournal))
+   throw Error('Publication journal write could not be verified; do not issue a Jira write.');
   return saved;
  }
  // Merge a single manual answer only when the source and original answer

@@ -29,3 +29,14 @@ test('canonical Confluence page CAS rejects concurrent reservation rather than o
  await assert.rejects(ledger.reserve({...args('a'),pageId:'999'}),/canonical/);
  await assert.rejects(ledger.reserve({...args('a'),identity:async()=>({me:'b',scope:'jira-confluence'})}),/account/);
 });
+
+test('canonical registry discovery is read-only and fails on missing or duplicate pages',async()=>{
+ const state=ledger.allocate(ledger.blank(projectScope,20),req([root(1)])).state;
+ const page={id:'1',spaceId:'2',status:'current',title:ledger.titleFor(projectScope),version:{number:2},body:{storage:{value:ledger.encode(state)}}};
+ const args={projectScope,spaceId:'2',listPages:async()=>[page],readPage:async()=>page};
+ const result=await ledger.inspect(args);
+ assert.deepEqual(ledger.assignmentsFor(result.state,[root(1)]),[{root:root(1),brId:'BR-021'}]);
+ assert.throws(()=>ledger.assignmentsFor(result.state,[root(2)]),/No verified/);
+ await assert.rejects(ledger.inspect({...args,listPages:async()=>[]}),/not provisioned/);
+ await assert.rejects(ledger.inspect({...args,listPages:async()=>[page,page]}),/Multiple/);
+});

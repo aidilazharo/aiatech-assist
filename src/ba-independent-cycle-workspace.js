@@ -8,6 +8,7 @@ const workflow=require('./br-workflow');
 const jiraPreview=require('./ba-independent-jira-preview');
 const jiraPreflight=require('./ba-independent-jira-preflight');
 const publicationIntent=require('./ba-independent-publication-intent');
+const numberLedger=require('./ba-shared-number-ledger');
 const {verifyIdentity}=require('./ba-independent-intake');
 // Only an unambiguous, active personal draft may be opened automatically.
 // A pending incoming transfer must be offered before automatic resume.
@@ -125,11 +126,12 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
   if(autoUpload&&personal&&!row.state.transfer&&!row.state.archivedAt&&!row.state.source)row=await upload(row);
   while(!ui.closed){
    await guard();row=await store.read(row.pageId);await guard();
-   const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer&&!s.archivedAt;
+   const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer&&!s.archivedAt&&!s.publicationJournal;
    if((!own||s.archivedAt)&&lastPage===row.pageId){await remember('');lastPage='';}
    if((personal||personalOnly)&&!own&&s.transfer?.to!==actor&&s.transfer?.from!==actor)return;
    if(own&&!s.archivedAt&&lastPage!==row.pageId){await remember(row.pageId);lastPage=row.pageId;}
    const items=[{label:'View BR details',action:'view'},{label:'Back to BR list',action:'back'}];
+   if(own&&s.publicationJournal)items.unshift({label:'View publication recovery journal',action:'journal-view'});
    if(writable){
     if(!s.source)items.unshift({label:'Upload business document',action:'upload'});
     else{
@@ -142,7 +144,7 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
       items.unshift({label:'Prepare / view Jira work item preview',action:'jira-preview'});
       if(s.jiraPlan)items.unshift({label:'Review and approve Jira plan (no publication)',action:'jira-approve'});
       if(s.jiraPlanApproval)items.unshift({label:'Check live Jira publication readiness',action:'jira-preflight'});
-      if(s.publicationIntent)items.unshift({label:'View saved Jira preparation evidence',action:'jira-preflight-saved'});
+      if(s.publicationIntent)items.unshift({label:'View saved Jira preparation evidence',action:'jira-preflight-saved'},{label:'Check shared BR numbering registry',action:'number-ledger-check'});
      }
     }
     items.push({label:'Transfer ownership',action:'transfer'},{label:'Archive draft',action:'archive'});
@@ -188,6 +190,18 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
       if(plan.assessment.eligible&&s.jiraPlan?.binding!==plan.binding)
        row=await store.save(row.pageId,row.revision,'prepare-jira',{binding:plan.binding},actor);
       else if(!plan.assessment.eligible)await notify('Jira preview has '+plan.assessment.errors.length+' blocker(s). No approval or publication performed.',true);
+      break;
+     }
+     case 'journal-view':await view(['# Publication recovery journal','',...s.publicationJournal.items.map(i=>i.path+' · '+i.status+(i.key?' · '+i.key:'')),'','Remote publication is not enabled in this workspace.'].join('\n'));break;
+     case 'number-ledger-check':{
+      const projectScope=numberLedger.scope(jiraSite,String(remoteProject.id));
+      const result=await numberLedger.inspect({projectScope,spaceId:String(space.id),listPages,readPage:storeOptions.readPage,check});
+      await guard();
+      const roots=s.publicationIntent.items.filter(i=>i.kind==='Epic').map(i=>i.path);
+      const found=new Map(result.state.reservations.map(r=>[r.root,r.number]));
+      await view(['# Shared BR numbering registry','', 'Confluence page: '+result.pageId,'Revision: '+result.revision,'High-water mark: '+result.state.highWater,'',
+       ...roots.map(root=>root+' · '+(found.has(root)?'BR-'+String(found.get(root)).padStart(3,'0'):'Not reserved')),
+       '', 'Read-only check. The legacy publisher must use the same registry before reservation or publication is enabled.'].join('\n'));
       break;
      }
      case 'jira-preflight-saved':await view(publicationIntent.markdown(s.publicationIntent));break;
