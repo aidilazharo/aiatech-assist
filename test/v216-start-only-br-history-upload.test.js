@@ -24,14 +24,20 @@ test('completed BR record panels retain their identity and dark gray styling',()
 });
 
 test('new BR action starts cycle then opens native upload; resume pending cycle without duplicate start',()=>{
- assert.match(ui,/function beginNewBusinessRequirement\(event,\{fromChat=false\}=\{\}\)/);
- assert.match(ui,/if\(!fromChat&&brState\?\.restartPending&&!\(brState\.sourceDocuments\|\|\[\]\)\.length&&!baForeignBROwners\(\)\.length\)\{[^}]*triggerDiscoveryImport\(\);return;/);
- assert.match(ui,/send\('createBusinessRequirements',\{projectId:activeId,revision:brState\?\.revision\|\|'',resolveCurrent:fromChat\|\|!brState,openUploadImmediately:true\}\)/);
+ const begin=ui.match(/function beginNewBusinessRequirement\(event,\{fromChat=false\}=\{\}\)\{([\s\S]*?)\n\}/);
+ assert.ok(begin,'Expected the Start click handler');
+ assert.doesNotMatch(begin[1],/\b(?:baForeignBROwners|triggerDiscoveryImport)\(/);
+ assert.match(begin[1],/send\('createBusinessRequirements',\{projectId:activeId,revision:brState\?\.revision\|\|'',resolveCurrent:fromChat\|\|!brState,openUploadImmediately:true\}\)/);
  assert.match(ui,/\$\('baNewRequirement'\)\.addEventListener\('click',beginNewBusinessRequirement\)/);
  assert.doesNotMatch(ui,/\$\('baOverviewNew'\)\.addEventListener/);
  const action=host.slice(host.indexOf("case 'createBusinessRequirements':"),host.indexOf("case 'restartDiscoverySources':"));
- assert.match(action,/if\(msg\.openUploadImmediately\)\{/);
- assert.match(action,/await importDiscoveryDocument\('business-analyst'\)/);
+ assert.match(action,/const resumableEmpty=!baCycleTransferBusy&&currentAccess\.writable&&current\.restartPending&&!current\.sourceDocuments\?\.length&&!transfer\?\.pending&&cleanSync;/);
+ const resume=action.match(/if\(!restartIncomplete&&current\.restartPending&&!existing\.length&&access\.writable\)\{\s*if\(msg\.openUploadImmediately\)await importDiscoveryDocument\('business-analyst'\);\s*break;\s*\}/);
+ assert.ok(resume,'Expected the verified host resume path to open upload and exit');
+ const startCycle=action.indexOf('await brWorkflow.startOrRestart(');
+ const refresh=action.indexOf('await refreshBARegister(');
+ assert.ok(refresh>=0&&refresh<resume.index&&resume.index<startCycle,'Verify shared state and resume before starting a cycle');
+ assert.match(action.slice(startCycle),/if\(msg\.openUploadImmediately\)\{[\s\S]*?await importDiscoveryDocument\('business-analyst'\)/);
  assert.match(host,/showOpenDialog\(\{title:replacementDigest\?'Select an updated Word, PDF or Excel workbook':'Upload one Word, PDF or Excel workbook for this Business Requirement'/);
 });
 

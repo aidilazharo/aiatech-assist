@@ -14,7 +14,7 @@ const host=read('src/lib/runtime/extension-runtime.js');
 const packageJson=JSON.parse(read('package.json'));
 
 function fixture(){
-  const handlers={},sent=[],timeouts=new Map(),calls=[];
+  const handlers={},sent=[],timeouts=new Map(),calls=[],events=[];
   let id=0;
   const element=()=>({
     hidden:false,children:[],classList:{contains:()=>false},
@@ -37,7 +37,8 @@ function fixture(){
     createElement:()=>element()
   };
   const window={
-    addEventListener:(name,fn)=>{handlers[name]=fn;}
+    addEventListener:(name,fn)=>{handlers[name]=fn;},
+    dispatchEvent:event=>events.push(event)
   };
   const timers={
     setTimeout(fn,ms){const key=++id;timeouts.set(key,{fn,ms});return key;},
@@ -47,11 +48,11 @@ function fixture(){
   };
   const navigate=x=>calls.push('navigate:'+x);
   const send=(name,payload)=>sent.push({name,payload});
-  vm.runInNewContext(ui,{window,document,send,navigate,
+  vm.runInNewContext(ui,{window,document,send,navigate,CustomEvent,
     setTimeout:timers.setTimeout.bind(timers),clearTimeout:timers.clearTimeout.bind(timers)});
   const update=window.ATGVMyWorkAI.update;
   const reply=msg=>handlers.message({data:msg});
-  return {nodes,send,update,reply,sent,timers,calls};
+  return {nodes,send,update,reply,sent,timers,calls,events};
 }
 const sample=(roleId='business-analyst')=>({
   projectId:'project-one',roleId,roleName:'Business Analyst',progress:'35%',next:'Complete 12 discovery questions',
@@ -98,8 +99,15 @@ test('BA actions are available immediately and guidance updates after a scoped r
   assert.equal(f.nodes.get('atgvMyWorkAi').dataset.state,'thinking');
   assert.equal(f.nodes.get('atgvMyWorkAiContent').hidden,false);
   assert.deepEqual(actions.children.map(button=>button.textContent),[
-    'New Business Requirements','View Business Requirements','Review again'
+    'New Business Requirements','View Business Requirements','Independent BRs','Review again'
   ]);
+  actions.children[2].onclick();
+  assert.equal(f.events.length,1);
+  assert.equal(f.events[0].type,'atgv:mywork-open-task');
+  assert.deepEqual({...f.events[0].detail},{
+    projectId:'project-one',roleId:'business-analyst',target:'independent-business-requirements'
+  });
+  assert.equal(f.sent.length,0);
   assert.equal(f.timers.fire(300),true);
   assert.equal(f.sent.length,1);
   assert.equal(f.sent[0].name,'roleAiReview');
@@ -109,7 +117,7 @@ test('BA actions are available immediately and guidance updates after a scoped r
   assert.equal(f.nodes.get('atgvMyWorkAiContent').hidden,false);
   assert.equal(f.nodes.get('atgvMyWorkAiText').textContent,'Complete the 12 discovery questions.');
   assert.deepEqual(actions.children.map(button=>button.textContent),[
-    'New Business Requirements','Open Business Requirements','Review again'
+    'New Business Requirements','Open Business Requirements','Independent BRs','Review again'
   ]);
   assert.equal(f.nodes.get('atgvMyWorkAi').dataset.state,'success');
   assert.equal(f.timers.fire(1250),true);
@@ -140,7 +148,7 @@ test('all roles have grounded suggestions when no provider response arrives',()=
     const buttons=f.nodes.get('atgvMyWorkAiActions').children;
     if(roleId==='business-analyst'){
       assert.deepEqual(buttons.map(button=>button.textContent),[
-        'New Business Requirements','View Business Requirements','Review again'
+        'New Business Requirements','View Business Requirements','Independent BRs','Review again'
       ],roleId);
     }else{
       assert.equal(buttons.length,2,roleId);
