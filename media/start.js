@@ -10127,6 +10127,11 @@ window.addEventListener('message',event=>{
   }
   renderStartupPage();
  }
+ if(message.type==='startupProjectDiscovery'){
+  const detail=String(message.message||'');
+  $('startupProceedInfo').textContent=detail;
+  $('gateSearchMessage').textContent=detail;
+ }
  if(message.type==='startupProceedResult'&&startupProceedMode){
   startupProceedMode='';
   if(message.success){
