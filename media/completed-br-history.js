@@ -108,6 +108,12 @@
   const localRefs=new Map((refs||[]).filter(r=>r.kind==='local').map(r=>[r.scopeId,r]));
   const clean=x=>typeof x==='string'?x.trim():'';
   const unique=values=>[...new Set(values.map(clean).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  function syncedSource(epic){
+   const meta=epic?.sourceDocument,name=clean(meta?.name);
+   if(!name)return null;
+   const digests=Array.isArray(meta.digests)?meta.digests.filter(d=>/^[a-f0-9]{64}$/i.test(d)).sort():[];
+   return {name,key:digests.length?'digest:'+JSON.stringify(digests):'jira-source:'+epic.key,uploaders:unique(Array.isArray(meta.uploaders)?meta.uploaders:[]),uploaderUnknown:meta.uploaderUnknown!==false};
+  }
   function append(key,title,uploaders,entry){
    if(!result.has(key))result.set(key,{key,title,uploaders:[],owners:[],entries:[],uploaderUnknown:false,ownerUnknown:false});
    const row=result.get(key);
@@ -133,12 +139,15 @@
    const epic=byKey.get(ref.rootKey),local=ownerById.get('ba-br-'+g.id);
    const owner=clean(epic?.reporter)||clean(local?.ownerName)||'';
    const uploaders=unique(sources.map(s=>s.uploadedBy).filter(v=>clean(v).toLowerCase()!=='unknown'));
-   append(key,title,uploaders,{ref,title:g.title,revision:Number(br.approvedRevision||1),owner,
-    uploaderUnknown:!exact||sources.some(s=>!clean(s.uploadedBy)||clean(s.uploadedBy).toLowerCase()==='unknown')});
+   const synced=syncedSource(epic);
+   const useSynced=!!synced&&(!name||(!exact&&synced.name===name));
+   append(useSynced?synced.key:key,useSynced?synced.name:title,useSynced?synced.uploaders:uploaders,{ref,title:g.title,revision:Number(br.approvedRevision||1),owner,
+    uploaderUnknown:useSynced?synced.uploaderUnknown:!exact||sources.some(s=>!clean(s.uploadedBy)||clean(s.uploadedBy).toLowerCase()==='unknown')});
   }
   for(const ref of (refs||[]).filter(r=>r.kind==='jira')){
    const epic=byKey.get(ref.rootKey);
-   append('unknown','Original document unavailable',[],{ref,title:ref.title,revision:0,owner:clean(epic?.reporter),uploaderUnknown:true});
+   const synced=syncedSource(epic);
+   append(synced?.key||'unknown',synced?.name||'Original document unavailable',synced?.uploaders||[],{ref,title:ref.title,revision:0,owner:clean(epic?.reporter),uploaderUnknown:synced?synced.uploaderUnknown:true});
   }
   return [...result.values()].sort((a,b)=>Number(a.key==='unknown')-Number(b.key==='unknown')||a.title.localeCompare(b.title)||a.key.localeCompare(b.key));
  }
