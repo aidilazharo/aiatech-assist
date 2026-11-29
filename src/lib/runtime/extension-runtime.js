@@ -433,30 +433,28 @@ function startupLibraryRepository(){
 function catalogConfig(){
  const saved=context.globalState.get('atgvAssist.sdlcCatalog',sdlcCatalog.DEFAULT_CONFIG);
  // A previously verified public fallback is allowed, but never forward the private PAT to it.
- return librarySourceFallback.selectedConfig(saved,sdlcCatalog.normalizeConfig);
+ const selected=librarySourceFallback.selectedConfig(saved,sdlcCatalog.normalizeConfig);
+ return selected.authentication==='public'&&selected.repositoryUrl===librarySourceFallback.FALLBACK?selected:sdlcCatalog.normalizeConfig({...selected,authentication:extensionSettings.github?.authentication==='vscode'?'github':'token'});
 }
-// The Library shares the saved extension GitHub account on github.com.
- // Independently configured Library PATs remain supported. Never forward tokens to public fallback.
+// Shared workspace GitHub identity. Library and release requests must never
+// select a different PAT from the account selected in Start/Settings.
+async function sharedGithubCredential({interactive=false,identity=null,authentication=null}={}){
+ const bound=identity||globalCredentialEndpoint('github');
+ const method=authentication||extensionSettings.github?.authentication||'pat';
+ if(method==='vscode'){
+  if(bound.endpoint!=='https://api.github.com')throw Error('VS Code GitHub sign-in is only supported for github.com.');
+  return (await workspaceGithubSession(interactive))?.accessToken||'';
+ }
+ return await readToken(globalSecretKey('github'),bound)||'';
+}
 async function catalogTokenCandidates(config,{interactive=false,enteredToken=''}={}){
  if(config.authentication==='public')return [''];
- const tokens=[];
- const add=value=>{const token=String(value||'').trim();if(token&&!tokens.includes(token))tokens.push(token);};
- add(enteredToken);
- if(config.authentication==='token'){
-  add(await context.secrets.get('atgvAssist.sdlcCatalogToken'));
- }
- // Only reuse the account credential bound to the public GitHub API endpoint.
- // Project-scoped and GitHub Enterprise credentials must not leak into distribution requests.
- try{
-  const identity=globalCredentialEndpoint('github');
-  if(identity.endpoint==='https://api.github.com')add(await readToken(globalSecretKey('github'),identity));
- }catch{/* Missing, stale or differently bound credentials do not block other sources. */}
- if(config.authentication==='github'||!tokens.length){
-  try{add((await workspaceGithubSession(interactive))?.accessToken);}catch{}
- }
- if(config.authentication==='github')add(await context.secrets.get('atgvAssist.sdlcCatalogToken'));
- if(!tokens.length)throw Error('No saved GitHub credential is available for the private Library. Test and save GitHub connections, or try the public source.');
- return tokens;
+ if(String(enteredToken||'').trim())throw Error('Change GitHub credentials in Start or Connection Settings, not Library settings.');
+ const identity=globalCredentialEndpoint('github');
+ if(identity.endpoint!=='https://api.github.com')throw Error('The saved GitHub credential is bound to a different endpoint.');
+ const token=await sharedGithubCredential({interactive,identity});
+ if(!token)throw Error('No saved GitHub credential is available for the private Library. Test and save GitHub connections, or try the public source.');
+ return [token];
 }
 async function catalogToken(config,options={}){
  return (await catalogTokenCandidates(config,options))[0];
@@ -693,11 +691,9 @@ async function openLatestReleaseFile(kind){
 async function githubIssueAccessToken({interactive=false}={}){
  try{
   const identity=globalCredentialEndpoint('github');
-  const saved=await readToken(globalSecretKey('github'),identity);
-  if(saved)return saved;
- }catch{ /* Account token may be absent. */ }
- try{return (await workspaceGithubSession(interactive))?.accessToken||'';}
- catch{return '';}
+  if(identity.endpoint!=='https://api.github.com')return '';
+  return await sharedGithubCredential({interactive,identity});
+ }catch{return '';}
 }
 // Only the host can confirm that VSIX download, checksum and VS Code install succeeded.
 // Keep the upgrade prompt open until that confirmation, including on retryable failures.
@@ -1094,7 +1090,7 @@ async function persistConnectionSettings({extension,library,setupComplete}={}){
  if(setupComplete!==undefined)changes[names.onboarding]=setupComplete===true;
  if(!Object.keys(changes).length)return;
  await sharedConnectionSettings.save(getWorkspace()?.uri.fsPath,changes,context.globalState);
- if(extension!==undefined)extensionSettings=changes[names.extension];
+ if(extension!==undefined){extensionSettings=changes[names.extension];startupSessionVerified=false;startupVerifiedSignature='';}
 }
 
 function current(){
@@ -1959,7 +1955,7 @@ async function storedStartupVerification(){
   if(!proof||proof.signature!==signature||typeof proof.tokenDigest!=='string')return null;
   const [atlassian,github]=await Promise.all([
    readToken(globalSecretKey('atlassian'),globalCredentialEndpoint('atlassian')),
-   readToken(globalSecretKey('github'),globalCredentialEndpoint('github'))
+   extensionSettings.github?.authentication==='vscode'?workspaceGithubSession(false).then(session=>session?.accessToken):readToken(globalSecretKey('github'),globalCredentialEndpoint('github'))
   ]);
   if(!atlassian||proof.tokenDigest!==sha(atlassian+'\\0'+(github||'')))return null;
   return {signature};
@@ -1968,9 +1964,7 @@ async function storedStartupVerification(){
 const legacyOfflineCleanupScheduled=new Set();
 async function startupStatus(){
  // Cache already-verified OS keychain credentials during an opened session.
- const alreadyOpened=openingLocked||openingFlow.phase!=='search'||!!activeProject;
- const verified=alreadyOpened&&startupSessionVerified&&startupVerifiedSignature?
-  {signature:startupVerifiedSignature}:await storedStartupVerification();
+ const verified=await storedStartupVerification();
  startupSessionVerified=!!verified;
  startupVerifiedSignature=verified?.signature||'';
  const workspace=getWorkspace()?.uri.fsPath;
@@ -2025,16 +2019,16 @@ async function testAndSaveStartupConnections(message,{save=true,onProgress=()=>{
   confluence:{...extensionSettings.confluence,baseUrl:data.confluenceUrl},
   // Save the requested default Project Repository name for future project
   // configuration. No project is cloned or written by this setup test.
-  github:{...extensionSettings.github,owner:data.owner,repo:data.projectRepository,branch:''}});
+  github:{...extensionSettings.github,owner:data.owner,repo:data.projectRepository,branch:'',authentication:enteredGithub?'pat':extensionSettings.github?.authentication||'pat'}});
  const config=projectConfig(null,settings,cfg());
  const atlIdentity={endpoint:validateUrl(data.jiraUrl),email:data.email};
  const gitIdentity={endpoint:validateUrl(config.get('github.apiUrl')),email:''};
  const [atlassian,github]=await Promise.all([
   enteredAtlassian?Promise.resolve(enteredAtlassian):readToken(globalSecretKey('atlassian'),atlIdentity).catch(()=>undefined),
-  enteredGithub?Promise.resolve(enteredGithub):readToken(globalSecretKey('github'),gitIdentity).catch(()=>undefined)
+  enteredGithub?Promise.resolve(enteredGithub):(settings.github?.authentication==='vscode'?workspaceGithubSession(false).then(session=>session?.accessToken).catch(()=>undefined):readToken(globalSecretKey('github'),gitIdentity).catch(()=>undefined))
  ]);
  const gitHeaders={Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'};
- const libraryConf=sdlcCatalog.normalizeConfig({repositoryUrl:data.libraryRepoUrl,ref:'main',authentication:'token',autoCheck:true});
+ const libraryConf=sdlcCatalog.normalizeConfig({repositoryUrl:data.libraryRepoUrl,ref:'main',authentication:settings.github?.authentication==='vscode'?'github':'token',autoCheck:true});
  let library,offlineFallback=null,githubAccountVerified=false;
  // Distribution is pinned to the approved AIA owner, independently of project setup.
  const checkDistribution=data.owner.toLowerCase()===data.extension.owner.toLowerCase();
@@ -2184,10 +2178,10 @@ async function testAndSaveStartupConnections(message,{save=true,onProgress=()=>{
  if(enteredAtlassian)await storeToken(globalSecretKey('atlassian'),atlIdentity,atlassian);
  // GitHub remains optional, but an unsuccessful authentication must never replace a saved credential.
  if(enteredGithub&&githubAccountVerified)await storeToken(globalSecretKey('github'),gitIdentity,github);
- const persistedGithub=githubAccountVerified?github:await readToken(globalSecretKey('github'),gitIdentity).catch(()=>undefined);
+ const persistedGithub=githubAccountVerified?github:(settings.github?.authentication==='vscode'?undefined:await readToken(globalSecretKey('github'),gitIdentity).catch(()=>undefined));
  // Do not replace independently saved distribution credentials during personal project switching.
- if(checkDistribution&&githubAccountVerified)await context.secrets.store('atgvAssist.sdlcCatalogToken',github);
- else if(checkDistribution&&!persistedGithub&&!enteredGithub)await context.secrets.store('atgvAssist.sdlcCatalogToken','');
+ // Remove only redundant copies; a different legacy PAT is retained encrypted but is never selected automatically.
+ if(persistedGithub&&await context.secrets.get('atgvAssist.sdlcCatalogToken')===persistedGithub)await context.secrets.delete('atgvAssist.sdlcCatalogToken');
  
  pendingTests={jira:null,github:null};
  catalogRemote=null;catalogLastCheck='';catalogLastError='';scheduleCatalogChecks();
@@ -2296,6 +2290,8 @@ async function roleConnectionAccess(roleId){
 }
 
 async function dashboardState(){
+  // Refresh the runtime snapshot from the authoritative SQLite-backed state.
+  extensionSettings=normalizeExtensionSettings(context.globalState.get('atgvAssist.extensionSettings',{}));
   const projects=registry?await registry.list():[];
   const workspaceFolder=getWorkspace()?.uri.fsPath||null;
   let emptyWorkspace=false;
@@ -2314,7 +2310,7 @@ async function dashboardState(){
 
   let jiraTokenSaved=false,githubTokenSaved=false;
   try{jiraTokenSaved=!!await readToken(globalSecretKey('atlassian'),globalCredentialEndpoint('atlassian'));}catch{}
-  try{githubTokenSaved=extensionSettings.github?.authentication==='vscode'?!!(await workspaceGithubSession(false))?.accessToken:!!await readToken(globalSecretKey('github'),globalCredentialEndpoint('github'));}catch{}
+  try{githubTokenSaved=!!await sharedGithubCredential();}catch{}
   let techStacks;try{techStacks=await listStacks(getWorkspace()?.uri.fsPath);}catch(e){report('GitHub catalog tech stack: '+e.message);techStacks=[];}
   // Repair any interrupted cross-file BR restart *before* exposing stale
   // discovery data to the webview. Failure is non-destructive and retryable.
@@ -10263,7 +10259,7 @@ async function handleDashboardMessage(msg){
           const old=await readToken(globalSecretKey('github'),verified.identity).catch(()=>undefined);
           const libraryToken=await context.secrets.get('atgvAssist.sdlcCatalogToken');
           await storeToken(globalSecretKey('github'),verified.identity,verified.token);
-          if(!libraryToken||libraryToken===old)await context.secrets.store('atgvAssist.sdlcCatalogToken',verified.token);
+          if(libraryToken&&(libraryToken===old||libraryToken===verified.token))await context.secrets.delete('atgvAssist.sdlcCatalogToken');
         }
         verifiedConnections.clear();
         pendingTests.github=null;
@@ -10609,9 +10605,8 @@ async function handleDashboardMessage(msg){
       case 'catalogSave':{
         const config=sdlcCatalog.normalizeConfig({...msg.config,repositoryUrl:startupLibraryRepository(),ref:'main'});
         if(!config.repositoryUrl)throw Error('Enter the central GitHub Library repository URL.');
-        if(config.authentication==='token')await catalogToken(config,{enteredToken:msg.token,interactive:false});
-        if(config.authentication==='token'&&String(msg.token||'').trim())await context.secrets.store('atgvAssist.sdlcCatalogToken',String(msg.token).trim());
-        if(config.authentication==='public')await context.secrets.delete('atgvAssist.sdlcCatalogToken');
+        if(String(msg.token||'').trim())throw Error('Change GitHub credentials in Start or Connection Settings.');
+        if(config.authentication!=='public')await catalogToken(config,{interactive:false});
         await persistConnectionSettings({library:config,setupComplete:false});
         
         catalogRemote=null;catalogLastCheck='';catalogLastError='';scheduleCatalogChecks();
