@@ -85,3 +85,20 @@ test('connection bridge reads SQLite after another host updates it and writes th
  await bridge.update(k,config);
  assert.equal(store.read(root,k).jira.projectKey,'TC');
 }));
+
+
+test('Library resolves exactly the selected workspace account and never sends it to public or foreign endpoints',async()=>{
+ const host=await fs.readFile(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+ const a=host.indexOf('async function sharedGithubCredential('),b=host.indexOf('async function resolveLibrarySource(',a);
+ assert.ok(a>=0&&b>a);
+ const settings={github:{authentication:'pat'}};let endpoint='https://api.github.com',patReads=0;
+ const resolver=new Function('extensionSettings','globalCredentialEndpoint','workspaceGithubSession','readToken','globalSecretKey',host.slice(a,b)+';return catalogTokenCandidates;')(settings,()=>({endpoint}),async()=>({accessToken:'oauth-test'}),async()=>{patReads++;return 'pat-test';},k=>k);
+ assert.deepEqual(await resolver({authentication:'token'}),['pat-test']);
+ settings.github.authentication='vscode';
+ assert.deepEqual(await resolver({authentication:'token'}),['oauth-test']);
+ assert.equal(patReads,1);
+ assert.deepEqual(await resolver({authentication:'public'}),['']);
+ endpoint='https://enterprise.example/api/v3';
+ await assert.rejects(resolver({authentication:'token'}),/different endpoint/);
+ assert.doesNotMatch(host,/secrets\.store\('atgvAssist\.sdlcCatalogToken'/);
+});
