@@ -41,7 +41,7 @@ async function create({root,brId,revision}){
     if(!Buffer.isBuffer(reference)||reference.length<PNG.length||reference.length>MAX_PNG||!reference.subarray(0,PNG.length).equals(PNG)||sha(reference)!==result.baselineSha)throw Error('Invalid synthetic reference screenshot.');
     png=await put(path.join(dir,name+'-reference.png'),reference);
    }
-   const entry={name,ticket,revision:result.revision,contractSha:result.contractSha,viewport:{width:w,height:h},status:result.status,reason:String(result.reason||'').slice(0,500),baselineSha:result.baselineSha||null,actualSha:result.actualSha||null,pixels:result.pixels||null,reference:png};
+   const entry={name,ticket,revision:result.revision,contractSha:result.contractSha,viewport:{width:w,height:h},status:result.status,reason:String(result.reason||'').slice(0,500),baselineSha:result.baselineSha||null,actualSha:result.actualSha||null,pixels:result.pixels||null,styleDifferences:Array.isArray(result.styleDifferences)?result.styleDifferences.slice(0,50):[],reference:png};
    await put(path.join(dir,name+'.json'),Buffer.from(JSON.stringify(entry,null,2)+'\n'));
    checks.push(entry);
   },
