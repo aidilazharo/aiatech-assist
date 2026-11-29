@@ -11,6 +11,17 @@
  const viewer=get('baAutoFormattedDocument');
  const primary=get('baAutoPrimaryAction');
  const sourcePanel=root.querySelector('.source-documents-panel');
+ // The legacy project register is not the signed-in BA's personal workspace.
+ root.dataset.baPersonalBlocked='true';
+ const empty=document.createElement('section');empty.className='ba-personal-empty';
+ const emptyMessage=document.createElement('p');emptyMessage.setAttribute('role','status');
+ const reviewLegacy=document.createElement('button');reviewLegacy.type='button';reviewLegacy.className='secondary';reviewLegacy.textContent='Review shared legacy BR';
+ empty.append(emptyMessage,reviewLegacy);root.append(empty);
+ let explicitLegacy='',personalAccount='';
+ reviewLegacy.addEventListener('click',()=>{
+  if(!baOwnerState?.me||baOwnerState.cached||baOwnerState.offline||baOwnerState.scope!=='jira-confluence')return;
+  explicitLegacy=JSON.stringify([activeId,baOwnerState.me,source()?.digest||'']);render();
+ });
  const skill=get('workSkill');
  // The five workflow panels stay visible and collapsed until opened by the user.
  get('baAutoSourceEntry').append(sourcePanel);
@@ -42,6 +53,28 @@
  const requirements=()=>brState?.brs?.filter(br=>!br.archivedFromRestart&&!['retired','retire-proposed'].includes(br.status))||[];
  const source=()=>brState?.sourceDocuments?.[0];
  const foreignOwners=()=>baForeignBROwners();
+ function personalLegacyVisible({verified,sourcePresent,ownerId,accountId,transferParty,foreign,explicit}){
+  if(!verified)return false;
+  if(explicit||transferParty)return true;
+  return !foreign&&(!sourcePresent||!!ownerId&&ownerId===accountId);
+ }
+ function personalVisibility(){
+  const account=baOwnerState?.me||'',verified=!!account&&!baOwnerState.cached&&!baOwnerState.offline&&baOwnerState.scope==='jira-confluence';
+  const doc=source(),digest=doc?.digest||'',current=state?.projectId===activeId?state:null;
+  const owner=current?.documentOwner;
+  const pending=baCurrentCycleTransfer()?.pending;
+  const key=JSON.stringify([activeId,account,digest]),accountKey=JSON.stringify([activeId,account]);
+  if(personalAccount!==accountKey){personalAccount=accountKey;explicitLegacy='';}
+  const visible=personalLegacyVisible({verified,sourcePresent:!!doc,
+   ownerId:owner?.verified&&owner.sourceDigest===digest?owner.ownerId:'',
+   accountId:account,transferParty:!!pending&&(pending.from===account||pending.to===account),
+   foreign:foreignOwners().length>0,explicit:explicitLegacy===key});
+  root.dataset.baPersonalBlocked=String(!visible);
+  empty.hidden=visible;
+  reviewLegacy.hidden=!verified||!doc;
+  emptyMessage.textContent=verified?'Open Independent BRs to find your own drafts, or create a new Business Requirement. Shared legacy requirements are not opened automatically.':'Verifying your account. Your BR workspace will open only after ownership is confirmed.';
+  return visible;
+ }
  let transferBusy=false;
  const transferPending=()=>baCurrentCycleTransfer()?.pending;
  const transferLockedControls=new Map();
@@ -59,7 +92,7 @@
   cancel.disabled=transferBusy||!pending||pending.from!==baOwnerState?.me||!!baOwnerState?.cached;
   if(!pending)return;
   for(const node of root.querySelectorAll('button,input,select,textarea')){
-   if(node===cancel)continue;
+   if(node===cancel||node===get('baNewRequirement')||node===get('baIndependentWorkspace')||node===get('baAutoBack'))continue;
    transferLockedControls.set(node,node.disabled);node.disabled=true;
   }
  }
@@ -170,7 +203,7 @@
   }
  }
  function requestArtifact(){
-  if(!active()||!sourceDigest||kind==='preflight'||kind==='jira-fields'||artifactDirty())return;
+  if(!active()||root.dataset.baPersonalBlocked==='true'||!sourceDigest||kind==='preflight'||kind==='jira-fields'||artifactDirty())return;
   get('baAutoArtifactLabel').textContent=kindNames[kind];
   get('baAutoArtifactStatus').textContent='Loading document…';
   if(kind==='iso')viewer.textContent='Loading structured Business Requirements…';
@@ -609,7 +642,7 @@
   window.ATGVMyWorkChat?.setBusinessRequirementsActivity?.(aiWorking);
   window.ATGVMyWorkChat?.setBusinessRequirementsVisible?.(showingBusinessRequirements);
   window.ATGVSyncMyWorkHeaderWaveHost?.();
-  if(!active()||!activeId||!brState)return;
+  if(!active()||!activeId||!brState){root.dataset.baPersonalBlocked='true';return;}
   if(!source()&&sourceDigest)state=null;
   if(requestedProject!==activeId){
    if(!dirty())resetWorkflowPanels();
@@ -618,6 +651,12 @@
   }
   const baNew=get('baNewRequirement');
   baNew.classList.remove('hidden');baNew.disabled=!activeId; // Independent creation is not an edit of the active cycle.
+  if(!personalVisibility()){
+   get('baAutoTitle').textContent='';
+   get('baAutoOwnership').textContent='';get('baAutoOwnership').hidden=true;
+   if(artifactContext||sourceDigest){artifactContext=null;sourceDigest='';input.value='';resetQuill();viewer.replaceChildren();request++;}
+   return;
+  }
   if(state?.preview?.revision===brState.revision){
    brPlanRevision=state.preview.revision;
    jiraPreviewIssueTypes=state.preview.issueTypes;
@@ -849,7 +888,7 @@
  root.addEventListener('click',event=>{
   if(!transferPending())return;
   const control=event.target.closest('button,input,select,textarea,[role="button"]');
-  if(control&&control!==get('baAutoTransferCancel')){event.preventDefault();event.stopImmediatePropagation();}
+  if(control&&![get('baAutoTransferCancel'),get('baNewRequirement'),get('baIndependentWorkspace'),get('baAutoBack'),reviewLegacy].includes(control)){event.preventDefault();event.stopImmediatePropagation();}
  },true);
  get('baAutoClaimDocument').addEventListener('click',()=>{
   if(get('baAutoClaimDocument').disabled)return;
@@ -872,7 +911,7 @@
  });
 
  window.addEventListener('atgv:viewchange',()=>{
-  if(!active()){requestedProject='';if(!dirty())resetWorkflowPanels();}
+  if(!active()){requestedProject='';explicitLegacy='';root.dataset.baPersonalBlocked='true';if(!dirty())resetWorkflowPanels();}
   render();
  });
  window.addEventListener('message',({data:m})=>{
@@ -943,7 +982,7 @@
    if(view==='baOverview')renderBAUncompleted();
    if(previous==='running'&&state.phase!=='running'&&active()&&get('baAutoSource').open&&!artifactDirty())requestArtifact();
   }else if(m.projectId===activeId&&m.requestId===request){
-   if(m.type==='baArtifactRead'&&m.digest===sourceDigest&&m.kind===kind){
+   if(m.type==='baArtifactRead'&&root.dataset.baPersonalBlocked!=='true'&&m.digest===sourceDigest&&m.kind===kind){
     artifactContext={revision:m.revision,text:m.text};
     input.value=m.text;resetQuill();
     get('baAutoArtifactStatus').textContent='';

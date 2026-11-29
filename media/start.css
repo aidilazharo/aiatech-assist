@@ -3346,3 +3346,8 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #uxPreviewView .ux-preview-decision-actions>button{box-sizing:border-box;flex:0 0 auto;width:auto;min-width:0;height:36px;min-height:36px;padding:0 10px;line-height:1.2;font-size:var(--atgv-ui-body,12px);white-space:nowrap}
 #uxPreviewView .ux-preview-decision-actions>button.hidden{display:none!important}
 #uxPreviewView .ux-preview-hero-actions .ux-preview-external-actions{width:auto;max-width:100%;flex:0 1 auto;margin-left:auto}
+
+/* Personal BA landing: legacy project artifacts are never auto-displayed to another account. */
+#discoveryView[data-ba-personal-blocked="true"] > :not(.ba-auto-heading):not(.ba-personal-empty){display:none!important}
+#discoveryView .ba-personal-empty{padding:20px 0}
+#discoveryView .ba-personal-empty[hidden],#discoveryView .ba-personal-empty button[hidden]{display:none!important}

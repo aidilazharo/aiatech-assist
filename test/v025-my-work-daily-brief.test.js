@@ -88,7 +88,7 @@ test('BA recommendation never resumes another account or cached ownership',()=>{
  const register={brs:[{id:'BR-011',status:'draft'}],sourceDocuments:[{digest:'x'}],cycleOwnerId:'a'};
  const ownership={scope:'jira-confluence',me:'b',documents:[{documentId:'ba-br-BR-011',ownerId:'a'}]};
  const next=brief.baNext({register,ownership,accountId:'b',writable:false});
- assert.equal(next.kind,'view');assert.doesNotMatch(next.message,/Resume BR-011/);assert.deepEqual(next.requirements,[]);
+ assert.equal(next.kind,'new');assert.doesNotMatch(next.message,/Resume BR-011/);assert.deepEqual(next.requirements,[]);
  assert.equal(brief.baNext({register,ownership:{...ownership,cached:true},accountId:'b',writable:true}).kind,'view');
  assert.equal(brief.baNext({register:{},ownership,accountId:'b',writable:true}).kind,'new');
  assert.equal(brief.baNext({register,ownership:{...ownership,me:'a'},accountId:'a',writable:true}).kind,'resume');

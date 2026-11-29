@@ -76,7 +76,7 @@ function baNext({register={},ownership,accountId,cycleKey='',writable=false,publ
  const incoming=docs.find(row=>row.documentId.startsWith('ba-cycle-')&&row.pending?.to===accountId);
  if(incoming)return result('transfer','You have an incoming Business Requirements ownership transfer. Accept or reject the request.','Review Transfer');
  if(cycle?.pending?.from===accountId)return result('transfer','Your Business Requirements transfer is pending. You can cancel it from the BR workspace.','View Pending Transfer');
- if(cycle?.pending)return result('view','The current Business Requirements transfer is pending. You can view the BR only.','View Business Requirements');
+ if(cycle?.pending)return result('new','Another BA has a pending ownership transfer. You can create your own Business Requirement without affecting it.','New Business Requirements');
  const active=(register.brs||[]).filter(row=>!row.archivedFromRestart&&!/^(retired|cancelled|canceled|rejected)$/i.test(row.status));
  const records=new Map(docs.map(row=>[row.documentId,row]));
  const owned=active.filter(row=>records.get('ba-br-'+row.id)?.ownerId===accountId&&!records.get('ba-br-'+row.id)?.pending);
@@ -87,7 +87,7 @@ function baNext({register={},ownership,accountId,cycleKey='',writable=false,publ
  if(writable&&!published&&(pending.length||sourceOwned&&hasSource||owned.length&&hasSource))
   return result('resume',pending.length?'Resume '+clean(pending[0].id,40)+' and continue its requirements workflow.':'Resume your Business Requirements and continue the next milestone.','Resume Business Requirements',personal);
  if(!writable&&!published&&(hasSource||active.length))
-  return result('view','The legacy BR is read-only or needs synchronization. Create a separate BR or open Independent BRs without changing the existing cycle.','View Business Requirements');
+  return result('new','Start your own Business Requirement or open Independent BRs to find your drafts. The existing shared BR is not opened automatically.','New Business Requirements');
  return result('new','You have no Business Requirements in progress. Create a new Business Requirement to begin.','New Business Requirements');
 }
 function build({
