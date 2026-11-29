@@ -46,3 +46,9 @@ test('shared handoff writes use new attachment versions and reject stale revocat
  assert.equal((await store.write(scope,revoked,{expectedReview:record})).status,'rejected');
  assert.equal(writes,1);
 });
+
+test('live Jira BR cannot inherit an archived BA Jira design association',()=>{
+ const {linkedJiraKeys}=require('../src/developer-design-handoff');
+ const register={brs:[{id:'BR-012',livePublishedSnapshot:true,jiraKey:'TC-111',jiraIssues:[{key:'TC-112'}]}],synced:{'BR-012':{key:'TC-712'},'BR-012/F-1':{key:'TC-713'},'BR-013':{key:'TC-111'}}};
+ assert.deepEqual([...linkedJiraKeys(register,'BR-012')],['TC-712','TC-713']);
+});
