@@ -230,3 +230,25 @@ test('logical Jira preview rejects duplicate child paths',()=>{
  assert.equal(plan.assessment.eligible,false);
  assert.ok(plan.assessment.errors.some(x=>/Duplicate/.test(x.problem)));
 });
+
+ test('independent Jira preflight evidence persists, rejects stale or foreign results and invalidates on transfer',async()=>{
+ const {store}=fixture(),a=store('a'),b=store('b'),preview=require('../src/ba-independent-jira-preview');
+ let x=await a.create();x=await a.attach(x.pageId,x.revision,'source.pdf',bytes);
+ x=await a.save(x.pageId,x.revision,'discovery',{answers});
+ x=await a.save(x.pageId,x.revision,'review',{text:'Reviewed source-backed requirements.'});
+ x=await a.save(x.pageId,x.revision,'confirm-review');
+ x=await a.save(x.pageId,x.revision,'generate',{requirements:[requirement]});
+ const plan=preview.prepare(x.state);
+ x=await a.save(x.pageId,x.revision,'prepare-jira',{binding:plan.binding});
+ x=await a.save(x.pageId,x.revision,'approve-jira-plan',{binding:plan.binding,warningsAccepted:true});
+ const report={binding:plan.binding,actor:'a',projectId:'101',projectKey:'DEMO',checkedAt:new Date().toISOString(),checksPassed:true,publicationEnabled:false,errors:[],rows:plan.items.map(i=>({path:i.path,marker:i.marker,parent:i.parent,kind:i.kind,issueTypeId:'1',issueType:'Epic',subtask:false,schema:{},fields:[],blocking:[],existing:[]}))};
+ await assert.rejects(b.save(x.pageId,x.revision,'record-jira-preflight',{report}),/Read-only/);
+ await assert.rejects(a.save(x.pageId,x.revision,'record-jira-preflight',{report:{...report,checkedAt:'2000-01-01T00:00:00.000Z'}}),/fresh/);
+ await assert.rejects(a.save(x.pageId,x.revision,'record-jira-preflight',{report:{...report,rows:report.rows.map(r=>({...r,existing:[{}]}))}}),/candidate/);
+ x=await a.save(x.pageId,x.revision,'record-jira-preflight',{report});
+ assert.equal(x.state.publicationIntent.status,'prepared-only');
+ assert.equal((await a.read(x.pageId)).state.publicationIntent.fingerprint,x.state.publicationIntent.fingerprint);
+ assert.equal(status(x.state),'Jira preflight saved · publication pending');
+ x=await a.save(x.pageId,x.revision,'transfer',{to:'b',eligible:true});
+ assert.equal(x.state.publicationIntent,undefined);
+});

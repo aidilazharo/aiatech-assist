@@ -7,6 +7,7 @@ const importer=require('./discovery-import');
 const workflow=require('./br-workflow');
 const jiraPreview=require('./ba-independent-jira-preview');
 const jiraPreflight=require('./ba-independent-jira-preflight');
+const publicationIntent=require('./ba-independent-publication-intent');
 const {verifyIdentity}=require('./ba-independent-intake');
 // Only an unambiguous, active personal draft may be opened automatically.
 // A pending incoming transfer must be offered before automatic resume.
@@ -141,6 +142,7 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
       items.unshift({label:'Prepare / view Jira work item preview',action:'jira-preview'});
       if(s.jiraPlan)items.unshift({label:'Review and approve Jira plan (no publication)',action:'jira-approve'});
       if(s.jiraPlanApproval)items.unshift({label:'Check live Jira publication readiness',action:'jira-preflight'});
+      if(s.publicationIntent)items.unshift({label:'View saved Jira preparation evidence',action:'jira-preflight-saved'});
      }
     }
     items.push({label:'Transfer ownership',action:'transfer'},{label:'Archive draft',action:'archive'});
@@ -188,6 +190,7 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
       else if(!plan.assessment.eligible)await notify('Jira preview has '+plan.assessment.errors.length+' blocker(s). No approval or publication performed.',true);
       break;
      }
+     case 'jira-preflight-saved':await view(publicationIntent.markdown(s.publicationIntent));break;
      case 'jira-preflight':{
       const report=await busy('Checking live Jira permissions, fields and issue identities',async({verify,progress})=>{
        await guard();verify();
@@ -197,8 +200,10 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
        if((await store.read(row.pageId)).revision!==row.revision)throw Error('BR changed during Jira preflight. Reopen the current plan.');
        return result;
       });
+      if(report.checksPassed)row=await store.save(row.pageId,row.revision,'record-jira-preflight',{report},actor);
+      else if(s.publicationIntent)row=await store.save(row.pageId,row.revision,'clear-jira-preflight',{},actor);
       await view(jiraPreflight.markdown(report));
-      await notify(report.checksPassed?'Live Jira checks found no blockers. Publication remains disabled.':'Live Jira preflight found '+report.errors.length+' blocker(s). No Jira writes performed.',!report.checksPassed);
+      await notify(report.checksPassed?'Live Jira preparation evidence saved. Publication remains disabled.':'Live Jira preflight found '+report.errors.length+' blocker(s). No Jira writes performed.',!report.checksPassed);
       break;
      }
      case 'jira-approve':{

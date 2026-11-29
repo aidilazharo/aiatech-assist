@@ -1,0 +1,59 @@
+'use strict';
+// Preparation evidence only: no numeric allocation, Jira writes or authorization.
+const crypto=require('node:crypto'),preview=require('./ba-independent-jira-preview');
+const hash=v=>crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex');
+const numeric=v=>typeof v==='string'&&/^[1-9][0-9]*$/.test(v);
+const sha=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+function planOf(state,actor){
+ const plan=preview.prepare(state);
+ if(state.ownerId!==actor||state.transfer||state.archivedAt||!plan.assessment.eligible||
+  state.jiraPlan?.binding!==plan.binding||state.jiraPlanApproval?.binding!==plan.binding||
+  state.jiraPlanApproval.actor!==actor)throw Error('A current approved Jira plan owned by this BA is required.');
+ return plan;
+}
+function validate(state,intent){
+ const plan=planOf(state,state.ownerId);
+ if(!intent||intent.schema!==1||intent.status!=='prepared-only'||intent.actor!==state.ownerId||
+  intent.binding!==plan.binding||!numeric(intent.projectId)||!/^[A-Z][A-Z0-9_]{1,20}$/.test(intent.projectKey)||
+  typeof intent.checkedAt!=='string'||!Number.isFinite(Date.parse(intent.checkedAt))||
+  !Array.isArray(intent.items)||intent.items.length!==plan.items.length||!sha(intent.fingerprint))
+  throw Error('Invalid or stale independent publication preparation.');
+ for(let i=0;i<plan.items.length;i++){
+  const item=plan.items[i],row=intent.items[i];
+  if(!row||row.path!==item.path||row.marker!==item.marker||row.parent!==item.parent||
+   row.kind!==item.kind||!numeric(row.issueTypeId)||typeof row.issueType!=='string'||!row.issueType||
+   row.issueType.length>120||typeof row.subtask!=='boolean'||!sha(row.fieldSchemaHash))
+   throw Error('Publication preparation does not match the ordered Jira plan.');
+ }
+ const {fingerprint,...data}=intent;
+ if(hash(data)!==fingerprint)throw Error('Publication preparation fingerprint mismatch.');
+ return intent;
+}
+function prepare(state,report,actor,now=Date.now()){
+ const plan=planOf(state,actor),checked=Date.parse(report?.checkedAt||'');
+ if(!report||report.binding!==plan.binding||report.actor!==actor||report.checksPassed!==true||
+  report.publicationEnabled!==false||!Array.isArray(report.errors)||report.errors.length||
+  !Array.isArray(report.rows)||report.rows.length!==plan.items.length||
+  !Number.isFinite(checked)||checked>now+5000||now-checked>300000)
+  throw Error('A fresh, blocker-free read-only Jira preflight is required.');
+ const items=report.rows.map((row,i)=>{
+  const item=plan.items[i];
+  if(row.path!==item.path||row.marker!==item.marker||row.parent!==item.parent||row.kind!==item.kind||
+   !Array.isArray(row.existing)||row.existing.length||!Array.isArray(row.blocking)||row.blocking.length||
+   !Array.isArray(row.fields)||row.schema==null)
+   throw Error('Unverified Jira work item or existing marker candidate.');
+  return {path:row.path,marker:row.marker,parent:row.parent,kind:row.kind,issueTypeId:row.issueTypeId,
+   issueType:row.issueType,subtask:row.subtask,fieldSchemaHash:hash([row.schema,row.fields])};
+ });
+ const data={schema:1,status:'prepared-only',actor,binding:plan.binding,projectId:report.projectId,
+  projectKey:report.projectKey,checkedAt:report.checkedAt,items};
+ return validate(state,{...data,fingerprint:hash(data)});
+}
+function markdown(intent){
+ return ['# Saved Jira publication preparation','','Status: Prepared only — no Jira writes authorized.',
+  'Project: '+intent.projectKey+' ('+intent.projectId+')','Checked: '+intent.checkedAt,
+  'Plan: '+intent.binding,'Evidence fingerprint: '+intent.fingerprint,'',
+  ...intent.items.map(r=>'- '+r.kind+' · '+r.path+' · '+r.issueType+' ('+r.issueTypeId+')'),
+  '', 'A fresh live preflight, shared numeric BR allocation and durable write recovery are still required before publication.'].join('\n');
+}
+module.exports={prepare,validate,markdown};
