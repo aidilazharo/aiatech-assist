@@ -7244,7 +7244,9 @@ async function handleDashboardMessage(msg){
     }
     if(baAction)await recordBAProcess({stage:'action',action:baCommand,status:'started',key:/^BR-\d+$/.test(String(msg.brId||''))?msg.brId:''});
     // Guard host entry points as well as the disabled BR toolbar.
-    if(activeProject&&/^(?:baAutoResolveAttention|baRefreshArtifacts|baStopPreparation|baStopAttentionResolve|baJiraFieldSelectionSave|baSaveArtifact|baSaveDiscoveryArtifact|baEditRequirementArtifact|baPublishPrepared|saveDiscovery|generateBusinessRequirements|skipDiscoveryReview|confirmDiscoveryReview|applyDiscoveryReview|stopApplyDiscoveryReview|brChange.*|brEdit|brBeginRevision|brSaveAndApprove|brApprove.*|brBusinessOwnerReview|brDependencyReviewed|brRetire|brKeep|brSourceConflictReview|brRoleImpactReview|brJiraReconcileApproved|brJiraInboundReview|brRoleTaskRepairPublish|brJiraSaveDetails|brJiraFixLink|brJiraApprove|baAutoClaimUnassigned|baOwnerAction|brJiraSync|baJiraTransferOwner|updateSourceDocuments|rerunBusinessRequirement|replaceDiscoverySource|importDiscovery|skipDiscoveryPreflight|processDiscoverySources|stopDiscoverySourceMapping|restartUncompletedBusinessRequirement|createBusinessRequirements|startOrRestartBusinessRequirements|restartDiscoverySources|archiveDiscoverySourceSafe|removeDiscoverySource|deleteUploadedDiscoverySource|restoreDiscoverySource|forceDeleteArchivedDiscoverySource|forceDeletePublishedBR|deleteBREverywhere|deleteJiraOnlyBROwned|recoverJiraOnlyBR|reconcileBRJiraLinks|copilotDiscovery|stopDiscoveryReview)$/.test(msg.command)){
+    // New creation is NOT an edit of the active cycle. Its handler checks
+    // legacy safety before choosing isolated creation or the legacy slot.
+    if(activeProject&&/^(?:baAutoResolveAttention|baRefreshArtifacts|baStopPreparation|baStopAttentionResolve|baJiraFieldSelectionSave|baSaveArtifact|baSaveDiscoveryArtifact|baEditRequirementArtifact|baPublishPrepared|saveDiscovery|generateBusinessRequirements|skipDiscoveryReview|confirmDiscoveryReview|applyDiscoveryReview|stopApplyDiscoveryReview|brChange.*|brEdit|brBeginRevision|brSaveAndApprove|brApprove.*|brBusinessOwnerReview|brDependencyReviewed|brRetire|brKeep|brSourceConflictReview|brRoleImpactReview|brJiraReconcileApproved|brJiraInboundReview|brRoleTaskRepairPublish|brJiraSaveDetails|brJiraFixLink|brJiraApprove|baAutoClaimUnassigned|baOwnerAction|brJiraSync|baJiraTransferOwner|updateSourceDocuments|rerunBusinessRequirement|replaceDiscoverySource|importDiscovery|skipDiscoveryPreflight|processDiscoverySources|stopDiscoverySourceMapping|restartUncompletedBusinessRequirement|startOrRestartBusinessRequirements|restartDiscoverySources|archiveDiscoverySourceSafe|removeDiscoverySource|deleteUploadedDiscoverySource|restoreDiscoverySource|forceDeleteArchivedDiscoverySource|forceDeletePublishedBR|deleteBREverywhere|deleteJiraOnlyBROwned|recoverJiraOnlyBR|reconcileBRJiraLinks|copilotDiscovery|stopDiscoveryReview)$/.test(msg.command)){
      const register=await brWorkflow.load(registry,activeProject.id);
      if(baCycleTransferBusy)throw Error('Finish the ownership transfer operation first.');
      if(baCycleTransfer.keyFor(register)){
@@ -12486,10 +12488,10 @@ async function handleDashboardMessage(msg){
         const currentAccess=baCycleAccess(current,identity);
         const transfer=baCycleTransferRecord(current,identity);
         const cleanSync=!!sync&&!sync.skipped&&!sync.conflicts?.length;
-        const resumableEmpty=currentAccess.writable&&current.restartPending&&!current.sourceDocuments?.length&&!transfer?.pending&&cleanSync;
-        const safelyCompleted=currentAccess.writable&&baPublicationComplete(current)&&!transfer?.pending&&cleanSync;
+        const resumableEmpty=!baCycleTransferBusy&&currentAccess.writable&&current.restartPending&&!current.sourceDocuments?.length&&!transfer?.pending&&cleanSync;
+        const safelyCompleted=!baCycleTransferBusy&&currentAccess.writable&&baPublicationComplete(current)&&!transfer?.pending&&cleanSync;
         if(msg.command==='createBusinessRequirements'&&identity.scope==='jira-confluence'&&!resumableEmpty&&!safelyCompleted&&
-           (intake.requiresIndependentDraft(current,currentAccess,transfer)||!cleanSync)){
+           (intake.requiresIndependentDraft(current,currentAccess,transfer)||!cleanSync||baCycleTransferBusy)){
          await openIndependentBACycles(projectId,{createImmediately:true,openUpload:!!msg.openUploadImmediately});
          break;
         }
@@ -12498,7 +12500,7 @@ async function handleDashboardMessage(msg){
         const existing=current.sourceDocuments||[];
         const restartIncomplete=msg.command==='restartUncompletedBusinessRequirement';
         const access=baCycleAccess(current,identity);
-        if(baCycleTransferRecord(current,identity)?.pending)throw Error('Finish the pending Business Requirements ownership transfer before starting another cycle.');
+        if(baCycleTransferBusy||baCycleTransferRecord(current,identity)?.pending)throw Error('Finish the pending Business Requirements ownership transfer before restarting the legacy cycle.');
         if(!access.writable&&(restartIncomplete||!baPublicationComplete(current)))throw Error(access.reason+' An unfinished cycle cannot be replaced. Synchronize the published BR or request ownership transfer.');
         if(!access.writable&&(!sync||sync.skipped||sync.conflicts?.length))throw Error('Shared publication could not be verified. Refresh Jira and Confluence before starting a new BR.');
         if(baPreparationRun||baAttentionRun||jiraSyncBusy||baPublishIntent||activeDiscoveryMappingRun||sourceVaultBusy)throw Error('Finish the current local operation before starting a new BR.');
