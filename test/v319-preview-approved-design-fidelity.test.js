@@ -52,3 +52,33 @@ test('v319 visual structure check rejects a generic React page and accepts named
   result=await preview.inspectRealPreview(root,handoff);assert.equal(result.passed,true,result.issues.join(';'));
  }finally{await fsp.rm(root,{recursive:true,force:true});}
 });
+
+test('preview screen validation recognizes equivalent identifiers and routes without accepting comments or CSS',async()=>{
+ const fsp=require('node:fs/promises'),os=require('node:os');
+ const root=await fsp.mkdtemp(path.join(os.tmpdir(),'atgv-preview-screen-'));
+ const design=[{kind:'ux-ticket',designFramework:'aia-qi',screens:[{name:'Person names',components:['Name field','Save'],interactions:['Update person']}]}];
+ try{
+  await fsp.mkdir(path.join(root,'src'),{recursive:true});
+  await fsp.writeFile(path.join(root,'package.json'),JSON.stringify({dependencies:{react:'^19.0.0'}}));
+  await fsp.writeFile(path.join(root,'index.html'),'<div id="root"></div>');
+  await fsp.writeFile(path.join(root,'src/main.tsx'),"import React from 'react';import {createRoot} from 'react-dom/client';import {App} from './App';import './styles.css';createRoot(document.getElementById('root')).render(<App/>);");
+  await fsp.writeFile(path.join(root,'src/styles.css'),'[data-theme=aia-qi]{--aia-qi-color-primary:#2189aa}.person-names{padding:1rem}');
+  const app=path.join(root,'src/App.tsx');
+  const form="<form onSubmit={()=>fetch('/api/people',{method:'POST'})}><input/><button>Save</button></form>";
+  for(const body of [
+   "function PersonNames(){return "+form+"} export function App(){return <PersonNames/>}",
+   "export function App(){return <main data-route='/person-names'>"+form+"</main>}",
+   "export function App(){return <main><h1>Person names</h1>"+form+"</main>}"
+  ]){
+   await fsp.writeFile(app,"import React from 'react';"+body);
+   const result=await preview.inspectRealPreview(root,design);
+   assert.equal(result.passed,true,result.issues.join(';'));
+  }
+  for(const marker of ['// Person names\n','/* PersonNames */\n','']){
+   await fsp.writeFile(app,marker+"import React from 'react';export function App(){return <main><h1>Unrelated screen</h1>"+form+"</main>}");
+   const result=await preview.inspectRealPreview(root,design);
+   assert.equal(result.passed,false);
+   assert.match(result.issues.join(';'),/Person names/);
+  }
+ }finally{await fsp.rm(root,{recursive:true,force:true});}
+});
