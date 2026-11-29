@@ -6170,7 +6170,7 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
   const previewModelRecovery=require('../../developer-model-recovery');
   const previewModels=await previewModelRecovery.candidates(target,vscode);check();
   const previewAttemptModel=async(attempt)=>{
-   check();const model=previewModels[attempt%previewModels.length];aiDiagnosticProjects.set(model,projectId);
+   check();const model={...previewModels[attempt%previewModels.length],allowModelFallback:false};aiDiagnosticProjects.set(model,projectId);
    const detail='Preview Draft '+brId+' · '+previewModelRecovery.label(model)+' · attempt '+(attempt+1)+'/3';
    await projectDiagnosticArtifacts.appendDiagnostic(path.dirname(registry.fileFor(projectId)),projectId,'software-developer',{stage:'preview-draft',action:'model-attempt',status:'retrying',key:brId,details:detail}).catch(()=>{});
    await progress('code',detail);
@@ -6228,7 +6228,7 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
    const prompt=(focused?draft.frontendRepairPrompt({brId,brText:brWorkflow.asMarkdown(br),handoff,targets:frontendTargets,context:contextSource,candidate:rejectedFiles,feedback:designFailure,designSystemGuide}):draft.draftPrompt({brId,revision:br.approvedRevision,brText:brWorkflow.asMarkdown(br),stackId:project.techStackId,source:currentSource,approvedDesignHandoff:handoff,designSystemGuide,retryLog:designFailure,rejectedFiles,frontendRoots})+'\n'+designSource.guide+(initialScan?'\nPROJECT SOURCE ANALYSIS (all eligible batches): '+JSON.stringify(initialScan.findings)+'\nFULL EXISTING FILES AVAILABLE FOR UPDATE: '+JSON.stringify(initialScan.context)+'\nModify only existing files supplied in full, or add new files when required. Preserve all unrelated project code.':'')+'\nFINAL SOURCE OUTPUT CONTRACT: '+draft.MANIFEST_CONTRACT)+(approvedUiFiles.length?sharedUi.guidance(handoff):'');
    let raw='',manifest,hasComplement=!focused||candidateHasComplement;
    try{
-    raw=focused&&pendingComplement?JSON.stringify({summary:'Preserved guarded frontend candidate',files:rejectedFiles}):await aiAnswer({...attemptModel,allowModelFallback:false},prompt,850000,{...recoveryOptions,json:true,signal:abort.signal,diagnosticRole:'software-developer',diagnostics:true});check();
+    raw=focused&&pendingComplement?JSON.stringify({summary:'Preserved guarded frontend candidate',files:rejectedFiles}):await aiAnswer(attemptModel,prompt,850000,{...recoveryOptions,json:true,signal:abort.signal,diagnosticRole:'software-developer',diagnostics:true});check();
     manifest=developerTdd.guardManifest(raw,{kind:'code'});
     if(focused){
      if(!pendingComplement&&manifest.files.some(file=>!draft.isFrontendFile(file,frontendRoots)))throw Error('Focused frontend repair must return actual frontend source files only.');
@@ -6248,7 +6248,7 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
    if(focused&&!hasComplement){
     try{
      await progress('code','Generating complementary API and persistence implementation for the frontend candidate.');
-     const complementRaw=await aiAnswer({...attemptModel,allowModelFallback:false},draft.complementaryPrompt({brId,brText:brWorkflow.asMarkdown(br),handoff,context:contextSource,candidate:manifest.files}),850000,{...recoveryOptions,json:true,signal:abort.signal,diagnosticRole:'software-developer',diagnostics:true});check();
+     const complementRaw=await aiAnswer(attemptModel,draft.complementaryPrompt({brId,brText:brWorkflow.asMarkdown(br),handoff,context:contextSource,candidate:manifest.files}),850000,{...recoveryOptions,json:true,signal:abort.signal,diagnosticRole:'software-developer',diagnostics:true});check();
      // Only this optional complementary stage permits a no-op, never the
      // cumulative draft. Its claimed existing API coverage is not a test.
      const delta=developerTdd.guardManifest(complementRaw,{kind:'code',allowEmpty:true});
@@ -6261,7 +6261,7 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
      manifest=developerTdd.guardManifest(JSON.stringify({summary:manifest.summary+'; '+delta.summary,files:draft.mergeCandidate(manifest.files,delta.files)}),{kind:'code'});
      hasComplement=true;pendingComplement=false;
     }catch(error){
-     check();
+     check();if(previewModelRecovery.terminal(error,abort.signal))throw error;
      rejectedFiles=manifest.files.map(file=>({path:file.path,content:file.content}));
      candidateHasComplement=false;pendingComplement=true;focusNext=true;
      designFailure='Complementary API/persistence implementation failed: '+String(error.message||error).slice(0,1500);
@@ -7110,8 +7110,11 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
     const codeSource=await developerBR.snapshotSource(run.worktree,38);
     const prompt=finalUi.implementationPrompt({brText,brId,revision:br.approvedRevision,source:codeSource,
      approvedDesignHandoff,designSystemGuide:finalDesignGuide,retryLog:feedback});
-    const response=await recoverDeveloperManifest(prompt+'\n'+designSource.guide,850000,{kind:'code',allowEmpty:true,phase:'code',criterion:'final-ui',maxAttempts:1,offset:attempt});check();
-    const manifest=developerTdd.guardManifest(response,{kind:'code',allowEmpty:true});
+    let manifest;
+    try{
+     const response=await recoverDeveloperManifest(prompt+'\n'+designSource.guide,850000,{kind:'code',allowEmpty:true,phase:'code',criterion:'final-ui',maxAttempts:1,offset:attempt});check();
+     manifest=developerTdd.guardManifest(response,{kind:'code',allowEmpty:true});
+    }catch(error){check();if(error.code!=='AI_MODEL_RECOVERY_EXHAUSTED')throw error;feedback=error.message;await progress('code','Final UI manifest rejected; rotating model for the next bounded attempt.');continue;}
     await assertDeveloperDesignSource(projectId,aiRoot(),designSource,repositoryReference);
     require('../../design-source-policy').guardVisualFiles(manifest.files,designSource);
     const before=await developerTdd.snapshotBeforeChanges(run.worktree,manifest.files);
