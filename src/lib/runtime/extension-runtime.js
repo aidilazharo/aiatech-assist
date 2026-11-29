@@ -6085,8 +6085,18 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
    check();
    const currentSource=attempt?await developerBR.snapshotSource(run.worktree,45):source;
    await progress('code',`Generating runnable draft from the approved UI/UX design (${attempt+1}/3), without running tests.`,{worktree:run.worktree,branch:run.branch,designHandoff:design.revisions,designFramework:design.framework});
-   const raw=await aiAnswer(target,draft.draftPrompt({brId,revision:br.approvedRevision,brText:brWorkflow.asMarkdown(br),stackId:project.techStackId,source:currentSource,approvedDesignHandoff:handoff,designSystemGuide,retryLog:designFailure})+'\n'+designSource.guide+(initialScan?'\nPROJECT SOURCE ANALYSIS (all eligible batches): '+JSON.stringify(initialScan.findings)+'\nFULL EXISTING FILES AVAILABLE FOR UPDATE: '+JSON.stringify(initialScan.context)+'\nModify only existing files supplied in full, or add new files when required. Preserve all unrelated project code.':''),850000,{json:true,signal:abort.signal});check();
-   const manifest=developerTdd.guardManifest(raw,{kind:'code'});
+   const raw=await aiAnswer(target,draft.draftPrompt({brId,revision:br.approvedRevision,brText:brWorkflow.asMarkdown(br),stackId:project.techStackId,source:currentSource,approvedDesignHandoff:handoff,designSystemGuide,retryLog:designFailure})+'\n'+designSource.guide+(initialScan?'\nPROJECT SOURCE ANALYSIS (all eligible batches): '+JSON.stringify(initialScan.findings)+'\nFULL EXISTING FILES AVAILABLE FOR UPDATE: '+JSON.stringify(initialScan.context)+'\nModify only existing files supplied in full, or add new files when required. Preserve all unrelated project code.':'')+'\nFINAL SOURCE OUTPUT CONTRACT: '+draft.MANIFEST_CONTRACT,850000,{json:true,signal:abort.signal});check();
+   let manifest;
+   try{
+    manifest=developerTdd.guardManifest(raw,{kind:'code'});
+   }catch(error){
+    check();
+    // Malformed, empty, oversized or prohibited model output is recoverable.
+    // Never relax the write guard or treat an empty manifest as success.
+    designFailure=draft.manifestFeedback(raw,error);
+    await progress('code',`Draft source manifest rejected (${attempt+1}/3): ${designFailure.slice(0,440)}${attempt<2?' Retrying automatically.':''}`);
+    continue;
+   }
    if(initialScan)try{require('../../developer-initial-source-scan').assertInspected(manifest.files,initialScan);}catch(error){designFailure=error.message;await progress('code',designFailure);continue;}
    await assertDeveloperDesignSource(projectId,aiRoot(),designSource,repositoryReference);
    require('../../design-source-policy').guardVisualFiles(manifest.files,designSource);
@@ -6108,7 +6118,7 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
     await progress('code',`Preview Draft UI inspection ${attempt+1}/3 rejected a generic or incomplete design: ${designFailure.slice(0,440)}`);
    }
   }
-  if(!designVerified)throw Error('Preview Draft could not implement the linked approved UI/UX design after three guarded attempts; no generic preview was opened. '+designFailure.slice(0,600));
+  if(!designVerified)throw Error('Preview Draft could not generate a valid implementation of the linked approved UI/UX design after three guarded attempts; no generic preview was opened. '+designFailure.slice(0,600));
   // Only prepare dependencies; never execute test or production build scripts.
   await progress('local','Preparing approved dependencies for local preview (skipping test and production build commands).',{files:run.files,worktree:run.worktree,branch:run.branch});
   await developerBR.attachDependencies(run.worktree,repoRoot,{onProgress:message=>progress('local',message)});check();

@@ -11,6 +11,17 @@ function requireApprovedHandoff(handoff){
  return {framework:frameworks[0]||'',screens:handoff.reduce((n,row)=>n+(row.screens?.length||0),0),
   revisions:handoff.map(row=>({kind:row.kind,ticket:row.sourceTicketKey||'',revision:row.number||0})),count:handoff.length};
 }
+const MANIFEST_CONTRACT='Return exactly one JSON object with summary and a nonempty files array containing 1 to 32 changed application source files only. Each item must have path (a safe project-relative path) and content (the complete UTF-8 replacement file). Do not list unchanged files, return an empty files array, use patches, or output a plan instead of code. Keep each file under 180 KiB and combined source under 800 KiB. Prefer the smallest sufficient implementation preserving all approved requirements and existing contracts. No tests, dependency manifests or configuration changes.';
+function manifestFeedback(raw,error){
+ let shape='invalid JSON';
+ try{
+  const value=JSON.parse(String(raw||'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));
+  shape=Array.isArray(value?.files)?'files count: '+value.files.length:'missing files array';
+ }catch{}
+ // Do not copy untrusted model output, code, secrets or arbitrary keys into logs.
+ const message=String(error?.message||'Invalid source manifest').slice(0,350);
+ return message+' (Response: '+shape+'). No generated files were written. '+MANIFEST_CONTRACT;
+}
 function draftPrompt({brId,revision,brText,stackId,source,approvedDesignHandoff,designSystemGuide='',retryLog=''}){
  if(!/^BR-\d{1,6}$/.test(String(brId||'')))throw Error('Invalid BR for draft preview.');
  const design=requireApprovedHandoff(approvedDesignHandoff);
@@ -23,13 +34,15 @@ APPROVED BUSINESS REQUIREMENT:
 ${String(brText||'').slice(0,19000)}
 COMPLETE LINKED APPROVED UI/UX DESIGN (framework, revisions, screen specs, interactions; NOT optional):
 ${designData}
+SOURCE MANIFEST CONTRACT:
+${MANIFEST_CONTRACT}
 VERSION-PINNED DESIGN-SYSTEM STYLES AND COMPONENT GUIDANCE:
 ${String(designSystemGuide||'').slice(0,19000)}
 SOURCE FILES:
 ${JSON.stringify(source?.files||[]).slice(0,9500)}
 SOURCE PREVIEW:
 ${JSON.stringify(source?.previews||[]).slice(0,34000)}
-${retryLog?'PREVIOUS DRAFT DESIGN VALIDATION FAILED. REGENERATE REAL SOURCE, DO NOT REPEAT AN UNCHANGED GENERIC UI:\n'+String(retryLog).slice(-5000):''}`;
+${retryLog?'PREVIOUS DRAFT GENERATION OR VALIDATION FAILED. CORRECT THE REPORTED DEFECT AND REGENERATE REAL SOURCE, DO NOT REPEAT AN UNCHANGED GENERIC UI:\n'+String(retryLog).slice(-5000):''}`;
 }
 async function inspectRealPreview(worktree,handoff){
  const fs=require('node:fs/promises'),path=require('node:path');
@@ -67,4 +80,4 @@ async function inspectRealPreview(worktree,handoff){
  return {...result,passed:problems.length===0,skipped:false,issues:problems,screenNamesChecked:names.length};
 }
 function status(run){return {previewOnly:true,checksPassed:false,productionReady:false,deliveryApproved:false,worktree:run?.worktree||'',status:'untested-preview'};}
-module.exports={allowed,requireAllowed,requireApprovedHandoff,draftPrompt,inspectRealPreview,status};
+module.exports={allowed,requireAllowed,requireApprovedHandoff,draftPrompt,inspectRealPreview,status,manifestFeedback,MANIFEST_CONTRACT};

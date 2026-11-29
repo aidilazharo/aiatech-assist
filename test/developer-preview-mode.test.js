@@ -56,3 +56,27 @@ test('UI and controller have a separate preview action and cannot mark delivery 
  assert.match(js,/projectDraftPreviewEnabled\(\)/);
  assert.match(js,/developerBrPreviewDraft'\)\.addEventListener/);
 });
+
+
+test('draft prompt specifies nonempty bounded application file manifest',()=>{
+ const prompt=preview.draftPrompt({brId:'BR-012',revision:1,brText:'Person names',stackId:'react',source:{files:[],previews:[]},approvedDesignHandoff:[{screens:[{name:'Person names'}]}]});
+ assert.match(prompt,/nonempty files array containing 1 to 32/);
+ assert.match(prompt,/Do not list unchanged files, return an empty files array/);
+ assert.match(prompt,/complete UTF-8 replacement file/);
+});
+test('manifest feedback distinguishes malformed, empty, missing and oversized responses without logging code',()=>{
+ const err=Error('AI file manifest must contain 1–32 files.');
+ for(const [raw,expected] of [['not JSON','invalid JSON'],['{"files":[]}', 'files count: 0'],['{"summary":"private source content"}','missing files array'],[JSON.stringify({files:Array(33).fill({path:'src/private.ts',content:'private source content'})}),'files count: 33']]){
+  const feedback=preview.manifestFeedback(raw,err);
+  assert.ok(feedback.includes(expected));assert.match(feedback,/No generated files were written/);
+  assert.doesNotMatch(feedback,/private source content|src\/private.ts/);
+ }
+});
+test('initial preview retries invalid manifests before any generated file is written',()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+ const run=host.slice(host.indexOf('async function runDeveloperDraftPreview('),host.indexOf('async function runDeveloperBrAutomation('));
+ assert.match(run,/for\(let attempt=0;attempt<3;attempt\+\+\)/);
+ assert.match(run,/try\{\s*manifest=developerTdd\.guardManifest\(raw,\{kind:'code'\}\);\s*\}catch\(error\)\{[^]*?draft\.manifestFeedback\(raw,error\)[^]*?continue;/);
+ assert.ok(run.indexOf('draft.manifestFeedback')<run.indexOf('await developerBR.writeGenerated'));
+ assert.doesNotMatch(run,/guardManifest\(raw,\{kind:'code',allowEmpty:true\}/);
+});
