@@ -10603,7 +10603,8 @@ async function handleDashboardMessage(msg){
         break;
       }
       case 'catalogSave':{
-        const config=sdlcCatalog.normalizeConfig({...msg.config,repositoryUrl:startupLibraryRepository(),ref:'main'});
+        const anonymous=msg.config?.authentication==='public';
+        const config=sdlcCatalog.normalizeConfig({...msg.config,repositoryUrl:anonymous?librarySourceFallback.FALLBACK:startupLibraryRepository(),ref:'main',authentication:anonymous?'public':extensionSettings.github?.authentication==='vscode'?'github':'token'});
         if(!config.repositoryUrl)throw Error('Enter the central GitHub Library repository URL.');
         if(String(msg.token||'').trim())throw Error('Change GitHub credentials in Start or Connection Settings.');
         if(config.authentication!=='public')await catalogToken(config,{interactive:false});
@@ -10628,10 +10629,11 @@ async function handleDashboardMessage(msg){
         break;
       }
       case 'catalogTest':{
-        const config=sdlcCatalog.normalizeConfig({...msg.config,repositoryUrl:startupLibraryRepository(),ref:'main'});
-        const token=await catalogToken(config,{interactive:true,enteredToken:msg.token});
-        const info=await sdlcCatalog.remoteInfo(config,token);
-        await dashboard?.webview.postMessage({type:'catalogAction',action:'test',success:true,message:`Connected to ${info.repository}${info.private?' (private)':''}; commit ${info.sha.slice(0,12)}.`});break;
+        const anonymous=msg.config?.authentication==='public';
+        const config=sdlcCatalog.normalizeConfig({...msg.config,repositoryUrl:anonymous?librarySourceFallback.FALLBACK:startupLibraryRepository(),ref:'main',authentication:anonymous?'public':extensionSettings.github?.authentication==='vscode'?'github':'token'});
+        if(String(msg.token||'').trim())throw Error('Change GitHub credentials in Start or Connection Settings.');
+        const {remote:info}=await resolveLibrarySource(config,{interactive:true});
+        await dashboard?.webview.postMessage({type:'catalogAction',action:'test',success:true,message:`Verified Library access; commit ${info.sha.slice(0,12)}.`});break;
       }
       case 'catalogCheck':{
         const config=catalogConfig();
