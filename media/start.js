@@ -1039,8 +1039,7 @@ function renderCatalog(state,{forceFields=false}={}){
    field('catalogRepoUrl',state.config?.repositoryUrl||'');field('catalogRef',state.config?.ref||'main');field('catalogAuth',state.config?.authentication||'github');
    $('catalogAutoCheck').checked=state.config?.autoCheck!==false;
  }
- $('catalogTokenField').classList.toggle('hidden',read('catalogAuth')!=='token');
- $('catalogToken').placeholder=state.credentialSaved?'Token saved securely; leave blank to retain':'Read-only token with Contents: Read';
+ $('catalogTokenField').classList.add('hidden');$('catalogToken').value='';$('catalogToken').disabled=true;
  const installed=state.installed;settingsCatalogInstalled=installed||null;updateExtensionSettingBadges();
  $('catalogInstalled').textContent=installed?
   `Installed SDLC Catalogue v${installed.version}`:'No downloaded catalogue yet.';
@@ -5737,7 +5736,7 @@ $('aiCodexInstall').addEventListener('click',()=>{$('aiProviderState').textConte
 $('aiCopilotSdkInstall').addEventListener('click',()=>{$('aiProviderState').textContent='Installing Copilot SDK…';send('installCopilotSdk');});
 $('aiProviderRefresh').addEventListener('click',()=>send('getAiProviderState'));
 window.addEventListener('message',event=>{const msg=event.data||{};if(msg.type==='aiProviderState')renderAIProviderState(msg.state);if(msg.type==='aiProviderAction'){$('aiProviderState').textContent=msg.message||'';$('aiProviderState').className=msg.success?'test-status success':'test-status error';if(msg.success){$('aiProviderToken').value='';settingsAiTested=true;}else settingsAiTested=false;updateExtensionSettingBadges();}});
-$('catalogAuth').addEventListener('change',()=>$('catalogTokenField').classList.toggle('hidden',read('catalogAuth')!=='token'));
+$('catalogAuth').addEventListener('change',()=>$('catalogTokenField').classList.add('hidden'));
 $('catalogForm').addEventListener('submit',event=>{event.preventDefault();$('catalogStatus').textContent='Saving catalog settings…';send('catalogSave',{config:catalogFormConfig(),token:read('catalogToken')});});
 $('catalogTest').addEventListener('click',()=>{$('catalogStatus').textContent='Testing GitHub connection…';send('catalogTest',{config:catalogFormConfig(),token:read('catalogToken')});});
 $('catalogPull').addEventListener('click',()=>{$('catalogStatus').textContent='Pulling and validating the GitHub catalog…';send('catalogPull');});
@@ -8613,6 +8612,7 @@ window.addEventListener('message',event=>{
     closeProjectConnectionModal();status(m.message||'Project connection saved.');
   }
   if(m.type==='settingsSaved'){updateExtensionSettingBadges();
+    if(['jira','github'].includes(m.section)){renderStartupConfig.settingsChanged=true;send('refresh');}
     if(['jira','github'].includes(m.section))invalidateTest(m.section);
     if(m.section==='github'){
       $('githubTestStatus').textContent=m.message||'GitHub settings saved.';
@@ -9783,9 +9783,26 @@ function renderStartupConfig(config){
   // Always show the first Technology stack prerequisites screen on ATGV: Start,
   // even when a previous session verified this machine and saved credentials.
   startupPage=0;
- }else if(config.verified===true&&!startupConnectionEditSnapshot&&!startupVerifying&&!startupConnectionTestFinished&&!startupConnectionHealthError){
-  startupConnectionVerified=true;
+ }else if(!startupConnectionEditSnapshot&&!startupVerifying&&!startupConnectionCheckPending&&!startupProceedMode){
+  // Refresh saved state without overwriting a connection edit snapshot.
+  const saved=config.saved||{},defaults=config.defaults||{};
+  const signature=JSON.stringify(Object.keys(startupFieldMap).map(key=>saved[key]??defaults[key]??''));
+  const changed=renderStartupConfig.savedSignature!==undefined&&renderStartupConfig.savedSignature!==signature;
+  if(changed||renderStartupConfig.settingsChanged){
+   for(const [key,id] of Object.entries(startupFieldMap))$(id).value=saved[key]??defaults[key]??'';
+   $('startupGithubUrl').value=$('startupGithubUrl').value.split('://').pop();
+   $('startupAtlassianToken').value='';$('startupGithubToken').value='';
+   startupConnectionTestFinished=false;startupConnectionHealthError=false;startupMappingDraft=null;
+   resetStartupConnectionChecks();updateStartupRepositoryPreview();updateHeaderUserName(saved.email);
+  }
+  startupConnectionVerified=config.verified===true;
+  if(!startupConnectionVerified&&(changed||renderStartupConfig.settingsChanged)){
+   $('startupConnectionMessage').textContent='Saved connection settings changed. Test and save to verify.';
+   $('startupConnectionMessage').className='test-status muted';
+  }
+  renderStartupConfig.savedSignature=signature;renderStartupConfig.settingsChanged=false;
  }
+ if(renderStartupConfig.savedSignature===undefined){const saved=config.saved||{},defaults=config.defaults||{};renderStartupConfig.savedSignature=JSON.stringify(Object.keys(startupFieldMap).map(key=>saved[key]??defaults[key]??''));}
  if(startupConnectionVerified&&!startupConnectionHealthError&&!startupConnectionCheckPending){
   $('startupConnectionMessage').textContent='Jira, Confluence and GitHub connections already verified and saved.';
   $('startupConnectionMessage').className='test-status success';
