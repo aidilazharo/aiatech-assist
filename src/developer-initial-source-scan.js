@@ -4,7 +4,7 @@ const pipeline=require('./developer-br-pipeline');
 const sourceExt=/\.(?:[cm]?[jt]sx?|css|scss|sass|less|html|json|vue|svelte|sql|java|cs|xml|py|go|php|razor|md|yaml|yml|rs|kt|swift)$/i;
 const excluded=/(?:^|\/)(?:\.[^/]+|node_modules|dist|build|coverage|vendor|secrets?|credentials?|private|data)(?:\/|$)|(?:lock\.json|yarn\.lock|pnpm-lock\.yaml)$|(?:secret|credential|password|token)[^/]*\.(?:json|ya?ml|txt)$/i;
 const sensitive=/-----BEGIN [^-]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{15,}|(?:api[_-]?key|client[_-]?secret|password|access[_-]?token)\s*[:=]\s*["'][^"'\n]{8,}["']/i;
-async function scan(worktree,{sha,git=pipeline.runGit,analyze,onProgress=async()=>{},check=()=>{}}){
+async function scan(worktree,{sha,git=pipeline.runGit,analyze,onProgress=async()=>{},check=()=>{},requiredPaths=[]}){
  if(!/^[a-f0-9]{40}$/i.test(sha)||typeof analyze!=='function')throw Error('A pinned project commit and AI source analyzer are required.');
  if(await git(worktree,'rev-parse','HEAD')!==sha)throw Error('Initial development branch does not match the selected project source.');
  const listing=await git(worktree,'ls-tree','-r','-l',sha);
@@ -42,7 +42,7 @@ async function scan(worktree,{sha,git=pipeline.runGit,analyze,onProgress=async()
   for(const name of result.paths)if(allowed.has(name))selected.add(name);
  }
  const context=Object.create(null);let budget=110000;
- for(const name of selected){const content=sources.get(name);if(content.length>budget)continue;context[name]=content;budget-=content.length;}
+ for(const name of new Set([...requiredPaths,...selected])){const content=sources.get(name);if(typeof content!=='string'||content.length>budget)continue;context[name]=content;budget-=content.length;}
  return {paths,scanned:sources.size,skipped,findings,context,eligiblePaths:[...sources.keys()]};
 }
 function assertInspected(files,scan){
