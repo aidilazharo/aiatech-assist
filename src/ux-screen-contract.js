@@ -35,4 +35,20 @@ function inspectSources(handoffs,sources){
  return problems;
 }
 
-module.exports={derive,inspectSources};
+// A pinned contract is part of the review snapshot.
+function validate(contract,screen){
+ if(contract===null)return null;
+ if(!contract||contract.schema!==1||contract.kind!=='single-field-crud'||contract.screen!==screen?.name||typeof contract.field!=='string'||!contract.field||contract.field.length>46||typeof contract.empty!=='string'||!contract.empty||contract.empty.length>100||!Number.isInteger(contract.min)||!Number.isInteger(contract.max)||contract.min<1||contract.max<contract.min||contract.max>1000)throw Error('Invalid pinned UI/UX screen contract.');
+ if(JSON.stringify(contract.actions)!==JSON.stringify(['Add','Edit','Delete','Save','Cancel'])||JSON.stringify(contract.layout)!==JSON.stringify({navigation:'existing-shell',content:'single-card',form:'label-input-action',list:'below-form'}))throw Error('Unsupported pinned UI/UX controls or layout.');
+ if(!contract.palette||Object.keys(contract.palette).sort().join(',')!=='accent,bg,chip,frame,ink,line,muted,soft,top'||Object.values(contract.palette).some(v=>typeof v!=='string'||!/^#(?:[a-f0-9]{3}|[a-f0-9]{6})$/i.test(v)))throw Error('Invalid pinned UI/UX color tokens.');
+ const {sha,...body}=contract;
+ if(crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex')!==sha)throw Error('Pinned UI/UX screen contract checksum mismatch.');
+ return contract;
+}
+function resolve(screen,repositorySource){
+ return Object.hasOwn(screen,'visualContract')?validate(screen.visualContract,screen):derive(screen,repositorySource);
+}
+function pin(screen,repositorySource){
+ return {...screen,visualContract:derive(screen,repositorySource)};
+}
+module.exports={derive,inspectSources,validate,resolve,pin};
