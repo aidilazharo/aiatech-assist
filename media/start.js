@@ -3166,7 +3166,7 @@ function dispatchUxGeneration(job){
  }
  job.phase='generating';job.attempt++;uxPipelineBusy=true;uxPipelineStopping=false;uxCanStop=true;uxPipelineStage=1;
  renderUxActions();setUxStatus((job.attempt>1?'AI recovery '+job.attempt+' · ':'')+'Preparing full UI/UX design for '+uxSelectedKey+'…');
- send('uxPipelineGenerate',{key:job.key,expectedRevision:job.revision,framework:job.framework});
+ send('uxPipelineGenerate',{key:job.key,expectedRevision:job.revision,framework:job.framework,regenerate:job.regenerate===true});
  return true;
 }
 function scheduleUxRecovery(job,message){
@@ -3196,6 +3196,9 @@ function renderUxActions(){
  button.textContent=uxPipelineBusy?(uxPipelineStopping?'Stopping UI/UX…':'Stop UI/UX'):(uxReadyForPreview()?'Preview UI/UX':'Generate UI/UX');
  button.classList.toggle('ux-stop-action',uxPipelineBusy);
  button.disabled=!uxSelectedKey||(!uxPipelineBusy&&!uxReadyForPreview()&&!uxFramework)||(uxPipelineBusy&&(!uxCanStop||uxPipelineStopping));
+ const regenerate=$('uxRegenerateUIUX'),previewRegenerate=$('uxPreviewRegenerate');
+ regenerate.classList.toggle('hidden',!uxReadyForPreview());
+ regenerate.disabled=previewRegenerate.disabled=!uxSelectedKey||!uxPipeline?.exists||!uxFramework||uxPipelineBusy||uxFrontendPublishing;
  $('uxDeleteEntireDesign').disabled=!uxSelectedKey||uxPipelineBusy||!uxPipeline?.exists;
  $('uxPreviewDeleteEntireDesign').disabled=!uxSelectedKey||uxPipelineBusy||!uxPipeline?.exists;
  $('uxUploadReference').disabled=!uxSelectedKey||uxPipelineBusy;
@@ -3440,7 +3443,7 @@ $('uxDeleteEntireDesign').addEventListener('click',requestUxEntireDesignDeletion
 $('uxPreviewDeleteEntireDesign').addEventListener('click',requestUxEntireDesignDeletion);
 $('uxPublishFrontend').addEventListener('click',()=>{if(uxPipeline?.status!=='approved'||uxFrontendPublishing)return;uxFrontendPublishing=true;$('uxPublishFrontend').disabled=true;const message='Preparing to generate, validate and publish the BR frontend scaffold…';setUxStatus(message);$('uxPreviewReviewState').textContent=message;$('uxPreviewReviewState').classList.remove('hidden');send('uxPublishFrontend',{key:uxSelectedKey,expectedRevision:uxPipeline.revision});});
 $('uxOpenPrototypeBrowser').addEventListener('click',()=>{if(!uxReadyForPreview()||uxPipelineBusy)return;$('uxOpenPrototypeBrowser').disabled=true;$('uxPrototypeBrowserStatus').textContent='Opening the local interactive prototype in your browser…';send('uxPrototypeOpenBrowser',{key:uxSelectedKey,expectedRevision:uxPipeline.revision});});
-$('uxGenerateUIUX').addEventListener('click',()=>{
+function beginUxGeneration(regenerate=false){
  if(!uxSelectedKey)return;
  if(uxRecoveryJob&&(uxRecoveryJob.project!==activeId||uxRecoveryJob.key!==uxSelectedKey)){setUxStatus('A previous design operation is still running. Wait for its result before starting another.');return;}
  if(uxPipelineBusy){
@@ -3448,13 +3451,25 @@ $('uxGenerateUIUX').addEventListener('click',()=>{
   if(uxRecoveryJob&&['waiting','reconciling'].includes(uxRecoveryJob.phase)){finishUxRecovery('Stopped by designer.',true);uxPipelineBusy=false;renderUxActions();setUxStatus('AI recovery stopped.');return;}
   uxPipelineStopping=true;renderUxActions();setUxStatus('Stopping UI/UX generation…');send('uxPipelineStop',{key:uxSelectedKey});return;
  }
- if(uxReadyForPreview()){openUxPipelinePreview();return;}
+ if(uxReadyForPreview()&&!regenerate){openUxPipelinePreview();return;}
+ if(regenerate&&!uxPipeline?.exists)return;
  if(!uxFramework){setUxStatus('Select an available design system before generating UI/UX.');return;}
  const context=uxRecoveryContext();
  if(!context.eligible||!window.ATGVUxRecovery){setUxStatus('Refresh verified UI/UX assignments before generating.');return;}
- const job={...context,revision:uxPipeline?.revision||'',attempt:0,furthest:1,phase:'starting'};
+ const job={...context,revision:uxPipeline?.revision||'',revisionNumber:uxPipeline?.revisionNumber||0,regenerate,attempt:0,furthest:1,phase:'starting'};
  uxRecovery?.resume(uxRecoveryScope(job));uxRecoveryJob=job;
  if(!dispatchUxGeneration(job)){uxPipelineBusy=false;renderUxActions();}
+}
+$('uxGenerateUIUX').addEventListener('click',()=>beginUxGeneration(false));
+$('uxRegenerateUIUX').addEventListener('click',()=>beginUxGeneration(true));
+$('uxPreviewRegenerate').addEventListener('click',()=>{
+ if(uxPipelineBusy||!uxPipeline?.exists)return;
+ // Capture the selected revision before returning to the builder. Do not
+ // depend on an asynchronous Jira refresh to preserve a stale preview.
+ const pinned={project:activeId,key:uxSelectedKey,revision:uxPipeline.revision};
+ showUxBuilder();
+ if(activeId===pinned.project&&uxSelectedKey===pinned.key&&uxPipeline?.revision===pinned.revision)beginUxGeneration(true);
+ else setUxStatus('Select the Business Requirement and click Generate New Version.');
 });
 $('uxBackToBuilder').addEventListener('click',()=>{if(view==='uxPreview')navigate('sdlc-roles');showUxBuilder();});
 $('uxApproveDesign').addEventListener('click',()=>{
@@ -3526,9 +3541,10 @@ window.addEventListener('message',event=>{
    finishUxRecovery('AI recovery paused: '+String(m.message||'Review diagnostics.').slice(0,180),true);
   }
   uxPipelineBusy=false;uxPipelineStopping=false;uxCanStop=true;uxPipelineStage=0;renderUxActions();
-  $('uxApproveDesign').disabled=false;$('uxRejectDesign').disabled=false;$('uxCancelDisapproval').disabled=false;
-  setUxStatus('UI/UX action failed: '+String(m.message||'Check the Jira and AI settings.'));
-  $('uxPreviewReviewState').textContent='Review failed: '+String(m.message||'Try again.');$('uxPreviewReviewState').classList.remove('hidden');
+  const stale=/design source changed|approved requirements.*changed|jira issue changed|design framework changed|approved business requirements changed/i.test(String(m.message||''));
+  $('uxApproveDesign').disabled=stale;$('uxRejectDesign').disabled=false;$('uxCancelDisapproval').disabled=false;
+  setUxStatus(stale?'Design is out of date. Select Generate New Version to use the current approved BR and repository.':'UI/UX action failed: '+String(m.message||'Check the Jira and AI settings.'));
+  $('uxPreviewReviewState').textContent='Review failed: '+String(m.message||'Try again.')+(stale?' Select Generate New Version. Previous versions are retained.':'');$('uxPreviewReviewState').classList.remove('hidden');
   uxFrontendPublishing=false;$('uxOpenPrototypeBrowser').disabled=false;$('uxPublishFrontend').disabled=false;$('uxPrototypeBrowserStatus').textContent=String(m.message||'Could not open the prototype.');
  }
 });

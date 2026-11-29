@@ -17,6 +17,11 @@
  }
  function reconcile(job,snapshot){
   if(!job||!snapshot||typeof snapshot!=='object'||snapshot.key!==job.key)return 'blocked';
+  if(job.regenerate===true){
+   if(String(snapshot.revision||'')===job.revision)return 'retry';
+   if(snapshot.exists&&snapshot.status==='review'&&snapshot.revisionNumber===job.revisionNumber+1)return 'complete';
+   return 'blocked';
+  }
   if(snapshot.exists&&['review','approved'].includes(snapshot.status))return 'complete';
   if(String(snapshot.revision||'')!==job.revision)return 'blocked';
   return 'retry';

@@ -23,3 +23,12 @@ test('shared controller stops duplicate attempts and repeated stagnant retries',
  assert.equal(c.begin('p',e),true);assert.equal(c.begin('p',e),false);c.finish('p');
  assert.equal(c.begin('p',e),true);c.finish('p');assert.equal(c.begin('p',e),false);
 });
+
+test('explicit regeneration retries unchanged old review and recognizes only the next draft',()=>{
+ const next={...job,regenerate:true,revisionNumber:2};
+ assert.equal(recovery.reconcile(next,{key:job.key,exists:true,status:'review',revision:'r1',revisionNumber:2}),'retry');
+ assert.equal(recovery.reconcile(next,{key:job.key,exists:true,status:'approved',revision:'r1',revisionNumber:2}),'retry');
+ assert.equal(recovery.reconcile(next,{key:job.key,exists:true,status:'review',revision:'r2',revisionNumber:3}),'complete');
+ assert.equal(recovery.reconcile(next,{key:job.key,exists:true,status:'approved',revision:'r2',revisionNumber:3}),'blocked');
+ assert.equal(recovery.reconcile(next,{key:job.key,exists:true,status:'review',revision:'r4',revisionNumber:5}),'blocked');
+});

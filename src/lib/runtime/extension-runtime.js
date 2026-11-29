@@ -5957,7 +5957,7 @@ async function uxDesignRepository(projectId){
 async function requireSameUxDesignRepository(projectId,source){
  if(!source?.sha&&source?.mode!=='requirements-only')throw Error('This design has no verified source context. Disapprove and regenerate.');
  const latest=await uxDesignRepository(projectId);
- if((latest.mode||'committed')!==(source.mode||'committed')||latest.repository!==source.repository||latest.sha!==source.sha||latest.branch!==source.branch)throw Error('Design source changed. Regenerate using the current requirements and repository context.');
+ if((latest.mode||'committed')!==(source.mode||'committed')||latest.repository!==source.repository||latest.sha!==source.sha||latest.branch!==source.branch)throw Error('Design source changed. Select Generate New Version using the current requirements and repository context.');
  return latest;
 }
 function sharedUXStore(projectId,config,token){
@@ -7801,8 +7801,9 @@ async function handleDashboardMessage(msg){
           const roleRegister=await currentPublishedRoleRegister(projectId);
           const brScope=await assignedUxBrScope({register:roleRegister,key,issue,self,config,token});
           const prior=await uxDesignPipeline.read(root,key);
-          if(prior.exists&&prior.status!=='rejected')throw Error('Preview or reject the current generated design before regenerating.');
           if(prior.revision!==String(msg.expectedRevision||''))throw Error('UI/UX generation status changed. Reload before regenerating.');
+          if(prior.exists&&prior.status!=='rejected'&&msg.regenerate!==true)throw Error('Select Generate New Version to regenerate the current design without deleting its history.');
+          if(msg.regenerate===true&&!prior.exists)throw Error('No existing design revision found. Reload before generating.');
           const approved=brScope.approved;
           const reference=require('../../design-source-policy').optionalReference(await uxDesignReferences.readBundle(root,key,{includePreview:true}));
           const repositoryReference=await uxDesignRepository(projectId);
@@ -7815,7 +7816,7 @@ async function handleDashboardMessage(msg){
           // All Jira designs build on a shared, approved project prototype.
           // Existing screens are context, never overwritten without review.
           const sharedManifest=await require('../../project-ux-prototype').reconcileExisting(root);
-          const existingProjectScreens=require('../../project-ux-prototype').combined(sharedManifest).screens.map(screen=>({name:screen.name,jiraKey:screen.jiraKey,storyKey:screen.storyKey}));
+          const existingProjectScreens=require('../../project-ux-prototype').combined(sharedManifest).screens.filter(screen=>screen.jiraKey!==key).map(screen=>({name:screen.name,jiraKey:screen.jiraKey,storyKey:screen.storyKey}));
           const projectScreenGuide='Existing approved project screens (do not overwrite other tickets; align navigation and avoid duplicate screen names): '+JSON.stringify(existingProjectScreens).slice(0,7000)+'\nDesign the complete selected BR across all its features, stories, acceptance criteria and role tasks. Do not design unrelated BRs.';
           const uxRoleGuide=await roleSkillPrompt('ux-designer');
           const guide=projectScreenGuide+'\n'+uxRoleGuide+'\n'+require('../../design-source-policy').UX_RULE+'\nReference upload is optional. If none is provided, follow the committed repository and selected catalogue design system ('+designFramework+'), grounded in the verified Jira requirements. Do not invent an independent theme.';
@@ -7948,9 +7949,11 @@ async function handleDashboardMessage(msg){
           await requireSameUxDesignRepository(activeProject.id,current.repositorySource);
           const reference=require('../../design-source-policy').optionalReference(await uxDesignReferences.readBundle(aiRoot(),key));
           const [wire,mock]=await Promise.all([uxTicketDesigns.read(aiRoot(),key,'wireframe'),uxTicketDesigns.read(aiRoot(),key,'mockup')]);
-          if(!(current.sourceBRHashScope==='br-v1'?require('../../developer-design-handoff').matchesSnapshot(current,roleRegister,current.sourceBrId):current.sourceBRHash===approved.hash)||current.designReferenceHash!==String(reference.sha256||'')||current.wireframeRevision!==wire.revision||current.mockupRevision!==mock.revision)throw Error('The approved requirements, design reference, or draft changed since generation. Disapprove and regenerate UI/UX.');
-          if(current.jiraUpdated!==String(issue.fields?.updated||''))throw Error('Jira issue changed since generation. Review it and regenerate UI/UX before approving.');
-          if((current.designFramework||'aia-qi')!==context.workspaceState.get(uxFrameworkKey(activeProject.id,key),'aia-qi'))throw Error('Design framework changed since generation. Disapprove and regenerate.');
+          if(!(current.sourceBRHashScope==='br-v1'?require('../../developer-design-handoff').matchesSnapshot(current,roleRegister,current.sourceBrId):current.sourceBRHash===approved.hash)||current.designReferenceHash!==String(reference.sha256||'')||current.wireframeRevision!==wire.revision||current.mockupRevision!==mock.revision)throw Error('The approved requirements, design reference, or draft changed since generation. Select Generate New Version.');
+          // New BR-scoped fingerprints already bind semantic Jira content.
+          // Reassignment or a status transition alone is not a design change.
+          if(current.sourceBRHashScope!=='br-v1'&&current.jiraUpdated!==String(issue.fields?.updated||''))throw Error('Jira issue changed since generation. Select Generate New Version before approving.');
+          if((current.designFramework||'aia-qi')!==context.workspaceState.get(uxFrameworkKey(activeProject.id,key),'aia-qi'))throw Error('Design framework changed since generation. Select Generate New Version.');
         }
         const shared=require('../../shared-ux-handoff'),projectId=activeProject.id;
         if(current.revision!==String(msg.expectedRevision||''))throw Error('UI/UX version changed. Reload before reviewing.');

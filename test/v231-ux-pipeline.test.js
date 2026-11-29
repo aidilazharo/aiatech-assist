@@ -74,3 +74,12 @@ test('whole BR pipeline stores the Epic and role-task provenance',()=>withRoot(a
  assert.equal(v.sourceBrId,'BR-012');assert.equal(v.sourceStoryKey,'TC-392');assert.deepEqual(v.sourceTaskKeys,['TC-393','TC-394']);
  assert.match(ui,/option.value=root.key/);assert.match(ui,/tasks.length===scope.count/);assert.match(host,/assignedUxBrScope/);
 }));
+
+test('regenerate awaiting review without deleting previous immutable version',()=>withRoot(async(root)=>{
+ const first=await pipeline.generate(root,'TC-392',{flow,wireframe:sample,mockup:sample},'',meta());
+ const second=await pipeline.generate(root,'TC-392',{flow,wireframe:sample,mockup:sample},first.revision,{...meta(),sourceBRHash:'c'.repeat(64)});
+ assert.equal(second.status,'review');assert.equal(second.revisionNumber,2);
+ assert.equal(second.sourceBRHash,'c'.repeat(64));
+ assert.deepEqual(second.history.map(x=>[x.version,x.status]),[[1,'review']]);
+ await assert.rejects(pipeline.decide(root,'TC-392','approved',first.revision,'Reviewer'),/changed/);
+}));
