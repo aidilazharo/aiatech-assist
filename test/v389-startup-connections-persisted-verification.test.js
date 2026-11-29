@@ -110,7 +110,7 @@ function webviewFixture(startPage=0){
  const source=[
   "const startupFieldMap={jiraUrl:'startupJiraUrl',email:'startupEmail',githubUrl:'startupGithubUrl',projectRepository:'startupProjectRepository'};",
   "let startupSetupRequired=true,startupPage="+startPage+",startupVerifying=false,startupInstallingModule='',startupConnectionVerified=false,startupConnectionEditSnapshot=null,startupScanComplete=true,startupFormInitialized=false,startupReturnToConnections=false,startupPrereqRequested=false,startupOpenStackId='',startupCopilotModalOpen=false; let gateBusy=false,gateError='',workspaceOpened=false,opening={phase:'search'};",
-  "let startupProceedMode='',startupConnectionHealthError=false,startupConnectionCheckPending=false,startupConnectionTestFinished=false; function resetStartupConnectionChecks(){}",
+  "let startupProceedMode='',startupConnectionHealthError=false,startupConnectionCheckPending=false,startupConnectionTestFinished=false,startupMappingDraft=null; function resetStartupConnectionChecks(){}",
   'function updateStartupRepositoryPreview(){}',
   'function renderStartupMappings(){}', // separately exercised by the startup mapping regression test
   ui.slice(a,z),
