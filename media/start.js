@@ -6403,10 +6403,8 @@ function beginNewBusinessRequirement(event,{fromChat=false}={}){
   send('createBusinessRequirements',{projectId:activeId,revision:brState?.revision||'',resolveCurrent:true,openUploadImmediately:true,independentOnly:true});
   return;
  }
- if(!fromChat&&brState?.restartPending&&!(brState.sourceDocuments||[]).length&&!baForeignBROwners().length){
-  if(view!=='discovery')navigate('discovery');
-  baViewedStep='upload';renderDiscoverySummary();triggerDiscoveryImport();return;
- }
+ // An empty legacy slot may belong to someone else. Only the host may
+ // decide whether it is safe to resume it; never infer ownership from UI state.
  // The host confirms archival of an unfinished cycle before any changes.
  // Chat has no guaranteed local BR register. The host resolves the latest
  // register and validates the actor before permitting any new cycle.
@@ -7102,8 +7100,8 @@ function renderDiscoverySummary(){
   // Start must always offer New Business Requirement, even when another cycle
   // is unfinished. The host prompts before archiving active work.
   $('baNewRequirement').classList.toggle('hidden',displayed!=='start');
-  $('baNewRequirement').disabled=displayed!=='start'||!activeId||!brState;
-  $('baNewRequirement').title=restartOpen?'New Business Requirement — open document upload':'New Business Requirement — start an independent requirement; unfinished work is archived only after confirmation.';
+  $('baNewRequirement').disabled=displayed!=='start'||!activeId;
+  $('baNewRequirement').title='Create Business Requirements without changing another analyst’s work';
   renderBAUncompleted();
   if(displayed!=='start'&&baRequirementModalTarget)closeBARequirementModal(false);
   renderBACompletedRecords();
