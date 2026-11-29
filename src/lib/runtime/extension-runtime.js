@@ -15,7 +15,7 @@ const {ProjectRegistry,projectConfig,normalizeExtensionSettings,normalizeProject
 const {OpeningFlow}=require('../../opening-flow');
 const {workspaceForFolder,within}=require('../../project-discovery');
 const {listStacks,ensureWorkspaceLibrary,scaffoldProject,removeManagedWorkspaceLibrary}=require('../../tech-stacks');
-const {initializeWorkspaceFolders,installationSignature,lifecycleAction}=require('../../bootstrap');
+const {initializeWorkspaceFolders,prepareStartupWorkspace,installationSignature,lifecycleAction}=require('../../bootstrap');
 const catalogVendorLibraries=require('../../catalog-vendor-libraries');
 const libraryUpdateVersion=require('../../library-update-version');
 const liveRemoteRefresh=require('../../live-remote-refresh');
@@ -2410,7 +2410,7 @@ async function dashboardState(){
   const projects=registry?await registry.list():[];
   const workspaceFolder=getWorkspace()?.uri.fsPath||null;
   let emptyWorkspace=false;
-  if(workspaceFolder&&!projects.length){try{const entries=await fs.readdir(workspaceFolder);emptyWorkspace=entries.every(name=>['.vscode','.git','projects','.DS_Store'].includes(name));}catch{emptyWorkspace=false;}}
+  if(workspaceFolder&&!projects.length){try{const entries=await fs.readdir(workspaceFolder);emptyWorkspace=entries.every(name=>['.atgv','.vscode','.git','projects','.DS_Store'].includes(name));}catch{emptyWorkspace=false;}}
   const guideAutoShown=workspaceFolder?context.workspaceState.get('atgvAssist.guideAuto.'+sha(getWorkspace().uri.toString()).slice(0,16),false):true;
   const unmanagedFolders=registry?await registry.unmanagedFolders():[];
   const recentIds=context.workspaceState.get('atgvAssist.recentProjects',[]);
@@ -2550,6 +2550,45 @@ async function restart(){
   try{await vscode.commands.executeCommand('workbench.action.reloadWindow');}
   catch(error){await context.workspaceState.update(key,undefined);throw error;}
 }
+// Bootstrap the selected workspace before startup readiness checks. No PAT is
+// sent to the approved public repository, and a valid local Library is reused.
+const startupWorkspaceBootstraps=new Map();
+async function bootstrapStartupWorkspace(){
+ const folder=getWorkspace(),workspace=folder?.uri.fsPath,projectRegistry=registry;
+ if(!workspace||!projectRegistry||vscode.workspace.isTrusted!==true)return {initialized:false,library:'skipped'};
+ if(startupWorkspaceBootstraps.has(workspace))return startupWorkspaceBootstraps.get(workspace);
+ const task=(async()=>{
+  const writable=vscode.workspace.fs?.isWritableFileSystem?.(folder.uri.scheme);
+  const result=await prepareStartupWorkspace(workspace,projectRegistry,{
+   trusted:vscode.workspace.isTrusted,writable,verified:verifiedActiveLibrary,
+   pull:async root=>{
+    if(catalogBusy)throw Error('Another Library operation is running. Refresh prerequisites to retry.');
+    catalogBusy=true;
+    try{
+     const publicConfig=sdlcCatalog.normalizeConfig({...catalogConfig(),repositoryUrl:librarySourceFallback.FALLBACK,authentication:'public',ref:'main'});
+     const resolved=await resolveLibrarySource(publicConfig,{interactive:false,retryBoth:true,accept:async ({config,token,remote,fallback})=>{
+      if(getWorkspace()?.uri.fsPath!==root)throw Error('Workspace changed during Library initialization.');
+      await sdlcCatalog.syncGitWorkspace(config,token,root,context.globalStorageUri.fsPath,{expectedSha:remote.sha,allowApprovedFallback:fallback});
+      const active=await sdlcCatalog.activeRoot(root);
+      if(active.sha!==remote.sha||active.version!==remote.version||!await verifiedActiveLibrary(root,active))throw Error('Library activation did not match the verified commit.');
+      return active;
+     }});
+     if(getWorkspace()?.uri.fsPath!==root)throw Error('Workspace changed during Library initialization.');
+     await persistConnectionSettings({library:resolved.config});
+     catalogRemote={sha:resolved.remote.sha,repository:resolved.remote.repository,version:resolved.remote.version};
+     catalogLastError='';catalogLastCheck=new Date().toISOString();
+    }finally{catalogBusy=false;resumeDeferredLibraryCheck();}
+   }
+  });
+  if(result.library==='unavailable'){
+   catalogLastError=librarySourceFallback.safeMessage(result.error);
+   report('Startup Library initialization deferred: '+catalogLastError);
+  }else if(result.initialized)report('ATGV workspace skeleton ready; Library '+result.library+'.');
+  return result;
+ })();
+ startupWorkspaceBootstraps.set(workspace,task);
+ try{return await task;}finally{if(startupWorkspaceBootstraps.get(workspace)===task)startupWorkspaceBootstraps.delete(workspace);}
+}
 async function start(options={}){
   await ready;
   startupSessionVerified=false;startupVerifiedSignature='';startupSessionProceedApproved=false;
@@ -2567,7 +2606,8 @@ async function start(options={}){
   startupSessionId++;
   await focusAtgvWorkspace();
   vendorBootRecoveryCount=0;webviewCssRetry=0;webviewCoreReady=false;
-  await prepareVendorAssets({syncIfMissing:true});
+  try{await bootstrapStartupWorkspace();}catch(error){report('ATGV workspace initialization failed: '+librarySourceFallback.safeMessage(error));}
+  await prepareVendorAssets({syncIfMissing:false});
                                                                              
                                                                    
   openingGeneration++;openingFlow.reset();openingOffline=false;discoveredSpaces=[];discoveredJiraProjects=[];
@@ -6906,18 +6946,22 @@ async function publishDeveloperCompletion(details){
  return {key,status:state.status,reportPath:saved,confluenceUrl:state.confluenceUrl||'',jiraUrl:baseAtlassian(config)+'/browse/'+key,commit:repo.sha};
 }
 async function startupStackCatalog(){
- const workspace=getWorkspace()?.uri.fsPath,config=catalogConfig(),configured=sdlcCatalog.parseRepository(config.repositoryUrl);
- if(workspace){
-  try{
-   const active=await sdlcCatalog.activeRoot(workspace);
-   if(configured&&active.repository&&String(active.repository).toLowerCase()!==(configured.owner+'/'+configured.repo).toLowerCase())throw Error('Active library belongs to a different configured repository.');
-   const stacks=await listStacks(workspace);
-   if(stacks.length)return {source:'Active GitHub SDLC Library',version:active.version||'',stacks};
-  }catch(error){report('Startup catalog inventory: '+String(error.message||error).slice(0,240));}
+ const workspace=getWorkspace()?.uri.fsPath;
+ if(!workspace||vscode.workspace.isTrusted!==true)throw Error('Open and trust a writable ATGV workspace before initializing the Library.');
+ const initialized=await bootstrapStartupWorkspace();
+ if(!initialized.initialized)throw Error('The ATGV workspace is not writable. Select a writable folder and refresh.');
+ if(initialized.library==='unavailable'){
+  // Git may not be installed yet. A verified public inventory still lets the
+  // prerequisites screen explain missing host tools without requiring a PAT.
+  const publicConfig=sdlcCatalog.normalizeConfig({...catalogConfig(),repositoryUrl:librarySourceFallback.FALLBACK,authentication:'public',ref:'main'});
+  const found=await resolveLibrarySource(publicConfig,{interactive:false,retryBoth:true,accept:({config,token})=>startupCatalogInventory.remote({config,token})});
+  return found.accepted;
  }
- if(!config.repositoryUrl)throw Error('Connect the SDLC Library, then return here and refresh.');
- const token=await catalogToken(config,{interactive:false});
- return startupCatalogInventory.remote({config,token});
+ const active=await sdlcCatalog.activeRoot(workspace);
+ if(!await verifiedActiveLibrary(workspace,active))throw Error('Library verification failed. Refresh prerequisites to retry.');
+ const stacks=await listStacks(workspace);
+ if(!stacks.length)throw Error('The verified Library has no technology stack definitions.');
+ return {source:'Active GitHub SDLC Library',version:active.version||'',stacks};
 }
 // Host processes survive screen navigation. Keep their project identity until
 // the original command settles. A project switch is deferred while mutation is
@@ -10572,7 +10616,8 @@ async function handleDashboardMessage(msg){
         if(msg.hasCodeMirror){vendorBootRecoveryCount=0;vendorLibraryLastError='';}
         else if(vendorBootRecoveryCount<1){
           vendorBootRecoveryCount++;
-          await prepareVendorAssets({syncIfMissing:true});
+          if(vscode.workspace.isTrusted===true)await bootstrapStartupWorkspace().catch(error=>report('Workspace Library recovery: '+librarySourceFallback.safeMessage(error)));
+          await prepareVendorAssets({syncIfMissing:false});
           if(installedVendorAssets&&dashboard){
             dashboard.webview.options={...dashboard.webview.options,localResourceRoots:[vscode.Uri.joinPath(context.extensionUri,'media'),vscode.Uri.file(installedVendorAssets.dir)]};
             dashboard.webview.html=html(dashboard.webview,{resumeLibrary:true});webviewVendorDir=installedVendorAssets.dir;
