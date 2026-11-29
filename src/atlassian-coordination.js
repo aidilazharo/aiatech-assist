@@ -117,6 +117,23 @@ class JiraConfluenceCoordination {
         const [state, me] = await Promise.all([this.snapshot(), this.identity()]);
         return { scope: 'jira-confluence', me: me.id, meName: me.name, documents: Object.entries(state.documents).map(([documentId, record]) => ({ documentId, ...record })) };
     }
+    // Owner-initiated BR cycle transfer, atomically persisted with child ownership.
+    async transferBACycle(input) {
+        const [actor, state] = await Promise.all([this.identity(), this.snapshot()]);
+        if (input.actor !== actor.id) throw Error('Jira account changed during transfer.');
+        const {documents,record}=require('./ba-cycle-transfer').transition(state.documents,{...input,actor:actor.id,actorName:actor.name});
+        const body=encodeState(documents);
+        try {
+            if (!state.page) {
+                const created=await requestJson(this.site+'/api/v2/pages',{...this.credentials,method:'POST',data:{spaceId:String(state.space.id),status:'current',title:pageTitle(this.project),body:{representation:'storage',value:body}}});
+                if(!created?.id)throw Error('Ownership registry creation not verified. Refresh before retrying.');
+            } else await requestJson(this.site+'/api/v2/pages/'+encodeURIComponent(state.page.id),{...this.credentials,method:'PUT',data:{id:state.page.id,status:'current',title:pageTitle(this.project),body:{representation:'storage',value:body},version:{number:state.page.version+1,message:'ATGV BR transfer '+input.action}}});
+        } catch(error) {
+            if(isConflict(error))throw Error('Shared ownership changed. Refresh before retrying.');
+            throw actionableConfluenceError(error,state.space);
+        }
+        return record;
+    }
     async act({ document, action, expectedRevision }) {
         identifier(document);
         const [actor, state] = await Promise.all([this.identity(), this.snapshot()]);

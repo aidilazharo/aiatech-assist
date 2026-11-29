@@ -1786,16 +1786,111 @@ async function listOwnership(){
   }
   return {scope:'local',documents:await backend.db.list(activeProject.id),me:await localMemberId()};
 }
+const baCycleTransfer=require('../../ba-cycle-transfer');
+const baCycleTransferPrompts=new Set();
+let baCycleTransferBusy=false;
+function baCycleTransferRecord(register,snapshot){
+ const key=baCycleTransfer.keyFor(register);
+ return key?(snapshot.documents||[]).find(row=>row.documentId===key)||null:null;
+}
+async function baCycleTransferPost(snapshot,projectId){
+ if(activeProject?.id!==projectId)return;
+ const register=await brWorkflow.load(registry,projectId);
+ const transfer=baCycleTransferRecord(register,snapshot);
+ await dashboard?.webview.postMessage({type:'baCycleTransferState',projectId,record:transfer,access:baCycleAccess(register,snapshot),me:snapshot.me,cached:!!snapshot.cached});
+ if(snapshot.cached||snapshot.scope!=='jira-confluence'||!snapshot.me)return;
+ for(const row of snapshot.documents||[]){
+  if(!row.documentId.startsWith('ba-cycle-'))continue;
+  const pending=row.pending;
+  if(pending?.to===snapshot.me){
+   const key=projectId+'|'+row.documentId+'|'+row.revision;
+   if(baCycleTransferPrompts.has(key))continue;
+   baCycleTransferPrompts.add(key);
+   void (async()=>{
+    try{
+     const answer=await vscode.window.showWarningMessage((pending.fromName||pending.from)+' has requested to transfer Business Requirements: '+pending.title,{modal:true},'Accept Transfer','Reject Transfer');
+     if(!answer||activeProject?.id!==projectId)return;
+     const backend=await ownershipBackend();
+     if(backend.scope!=='jira-confluence')return;
+     const action=answer==='Accept Transfer'?'accept':'reject';
+     if(action==='accept'){
+      const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
+      const roster=await myWorkPresence.readRoster(config,token,validProjectKey(config.get('jira.projectKey')));
+      if(!baBRTransfer.candidates(roster.rows).some(user=>user.accountId===snapshot.me))throw Error('Your current account must be registered as Business Analyst.');
+     }
+     await backend.client.transferBACycle({document:row.documentId,action,actor:snapshot.me,expectedRevision:row.revision});
+     await notice(action==='accept'?'Business Requirements transfer accepted. Synchronize the project to access the BR.':'Business Requirements transfer rejected.');
+     if(action==='accept'&&activeProject?.id===projectId)await syncConfluenceSourceVault(projectId,'br-transfer-accepted').catch(error=>notice('Transfer accepted; BR source synchronization needs attention: '+error.message,true));
+     if(activeProject?.id===projectId)await postAllOwnership();
+    }catch(error){await notice('BR transfer decision failed: '+String(error.message||error),true);}
+    finally{baCycleTransferPrompts.delete(key);}
+   })();
+  }
+  const outcome=row.outcome;
+  if(outcome?.from===snapshot.me&&['accept','reject'].includes(outcome.action)){
+   const seen='atgvAssist.baTransferOutcome.'+sha(projectId+'|'+snapshot.me+'|'+row.documentId+'|'+row.revision);
+   if(!context.globalState.get(seen)){
+    await context.globalState.update(seen,true);
+    void vscode.window.showInformationMessage('Business Requirements: '+outcome.title+' — '+(outcome.toName||outcome.to)+(outcome.action==='accept'?' accepted':' rejected')+' the ownership transfer.',{modal:true});
+   }
+  }
+ }
+}
+async function handleBACycleTransfer(msg){
+ requireBAWorkspace(msg);requireOnline();
+ if(baCycleTransferBusy)throw Error('A BR transfer operation is already in progress.');
+ baCycleTransferBusy=true;
+ try{
+  const projectId=activeProject.id,register=await brWorkflow.load(registry,projectId);
+  const document=baCycleTransfer.keyFor(register);
+  if(!document)throw Error('Upload a source document before transferring BR ownership.');
+  const backend=await ownershipBackend();
+  if(backend.scope!=='jira-confluence')throw Error('Shared Jira and Confluence ownership is required.');
+  const snapshot=await backend.client.list(),record=baCycleTransferRecord(register,snapshot);
+  if(msg.command==='baCycleTransferCancel'){
+   if(record?.pending?.from!==snapshot.me)throw Error('Only the sender may cancel a pending transfer.');
+   await backend.client.transferBACycle({document,action:'cancel',actor:snapshot.me,expectedRevision:record.revision});
+   await notice('Business Requirements transfer cancelled.');
+  }else{
+   if(baPreparationRun||baAttentionRun||jiraSyncBusy||baPublishIntent||activeDiscoveryMappingRun||sourceVaultBusy||Object.keys(register.pending||{}).length||register.baPendingReopen)throw Error('Finish the current BR operation before transferring ownership.');
+   const access=baCycleAccess(register,snapshot);
+   if(!access.writable)throw Error(access.reason);
+   const scope=baCycleTransfer.memberIds(register);
+   const records=scope.map(id=>(snapshot.documents||[]).find(row=>row.documentId===id));
+   const owner=record?.ownerId||register.cycleOwnerId||(records.some(row=>row?.ownerId===snapshot.me)?snapshot.me:register.restartHistory?.at(-1)?.actor);
+   if(owner!==snapshot.me||records.some(row=>row?.pending||row?.ownerId&&row.ownerId!==snapshot.me))throw Error('Only the verified current BR owner may transfer this cycle.');
+   const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
+   const roster=await myWorkPresence.readRoster(config,token,validProjectKey(config.get('jira.projectKey')));
+   if(!baBRTransfer.candidates(roster.rows).some(user=>user.accountId===snapshot.me))throw Error('Register your Business Analyst role in My Work before transferring.');
+   const candidates=baBRTransfer.candidates(roster.rows,snapshot.me);
+   if(!candidates.length)throw Error('No other Business Analysts are registered in this project.');
+   const picked=await vscode.window.showQuickPick(candidates.map(user=>({label:user.name,accountId:user.accountId})),{title:'Transfer Business Requirements',placeHolder:'Select a Business Analyst',ignoreFocusOut:true});
+   if(!picked)return;
+   const recipient=candidates.find(user=>user.accountId===picked.accountId);
+   if(!recipient||activeProject?.id!==projectId)throw Error('Project or recipient changed. Reopen the transfer.');
+   if(baPreparationRun||baAttentionRun||jiraSyncBusy||baPublishIntent||activeDiscoveryMappingRun||sourceVaultBusy)throw Error('A BR operation started. Retry after it completes.');
+   const sync=await syncConfluenceSourceVault(projectId,'br-transfer-offer');
+   if(!sync||sync.skipped||sync.conflicts?.length)throw Error('Synchronize BR documents to Confluence before transferring: '+(sync?.conflicts?.[0]||sync?.skipped||'sync unavailable'));
+   if(activeProject?.id!==projectId||(await brWorkflow.load(registry,projectId)).revision!==register.revision)throw Error('BR changed during synchronization. Reopen the transfer.');
+   await backend.client.transferBACycle({document,action:'offer',actor:snapshot.me,target:recipient.accountId,targetName:recipient.name,expectedRevision:record?.revision||0,scope,initialOwner:owner,title:brPreparationTitle(register)});
+   await notice('Transfer requested. Business Requirements are locked until '+recipient.name+' accepts, rejects, or you cancel.');
+  }
+  if(activeProject?.id===projectId)await postAllOwnership();
+ }finally{baCycleTransferBusy=false;}
+}
 // Shared generation and source edits must not mutate another BA's work.
 function baCycleAccess(register,snapshot){
  if(!snapshot?.me||snapshot.cached||snapshot.scope==='local')return {writable:false,reason:'Connect to Jira and Confluence to verify BR ownership.'};
  const owners=new Map((snapshot.documents||[]).map(record=>[record.documentId,record]));
+ const source=register.sourceDocuments?.[0],cycle=owners.get('ba-cycle-'+(source?.sourceId||source?.digest||''));
+ if(cycle?.pending)return {writable:false,reason:'BR ownership transfer is pending.'};
+ if(cycle?.ownerId&&cycle.ownerId!==snapshot.me)return {writable:false,reason:'Read-Only: BR owned by '+(cycle.ownerName||cycle.ownerId)+'.'};
  const active=(register.brs||[]).filter(br=>!br.archivedFromRestart&&br.status!=='retired');
  const foreign=active.map(br=>owners.get('ba-br-'+br.id)).find(owner=>owner?.ownerId&&owner.ownerId!==snapshot.me);
  if(foreign)return {writable:false,reason:'Read-Only: BR owned by '+(foreign.ownerName||foreign.ownerId)+'.'};
- if(register.cycleOwnerId&&register.cycleOwnerId!==snapshot.me&&(!active.length||active.some(br=>owners.get('ba-br-'+br.id)?.ownerId!==snapshot.me)))
+ if(!cycle?.ownerId&&register.cycleOwnerId&&register.cycleOwnerId!==snapshot.me&&(!active.length||active.some(br=>owners.get('ba-br-'+br.id)?.ownerId!==snapshot.me)))
   return {writable:false,reason:'Read-Only: this BR cycle belongs to another user.'};
- if(register.sourceDocuments?.length&&!register.cycleOwnerId&&!active.some(br=>owners.get('ba-br-'+br.id)?.ownerId===snapshot.me)){
+ if(!cycle?.ownerId&&register.sourceDocuments?.length&&!register.cycleOwnerId&&!active.some(br=>owners.get('ba-br-'+br.id)?.ownerId===snapshot.me)){
   const legacyActor=register.restartHistory?.at(-1)?.actor;
   if(legacyActor!==snapshot.me)return {writable:false,reason:'Read-Only: the existing source owner could not be verified. Synchronize ownership before editing.'};
  }
@@ -1878,13 +1973,17 @@ async function autoClaimBARequirements(projectId,ids){
  return {claimed,skipped,failed};
 }
 async function postAllOwnership(){
-  const state=await listOwnership();
+  const projectId=activeProject.id,state=await listOwnership();
+  if(activeProject?.id!==projectId)return;
+  await baCycleTransferPost(state,projectId);
   await dashboard?.webview.postMessage({type:'ownerList',projectId:activeProject.id,...state});
   await dashboard?.webview.postMessage({type:'baOwners',projectId:activeProject.id,...state,documents:state.documents.filter(x=>x.documentId.startsWith('ba-br-BR-'))});
   await dashboard?.webview.postMessage({type:'roleHandoffOwners',projectId:activeProject.id,...state,documents:state.documents.filter(x=>x.documentId.startsWith('handoff-'))});
 }
 async function postBAOwners(){
-  const result=await listOwnership();
+  const projectId=activeProject.id,result=await listOwnership();
+  if(activeProject?.id!==projectId)return;
+  await baCycleTransferPost(result,projectId);
   await dashboard?.webview.postMessage({type:'baOwners',projectId:activeProject.id,scope:result.scope,cached:!!result.cached,verifiedAt:result.verifiedAt,pendingOperations:result.pendingOperations||[],me:result.me,meName:result.meName,documents:result.documents.filter(x=>x.documentId.startsWith('ba-br-BR-'))});
 }
 async function ownershipForDocument(roleId,taskId){
@@ -6897,7 +6996,22 @@ async function handleDashboardMessage(msg){
      }catch(error){report('Workflow journal start unavailable: '+atgvJobSafeError(error));}
     }
     if(baAction)await recordBAProcess({stage:'action',action:baCommand,status:'started',key:/^BR-\d+$/.test(String(msg.brId||''))?msg.brId:''});
+    // Guard host entry points as well as the disabled BR toolbar.
+    if(activeProject&&/^(?:baAutoResolveAttention|baRefreshArtifacts|baStopPreparation|baStopAttentionResolve|baJiraFieldSelectionSave|baSaveArtifact|baSaveDiscoveryArtifact|baEditRequirementArtifact|baPublishPrepared|saveDiscovery|generateBusinessRequirements|skipDiscoveryReview|confirmDiscoveryReview|applyDiscoveryReview|stopApplyDiscoveryReview|brChange.*|brEdit|brBeginRevision|brSaveAndApprove|brApprove.*|brBusinessOwnerReview|brDependencyReviewed|brRetire|brKeep|brSourceConflictReview|brRoleImpactReview|brJiraReconcileApproved|brJiraInboundReview|brRoleTaskRepairPublish|brJiraSaveDetails|brJiraFixLink|brJiraApprove|baAutoClaimUnassigned|baOwnerAction|brJiraSync|baJiraTransferOwner|updateSourceDocuments|rerunBusinessRequirement|replaceDiscoverySource|importDiscovery|skipDiscoveryPreflight|processDiscoverySources|stopDiscoverySourceMapping|restartUncompletedBusinessRequirement|createBusinessRequirements|startOrRestartBusinessRequirements|restartDiscoverySources|archiveDiscoverySourceSafe|removeDiscoverySource|deleteUploadedDiscoverySource|restoreDiscoverySource|forceDeleteArchivedDiscoverySource|forceDeletePublishedBR|deleteBREverywhere|deleteJiraOnlyBROwned|recoverJiraOnlyBR|reconcileBRJiraLinks|copilotDiscovery|stopDiscoveryReview)$/.test(msg.command)){
+     const register=await brWorkflow.load(registry,activeProject.id);
+     if(baCycleTransferBusy)throw Error('Finish the ownership transfer operation first.');
+     if(baCycleTransfer.keyFor(register)){
+      const snapshot=await listOwnership();
+      if(baCycleTransferRecord(register,snapshot)?.pending)throw Error('BR transfer pending. Only the sender can cancel it.');
+     }
+    }
     switch(msg.command){
+      case 'baCycleTransferOffer':
+      case 'baCycleTransferCancel':{
+       try{await handleBACycleTransfer(msg);}
+       finally{await dashboard?.webview.postMessage({type:'baCycleTransferDone',projectId:msg.projectId});}
+       break;
+      }
       case 'getWorkflowJobs':{
         requireOpened();await atgvPostJobs(activeProject.id);break;
       }

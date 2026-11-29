@@ -5898,14 +5898,21 @@ function refreshDiscoveryGroupCounts(){
   }
 }
 function baOwner(documentId){return baOwnerState?.documents?.find(x=>x.documentId===documentId)||{ownerId:null,revision:0,pending:null};}
+function baCurrentCycleTransfer(){
+ const source=brState?.sourceDocuments?.[0],key='ba-cycle-'+(source?.sourceId||source?.digest||'');
+ const state=window.ATGVBACycleTransferState;
+ return state?.projectId===activeId&&state.record?.documentId===key?state.record:null;
+}
 function baForeignBROwners(){
  const active=(brState?.brs||[]).filter(br=>!br.archivedFromRestart&&br.status!=='retired');
  const records=active.map(br=>baOwner('ba-br-'+br.id));
  const foreign=records.filter(owner=>owner.ownerId&&owner.ownerId!==baOwnerState?.me);
- if(brState?.cycleOwnerId&&brState.cycleOwnerId!==baOwnerState?.me&&(!records.length||records.some(owner=>owner.ownerId!==baOwnerState?.me)))foreign.push({ownerId:brState.cycleOwnerId});
+ const cycle=baCurrentCycleTransfer();
+ if(cycle?.ownerId&&cycle.ownerId!==baOwnerState?.me)foreign.push(cycle);
+ if(!cycle?.ownerId&&brState?.cycleOwnerId&&brState.cycleOwnerId!==baOwnerState?.me&&(!records.length||records.some(owner=>owner.ownerId!==baOwnerState?.me)))foreign.push({ownerId:brState.cycleOwnerId});
  return foreign;
 }
- function baCanEdit(documentId){if(documentId==='ba-discovery')return !!activeId&&selectedRole==='business-analyst'&&!!baOwnerState?.me&&!baOwnerState?.cached&&baOwnerState?.scope!=='local'&&!baForeignBROwners().length;return !!baOwnerState?.me&&baOwner(documentId).ownerId===baOwnerState.me;}
+ function baCanEdit(documentId){if(baCurrentCycleTransfer()?.pending)return false;if(documentId==='ba-discovery')return !!activeId&&selectedRole==='business-analyst'&&!!baOwnerState?.me&&!baOwnerState?.cached&&baOwnerState?.scope!=='local'&&!baForeignBROwners().length;return !!baOwnerState?.me&&baOwner(documentId).ownerId===baOwnerState.me;}
 function baOwnershipLabel(documentId){
  const record=baOwner(documentId);
   return ATGVOwnershipPresentation.display(record,baOwnerState?.me,{loaded:!!baOwnerState,cached:!!baOwnerState?.cached}).text;

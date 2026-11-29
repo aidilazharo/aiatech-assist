@@ -42,8 +42,24 @@
  const requirements=()=>brState?.brs?.filter(br=>!br.archivedFromRestart&&!['retired','retire-proposed'].includes(br.status))||[];
  const source=()=>brState?.sourceDocuments?.[0];
  const foreignOwners=()=>baForeignBROwners();
- const sharedReadOnly=()=>foreignOwners().length>0||!baOwnerState?.me||!!baOwnerState?.cached||baOwnerState?.scope==='local'||!!state?.readOnly;
- const readOnlyMessage=()=>{const owners=foreignOwners();return owners.length?'Read-Only · Owner: '+[...new Set(owners.map(owner=>owner.ownerName||owner.ownerId))].join(', '):(state?.readOnlyReason||'Checking ownership…');};
+ let transferBusy=false;
+ const transferPending=()=>baCurrentCycleTransfer()?.pending;
+ const transferLockedControls=new Map();
+ const restoreTransferControls=()=>{for(const [node,disabled] of transferLockedControls)node.disabled=disabled;transferLockedControls.clear();};
+ function applyTransferControls(){
+  const pending=transferPending(),offer=get('baAutoTransfer'),cancel=get('baAutoTransferCancel');
+  offer.hidden=!!pending;
+  offer.disabled=!source()||sharedReadOnly()||busy()||dirty()||!!baBusyTask||discoveryImportBusy||transferBusy;
+  cancel.hidden=!pending||pending.from!==baOwnerState?.me;
+  cancel.disabled=transferBusy||!pending||pending.from!==baOwnerState?.me||!!baOwnerState?.cached;
+  if(!pending)return;
+  for(const node of root.querySelectorAll('button,input,select,textarea')){
+   if(node===cancel)continue;
+   transferLockedControls.set(node,node.disabled);node.disabled=true;
+  }
+ }
+ const sharedReadOnly=()=>!!transferPending()||foreignOwners().length>0||!baOwnerState?.me||!!baOwnerState?.cached||baOwnerState?.scope==='local'||!!state?.readOnly;
+ const readOnlyMessage=()=>{const pending=transferPending();if(pending)return 'Transfer pending · '+(pending.fromName||pending.from)+' → '+(pending.toName||pending.to);const owners=foreignOwners();return owners.length?'Read-Only · Owner: '+[...new Set(owners.map(owner=>owner.ownerName||owner.ownerId))].join(', '):(state?.readOnlyReason||'Checking ownership…');};
 
  const statusLabels={'not-started':'Not started','in-progress':'In progress',
    ready:'Ready','needs-attention':'Needs attention',completed:'Completed'};
@@ -567,6 +583,7 @@
  }
 
  function render(){
+  restoreTransferControls();
   placeSkill();
   const showingBusinessRequirements=selectedRole==='business-analyst'&&['baOverview','discovery'].includes(view);
   const aiWorking=showingBusinessRequirements&&(
@@ -649,6 +666,7 @@
   renderBACompletedRecords();
   renderReadyPanels(phase);
   renderArtifacts();renderRequirements();renderJira();
+  applyTransferControls();
   // The extension host repairs findings within preparation; do not launch a second repair from render().
  }
 
@@ -811,6 +829,19 @@
   }
   render();
  });
+ root.addEventListener('click',event=>{
+  if(!transferPending())return;
+  const control=event.target.closest('button,input,select,textarea,[role="button"]');
+  if(control&&control!==get('baAutoTransferCancel')){event.preventDefault();event.stopImmediatePropagation();}
+ },true);
+ get('baAutoTransfer').addEventListener('click',()=>{
+  if(get('baAutoTransfer').disabled)return;
+  transferBusy=true;render();invoke('baCycleTransferOffer');
+ });
+ get('baAutoTransferCancel').addEventListener('click',()=>{
+  if(get('baAutoTransferCancel').disabled)return;
+  transferBusy=true;render();invoke('baCycleTransferCancel');
+ });
  get('baAutoRefresh').addEventListener('click',()=>{if(!sharedReadOnly()&&!get('baAutoRefresh').disabled&&!recoveryAction){recovery?.resume(activeId);pendingRefreshProject=activeId;render();invoke('baRefreshArtifacts');}});
  get('baAutoStop').addEventListener('click',()=>{recovery?.pause(activeId);invoke('baStopPreparation');});
  get('baAutoPublish').addEventListener('click',()=>{
@@ -825,6 +856,15 @@
  });
  window.addEventListener('message',({data:m})=>{
   if(!m)return;
+  if(m.type==='baCycleTransferState'&&m.projectId===activeId){
+   const previous=baCurrentCycleTransfer();
+   window.ATGVBACycleTransferState=m;
+   if(state?.projectId===activeId&&(previous||m.record)){
+    state={...state,readOnly:!m.access?.writable,readOnlyReason:m.access?.reason||''};
+   }
+   render();return;
+  }
+  if(m.type==='baCycleTransferDone'&&m.projectId===activeId){transferBusy=false;render();return;}
   if(m.type==='brJiraPublishProgress'&&m.projectId===activeId){
    livePublication=m;
    if(active()&&state?.projectId===activeId&&state.phase==='publishing')renderPublicationFeedback('publishing','Publishing approved changes to Jira…');
