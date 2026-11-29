@@ -1,7 +1,7 @@
 'use strict';
 // Host-side independent BR workspace. No legacy register or Jira mutation.
 const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
-const {CycleStore,status,progress:cycleProgress}=require('./ba-independent-cycle-store');
+const {CycleStore,status,progress:cycleProgress,sharedProjectId}=require('./ba-independent-cycle-store');
 const discovery=require('./ba-discovery');
 const importer=require('./discovery-import');
 const workflow=require('./br-workflow');
@@ -9,10 +9,16 @@ const {verifyIdentity}=require('./ba-independent-intake');
 async function openWorkspace({vscode,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,remember=async()=>{},lastPage='',notify=async()=>{}}){
  const actor=verifyIdentity(await identity());
  const guard=async()=>{check();const live=await identity();if(verifyIdentity(live)!==actor)throw Error('Account changed while opening independent BRs.');return live;};
- const {getConfluenceSpace,baseConfluence,requestJson,getConfluencePage,writeConfluence}=clients;
+ const {getConfluenceSpace,baseAtlassian,baseConfluence,requestJson,getConfluencePage,writeConfluence}=clients;
  const space=await getConfluenceSpace(config,token);check();
  const base=baseConfluence(config).replace(/\/$/,'');
  const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
+ const jiraKey=String(config.get('jira.projectKey')||'').trim();
+ if(!jiraKey)throw Error('Select the Jira project before opening independent BRs.');
+ const jiraSite=baseAtlassian(config);
+ const remoteProject=await requestJson(jiraSite+'/rest/api/3/project/'+encodeURIComponent(jiraKey),auth);
+ check();
+ const sharedId=sharedProjectId(jiraSite,remoteProject.id,base,space.id);
  const listPages=async(spaceId)=>{
   const origin=new URL(base).origin;
   let next=base+'/api/v2/spaces/'+encodeURIComponent(spaceId)+'/pages?limit=100';
@@ -29,10 +35,12 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
   if(next)throw Error('Too many pages to enumerate safely. No incomplete list is presented.');
   return pages;
  };
- const store=new CycleStore({projectId,spaceId:String(space.id),identity:guard,listPages,
+ const storeOptions={spaceId:String(space.id),identity:guard,listPages,
   createPage:args=>writeConfluence(config,token,args),readPage:id=>getConfluencePage(config,token,id),
   updatePage:args=>writeConfluence(config,token,args),upload:(...args)=>sourceVault.upload(...args),
-  download:(...args)=>sourceVault.download(...args),attachments:(...args)=>sourceVault.attachments(...args)});
+  download:(...args)=>sourceVault.download(...args),attachments:(...args)=>sourceVault.attachments(...args)};
+ const store=new CycleStore({...storeOptions,projectId:sharedId});
+ const legacyStore=new CycleStore({...storeOptions,projectId});
  const pick=(items,placeHolder)=>vscode.window.showQuickPick(items,{placeHolder,ignoreFocusOut:true});
  const confirm=async(message,label)=>await vscode.window.showWarningMessage(message,{modal:true},label)===label;
  const view=async(content,language='markdown')=>{
@@ -82,12 +90,12 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
   if(!discovery.assess(mapped.state.answers).canReview)return mapped;
   try{return await review(mapped);}catch(error){await notify('Discovery saved. AI Review can be retried: '+String(error.message||error),true);return mapped;}
  }
- async function upload(row){
+ async function upload(row,{replace=false}={}){
   const picked=await vscode.window.showOpenDialog({title:'Upload source for '+row.state.id,canSelectMany:false,canSelectFiles:true,canSelectFolders:false,filters:{'BRD and Jira Workbook':['docx','pdf','xlsx']}});
   if(!picked?.length)return row;
   await guard();const file=picked[0].fsPath,stat=await fs.lstat(file);
   if(!stat.isFile()||stat.isSymbolicLink()||stat.size>12*1024*1024)throw Error('Select a regular source file of 12 MB or less.');
-  const saved=await store.attach(row.pageId,row.revision,path.basename(file),await fs.readFile(file),actor);
+  const saved=await store.attach(row.pageId,row.revision,path.basename(file),await fs.readFile(file),actor,{replace});
   await notify('Independent BR source verified: '+saved.state.id);
   // Upload automatically maps the source; a mapping failure leaves the source
   // saved and retryable, not an empty or destructive reset.
@@ -98,14 +106,14 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
   return '# '+s.title+'\n\nCycle: '+s.id+'\n\nOwner account: '+s.ownerId+'\n\nStage: '+status(s)+'\n\nSource: '+(s.source?.name||'Not uploaded')+'\n\n'+discovery.asMarkdown(s.answers,s.updatedAt)+'\n## AI Review\n\n'+(s.review?.text||'Not generated')+'\n\n## Generated requirements\n\n'+s.requirements.map(r=>'### '+r.id+' · '+r.title+'\n\n'+r.objective+'\n\n'+r.scope+'\n\n'+r.acceptanceCriteria).join('\n\n')+'\n\nNot approved or published to Jira by this workspace.';
  }
  async function workspace(row,autoUpload=false){
-  await remember(row.pageId);if(autoUpload&&!row.state.source)row=await upload(row);
+  await remember(row.pageId);lastPage=row.pageId;if(autoUpload&&!row.state.source)row=await upload(row);
   while(true){
    await guard();row=await store.read(row.pageId);const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer;
    const items=[{label:'View BR details',action:'view'},{label:'Back to BR list',action:'back'}];
    if(writable){
     if(!s.source)items.unshift({label:'Upload business document',action:'upload'});
     else{
-     items.unshift({label:'Edit a discovery answer',action:'edit'},{label:'Map source with AI',action:'map'});
+     items.unshift({label:'Edit a discovery answer',action:'edit'},{label:'Map source with AI',action:'map'},{label:'Replace source document',action:'replace-source'});
      if(discovery.assess(s.answers).canReview)items.unshift({label:'Run AI Review',action:'review'});
      if(s.review)items.unshift({label:'View AI Review',action:'view-review'});
      if(s.review&&!s.review.confirmed)items.unshift({label:'Confirm AI Review',action:'confirm'});
@@ -121,6 +129,8 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
      case 'view':await view(details(row));return;
      case 'view-review':await view(s.review.text);return;
      case 'upload':row=await upload(row);break;
+     case 'replace-source':
+      if(await confirm('Replace the source for this draft? The original attachment is preserved, but discovery, review and generated draft requirements will be reset for this BR only.','Replace source'))row=await upload(row,{replace:true});break;
      case 'map':
       if(Object.values(s.answers).some(Boolean)&&!await confirm('Remap discovery from the verified source? Existing discovery answers, review and generated draft requirements will be replaced for this BR only.','Remap'))break;
       row=await mapAndReview(row);break;
@@ -160,10 +170,20 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
   await workspace(row,openUpload);return;
  }
  while(true){
-  const choice=await pick([{label:'New Business Requirements',action:'new'},{label:'My BRs',action:'mine'},{label:'All BRs',action:'all'},{label:'Transfers',action:'transfers'},...(lastPage?[{label:'Resume last selected independent BR',action:'resume'}]:[])],'Independent Business Requirements');
+  const choice=await pick([{label:'New Business Requirements',action:'new'},{label:'My BRs',action:'mine'},{label:'All BRs',action:'all'},{label:'Transfers',action:'transfers'},{label:'Legacy local-keyed drafts (read-only)',action:'legacy'},...(lastPage?[{label:'Resume last selected independent BR',action:'resume'}]:[])],'Independent Business Requirements');
   if(!choice)return;
   if(choice.action==='new'){await workspace(await store.create(),true);continue;}
-  if(choice.action==='resume'){await workspace(await store.read(lastPage));continue;}
+  if(choice.action==='resume'){
+   try{await workspace(await store.read(lastPage));}catch(error){await notify('Last selected shared BR could not be resumed. Select it from the worklist: '+String(error.message||error),true);lastPage='';}
+   continue;
+  }
+  if(choice.action==='legacy'){
+   const {rows,errors}=await legacyStore.list();
+   if(errors.length)await notify('Some legacy drafts need review.',true);
+   const chosen=await pick(rows.map(r=>({label:r.state.title,description:'Legacy local namespace · read-only',detail:r.state.id,row:r})),'Legacy drafts require verified project migration before editing');
+   if(chosen)await view(details(chosen.row));
+   continue;
+  }
   const {rows,errors}=await store.list();
   if(errors.length)await notify(errors.length+' independent BR record(s) need review; valid BRs remain available.',true);
   const visible=rows.filter(r=>choice.action==='mine'?r.mine:choice.action==='transfers'?r.state.transfer&&(r.state.transfer.to===actor||r.state.transfer.from===actor):true);
