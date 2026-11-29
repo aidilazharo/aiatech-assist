@@ -23,7 +23,11 @@ test('v414: GitHub source is trusted and Project Repository is part of Start',()
  assert.match(html,/id="projectGithubRepositoryUrl"/);
  const ui=read('media/start.js'),host=read('src/lib/runtime/extension-runtime.js');
  assert.match(ui,/projectGithubRepositoryUrl'\)\.value/);
- assert.match(host,/repositoryUrl:startupLibraryRepository\(\)/);
+ for(const command of ['catalogSave','catalogTest']){
+  const handler=host.slice(host.indexOf(`case '${command}':{`)).split(/\n\s*case '/,1)[0];
+  assert.match(handler,/const anonymous=msg\.config\?\.authentication==='public'/,command);
+  assert.match(handler,/\.\.\.msg\.config,repositoryUrl:anonymous\?librarySourceFallback\.FALLBACK:startupLibraryRepository\(\),ref:'main',authentication:anonymous\?'public':extensionSettings\.github\?\.authentication==='vscode'\?'github':'token'/,command);
+ }
  assert.doesNotMatch(host,/for\(const repo of \[data.project\]\)/);
 });
 
