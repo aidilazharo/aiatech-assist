@@ -6060,6 +6060,9 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
   await progress('analyze','Project branch created from '+previewBase.slice(0,12)+': '+run.branch,{worktree:run.worktree,branch:run.branch});
   const target=await activeAiTarget();
   const source=await developerBR.snapshotSource(run.worktree,45);
+  const frontendRoots=await require('../../developer-final-ui').frontendRoots(run.worktree);
+  const frontendTargets=draft.frontendTargets(source,frontendRoots);
+  await progress('plan','Preview frontend targets: '+(frontendTargets.entryFiles.join(', ')||frontendTargets.roots.join(', ')||'framework-specific frontend'),{worktree:run.worktree,branch:run.branch});
   let initialScan=null;
   if(initial){
    const scanner=require('../../developer-initial-source-scan');
@@ -6085,7 +6088,7 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
    check();
    const currentSource=attempt?await developerBR.snapshotSource(run.worktree,45):source;
    await progress('code',`Generating runnable draft from the approved UI/UX design (${attempt+1}/3), without running tests.`,{worktree:run.worktree,branch:run.branch,designHandoff:design.revisions,designFramework:design.framework});
-   const raw=await aiAnswer(target,draft.draftPrompt({brId,revision:br.approvedRevision,brText:brWorkflow.asMarkdown(br),stackId:project.techStackId,source:currentSource,approvedDesignHandoff:handoff,designSystemGuide,retryLog:designFailure,rejectedFiles})+'\n'+designSource.guide+(initialScan?'\nPROJECT SOURCE ANALYSIS (all eligible batches): '+JSON.stringify(initialScan.findings)+'\nFULL EXISTING FILES AVAILABLE FOR UPDATE: '+JSON.stringify(initialScan.context)+'\nModify only existing files supplied in full, or add new files when required. Preserve all unrelated project code.':'')+'\nFINAL SOURCE OUTPUT CONTRACT: '+draft.MANIFEST_CONTRACT,850000,{json:true,signal:abort.signal});check();
+   const raw=await aiAnswer(target,draft.draftPrompt({brId,revision:br.approvedRevision,brText:brWorkflow.asMarkdown(br),stackId:project.techStackId,source:currentSource,approvedDesignHandoff:handoff,designSystemGuide,retryLog:designFailure,rejectedFiles,frontendRoots})+'\n'+designSource.guide+(initialScan?'\nPROJECT SOURCE ANALYSIS (all eligible batches): '+JSON.stringify(initialScan.findings)+'\nFULL EXISTING FILES AVAILABLE FOR UPDATE: '+JSON.stringify(initialScan.context)+'\nModify only existing files supplied in full, or add new files when required. Preserve all unrelated project code.':'')+'\nFINAL SOURCE OUTPUT CONTRACT: '+draft.MANIFEST_CONTRACT,850000,{json:true,signal:abort.signal});check();
    let manifest;
    try{
     manifest=developerTdd.guardManifest(raw,{kind:'code'});
@@ -6115,7 +6118,9 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
    }catch(error){
     await developerTdd.restoreChanges(before); // rejected design cannot become a runnable preview
     rejectedFiles=manifest.files.map(file=>({path:file.path,content:file.content}));
-    designFailure=String(error.message||error).slice(0,2500);
+    const changedPaths=manifest.files.map(file=>file.path).join(', ');
+    designFailure=(String(error.message||error).slice(0,1800)+'\nGenerated candidate paths: '+changedPaths.slice(0,1000)).slice(0,3000);
+    await progress('code','Rejected candidate files: '+changedPaths.slice(0,800));
     await progress('code',`Preview Draft UI inspection ${attempt+1}/3 rejected a generic or incomplete design: ${designFailure.slice(0,440)}${attempt<2?' Retrying with the rejected source and specific repair instructions.':''}`);
    }
   }
