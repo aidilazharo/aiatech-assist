@@ -17,6 +17,13 @@ test('each ATGV Start internal reopen reloads webview HTML, not just reveals the
  let serial=0;
  const env={
   ready:Promise.resolve(),vscode:{ViewColumn:{One:1},Uri:{joinPath:()=>({}),file:()=>({})}},dashboard:panel,
+  require(name){
+   assert.equal(name,'./ba-independent-cycle-workspace');
+   return {closeDashboardWorkspace(target){
+    assert.equal(target,panel);
+    events.push(['close-workspace']);
+   }};
+  },
   focusAtgvWorkspace:async()=>events.push(['focus']),
   bootstrapStartupWorkspace:async()=>events.push(['bootstrap']),
   prepareVendorAssets:async()=>null,installedVendorAssets:null,context:{extensionUri:{}},
@@ -34,8 +41,8 @@ test('each ATGV Start internal reopen reloads webview HTML, not just reveals the
  vm.runInContext(functionSource,env);
  await env.start({skipReload:true});
  await env.start({skipReload:true});
- assert.deepEqual(events.map(([name])=>name).filter(name=>name==='bootstrap'||name==='html'),[
-  'bootstrap','html','bootstrap','html'
+ assert.deepEqual(events.map(([name])=>name).filter(name=>['bootstrap','close-workspace','html'].includes(name)),[
+  'bootstrap','close-workspace','html','bootstrap','close-workspace','html'
  ]);
  assert.deepEqual(events.filter(([name])=>name==='html').map(x=>x[1]),[
   '<html>ATGV fresh 1</html>', '<html>ATGV fresh 2</html>'
