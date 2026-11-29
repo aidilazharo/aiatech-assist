@@ -2,6 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const model=require('../media/ba-jira-epics');
+const history=require('../media/completed-br-history');
 const root=path.resolve(__dirname,'..');
 const read=file=>fs.readFileSync(path.join(root,file),'utf8');
 function group(id,jiraKey,{answers=true,issues=[]}={}){return {id,title:id+' · Example',snapshots:[{br:{id,title:'Example',jiraKey,jiraIssues:issues},cycle:{discoveryAnswers:answers?{q1:'answer'}:{}}}]};}
@@ -42,30 +43,37 @@ test('BR cards are hosted in an accessible details modal within the combined Jir
 });
 
 test('combined table keeps BR links and filters without redundant row-action buttons',()=>{
- const ui=read('media/start.js'),from=ui.indexOf('function renderBAJiraInventory(){'),to=ui.indexOf('// Project Manager My Work',from);assert.ok(from>=0&&to>from);
+ const ui=read('media/start.js'),from=ui.indexOf('function renderBADocumentGroups('),to=ui.indexOf('// Project Manager My Work',from);assert.ok(from>=0&&to>from);
+ const helpersFrom=ui.indexOf('function brElement('),helpersTo=ui.indexOf('// Render a single viewport-level tooltip',helpersFrom);assert.ok(helpersFrom>=0&&helpersTo>helpersFrom);
  function element(tag='div'){
   const handlers={};return {tagName:tag.toUpperCase(),children:[],dataset:{},value:'',className:'',textContent:'',disabled:false,
    classList:{add(){},toggle(){}},append(...nodes){this.children.push(...nodes);},replaceChildren(){this.children=[];},
+   querySelectorAll(){return this.children.filter(node=>node.tagName==='DETAILS'&&node.dataset.documentGroup&&node.open);},
    get options(){return this.children;},setAttribute(){},addEventListener(type,fn){handlers[type]=fn;},click(){if(!this.disabled)handlers.click?.({stopPropagation(){}});}};
  }
- const ids=['baJiraInventorySection','baJiraInventoryStatus','baJiraInventoryTable','baJiraInventoryTitle','baJiraInventoryRefresh','baReviewDeletedJira','baJiraBrFilter','baJiraTypeFilter','baJiraStatusFilter','baJiraRoleFilter','baJiraListView','baJiraTreeView','baJiraHierarchy'];
+ const ids=['baDocumentGroupsList','baJiraInventorySection','baJiraInventoryStatus','baJiraInventoryTable','baJiraInventoryTitle','baJiraInventoryRefresh','baReviewDeletedJira','baJiraBrFilter','baJiraTypeFilter','baJiraStatusFilter','baJiraRoleFilter','baJiraListView','baJiraTreeView','baJiraHierarchy'];
  const nodes=Object.fromEntries(ids.map(id=>[id,element()]));
  const data=[{key:'TC-1',type:'Epic',summary:'BR-001: Example',status:'To Do'},{key:'TC-2',type:'Story',parentKey:'TC-1',summary:'Story'},
   {key:'TC-9',type:'Epic',summary:'BR-003: Jira only',status:'To Do'}];
- const groups=[group('BR-001','TC-1'),group('BR-002','TC-404')],opened=[],filters=[],jira=[],capture={};
+ const records=[{id:'cycle-1',sources:[{name:'GATE.pdf',digest:'a',uploadedBy:'Uploader'}],discoveryAnswers:{q1:'answer'},requirements:[
+  {id:'BR-001',title:'Example',jiraKey:'TC-1',sourceName:'GATE.pdf'},
+  {id:'BR-002',title:'Example',jiraKey:'TC-404',sourceName:'GATE.pdf'}
+ ]}],opened=[],filters=[],jira=[],capture={};
  const tables={mount(_root,rows,columns,options){Object.assign(capture,{rows,columns,options});return {setRows(next){capture.rows=next;}};}};
  const prelude=[
   "const projectConnectionsSnapshot={jira:{key:'TC'}};let activeId='P',jiraInventoryProject='P',jiraInventoryKey='TC',jiraInventoryRunning=false,jiraInventoryError='',jiraInventoryLoaded=true,jiraInventoryTruncated=false,jiraInventoryViewerId='',baJiraView='list',baJiraTableInstance=null;",
-  "const brState={deletedRequirements:[]},jiraInventoryItems=data;",
-  'function completedBARecords(){return groups}function renderBAJiraBackedEpics(){}function renderBAJiraHierarchy(){}',
+  "const brState={deletedRequirements:[]},jiraInventoryItems=data,baOwnerState=null;",
+  'function completedBARecords(){return records}function renderBAJiraBackedEpics(){}function renderBAJiraHierarchy(){}',
   'function prioritizeJiraCreators(rows){return rows}function updateBAJiraFilterOptions(){}'
  ].join('\n');
- const make=new Function('document','$','ATGVBAJiraEpics','ATGVCompletedBRHistory','ATGVDataTables','data','groups','openBARequirementModal','openBRJiraInventory','openJiraIssueModal',prelude+ui.slice(from,to)+';return renderBAJiraInventory;');
- const render=make({createElement:element},id=>nodes[id],model,{group:x=>x},tables,data,groups,(ref,answers)=>opened.push([ref.scopeId,!!answers]),id=>filters.push(id),id=>jira.push(id));
+ const make=new Function('document','$','ATGVBAJiraEpics','ATGVCompletedBRHistory','ATGVDataTables','data','records','openBARequirementModal','openBRJiraInventory','openJiraIssueModal',
+  [prelude,ui.slice(helpersFrom,helpersTo),ui.slice(from,to),'return renderBAJiraInventory;'].join('\n'));
+ const render=make({createElement:element},id=>nodes[id],model,history,tables,data,records,(ref,answers)=>opened.push([ref.scopeId,!!answers]),id=>filters.push(id),id=>jira.push(id));
  render();assert.equal(capture.rows.length,4);assert.equal(capture.rows.filter(row=>row.key==='TC-1').length,1);
  assert.ok(capture.columns.some(column=>column.key==='roleName'));assert.ok(capture.columns.some(column=>column.key==='assignee'));
  const brColumn=capture.columns.find(column=>column.key==='brLabel');assert.ok(brColumn);
  const all=node=>[node,...node.children.flatMap(all)],linked=brColumn.render(capture.rows.find(row=>row.key==='TC-1'));
+ assert.ok(all(nodes.baDocumentGroupsList).some(node=>node.textContent==='GATE.pdf'));
  assert.ok(all(linked).some(node=>node.textContent==='BR-001'));
  assert.equal(all(linked).find(node=>node.textContent==='View 12 Answers'),undefined);
  assert.equal(all(linked).find(node=>node.textContent.startsWith('View Jira')),undefined);
