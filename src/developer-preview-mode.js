@@ -55,7 +55,7 @@ function mergeCandidate(previous,delta){
 }
 function isFrontendFile(file,roots){
  const p=String(file.path||'').replace(/\\/g,'/');
- return roots.some(root=>p.startsWith((root?root+'/':'')+'src/'))&&/\.(?:[cm]?[jt]sx?|vue|svelte|html|css|scss)$/i.test(p)&&!/(?:^|\/)(?:atgv-design|tests?|__tests__)(?:\/|$)/i.test(p);
+ return roots.some(root=>p.startsWith((root?root+'/':'')+'src/'))&&/\.(?:[cm]?[jt]sx?|vue|svelte|html|css|scss)$/i.test(p)&&!/(?:^|\/)(?:atgv-design|atgv-approved|tests?|__tests__)(?:\/|$)/i.test(p);
 }
 function frontendRepairPrompt({brId,brText,handoff,targets,context,candidate,feedback,designSystemGuide}){
  return require('./design-source-policy').RULE+'\nATGV_PREVIEW_MANIFEST: frontend\nFOCUSED FRONTEND IMPLEMENTATION. This approved BR includes a human-approved screen change; it is NOT backend-only work. Repair the real existing app first. Do not return a plan or files: []. Return a nonempty JSON file manifest of complete frontend source replacements only. Implement approved visible screen headings, working navigation, controls and actual API integration; do not add marker comments or dummy headings. Keep unrelated existing features and styling. Use the exact entry files below and their imported components. Do not change tests or configuration. Backend files in the candidate are reference only; the host preserves them. Do not repeat them. Do not return unchanged files. If you need to change a backend contract, use the existing supplied contract and leave backend changes to the complementary application generation stage.\nBR '+brId+': '+String(brText||'').slice(0,19000)+'\nAPPROVED HANDOFF: '+JSON.stringify(handoff)+'\nFRONTEND TARGETS: '+JSON.stringify(targets)+'\nFULL EXISTING SOURCE (including API contract): '+JSON.stringify(context)+'\nPREVIOUS GUARDED CANDIDATE: '+repairContext(candidate||[])+'\nSPECIFIC FAILURE: '+String(feedback||'').slice(0,5000)+'\nDESIGN GUIDE: '+String(designSystemGuide||'').slice(0,19000)+'\n'+MANIFEST_CONTRACT;
@@ -123,7 +123,7 @@ async function inspectRealPreview(worktree,handoff){
   if(depth>4||pieces.length>=140)return;
   for(const entry of await fs.readdir(dir,{withFileTypes:true}).catch(e=>e.code==='ENOENT'?[]:Promise.reject(e))){
    if(entry.isSymbolicLink())continue;
-   if(entry.isDirectory()){if(!['node_modules','atgv-design','__tests__','test','tests'].includes(entry.name))await walk(path.join(dir,entry.name),depth+1);}
+   if(entry.isDirectory()){if(!['node_modules','atgv-design','atgv-approved','__tests__','test','tests'].includes(entry.name))await walk(path.join(dir,entry.name),depth+1);}
    else if(entry.isFile()&&/\.(?:[cm]?[jt]sx?|css|scss|html|vue|svelte)$/i.test(entry.name)&&!/\.(?:test|spec)\./i.test(entry.name)){
     const full=path.join(dir,entry.name),stat=await fs.stat(full);if(stat.size<210000){const content=await fs.readFile(full,'utf8');pieces.push(content);if(!/\.(?:css|scss)$/i.test(entry.name)){screenSources.push(content);inspectedPaths.push(path.relative(worktree,full).split(path.sep).join('/'));}}
    }
@@ -144,7 +144,7 @@ async function inspectRealPreview(worktree,handoff){
  const names=[...new Set((handoff||[]).flatMap(item=>(item.screens||[]).map(row=>String(row.name||'').trim()).filter(Boolean)))];
  const missing=[];
  for(const name of names){
-  if(!screenRepresented(name,screenSources)){missing.push(name);problems.push('Approved UI/UX screen "'+name.slice(0,100)+'" is not represented by a screen label, component identifier or route in the runnable application source. Implement the actual screen with its approved name or a corresponding component/route (for example, Person names, PersonNames or /person-names), not a comment or stylesheet marker.');}
+  if(!(result.sharedScreens||[]).includes(name)&&!screenRepresented(name,screenSources)){missing.push(name);problems.push('Approved UI/UX screen "'+name.slice(0,100)+'" is not represented by a screen label, component identifier or route in the runnable application source. Implement the actual screen with its approved name or a corresponding component/route (for example, Person names, PersonNames or /person-names), not a comment or stylesheet marker.');}
  }
  if(missing.length)problems.push('Frontend inspection roots: '+(result.frontendRoots||['']).map(root=>root||'.').join(', ')+'; inspected source files: '+(inspectedPaths.slice(0,20).join(', ')||'none')+'. Repair the existing runnable frontend at these paths.');
  if(handoff.some(item=>item.designFramework==='aia-qi')&&!/(?:\baia[-_]qi\b|--aia-qi-|\bqi-[a-z])/i.test(source))
@@ -183,7 +183,7 @@ async function recoverSourceManifest({prompt,mode,request,guard,check=()=>{},get
  }
  const planned=guard(JSON.stringify({summary:plan.summary,files:plan.paths.map(path=>({path,content:'planned'}))}),{kind:'code'}).files;
  for(const file of planned){
-  if(!/\.(?:[cm]?[jt]sx?|css|scss|sass|less|html|vue|svelte|sql|java|cs|py|go|php|razor|rs|kt|swift|rb)$/i.test(file.path)||/(?:^|\/)(?:atgv-design|dist|build|coverage|vendor|secrets?|credentials?)(?:\/|$)/i.test(file.path))throw Error('Recovery plan contains a non-application path.');
+  if(!/\.(?:[cm]?[jt]sx?|css|scss|sass|less|html|vue|svelte|sql|java|cs|py|go|php|razor|rs|kt|swift|rb)$/i.test(file.path)||/(?:^|\/)(?:atgv-design|atgv-approved|dist|build|coverage|vendor|secrets?|credentials?)(?:\/|$)/i.test(file.path))throw Error('Recovery plan contains a non-application path.');
  }
  const files=[];
  for(const [index,file] of planned.entries()){
