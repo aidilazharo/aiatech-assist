@@ -5918,13 +5918,15 @@ async function collectDeveloperCompletion(key,requiredTypes,accepted=false){
 async function launchGeneratedBrServer(run,project,progress,check){
  const stacks=await listStacks(getWorkspace()?.uri.fsPath);
  const stack=stacks.find(x=>x.id===project.techStackId);
- const endpoints=developerBRServer.healthEndpoints(stack?.previewUrl||'',stack?.apiBaseUrl||'');
- // Refuse to mistake a Solution Architect preview or previous app for this BR.
- await developerBRServer.requireFreePorts(endpoints);check();
+ const ports=await developerBRServer.allocateRuntimeEndpoints(stack?.previewUrl||'',stack?.apiBaseUrl||'');check();
+ const endpoints=ports.endpoints;
+ if(ports.changed)await progress('local','Preferred port occupied. Automatically selected '+ports.previewUrl+(ports.apiUrl?' · API '+ports.apiUrl:'')+'. No unrelated process was stopped.',{worktree:run.worktree,branch:run.branch});
+ // Both selected endpoints are checked by the shared allocator before launching.
  const info=await developerGit.inspectScripts(run.worktree);
  const serve=info.targets.find(t=>t.scripts.includes('dev')||t.scripts.includes('start')||t.kind!=='npm');
  if(!serve)throw Error('No approved local run script found in generated BR application.');
- const started=await developerGit.runLocal(run.worktree,{relative:serve.relative});check();
+ const started=await developerGit.runLocal(run.worktree,{relative:serve.relative,previewUrl:ports.previewUrl,apiPort:ports.apiPort});check();
+ run.apiUrl=ports.apiUrl;run.apiPort=ports.apiPort;
  await progress('verify',`Generated BR server PID ${started.pid} launched. Checking ${endpoints.map(e=>e.kind+' '+e.url).join(' and ')}…`,{pid:started.pid,serverLogs:developerGit.localLogs().logs});
  const proof=await developerBRServer.waitForGeneratedServer({
   endpoints,worktree:run.worktree,pid:started.pid,readServer:developerGit.localLogs,signal:run.abort.signal,
@@ -5939,15 +5941,16 @@ async function launchGeneratedBrServer(run,project,progress,check){
 async function launchUntestedDraftServer(run,project,progress,check){
  const stacks=await listStacks(getWorkspace()?.uri.fsPath);
  const stack=stacks.find(item=>item.id===project.techStackId);
- const endpoints=developerBRServer.healthEndpoints(stack?.previewUrl||'',stack?.apiBaseUrl||'');
- // Reserve both application ports so an unrelated API process cannot be mistaken
- // for this preview. Only frontend HTTP is required for a work-in-progress view.
- await developerBRServer.requireFreePorts(endpoints);check();
+ const ports=await developerBRServer.allocateRuntimeEndpoints(stack?.previewUrl||'',stack?.apiBaseUrl||'');check();
+ const endpoints=ports.endpoints;
+ if(ports.changed)await progress('local','Preferred port occupied. Automatically selected '+ports.previewUrl+(ports.apiUrl?' · API '+ports.apiUrl:'')+'. No unrelated process was stopped.',{worktree:run.worktree,branch:run.branch});
+ // Allocate both service ports even when the draft only verifies frontend HTTP.
  const scripts=await developerGit.inspectScripts(run.worktree);
  const serve=scripts.targets.find(t=>t.scripts.includes('dev')||t.scripts.includes('start')||t.kind!=='npm');
  if(!serve)throw Error('No approved development run script found for local preview.');
- const started=await developerGit.runLocal(run.worktree,{relative:serve.relative});check();
- await progress('local',`UNTESTED PREVIEW: started local app PID ${started.pid}; waiting for frontend HTTP only (API and acceptance tests not verified).`,{previewOnly:true,worktree:run.worktree,branch:run.branch});
+ const started=await developerGit.runLocal(run.worktree,{relative:serve.relative,previewUrl:ports.previewUrl,apiPort:ports.apiPort});check();
+ run.apiUrl=ports.apiUrl;run.apiPort=ports.apiPort;
+ await progress('local',`UNTESTED PREVIEW: started local app PID ${started.pid} at ${ports.previewUrl}${ports.apiUrl?' · API '+ports.apiUrl:''}; waiting for frontend HTTP only (API and acceptance tests not verified).`,{previewOnly:true,worktree:run.worktree,branch:run.branch});
  await progress('verify','UNTESTED PREVIEW: checking frontend HTTP readiness only. Acceptance criteria and API contracts are not tested.',{previewOnly:true});
  if(run.initial)await progress('verify','Checking all required frontend and backend HTTP endpoints before TDD.',{previewOnly:true,initial:true});
  const proof=await developerBRServer.waitForGeneratedServer({endpoints:run.initial?endpoints:endpoints.slice(0,1),worktree:run.worktree,pid:started.pid,readServer:developerGit.localLogs,signal:run.abort.signal,onUpdate:async state=>{check();await progress('verify',state.message,{previewOnly:true,serverLogs:state.serverLogs});}});
@@ -6240,13 +6243,14 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
    await context.workspaceState.update('developer.initial.'+projectId+'.'+brId,developerBrLast);
    await progress('initial-ready','Initial implementation ready. Run Application before TDD; no tests or build have run.',{initial:true,files:run.files,worktree:run.worktree,branch:run.branch,summary:run.summary});return;
   }
+  run.previewSourceReady=true;
   await launchUntestedDraftServer(run,project,progress,check);
   try{if(run.previewUrl)await vscode.env.openExternal(vscode.Uri.parse(run.previewUrl));}catch(error){report('Draft preview browser: '+error.message);}
  }catch(error){
   run.status=abort.signal.aborted?'stopped':'failed';run.failureMessage=String(error.message||error);developerBrLast={...run,abort:null};
   const logs=developerGit.localLogs();
   if(logs.running&&developerBRServer.insideWorktree(run.worktree,logs.cwd))await developerGit.stopLocal();
-  await dashboard?.webview.postMessage({type:'developerBrFailed',projectId,brId,stage:run.status,previewOnly:true,message:'Untested local preview: '+String(error.message||error).slice(0,980),worktree:run.worktree,branch:run.branch,files:run.files,evidence:[],serverLogs:logs.logs.slice(-6500),canRetry:false});
+  await dashboard?.webview.postMessage({type:'developerBrFailed',projectId,brId,stage:run.status,previewOnly:true,message:'Untested local preview: '+String(error.message||error).slice(0,980),worktree:run.worktree,branch:run.branch,files:run.files,evidence:[],serverLogs:logs.logs.slice(-6500),canRetry:run.previewSourceReady===true&&!abort.signal.aborted});
   return {status:run.status,error:abort.signal.aborted?Object.assign(Error('Draft preview cancelled.'),{name:'AbortError'}):error};
  }finally{if(developerBrRun===run)developerBrRun=null;}
 }
