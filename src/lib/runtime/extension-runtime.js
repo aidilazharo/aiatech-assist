@@ -6080,12 +6080,12 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
    if(!designSystemGuide.trim())throw Error('Preview Draft cannot load approved '+design.framework+' components from the SDLC catalog. Sync the catalog before previewing; generic styling is not a substitute.');
   }
   await progress('plan',`Preview Draft: loaded ${design.count} approved UI/UX handoff(s), ${design.screens} screen(s) and ${design.framework||'the approved design system'}. No tests or builds will run.`,{designHandoff:design.revisions,designFramework:design.framework,previewOnly:true});
-  let designVerified=false,designFailure='';
+  let designVerified=false,designFailure='',rejectedFiles=[];
   for(let attempt=0;attempt<3;attempt++){
    check();
    const currentSource=attempt?await developerBR.snapshotSource(run.worktree,45):source;
    await progress('code',`Generating runnable draft from the approved UI/UX design (${attempt+1}/3), without running tests.`,{worktree:run.worktree,branch:run.branch,designHandoff:design.revisions,designFramework:design.framework});
-   const raw=await aiAnswer(target,draft.draftPrompt({brId,revision:br.approvedRevision,brText:brWorkflow.asMarkdown(br),stackId:project.techStackId,source:currentSource,approvedDesignHandoff:handoff,designSystemGuide,retryLog:designFailure})+'\n'+designSource.guide+(initialScan?'\nPROJECT SOURCE ANALYSIS (all eligible batches): '+JSON.stringify(initialScan.findings)+'\nFULL EXISTING FILES AVAILABLE FOR UPDATE: '+JSON.stringify(initialScan.context)+'\nModify only existing files supplied in full, or add new files when required. Preserve all unrelated project code.':'')+'\nFINAL SOURCE OUTPUT CONTRACT: '+draft.MANIFEST_CONTRACT,850000,{json:true,signal:abort.signal});check();
+   const raw=await aiAnswer(target,draft.draftPrompt({brId,revision:br.approvedRevision,brText:brWorkflow.asMarkdown(br),stackId:project.techStackId,source:currentSource,approvedDesignHandoff:handoff,designSystemGuide,retryLog:designFailure,rejectedFiles})+'\n'+designSource.guide+(initialScan?'\nPROJECT SOURCE ANALYSIS (all eligible batches): '+JSON.stringify(initialScan.findings)+'\nFULL EXISTING FILES AVAILABLE FOR UPDATE: '+JSON.stringify(initialScan.context)+'\nModify only existing files supplied in full, or add new files when required. Preserve all unrelated project code.':'')+'\nFINAL SOURCE OUTPUT CONTRACT: '+draft.MANIFEST_CONTRACT,850000,{json:true,signal:abort.signal});check();
    let manifest;
    try{
     manifest=developerTdd.guardManifest(raw,{kind:'code'});
@@ -6114,8 +6114,9 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
     break;
    }catch(error){
     await developerTdd.restoreChanges(before); // rejected design cannot become a runnable preview
+    rejectedFiles=manifest.files.map(file=>({path:file.path,content:file.content}));
     designFailure=String(error.message||error).slice(0,2500);
-    await progress('code',`Preview Draft UI inspection ${attempt+1}/3 rejected a generic or incomplete design: ${designFailure.slice(0,440)}`);
+    await progress('code',`Preview Draft UI inspection ${attempt+1}/3 rejected a generic or incomplete design: ${designFailure.slice(0,440)}${attempt<2?' Retrying with the rejected source and specific repair instructions.':''}`);
    }
   }
   if(!designVerified)throw Error('Preview Draft could not generate a valid implementation of the linked approved UI/UX design after three guarded attempts; no generic preview was opened. '+designFailure.slice(0,600));
