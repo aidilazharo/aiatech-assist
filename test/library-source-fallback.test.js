@@ -24,3 +24,16 @@ test('update error does not display repository URLs or paths',()=>{
  const message=f.safeMessage('HTTP 404 from api.github.com GET /repos/'+f.FALLBACK_REPO+': Not Found '+f.FALLBACK);
  assert.match(message,/HTTP 404/);assert.doesNotMatch(message,/aidilazharo|https:\/\/|\/repos\//);
 });
+
+
+test('explicit Retry uses public source even when private credentials are absent',async()=>{
+ const calls=[];const result=await f.resolve(config,{retryBoth:true,tokenFor:async()=>{throw Error('Configure a read-only GitHub token');},remoteVersion:async(c,t)=>{calls.push([c.repositoryUrl,t]);return remote;}});
+ assert.deepEqual(calls,[[f.FALLBACK,'']]);assert.equal(result.fallback,true);
+});
+test('explicit Retry switches from public to private after a failed installation',async()=>{
+ const calls=[],accepted=[];const result=await f.resolve({repositoryUrl:f.FALLBACK,authentication:'public',ref:'main'},{retryBoth:true,tokenFor:async()=> 'secret',remoteVersion:async(c,t)=>{calls.push([c.repositoryUrl,t]);return c.repositoryUrl===f.FALLBACK?remote:{repository:'aiamalaysia/my-fow-technology-app-techassists-enterprise-skills',private:true,sha:'b'.repeat(40),version:'0.0.11'};},accept:async r=>{accepted.push(r.config.repositoryUrl);if(r.fallback)throw Error('clone failed');return 'verified';}});
+ assert.deepEqual(calls,[[f.FALLBACK,''],[f.PRIMARY,'secret']]);assert.deepEqual(accepted,[f.FALLBACK,f.PRIMARY]);assert.equal(result.accepted,'verified');assert.equal(result.fallback,false);
+});
+test('explicit Retry reports both failures without exposing source URLs',async()=>{
+ await assert.rejects(f.resolve(config,{retryBoth:true,tokenFor:async()=>{throw Error('missing token');},remoteVersion:async()=>{throw Error('HTTP 404 '+f.FALLBACK);}}),e=>/Both approved Library sources failed/.test(e.message)&&!/https:/.test(e.message));
+});
