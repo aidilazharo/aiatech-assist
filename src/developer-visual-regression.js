@@ -62,6 +62,7 @@ async function verify({worktree,url,apiUrl='',handoff,chromium,frontendRoots=[],
    require('./ux-screen-contract').validate(contract,{name:item.screens?.[0]?.name});
    for(const viewport of viewportSizes){
     check();const context=await browser.newContext({viewport,deviceScaleFactor:1,reducedMotion:'reduce',serviceWorkers:'block'});
+    let referencePng;
     let result={ticket:item.sourceTicketKey,revision:item.number,contractSha:contract.sha,viewport,status:'unavailable'};
     try{
      // Only local requests in the disposable context. Never use the user's
@@ -88,14 +89,23 @@ async function verify({worktree,url,apiUrl='',handoff,chromium,frontendRoots=[],
       const pixels=await pixelCompare(comparator,a,b);
       const passed=pixels.sameSize&&pixels.differentPixels===0;
       result={...result,status:passed?'passed':'mismatch',baselineSha:digest(a),actualSha:digest(b),pixels};
+      referencePng=a;
      }
     }catch(e){result.reason='Component could not be compared at this viewport. Verify the route, empty state and browser readiness.';if(/invalid or overflowing bounds/.test(String(e.message)))result.status='mismatch';}
     finally{await context.close();}
-    checks.push(result);await onResult(result);check();
+    checks.push(result);await onResult(result,referencePng);check();
    }
   }
  }finally{await browser.close();}
  const status=checks.some(x=>x.status==='mismatch')?'mismatch':checks.every(x=>x.status==='passed')?'passed':'unavailable';
  return {status,passed:status==='passed'?true:status==='mismatch'?false:null,checks,reason:status==='unavailable'?'One or more component comparisons could not be completed.':''};
 }
-module.exports={viewportSizes,localUrl,resolveBrowser,baseline,pixelCompare,verify};
+function requirePassed(result,required){
+ if(!required)return true;
+ if(result?.status==='passed'&&result.passed===true&&Array.isArray(result.checks)&&result.checks.length>0&&result.checks.every(row=>row.status==='passed'))return true;
+ const mismatch=result?.status==='mismatch';
+ const error=Error(mismatch?'Approved UI visual comparison failed. Correct the rendered component differences before completing development.':'Mandatory visual verification is unavailable. '+(result?.reason||'No verified comparison evidence.')+' Install a compatible Playwright/Chromium in the verified frontend package, open the approved route with an empty or synthetic dataset, then rerun verification.');
+ error.code=mismatch?'UI_VISUAL_MISMATCH':'UI_VISUAL_UNAVAILABLE';
+ throw error;
+}
+module.exports={viewportSizes,localUrl,resolveBrowser,baseline,pixelCompare,verify,requirePassed};
