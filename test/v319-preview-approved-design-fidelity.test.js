@@ -82,3 +82,38 @@ test('preview screen validation recognizes equivalent identifiers and routes wit
   }
  }finally{await fsp.rm(root,{recursive:true,force:true});}
 });
+
+test('preview prompt identifies nested frontend entry files instead of assuming root src',()=>{
+ const source={files:['ReactTS_Frontend/src/App.tsx','ReactTS_Frontend/src/main.tsx','NestJS_Backend/src/main.ts'],previews:[]};
+ const targets=preview.frontendTargets(source,['ReactTS_Frontend']);
+ assert.deepEqual(targets,{roots:['ReactTS_Frontend'],entryFiles:['ReactTS_Frontend/src/App.tsx','ReactTS_Frontend/src/main.tsx']});
+ const prompt=preview.draftPrompt({brId:'BR-012',revision:1,brText:'Person names',stackId:'react',source,approvedDesignHandoff:handoff,frontendRoots:['ReactTS_Frontend']});
+ assert.match(prompt,/ACTUAL FRONTEND TARGETS/);
+ assert.match(prompt,/ReactTS_Frontend\/src\/App\.tsx/);
+ assert.match(prompt,/Never create a parallel root src\/App/);
+});
+test('nested frontend inspection rejects misplaced root screen and reports actual source paths',async()=>{
+ const fsp=require('node:fs/promises'),os=require('node:os');
+ const root=await fsp.mkdtemp(path.join(os.tmpdir(),'atgv-preview-nested-'));
+ const design=[{screens:[{name:'Person names',components:['Name field','Save'],interactions:['Update person']}]}];
+ try{
+  const frontend=path.join(root,'ReactTS_Frontend');
+  await fsp.mkdir(path.join(frontend,'src'),{recursive:true});
+  await fsp.mkdir(path.join(root,'src'),{recursive:true});
+  await fsp.writeFile(path.join(frontend,'package.json'),JSON.stringify({dependencies:{react:'^19.0.0'}}));
+  await fsp.writeFile(path.join(frontend,'index.html'),'<div id="root"></div>');
+  await fsp.writeFile(path.join(frontend,'src/main.tsx'),"import React from 'react';import {createRoot} from 'react-dom/client';import {App} from './App';import './styles.css';createRoot(document.getElementById('root')).render(<App/>);");
+  await fsp.writeFile(path.join(frontend,'src/styles.css'),'.editor{padding:1rem}');
+  const generic="export function App(){return <main><h1>Unrelated screen</h1><form onSubmit={()=>fetch('/api/people',{method:'POST'})}><input/><button>Save</button></form></main>}";
+  const actual=generic.replace('Unrelated screen','Person names');
+  await fsp.writeFile(path.join(frontend,'src/App.tsx'),generic);
+  await fsp.writeFile(path.join(root,'src/App.tsx'),actual);
+  let result=await preview.inspectRealPreview(root,design);
+  assert.equal(result.passed,false);
+  assert.deepEqual(result.missingScreens,['Person names']);
+  assert.match(result.issues.join(';'),/ReactTS_Frontend\/src\/App\.tsx/);
+  await fsp.writeFile(path.join(frontend,'src/App.tsx'),actual);
+  result=await preview.inspectRealPreview(root,design);
+  assert.equal(result.passed,true,result.issues.join(';'));
+ }finally{await fsp.rm(root,{recursive:true,force:true});}
+});
