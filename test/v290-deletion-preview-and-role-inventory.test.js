@@ -64,7 +64,8 @@ test('UI/UX delete action is ticket scoped and protects uploaded reference image
  const reset=fs.readFileSync(path.join(__dirname,'../src/ux-design-reset.js'),'utf8');
  assert.match(ext,/case 'uxPipelineDelete'/);
  assert.match(ext,/Delete Entire Design/);
- assert.match(ui,/uxDeleteEntireDesign/);
+ assert.match(ui,/uxPreviewDeleteEntireDesign/);
+ assert.doesNotMatch(ui,/\$\('uxDeleteEntireDesign'\)/);
  assert.match(reset,/await projectUX\.retract/);
  assert.match(reset,/GENERATED\.test\(entry\.name\)/);
  assert.doesNotMatch(reset,/reference.*(?:unlink|rm)|await fs\.rm\(folder/);
