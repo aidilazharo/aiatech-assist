@@ -27,7 +27,7 @@ function summarize(before,after){
  const old=screenMap(before),current=screenMap(after),added=[],removed=[],changed=[];
  for(const [key,item] of current){
   const previous=old.get(key);if(!previous){added.push(item.name);continue;}
-  const fields=['purpose','components','interactions'].filter(field=>!same(previous.screen[field],item.screen[field]));
+  const fields=['purpose','components','interactions','visualContract'].filter(field=>!same(previous.screen[field],item.screen[field]));
   if(fields.length)changed.push({name:item.name,fields});
  }
  for(const [key,item] of old)if(!current.has(key))removed.push(item.name);
