@@ -34,8 +34,17 @@ function status(s){
  if(!s.source)return 'Upload';
  if(!assess(s.answers).canReview)return 'Discovery';
  if(!s.review)return 'AI Review';
+ if(!s.review.confirmed)return 'Confirm AI Review';
  if(!s.requirements.length)return 'Generate Requirements';
  return 'Requirements generated · publication not integrated';
+}
+function progress(s){
+ if(!s.source)return 0;
+ if(!assess(s.answers).canReview)return 15+Math.round(25*assess(s.answers).filled/QUESTIONS.length);
+ if(!s.review)return 40;
+ if(!s.review.confirmed)return 50;
+ if(!s.requirements.length)return 60;
+ return 75; // Remaining Jira preview, approval and publication are not implemented.
 }
 function validate(s,projectId,id){
  if(!s||s.schema!==1||s.projectId!==projectId||s.id!==id||!PROJECT.test(projectId)||!ID.test(id)||
@@ -46,8 +55,12 @@ function validate(s,projectId,id){
  if(s.source&&(!SHA.test(s.source.checksum)||!/^source-[a-f0-9]{64}\.(pdf|docx|xlsx)$/.test(s.source.attachment)||
   !s.source.attachment.startsWith('source-'+s.source.checksum+'.')||typeof s.source.name!=='string'))throw Error('Invalid source identity.');
  if(s.transfer&&(s.transfer.from!==s.ownerId||typeof s.transfer.to!=='string'||!s.transfer.to||s.transfer.to===s.ownerId))throw Error('Invalid transfer state.');
- if(s.review&&typeof s.review.text!=='string')throw Error('Invalid review.');
- if(s.requirements.length)validateProposal(s.requirements);
+ if(s.review&&(typeof s.review.text!=='string'||!s.review.text.trim()||s.review.text.length>60000||typeof s.review.confirmed!=='boolean'))throw Error('Invalid review.');
+ if(s.requirements.length){
+  if(!s.review?.confirmed||!assess(s.answers).canApprove)throw Error('Generated requirements are not bound to confirmed discovery.');
+  validateProposal(s.requirements);
+  if(s.requirements.some((r,i)=>r.id!==s.id+'/R-'+String(i+1).padStart(3,'0')))throw Error('Invalid cycle-scoped requirement identity.');
+ }
  return s;
 }
 function body(state){
@@ -135,9 +148,12 @@ class CycleStore{
  }
  async list(){
   const actor=await this.actor(),pages=await this.listPages(this.spaceId),rows=[],errors=[];
-  for(const p of pages.filter(p=>String(p.title||'').startsWith(prefix(this.projectId)))){
-   try{const row=await this.read(p.id);rows.push({...row,status:status(row.state),mine:row.state.ownerId===actor});}
-   catch(e){errors.push({pageId:String(p.id),message:String(e.message||e).slice(0,240)});}
+  const candidates=pages.filter(p=>String(p.title||'').startsWith(prefix(this.projectId)));
+  for(let offset=0;offset<candidates.length;offset+=4){
+   await Promise.all(candidates.slice(offset,offset+4).map(async p=>{
+    try{const row=await this.read(p.id);rows.push({...row,status:status(row.state),progress:progress(row.state),mine:row.state.ownerId===actor});}
+    catch(e){errors.push({pageId:String(p.id),message:String(e.message||e).slice(0,240)});}
+   }));
   }
   rows.sort((a,b)=>Number(b.mine)-Number(a.mine)||b.state.updatedAt.localeCompare(a.state.updatedAt));
   return {rows,errors};
@@ -181,4 +197,4 @@ class CycleStore{
   return bytes;
  }
 }
-module.exports={CycleStore,blank,body,decode,change,status,assertWritable,answersOf,titleFor,prefix};
+module.exports={CycleStore,blank,body,decode,change,status,progress,assertWritable,answersOf,titleFor,prefix};
