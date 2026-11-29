@@ -39,3 +39,25 @@ test('BA view, recommendation and new-cycle host route refresh shared BR state b
  assert.ok(create.indexOf('await refreshBARegister')<create.indexOf('await brWorkflow.startOrRestart'));
  assert.match(create,/Shared publication could not be verified/);
 });
+
+test('document owner is visible to owner and observer, transfer supersedes original uploader',()=>{
+ const r={cycleOwnerId:'a',sourceDocuments:[{sourceId:'DOC-1',digest:'d',uploadedBy:'Original Analyst'}],brs:[{id:'BR-1'}]};
+ for(const me of ['a','b']){
+  const result=access(r,{...snapshot(me,[{documentId:'ba-cycle-DOC-1',ownerId:'a',ownerName:'Original Analyst'}]),meName:'Current user'});
+  assert.equal(result.owner.ownerName,'Original Analyst');assert.equal(result.owner.verified,true);
+  assert.equal(result.writable,me==='a');
+ }
+ assert.equal(access(r,snapshot('b',[{documentId:'ba-cycle-DOC-1',ownerId:'b',ownerName:'New Analyst'}])).owner.ownerName,'New Analyst');
+ assert.equal(access(r,{...snapshot('a'),cached:true}).owner.verified,false);
+ const unknown=access({sourceDocuments:[{digest:'d',uploadedBy:'Uploader'}]},snapshot('b'));
+ assert.equal(unknown.owner.ownerId,'');assert.equal(unknown.owner.uploadedBy,'Uploader');assert.equal(unknown.writable,false);
+});
+test('BA chat always offers new requirements without bypassing host ownership',()=>{
+ const chat=fs.readFileSync(path.join(__dirname,'../media/atgv-mywork-ai.js'),'utf8');
+ const automatic=fs.readFileSync(path.join(__dirname,'../media/ba-automatic-ui.js'),'utf8');
+ assert.match(chat,/create\.textContent='New Business Requirements'/);
+ assert.match(chat,/list\.prepend\(create\)/);
+ assert.match(automatic,/Document owner: /);
+ assert.match(automatic,/baSharedRegisterRestored/);
+ assert.match(host,/updateAttachment|sourceVaultFlight/);
+});

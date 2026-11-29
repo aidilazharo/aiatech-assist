@@ -32,8 +32,17 @@ function fakeConfluence(){
    const file=options.body.get('file');assert.ok(file);
    const name=file.name,bytes=Buffer.from(await file.arrayBuffer());
    const prior=objects.get(name);
-   objects.set(name,{id:prior?.id||'att'+String(nextId++),name,bytes,version:(prior?.version||0)+1});
+   if(prior)return new Response('Attachment already exists',{status:400});
+   objects.set(name,{id:'att'+String(nextId++),name,bytes,version:1});
    return json({results:[{id:objects.get(name).id,title:name}]});
+  }
+  const update=u.pathname.match(/^\/wiki\/rest\/api\/content\/99\/child\/attachment\/(att\d+|\d+)\/data$/);
+  if(update&&m==='POST'){
+   const prior=[...objects.values()].find(x=>x.id===update[1]);
+   if(!prior)return new Response('Not found',{status:404});
+   const file=options.body.get('file');assert.equal(file.name,prior.name);
+   objects.set(prior.name,{...prior,bytes:Buffer.from(await file.arrayBuffer()),version:prior.version+1});
+   return json({id:prior.id,title:prior.name});
   }
   const match=u.pathname.match(/^\/wiki\/rest\/api\/content\/99\/child\/attachment\/(att\d+|\d+)\/download$/);
   if(match){const obj=[...objects.values()].find(x=>x.id===match[1]);

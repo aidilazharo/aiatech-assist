@@ -1510,7 +1510,17 @@ async function liveProjectActivity(projectId){
  }catch(error){report('Project activity read unavailable: '+String(error.message||error).slice(0,160));return null;}
 }
 
-async function syncConfluenceSourceVault(projectId,reason='scheduled',{mode='both',ownership=null}={}){
+let sourceVaultFlight=null;
+async function syncConfluenceSourceVault(projectId,reason='scheduled',options={}){
+ if(sourceVaultFlight?.projectId===projectId&&options.mode==='pull'){
+  await sourceVaultFlight.promise.catch(()=>{});
+ }
+ if(sourceVaultBusy)return {skipped:'busy, offline, or project changed'};
+ const promise=runConfluenceSourceVault(projectId,reason,options);
+ sourceVaultFlight={projectId,promise};
+ try{return await promise;}finally{if(sourceVaultFlight?.promise===promise)sourceVaultFlight=null;}
+}
+async function runConfluenceSourceVault(projectId,reason='scheduled',{mode='both',ownership=null}={}){
  if(sourceVaultBusy||openingOffline||!registry||activeProject?.id!==projectId)return {skipped:'busy, offline, or project changed'};
  sourceVaultBusy=true;
  try{
@@ -1526,6 +1536,12 @@ async function syncConfluenceSourceVault(projectId,reason='scheduled',{mode='bot
    if(result.restored){
     approvedJiraPreviewRevision=null;approvedJiraPreviewBinding=null;jiraPreviewValidation=null;
     await refreshDashboard();
+    // Invalidate an earlier observer-only session after a remote restore.
+    // Both the badges and chat must be rebuilt from the restored register.
+    if(activeProject?.id===projectId&&!baPreparationRun&&!baAttentionRun&&!baPublishIntent){
+     baPreparationSessions.delete(projectId);
+     await dashboard?.webview.postMessage({type:'baSharedRegisterRestored',projectId});
+    }
    }
    if(result.conflicts?.length){
     // The periodic five-minute retry remains read-only, but do not show the
@@ -1934,21 +1950,33 @@ async function handleBACycleTransfer(msg){
 }
 // Shared generation and source edits must not mutate another BA's work.
 function baCycleAccess(register,snapshot){
- if(!snapshot?.me||snapshot.cached||snapshot.scope==='local')return {writable:false,reason:'Connect to Jira and Confluence to verify BR ownership.'};
+ const sourceDoc=register.sourceDocuments?.[0];
+ const rows=snapshot?.documents||[];
+ const cycleRecord=rows.find(row=>row.documentId==='ba-cycle-'+(sourceDoc?.sourceId||sourceDoc?.digest||''));
+ const activeRecords=(register.brs||[]).filter(br=>!br.archivedFromRestart&&br.status!=='retired').map(br=>rows.find(row=>row.documentId==='ba-br-'+br.id));
+ const common=activeRecords.length&&activeRecords.every(row=>row?.ownerId&&row.ownerId===activeRecords[0]?.ownerId)?activeRecords[0]:null;
+ const record=cycleRecord?.ownerId?cycleRecord:common;
+ const ownerId=record?.ownerId||register.cycleOwnerId||'';
+ const ownerName=record?.ownerName||rows.find(row=>row.ownerId===ownerId&&row.ownerName)?.ownerName||
+  (ownerId&&ownerId===snapshot?.me?snapshot.meName:'')||(!record&&ownerId===register.cycleOwnerId?sourceDoc?.uploadedBy:'')||ownerId;
+ const owner={sourceDigest:sourceDoc?.digest||'',ownerId,ownerName:String(ownerName||'').slice(0,180),
+  uploadedBy:String(sourceDoc?.uploadedBy||'').slice(0,180),verified:!!ownerId&&!!snapshot?.me&&!snapshot.cached&&snapshot.scope==='jira-confluence'};
+ const access=(writable,reason)=>({writable,reason,owner});
+ if(!snapshot?.me||snapshot.cached||snapshot.scope==='local')return access(false,'Connect to Jira and Confluence to verify BR ownership.');
  const owners=new Map((snapshot.documents||[]).map(record=>[record.documentId,record]));
  const source=register.sourceDocuments?.[0],cycle=owners.get('ba-cycle-'+(source?.sourceId||source?.digest||''));
- if(cycle?.pending)return {writable:false,reason:'BR ownership transfer is pending.'};
- if(cycle?.ownerId&&cycle.ownerId!==snapshot.me)return {writable:false,reason:'Read-Only: BR owned by '+(cycle.ownerName||cycle.ownerId)+'.'};
+ if(cycle?.pending)return access(false,'BR ownership transfer is pending.');
+ if(cycle?.ownerId&&cycle.ownerId!==snapshot.me)return access(false,'Read-Only: BR owned by '+(cycle.ownerName||cycle.ownerId)+'.');
  const active=(register.brs||[]).filter(br=>!br.archivedFromRestart&&br.status!=='retired');
  const foreign=active.map(br=>owners.get('ba-br-'+br.id)).find(owner=>owner?.ownerId&&owner.ownerId!==snapshot.me);
- if(foreign)return {writable:false,reason:'Read-Only: BR owned by '+(foreign.ownerName||foreign.ownerId)+'.'};
+ if(foreign)return access(false,'Read-Only: BR owned by '+(foreign.ownerName||foreign.ownerId)+'.');
  if(!cycle?.ownerId&&register.cycleOwnerId&&register.cycleOwnerId!==snapshot.me&&(!active.length||active.some(br=>owners.get('ba-br-'+br.id)?.ownerId!==snapshot.me)))
-  return {writable:false,reason:'Read-Only: this BR cycle belongs to another user.'};
+  return access(false,'Read-Only: this BR cycle belongs to another user.');
  if(!cycle?.ownerId&&register.sourceDocuments?.length&&!register.cycleOwnerId&&!active.some(br=>owners.get('ba-br-'+br.id)?.ownerId===snapshot.me)){
   const legacyActor=register.restartHistory?.at(-1)?.actor;
-  if(legacyActor!==snapshot.me)return {writable:false,reason:'Read-Only: the existing source owner could not be verified. Synchronize ownership before editing.'};
+  if(legacyActor!==snapshot.me)return access(false,'Read-Only: the existing source owner could not be verified. Synchronize ownership before editing.');
  }
- return {writable:true,reason:''};
+ return access(true,'');
 }
 async function requireBAWritableCycle(register){
  const snapshot=await listOwnership();
@@ -11393,12 +11421,14 @@ async function handleDashboardMessage(msg){
         requireBAWorkspace(msg);
         const projectId=activeProject.id;
         const ownership=await listOwnership().catch(()=>null);
-        const {register}=await refreshBARegister(projectId,ownership);
+        const refreshed=await refreshBARegister(projectId,ownership),register=refreshed.register;
         const session=baPreparationSessions.get(projectId);
         const access=baCycleAccess(register,ownership);
+        if(refreshed.sync?.sharedOwner?.sourceDigest===register.sourceDocuments?.[0]?.digest&&refreshed.sync.sharedOwner.ownerId&&!access.owner.ownerId)
+         access.owner=refreshed.sync.sharedOwner;
         if(activeProject?.id!==projectId)break;
         if(!access.writable){
-         await postBAPreparation(projectId,{phase:baPublicationComplete(register)?'published':'draft',stage:baPublicationComplete(register)?'publish':brPreparationStage(register),preview:null,sourceNotes:[],error:'',readOnly:true,readOnlyReason:access.reason,title:brPreparationTitle(register)});break;
+         await postBAPreparation(projectId,{phase:baPublicationComplete(register)?'published':'draft',stage:baPublicationComplete(register)?'publish':brPreparationStage(register),preview:null,sourceNotes:[],error:'',readOnly:true,readOnlyReason:access.reason,documentOwner:access.owner,title:brPreparationTitle(register)});break;
         }
         if(session?.readOnly)baPreparationSessions.delete(projectId);
         if(baPreparationRun?.projectId===projectId||baAttentionRun?.projectId===projectId||(!session?.readOnly&&session?.phase==='publishing')){
@@ -11408,7 +11438,7 @@ async function handleDashboardMessage(msg){
          await postBAPreparation(projectId,{phase:'idle',stage:'source',title:'',preview:null,sourceNotes:[],error:''});break;
         }
         if(baPublicationComplete(register)){
-         await postBAPreparation(projectId,{phase:'published',stage:'publish',preview:null,error:'',title:brPreparationTitle(register)});break;
+         await postBAPreparation(projectId,{phase:'published',stage:'publish',preview:null,error:'',documentOwner:access.owner,title:brPreparationTitle(register)});break;
         }
         if(!session?.readOnly&&(session?.preview?.revision===register.revision&&Date.now()-session.preview.verifiedAt<=300000||session?.phase==='draft')){
          await postBAPreparation(projectId);break;

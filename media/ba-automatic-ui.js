@@ -59,6 +59,16 @@
   }
  }
  const sharedReadOnly=()=>!!transferPending()||foreignOwners().length>0||!baOwnerState?.me||!!baOwnerState?.cached||baOwnerState?.scope==='local'||!!state?.readOnly;
+ function documentOwnerText(){
+  const digest=source()?.digest;if(!digest)return '';
+  const snapshot=window.ATGVBACycleTransferState;
+  const fromSnapshot=snapshot?.projectId===activeId&&snapshot.access?.owner?.sourceDigest===digest?snapshot.access.owner:null;
+  const fromPreparation=state?.projectId===activeId&&state.documentOwner?.sourceDigest===digest?state.documentOwner:null;
+  const owner=fromSnapshot?.ownerId?fromSnapshot:fromPreparation?.ownerId?fromPreparation:fromSnapshot||fromPreparation;
+  if(owner?.ownerId&&owner.ownerName)return 'Document owner: '+owner.ownerName+(owner.verified?'':' (not verified)');
+  const uploaded=owner?.uploadedBy||source()?.uploadedBy;
+  return uploaded?'Uploaded by: '+uploaded+' · Owner not yet verified':'Document owner: Not yet verified';
+ }
  const readOnlyMessage=()=>{const pending=transferPending();if(pending)return 'Transfer pending · '+(pending.fromName||pending.from)+' → '+(pending.toName||pending.to);const owners=foreignOwners();return owners.length?'Read-Only · Owner: '+[...new Set(owners.map(owner=>owner.ownerName||owner.ownerId))].join(', '):(state?.readOnlyReason||'Checking ownership…');};
 
  const statusLabels={'not-started':'Not started','in-progress':'In progress',
@@ -624,7 +634,9 @@
    else step.removeAttribute('aria-current');
   }
   const refresh=get('baAutoRefresh'),stop=get('baAutoStop'),publish=get('baAutoPublish');
-   const ownership=get('baAutoOwnership');ownership.hidden=!sharedReadOnly();ownership.textContent=ownership.hidden?'':readOnlyMessage();
+   const ownership=get('baAutoOwnership'),ownerText=documentOwnerText();
+   ownership.hidden=!source()&&!sharedReadOnly();
+   ownership.textContent=[ownerText,sharedReadOnly()?readOnlyMessage():''].filter(Boolean).join(' · ');
   get('baAutoProcessLog').disabled=!activeId||baProcessLogPendingProject===activeId;
   const publicationComplete=publishedArtifactsLocked(state,brState,activeId);
   refresh.disabled=sharedReadOnly()||!source()||busy()||unsaved||!!baBusyTask||discoveryImportBusy||publicationComplete;
@@ -859,9 +871,16 @@
   if(m.type==='baCycleTransferState'&&m.projectId===activeId){
    const previous=baCurrentCycleTransfer();
    window.ATGVBACycleTransferState=m;
-   if(state?.projectId===activeId&&(previous||m.record)){
-    state={...state,readOnly:!m.access?.writable,readOnlyReason:m.access?.reason||''};
+   if(state?.projectId===activeId&&m.access){
+    const owner=m.access.owner;
+    state={...state,readOnly:!m.access.writable,readOnlyReason:m.access.reason||'',
+     documentOwner:owner?.ownerId?owner:state.documentOwner};
    }
+   render();return;
+  }
+  if(m.type==='baSharedRegisterRestored'&&m.projectId===activeId){
+   state=null;
+   if(active())invoke('baPreparationState');
    render();return;
   }
   if(m.type==='baCycleTransferDone'&&m.projectId===activeId){transferBusy=false;render();return;}

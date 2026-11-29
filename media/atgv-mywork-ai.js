@@ -97,9 +97,19 @@
       else navigateToWork();
     });
     list.append(primary);
-    if(role==='business-analyst'&&kind==='new'){
-      const view=document.createElement('button');view.type='button';view.className='atgv-mywork-ai-button';
-      view.textContent='View Business Requirements';view.addEventListener('click',()=>navigateToWork());list.append(view);
+    if(role==='business-analyst'){
+      if(kind==='new'){
+        const view=document.createElement('button');view.type='button';view.className='atgv-mywork-ai-button';
+        view.textContent='View Business Requirements';view.addEventListener('click',()=>navigateToWork());list.append(view);
+      }else{
+        // Always expose the independent new-cycle action, even during the
+        // ownership check or when the current source belongs to someone else.
+        // The host revalidates identity and publication before any mutation.
+        const create=document.createElement('button');create.type='button';create.className='atgv-mywork-ai-button';
+        create.textContent='New Business Requirements';
+        create.addEventListener('click',()=>window.dispatchEvent(new CustomEvent('atgv:mywork-open-task',{detail:{projectId:project,roleId:role,target:'new-business-requirements'}})));
+        if(kind==='view'||!kind)list.prepend(create);else list.append(create);
+      }
     }
     const again=document.createElement('button');
     again.type='button';again.textContent='Review again';

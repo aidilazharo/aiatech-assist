@@ -269,6 +269,21 @@ class ConfluenceSourceVault{
   if(!ATTACHMENT_ID.test(String(entry?.id||'')))throw Error('Confluence upload response did not confirm a valid attachment ID for the requested file.');
   return entry;
  }
+ async updateAttachment(pageId,entry,name,bytes){
+  if(!ATTACHMENT_ID.test(String(entry?.id||''))||entry.title!==name)throw Error('Invalid existing Confluence attachment identity.');
+  // POST /attachment creates an attachment. Updating an existing file is
+  // a distinct Cloud endpoint; otherwise the published manifest may stay at
+  // the source-only version on other workstations.
+  const form=new FormData();form.append('file',new Blob([bytes]),name);
+  const data=await this.requestBinary(this.base+'/rest/api/content/'+encodeURIComponent(pageId)+'/child/attachment/'+encodeURIComponent(entry.id)+'/data',
+   {method:'POST',body:form,headers:{'X-Atlassian-Token':'nocheck',Accept:'application/json'},max:1024*1024});
+  const value=JSON.parse(data.toString('utf8'));
+  const saved=value.results?.find(x=>String(x.id)===String(entry.id))||value;
+  if(String(saved?.id)!==String(entry.id)||saved.title!==name)throw Error('Confluence did not confirm the updated attachment identity.');
+  const actual=await this.download(pageId,saved,sha(bytes));
+  if(!actual.equals(bytes))throw Error('Shared BR manifest update could not be verified.');
+  return saved;
+ }
  async download(pageId,entry,expected){
   if(!ATTACHMENT_ID.test(String(entry?.id||'')))throw Error('Invalid Confluence attachment ID.');
   const bytes=await this.requestBinary(this.base+'/rest/api/content/'+encodeURIComponent(pageId)+'/child/attachment/'+encodeURIComponent(entry.id)+'/download');
@@ -375,6 +390,26 @@ class ConfluenceSourceVault{
    !local.register?.events?.length&&!local.register?.importEpoch&&
    !Object.keys(local.register?.synced||{}).length&&!(local.discovery||'').trim();
   let result={downloaded:0,uploaded:0,restored:false,conflicts:[],skipped:''};
+  // Even when a local recovery conflict prevents replacing the register,
+  // report verified ownership for the exact same source, never by title.
+  const ownerRegister=manifest&&ownership?.me&&!ownership.cached&&!ownership.offline&&ownership.scope==='jira-confluence'&&
+   local.register.sourceDocuments?.length&&local.register.sourceDocuments.length===manifest.register.sourceDocuments?.length&&
+   local.register.sourceDocuments.every((source,i)=>source.digest&&source.digest===manifest.register.sourceDocuments[i].digest&&
+    source.byteDigest&&source.byteDigest===manifest.register.sourceDocuments[i].byteDigest)?manifest.register:null;
+  const describeOwner=()=>{
+   if(!ownerRegister)return null;
+   const source=ownerRegister.sourceDocuments[0],rows=ownership.documents||[];
+   const cycle=rows.find(row=>row.documentId==='ba-cycle-'+(source.sourceId||source.digest));
+   const active=(ownerRegister.brs||[]).filter(br=>!br.archivedFromRestart&&br.status!=='retired');
+   const owners=active.map(br=>rows.find(row=>row.documentId==='ba-br-'+br.id));
+   const owner=cycle?.ownerId?cycle:owners.length&&owners.every(row=>row?.ownerId&&row.ownerId===owners[0]?.ownerId)?owners[0]:null;
+   const id=owner?.ownerId||ownerRegister.cycleOwnerId||'';
+   if(!id)return {sourceDigest:source.digest,uploadedBy:String(source.uploadedBy||'').slice(0,180),verified:false};
+   const name=owner?.ownerName||rows.find(row=>row.ownerId===id&&row.ownerName)?.ownerName||
+    (id===ownership.me?ownership.meName:'')||(!cycle?.ownerId&&id===ownerRegister.cycleOwnerId?source.uploadedBy:'')||id;
+   return {sourceDigest:source.digest,ownerId:id,ownerName:String(name).slice(0,180),verified:!!owner||id===ownerRegister.cycleOwnerId};
+  };
+  const sharedOwner=describeOwner();
   if(manifest&&mode!=='push'){
    const remoteChanged=!!currentHistory.remoteHash&&currentHistory.remoteHash!==remoteHash;
    const localUnchanged=!!currentHistory.localHash&&currentHistory.localHash===localHash;
@@ -382,9 +417,11 @@ class ConfluenceSourceVault{
    if(localEmpty||remoteChanged&&localUnchanged||passive){
     result=await this.restore(manifest,remoteHash,space,pageId,items,{
      allowRegister:true,allowUpdate:!localEmpty,expectedLocalHash:localHash});
+    if(sharedOwner)result.sharedOwner=sharedOwner;
     if(result.restored)return result;
    }else{
     result=await this.restore(manifest,remoteHash,space,pageId,items,{allowRegister:false});
+    if(sharedOwner)result.sharedOwner=sharedOwner;
     if(remoteChanged)result.conflicts.push('Remote project revisions changed while this machine also has local edits. Local BR data is preserved for reconciliation.');
     else if(!currentHistory.remoteHash){
      // An incomplete journal is recoverable when remote originals are verified,
@@ -436,7 +473,23 @@ class ConfluenceSourceVault{
   if(bytes.length>20*1024*1024)throw Error('Project manifest exceeds Confluence sync limit.');
   const hash=sha(bytes);
   if(!remoteHash||currentHistory.localHash!==currentHash){
-   await this.upload(pageId,manifestName,bytes);result.uploaded++;
+   if(remoteHash){
+    const prior=byName.get(manifestName);
+    const current=(await this.attachments(pageId)).filter(row=>row.title===manifestName);
+    if(current.length!==1||String(current[0].id)!==String(prior.id)||current[0].version?.number!==prior.version?.number||
+       sha(await this.download(pageId,current[0]))!==remoteHash){
+     result.conflicts.push('Shared BR manifest changed before upload. Local BR data was preserved.');return result;
+    }
+    await this.updateAttachment(pageId,current[0],manifestName,bytes);
+   }else{
+    // Do not overwrite a manifest that appeared while originals were uploaded.
+    if((await this.attachments(pageId)).some(row=>row.title===manifestName)){
+     result.conflicts.push('Another workstation published a BR manifest first. Refresh before synchronizing.');return result;
+    }
+    const saved=await this.upload(pageId,manifestName,bytes);
+    await this.download(pageId,saved,hash);
+   }
+   result.uploaded++;
    await this.recordHistory(space.id,hash);
   }else if(!result.conflicts.length)await this.recordHistory(space.id,remoteHash);
   return result;
