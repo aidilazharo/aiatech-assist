@@ -7198,7 +7198,12 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
       latestConfig.get('confluence.spaceKey')!==config.get('confluence.spaceKey')||latestConfig.get('confluence.spaceId')!==config.get('confluence.spaceId'))
     throw Error('Project connection changed. Reopen the independent BR workspace.');
    if(!(await getRoleSettings(registry,projectId)).enabled.includes('business-analyst'))throw Error('Business Analyst is disabled for this project.');
-   const me=await requestJson(baseAtlassian(config)+'/rest/api/3/myself',{token,basicEmail:String(config.get('jira.email')||'').trim()});check();
+   const auth={token,basicEmail:String(config.get('jira.email')||'').trim()},jiraKey=validProjectKey(config.get('jira.projectKey'));
+   const [me,permissions]=await Promise.all([
+    requestJson(baseAtlassian(config)+'/rest/api/3/myself',auth),
+    requestJson(baseAtlassian(config)+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(jiraKey)+'&permissions=BROWSE_PROJECTS',auth)
+   ]);check();
+   if(permissions?.permissions?.BROWSE_PROJECTS?.havePermission!==true)throw Error('Jira Browse Projects permission is required for independent BRs.');
    return {me:String(me?.accountId||''),scope:'jira-confluence',cached:false,offline:false};
   };
   const account=require('../../ba-independent-intake').verifyIdentity(await identity());
@@ -7209,7 +7214,7 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
    lastPage:context.workspaceState.get(key,''),
    remember:pageId=>context.workspaceState.update(key,pageId),
    notify:notice,
-   clients:{getConfluenceSpace,baseConfluence,requestJson,getConfluencePage,writeConfluence},
+   clients:{getConfluenceSpace,baseAtlassian,baseConfluence,requestJson,getConfluencePage,writeConfluence},
    eligibleBAs:async()=>{check();const found=await myWorkPresence.readRoster(config,token,validProjectKey(config.get('jira.projectKey')));return baBRTransfer.candidates(found.rows);},
    ai:async(prompt,maxChars,options)=>{check();const target=await activeAiTarget();check();return aiAnswer(target,prompt,maxChars,{...options,diagnosticRole:'business-analyst',diagnostics:false});}
   });
@@ -12480,7 +12485,14 @@ async function handleDashboardMessage(msg){
          await openIndependentBACycles(projectId,{createImmediately:true,openUpload:!!msg.openUploadImmediately});
          break;
         }
-        const {register:current,sync}=await refreshBARegister(projectId,identity);
+        let refreshed;
+        try{refreshed=await refreshBARegister(projectId,identity);}
+        catch(error){
+         if(msg.command!=='createBusinessRequirements'||coordinationProvider()!=='jira-confluence'||activeProject?.id!==projectId)throw error;
+         await openIndependentBACycles(projectId,{createImmediately:true,openUpload:!!msg.openUploadImmediately});
+         break;
+        }
+        const {register:current,sync}=refreshed;
         const freshIntent=msg.command==='createBusinessRequirements'&&msg.resolveCurrent===true&&msg.projectId===projectId;
         // Keep the existing publish-capable legacy slot only when it is
         // verified safe. All blocked or concurrent new work uses its own page.
