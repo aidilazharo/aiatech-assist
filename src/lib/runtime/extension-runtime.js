@@ -7173,6 +7173,33 @@ function hasActiveProjectProcess(id){
  return !!id&&([...activeHostProcesses.values()].some(job=>job.projectId===id)||activeDiscoveryMappingRun?.projectId===id);
 }
 const baNewRequests=new Set();
+const baIndependentWorkspaceRequests=new Set();
+async function openIndependentBACycles(projectId,{createImmediately=false,openUpload=false}={}){
+ requireOpened();
+ if(activeProject?.id!==projectId)throw Error('Project changed. Reopen Business Analyst My Work.');
+ if(baIndependentWorkspaceRequests.has(projectId))throw Error('The independent BR workspace is already open.');
+ baIndependentWorkspaceRequests.add(projectId);
+ const epoch=activationEpoch;
+ const check=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed during independent BR work.');};
+ try{
+  await requireBAOwner('ba-discovery');check();
+  const project=await registry.read(projectId),config=effectiveConfig(project),token=await getAtlassianToken(project);
+  const identity=async()=>{check();return sharedOwnershipSnapshot({force:true});};
+  const account=require('../../ba-independent-intake').verifyIdentity(await identity());
+  const key='atgvAssist.baIndependentLast.'+projectId+'.'+sha(account).slice(0,32);
+  const sourceVault=new ConfluenceSourceVault({registry,projectId,config,token});
+  await require('../../ba-independent-cycle-workspace').openWorkspace({
+   vscode,projectId,config,token,registry,identity,check,sourceVault,createImmediately,openUpload,
+   lastPage:context.workspaceState.get(key,''),
+   remember:pageId=>context.workspaceState.update(key,pageId),
+   notify:notice,
+   clients:{getConfluenceSpace,baseConfluence,requestJson,getConfluencePage,writeConfluence},
+   eligibleBAs:async()=>{check();const found=await myWorkPresence.readRoster(config,token,validProjectKey(config.get('jira.projectKey')));return baBRTransfer.candidates(found.rows);},
+   ai:async(prompt,maxChars,options)=>{check();const target=await activeAiTarget();check();return aiAnswer(target,prompt,maxChars,{...options,diagnosticRole:'business-analyst',diagnostics:false});}
+  });
+ }finally{baIndependentWorkspaceRequests.delete(projectId);}
+}
+
 async function handleDashboardMessage(msg){
   if(!msg||typeof msg.command!=='string')return;
   if(workspaceResetInProgress&&msg.command!=='hostDialogResponse'){await notice('ATGV Reset is in progress. Retry after workspace replacement completes.',true);return;}
@@ -12403,6 +12430,12 @@ async function handleDashboardMessage(msg){
         }
         break;
       }
+      case 'baIndependentWorkspace':{
+        requireOpened();
+        if(msg.projectId!==activeProject.id||msg.roleId!=='business-analyst')throw Error('Open Business Analyst My Work for the selected project.');
+        await openIndependentBACycles(activeProject.id);
+        break;
+      }
       case 'restartUncompletedBusinessRequirement':
       case 'createBusinessRequirements':
       case 'startOrRestartBusinessRequirements':{
@@ -12416,11 +12449,14 @@ async function handleDashboardMessage(msg){
         await requireBAOwner('ba-discovery');
         const identity=await listOwnership();
         if(!identity.me||identity.cached||identity.scope==='local')throw Error('Verify your Jira and Confluence identity before creating or restarting a BR.');
+        if(msg.command==='createBusinessRequirements'&&msg.independentOnly===true&&identity.scope==='jira-confluence'){
+         await openIndependentBACycles(projectId,{createImmediately:true,openUpload:!!msg.openUploadImmediately});
+         break;
+        }
         const {register:current,sync}=await refreshBARegister(projectId,identity);
         const freshIntent=msg.command==='createBusinessRequirements'&&msg.resolveCurrent===true&&msg.projectId===projectId;
-        // A new independent intake must never call startOrRestart on a
-        // different analyst's draft, an unfinished cycle or divergent state.
-        // Keep the legacy full workflow for a safely available active slot.
+        // Keep the existing publish-capable legacy slot only when it is
+        // verified safe. All blocked or concurrent new work uses its own page.
         const intake=require('../../ba-independent-intake');
         const currentAccess=baCycleAccess(current,identity);
         const transfer=baCycleTransferRecord(current,identity);
@@ -12429,33 +12465,7 @@ async function handleDashboardMessage(msg){
         const safelyCompleted=currentAccess.writable&&baPublicationComplete(current)&&!transfer?.pending&&cleanSync;
         if(msg.command==='createBusinessRequirements'&&identity.scope==='jira-confluence'&&!resumableEmpty&&!safelyCompleted&&
            (intake.requiresIndependentDraft(current,currentAccess,transfer)||!cleanSync)){
-         intake.verifyIdentity(identity);
-         if(activeProject?.id!==projectId)throw Error('Project changed during BR creation.');
-         const action='Create Independent Draft';
-         const yes=await uiWarning('Create a separate Business Requirements draft without changing the existing BR?\\n\\nYour source will be saved and checksum-verified in its own Confluence page. This draft does not yet support the full ATGV discovery, approval and Jira publication workflow.',{modal:true},action);
-         if(yes!==action){cancelled=true;break;}
-         const picked=await vscode.window.showOpenDialog({title:'Upload source for independent Business Requirements draft',canSelectMany:false,canSelectFiles:true,canSelectFolders:false,filters:{'BRD and Jira Workbook':['docx','pdf','xlsx']}});
-         if(!picked?.length){cancelled=true;break;}
-         if(activeProject?.id!==projectId)throw Error('Project changed during independent BR intake.');
-         await requireBAOwner('ba-discovery');
-         const live=await listOwnership();
-         if(intake.verifyIdentity(live)!==identity.me)throw Error('Account changed during independent BR intake.');
-         const file=picked[0].fsPath;
-         const stat=await fs.lstat(file);
-         if(!stat.isFile()||stat.isSymbolicLink()||stat.size>12*1024*1024)throw Error('Select one regular source document of 12 MB or less.');
-         const bytes=await fs.readFile(file);
-         const project=await registry.read(projectId),config=effectiveConfig(project),token=await getAtlassianToken(project);
-         const space=await getConfluenceSpace(config,token);
-         if(activeProject?.id!==projectId)throw Error('Project changed before independent BR creation.');
-         const vault=new ConfluenceSourceVault({registry,projectId,config,token});
-         const saved=await intake.create({projectId,identity:live,filename:path.basename(file),bytes,
-          createPage:args=>writeConfluence(config,token,{...args,spaceId:space.id}),
-          updatePage:args=>writeConfluence(config,token,args),
-          upload:(...args)=>vault.upload(...args),download:(...args)=>vault.download(...args)});
-         await notice('Independent BR draft '+saved.cycleId+' saved in Confluence. Existing Business Requirements are unchanged. Discovery and publishing are not yet connected to this draft.');
-         const pageUrl=baseConfluence(config).replace(/\/$/,'')+'/pages/viewpage.action?pageId='+encodeURIComponent(saved.pageId);
-         const open=await vscode.window.showInformationMessage('Independent BR source saved and verified.', 'Open Confluence draft');
-         if(open==='Open Confluence draft')await vscode.env.openExternal(vscode.Uri.parse(pageUrl));
+         await openIndependentBACycles(projectId,{createImmediately:true,openUpload:!!msg.openUploadImmediately});
          break;
         }
         if(!freshIntent&&current.revision!==msg.revision)throw Error('Shared Business Requirements were refreshed. Click New Business Requirements again to continue.');
