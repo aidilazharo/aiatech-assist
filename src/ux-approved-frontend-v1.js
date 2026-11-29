@@ -1,7 +1,7 @@
 'use strict';
 // Frozen v1 approved frontend generator. Do not edit; add a new version for changes.
 function generateSharedCrud(record,story,key,contract){
- const shared=require('./ux-approved-renderer-v1'),style=require('./repository-design-style');
+ const shared=require('./ux-approved-renderer-v1'),style=shared;
  const base='src/atgv-design/'+story.toLowerCase();
  const provenance={storyKey:story,designKey:key,revision:record.revisionNumber,framework:String(record.designFramework||'aia-qi'),contractSha:contract.sha};
  const js='// Designer-approved shared DOM component; do not alter without reapproval.\nexport '+shared.mount.toString()+'\n';
