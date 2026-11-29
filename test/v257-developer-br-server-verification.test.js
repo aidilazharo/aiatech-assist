@@ -72,3 +72,37 @@ test('Developer UI exposes retry, server output and completion remains separate 
  assert.match(source,/launchGeneratedBrServer/);
  assert.match(source,/developerBRServer\.waitForGeneratedServer/);
 });
+
+test('Developer uses shared port allocation and verifies selected frontend and API URLs',async()=>{
+ const occupied=new Set([5173,3001]);
+ const ports=await server.allocateRuntimeEndpoints('http://127.0.0.1:5173/','http://127.0.0.1:3001/',{
+  portAvailable:async url=>!occupied.has(Number(new URL(url).port))
+ });
+ assert.equal(ports.previewUrl,'http://127.0.0.1:5174/');
+ assert.equal(ports.apiPort,3002);
+ assert.equal(ports.apiUrl,'http://127.0.0.1:3002/api/health');
+ assert.equal(ports.changed,true);
+ assert.deepEqual(ports.endpoints,[{kind:'frontend',url:ports.previewUrl},{kind:'API',url:ports.apiUrl}]);
+ const unchanged=await server.allocateRuntimeEndpoints('http://127.0.0.1:5173/','http://127.0.0.1:3001/',{portAvailable:async()=>true});
+ assert.equal(unchanged.changed,false);
+ const same=await server.allocateRuntimeEndpoints('http://127.0.0.1:3000/api/health','http://127.0.0.1:3000/',{portAvailable:async url=>Number(new URL(url).port)!==3000});
+ assert.equal(same.previewUrl,'http://127.0.0.1:3001/api/health');
+ assert.equal(same.apiPort,null);assert.equal(same.endpoints.length,1);
+});
+test('Developer allocator leaves a real unrelated HTTP listener running',async()=>{
+ const other=await listen();
+ try{
+  const preferred='http://127.0.0.1:'+other.address().port+'/';
+  const selected=await server.allocateRuntimeEndpoints(preferred);
+  assert.notEqual(selected.previewUrl,preferred);
+  assert.equal(await (await fetch(preferred)).text(),'generated BR 007');
+ }finally{await close(other);}
+});
+test('both Developer launchers use allocated ports without editing application source',()=>{
+ const host=fss.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+ const block=host.slice(host.indexOf('async function launchGeneratedBrServer('),host.indexOf('async function committedRoleRepository('));
+ assert.equal((block.match(/developerBRServer\.allocateRuntimeEndpoints\(/g)||[]).length,2);
+ assert.equal((block.match(/previewUrl:ports\.previewUrl,apiPort:ports\.apiPort/g)||[]).length,2);
+ assert.doesNotMatch(block,/requireFreePorts/);
+ assert.equal((block.match(/const endpoints=ports\.endpoints/g)||[]).length,2);
+});
