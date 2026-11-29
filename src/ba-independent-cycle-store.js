@@ -228,6 +228,20 @@ class CycleStore{
   await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
   return this.read(pageId);
  }
+ // Merge a single manual answer only when the source and original answer
+ // are unchanged and no concurrent review or generation could be invalidated.
+ // All AI/bulk updates still require an exact page revision.
+ async editAnswer(pageId,baseRevision,{key,value,previousValue,sourceChecksum,sourceHistoryLength,baseUnreviewed=false}={},expectedActor=''){
+  if(!QUESTIONS.some(([id])=>id===key)||typeof value!=='string'||typeof previousValue!=='string'||!SHA.test(sourceChecksum)||!Number.isSafeInteger(sourceHistoryLength)||sourceHistoryLength<0||!Number.isSafeInteger(baseRevision)||baseRevision<1)throw Error('Invalid discovery edit.');
+  const actor=await this.actor();
+  if(!expectedActor||actor!==expectedActor)throw Error('Verified account changed while editing discovery.');
+  const row=await this.read(pageId);
+  assertWritable(row.state,actor);
+  if(row.revision<baseRevision||row.state.source?.checksum!==sourceChecksum||(row.state.sourceHistory||[]).length!==sourceHistoryLength||row.state.answers[key]!==previousValue)throw Error('Source or selected answer changed. Reopen this BR before editing.');
+  if(row.revision!==baseRevision&&(!baseUnreviewed||row.state.review||row.state.requirements.length))throw Error('Discovery review or BR revision changed. Reopen this BR before editing.');
+  if(value.trim()===previousValue)return row;
+  return this.save(pageId,row.revision,'discovery',{answers:{...row.state.answers,[key]:value}},actor);
+ }
  // Explicit in-place migration only: no copy or delete and no automatic
  // reassignment of legacy records. The original page/version history and
  // attachments are retained. The caller must confirm the project mapping.
