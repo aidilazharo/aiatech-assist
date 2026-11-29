@@ -422,13 +422,15 @@ class ConfluenceSourceVault{
    }else{
     result=await this.restore(manifest,remoteHash,space,pageId,items,{allowRegister:false});
     if(sharedOwner)result.sharedOwner=sharedOwner;
-    if(remoteChanged)result.conflicts.push('Remote project revisions changed while this machine also has local edits. Local BR data is preserved for reconciliation.');
-    else if(!currentHistory.remoteHash){
-     // An incomplete journal is recoverable when remote originals are verified,
-     // and the local and remote state are identical after excluding sync-only
-     // revision/event noise. This is a read-only bootstrap, not a forced push.
+    if(remoteChanged||!currentHistory.remoteHash){
+     // A missing or outdated journal is recoverable when remote originals are
+     // verified and both sides contain identical authored content. A remote
+     // manifest timestamp and local discovery save timestamp are not edits.
+     // Never clear pending operations or write the shared manifest here.
      const verifiedLocal=await snapshot(this.registry,this.projectId);
-     if(!result.conflicts.length&&sameProjectContent(verifiedLocal,manifest)){
+     const pending=verifiedLocal.register;
+     const unresolved=Object.keys(pending.pending||{}).length||Object.keys(pending.roleTaskPending||{}).length||Object.keys(pending.exportJobs||{}).length||pending.restartRecovery?.pending||pending.baPendingReopen?.rows?.length;
+     if(!unresolved&&!result.conflicts.length&&sameProjectContent(verifiedLocal,manifest)){
       await this.recordHistory(space.id,remoteHash);
       result.baselineRecovered=true;
       // Do not fall through to the upload check with the STALE journal read
@@ -438,8 +440,8 @@ class ConfluenceSourceVault{
      }
      const differences=contentDifferences(verifiedLocal,manifest);
      result.differenceSections=differences;
-     result.conflicts.push('Confluence contains different '+(differences.join(', ')||'source bytes')+
-      '. Both copies are preserved; review these differences before publishing.');
+     result.conflicts.push(remoteChanged?'Remote project revisions changed while this machine also has local edits. Local BR data is preserved for reconciliation.':
+      'Confluence contains different '+(differences.join(', ')||'source bytes')+'. Both copies are preserved; review these differences before publishing.');
     }
    }
   }

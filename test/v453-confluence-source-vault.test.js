@@ -325,3 +325,30 @@ test('an unchanged replica can adopt a newer remote BR register with a newly dow
   assert.equal((await br.load(b,'demo')).brs[0].title,'Latest');
  }finally{global.fetch=previous;}
 }));
+
+test('changed remote manifest and local timestamp-only save recover the baseline without overwriting either side',async()=>fixture(async({a,b})=>{
+ const remote=fakeConfluence(),prior=global.fetch;global.fetch=remote.handle;
+ try{
+  const discovery=require('../src/ba-discovery');
+  let state=await discovery.load(a,'demo');
+  await discovery.save(a,'demo',{problem:'Same authored answer'},state.revision);
+  const sender=new ConfluenceSourceVault({registry:a,projectId:'demo',config,token:'test-token'});
+  const recipient=new ConfluenceSourceVault({registry:b,projectId:'demo',config,token:'test-token'});
+  assert.equal((await sender.sync()).conflicts.length,0);
+  assert.equal((await recipient.sync()).restored,true);
+  const manifest=remote.objects.get('ATGV-project-demo-source-state.json');
+  const content=JSON.parse(manifest.bytes.toString('utf8'));
+  content.updatedAt='2099-01-01T00:00:00.000Z';
+  manifest.bytes=Buffer.from(JSON.stringify(content));
+  const localFile=path.join(path.dirname(b.fileFor('demo')),'documents','requirements','discovery-12.json');
+  const local=JSON.parse(await fs.readFile(localFile,'utf8'));
+  local.updatedAt='2099-01-02T00:00:00.000Z';
+  await fs.writeFile(localFile,JSON.stringify(local));
+  const beforeWrites=remote.calls.filter(x=>x.method==='POST').length;
+  const result=await recipient.sync({mode:'pull'});
+  assert.equal(result.baselineRecovered,true,JSON.stringify(result));
+  assert.deepEqual(result.conflicts,[]);
+  assert.equal(remote.calls.filter(x=>x.method==='POST').length,beforeWrites);
+  assert.equal(JSON.parse(await fs.readFile(localFile,'utf8')).updatedAt,local.updatedAt);
+ }finally{global.fetch=prior;}
+}));
