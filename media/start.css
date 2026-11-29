@@ -1745,6 +1745,7 @@ button:focus-visible{outline:2px solid var(--vscode-focusBorder,#649ed2);outline
 .atgv-upgrade-versions div{display:grid;gap:7px;min-width:110px;}
 .atgv-upgrade-versions small{font-size:10px;letter-spacing:1px;color:var(--vscode-descriptionForeground);}
 .atgv-upgrade-versions strong{font-size:22px;}
+.atgv-upgrade-versions .atgv-upgrade-build-hash{display:block;margin-top:3px;font-size:12px;font-weight:400;line-height:1.4;color:var(--vscode-descriptionForeground);font-family:var(--vscode-editor-font-family,monospace);}
 .atgv-upgrade-versions>span{font-size:19px;color:var(--vscode-textLink-foreground);}
 .atgv-upgrade-assurance{font-size:12px;color:var(--vscode-descriptionForeground);}
 .atgv-upgrade-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:23px;}

@@ -10411,14 +10411,17 @@ window.addEventListener('message',event=>{
  if(displayedExtensionUpgrade)closeExtensionUpgrade('Later');
  displayedExtensionUpgrade=message.requestId;
  renderExtensionUpgradeInstallState('ready');
- $('extensionUpgradeCurrent').textContent='v'+String(message.currentVersion||'?');
- $('extensionUpgradeNext').textContent='v'+String(message.version||'?');
- if(message.sameVersion){
-  const current=String(message.currentContentSha256||message.currentBuildSha||'');
-  const next=String(message.nextContentSha256||message.nextBuildSha||'');
-  if(current)$('extensionUpgradeCurrent').textContent+=' · '+current.slice(0,8);
-  if(next)$('extensionUpgradeNext').textContent+=' · '+next.slice(0,8);
- }
+ const renderUpgradeVersion=(id,version,hash)=>{
+  const node=$(id);
+  node.textContent='v'+String(version||'?');
+  if(!message.sameVersion||!hash)return;
+  const build=document.createElement('span');
+  build.className='atgv-upgrade-build-hash';
+  build.textContent=String(hash).slice(0,8);
+  node.append(build);
+ };
+ renderUpgradeVersion('extensionUpgradeCurrent',message.currentVersion,message.currentContentSha256||message.currentBuildSha);
+ renderUpgradeVersion('extensionUpgradeNext',message.version,message.nextContentSha256||message.nextBuildSha);
  $('extensionUpgradeDescription').textContent='ATGV v'+String(message.version||'?')+(message.legacyBuild?' has a verified build. Your installed build identity is unavailable; approve this one-time migration only if you want to replace it.':message.sameVersion?' has an updated build.':' is available.');
  const modal=$('extensionUpgradeModal');modal.classList.remove('hidden');modal.setAttribute('aria-hidden','false');
  $('extensionUpgradeInstall').focus();
