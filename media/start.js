@@ -3199,6 +3199,9 @@ function renderUxActions(){
  const regenerate=$('uxRegenerateUIUX'),previewRegenerate=$('uxPreviewRegenerate');
  regenerate.classList.toggle('hidden',!uxReadyForPreview());
  regenerate.disabled=previewRegenerate.disabled=!uxSelectedKey||!uxPipeline?.exists||!uxFramework||uxPipelineBusy||uxFrontendPublishing;
+ // The preview owns its own visible regeneration action; do not inherit
+ // the builder's visibility when changing view or recovering a stale draft.
+ previewRegenerate.classList.toggle('hidden',!uxReadyForPreview());
  $('uxDeleteEntireDesign').disabled=!uxSelectedKey||uxPipelineBusy||!uxPipeline?.exists;
  $('uxPreviewDeleteEntireDesign').disabled=!uxSelectedKey||uxPipelineBusy||!uxPipeline?.exists;
  $('uxUploadReference').disabled=!uxSelectedKey||uxPipelineBusy;
@@ -3402,6 +3405,7 @@ function openUxPipelinePreview(){
  $('uxPreviewReviewState').textContent='';$('uxPreviewReviewState').classList.add('hidden');
  setUxRejectFeedback(false);$('uxApproveDesign').classList.toggle('hidden',uxPipeline.status==='approved');$('uxRejectDesign').classList.toggle('hidden',uxPipeline.status==='approved');
  $('uxApproveDesign').disabled=false;$('uxRejectDesign').disabled=false;$('uxCancelDisapproval').disabled=false;
+ renderUxActions();
  $('uxPublishFrontend').classList.toggle('hidden',uxPipeline.status!=='approved');$('uxPublishFrontend').disabled=uxFrontendPublishing;
  renderUxFlow(uxPipeline.flow);renderUxVisuals('uxWireframePreviews','wireframe');renderUxVisuals('uxMockupPreviews','mockup');renderUxHandoff();
  $('uxPrototypeBrowserStatus').textContent='';$('uxOpenPrototypeBrowser').disabled=false;
@@ -3474,7 +3478,7 @@ $('uxPreviewRegenerate').addEventListener('click',()=>{
 $('uxBackToBuilder').addEventListener('click',()=>{if(view==='uxPreview')navigate('sdlc-roles');showUxBuilder();});
 $('uxApproveDesign').addEventListener('click',()=>{
  if(!uxReadyForPreview()||uxPipelineBusy)return;
- $('uxApproveDesign').disabled=true;$('uxRejectDesign').disabled=true;$('uxPreviewReviewState').textContent='Recording approval…';$('uxPreviewReviewState').classList.remove('hidden');
+ $('uxApproveDesign').disabled=true;$('uxRejectDesign').disabled=true;$('uxPreviewRegenerate').disabled=true;$('uxPreviewReviewState').textContent='Recording approval…';$('uxPreviewReviewState').classList.remove('hidden');
  send('uxPipelineDecide',{key:uxSelectedKey,decision:'approved',expectedRevision:uxPipeline.revision});
 });
 $('uxRejectDesign').addEventListener('click',()=>{
@@ -3483,7 +3487,7 @@ $('uxRejectDesign').addEventListener('click',()=>{
   setUxRejectFeedback(true);$('uxRejectReason').focus();return;
  }
  const reason=$('uxRejectReason').value.trim();if(!reason){$('uxRejectReason').focus();$('uxPreviewReviewState').textContent='Provide rejection feedback before disapproving this design.';$('uxPreviewReviewState').classList.remove('hidden');return;}
- $('uxApproveDesign').disabled=true;$('uxRejectDesign').disabled=true;$('uxCancelDisapproval').disabled=true;$('uxPreviewReviewState').textContent='Recording rejection…';$('uxPreviewReviewState').classList.remove('hidden');
+ $('uxApproveDesign').disabled=true;$('uxRejectDesign').disabled=true;$('uxPreviewRegenerate').disabled=true;$('uxCancelDisapproval').disabled=true;$('uxPreviewReviewState').textContent='Recording rejection…';$('uxPreviewReviewState').classList.remove('hidden');
  send('uxPipelineDecide',{key:uxSelectedKey,decision:'rejected',expectedRevision:uxPipeline.revision,reason});
 });
 $('uxCancelDisapproval').addEventListener('click',()=>{

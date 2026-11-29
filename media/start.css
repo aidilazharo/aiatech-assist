@@ -3339,3 +3339,10 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #workView.role-ux-designer .ux-design-toolbar .ux-design-actions>button{box-sizing:border-box;flex:1 1 auto;width:auto;min-width:0;height:36px;min-height:36px;padding:0 12px;line-height:1.2;white-space:nowrap}
 #workView.role-ux-designer .ux-design-toolbar .ux-design-actions>button.hidden{display:none!important}
 @media(max-width:760px){#workView.role-ux-designer .ux-design-toolbar .ux-design-actions{width:100%}#workView.role-ux-designer .ux-design-toolbar .ux-design-actions>button{flex:1 1 0;padding:0 8px;white-space:normal}}
+
+/* Preview review actions remain together, in approval/disapproval/regeneration order. */
+#uxPreviewView .ux-preview-hero-actions{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
+#uxPreviewView .ux-preview-hero-actions .ux-preview-decision-actions{display:flex;flex:0 1 auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px;width:auto;min-width:0;max-width:100%}
+#uxPreviewView .ux-preview-decision-actions>button{box-sizing:border-box;flex:0 0 auto;width:auto;min-width:0;height:36px;min-height:36px;padding:0 10px;line-height:1.2;font-size:var(--atgv-ui-body,12px);white-space:nowrap}
+#uxPreviewView .ux-preview-decision-actions>button.hidden{display:none!important}
+#uxPreviewView .ux-preview-hero-actions .ux-preview-external-actions{width:auto;max-width:100%;flex:0 1 auto;margin-left:auto}
