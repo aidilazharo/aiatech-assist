@@ -80,6 +80,8 @@ async function generate(root,key,payload,expectedRevision='',metadata={}){
    aiModel:clamp(metadata.aiModel,160),jiraUpdated:clamp(metadata.jiraUpdated,100),sourceBRHash:clamp(metadata.sourceBRHash,120),sourceBRHashScope:clamp(metadata.sourceBRHashScope,40),
    designReferenceHash:clamp(metadata.designReferenceHash,120),sourceStoryKey:clamp(metadata.sourceStoryKey,40)||k,sourceBrId:clamp(metadata.sourceBrId,40),sourceTaskKeys:(metadata.sourceTaskKeys||[]).map(safeKey),wireframeRevision:clamp(metadata.wireframeRevision,120),mockupRevision:clamp(metadata.mockupRevision,120),
    repositorySource:metadata.repositorySource||null,referenceUsed:!!metadata.referenceUsed,designFramework:clamp(metadata.designFramework,40)||'aia-qi',flow,prototype,handoff,reviewedAt:'',reviewedBy:'',reviewReason:'',history};
+  const frontendSnapshot=require('./ux-approved-snapshot').create(record);
+  if(frontendSnapshot)record.prototype.screens[0].frontendSnapshot=frontendSnapshot;
   const snapshot=path.join(path.dirname(file),'ui-ux-workflow-v'+revisionNumber+'.json');
   await checkPath(root,snapshot);
   await fs.writeFile(snapshot,JSON.stringify(record,null,2)+'\n',{encoding:'utf8',flag:'wx',mode:0o600});
@@ -105,6 +107,7 @@ async function decide(root,key,decision,expectedRevision,actor,reason=''){
    if(designDigest(original)!==designDigest(prior))throw Error('UI/UX review content differs from its generated revision snapshot. Regenerate before approval.');
    for(const screen of prior.prototype.screens)if(Object.hasOwn(screen,'visualContract'))require('./ux-screen-contract').validate(screen.visualContract,screen);
   }
+  if(decision==='approved')require('./ux-approved-snapshot').validateRecord(prior);
   const record={...prior};delete record.exists;delete record.revision;delete record.steps;delete record.comparison;
   record.status=decision;record.reviewedAt=new Date().toISOString();record.reviewedBy=reviewer;record.reviewReason=clamp(reason,3000);
   record.handoff={...record.handoff,status:decision==='approved'?'approved-ready-for-developer-handoff':'rejected-not-for-developer-use'};
