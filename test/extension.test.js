@@ -15,7 +15,7 @@ async function until(fn){
 }
 function makeProject(id,key){return {id,name:id,settings:{jira:{projectKey:key},confluence:{spaceKey:key}}};}
 
-test('ATGV lifecycle commands and project dashboard save defaults and overrides',async()=>{
+test('ATGV lifecycle commands and project dashboard save defaults and overrides',async t=>{
   assert.deepEqual(manifest.contributes.commands.map(c=>c.title),['ATGV: Start','ATGV: Workspace','ATGV: AI','ATGV: Refresh Shared Project Artifacts','ATGV: Restart','ATGV: Reset','ATGV: Report an Issue']);
   assert.equal(manifest.contributes.viewsContainers,undefined,'No Explorer sidebar or Activity Bar view is contributed');
   assert.equal(manifest.contributes.views,undefined);
@@ -41,6 +41,9 @@ test('ATGV lifecycle commands and project dashboard save defaults and overrides'
   const orig=Module._load,originalFetch=global.fetch;
   const resetGit=require('../src/developer-git'),resetCatalog=require('../src/github-sdlc-catalog');
   const originalClone=resetGit.cloneConfigured,originalCatalogSync=resetCatalog.syncGitWorkspace;
+  // Start verifies Library sources for vendor assets and update checks. Keep
+  // those lookups offline so this fixture can assert project API traffic.
+  t.mock.method(resetCatalog,'remoteVersion',async()=>{throw Error('Simulated Library source outage');});
   const releaseUpdater=require('../src/lib/updates/github-release-updater'),libraryUpdater=require('../src/lib/updates/library-release-updater');
   const originalReleaseLookup=releaseUpdater.latestRelease,originalLibraryLookup=libraryUpdater.latest;
   releaseUpdater.latestRelease=async()=>null;libraryUpdater.latest=async()=>null;
