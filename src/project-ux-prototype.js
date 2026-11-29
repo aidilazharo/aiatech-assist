@@ -20,11 +20,13 @@ function cleanScreen(screen,key,index,storyKey){return {
  components:(screen.components||[]).slice(0,24).map(x=>String(x).slice(0,230)),
  interactions:(screen.interactions||[]).slice(0,24).map(x=>String(x).slice(0,260)),
  ...(Object.hasOwn(screen,'visualContract')?{visualContract:require('./ux-screen-contract').validate(screen.visualContract,screen)}:{}),
+ ...(Object.hasOwn(screen,'frontendSnapshot')?{frontendSnapshot:require('./ux-approved-snapshot').verify(screen.frontendSnapshot,screen.visualContract,{key,storyKey}).snapshot}:{}),
  jiraKey:key,storyKey,sourceJiraKeys:[key]
 };}
 function contribution(record){
  if(!record?.exists||record.status!=='approved')throw Error('Only approved UI/UX revisions can update the shared project prototype.');
  const key=safeKey(record.key),storyKey=record.sourceStoryKey?safeKey(record.sourceStoryKey):key;
+ require('./ux-approved-snapshot').validateRecord(record);
  const screens=record.prototype?.screens;
  if(!Array.isArray(screens)||!screens.length)throw Error('Approved UI/UX has no prototype screens.');
  return {jiraKey:key,storyKey,revisionNumber:record.revisionNumber,approvedAt:record.reviewedAt||'',approvedBy:record.reviewedBy||'',
