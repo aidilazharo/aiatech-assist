@@ -105,7 +105,7 @@ async function resolveAiTarget({ vscodeApi, config = {}, secret = '', request = 
     }
     return { kind: provider, name: id, vendor: provider, modelId: id, endpoint, secret, label: `${id} (${provider})` };
 }
-async function sendAiText({ vscodeApi, target, prompt, system = '', maxChars = 60000, json = false, request = requestJson, signal, timeoutMs = 25000 } = {}) {
+async function sendAiTextOnce({ vscodeApi, target, prompt, system = '', maxChars = 60000, json = false, outputSchema, request = requestJson, signal, timeoutMs = 25000 } = {}) {
     if (!target)
         throw Error('An AI model must be selected first.');
     if (signal?.aborted)
@@ -141,14 +141,22 @@ async function sendAiText({ vscodeApi, target, prompt, system = '', maxChars = 6
             if (text.length > maxChars) throw Error('AI response exceeds the allowed size.');
         }
         else if (target.kind === 'codex') {
-            text = await executeCodex({ runtimeRoot: target.runtimeRoot, cwd: target.projectDirectory, prompt, system, signal, maxChars, transport: target.transport, model: target.modelId });
+            text = await executeCodex({ runtimeRoot: target.runtimeRoot, cwd: target.projectDirectory, prompt, system, signal, maxChars, transport: target.transport, model: target.modelId, outputSchema });
         }
         else if (target.kind === 'openai') {
-            const result = await request(target.endpoint, { method: 'POST', token: target.secret, data: { model: target.modelId, input: messages }, signal, timeoutMs });
+            const data={model:target.modelId,input:messages,...(outputSchema?{text:{format:{type:'json_schema',name:outputSchema.name,schema:outputSchema.schema,strict:true}}}:{})};
+            let result;
+            try{result=await request(target.endpoint,{method:'POST',token:target.secret,data,signal,timeoutMs});}
+            catch(error){
+                if(!outputSchema||error.status!==400||!/schema|structured.output|text\.format/i.test(error.message))throw error;
+                result=await request(target.endpoint,{method:'POST',token:target.secret,data:{model:target.modelId,input:messages},signal,timeoutMs});
+            }
+            if(result.status==='incomplete')throw Error('AI provider returned an incomplete response.');
             text = String(result.output_text || '') || ((result.output || []).flatMap(x => x.content || []).filter(x => x.type === 'output_text').map(x => x.text || '').join(''));
         }
         else if (target.kind === 'anthropic') {
-            const result = await request(target.endpoint, { method: 'POST', headers: { 'x-api-key': target.secret, 'anthropic-version': '2023-06-01' }, data: { model: target.modelId, max_tokens: 4096, messages: [{ role: 'user', content: [system, prompt].filter(Boolean).join('\n\n') }] }, signal, timeoutMs });
+            const result = await request(target.endpoint, { method: 'POST', headers: { 'x-api-key': target.secret, 'anthropic-version': '2023-06-01' }, data: { model: target.modelId, max_tokens: outputSchema?16000:4096, messages: [{ role: 'user', content: [system, prompt].filter(Boolean).join('\n\n') }] }, signal, timeoutMs });
+            if(result.stop_reason==='max_tokens')throw Error('AI provider reached its output token limit.');
             text = (result.content || []).filter(x => x.type === 'text').map(x => x.text || '').join('');
         }
         else if (target.kind === 'azure-openai') {
@@ -156,16 +164,18 @@ async function sendAiText({ vscodeApi, target, prompt, system = '', maxChars = 6
             if (!url.searchParams.has('api-version'))
                 url.searchParams.set('api-version', '2024-10-21');
             const result = await request(url.toString(), { method: 'POST', headers: { 'api-key': target.secret }, data: { messages, temperature: 0.1 }, signal, timeoutMs });
+            if(result.choices?.[0]?.finish_reason==='length')throw Error('AI provider reached its output token limit.');
             text = String(result.choices?.[0]?.message?.content || '');
         }
         else if (target.kind === 'ollama') {
             const endpoint = validateUrl(target.endpoint, { local: true }).replace(/\/$/, '') + '/api/chat';
-            const result = await request(endpoint, { method: 'POST', data: { model: target.modelId, stream: false, ...(json ? { format: 'json' } : {}), messages }, signal, timeoutMs });
+            const result = await request(endpoint, { method: 'POST', data: { model: target.modelId, stream: false, ...(outputSchema ? {format:outputSchema.schema} : json ? { format: 'json' } : {}), messages }, signal, timeoutMs });
             text = String(result.message?.content || '');
         }
         else if (target.kind === 'openai-compatible') {
             const endpoint = validateUrl(target.endpoint, { local: true });
             const result = await request(endpoint, { method: 'POST', token: target.secret, data: { model: target.modelId, messages, temperature: 0.1 }, signal, timeoutMs });
+            if(result.choices?.[0]?.finish_reason==='length')throw Error('AI provider reached its output token limit.');
             const content = result.choices?.[0]?.message?.content;
             text = typeof content === 'string' ? content : Array.isArray(content) ? content.filter(x => x.type === 'text').map(x => x.text || '').join('') : '';
         }
@@ -179,5 +189,33 @@ async function sendAiText({ vscodeApi, target, prompt, system = '', maxChars = 6
     if (!text.trim())
         throw Error(`AI provider ${target.label || target.kind} returned an empty text response. Check authentication, model access, response format, and provider diagnostics in Settings → AI Providers.`);
     return text;
+}
+// Keep ordinary AI calls unchanged. Dedicated preview prompts get structured
+// output plus bounded per-file recovery before the host sees a manifest.
+async function sendAiText(options={}){
+ const draft=require('./developer-preview-mode');
+ const mode=options.json&&!options.outputSchema?draft.manifestMode(options.prompt):'';
+ if(!mode)return sendAiTextOnce(options);
+ const guard=require('./developer-tdd').guardManifest;
+ const check=()=>options.signal?.throwIfAborted();
+ const allowEmpty=mode==='backend';
+ const request=(prompt,outputSchema,maxChars)=>sendAiTextOnce({...options,prompt,outputSchema,maxChars,timeoutMs:Math.max(options.timeoutMs||0,120000)});
+ let raw='',initialError;
+ try{
+  raw=await request(options.prompt,draft.MANIFEST_SCHEMA,options.maxChars||850000);
+  check();guard(raw,{kind:'code',allowEmpty});
+  return raw;
+ }catch(error){check();initialError=error;}
+ try{
+  const recovered=await draft.recoverSourceManifest({prompt:options.prompt,mode,request,guard,check});
+  check();guard(recovered,{kind:'code',allowEmpty});
+  return recovered;
+ }catch(error){
+  check();
+  // A genuine rejected response remains available to the host's existing
+  // guarded retry and safe shape diagnostics; never fabricate generated files.
+  if(raw)return raw;
+  throw new Error('Preview AI request and bounded source recovery failed before a usable manifest was returned.',{cause:initialError});
+ }
 }
 module.exports = { selectLatest, selectedModel, modelIdentity, rankModel, modelsEndpoint, resolveAiTarget, sendAiText, modelLabel, modelVendor };

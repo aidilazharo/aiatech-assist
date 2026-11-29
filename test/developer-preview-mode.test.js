@@ -137,3 +137,23 @@ test('draft recovery requires cumulative nonempty guarded code and keeps UI vali
  assert.ok(run.indexOf('draft.inspectRealPreview')<run.indexOf('await launchUntestedDraftServer'));
  assert.doesNotThrow(()=>new Function(host));
 });
+
+test('bounded preview recovery generates frontend and backend files individually and retries malformed responses',async()=>{
+ const guard=require('../src/developer-tdd').guardManifest;
+ const replies=[
+  {summary:'Create and persist person names',paths:['server/api.js','src/App.tsx']},
+  {summary:'wrong response',files:[]},
+  {summary:'api',files:[{path:'server/api.js',content:'export const api = 2;'}]},
+  {summary:'ui',files:[{path:'src/App.tsx',content:'export const App = () => "Person names";'}]}
+ ];
+ const schemas=[];
+ const result=JSON.parse(await preview.recoverSourceManifest({prompt:'Person names CRUD',mode:'full',guard,request:async(prompt,schema)=>{schemas.push(schema.name);return JSON.stringify(replies.shift());}}));
+ assert.deepEqual(result.files.map(x=>x.path),['server/api.js','src/App.tsx']);
+ assert.deepEqual(schemas,['atgv_source_plan','atgv_source_manifest','atgv_source_manifest','atgv_source_manifest']);
+});
+test('bounded preview recovery rejects empty standalone plans and protected paths',async()=>{
+ const guard=require('../src/developer-tdd').guardManifest;
+ const base={prompt:'Person names CRUD',mode:'full',guard};
+ await assert.rejects(preview.recoverSourceManifest({...base,request:async()=>JSON.stringify({summary:'nothing',paths:[]})}),/1–32/);
+ await assert.rejects(preview.recoverSourceManifest({...base,request:async()=>JSON.stringify({summary:'bad',paths:['../secret.js']})}),/Unsafe/);
+});

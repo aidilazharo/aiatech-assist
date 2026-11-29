@@ -1,6 +1,7 @@
 'use strict';
 const fs=require('node:fs');
 const path=require('node:path');
+const os=require('node:os');
 const {spawn}=require('node:child_process');
 const {npmCommand,codexCommand}=require('./platform-process');
 
@@ -39,7 +40,7 @@ function codexText(events){
   if((entry.type==='item.completed'||entry.type==='item.updated') && item.type==='agent_message' && typeof item.text==='string')text=item.text;
   if(entry.type==='message' && entry.role==='assistant' && typeof entry.content==='string')text=entry.content;
  }
- if(!text&&turnFailure)throw new Error(turnFailure);
+ if(turnFailure)throw new Error(turnFailure);
  return text;
 }
 async function checkCodex(runtimeRoot,options={}){
@@ -63,7 +64,7 @@ async function installCodex(runtimeRoot,{signal,onLog}={}){
  if(!status.installed)throw new Error('Codex package installed but its platform executable is unavailable: '+status.reason);
  return status;
 }
-function codexArguments({transport='https',model=''}={}){
+function codexArguments({transport='https',model='',schemaFile=''}={}){
  if(!['https','default'].includes(transport))throw new Error('Unsupported Codex transport mode.');
  const args=[];
  if(transport==='https'){
@@ -75,6 +76,7 @@ function codexArguments({transport='https',model=''}={}){
   if(!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,179}$/.test(model))throw new Error('Codex model ID contains invalid characters.');
   args.push('--model',model);
  }
+ if(schemaFile)args.push('--output-schema',schemaFile);
  args.push('-');
  return args;
 }
@@ -92,15 +94,24 @@ function codexError(error,{transport='https'}={}){
  if(/not found|enoent/i.test(normalized))return new Error('Codex runtime is not available. Use Install Codex Automatically or select another configured provider.');
  return new Error('Codex request failed. Check the Codex sign-in, approved network access and ATGV output logs. The provider exited without a usable response.');
 }
-async function executeCodex({runtimeRoot,cwd,prompt,system='',signal,maxChars=60000,transport='https',model=''}={}){
+async function executeCodex({runtimeRoot,cwd,prompt,system='',signal,maxChars=60000,transport='https',model='',outputSchema}={}){
  const binary=codexBinary(runtimeRoot);
  const content=[system,prompt].filter(Boolean).join('\n\nUSER REQUEST:\n');
- let result;
+ let result,temp='',schemaFile='';
  try{
-  result=await readOutput(binary,codexArguments({transport,model}),{
-   cwd:cwd&&fs.existsSync(cwd)?cwd:undefined,stdin:content,signal,timeoutMs:180000,limit:2500000
-  });
+  if(outputSchema){
+   temp=await fs.promises.mkdtemp(path.join(os.tmpdir(),'atgv-ai-schema-'));
+   schemaFile=path.join(temp,'schema.json');
+   await fs.promises.writeFile(schemaFile,JSON.stringify(outputSchema.schema),{mode:0o600,flag:'wx'});
+  }
+  const options={cwd:cwd&&fs.existsSync(cwd)?cwd:undefined,stdin:content,signal,timeoutMs:180000,limit:2500000};
+  try{result=await readOutput(binary,codexArguments({transport,model,schemaFile}),options);}
+  catch(error){
+   if(!schemaFile||!/(?:unexpected argument|unknown option|unrecognized option)[^\n]*output-schema/i.test(error.stderr||error.message))throw error;
+   result=await readOutput(binary,codexArguments({transport,model}),options);
+  }
  }catch(error){throw codexError(error,{transport});}
+ finally{if(temp)await fs.promises.rm(temp,{recursive:true,force:true}).catch(()=>{});}
  let answer;
  try{answer=codexText(result.output).trim();}
  catch(error){throw codexError(error,{transport});}

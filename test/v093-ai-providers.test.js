@@ -62,3 +62,29 @@ test('AI provider UI, backend and metadata are connected',()=>{
  for(const cmd of ['getAiProviderState','saveAiProvider','testAiProvider','installCodexRuntime'])assert.ok(ui.includes("send('"+cmd+"'"));
  assert.ok(manifest.contributes.configuration.properties['atgvAssist.rag.provider'].enum.includes('codex'));
 });
+
+test('OpenAI and Ollama receive explicit structured output schemas for source manifests',async()=>{
+ const outputSchema=require('../src/developer-preview-mode').MANIFEST_SCHEMA;
+ for(const [target,response] of [
+  [{kind:'openai',endpoint:'https://api.openai.com/v1/responses',modelId:'test',secret:'test'},{output_text:'{"summary":"ok","files":[]}'}],
+  [{kind:'ollama',endpoint:'http://localhost:11434',modelId:'test'},{message:{content:'{"summary":"ok","files":[]}'}}]
+ ]){
+  await sendAiText({target,prompt:'generate',json:true,outputSchema,request:async(_url,{data})=>{
+   if(target.kind==='openai'){assert.equal(data.text.format.type,'json_schema');assert.equal(data.text.format.strict,true);assert.deepEqual(data.text.format.schema,outputSchema.schema);}
+   else assert.deepEqual(data.format,outputSchema.schema);
+   return response;
+  }});
+ }
+});
+test('preview provider automatically recovers invalid batch output before returning a manifest',async()=>{
+ const target={kind:'openai',endpoint:'https://api.openai.com/v1/responses',modelId:'test',secret:'test'};
+ const responses=[{summary:'bad',files:[]},{summary:'full implementation',paths:['server/api.js','src/App.tsx']},{summary:'api',files:[{path:'server/api.js',content:'export const api = 2;'}]},{summary:'ui',files:[{path:'src/App.tsx',content:'export const App = () => "Person names";'}]}];
+ const raw=await sendAiText({target,prompt:'ATGV_PREVIEW_MANIFEST: full\nImplement person names',json:true,request:async()=>({output_text:JSON.stringify(responses.shift())})});
+ assert.deepEqual(JSON.parse(raw).files.map(x=>x.path),['server/api.js','src/App.tsx']);
+ assert.equal(responses.length,0);
+});
+test('Codex schema argument precedes prompt stdin and failed turns do not return stale text',()=>{
+ const {codexArguments}=require('../src/ai-provider-runtime');
+ assert.deepEqual(codexArguments({schemaFile:'/tmp/schema.json'}).slice(-3),['--output-schema','/tmp/schema.json','-']);
+ assert.throws(()=>codexText([JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'old'}}),JSON.stringify({type:'turn.failed',error:{message:'failed'}})].join('\n')),/failed/);
+});
