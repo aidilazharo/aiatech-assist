@@ -18,6 +18,7 @@ function generate(record,storyKey){
  const story=safeKey(storyKey||record.sourceStoryKey),key=safeKey(record.key);
  const screens=record.prototype?.screens;if(!Array.isArray(screens)||!screens.length||screens.length>40)throw Error('Approved design has no supported screens.');
  const contract=screens.length===1&&record.repositorySource?.hasDesign?require('./ux-screen-contract').resolve(screens[0],record.repositorySource):null;
+ if(contract&&Object.hasOwn(screens[0],'frontendSnapshot'))return require('./ux-approved-snapshot').verify(screens[0].frontendSnapshot,contract,{key,storyKey:story,revision:record.revisionNumber}).generated;
  if(contract)return generateSharedCrud(record,story,key,contract);
  const output=screens.map((s,i)=>({id:'screen-'+(i+1),name:String(s.name||'Screen').slice(0,150),purpose:String(s.purpose||'').slice(0,800),
   components:(s.components||[]).slice(0,24).map(x=>String(x).slice(0,200)),interactions:(s.interactions||[]).slice(0,24).map(x=>String(x).slice(0,200))}));
