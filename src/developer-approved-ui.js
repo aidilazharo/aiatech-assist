@@ -51,9 +51,24 @@ async function inspect(root,handoff,sources){
  if(!files.length)return {required:false,issues,source:[]};
  for(const f of files){try{if(await regular(root,f.path)!==f.content)issues.push('Missing or modified approved UI source: '+f.path);}catch(e){issues.push(e.message);}}
  const code=sources.filter(f=>!RESERVED.test(f.path)).map(f=>({...f,content:f.content.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm,' ')}));
+ // Conservative import graph from known browser entry points. A disconnected
+ // module with the right import and JSX is not integration evidence.
+ const byPath=new Map(code.map(f=>[f.path,f]));
+ const entry=/^src\/(?:main|index)\.[cm]?[jt]sx?$/;
+ const seen=new Set(),queue=code.filter(f=>entry.test(f.path)).map(f=>f.path);
+ while(queue.length){
+  const name=queue.shift();if(seen.has(name))continue;seen.add(name);
+  const file=byPath.get(name);if(!file)continue;
+  for(const m of file.content.matchAll(/(?:\bfrom\s*|\bimport\s*(?:\(\s*)?)['"](\.[^'"]+)['"]/g)){
+   const base=path.posix.normalize(path.posix.join(path.posix.dirname(name),m[1]));
+   const bare=base.replace(/\.[cm]?[jt]sx?$/,'');
+   for(const candidate of [base,...['.tsx','.ts','.jsx','.js','.mts','.mjs'].map(x=>bare+x),...['.tsx','.ts','.jsx','.js'].map(x=>base+'/index'+x)])if(byPath.has(candidate)&&!seen.has(candidate))queue.push(candidate);
+  }
+ }
+ const reachable=code.filter(f=>seen.has(f.path));
  for(const item of supported(handoff)){
   const expected=folder(item)+'/Screens';
-  const linked=code.some(f=>{
+  const linked=reachable.some(f=>{
    // Named import and JSX usage must occur in the same real app module.
    for(const m of f.content.matchAll(/import\s*\{\s*([^}]+)\}\s*from\s*['"]([^'"]+)['"]/g)){
     const spec=m[2];if(!spec.startsWith('.'))continue;
