@@ -819,9 +819,10 @@
       "priority": "P2",
       "area": "BA",
       "title": "Five-stage BA workflow",
-      "status": "pending",
+      "status": "in_progress",
       "acceptance": [
-        "Unify legacy and independent BR webviews into one five-stage flow; retire single-BR architecture only after publication parity and migration tests."
+        "Unify legacy and independent BR webviews into one five-stage flow; retire single-BR architecture only after publication parity and migration tests.",
+        "No separate independent BR editor tab; verify guided embedded BA workflow, navigation, account isolation and full publishing parity in VS Code."
       ],
       "dependsOn": [
         "BR-004",

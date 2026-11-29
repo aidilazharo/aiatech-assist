@@ -6398,7 +6398,7 @@ function beginNewBusinessRequirement(event,{fromChat=false}={}){
  // requirement. Block unsafe interruption explicitly instead of disabling it.
  if(baBusyTask||discoveryImportBusy||brEditorSaving||discoveryDirty||brEditorDirty||window.ATGVBusinessRequirements?.dirty()||Object.keys(brState?.pending||{}).length){
   baNewRequestProject=activeId;
-  status('Opening a separate BR without changing your current work…');
+  status('Opening your new Business Requirements without changing your current work…');
   send('createBusinessRequirements',{projectId:activeId,revision:brState?.revision||'',resolveCurrent:true,openUploadImmediately:true,independentOnly:true});
   return;
  }
@@ -10546,3 +10546,75 @@ navigator.connection?.addEventListener?.('change',requestNetworkHealth);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestNetworkHealth();});
 setInterval(requestNetworkHealth,60000);
 requestNetworkHealth();
+
+/* Independent BR state is rendered in the existing BA workflow, not a second tab.
+ * Legacy controls remain mounted but are hidden and never receive independent
+ * state. Only the host resolves the selected page, ownership and revision. */
+let atgvIndependentBRSession=null;
+function atgvIndependentBRRoot(){
+ const page=$('discoveryView');let root=$('atgvIndependentBR');
+ if(!root){root=document.createElement('section');root.id='atgvIndependentBR';root.className='atgv-independent-br';page.append(root);}
+ return root;
+}
+function atgvIndependentBRClose(sendClose=false){
+ const session=atgvIndependentBRSession;if(!session)return;
+ atgvIndependentBRSession=null;
+ if(sendClose)vscode.postMessage({type:'atgvIndependentBRAnswer',session:session.session,projectId:session.projectId,close:true});
+ const page=$('discoveryView'),root=$('atgvIndependentBR');
+ page?.removeAttribute('data-independent-br');if(root){root.replaceChildren();root.hidden=true;}
+}
+function atgvIndependentBRRender(message){
+ if(message.projectId!==activeId||selectedRole!=='business-analyst'||!workspaceOpened){
+  vscode.postMessage({type:'atgvIndependentBRAnswer',session:message.session,projectId:message.projectId,close:true});return;
+ }
+ if(atgvIndependentBRSession&&atgvIndependentBRSession.session!==message.session)atgvIndependentBRClose(true);
+ const root=atgvIndependentBRRoot(),page=$('discoveryView');
+ atgvIndependentBRSession=message;page.dataset.independentBr='true';root.hidden=false;
+ if(view!=='discovery')setView('discovery');
+ root.replaceChildren();let sent=false;
+ function el(tag,text,parent=root,cls=''){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;parent.append(node);return node;}
+ function sendAnswer(value){if(sent||atgvIndependentBRSession!==message)return;sent=true;root.replaceChildren();el('p','Processing Business Requirements…',root,'muted');vscode.postMessage({type:'atgvIndependentBRAnswer',session:message.session,projectId:message.projectId,id:message.id,value});}
+ function button(label,value,parent=root,primary=false){const b=el('button',label,parent,primary?'':'secondary');b.type='button';b.addEventListener('click',()=>sendAnswer(value));return b;}
+ const header=el('div',undefined,root,'atgv-independent-heading');el('h2','Business Requirements',header);
+ const close=el('button','Close',header,'secondary');close.type='button';close.addEventListener('click',()=>atgvIndependentBRClose(true));
+ el('h3',message.title,root);
+ if(message.mode==='pick'&&message.workflow){
+  const w=message.workflow,steps=['Upload','Discovery','AI Review','Requirements','Jira'];
+  const flow=el('div',undefined,root,'atgv-independent-steps');flow.setAttribute('aria-label','Business Requirements stages');
+  steps.forEach((step,i)=>{const n=el('span',(i+1)+'. '+step,flow,i===w.stage?'current':i<w.stage?'complete':'');if(i===w.stage)n.setAttribute('aria-current','step');});
+  const meta=el('p',w.status+' · '+w.progress+'%'+(w.writable?'':' · Read-only'),root,'muted');
+  const progress=el('progress');progress.max=100;progress.value=Math.min(100,Math.max(0,w.progress));progress.setAttribute('aria-label','BR progress');
+  if(w.source)el('p','Source: '+w.source,root,'muted');
+  const entries=message.items.map((item,index)=>({...item,index})),get=action=>entries.find(i=>i.action===action);
+  const primaryActions=['upload','map','review','generate',w.stage===4?(get('jira-preflight')?'jira-preflight':get('jira-approve')?'jira-approve':'jira-preview'):'jira-preview'];
+  const primary=w.writable?(w.stage===2&&get('confirm')?get('confirm'):get(primaryActions[w.stage])):get('accept')||get('cancel')||get('restore');
+  const used=new Set();
+  if(primary){const bar=el('div',undefined,root,'atgv-independent-toolbar');button(primary.label,primary.index,bar,true);used.add(primary.index);}
+  const questions=entries.filter(i=>i.group==='question');
+  if(w.stage===1&&questions.length){
+   const section=el('section',undefined,root,'atgv-independent-section');el('h3','Discovery questions',section);
+   for(const item of questions){const row=el('div',undefined,section,'atgv-independent-question');el('strong',item.label,row);el('p',item.answer||'Not answered',row,'muted');button('Edit answer',item.index,row);used.add(item.index);}
+  }
+  if(w.stage===2&&w.review){const section=el('section',undefined,root,'atgv-independent-section');el('h3','AI Review',section);el('pre',w.review,section);}
+  if(w.stage>=3&&w.requirements.length){const section=el('section',undefined,root,'atgv-independent-section');el('h3','Generated requirements',section);
+   w.requirements.forEach(r=>{const d=el('details',undefined,section);el('summary',r.title,d);el('p',r.objective,d);el('p',r.scope,d);el('p',r.acceptanceCriteria,d);});}
+  const secondary=entries.filter(i=>!used.has(i.index)&&i.group!=='question');
+  if(secondary.length){const actions=el('details',undefined,root,'atgv-independent-section');el('summary','More actions',actions);const bar=el('div',undefined,actions,'atgv-independent-toolbar');for(const item of secondary)button(item.label,item.index,bar);}
+  if(w.stage!==1&&questions.length){const d=el('details',undefined,root,'atgv-independent-section');el('summary','Discovery answers',d);for(const item of questions){const row=el('div',undefined,d,'atgv-independent-question');el('strong',item.label,row);el('p',item.answer||'Not answered',row,'muted');button('Edit answer',item.index,row);}}
+ }else if(message.mode==='pick'){
+  const list=el('div',undefined,root,'atgv-independent-list');
+  if(!message.items.length)el('p','No matching Business Requirements.',list,'muted');
+  for(const [index,item] of message.items.entries()){const row=el('div',undefined,list,'atgv-independent-question');button(item.label,index,row,index===0);if(item.description)el('p',item.description,row,'muted');if(item.detail)el('p',item.detail,row,'muted');}
+  button('Back',null);
+ }else if(message.mode==='input'){
+  const a=el('textarea');a.value=message.value||'';a.maxLength=message.maxLength;a.setAttribute('aria-label',message.title);a.rows=8;
+  const bar=el('div',undefined,root,'atgv-independent-toolbar');const b=el('button','Save',bar);b.type='button';b.addEventListener('click',()=>sendAnswer(a.value));button('Cancel',null,bar);a.focus();
+ }else if(message.mode==='confirm'){const bar=el('div',undefined,root,'atgv-independent-toolbar');button(message.label,true,bar,true);button('Cancel',null,bar);}
+ else if(message.mode==='view'){el('pre',message.content);button('Back',true,root,true);}
+}
+window.addEventListener('message',event=>{
+ const m=event.data||{};
+ if(m.type==='atgvIndependentBRState')atgvIndependentBRRender(m);
+ else if(m.type==='atgvIndependentBRClosed'&&atgvIndependentBRSession?.session===m.session)atgvIndependentBRClose();
+});
+window.addEventListener('atgv:viewchange',()=>{if(atgvIndependentBRSession&&(view!=='discovery'||activeId!==atgvIndependentBRSession.projectId||selectedRole!=='business-analyst'))atgvIndependentBRClose(true);});

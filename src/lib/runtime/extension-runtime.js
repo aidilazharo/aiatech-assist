@@ -2750,6 +2750,7 @@ async function start(options={}){
     // reloads the webview scripts without clearing project settings or data.
     dashboard.reveal(vscode.ViewColumn.One,false);
     dashboard.webview.options={...dashboard.webview.options,localResourceRoots:[vscode.Uri.joinPath(context.extensionUri,'media'),...(installedVendorAssets?[vscode.Uri.file(installedVendorAssets.dir)]:[])]};
+    require('../../ba-independent-cycle-workspace').closeDashboardWorkspace(dashboard);
     dashboard.webview.html=html(dashboard.webview);webviewVendorDir=installedVendorAssets?.dir||null;
     report('ATGV Start reloaded the existing webview.');
     await finishManualProjectDiscovery(sequence);
@@ -7389,7 +7390,7 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
   const key='atgvAssist.baIndependentLast.'+projectId+'.'+sha(account).slice(0,32);
   const sourceVault=new ConfluenceSourceVault({registry,projectId,config,token});
   await require('../../ba-independent-cycle-workspace').openWorkspace({
-   vscode,projectId,config,token,registry,identity,check,sourceVault,createImmediately,openUpload,
+   vscode,dashboardPanel:dashboard,projectId,config,token,registry,identity,check,sourceVault,createImmediately,openUpload,
    lastPage:context.workspaceState.get(key,''),
    remember:pageId=>context.workspaceState.update(key,pageId),
    notify:notice,

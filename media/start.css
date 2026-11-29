@@ -3348,6 +3348,25 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #uxPreviewView .ux-preview-hero-actions .ux-preview-external-actions{width:auto;max-width:100%;flex:0 1 auto;margin-left:auto}
 
 /* Personal BA landing: legacy project artifacts are never auto-displayed to another account. */
-#discoveryView[data-ba-personal-blocked="true"] > :not(.ba-auto-heading):not(.ba-personal-empty){display:none!important}
+#discoveryView[data-ba-personal-blocked="true"] > :not(.ba-auto-heading):not(.ba-personal-empty):not(#atgvIndependentBR){display:none!important}
 #discoveryView .ba-personal-empty{padding:20px 0}
 #discoveryView .ba-personal-empty[hidden],#discoveryView .ba-personal-empty button[hidden]{display:none!important}
+
+/* Independent BRs share the existing discovery view and design tokens. */
+#discoveryView[data-independent-br="true"] > :not(#atgvIndependentBR){display:none!important}
+#atgvIndependentBR[hidden]{display:none!important}
+#atgvIndependentBR{display:grid;gap:12px;width:100%;min-width:0;padding:0 0 16px}
+#atgvIndependentBR h2,#atgvIndependentBR h3,#atgvIndependentBR p{margin:0;overflow-wrap:anywhere}
+.atgv-independent-heading,.atgv-independent-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.atgv-independent-heading{justify-content:space-between}
+.atgv-independent-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+.atgv-independent-steps span{padding:8px 4px;text-align:center;border-bottom:2px solid var(--vscode-widget-border,transparent);color:var(--vscode-descriptionForeground);overflow-wrap:anywhere}
+.atgv-independent-steps .current{border-color:var(--vscode-focusBorder);color:var(--vscode-foreground);font-weight:600}
+.atgv-independent-steps .complete{color:var(--vscode-testing-iconPassed,var(--vscode-foreground))}
+#atgvIndependentBR progress,#atgvIndependentBR textarea{width:100%;box-sizing:border-box}
+#atgvIndependentBR pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+.atgv-independent-section,.atgv-independent-list{display:grid;gap:8px;padding:8px 0}
+.atgv-independent-question{padding:10px 0;border-bottom:1px solid var(--vscode-widget-border,transparent);display:grid;gap:6px;justify-items:start}
+.atgv-independent-question p{white-space:pre-wrap}
+#atgvIndependentBR details>summary{cursor:pointer;padding:6px 0}
+@media(max-width:550px){.atgv-independent-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
