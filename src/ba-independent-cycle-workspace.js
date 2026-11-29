@@ -125,6 +125,14 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   const s=row.state;
   return '# '+s.title+'\n\nCycle: '+s.id+'\n\nOwner account: '+s.ownerId+'\n\nStage: '+status(s)+'\n\nSource: '+(s.source?.name||'Not uploaded')+'\n\n'+discovery.asMarkdown(s.answers,s.updatedAt)+'\n## AI Review\n\n'+(s.review?.text||'Not generated')+'\n\n## Generated requirements\n\n'+s.requirements.map(r=>'### '+r.id+' · '+r.title+'\n\n'+r.objective+'\n\n'+r.scope+'\n\n'+r.acceptanceCriteria).join('\n\n')+'\n\nNot approved or published to Jira by this workspace.';
  }
+ async function createBlankRecord(){
+  await guard();const row=await store.create();await guard();
+  const s=row.state;
+  if(s.ownerId!==actor||s.createdBy!==actor||s.source||s.sourceHistory?.length||s.review||s.requirements?.length||
+     Object.values(s.answers||{}).some(value=>String(value||'').trim())||s.jiraPlan||s.jiraPlanApproval||s.publicationIntent||s.publicationJournal||s.transfer||s.archivedAt)
+   throw Error('New Business Requirement did not verify as an empty record. Select the record explicitly before continuing.');
+  return row;
+ }
  async function workspace(row,autoUpload=false,personalOnly=false){
   await guard();row=await store.read(row.pageId);await guard();
   let personal=row.state.ownerId===actor;
@@ -170,7 +178,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     await guard();
     switch(choice.action){
      case 'new':{
-      row=await store.create();personal=true;await remember(row.pageId);lastPage=row.pageId;row=await upload(row);break;
+      row=await createBlankRecord();personal=true;await remember(row.pageId);lastPage=row.pageId;break;
      }
      case 'archive':
       if(await confirm('Archive this draft? Its documents and requirements are retained. Other BAs and BRs are unaffected.','Archive draft'))row=await store.save(row.pageId,row.revision,'archive',{},actor);
@@ -274,10 +282,10 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   }
  }
  if(createImmediately){
-  const row=await store.create();await notify('Business Requirement created: '+row.state.id);
-  await workspace(row,openUpload,true);
+  const row=await createBlankRecord();await notify('Business Requirement created: '+row.state.id);
+  await workspace(row,false,true);
  }
- let firstVisit=true;
+ let firstVisit=!createImmediately;
  while(!ui.closed){
   if(firstVisit){
    firstVisit=false;
@@ -294,7 +302,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   }
   const choice=await pick([{label:'All Business Requirements',action:'all'},{label:'My BRs',action:'mine'},{label:'New Business Requirements',action:'new'},{label:'Transfers',action:'transfers'},{label:'Archived drafts',action:'archived'},{label:'Existing project BR',action:'shared-legacy'},{label:'Older drafts',action:'legacy'},{label:'Shared numbering registry setup (project administrator)',action:'ledger-setup'},...(lastPage?[{label:'Resume last selected BR',action:'resume'}]:[])],'Business Requirements');
   if(!choice)return;
-  if(choice.action==='new'){await guard();await workspace(await store.create(),true,true);continue;}
+  if(choice.action==='new'){await workspace(await createBlankRecord(),false,true);continue;}
   if(choice.action==='shared-legacy'){ui.selectLegacy();return;}
   if(choice.action==='resume'){
    try{

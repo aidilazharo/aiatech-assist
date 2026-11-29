@@ -23,19 +23,16 @@ test('New Business Requirement is enabled at Start with an active project even w
  assert.match(ui,/\$\('baNewRequirement'\)\.disabled=displayed!=='start'\|\|!activeId;/);
  assert.doesNotMatch(ui,/canBeginOrResume|const canStartNew/);
  assert.doesNotMatch(host,/id="baNewRequirement"[^>]*\sdisabled\b/);
- assert.match(ui,/send\('createBusinessRequirements',\{projectId:activeId,revision:brState\?\.revision\|\|'',resolveCurrent:fromChat\|\|!brState,openUploadImmediately:true\}\)/);
+ assert.match(ui,/send\('createBusinessRequirements',\{projectId:activeId,revision:brState\?\.revision\|\|'',resolveCurrent:fromChat\|\|!brState,openUploadImmediately:false\}\)/);
 });
 
-test('Starting a legacy cycle requires confirmation and busy Start requests use an independent cycle',()=>{
- assert.match(host,/const hasPrior=existing\.length>0/);
- assert.match(host,/uiWarning\(`Start a new independent Business Requirements cycle\?[^\n]*\n\s*if\(answer!==action\)\{cancelled=true;break;\}/);
+test('New BR always creates an empty record while legacy restart stays separate',()=>{
+ const branch=host.slice(host.indexOf("case 'createBusinessRequirements':"),host.indexOf("case 'restartDiscoverySources':"));
+ const fresh=branch.indexOf("if(msg.command==='createBusinessRequirements'){");
+ assert.ok(fresh>=0&&fresh<branch.indexOf('await refreshBARegister'));
+ assert.match(branch.slice(fresh,branch.indexOf('let identity;',fresh)),/await openIndependentBACycles\(projectId,\{createImmediately:true,openUpload:false\}\);\s*break;/);
+ const click=ui.slice(ui.indexOf('function beginNewBusinessRequirement('),ui.indexOf("window.addEventListener('message'",ui.indexOf('function beginNewBusinessRequirement(')));
+ assert.match(click,/openUploadImmediately:false/);
+ assert.doesNotMatch(click,/openUploadImmediately:true/);
  assert.match(host,/brWorkflow\.startOrRestart\(registry,activeProject\.id,current\.revision/);
- const busyBranch=ui.match(/if\(baBusyTask\|\|discoveryImportBusy\|\|brEditorSaving\|\|discoveryDirty\|\|brEditorDirty\|\|window\.ATGVBusinessRequirements\?\.dirty\(\)\|\|Object\.keys\(brState\?\.pending\|\|\{\}\)\.length\)\{([\s\S]*?)\n \}/);
- assert.ok(busyBranch,'Expected the Start click guard for unsaved or in-progress work');
- assert.match(busyBranch[1],/send\('createBusinessRequirements',\{projectId:activeId,revision:brState\?\.revision\|\|'',resolveCurrent:true,openUploadImmediately:true,independentOnly:true\}\);\s*return;\s*$/);
- const independentBranch=host.match(/if\(msg\.command==='createBusinessRequirements'&&msg\.independentOnly===true&&coordinationProvider\(\)==='jira-confluence'\)\{([\s\S]*?)\n\s*\}/);
- assert.ok(independentBranch,'Expected the host route for independent creation');
- assert.match(independentBranch[1],/await openIndependentBACycles\(projectId,\{createImmediately:true,openUpload:!!msg\.openUploadImmediately\}\);\s*break;\s*$/);
- assert.match(host,/if\(msg\.openUploadImmediately\)\{/);
- assert.match(host,/await importDiscoveryDocument\('business-analyst'\)/);
 });

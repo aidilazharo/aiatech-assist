@@ -6426,27 +6426,16 @@ function updateSourceSubmitButton(){
 let baNewRequestProject='';
 function beginNewBusinessRequirement(event,{fromChat=false}={}){
  if(event?.currentTarget?.disabled)return;
- if(typeof atgvIndependentBRHeaderAction==='function'&&atgvIndependentBRHeaderAction('new'))return;
  if(!activeId||!workspaceOpened||selectedRole!=='business-analyst'){
   status('Open the project and select Business Analyst before creating a Business Requirement.',true);return;
  }
- if(baNewRequestProject===activeId){status('Checking shared Business Requirements. A creation request is already in progress.');return;}
- // The action is always clickable in Start, including during an unfinished
- // requirement. Block unsafe interruption explicitly instead of disabling it.
- if(baBusyTask||discoveryImportBusy||brEditorSaving||discoveryDirty||brEditorDirty||window.ATGVBusinessRequirements?.dirty()||Object.keys(brState?.pending||{}).length){
-  baNewRequestProject=activeId;
-  status('Opening your new Business Requirements without changing your current work…');
-  send('createBusinessRequirements',{projectId:activeId,revision:brState?.revision||'',resolveCurrent:true,openUploadImmediately:true,independentOnly:true});
-  return;
- }
- // An empty legacy slot may belong to someone else. Only the host may
- // decide whether it is safe to resume it; never infer ownership from UI state.
- // The host confirms archival of an unfinished cycle before any changes.
- // Chat has no guaranteed local BR register. The host resolves the latest
- // register and validates the actor before permitting any new cycle.
+ if(typeof atgvIndependentBRHeaderAction==='function'&&atgvIndependentBRHeaderAction('new'))return;
+ if(baNewRequestProject===activeId){status('A new Business Requirement is already being created.');return;}
+ // Preserve the legacy register and any unsaved work in memory. The new
+ // record is rendered only after the host creates and verifies its own state.
  baNewRequestProject=activeId;
- status('Checking shared Business Requirements and ownership…');
- send('createBusinessRequirements',{projectId:activeId,revision:brState?.revision||'',resolveCurrent:fromChat||!brState,openUploadImmediately:true});
+ status('Opening a new empty Business Requirement…');
+ send('createBusinessRequirements',{projectId:activeId,revision:brState?.revision||'',resolveCurrent:fromChat||!brState,openUploadImmediately:false});
 }
 window.addEventListener('message',event=>{
  const m=event.data||{};
@@ -10637,6 +10626,7 @@ function atgvIndependentBRRender(message){
   }
   const source=section('Business Documents','',w.source?'ready':'not-started',w.stage===0);
   if(w.source)el('p',w.source,source);
+  else el('p','No business documents uploaded.',source,'muted');
   const sourceActions=el('div',undefined,source,'atgv-independent-toolbar');action('upload',sourceActions,true);action('replace-source',sourceActions);
   const questions=entries.filter(i=>i.group==='question');
   const discovery=section('Discovery','12 questions',w.stage>1?'ready':w.source?'in-progress':'not-started',w.stage===1);
@@ -10648,7 +10638,7 @@ function atgvIndependentBRRender(message){
   w.requirements.forEach(r=>{const d=el('details',undefined,requirements);el('summary',r.title,d);el('p',r.objective,d);el('p',r.scope,d);el('p',r.acceptanceCriteria,d);});
   const jira=section('Jira Work Items','',w.preflightSaved?'ready':w.planPrepared?'in-progress':'not-started',w.stage===2||w.stage===3);
   const jiraActions=el('div',undefined,jira,'atgv-independent-toolbar');action('jira-preview',jiraActions,!w.planPrepared);action('jira-approve',jiraActions,!w.planApproved);action('jira-preflight',jiraActions,w.planApproved&&!w.preflightSaved);action('jira-preflight-saved',jiraActions);action('number-ledger-check',jiraActions);action('number-ledger-reserve',jiraActions);action('journal-view',jiraActions);
-  const history=section('Completed requirements','','not-started',false);el('p','Publication history for this BR will appear here after verified Jira publication.',history,'muted');
+  const history=section('Completed requirements','','not-started',false);el('p','No completed requirements for this BR.',history,'muted');
   const footer=el('div',undefined,root,'ba-auto-footer atgv-independent-toolbar');el('p',w.status+' · '+w.progress+'%',footer,'muted');
   const actions=el('div',undefined,footer,'atgv-independent-toolbar');action('transfer',actions);action('cancel',actions);action('accept',actions,true);action('reject',actions);action('restore',actions);action('archive',actions);action('view',actions);
   const publish=el('button','Approved and Publish',actions);publish.type='button';publish.disabled=true;publish.title='Jira publication for this record is not enabled yet.';

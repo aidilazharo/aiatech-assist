@@ -15,11 +15,9 @@
  root.dataset.baPersonalBlocked='true';
  const empty=document.createElement('section');empty.className='ba-personal-empty';
  const emptyMessage=document.createElement('p');emptyMessage.setAttribute('role','status');
- const reviewLegacy=document.createElement('button');reviewLegacy.type='button';reviewLegacy.className='secondary';reviewLegacy.textContent='View existing project BR';
- empty.append(emptyMessage,reviewLegacy);root.append(empty);
+ empty.append(emptyMessage);root.append(empty);
  let explicitLegacy='',personalAccount='';
- window.addEventListener('atgv:select-legacy-br',()=>reviewLegacy.click());
- reviewLegacy.addEventListener('click',()=>{
+ window.addEventListener('atgv:select-legacy-br',()=>{
   if(!baOwnerState?.me||baOwnerState.cached||baOwnerState.offline||baOwnerState.scope!=='jira-confluence')return;
   explicitLegacy=JSON.stringify([activeId,baOwnerState.me,source()?.digest||'']);render();
  });
@@ -71,9 +69,8 @@
    accountId:account,transferParty:!!pending&&(pending.from===account||pending.to===account),
    foreign:foreignOwners().length>0,explicit:explicitLegacy===key});
   root.dataset.baPersonalBlocked=String(!visible);
-  empty.hidden=visible;
-  reviewLegacy.hidden=!verified||!doc;
-  emptyMessage.textContent=verified?'Select a Business Requirement or create a new one. The screen is available to every authorised BA.':'Verifying your account. Select a Business Requirement after connection verification.';
+  empty.hidden=visible||verified;
+  emptyMessage.textContent=verified?'':'Verifying your account…';
   return visible;
  }
  let transferBusy=false;
@@ -890,7 +887,7 @@
  root.addEventListener('click',event=>{
   if(root.dataset.independentBr==='true'||!transferPending())return;
   const control=event.target.closest('button,input,select,textarea,[role="button"]');
-  if(control&&![get('baAutoTransferCancel'),get('baNewRequirement'),get('baIndependentWorkspace'),get('baAutoBack'),reviewLegacy].includes(control)){event.preventDefault();event.stopImmediatePropagation();}
+  if(control&&![get('baAutoTransferCancel'),get('baNewRequirement'),get('baIndependentWorkspace'),get('baAutoBack')].includes(control)){event.preventDefault();event.stopImmediatePropagation();}
  },true);
  get('baAutoClaimDocument').addEventListener('click',()=>{
   if(get('baAutoClaimDocument').disabled)return;

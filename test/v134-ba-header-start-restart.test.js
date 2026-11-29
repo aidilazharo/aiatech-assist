@@ -73,7 +73,7 @@ test('Header action routes through the guarded new BR workflow before opening Up
  assert.match(handler[1],/if\(!access\.writable&&\(restartIncomplete\|\|!baPublicationComplete\(current\)\)\)throw Error/);
  assert.match(handler[1],/uiWarning\(`Start a new independent Business Requirements cycle[^\n]*\n\s*if\(answer!==action\)\{cancelled=true;break;\}[\s\S]*?if\(latest\.revision!==current\.revision\)throw Error[\s\S]*?brWorkflow\.startOrRestart\(registry,activeProject\.id,current\.revision/);
  assert.match(handler[1],/if\(msg\.openUploadImmediately\)\{[\s\S]*?await importDiscoveryDocument\('business-analyst'\)/);
- assert.match(ui,/send\('createBusinessRequirements',\{projectId:activeId,revision:brState\?\.revision\|\|'',resolveCurrent:fromChat\|\|!brState,openUploadImmediately:true\}\)/);
+ assert.match(ui,/send\('createBusinessRequirements',\{projectId:activeId,revision:brState\?\.revision\|\|'',resolveCurrent:fromChat\|\|!brState,openUploadImmediately:false\}\)/);
  assert.match(ui,/\$\('baNewRequirement'\)\.disabled=/);
  assert.match(ui,/const showSources=displayed==='upload'/);
 });

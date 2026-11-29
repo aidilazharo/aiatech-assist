@@ -12702,8 +12702,12 @@ async function handleDashboardMessage(msg){
         baNewRequests.add(projectId);
         let cancelled=false,failure='';
         try{
-        if(msg.command==='createBusinessRequirements'&&msg.independentOnly===true&&coordinationProvider()==='jira-confluence'){
-         await openIndependentBACycles(projectId,{createImmediately:true,openUpload:!!msg.openUploadImmediately});
+        // New is always a fresh record, never a resume or a restart of
+        // the project register. Keep legacy restart explicit and separate.
+        if(msg.command==='createBusinessRequirements'){
+         if(msg.projectId!==projectId)throw Error('Select the intended project before creating a Business Requirement.');
+         if(coordinationProvider()!=='jira-confluence')throw Error('Connect Jira and Confluence before creating a new Business Requirement.');
+         await openIndependentBACycles(projectId,{createImmediately:true,openUpload:false});
          break;
         }
         let identity;

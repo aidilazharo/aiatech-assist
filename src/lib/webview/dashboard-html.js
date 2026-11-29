@@ -416,7 +416,6 @@ function html(webview,{resumeLibrary=false}={}){
       <div class="ba-auto-heading-actions">
         <div id="baAutoSkillSlot"></div>
         <button id="baAutoBack" type="button" class="secondary ba-heading-icon" title="Project Items" aria-label="Project Items"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"/></svg></button>
-        <button id="baIndependentWorkspace" type="button" class="secondary" title="Select a Business Requirement" aria-label="Select Business Requirement">Select BR</button>
         <button id="baNewRequirement" type="button" title="New Business Requirements" aria-label="New Business Requirement"><svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg> New Business Requirements</button>
       </div>
     </div>
@@ -620,7 +619,7 @@ function html(webview,{resumeLibrary=false}={}){
         <button id="baDeleteIncomplete" class="danger" type="button" data-br-delete-action>Delete</button>
       </div>
     </section>
-    <section id="baDocumentGroupsSection" class="ba-jira-inventory-panel ba-document-groups" aria-labelledby="baDocumentGroupsTitle"><h2 id="baDocumentGroupsTitle">Business Requirements by document</h2><div id="baDocumentGroupsList"></div></section>
+    <section id="baDocumentGroupsSection" class="ba-jira-inventory-panel ba-document-groups" aria-labelledby="baDocumentGroupsTitle"><div class="ba-jira-inventory-heading"><h2 id="baDocumentGroupsTitle">Business Requirements by document</h2><button id="baIndependentWorkspace" type="button" class="secondary" title="Select a saved Business Requirement" aria-label="Select Business Requirement">Select BR</button></div><div id="baDocumentGroupsList"></div></section>
     <section id="baJiraInventorySection" class="ba-jira-inventory-panel" aria-labelledby="baJiraInventoryTitle">
       <div class="ba-jira-inventory-heading"><div><h2 id="baJiraInventoryTitle">All Jira Project Items</h2><p class="muted">Current BR owner (Jira Reporter), original creator and latest status.</p></div><div class="stack"><button id="baReviewDeletedJira" class="secondary hidden" type="button" title="Review ATGV-owned Jira issues left by previously local-only deleted Business Requirements">Review Deleted Jira</button><button id="baJiraInventoryRefresh" class="secondary" type="button">Refresh Jira Items</button></div></div>
       <div class="ba-jira-inventory-filters">
