@@ -120,6 +120,7 @@ async function createReport({record,live,projectId,brId,stackId='',serverLogs=''
   section('HTTP ROUTE / LOCKED TEST TRACE',await contractRows(record||{},workspace)),
   section('TEST DISCOVERY AND CHECKPOINT',[`Discovery: ${line(JSON.stringify(record?.testDiscovery||{}),5000)}`,`Checkpoint captured: ${line(record?.checkpoint?.at,90)}`,`Checkpoint paths and hashes: ${line(JSON.stringify(record?.checkpoint?.files||{}),8500)}`].join('\n')),
   section('TEST EXECUTION EVIDENCE',evidenceRows(record,live)),
+  section('VISUAL REGRESSION',line(JSON.stringify(live?.visualRegression||record?.visualRegression||{status:'not-recorded'},null,2),18000)),
   section('AI REPAIR HISTORY',repairRows(record)),
   section('AI MODEL HISTORY',line(JSON.stringify(record?.modelHistory||[]),4200)),
   section('RUN NOTES',(record?.notes||[]).slice(-55).map(x=>body(x,1200)).join('\n')), 
