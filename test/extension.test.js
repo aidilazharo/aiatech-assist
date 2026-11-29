@@ -216,10 +216,23 @@ test('ATGV lifecycle commands and project dashboard save defaults and overrides'
     const claim=messages.filter(m=>m.type==='documentOwnership').at(-1);
     assert.equal(claim.owner.ownerId,'first-secret');assert.equal(claim.owner.isMe,true);
     assert.equal(JSON.parse(await fs.readFile(path.join(root,'projects','claims','sdlc','local-ownership.json'),'utf8')).documents['claims/business-analyst--requirements'].ownerId,'first-secret');
-    handler({command:'catalogSave',config:{repositoryUrl:'https://github.com/aia/catalog',ref:'main',authentication:'public',autoCheck:false}});
-    await until(()=>globalState.has(setting('atgvAssist.sdlcCatalog')));
-    assert.equal(globalState.get(setting('atgvAssist.sdlcCatalog')).repositoryUrl,'https://github.com/aiamalaysia/my-fow-technology-app-techassists-enterprise-skills');
-    await until(()=>messages.some(m=>m.type==='catalogState'&&m.catalog?.config?.repositoryUrl==='https://github.com/aiamalaysia/my-fow-technology-app-techassists-enterprise-skills'));
+    const catalogSetting=setting('atgvAssist.sdlcCatalog');
+    const publicLibrary='https://github.com/aidilazharo/tech-stacks-skills';
+    const privateLibrary='https://github.com/aiamalaysia/my-fow-technology-app-techassists-enterprise-skills';
+    const catalogInput={repositoryUrl:'https://github.com/aia/catalog',ref:'main',autoCheck:false};
+    const catalogSaves=()=>messages.filter(m=>m.type==='catalogAction'&&m.action==='save'&&m.success).length;
+    handler({command:'catalogSave',config:{...catalogInput,authentication:'public'}});
+    await until(()=>catalogSaves()===1);
+    assert.equal(globalState.get(catalogSetting).repositoryUrl,publicLibrary);
+    assert.equal(globalState.get(catalogSetting).authentication,'public');
+    assert.ok(messages.some(m=>m.type==='catalogState'&&m.catalog?.config?.repositoryUrl===publicLibrary));
+
+    const beforePrivateSave=messages.length;
+    handler({command:'catalogSave',config:{...catalogInput,authentication:'token'}});
+    await until(()=>catalogSaves()===2);
+    assert.equal(globalState.get(catalogSetting).repositoryUrl,privateLibrary);
+    assert.equal(globalState.get(catalogSetting).authentication,'token');
+    assert.ok(messages.slice(beforePrivateSave).some(m=>m.type==='catalogState'&&m.catalog?.config?.repositoryUrl===privateLibrary));
     handler({command:'createJiraTicket',summary:'Must not create'});
     await until(()=>messages.some(m=>m.type==='notice'&&m.error&&/Jira writes require approved BRs/.test(m.message)));
     global.fetch=savedFetch;
@@ -287,7 +300,7 @@ test('ATGV lifecycle commands and project dashboard save defaults and overrides'
     assert.ok(await fs.stat(path.join(root,'.atgv','memory','credentials.sqlite')));
     assert.equal(globalState.get(setting('atgvAssist.extensionSettings')).github.repo,'shared-docs');
     assert.equal(globalState.get(setting('atgvAssist.extensionSettings')).jira.projectKey,'FIN');
-    assert.equal(globalState.get(setting('atgvAssist.sdlcCatalog')).repositoryUrl,'https://github.com/aiamalaysia/my-fow-technology-app-techassists-enterprise-skills');
+    assert.equal(globalState.get(catalogSetting).repositoryUrl,privateLibrary);
     assert.equal(globalState.get(setting('atgvAssist.coordinationProvider')),'local');
     assert.deepEqual((await fs.readFile(path.join(root,'projects','claims','atgv.project.json'),'utf8').then(JSON.parse)).settings.jira.projectKey,'CLM');
     assert.equal(workspaceState.has('atgvAssist.activeProject'),false);
