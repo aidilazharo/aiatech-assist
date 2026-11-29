@@ -138,3 +138,45 @@ test('replacing one BR source preserves its verified original and does not modif
  assert.equal(Object.values(x.state.answers).some(Boolean),false);
  assert.deepEqual((await b.read(y.pageId)).state,y.state);
 });
+
+test('requirement identity survives regeneration and reordering without recycling changed content',async()=>{
+ const {store}=fixture(),a=store('a');
+ let x=await a.create();x=await a.attach(x.pageId,x.revision,'source.pdf',bytes);
+ x=await a.save(x.pageId,x.revision,'discovery',{answers});
+ x=await a.save(x.pageId,x.revision,'review',{text:'Reviewed'});x=await a.save(x.pageId,x.revision,'confirm-review');
+ const second={...requirement,title:'Search names'};
+ x=await a.save(x.pageId,x.revision,'generate',{requirements:[requirement,second]});
+ const [firstId,secondId]=x.state.requirements.map(r=>r.id);
+ x=await a.save(x.pageId,x.revision,'generate',{requirements:[second,requirement]});
+ assert.deepEqual(x.state.requirements.map(r=>r.id),[secondId,firstId]);
+ x=await a.save(x.pageId,x.revision,'discovery',{answers:{...answers,scope:'Updated scope'}});
+ x=await a.save(x.pageId,x.revision,'review',{text:'Reviewed changes'});x=await a.save(x.pageId,x.revision,'confirm-review');
+ x=await a.save(x.pageId,x.revision,'generate',{requirements:[second,{...requirement,scope:'Changed scope'}]});
+ assert.deepEqual(x.state.requirements.map(r=>r.id),[secondId,x.state.id+'/R-003']);
+ await assert.rejects(a.save(x.pageId,x.revision,'generate',{requirements:[second,second]}),/Duplicate identical/);
+});
+test('owner may archive and restore a draft without deleting evidence or affecting another cycle',async()=>{
+ const {store}=fixture(),a=store('a'),b=store('b');
+ let x=await a.create();const y=await b.create();x=await a.attach(x.pageId,x.revision,'source.pdf',bytes);
+ await assert.rejects(b.save(x.pageId,x.revision,'archive'),/Read-only/);
+ x=await a.save(x.pageId,x.revision,'archive');
+ assert.equal(status(x.state),'Archived draft');
+ assert.deepEqual(await a.original(x),bytes);
+ await assert.rejects(a.save(x.pageId,x.revision,'discovery',{answers}),/archived/);
+ await assert.rejects(b.save(x.pageId,x.revision,'restore'),/Only the owner/);
+ x=await a.save(x.pageId,x.revision,'restore');assert.equal(x.state.archivedAt,undefined);
+ assert.equal(status(x.state),'Discovery');assert.deepEqual((await b.read(y.pageId)).state,y.state);
+});
+test('explicit owner-confirmed migration renames the original page and preserves attachments and discovery',async()=>{
+ const {store,pages}=fixture(),legacy=store('a'),shared=store('a','shared-'+'a'.repeat(40)),foreign=store('b','shared-'+'a'.repeat(40));
+ let x=await legacy.create();x=await legacy.attach(x.pageId,x.revision,'source.pdf',bytes);
+ x=await legacy.save(x.pageId,x.revision,'discovery',{answers});
+ await assert.rejects(shared.migrateFrom(legacy,x.pageId,x.revision,{expectedActor:'a'}),/Confirmed/);
+ await assert.rejects(foreign.migrateFrom(store('b'),x.pageId,x.revision,{confirmed:true,expectedActor:'b'}),/Read-only/);
+ const migrated=await shared.migrateFrom(legacy,x.pageId,x.revision,{confirmed:true,expectedActor:'a'});
+ assert.equal(migrated.pageId,x.pageId);assert.equal(migrated.state.id,x.state.id);
+ assert.equal(migrated.state.migratedFrom,'demo');assert.equal(migrated.state.ownerId,'a');
+ assert.deepEqual(migrated.state.answers,x.state.answers);assert.deepEqual(await shared.original(migrated),bytes);
+ assert.equal(pages.size,1);assert.equal((await legacy.list()).rows.length,0);
+ assert.equal((await shared.list()).rows.length,1);
+});
