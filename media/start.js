@@ -1464,6 +1464,10 @@ window.addEventListener('atgv:mywork-open-task',event=>{
  if(!workspaceOpened||!activeId||view!=='myWork'||
     detail.projectId!==activeId||detail.roleId!==selectedRole||
     !visibleRoles().some(item=>item.id===selectedRole))return;
+ if(target==='independent-business-requirements'){
+  if(selectedRole==='business-analyst')send('baIndependentWorkspace',{projectId:activeId,roleId:selectedRole});
+  return;
+ }
  if(target==='new-business-requirements'){
   if(selectedRole==='business-analyst')beginNewBusinessRequirement(null,{fromChat:true});
   return;
@@ -6394,7 +6398,9 @@ function beginNewBusinessRequirement(event,{fromChat=false}={}){
  // The action is always clickable in Start, including during an unfinished
  // requirement. Block unsafe interruption explicitly instead of disabling it.
  if(baBusyTask||discoveryImportBusy||brEditorSaving||discoveryDirty||brEditorDirty||window.ATGVBusinessRequirements?.dirty()||Object.keys(brState?.pending||{}).length){
-  status('Finish the current operation, save unsaved changes and resolve pending Jira operations before starting a new Business Requirement.',true);
+  baNewRequestProject=activeId;
+  status('Opening a separate BR without changing your current work…');
+  send('createBusinessRequirements',{projectId:activeId,revision:brState?.revision||'',resolveCurrent:true,openUploadImmediately:true,independentOnly:true});
   return;
  }
  if(!fromChat&&brState?.restartPending&&!(brState.sourceDocuments||[]).length&&!baForeignBROwners().length){
@@ -6417,6 +6423,7 @@ window.addEventListener('message',event=>{
  else if(m.cancelled)status('New Business Requirements cancelled.');
 });
 $('baNewRequirement').addEventListener('click',beginNewBusinessRequirement);
+$('baIndependentWorkspace')?.addEventListener('click',()=>{if(activeId&&selectedRole==='business-analyst')send('baIndependentWorkspace',{projectId:activeId,roleId:selectedRole});});
 $('baStartMyWork').addEventListener('click',()=>{navigate('sdlc-roles');send('deliveryRefresh');send('roleHandoffOwners');});
 $('baStartSolutionDesigns').addEventListener('click',()=>navigate('planning'));
 $('baStartSDLCReadiness').addEventListener('click',()=>navigate('flow'));
