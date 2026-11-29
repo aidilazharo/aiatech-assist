@@ -69,6 +69,7 @@ async function generate(root,key,payload,expectedRevision='',metadata={}){
  const k=safeKey(key),file=location(root,k),flow=validFlow(payload.flow),wireframe=payload.wireframe,mockup=payload.mockup;
  if(!wireframe||!mockup||!Array.isArray(wireframe.screens)||!Array.isArray(mockup.screens))throw Error('Both design drafts must be generated before preparing the handoff.');
  const prototype=buildPrototype(mockup),handoff=buildHandoff(k,flow,wireframe,mockup,metadata);
+ if(metadata.repositorySource?.hasDesign)prototype.screens=prototype.screens.map(screen=>require('./ux-screen-contract').pin(screen,metadata.repositorySource));
  await checkPath(root,file);await fs.mkdir(path.dirname(file),{recursive:true});await checkPath(root,file);
  return withLock(file,async()=>{
   const prior=await read(root,k,{includeComparison:false});
@@ -97,6 +98,13 @@ async function decide(root,key,decision,expectedRevision,actor,reason=''){
   if(prior.status!=='review'&&!(decision==='rejected'&&prior.status==='approved'))throw Error('This UI/UX version is not waiting for that review decision.');
   const reviewer=clamp(actor,150);if(!reviewer)throw Error('A verified reviewer identity is required.');
   if(decision==='rejected'&&!String(reason||'').trim())throw Error('Give a reason for rejecting the design before regenerating.');
+  if(decision==='approved'&&(prior.prototype?.screens||[]).some(screen=>Object.hasOwn(screen,'visualContract'))){
+   const snapshot=path.join(path.dirname(file),'ui-ux-workflow-v'+prior.revisionNumber+'.json');
+   await checkPath(root,snapshot);
+   const original=JSON.parse(await fs.readFile(snapshot,'utf8'));
+   if(designDigest(original)!==designDigest(prior))throw Error('UI/UX review content differs from its generated revision snapshot. Regenerate before approval.');
+   for(const screen of prior.prototype.screens)if(Object.hasOwn(screen,'visualContract'))require('./ux-screen-contract').validate(screen.visualContract,screen);
+  }
   const record={...prior};delete record.exists;delete record.revision;delete record.steps;delete record.comparison;
   record.status=decision;record.reviewedAt=new Date().toISOString();record.reviewedBy=reviewer;record.reviewReason=clamp(reason,3000);
   record.handoff={...record.handoff,status:decision==='approved'?'approved-ready-for-developer-handoff':'rejected-not-for-developer-use'};
