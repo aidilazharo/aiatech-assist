@@ -21,7 +21,7 @@ function harness(){
  assert.ok(source.includes('function renderArchitectRequirements'));
  const react={id:'react',name:'ReactJS',runtime:'React 19',buildTool:'Vite',runCommand:'npm run dev',buildCommand:'npm run build',apiBaseUrl:'http://127.0.0.1:3001',orm:'Drizzle ORM',database:'SQLite',unit:['Vitest'],previewUrl:'http://127.0.0.1:5173'};
  const spring={id:'spring-boot',name:'Java Spring Boot',runtime:'Java 25',buildTool:'Maven',runCommand:'mvn spring-boot:run',buildCommand:'mvn package',apiBaseUrl:'http://127.0.0.1:8080',orm:'Spring Data JPA / Hibernate',database:'SQLite',unit:['JUnit 5'],previewUrl:'http://127.0.0.1:8080'};
- const context=vm.createContext({activeId:'p',techStacks:[react,spring],projects:[],architectServerSnapshot:{running:false,healthy:false},architectServerSnapshotProjectId:'',document:{createElement:()=>new Element()},$:id=>elements[id]});
+ const context=vm.createContext({activeId:'p',techStacks:[react,spring],projects:[],architectServerSnapshot:{running:false,healthy:false},architectServerSnapshotProjectId:'',window:new EventTarget(),document:{createElement:()=>new Element()},$:id=>elements[id]});
  vm.runInContext(source,context);
  return {context,elements};
 }

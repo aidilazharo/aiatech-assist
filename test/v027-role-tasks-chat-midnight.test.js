@@ -43,8 +43,8 @@ test('completed checklist and Jira issue disappear from refreshed daily tasks',(
 test('BA requirements and PM shared Jira coordination remain role-specific',()=>{
  const activity={jiraAvailable:true,risk:{blockers:[{key:'TC-758'}]},
   inProgress:[{key:'TC-758'}]};
- const ba=brief.build({roleId:'business-analyst',roleName:'Business Analyst',
-  now:day,activity,config,requirements:[{id:'BR-008',status:'Draft'}]});
+ const ba=brief.build({roleId:'business-analyst',roleName:'Business Analyst',identity:{accountId:'ba-a'},
+  now:day,activity,config,requirements:[{id:'BR-008',status:'Draft',ownerId:'ba-a'}]});
  const pm=brief.build({roleId:'project-manager',roleName:'Project Manager',
   now:day,activity,config});
  assert.deepEqual(ba.todayActions.map(x=>x.label),['Continue BR-008']);
