@@ -37,6 +37,26 @@ async function requireFreePorts(endpoints,{portBound=tcpBound}={}) {
     if(await portBound(url)) throw Error(`Local port ${new URL(url).port||80} is already occupied (${url}). Stop the existing application in Solution Architect or another terminal, then select Retry Local Server. The extension will not confuse a previous server with the generated BR application.`);
   }
 }
+// Reuse the same allocator as Solution Architect. The catalog URLs are
+// preferences, not exclusive reservations. Never stop a foreign listener.
+async function allocateRuntimeEndpoints(previewUrl,apiBaseUrl='',options={}){
+  const original=healthEndpoints(previewUrl,apiBaseUrl);
+  const allocator=options.allocator||require('./architect-stack-bootstrap');
+  const preferred=original[0].url;
+  const selection=original.length>1
+    ?await allocator.chooseAvailableRuntimePorts(preferred,original[1].url,options)
+    :await allocator.chooseAvailablePreviewUrl(preferred,options);
+  const preview=localhostUrl(selection.url);
+  if(!preview)throw Error('Invalid allocated preview URL.');
+  const apiPort=original.length>1?Number(selection.apiPort):null;
+  if(apiPort!==null&&(!Number.isInteger(apiPort)||apiPort<1||apiPort>65535||apiPort===Number(new URL(preview).port)))throw Error('Invalid allocated API port.');
+  let apiUrl='';
+  if(apiPort!==null){
+    const api=new URL(original[1].url);api.port=String(apiPort);apiUrl=api.href;
+  }
+  const endpoints=healthEndpoints(preview,apiUrl);
+  return {previewUrl:preview,apiPort,apiUrl,endpoints,changed:preview!==preferred||(apiPort!==null&&apiPort!==Number(new URL(original[1].url).port))};
+}
 function insideWorktree(worktree,cwd) {
   if(!worktree||!cwd)return false;
   const relative=path.relative(path.resolve(worktree),path.resolve(cwd));
@@ -89,4 +109,4 @@ async function waitForGeneratedServer({endpoints,worktree,pid,readServer,fetchIm
   }
   throw serverDiagnostic(`Generated BR server was started but did not pass health checks within ${Math.round(timeoutMs/1000)} seconds. Last check: ${last}.`,readServer());
 }
-module.exports={localhostUrl,healthEndpoints,tcpBound,requireFreePorts,insideWorktree,serverExitExplanation,isRepairableRuntimeFailure,waitForGeneratedServer};
+module.exports={localhostUrl,healthEndpoints,allocateRuntimeEndpoints,tcpBound,requireFreePorts,insideWorktree,serverExitExplanation,isRepairableRuntimeFailure,waitForGeneratedServer};
