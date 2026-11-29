@@ -143,6 +143,7 @@ test('checks display sequentially and each successful check disappears immediate
 
 function hostFixture(failures={}){
  const events=[],writes=[],progress=[],urls=[];
+ const secrets=new Map();
  const normalized=require('../src/projects').normalizeExtensionSettings;
  const context={
   startupSessionVerified:true,startupVerifiedSignature:'old',startupSetup:setup,extensionSettings:{},
@@ -173,7 +174,11 @@ function hostFixture(failures={}){
    return {};
   },
   sdlcCatalog:{normalizeConfig:c=>c,remoteInfo:async()=>({sha:'1234567890123456789012345678901234567890'})},
-  context:{globalState:{update:async()=>writes.push('setting')},secrets:{store:async()=>writes.push('secret')}},
+  context:{globalState:{update:async()=>writes.push('setting')},secrets:{
+   get:async key=>secrets.get(key),
+   store:async(key,value)=>{secrets.set(key,value);writes.push('secret');},
+   delete:async key=>{secrets.delete(key);writes.push('secret:delete');}
+  }},
   scheduleCatalogChecks:()=>{},pendingTests:{},catalogRemote:null,catalogLastCheck:'',catalogLastError:'',
   sha:value=>crypto.createHash('sha256').update(String(value)).digest('hex')
  };
