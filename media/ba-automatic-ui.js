@@ -612,7 +612,7 @@
    invoke('baPreparationState');
   }
   const baNew=get('baNewRequirement');
-  baNew.classList.remove('hidden');baNew.disabled=busy()||!!baBusyTask||discoveryImportBusy;
+  baNew.classList.remove('hidden');baNew.disabled=!activeId; // Independent creation is not an edit of the active cycle.
   if(state?.preview?.revision===brState.revision){
    brPlanRevision=state.preview.revision;
    jiraPreviewIssueTypes=state.preview.issueTypes;
