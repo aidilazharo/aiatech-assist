@@ -195,3 +195,38 @@ test('non-overlapping manual discovery edits merge, same-answer and concurrent r
  await assert.rejects(a.editAnswer(x.pageId,beforeReview.revision,patch(beforeReview,keys[0],'Stale edit'),'a'),/review or BR revision changed/);
  assert.equal((await a.read(x.pageId)).state.review.text,'Concurrent review');
 });
+
+test('logical Jira preview and approval are isolated, revision-bound and never publish',async()=>{
+ const preview=require('../src/ba-independent-jira-preview');
+ const {store}=fixture(),a=store('a'),b=store('b');
+ let x=await a.create();const y=await b.create();
+ x=await a.attach(x.pageId,x.revision,'source.pdf',bytes);
+ x=await a.save(x.pageId,x.revision,'discovery',{answers});
+ x=await a.save(x.pageId,x.revision,'review',{text:'Reviewed'});
+ x=await a.save(x.pageId,x.revision,'confirm-review');
+ x=await a.save(x.pageId,x.revision,'generate',{requirements:[requirement]});
+ const plan=preview.prepare(x.state);
+ assert.equal(plan.assessment.eligible,true);
+ assert.equal(plan.items[0].path,x.state.requirements[0].id);
+ assert.match(plan.items[0].marker,/^atgv-[a-f0-9]{24}$/);
+ assert.match(preview.markdown(x.state,plan),/not published/);
+ await assert.rejects(a.save(x.pageId,x.revision,'approve-jira-plan',{binding:plan.binding,warningsAccepted:true}),/stale/);
+ await assert.rejects(b.save(x.pageId,x.revision,'prepare-jira',{binding:plan.binding}),/Read-only/);
+ x=await a.save(x.pageId,x.revision,'prepare-jira',{binding:plan.binding});
+ assert.equal(progress(x.state),85);
+ await assert.rejects(a.save(x.pageId,x.revision,'approve-jira-plan',{binding:plan.binding}),/acknowledge/);
+ x=await a.save(x.pageId,x.revision,'approve-jira-plan',{binding:plan.binding,warningsAccepted:true});
+ assert.equal(progress(x.state),90);
+ assert.equal(status(x.state),'Jira plan approved · publication pending');
+ assert.deepEqual((await b.read(y.pageId)).state,y.state);
+ x=await a.save(x.pageId,x.revision,'discovery',{answers:{...answers,scope:'New scope'}});
+ assert.equal(x.state.jiraPlan,undefined);assert.equal(x.state.jiraPlanApproval,undefined);
+});
+test('logical Jira preview rejects duplicate child paths',()=>{
+ const preview=require('../src/ba-independent-jira-preview');
+ const feature={id:'F-001',title:'Feature',description:'Feature description',stories:[]};
+ const state={projectId:'demo',id:'BR-DRAFT-test',ownerId:'a',source:{checksum:'a'.repeat(64)},answers,review:{confirmed:true},requirements:[{...requirement,id:'BR-DRAFT-test/R-001',features:[feature,feature]}]};
+ const plan=preview.prepare(state);
+ assert.equal(plan.assessment.eligible,false);
+ assert.ok(plan.assessment.errors.some(x=>/Duplicate/.test(x.problem)));
+});
