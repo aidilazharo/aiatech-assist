@@ -6118,7 +6118,7 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
      const delta=developerTdd.guardManifest(complementRaw,{kind:'code',allowEmpty:true});
      if(delta.files.some(file=>draft.isFrontendFile(file,frontendRoots)))throw Error('Complementary backend response must not replace the focused frontend.');
      if(!delta.files.length){
-      const claimed=JSON.parse(String(complementRaw||'').trim().replace(/^```(?:json)?\\s*/i,'').replace(/\\s*```$/,''));
+      const claimed=JSON.parse(String(complementRaw||'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));
       if(typeof claimed.summary!=='string'||claimed.summary.trim().length<25)throw Error('An empty complementary manifest requires an explicit existing API/persistence explanation.');
       await progress('code','Complementary model reports no backend changes needed; API behavior remains untested.');
      }
