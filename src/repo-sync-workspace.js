@@ -11,9 +11,9 @@ const repoCredentials=require('./repo-sync-credentials');
 const releasePublisher=require('./repo-sync-release-publisher');
 const {createQueue}=require('./repo-sync-release-queue');
 let releaseQueue=null,releaseQueueTimer=null,releasePanelPost=null;
-function startReleaseSync({preferences,secrets,onLog=()=>{}}){
+function startReleaseSync({preferences,secrets,sharedCredential,workspaceScope,onLog=()=>{}}){
  if(releaseQueueTimer)clearInterval(releaseQueueTimer);
- releaseQueue=createQueue({preferences,secrets,onLog,onChange:items=>{void releasePanelPost?.({type:'releaseQueueStatus',items});}});
+ releaseQueue=createQueue({preferences,secrets,sharedCredential,workspaceScope,onLog,onChange:items=>{void releasePanelPost?.({type:'releaseQueueStatus',items});}});
  const tick=()=>releaseQueue.tick().catch(error=>onLog('Workspace release queue: '+String(error?.message||error).slice(0,160)));
  void tick();releaseQueueTimer=setInterval(tick,60*60*1000);releaseQueueTimer.unref?.();
  return {dispose(){clearInterval(releaseQueueTimer);releaseQueueTimer=null;releaseQueue=null;}};
@@ -353,7 +353,7 @@ initProfile('extension');initProfile('library');initProfile('project');
  const profiles=html.replace(form,'<section class="sync-profile"><h2>ATGV Extension</h2>'+form+'</section><section class="sync-profile"><h2>SDLC Library</h2>'+library+'</section><section class="sync-profile"><h2>Project Repository</h2>'+project+'</section>');
  return profiles.replaceAll('__CSP__',escapeHtml(csp).replaceAll('&#39;',"'")).replaceAll('__NONCE__',escapeHtml(nonce)).replaceAll('__VERSION__',escapeHtml(version));
 }
-function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null,workspaceRoot='',describePr=async()=>'',planSync=async()=>null,testConnection=repoCredentials.verifyConnection,onWorkflowEvent=async()=>null}={}){
+function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null,workspaceRoot='',sharedCredential=async()=>'',describePr=async()=>'',planSync=async()=>null,testConnection=repoCredentials.verifyConnection,onWorkflowEvent=async()=>null}={}){
  if(panel){panel.reveal();return panel;}
  const current=vscode.window.createWebviewPanel('atgvAssist.workspace','ATGV: Workspace',vscode.ViewColumn.One,{enableScripts:true,retainContextWhenHidden:true});
  panel=current;
@@ -456,6 +456,10 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
   if(!secrets?.get||!secrets?.store)throw Error('VS Code SecretStorage is required to protect GitHub PATs.');
   const key=patKey(kind,repo),saved=repo.token?null:await secrets.get(key);
   let token=repo.token||saved;
+  if(!token){
+   const shared=await sharedCredential();
+   if(shared)return {key,token:shared,save:false,shared:true};
+  }
   if(!token){
    token=await vscode.window.showInputBox({title:'GitHub '+kind+' PAT',prompt:'Enter the PAT for '+repo.name+'. ATGV stores it encrypted only after a successful access test.',password:true,ignoreFocusOut:true,validateInput:value=>value&&value.trim().length>=20?null:'Enter a PAT of at least 20 characters.'});
    if(!token)throw Error(kind+' PAT entry was cancelled. Nothing was copied.');
@@ -636,7 +640,7 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
     try{
      if(!releaseQueue)throw Error('Release queue is unavailable.');
      const prNumber=Number(new URL(createdPr).pathname.split('/').pop());
-     await releaseQueue.enqueue({source,destination,prNumber,tag:outcome.releaseTag});
+     await releaseQueue.enqueue({source,destination,prNumber,tag:outcome.releaseTag,sharedSource:sourceCredentials.shared===true,sharedDestination:destinationCredentials.shared===true});
      releaseNotice='\nRelease queued for automatic publication after merge.';
      void releaseQueue.tick().catch(error=>onLog('Workspace release queue: '+sanitize(error,[sourcePat,destPat])));
     }catch(error){releaseNotice='\nPR was created, but automatic release queue failed: '+sanitize(error,[sourcePat,destPat]);}
