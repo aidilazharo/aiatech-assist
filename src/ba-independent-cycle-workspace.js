@@ -146,7 +146,7 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
       if(!question)break;
       const answer=await vscode.window.showInputBox({prompt:question.label,value:s.answers[question.key],ignoreFocusOut:true,validateInput:v=>v.length>discovery.MAX_ANSWER_LENGTH?'Answer too long':undefined});
       if(answer===undefined)break;
-      row=await store.save(row.pageId,row.revision,'discovery',{answers:{...s.answers,[question.key]:answer}},actor);break;
+      row=await store.editAnswer(row.pageId,row.revision,{key:question.key,value:answer,previousValue:s.answers[question.key],sourceChecksum:s.source.checksum,sourceHistoryLength:(s.sourceHistory||[]).length,baseUnreviewed:!s.review&&!s.requirements.length},actor);break;
      }
      case 'review':row=await review(row);break;
      case 'confirm':
