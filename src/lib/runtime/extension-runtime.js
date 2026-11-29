@@ -5932,7 +5932,18 @@ async function launchGeneratedBrServer(run,project,progress,check){
   endpoints,worktree:run.worktree,pid:started.pid,readServer:developerGit.localLogs,signal:run.abort.signal,
   onUpdate:async state=>{check();await progress('verify',state.message,{serverLogs:state.serverLogs});}
  });
- check();run.previewUrl=proof.url;run.status='verified';
+ check();run.previewUrl=proof.url;
+ if(run.visualHandoff?.length){
+  await progress('verify','Comparing rendered approved UI component at desktop, tablet and mobile widths…');
+  run.visualRegression=await require('../../developer-visual-regression').verify({worktree:run.worktree,url:proof.url,apiUrl:run.apiUrl,handoff:run.visualHandoff,frontendRoots:await require('../../developer-final-ui').frontendRoots(run.worktree),check,onResult:async result=>{
+   await progress('verify','Visual comparison '+result.viewport.width+'px · '+result.status,{visualComparison:result});
+  }});
+  const visual=run.visualRegression;
+  try{await projectDiagnosticArtifacts.appendDiagnostic(path.dirname(registry.fileFor(run.projectId)),run.projectId,'software-developer',{stage:'visual-regression',action:'compare-approved-component',status:visual.status==='mismatch'?'failed':visual.status==='passed'?'success':'warning',details:'BR '+run.brId+'; '+visual.status+'; '+JSON.stringify(visual.checks).slice(0,6500)+'; '+(visual.reason||'')});}catch(error){report('Visual regression diagnostics: '+error.message);}
+  if(visual.status==='mismatch'){const error=Error('Approved UI visual comparison failed. Review the rendered component differences before completing development.');error.code='UI_VISUAL_MISMATCH';throw error;}
+  await progress('verify',visual.status==='passed'?'Approved shared component pixel comparison passed at all three viewport sizes.':'Visual comparison not verified: '+(visual.reason||visual.status)+'. HTTP and functional checks do not establish visual equivalence.',{visualRegression:visual});
+ }
+ run.status='verified';
  developerBrLast={...run,abort:null};
  await progress('complete',`Generated BR application is running at ${proof.url} (PID ${proof.pid}). ${proof.apiVerified?'Frontend and API':'Application'} HTTP health verified. Review the actual user flows and acceptance criteria before Jira completion.`,{
   files:run.files,evidence:run.evidence,architecture:await developerBRArchitecture.inspect(run.worktree,run.files),worktree:run.worktree,branch:run.branch,previewUrl:proof.url,serverLogs:proof.serverLogs,canRetry:true,summary:run.summary||''
@@ -6395,6 +6406,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   }
   const sharedUi=require('../../developer-approved-ui');
   const approvedUiFiles=await sharedUi.prepare(run.worktree,approvedDesignHandoff,await require('../../developer-final-ui').frontendRoots(run.worktree));
+  run.visualHandoff=approvedUiFiles.length?sharedUi.supported(approvedDesignHandoff):[];
   run.files=[...new Set([...run.files,...approvedUiFiles])];record.codeFiles=[...new Set([...(record.codeFiles||[]),...approvedUiFiles])];
   if(approvedUiFiles.length)await progress('plan','Installed or verified '+approvedUiFiles.length+' protected approved frontend files in the isolated TDD worktree.');
   await progress(resuming?'repair':'plan','Building the unified project artifacts for BA, SA, UI/UX and Developer before development planning…');
@@ -7090,7 +7102,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    await progress('local','Runtime repair passed fresh unit tests and build. Restarting the generated server for real HTTP verification…',{evidence:run.evidence,files:run.files});check();
    await launchGeneratedBrServer(run,project,progress,check);
   }
-  if(run.status==='verified'){if(approvedUiFiles.length){const finalShared=await require('../../developer-final-ui').inspect(run.worktree,approvedDesignHandoff);if(!finalShared.passed||finalShared.skipped)throw Error('Approved shared UI failed final completion inspection: '+finalShared.issues.join('; '));}await capture();record.completedCommit=await revisionBaseline.saveCompleted(record,{worktree:run.worktree,storageRoot:path.join(recoveryBase,'developer-br-worktrees',projectId)});record.status='complete';await save('complete');if(fromInitial||record.codeFiles?.length)await context.workspaceState.update('developer.initial.'+projectId+'.'+brId,undefined);}
+  if(run.status==='verified'){record.visualRegression=run.visualRegression||{status:'not-applicable',passed:null,checks:[]};if(approvedUiFiles.length){const finalShared=await require('../../developer-final-ui').inspect(run.worktree,approvedDesignHandoff);if(!finalShared.passed||finalShared.skipped)throw Error('Approved shared UI failed final completion inspection: '+finalShared.issues.join('; '));}await capture();record.completedCommit=await revisionBaseline.saveCompleted(record,{worktree:run.worktree,storageRoot:path.join(recoveryBase,'developer-br-worktrees',projectId)});record.status='complete';await save('complete');if(fromInitial||record.codeFiles?.length)await context.workspaceState.update('developer.initial.'+projectId+'.'+brId,undefined);}
  }catch(error){
   const attention=!abort.signal.aborted&&error?.code==='TDD_REPAIR_BLOCKED';
   run.status=abort.signal.aborted?'stopped':attention?'needs-attention':'failed';developerBrLast={...run,abort:null};
