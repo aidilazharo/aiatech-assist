@@ -20,9 +20,32 @@ test('ambiguous identical filenames do not invent uploader identity',()=>{
  const [row]=h.byDocument([group],[ref('BR-001','TC-1')],[]);
  assert.equal(row.uploaderUnknown,true);assert.deepEqual(row.uploaders,[]);
 });
-test('document groups appear above All Jira Project Items and reuse existing modals',()=>{
+test('owner groups appear above All Jira Project Items and reuse the BR modal',()=>{
  const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'src/lib/webview/dashboard-html.js'),'utf8'),ui=fs.readFileSync(path.join(root,'media/start.js'),'utf8');
  assert.ok(html.indexOf('id="baDocumentGroupsSection"')<html.indexOf('id="baJiraInventorySection"'));
  assert.match(ui,/renderBADocumentGroups\(groups,combined.refs,inScope\?jiraInventoryItems:\[\]\)/);
- assert.match(ui,/openBARequirementModal\(entry.ref,true\)/);
+ const renderer=ui.slice(ui.indexOf('function renderBADocumentGroups('),ui.indexOf('function renderBAJiraInventory()'));
+ assert.match(renderer,/openBARequirementModal\(entry.ref\)/);
+ assert.match(renderer,/card.open=false/);
+ assert.match(renderer,/Business Requirements: /);
+ assert.doesNotMatch(renderer,/Uploader:|Jira only|Original document unavailable|ba-view-br-answers|ba-view-jira|group.entries.length|expanded.has/);
+ const makeNode=(tag)=>({tag,children:[],dataset:{},append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[]},addEventListener(type,fn){this[type]=fn}});
+ const rootNode=makeNode('div'),opened=[];
+ const refs=[{scopeId:'jira:TC-1'},{scopeId:'jira:TC-2'},{scopeId:'jira:TC-3'}];
+ const docs=[{entries:[{owner:'Owner A',title:'One',ref:refs[0]},{owner:'Owner B',title:'Two',ref:refs[1]}]},{entries:[{owner:'Owner A',title:'Three',ref:refs[2]}]}];
+ const render=new Function('
+});
+,'activeId','baOwnerState','ATGVCompletedBRHistory','document','brElement','openBARequirementModal',renderer+'\\nreturn renderBADocumentGroups;')(
+  ()=>rootNode,'project',null,{byDocument:()=>docs},{createElement:makeNode},(tag,cls,text)=>Object.assign(makeNode(tag),{className:cls,text}),ref=>opened.push(ref));
+ render([],[],[]);
+ assert.equal(rootNode.children.length,2);
+ const [first,second]=rootNode.children;
+ assert.equal(first.children[0].children[0].text,'Business Requirements: Owner A');
+ assert.equal(second.children[0].children[0].text,'Business Requirements: Owner B');
+ assert.equal(first.open,false);
+ assert.equal(first.children[1].children.length,2);
+ const row=first.children[1].children[0];
+ assert.equal(row.children.length,1);row.children[0].click();
+ assert.deepEqual(opened,[refs[0]]);
+ first.open=true;render([],[],[]);assert.equal(rootNode.children[0].open,false);
 });
