@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const crypto=require('node:crypto');
-const {CycleStore,status,progress}=require('../src/ba-independent-cycle-store');
+const {CycleStore,status,progress,sharedProjectId}=require('../src/ba-independent-cycle-store');
 const {QUESTIONS}=require('../src/ba-discovery');
 const clone=x=>structuredClone(x);
 function fixture(){
@@ -113,4 +113,28 @@ test('cached or offline account cannot create, and failed attachment verificatio
  const corrupt=new CycleStore({projectId:'demo',spaceId:'1',identity:async()=>({me:'a',scope:'jira-confluence'}),...io,download:async()=>Buffer.from('different data')});
  await assert.rejects(corrupt.attach(x.pageId,x.revision,'source.pdf',bytes),/verified/);
  assert.equal((await a.read(x.pageId)).state.source,null);
+});
+
+test('shared scope is independent of local project names and isolates different remote projects and spaces',()=>{
+ const scope=sharedProjectId('https://demo.atlassian.net','101','https://demo.atlassian.net/wiki','202');
+ assert.equal(scope,sharedProjectId('https://DEMO.atlassian.net/','101','https://demo.atlassian.net/wiki/','202'));
+ assert.notEqual(scope,sharedProjectId('https://demo.atlassian.net','102','https://demo.atlassian.net/wiki','202'));
+ assert.notEqual(scope,sharedProjectId('https://demo.atlassian.net','101','https://demo.atlassian.net/wiki','203'));
+ assert.notEqual(scope,sharedProjectId('https://other.atlassian.net','101','https://demo.atlassian.net/wiki','202'));
+ assert.throws(()=>sharedProjectId('https://demo.atlassian.net','TC','https://demo.atlassian.net/wiki','202'),/numeric/);
+});
+test('replacing one BR source preserves its verified original and does not modify another cycle',async()=>{
+ const {store,files}=fixture(),a=store('a'),b=store('b');
+ let x=await a.create();const y=await b.create();
+ x=await a.attach(x.pageId,x.revision,'old.pdf',bytes);
+ const old=x.state.source;
+ x=await a.save(x.pageId,x.revision,'discovery',{answers});
+ await assert.rejects(a.attach(x.pageId,x.revision,'same.pdf',bytes,'a',{replace:true}),/identical bytes/);
+ await assert.rejects(b.attach(x.pageId,x.revision,'other.pdf',Buffer.from('new verified document'),'b',{replace:true}),/Read-only/);
+ x=await a.attach(x.pageId,x.revision,'updated.pdf',Buffer.from('updated verified document'),'a',{replace:true});
+ assert.equal(x.state.sourceHistory[0].checksum,old.checksum);
+ assert.deepEqual(files.get(x.pageId).get(old.attachment),bytes);
+ assert.equal(x.state.review,null);
+ assert.equal(Object.values(x.state.answers).some(Boolean),false);
+ assert.deepEqual((await b.read(y.pageId)).state,y.state);
 });
