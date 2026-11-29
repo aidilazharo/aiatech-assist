@@ -1071,6 +1071,24 @@
       ]
     },
     {
+      "id": "MAINT-STYLE-001",
+      "priority": "P3",
+      "area": "quality",
+      "title": "Finish repository-wide source formatting and function-purpose comments in extension and Library",
+      "status": "pending",
+      "acceptance": [
+        "Inventory first-party authored source in both repositories by language; exclude upstream vendor, minified, generated, lock and checksum-managed files. Use parser-based formatting and preserve public contracts and source-sensitive tests.",
+        "Add or verify an accurate one-sentence purpose comment for each authored function and method; preserve existing useful comments. Resume from the already formatted bootstrap.js, version-policy.mjs and plan.mjs rather than repeating work.",
+        "Run complete extension test groups, UI generator check and VSIX packaging plus Library catalog, webview, harness and affected scaffold compiler/test checks; repair actual regressions without changing acceptance tests.",
+        "Review diffs and push bounded verified source batches to main only when authorized, without changing release versions. Remove this task only after both repositories meet the formatting and comment coverage and verification criteria."
+      ],
+      "dependsOn": [],
+      "sources": [
+        "https://github.com/aidilazharo/aiatech-assist/blob/main/docs/development-manual/README.md",
+        "https://github.com/aidilazharo/tech-stacks-skills/blob/main/docs/development-manual/README.md"
+      ]
+    },
+    {
       "id": "UI-38",
       "priority": "P4",
       "area": "quality",
