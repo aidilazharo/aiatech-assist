@@ -1791,27 +1791,27 @@ function renderBRLink(item){
 }
 function renderBADocumentGroups(groups,refs,issues){
  const root=$('baDocumentGroupsList');if(!root)return;
- const project=activeId||'',same=root.dataset.projectId===project;
- const expanded=new Set(same?[...root.querySelectorAll('details[data-document-group][open]')].map(node=>node.dataset.documentGroup):[]);
- root.dataset.projectId=project;root.replaceChildren();
- if(!project)return;
+ root.dataset.projectId=activeId||'';root.replaceChildren();
+ if(!activeId)return;
  const owners=baOwnerState?.me&&!baOwnerState.cached&&!baOwnerState.offline&&baOwnerState.scope==='jira-confluence'?baOwnerState.documents||[]:[];
  const documents=ATGVCompletedBRHistory.byDocument(groups,refs,issues,owners);
- if(!documents.length){root.append(brElement('p','muted','No published Business Requirements with available source evidence.'));return;}
- const names=(values,unknown)=>[...values,...(unknown?['Not available']:[])].join(', ')||'Not available';
- for(const group of documents){
-  const card=document.createElement('details');card.className='ba-completed-br-section ba-document-group';card.dataset.documentGroup=group.key;card.open=expanded.has(group.key);
+ const byOwner=new Map();
+ for(const {entries} of documents){
+  for(const entry of entries){
+   const owner=entry.owner||'';
+   if(!byOwner.has(owner))byOwner.set(owner,[]);
+   byOwner.get(owner).push(entry);
+  }
+ }
+ if(!byOwner.size){root.append(brElement('p','muted','No published Business Requirements.'));return;}
+ for(const [owner,entries] of [...byOwner].sort(([a],[b])=>Number(!a)-Number(!b)||a.localeCompare(b))){
+  const card=document.createElement('details');card.className='ba-completed-br-section ba-document-group';card.dataset.documentGroup=owner;card.open=false;
   const heading=brElement('summary','ba-completed-br-heading');
-  const title=brElement('div','ba-document-group-title');
-  title.append(brElement('strong','ba-completed-br-title',group.title),brElement('small','muted','Uploader: '+names(group.uploaders,group.uploaderUnknown)+' · Owner: '+names(group.owners,group.ownerUnknown)));
-  heading.append(title,brElement('span','ba-completed-br-meta',group.entries.length+' BR'+(group.entries.length===1?'':'s')));card.append(heading);
+  heading.append(brElement('strong','ba-completed-br-title','Business Requirements: '+(owner||'Unknown owner')));card.append(heading);
   const body=brElement('div','ba-completed-br-body ba-document-group-rows');
-  for(const entry of group.entries){
+  for(const entry of entries){
    const row=brElement('div','ba-document-group-row');
    const open=brElement('button','secondary ba-document-group-open',entry.title);open.type='button';open.addEventListener('click',()=>openBARequirementModal(entry.ref));row.append(open);
-   row.append(brElement('small','muted',(entry.revision?'Approved R'+entry.revision:'Jira only')+' · Owner: '+(entry.owner||'Not available')));
-   const answers=baIconAction(brElement('button','secondary ba-view-br-answers'),'▤','View saved discovery answers');answers.type='button';answers.disabled=!entry.ref.hasAnswers;answers.addEventListener('click',()=>openBARequirementModal(entry.ref,true));row.append(answers);
-   const jira=baIconAction(brElement('button','secondary ba-view-jira'),'↗','View Jira items');jira.type='button';jira.disabled=!entry.ref.rootKey;jira.addEventListener('click',()=>openBRJiraInventory(entry.ref.scopeId));row.append(jira);
    body.append(row);
   }
   card.append(body);root.append(card);
