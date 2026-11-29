@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "atgv-active-implementation-backlog",
   "scope": "extension",
-  "baseline": "868d2f80e1b5bdfded7ff6eaae572a20480e093c",
+  "baseline": "a07d9af71513ef57cbe77fbc97a1eff6d96dd0de",
   "updated": "2026-11-30",
   "purpose": "Single active source-only list of remaining implementation and verification tasks. Historical documents are evidence, not competing task queues.",
   "priorityDefinitions": {
@@ -26,29 +26,33 @@
     "Remove an item only after its complete acceptance criteria are verified; remove its ID from remaining dependency arrays in the same change. Git history is the completion archive. Do not keep completed rows in the active JSON.",
     "Maintain unique stable IDs, valid dependencies, priority order, concise acceptance criteria and sources. Update this file with each verified source change.",
     "Direct authorized development pushes target main without changing the release version; follow configured release automation and repository protection. Never force-push.",
-    "Never place credentials, personal documents or raw sensitive logs here. Keep this file source-only and exclude it from VSIX, release ZIP and git archive. Use sparse checkout if a working-tree clone must omit it."
+    "Never place credentials, personal documents or raw sensitive logs here. Keep this file source-only and exclude it from VSIX, release ZIP and git archive. Use sparse checkout if a working-tree clone must omit it.",
+    "When a task is partially implemented, narrow its acceptance list to outstanding work or set verification_pending; do not re-add completed implementation as new tasks. Record concise evidence in commit messages or historical notes, not a second active backlog."
   ],
   "sourceNotes": [
     "Existing .memory/ATGV-UIUX-IMPLEMENTATION.md tracker has no fully verified items at baseline; its bounded-recovery implementation is retained only as verification work.",
     "Historical audit completed rows are excluded; old partial rows are merged into current tasks where still applicable. Historical failures are not assumed current.",
-    "Live administrative setup and publication need authorized test resources; no production mutation is requested by this backlog."
+    "Live administrative setup and publication need authorized test resources; no production mutation is requested by this backlog.",
+    "2026-11-30 consolidation: shared single-field CRUD, protected source installation, versioned renderer snapshots, visual comparison, evidence store, strict visual gate and bounded CSS repair already have implementation on main. Only remaining integration, gaps and real verification are queued; do not recreate these modules. Source-level/mock checks do not satisfy live acceptance."
   ],
   "tasks": [
     {
       "id": "BUILD-001",
       "priority": "P0",
       "area": "quality",
-      "title": "Repair and verify current publisher integration failures",
-      "status": "in_progress",
+      "title": "Verify publisher/build repairs on current main and resolve remaining failures",
+      "status": "verification_pending",
       "acceptance": [
-        "Reproduce current failures in test/v150-jira-publish-controlled-api.test.js; fix module resolution in extracted runtime fixture without bypassing numbering guard.",
-        "Verify exact current main with full CI; reconcile open repair issues #176 and #165 only after evidence."
+        "Run the actual controlled Jira publisher test and complete current-main CI; only repair reproducible remaining failures. The fixture repair is already committed; do not repeat it.",
+        "Issue #176 is closed; reconcile still-open #165 against fresh build evidence. Do not weaken tests or numbering protection."
       ],
       "dependsOn": [],
       "sources": [
         "https://github.com/aidilazharo/aiatech-assist/actions/runs/46282842208",
         "https://github.com/aidilazharo/aiatech-assist/issues/176",
-        "https://github.com/aidilazharo/aiatech-assist/issues/165"
+        "https://github.com/aidilazharo/aiatech-assist/issues/165",
+        "https://github.com/aidilazharo/aiatech-assist/commit/868d2f80e1b5bdfded7ff6eaae572a20480e093c",
+        "https://github.com/aidilazharo/aiatech-assist/commit/3a79a9988232c10e033f404717ead5898ecee446"
       ]
     },
     {
@@ -369,6 +373,143 @@
       ]
     },
     {
+      "id": "UXDEV-001",
+      "priority": "P0",
+      "area": "ux-developer",
+      "title": "Provision and verify compatible local browser tooling",
+      "status": "pending",
+      "acceptance": [
+        "Reuse verified Playwright and Chromium; provision missing compatible tooling through the existing authorized online dependency workflow on Windows, macOS and Linux, without mandatory offline packages or unapproved dependency changes.",
+        "Verify the browser can launch from each approved frontend root; report actionable failures and never bypass the mandatory visual gate."
+      ],
+      "dependsOn": [
+        "BUILD-001"
+      ],
+      "sources": [
+        "src/developer-visual-regression.js",
+        "src/stack-dependency-helper.js"
+      ]
+    },
+    {
+      "id": "UXDEV-002",
+      "priority": "P0",
+      "area": "ux-developer",
+      "title": "Verify existing shared CRUD and immutable renderer integration",
+      "status": "verification_pending",
+      "acceptance": [
+        "Execute actual Node tests for shared CRUD, pinned contracts, renderer snapshots, protected worktree integration and visual evidence; verify an older approved renderer remains byte-identical after an upgrade.",
+        "Validate approved-source tamper detection, nested frontend packages and actual browser rendering. Preserve the existing versioned renderer; implement only proven gaps."
+      ],
+      "dependsOn": [
+        "BUILD-001"
+      ],
+      "sources": [
+        "src/ux-approved-snapshot.js",
+        "src/developer-approved-ui.js",
+        "test/ux-shared-crud-component.test.js",
+        "test/developer-approved-ui.test.js",
+        "https://github.com/aidilazharo/aiatech-assist/commit/8b2f8cdb5772682d3b60a6a96d0d020a59ab3ac4"
+      ]
+    },
+    {
+      "id": "UXDEV-003",
+      "priority": "P0",
+      "area": "ux-developer",
+      "title": "Integrate actual repository application shell into Designer preview",
+      "status": "pending",
+      "acceptance": [
+        "Render the existing verified project shell, navigation, design system and approved screen at the same route in an isolated runnable Designer preview with synthetic data.",
+        "Do not replace the repository shell with an independent layout; preserve unrelated routes and record explicit unsupported cases."
+      ],
+      "dependsOn": [
+        "UXDEV-002"
+      ],
+      "sources": [
+        "src/project-ux-prototype.js",
+        "src/ux-prototype-export.js",
+        "src/developer-approved-ui.js"
+      ]
+    },
+    {
+      "id": "UXDEV-004",
+      "priority": "P0",
+      "area": "ux-developer",
+      "title": "Deterministic route integration and live API provider verification",
+      "status": "pending",
+      "acceptance": [
+        "Discover the real frontend entry and route; integrate the approved component using supported framework-specific transforms rather than independently regenerating its layout.",
+        "Derive data-provider bindings from approved API contracts, verify CRUD persistence, errors and retry behavior with isolated test data; prohibit mock-only production providers."
+      ],
+      "dependsOn": [
+        "UXDEV-002"
+      ],
+      "sources": [
+        "src/developer-approved-ui.js",
+        "src/ux-frontend-code.js",
+        "src/developer-final-ui.js"
+      ]
+    },
+    {
+      "id": "UXDEV-005",
+      "priority": "P0",
+      "area": "ux-developer",
+      "title": "Protect approved frontend through Git publication and merging",
+      "status": "pending",
+      "acceptance": [
+        "Verify the actual committed frontend and original approval identity before Developer delivery, PR merge and Jira completion, including protected worktree files, source hashes and current revision.",
+        "Reject tampering, stale approvals and unauthorized changes without bypassing branch protection; test each publication path."
+      ],
+      "dependsOn": [
+        "UXDEV-002"
+      ],
+      "sources": [
+        "src/git-handoff-coordinator.js",
+        "src/developer-approved-ui.js",
+        "src/developer-revision-baseline.js"
+      ]
+    },
+    {
+      "id": "UXDEV-006",
+      "priority": "P0",
+      "area": "ux-developer",
+      "title": "Preserve human-reviewed reference screenshots and assets",
+      "status": "pending",
+      "acceptance": [
+        "Capture synthetic-data screenshots during Designer review at desktop, tablet and mobile sizes; bind exact images, renderer, shell revision and assets to explicit human approval.",
+        "Preserve verified fonts, images, styles and asset dependencies across upgrades and shared handoff; validate hashes and avoid storing real personal records. Do not present regenerated Developer reference screenshots as human-reviewed baselines."
+      ],
+      "dependsOn": [
+        "UXDEV-001",
+        "UXDEV-003"
+      ],
+      "sources": [
+        "src/ux-approved-snapshot.js",
+        "src/visual-evidence-store.js",
+        "src/ux-design-pipeline.js"
+      ]
+    },
+    {
+      "id": "UXDEV-007",
+      "priority": "P0",
+      "area": "ux-developer",
+      "title": "Validate full-page visual parity against approved reference",
+      "status": "pending",
+      "acceptance": [
+        "Compare actual full application shell, navigation and approved screen at matched routes, viewports and synthetic states using human-reviewed reference screenshots.",
+        "Test empty, populated, loading, validation, error and retry states with isolated fixtures; preserve privacy, record evidence and fail closed on missing mandatory verification."
+      ],
+      "dependsOn": [
+        "UXDEV-001",
+        "UXDEV-003",
+        "UXDEV-004",
+        "UXDEV-006"
+      ],
+      "sources": [
+        "src/developer-visual-regression.js",
+        "src/visual-evidence-store.js"
+      ]
+    },
+    {
       "id": "BR-006",
       "priority": "P1",
       "area": "SDLC",
@@ -575,6 +716,86 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#20"
+      ]
+    },
+    {
+      "id": "UXDEV-008",
+      "priority": "P1",
+      "area": "ux-developer",
+      "title": "Resume visual verification and verify existing bounded repair",
+      "status": "in_progress",
+      "acceptance": [
+        "Resume from a verified unchanged TDD/build checkpoint after browser or dataset blockers, revalidate approval and source hashes, and finish the same completion workflow without rerunning already valid TDD.",
+        "Run real browser mismatch/repair/rollback tests for the existing stylesheet-only AI repair and strict viewport gate; verify evidence persists and retry cannot bypass completion."
+      ],
+      "dependsOn": [
+        "UXDEV-001",
+        "UXDEV-002"
+      ],
+      "sources": [
+        "src/developer-visual-regression.js",
+        "src/lib/runtime/extension-runtime.js",
+        "test/visual-evidence-store.test.js",
+        "https://github.com/aidilazharo/aiatech-assist/commit/4412a51d19c3b69cf9a7fcbc3a1aeafb2ee41901"
+      ]
+    },
+    {
+      "id": "UXDEV-009",
+      "priority": "P1",
+      "area": "ux-developer",
+      "title": "Route material design changes through explicit UI/UX reapproval",
+      "status": "pending",
+      "acceptance": [
+        "Detect intentional changes to approved visual source, assets and layout; create a new Designer revision and approval request, never silently alter an approved revision.",
+        "Invalidate affected Developer/visual evidence only, retain prior approved records and verify accepted/rejected change workflows."
+      ],
+      "dependsOn": [
+        "UXDEV-005",
+        "UXDEV-006"
+      ],
+      "sources": [
+        "src/ux-design-pipeline.js",
+        "src/ux-revision-comparison.js",
+        "src/developer-approved-ui.js"
+      ]
+    },
+    {
+      "id": "UXDEV-010",
+      "priority": "P1",
+      "area": "ux-developer",
+      "title": "Extend executable shared design beyond single-field React CRUD",
+      "status": "pending",
+      "acceptance": [
+        "Support complex forms, tables, dashboards, multiple screens and cumulative project designs using explicitly approved component contracts and shared executable source.",
+        "Implement and verify adapters for all five approved technology stacks without generic scaffold substitution; preserve existing application framework and accessibility."
+      ],
+      "dependsOn": [
+        "UXDEV-002",
+        "UXDEV-004"
+      ],
+      "sources": [
+        "src/ux-frontend-code.js",
+        "src/ux-screen-contract.js",
+        "src/project-ux-prototype.js"
+      ]
+    },
+    {
+      "id": "UXDEV-011",
+      "priority": "P1",
+      "area": "ux-developer",
+      "title": "Verify unified Designer and Developer visual diagnostics",
+      "status": "verification_pending",
+      "acceptance": [
+        "Verify persistent reference PNG and comparison manifest hashes, CSS differences, failed repair rollback evidence, unified log download and project/account isolation in real filesystem and extension sessions.",
+        "Reuse existing evidence store and download mechanisms; correct missing entries or unsafe paths only."
+      ],
+      "dependsOn": [
+        "UXDEV-008"
+      ],
+      "sources": [
+        "src/visual-evidence-store.js",
+        "src/developer-diagnostic-report.js",
+        "test/visual-evidence-store.test.js"
       ]
     },
     {
@@ -845,7 +1066,13 @@
         "Run full suite on final integrated code and relevant platforms; no failures or unexplained skips."
       ],
       "dependsOn": [
-        "BUILD-001"
+        "BUILD-001",
+        "UXDEV-005",
+        "UXDEV-007",
+        "UXDEV-008",
+        "UXDEV-009",
+        "UXDEV-010",
+        "UXDEV-011"
       ],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#38"
@@ -858,7 +1085,8 @@
       "title": "Live Cat Name CRUD E2E with screenshots",
       "status": "pending",
       "acceptance": [
-        "Execute authorized live Cat Name CRUD SDLC E2E with screenshots, separate accounts, republish and recovery."
+        "Execute authorized live Cat Name CRUD SDLC E2E with screenshots, separate accounts, republish and recovery.",
+        "Verify same approved Designer and Developer interface in the actual project shell, live CRUD behavior, responsive screenshot parity and reapproval after a material change."
       ],
       "dependsOn": [
         "BR-009",
