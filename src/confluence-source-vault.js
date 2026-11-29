@@ -53,7 +53,8 @@ async function snapshot(registry,projectId){
  const register=await brWorkflow.load(registry,projectId);
  const rawFile=path.join(root,'documents','requirements','br-register.json');
  const raw=await fs.readFile(rawFile,'utf8').catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
- const normalized=raw?JSON.parse(raw):cleanRecord(register);
+ // Without a saved register, load() synthesizes graph and traceability timestamps on every read.
+ const normalized=raw?JSON.parse(raw):cleanRecord({...register,canonical:null,traceability:null});
  const discovery=await fs.readFile(path.join(root,'documents','requirements','discovery-12.json'),'utf8').catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
  const docs=new Map();
  for(const entry of [...(register.sourceDocuments||[]),...(register.archivedSources||[]),...Object.values(register.sourceVersions||{}).filter(entry=>!['deleted-unused','deleted-everywhere','deleted'].includes(entry?.status))]){

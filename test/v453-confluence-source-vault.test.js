@@ -109,6 +109,37 @@ test('Confluence vault uploads every original and related project upload, then a
   assert.equal(await fs.readFile(path.join(other,'projects','demo','documents','ux','prototype.png'),'utf8'),'LOCAL CHANGE');
  }finally{global.fetch=previous;}
 }));
+test('a missing local register stays unchanged across restore checks as time advances',async t=>fixture(async({a,b})=>{
+ const remote=fakeConfluence(),previous=global.fetch;
+ global.fetch=remote.handle;
+ try{
+  const state=await br.load(a,'demo');
+  await br.write(a,'demo',state.revision,next=>{
+   next.brs=[{id:'BR-001',status:'draft',title:'Shared requirement',features:[]}];
+  });
+  const file=path.join(path.dirname(a.fileFor('demo')),'documents','ux','reference.png');
+  await fs.mkdir(path.dirname(file),{recursive:true});
+  await fs.writeFile(file,'VERIFIED ORIGINAL');
+  const sender=new ConfluenceSourceVault({registry:a,projectId:'demo',config,token:'test-token'});
+  assert.deepEqual((await sender.sync()).conflicts,[]);
+  const registerFile=path.join(path.dirname(b.fileFor('demo')),'documents','requirements','br-register.json');
+  await assert.rejects(fs.access(registerFile),{code:'ENOENT'});
+  t.mock.timers.enable({apis:['Date']});
+  const recipient=new ConfluenceSourceVault({registry:b,projectId:'demo',config,token:'test-token',
+   fetchImpl:(url,options)=>{
+    t.mock.timers.tick(1000);
+    return remote.handle(url,options);
+   }});
+  const result=await recipient.sync({mode:'pull'});
+  assert.equal(result.restored,true);
+  assert.equal(result.downloaded,1);
+  assert.deepEqual(result.conflicts,[]);
+  assert.equal((await br.load(b,'demo')).brs[0].title,'Shared requirement');
+ }finally{
+  t.mock.timers.reset();
+  global.fetch=previous;
+ }
+}));
 test('manifest rejects cross-project, cross-space, path traversal, and mismatched attachment identities',()=>{
  const raw={schema:1,projectId:'demo',spaceId:'55',register:{schema:1,brs:[],synced:{},links:{}},
   discovery:null,documents:[],files:[]};
