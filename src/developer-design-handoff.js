@@ -94,11 +94,12 @@ async function ticketDesignsForBr(root,register,brId,{approvedHash='',sharedReco
    interactions:(screen.interactions||[]).slice(0,24).map(x=>String(x).slice(0,260))
   }));
   if(!screens.length)continue;
+  require('./ux-approved-snapshot').validateRecord(record);
   result.push({kind:'ux-ticket',number:record.revisionNumber,sourceTicketKey:key,
    sourceStoryKey:storyKey,sourceBrId:String(record.sourceBrId||''),sharedVerified:shared,sourceTaskKeys:record.sourceTaskKeys||[],designReferenceHash:String(record.designReferenceHash||''),repositorySource:record.repositorySource||null,designFramework:record.repositorySource?.hasDesign?'repository':String(record.designFramework||'').slice(0,40),
    approvedBy:String(record.reviewedBy||'').slice(0,140),approvedAt:String(record.reviewedAt||''),
    title:`Approved UI/UX for ${record.sourceBrId||storyKey}`,summary:String(record.handoff?.summary||'').slice(0,1600),
-   screens,derivedVisualContract:screens.length===1&&record.repositorySource?.hasDesign?require('./ux-screen-contract').resolve(record.prototype.screens[0],record.repositorySource):null,flows:(record.flow?.nodes||[]).slice(0,16).map(node=>String(node.label||'').slice(0,160)),
+   screens,frontendSnapshot:record.prototype.screens.length===1?record.prototype.screens[0].frontendSnapshot||null:null,derivedVisualContract:screens.length===1&&record.repositorySource?.hasDesign?require('./ux-screen-contract').resolve(record.prototype.screens[0],record.repositorySource):null,flows:(record.flow?.nodes||[]).slice(0,16).map(node=>String(node.label||'').slice(0,160)),
    accessibility:(record.handoff?.accessibility||[]).slice(0,12).map(x=>String(x).slice(0,200))});
  }
  const whole=result.filter(item=>item.sourceBrId===brId);
