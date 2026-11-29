@@ -152,4 +152,37 @@ async function recoverAssigned({registry,projectId,config,token,issues,accountId
  }
  return {recovered,warnings};
 }
-module.exports={recover,belongs,recoverAssigned,assignedCandidates};
+// Read-only metadata projection. A live Epic must carry the exact stored ATGV
+// publication marker; matching by title, reporter or BR number alone is unsafe.
+function sourceMetadata(register,issues){
+ const result={};
+ const byKey=new Map((issues||[]).filter(i=>String(i.type||'').toLowerCase()==='epic').map(i=>[i.key,i]));
+ const docs=[...(register.sourceDocuments||[]),...(register.archivedSources||[])];
+ const clean=v=>typeof v==='string'?v.trim():'';
+ for(const br of register.brs||[]){
+  const mapping=register.synced?.[br.id],issue=byKey.get(mapping?.key);
+  if(!issue||!mapping.marker||!issue.labels?.includes(mapping.marker))continue;
+  const snapshots=(register.completedCycles||[]).flatMap(c=>(c.requirements||[]).filter(r=>r.id===br.id&&r.jiraKey===issue.key).map(r=>({r,c})));
+  const latest=snapshots.sort((a,b)=>Number(b.r.approvedRevision||0)-Number(a.r.approvedRevision||0))[0];
+  const name=clean(latest?.r.sourceName)||clean(br.approval?.sourceName)||clean(br.source?.name);
+  if(!name)continue;
+  const names=name.split(' + ').map(clean).filter(Boolean);
+  const available=latest?.c.sources?.length?latest.c.sources:docs;
+  const matched=names.map(n=>available.filter(d=>clean(d.name)===n));
+  const exact=names.length>0&&matched.every(m=>m.length===1);
+  const sources=exact?matched.map(m=>m[0]):[];
+  const digests=sources.map(d=>clean(d.digest)).filter(d=>/^[a-f0-9]{64}$/i.test(d)).sort();
+  const uploaders=[...new Set(sources.map(d=>clean(d.uploadedBy)).filter(n=>n&&n.toLowerCase()!=='unknown'))];
+  result[issue.key]={name,digests:digests.length===names.length?digests:[],uploaders,uploaderUnknown:!exact||sources.some(d=>!clean(d.uploadedBy)||clean(d.uploadedBy).toLowerCase()==='unknown')};
+ }
+ return result;
+}
+async function readSourceMetadata({registry,projectId,config,token,issues}){
+ const local=sourceMetadata(await brWorkflow.load(registry,projectId),issues);
+ if((issues||[]).every(i=>String(i.type||'').toLowerCase()!=='epic'||local[i.key]))return local;
+ try{
+  const {manifest}=await readManifest({registry,projectId,config,token});
+  return {...local,...sourceMetadata(manifest.register,issues)};
+ }catch{return local;}
+}
+module.exports={recover,belongs,recoverAssigned,assignedCandidates,sourceMetadata,readSourceMetadata};
