@@ -52,6 +52,16 @@ function writeRow(db,key,value){
  if(Buffer.byteLength(data,'utf8')>32768)throw Error('ATGV connection settings exceed the local size limit.');
  db.prepare('INSERT INTO connection_settings(key,value,updated) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated=excluded.updated').run(key,data,new Date().toISOString());
 }
+// After initialization, never return a stale compatibility mirror for an existing row.
+function read(workspace,key,fallback){
+ if(!ALLOWED.has(key))throw Error('Unsupported ATGV SQLite settings key.');
+ const db=open(workspace);
+ if(!db)return fallback;
+ try{
+  const stored=readRow(db,key);
+  return stored===undefined?fallback:stored;
+ }finally{db.close();}
+}
 function hydrate(workspace,legacy={}){
  const db=open(workspace);
  if(!db)return {...legacy,sqlite:false};
@@ -88,4 +98,4 @@ async function save(workspace,values,legacyState){
  if(legacyState?.update)for(const [key,value] of changes)await legacyState.update(key,value);
  return {sqlite:!!db,keys:changes.map(([key])=>key)};
 }
-module.exports={KEYS,canonical,hydrate,save};
+module.exports={KEYS,canonical,read,hydrate,save};
