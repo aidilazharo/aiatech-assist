@@ -332,6 +332,9 @@ test('changed remote manifest and local timestamp-only save recover the baseline
   const discovery=require('../src/ba-discovery');
   let state=await discovery.load(a,'demo');
   await discovery.save(a,'demo',{problem:'Same authored answer'},state.revision);
+  const attachment=path.join(path.dirname(a.fileFor('demo')),'documents','ux','reference.png');
+  await fs.mkdir(path.dirname(attachment),{recursive:true});
+  await fs.writeFile(attachment,'VERIFIED REFERENCE');
   const sender=new ConfluenceSourceVault({registry:a,projectId:'demo',config,token:'test-token'});
   const recipient=new ConfluenceSourceVault({registry:b,projectId:'demo',config,token:'test-token'});
   assert.equal((await sender.sync()).conflicts.length,0);
