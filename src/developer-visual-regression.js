@@ -30,6 +30,7 @@ function resolveBrowser(worktree,frontendRoots=[]){
 function baseline(item){
  const exporter=require('./ux-prototype-export');
  const c=item.derivedVisualContract;
+ if(item.frontendSnapshot)return require('./ux-approved-snapshot').verify(item.frontendSnapshot,c,{key:item.sourceTicketKey,storyKey:item.sourceStoryKey||item.sourceTicketKey,revision:item.number}).html;
  return exporter.render({exists:true,status:'approved',key:item.sourceTicketKey,revisionNumber:item.number,repositorySource:{hasDesign:true},prototype:{screens:[{name:c.screen,visualContract:c}]}});
 }
 async function pixelCompare(page,a,b){
