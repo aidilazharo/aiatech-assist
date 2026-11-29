@@ -174,6 +174,16 @@ class DurableWorkflowEngine{
   return this.transaction(this.validate(projectId),jobs=>{
    let changed=false;
    if(recover)for(const job of jobs){
+    // Older preview handlers swallowed failures and wrote "completed" with
+    // "Unknown error". That string also appeared on successful runs, so it
+    // cannot prove failure. Quarantine ambiguous legacy records without
+    // replaying them or inventing completion/failure evidence.
+    if(job.command==='developerBrPreviewDraft'&&job.status==='completed'&&job.error==='Unknown error'){
+     job.legacyCompletion={status:job.status,progress:job.progress,error:job.error,completedAt:job.completedAt};
+     job.status='reconcile-required';job.phase='legacy-outcome-unverified';job.progress=Math.min(99,Number(job.progress)||0);
+     job.error='Legacy Preview Draft completion is unverified. Inspect the saved draft and logs; start a new preview if needed.';
+     job.reconciledAt=this.now();changed=true;
+    }
     if(job.status==='running'){
      job.status=job.kind==='write'||job.kind==='install'?'reconcile-required':'interrupted';
      job.updatedAt=this.now();job.error='Extension host restarted; inspect saved artifacts and remote state before retry.';
