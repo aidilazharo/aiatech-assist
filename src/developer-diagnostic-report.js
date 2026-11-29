@@ -63,7 +63,7 @@ function repairRows(record){
  ).join('\n\n');
 }
 async function contractRows(record,worktree){
- const active=(record?.criteria||[]).find(x=>x.id===record?.lastFailedCriterion)||(record?.criteria||[]).find(x=>x.status==='needs-attention')||(record?.criteria||[]).at(-1);
+ const active=(record?.criteria||[]).find(x=>x.id===record?.lastFailedCriterion)||(record?.criteria||[]).find(x=>x.status==='needs-attention')||(record?.criteria||[]).find(x=>x.status==='regenerating-red')||(record?.criteria||[]).filter(x=>x.testFiles?.length).at(-1);
  const testNames=[...new Set([...(active?.testFiles||[]),...(record?.testFiles||[])].map(x=>typeof x==='string'?x:x?.relative||x?.path).map(cleanRelative).filter(Boolean))].slice(0,28);
  const testSources=[];
  for(const name of testNames){const source=await safeRead(worktree,name);if(source!==null)testSources.push({path:name,content:source});}
@@ -79,7 +79,8 @@ async function contractRows(record,worktree){
  }
  const contract=tdd.httpContractEvidence(testSources,{previews:sources},11000);
  return [
-  `Locked criterion: ${line(active?.id||record?.lastFailedCriterion||'unknown',40)}`,
+  `Active/failed criterion: ${line(active?.id||record?.lastFailedCriterion||'unknown',40)}`,
+  `Locked criterion: ${line(active?.testFiles?.length?active.id:'none',40)}`,
   `Locked test paths: ${testNames.length?testNames.join(', '):'(not recorded)'}`,
   `Readable locked tests: ${testSources.length}; readable application files: ${sources.length}`,
   contract.summary,
@@ -122,7 +123,7 @@ async function createReport({record,live,projectId,brId,stackId='',serverLogs=''
   section('TEST EXECUTION EVIDENCE',evidenceRows(record,live)),
   section('VISUAL REGRESSION',line(JSON.stringify(live?.visualRegression||record?.visualRegression||{status:'not-recorded'},null,2),18000)),
   section('AI REPAIR HISTORY',repairRows(record)),
-  section('AI MODEL HISTORY',line(JSON.stringify(record?.modelHistory||[]),4200)),
+  section('AI MODEL HISTORY',line(JSON.stringify(record?.modelHistory||[]),18000)),
   section('RUN NOTES',(record?.notes||[]).slice(-55).map(x=>body(x,1200)).join('\n')), 
   section('CURRENT SERVER STDOUT / STDERR',body(serverLogs,18000)),
   section('CURRENT SESSION ACTIVITY',(Array.isArray(activity)?activity:[]).slice(-120).map(x=>line(x,1300)).join('\n')),
