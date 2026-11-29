@@ -59,7 +59,7 @@ async function verifyDesignFiles(root,sha,meta){
  if(!Array.isArray(names)||!names.length||names.length>150||new Set(names).size!==names.length||!/^[a-f0-9]{64}$/.test(meta.contentSha||''))throw Error('Invalid approved frontend file manifest.');
  const entries=[];
  for(const name of names){
-  if(typeof name!=='string'||!/^src\/atgv-design\/[A-Za-z0-9/_-]+\.(?:tsx|ts|css|json|md)$/.test(name)||name.includes('..')||name===`src/atgv-design/${String(meta.storyKey).toLowerCase()}/manifest.json`)throw Error('Unsafe approved frontend file path.');
+  if(typeof name!=='string'||!/^src\/atgv-design\/[A-Za-z0-9/_-]+\.(?:tsx|ts|js|d\.ts|css|json|md)$/.test(name)||name.includes('..')||name===`src/atgv-design/${String(meta.storyKey).toLowerCase()}/manifest.json`)throw Error('Unsafe approved frontend file path.');
   const tree=await git(root,'ls-tree',sha,'--',name);
   if(!/^100(?:644|755) blob [a-f0-9]{40}\t/.test(tree))throw Error('Approved frontend file is missing or not regular: '+name);
   // Do not trim Git stdout: trailing whitespace is part of the approved bytes.
@@ -74,7 +74,7 @@ async function publishDesign({root,storyKey,designKey,designRevision,approvedSta
  const repo=await assertRepo(root),branch=featureRef(storyKey),worktree=worktreePath(repo,storyKey);
  if(!JIRA.test(String(designKey||''))||!Number.isInteger(designRevision)||designRevision<1)throw Error('Approved UI/UX design identity required.');
  const entries=Object.entries(files||{});if(!entries.length||entries.length>150)throw Error('No frontend source files to publish.');
- for(const [name,content] of entries)if(!/^src\/atgv-design\/[A-Za-z0-9/_-]+\.(?:tsx|ts|css|json|md)$/.test(name)||name.includes('..')||typeof content!=='string'||content.length>200000)throw Error('Frontend publication contains an unsafe file.');
+ for(const [name,content] of entries)if(!/^src\/atgv-design\/[A-Za-z0-9/_-]+\.(?:tsx|ts|js|d\.ts|css|json|md)$/.test(name)||name.includes('..')||typeof content!=='string'||content.length>200000)throw Error('Frontend publication contains an unsafe file.');
  const manifestName=`src/atgv-design/${String(storyKey).toLowerCase()}/manifest.json`;
  if(entries.some(([name])=>name===manifestName))throw Error('Generated sources may not override their authoritative manifest.');
  const contentSha=designContentSha(entries);
