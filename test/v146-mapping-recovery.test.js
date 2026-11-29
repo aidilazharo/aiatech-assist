@@ -13,13 +13,14 @@ function mappingHarness(aiAnswer,opts={}){
  const events=[];let commits=0;
  const checkpoints=opts.checkpoints||new Map(),secrets=opts.secrets||new Map();
  const digest='a'.repeat(64);
- const register={revision:7,sourceDocuments:[{name:'visitor.pdf',digest}]};
+ const register={revision:7,cycleOwnerId:'test-ba',sourceDocuments:[{name:'visitor.pdf',digest}]};
  const sandbox={
   AbortController,Map,Set,Error,Array,JSON,Number,Object,String,Date,crypto:require('node:crypto'),
   setTimeout:opts.setTimeout||setTimeout,clearTimeout,
   activeDiscoveryMappingRun:null,activeProject:{id:'tc'},registry:opts.registry||{},
   cfg:()=>({get:()=>false}),
   requireOpened(){},async requireBAOwner(){},async recordBAProcess(){},
+  async listOwnership(){return {me:'test-ba',scope:'jira-confluence',documents:[]};},
   brWorkflow:{async load(){return register;},async commitSourceMapping(_r,_id,revision,changes){
    assert.equal(revision,7);assert.deepEqual([...changes.digests],[digest]);commits++;
    if(opts.failFirstCommit&&commits===1)throw Error('Simulated commit interruption');
@@ -63,10 +64,12 @@ function mappingHarness(aiAnswer,opts={}){
    return aiAnswer(target,prompt,limit,settings);
   }, dashboard:{webview:{async postMessage(msg){events.push(msg)}}}
  };
+ const ownershipStart=host.indexOf('function baCycleAccess(');
+ const ownershipEnd=host.indexOf('async function requireBAOwner(',ownershipStart);
  const start=host.indexOf('const SOURCE_MAPPING_AI_TIMEOUT_MS=');
  const end=host.indexOf('async function removeDiscoverySource(',start);
- assert.ok(start>0&&end>start);
- const processMapping=vm.runInNewContext(host.slice(start,end)+'\nprocessSelectedDiscoverySources',sandbox);
+ assert.ok(ownershipStart>=0&&ownershipEnd>ownershipStart&&start>ownershipEnd&&end>start);
+ const processMapping=vm.runInNewContext(host.slice(ownershipStart,ownershipEnd)+'\n'+host.slice(start,end)+'\nprocessSelectedDiscoverySources',sandbox);
  return {processMapping,sandbox,events,get commits(){return commits},request:{digests:[digest],revision:7}};
 }
 async function waitFor(fn){for(let i=0;i<80;i++){if(fn())return;await new Promise(r=>setTimeout(r,5));}throw Error('Timed out waiting for simulated mapping event');}
