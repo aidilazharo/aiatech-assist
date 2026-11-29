@@ -31,7 +31,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/reconcile-build-repair-issues.js collect "$RUNNER_TEMP/atgv-repair-issues.json"
       - name: Install test tooling
-        run: npm ci
+        run: npm install --ignore-scripts --no-package-lock --no-audit --no-fund
       - name: Generate test source index
         run: node scripts/generate-source-test-index.js
       - name: Reproduce the exact reported tests
