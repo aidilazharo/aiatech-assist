@@ -33,9 +33,7 @@ test('owner groups appear above All Jira Project Items and reuse the BR modal',(
  const rootNode=makeNode('div'),opened=[];
  const refs=[{scopeId:'jira:TC-1'},{scopeId:'jira:TC-2'},{scopeId:'jira:TC-3'}];
  const docs=[{entries:[{owner:'Owner A',title:'One',ref:refs[0]},{owner:'Owner B',title:'Two',ref:refs[1]}]},{entries:[{owner:'Owner A',title:'Three',ref:refs[2]}]}];
- const render=new Function('
-});
-,'activeId','baOwnerState','ATGVCompletedBRHistory','document','brElement','openBARequirementModal',renderer+'\\nreturn renderBADocumentGroups;')(
+ const render=new Function('$','activeId','baOwnerState','ATGVCompletedBRHistory','document','brElement','openBARequirementModal',renderer+'return renderBADocumentGroups;')(
   ()=>rootNode,'project',null,{byDocument:()=>docs},{createElement:makeNode},(tag,cls,text)=>Object.assign(makeNode(tag),{className:cls,text}),ref=>opened.push(ref));
  render([],[],[]);
  assert.equal(rootNode.children.length,2);
