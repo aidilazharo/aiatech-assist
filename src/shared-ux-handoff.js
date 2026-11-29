@@ -20,6 +20,7 @@ function validate(value,scope){
   value.prototype.screens.some(s=>typeof s.name!=='string'||!s.name||!Array.isArray(s.components)||!Array.isArray(s.interactions))))
   throw Error('Invalid approved shared UI/UX screen contract.');
  if(value.status==='approved')for(const screen of value.prototype.screens)if(Object.hasOwn(screen,'visualContract'))require('./ux-screen-contract').validate(screen.visualContract,screen);
+ if(value.status==='approved')require('./ux-approved-snapshot').validateRecord(value);
  return {...value,exists:true};
 }
 function payload(record,register,brId,reviewerId,status=record.status){
