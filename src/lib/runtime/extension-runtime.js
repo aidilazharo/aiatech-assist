@@ -12384,6 +12384,46 @@ async function handleDashboardMessage(msg){
         if(!identity.me||identity.cached||identity.scope==='local')throw Error('Verify your Jira and Confluence identity before creating or restarting a BR.');
         const {register:current,sync}=await refreshBARegister(projectId,identity);
         const freshIntent=msg.command==='createBusinessRequirements'&&msg.resolveCurrent===true&&msg.projectId===projectId;
+        // A new independent intake must never call startOrRestart on a
+        // different analyst's draft, an unfinished cycle or divergent state.
+        // Keep the legacy full workflow for a safely available active slot.
+        const intake=require('../../ba-independent-intake');
+        const currentAccess=baCycleAccess(current,identity);
+        const transfer=baCycleTransferRecord(current,identity);
+        const cleanSync=!!sync&&!sync.skipped&&!sync.conflicts?.length;
+        const resumableEmpty=currentAccess.writable&&current.restartPending&&!current.sourceDocuments?.length&&!transfer?.pending&&cleanSync;
+        const safelyCompleted=currentAccess.writable&&baPublicationComplete(current)&&!transfer?.pending&&cleanSync;
+        if(msg.command==='createBusinessRequirements'&&identity.scope==='jira-confluence'&&!resumableEmpty&&!safelyCompleted&&
+           (intake.requiresIndependentDraft(current,currentAccess,transfer)||!cleanSync)){
+         intake.verifyIdentity(identity);
+         if(activeProject?.id!==projectId)throw Error('Project changed during BR creation.');
+         const action='Create Independent Draft';
+         const yes=await uiWarning('Create a separate Business Requirements draft without changing the existing BR?\\n\\nYour source will be saved and checksum-verified in its own Confluence page. This draft does not yet support the full ATGV discovery, approval and Jira publication workflow.',{modal:true},action);
+         if(yes!==action){cancelled=true;break;}
+         const picked=await vscode.window.showOpenDialog({title:'Upload source for independent Business Requirements draft',canSelectMany:false,canSelectFiles:true,canSelectFolders:false,filters:{'BRD and Jira Workbook':['docx','pdf','xlsx']}});
+         if(!picked?.length){cancelled=true;break;}
+         if(activeProject?.id!==projectId)throw Error('Project changed during independent BR intake.');
+         await requireBAOwner('ba-discovery');
+         const live=await listOwnership();
+         if(intake.verifyIdentity(live)!==identity.me)throw Error('Account changed during independent BR intake.');
+         const file=picked[0].fsPath;
+         const stat=await fs.lstat(file);
+         if(!stat.isFile()||stat.isSymbolicLink()||stat.size>12*1024*1024)throw Error('Select one regular source document of 12 MB or less.');
+         const bytes=await fs.readFile(file);
+         const project=await registry.read(projectId),config=effectiveConfig(project),token=await getAtlassianToken(project);
+         const space=await getConfluenceSpace(config,token);
+         if(activeProject?.id!==projectId)throw Error('Project changed before independent BR creation.');
+         const vault=new ConfluenceSourceVault({registry,projectId,config,token});
+         const saved=await intake.create({projectId,identity:live,filename:path.basename(file),bytes,
+          createPage:args=>writeConfluence(config,token,{...args,spaceId:space.id}),
+          updatePage:args=>writeConfluence(config,token,args),
+          upload:(...args)=>vault.upload(...args),download:(...args)=>vault.download(...args)});
+         await notice('Independent BR draft '+saved.cycleId+' saved in Confluence. Existing Business Requirements are unchanged. Discovery and publishing are not yet connected to this draft.');
+         const pageUrl=baseConfluence(config).replace(/\\/$/,'')+'/pages/viewpage.action?pageId='+encodeURIComponent(saved.pageId);
+         const open=await vscode.window.showInformationMessage('Independent BR source saved and verified.', 'Open Confluence draft');
+         if(open==='Open Confluence draft')await vscode.env.openExternal(vscode.Uri.parse(pageUrl));
+         break;
+        }
         if(!freshIntent&&current.revision!==msg.revision)throw Error('Shared Business Requirements were refreshed. Click New Business Requirements again to continue.');
         if(activeProject?.id!==projectId)throw Error('Project changed during BR synchronization.');
         const existing=current.sourceDocuments||[];
