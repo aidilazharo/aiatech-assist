@@ -6,6 +6,7 @@ const discovery=require('./ba-discovery');
 const importer=require('./discovery-import');
 const workflow=require('./br-workflow');
 const jiraPreview=require('./ba-independent-jira-preview');
+const jiraPreflight=require('./ba-independent-jira-preflight');
 const {verifyIdentity}=require('./ba-independent-intake');
 async function openWorkspace({vscode,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,remember=async()=>{},lastPage='',notify=async()=>{}}){
  const actor=verifyIdentity(await identity());
@@ -122,6 +123,7 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
      if(s.requirements.length){
       items.unshift({label:'Prepare / view Jira work item preview',action:'jira-preview'});
       if(s.jiraPlan)items.unshift({label:'Review and approve Jira plan (no publication)',action:'jira-approve'});
+      if(s.jiraPlanApproval)items.unshift({label:'Check live Jira publication readiness',action:'jira-preflight'});
      }
     }
     items.push({label:'Transfer ownership',action:'transfer'},{label:'Archive draft',action:'archive'});
@@ -166,6 +168,19 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
       if(plan.assessment.eligible&&s.jiraPlan?.binding!==plan.binding)
        row=await store.save(row.pageId,row.revision,'prepare-jira',{binding:plan.binding},actor);
       else if(!plan.assessment.eligible)await notify('Jira preview has '+plan.assessment.errors.length+' blocker(s). No approval or publication performed.',true);
+      break;
+     }
+     case 'jira-preflight':{
+      const report=await busy('Checking live Jira permissions, fields and issue identities',async({verify,progress})=>{
+       await guard();verify();
+       const result=await jiraPreflight.inspect({state:s,config,token,projectId:String(remoteProject.id),expectedActor:actor,check:verify,request:requestJson,
+        onProgress:(n,total)=>progress.report({message:'Checking work item '+n+'/'+total,increment:100/total})});
+       await guard();verify();
+       if((await store.read(row.pageId)).revision!==row.revision)throw Error('BR changed during Jira preflight. Reopen the current plan.');
+       return result;
+      });
+      await view(jiraPreflight.markdown(report));
+      await notify(report.checksPassed?'Live Jira checks found no blockers. Publication remains disabled.':'Live Jira preflight found '+report.errors.length+' blocker(s). No Jira writes performed.',!report.checksPassed);
       break;
      }
      case 'jira-approve':{
