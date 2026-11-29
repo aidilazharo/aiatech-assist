@@ -23,14 +23,21 @@ test('completed BR record panels retain their identity and dark gray styling',()
  assert.doesNotMatch(host,/<details id="baCompletedJiraHistory"[^>]*\sopen\b/);
 });
 
-test('new BR action starts cycle then opens native upload; resume pending cycle without duplicate start',()=>{
+test('new BR opens an empty record and legacy resume retains its guarded upload flow',()=>{
  const begin=ui.match(/function beginNewBusinessRequirement\(event,\{fromChat=false\}=\{\}\)\{([\s\S]*?)\n\}/);
  assert.ok(begin,'Expected the Start click handler');
  assert.doesNotMatch(begin[1],/\b(?:baForeignBROwners|triggerDiscoveryImport)\(/);
- assert.match(begin[1],/send\('createBusinessRequirements',\{projectId:activeId,revision:brState\?\.revision\|\|'',resolveCurrent:fromChat\|\|!brState,openUploadImmediately:true\}\)/);
+ assert.match(begin[1],/send\('createBusinessRequirements',\{projectId:activeId,revision:brState\?\.revision\|\|'',resolveCurrent:fromChat\|\|!brState,openUploadImmediately:false\}\)/);
  assert.match(ui,/\$\('baNewRequirement'\)\.addEventListener\('click',beginNewBusinessRequirement\)/);
  assert.doesNotMatch(ui,/\$\('baOverviewNew'\)\.addEventListener/);
- const action=host.slice(host.indexOf("case 'createBusinessRequirements':"),host.indexOf("case 'restartDiscoverySources':"));
+ const handler=host.slice(host.indexOf("case 'createBusinessRequirements':"),host.indexOf("case 'restartDiscoverySources':"));
+ const newRecord=handler.indexOf("if(msg.command==='createBusinessRequirements'){");
+ const legacy=handler.indexOf('let identity;',newRecord);
+ assert.ok(newRecord>=0&&legacy>newRecord,'Expected the new record branch before legacy handling');
+ const creation=handler.slice(newRecord,legacy);
+ assert.match(creation,/await openIndependentBACycles\(projectId,\{createImmediately:true,openUpload:false\}\);\s*break;/);
+ assert.doesNotMatch(creation,/importDiscoveryDocument|refreshBARegister|startOrRestart\(/);
+ const action=handler.slice(legacy);
  assert.match(action,/const resumableEmpty=!baCycleTransferBusy&&currentAccess\.writable&&current\.restartPending&&!current\.sourceDocuments\?\.length&&!transfer\?\.pending&&cleanSync;/);
  const resume=action.match(/if\(!restartIncomplete&&current\.restartPending&&!existing\.length&&access\.writable\)\{\s*if\(msg\.openUploadImmediately\)await importDiscoveryDocument\('business-analyst'\);\s*break;\s*\}/);
  assert.ok(resume,'Expected the verified host resume path to open upload and exit');

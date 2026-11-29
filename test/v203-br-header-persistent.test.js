@@ -5,11 +5,11 @@ const host=fs.readFileSync(path.join(root,'test/generated/extension-source.txt')
 const ui=fs.readFileSync(path.join(root,'media/start.js'),'utf8');
 const css=fs.readFileSync(path.join(root,'media/start.css'),'utf8');
 const history=require('../media/completed-br-history');
-test('one persistent header action invokes the guarded new BR workflow and auto-upload',()=>{
+test('one persistent header action invokes the guarded new BR workflow without opening upload',()=>{
  assert.equal((host.match(/id="baNewRequirement"/g)||[]).length,1);
  assert.match(host,/id="baNewRequirement"[^>]*aria-label="New Business Requirement"[^>]*><svg/);
  assert.match(ui,/\$\('baNewRequirement'\)\.addEventListener\('click',beginNewBusinessRequirement\)/);
- assert.match(ui,/send\('createBusinessRequirements',\{projectId:activeId,revision:brState\?\.revision\|\|'',resolveCurrent:fromChat\|\|!brState,openUploadImmediately:true\}\)/);
+ assert.match(ui,/send\('createBusinessRequirements',\{projectId:activeId,revision:brState\?\.revision\|\|'',resolveCurrent:fromChat\|\|!brState,openUploadImmediately:false\}\)/);
  assert.match(ui,/\$\('baNewRequirement'\)\.disabled=displayed!=='start'\|\|!activeId;/);
  assert.doesNotMatch(host,/id="baStart"/);
  assert.match(host,/id="baStartPanel" class="ba-start-history-only hidden"/);
