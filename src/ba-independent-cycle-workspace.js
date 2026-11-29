@@ -108,7 +108,7 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
  async function workspace(row,autoUpload=false){
   await remember(row.pageId);lastPage=row.pageId;if(autoUpload&&!row.state.source)row=await upload(row);
   while(true){
-   await guard();row=await store.read(row.pageId);const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer;
+   await guard();row=await store.read(row.pageId);const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer&&!s.archivedAt;
    const items=[{label:'View BR details',action:'view'},{label:'Back to BR list',action:'back'}];
    if(writable){
     if(!s.source)items.unshift({label:'Upload business document',action:'upload'});
@@ -119,13 +119,20 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
      if(s.review&&!s.review.confirmed)items.unshift({label:'Confirm AI Review',action:'confirm'});
      if(s.review?.confirmed&&discovery.assess(s.answers).canApprove)items.unshift({label:'Generate Requirements',action:'generate'});
     }
-    items.push({label:'Transfer ownership',action:'transfer'});
-   }else if(s.transfer?.from===actor)items.unshift({label:'Cancel transfer',action:'cancel'});
+    items.push({label:'Transfer ownership',action:'transfer'},{label:'Archive draft',action:'archive'});
+   }else if(own&&s.archivedAt)items.unshift({label:'Restore archived draft',action:'restore'});
+   else if(s.transfer?.from===actor)items.unshift({label:'Cancel transfer',action:'cancel'});
    else if(s.transfer?.to===actor)items.unshift({label:'Accept transfer',action:'accept'},{label:'Reject transfer',action:'reject'});
    const choice=await pick(items,s.title+' · '+cycleProgress(s)+'% · '+status(s)+(writable?'':' · Read-only'));
    if(!choice||choice.action==='back')return;
    try{
     switch(choice.action){
+     case 'archive':
+      if(await confirm('Archive this draft? Its documents and requirements are retained. Other BAs and BRs are unaffected.','Archive draft'))row=await store.save(row.pageId,row.revision,'archive',{},actor);
+      break;
+     case 'restore':
+      if(await confirm('Restore this draft to your active BRs?','Restore draft'))row=await store.save(row.pageId,row.revision,'restore',{},actor);
+      break;
      case 'view':await view(details(row));return;
      case 'view-review':await view(s.review.text);return;
      case 'upload':row=await upload(row);break;
@@ -170,7 +177,7 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
   await workspace(row,openUpload);return;
  }
  while(true){
-  const choice=await pick([{label:'New Business Requirements',action:'new'},{label:'My BRs',action:'mine'},{label:'All BRs',action:'all'},{label:'Transfers',action:'transfers'},{label:'Legacy local-keyed drafts (read-only)',action:'legacy'},...(lastPage?[{label:'Resume last selected independent BR',action:'resume'}]:[])],'Independent Business Requirements');
+  const choice=await pick([{label:'New Business Requirements',action:'new'},{label:'My BRs',action:'mine'},{label:'All BRs',action:'all'},{label:'Transfers',action:'transfers'},{label:'Archived drafts',action:'archived'},{label:'Legacy local-keyed drafts',action:'legacy'},...(lastPage?[{label:'Resume last selected independent BR',action:'resume'}]:[])],'Independent Business Requirements');
   if(!choice)return;
   if(choice.action==='new'){await workspace(await store.create(),true);continue;}
   if(choice.action==='resume'){
@@ -180,14 +187,24 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
   if(choice.action==='legacy'){
    const {rows,errors}=await legacyStore.list();
    if(errors.length)await notify('Some legacy drafts need review.',true);
-   const chosen=await pick(rows.map(r=>({label:r.state.title,description:'Legacy local namespace · read-only',detail:r.state.id,row:r})),'Legacy drafts require verified project migration before editing');
-   if(chosen)await view(details(chosen.row));
+   const chosen=await pick(rows.map(r=>({label:r.state.title,description:(r.mine?'Mine':'Read-only')+' · Legacy local namespace',detail:r.state.id,row:r})),'Select a legacy draft to review or migrate');
+   if(chosen){
+    const row=chosen.row;
+    const actions=[{label:'View details',action:'view'}];
+    if(row.mine&&!row.state.transfer&&!row.state.archivedAt)actions.push({label:'Migrate this owned draft to the shared project',action:'migrate'});
+    const action=await pick(actions,'Legacy draft · '+row.state.title);
+    if(action?.action==='view')await view(details(row));
+    if(action?.action==='migrate'&&await confirm('Confirm this legacy draft belongs to Jira '+jiraKey+' and Confluence space '+String(space.key||space.id)+'. The existing page, document attachments and owner are preserved. Other projects must not be migrated here.','Migrate draft')){
+     try{await workspace(await store.migrateFrom(legacyStore,row.pageId,row.revision,{confirmed:true,expectedActor:actor}));}
+     catch(error){await notify('Migration not verified: '+String(error.message||error),true);await vscode.window.showErrorMessage('Reopen the shared and legacy lists before retrying.');}
+    }
+   }
    continue;
   }
   const {rows,errors}=await store.list();
   if(errors.length)await notify(errors.length+' independent BR record(s) need review; valid BRs remain available.',true);
-  const visible=rows.filter(r=>choice.action==='mine'?r.mine:choice.action==='transfers'?r.state.transfer&&(r.state.transfer.to===actor||r.state.transfer.from===actor):true);
-  const selected=await pick(visible.map(r=>({label:r.state.title,description:(r.mine?'Mine':'Read-only')+' · '+r.progress+'% · '+r.status,detail:r.state.id+' · '+r.state.ownerId,row:r})),visible.length?'Select independent BR (search by title, status or ID)':'No matching independent BRs');
+  const visible=rows.filter(r=>choice.action==='archived'?!!r.state.archivedAt:!r.state.archivedAt&&(choice.action==='mine'?r.mine:choice.action==='transfers'?r.state.transfer&&(r.state.transfer.to===actor||r.state.transfer.from===actor):true));
+  const selected=await vscode.window.showQuickPick(visible.map(r=>({label:r.state.title,description:(r.mine?'Mine':'Read-only')+' · '+r.progress+'% · '+r.status,detail:r.state.id+' · '+r.state.ownerId,row:r})),{placeHolder:visible.length?'Select independent BR (search by title, status or ID)':'No matching independent BRs',ignoreFocusOut:true,matchOnDescription:true,matchOnDetail:true});
   if(selected)await workspace(selected.row);
  }
 }
