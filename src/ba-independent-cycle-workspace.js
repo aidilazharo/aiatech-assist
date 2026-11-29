@@ -5,6 +5,7 @@ const {CycleStore,status,progress:cycleProgress,sharedProjectId}=require('./ba-i
 const discovery=require('./ba-discovery');
 const importer=require('./discovery-import');
 const workflow=require('./br-workflow');
+const jiraPreview=require('./ba-independent-jira-preview');
 const {verifyIdentity}=require('./ba-independent-intake');
 async function openWorkspace({vscode,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,remember=async()=>{},lastPage='',notify=async()=>{}}){
  const actor=verifyIdentity(await identity());
@@ -118,6 +119,10 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
      if(s.review)items.unshift({label:'View AI Review',action:'view-review'});
      if(s.review&&!s.review.confirmed)items.unshift({label:'Confirm AI Review',action:'confirm'});
      if(s.review?.confirmed&&discovery.assess(s.answers).canApprove)items.unshift({label:'Generate Requirements',action:'generate'});
+     if(s.requirements.length){
+      items.unshift({label:'Prepare / view Jira work item preview',action:'jira-preview'});
+      if(s.jiraPlan)items.unshift({label:'Review and approve Jira plan (no publication)',action:'jira-approve'});
+     }
     }
     items.push({label:'Transfer ownership',action:'transfer'},{label:'Archive draft',action:'archive'});
    }else if(own&&s.archivedAt)items.unshift({label:'Restore archived draft',action:'restore'});
@@ -155,6 +160,24 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
        if(discovery.assess(row.state.answers).canApprove)row=await generate(row);
       }break;
      case 'generate':row=await generate(row);break;
+     case 'jira-preview':{
+      const plan=jiraPreview.prepare(s);
+      await view(jiraPreview.markdown(s,plan));
+      if(plan.assessment.eligible&&s.jiraPlan?.binding!==plan.binding)
+       row=await store.save(row.pageId,row.revision,'prepare-jira',{binding:plan.binding},actor);
+      else if(!plan.assessment.eligible)await notify('Jira preview has '+plan.assessment.errors.length+' blocker(s). No approval or publication performed.',true);
+      break;
+     }
+     case 'jira-approve':{
+      const plan=jiraPreview.prepare(s);
+      if(!plan.assessment.eligible||s.jiraPlan?.binding!==plan.binding)throw Error('Preview changed or contains blockers. Prepare it again.');
+      await view(jiraPreview.markdown(s,plan));
+      if(await confirm('Approve this exact logical Jira plan ('+plan.items.length+' work items, '+plan.assessment.warnings.length+' warnings)? Review its contents and warnings first. This does not approve publication or create Jira issues. Live Jira issue types, fields and permissions still require verification.','Approve Jira Plan')){
+       row=await store.save(row.pageId,row.revision,'approve-jira-plan',{binding:plan.binding,warningsAccepted:true},actor);
+       await notify('Jira plan approved. Publication remains pending.');
+      }
+      break;
+     }
      case 'transfer':{
       const candidates=(await eligibleBAs()).filter(x=>x.accountId!==actor);
       const recipient=await pick(candidates.map(x=>({label:x.name||x.displayName||x.accountId,description:x.accountId,accountId:x.accountId})),'Select verified Business Analyst');
