@@ -416,6 +416,7 @@ function html(webview,{resumeLibrary=false}={}){
       <div class="ba-auto-heading-actions">
         <div id="baAutoSkillSlot"></div>
         <button id="baAutoBack" type="button" class="secondary ba-heading-icon" title="Project Items" aria-label="Project Items"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"/></svg></button>
+        <button id="baIndependentWorkspace" type="button" class="secondary" title="Open independent BR drafts" aria-label="Independent Business Requirements">Independent BRs</button>
         <button id="baNewRequirement" type="button" title="New Business Requirements" aria-label="New Business Requirement"><svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg> New Business Requirements</button>
       </div>
     </div>
