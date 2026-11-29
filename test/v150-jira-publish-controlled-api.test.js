@@ -21,6 +21,16 @@ function setup({failCreate=false,approval='Publish Jira'}={}){
   jiraSyncBusy:false,jiraPreviewQuality:{assess:()=>({eligible:true,errors:[]})},jiraPreviewFieldPlans,jiraFieldValues,approvedJiraPreviewRevision:1,approvedJiraPreviewBinding:sha(binding),activeProject:{id:'test-project'},registry:{},
   requireOnline(){}, effectiveConfig(){return config;},getAtlassianToken:async()=> 'unused-token',
   verifiedBAActor:async()=> 'mock-actor',sha,baseAtlassian:()=> 'https://mock.atlassian.test',
+  require,report:()=>{},baseConfluence:()=> 'https://mock.atlassian.test/wiki',
+  getConfluenceSpace:async()=>({id:'2',key:'TC'}),
+  requestJson:async url=>{
+   if(url.endsWith('/rest/api/3/project/TC'))return {id:'101',key:'TC'};
+   if(url.includes('/api/v2/spaces/2/pages?'))return {results:[]};
+   throw Error('Unexpected numbering registry request '+url);
+  },
+  getConfluencePage:async()=>{throw Error('Unexpected registry page read');},
+  writeConfluence:async()=>{throw Error('Unexpected registry write');},
+  listOwnership:async()=>({me:'mock-actor',scope:'jira-confluence'}),
   prePublishIdentityGuard:async()=>({safe:true}),jiraMappingAudit,validProjectKey:key=>key,
   verifyLinkedJiraIdentity:()=>{throw Error('Unexpected mapped issue in fresh publication');},
   jiraPreflight:async()=>[],jiraIssueTypes:async()=>[{id:'10001',name:'Epic',subtask:false}],
