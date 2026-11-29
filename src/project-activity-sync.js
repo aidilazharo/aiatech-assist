@@ -34,7 +34,7 @@ function encode(value){
 function normalize(event){
  const type=clean(event.type,50).toLowerCase(),subject=clean(event.subject,80).toUpperCase();
  if(!/^[a-z][a-z0-9_-]{1,49}$/.test(type))throw Error('Invalid activity type.');
- if(!/^(?:BR-[0-9]{1,8}|[A-Z][A-Z0-9_]{0,29}-[0-9]{1,10}|PROJECT)$/.test(subject))throw Error('Invalid activity subject.');
+ if(!/^(?:BR-[0-9]{1,8}|[A-Z][A-Z0-9_]{0,29}-[0-9]{1,10}|PROJECT|STACK)$/.test(subject))throw Error('Invalid activity subject.');
  return {type,subject,status:clean(event.status,48),title:clean(event.title,180),
   revision:clean(event.revision,96),role:clean(event.role,60)};
 }
@@ -109,11 +109,13 @@ class ProjectActivitySync{
   if(!Number.isSafeInteger(version)||version<1)throw Error('Confluence activity page version missing.');
   return {space,page:{id:String(full.id),version},state:decode(full.body?.storage?.value,this.project)};
  }
- async appendMany(items){
+ async appendMany(items,{expectedStackId}={}){
   if(!Array.isArray(items)||!items.length||items.length>60)throw Error('Invalid project activity batch.');
   const events=items.map(normalize),actor=await this.identity(),stamp=new Date().toISOString();
   for(let attempt=0;attempt<4;attempt++){
    const current=await this.snapshot();
+   if(expectedStackId!==undefined&&String(current.state.records.STACK?.id||'')!==expectedStackId)
+    throw Error('Shared technology stack changed. Refresh before synchronizing again.');
    const next=merge(current.state,events,actor,stamp);
    if(!next.changed)return {changed:0};
    const body=encode(next.state),title=pageTitle(this.project);

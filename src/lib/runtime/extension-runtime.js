@@ -1461,6 +1461,45 @@ function queueBRActivity(register){
  title:String(br.title||''),revision:String(br.updatedAt||br.draftSavedAt||br.approvedAt||register.revision||''),
  role:'business-analyst'})));
 }
+const sharedStack=require('../../shared-stack-status');
+const sharedStackReads=new Map();
+const stackMutationCommands=new Set(['architectSaveStack','architectResetStack','architectTestStack','architectRunServer','architectCustomInstallRun','architectCustomRun','architectApproveStack','architectApproveCustomStack','architectPublishLocalStack','architectPullStackUpdates']);
+async function sharedStackClient(project){
+ const config=effectiveConfig(project),token=await getAtlassianToken(project);
+ return {config,token,client:new ProjectActivitySync({config,token,project:validProjectKey(config.get('jira.projectKey'))})};
+}
+async function syncSharedStackStatus(projectId,{before=null,explicit=false,seed=false}={}){
+ if(openingOffline||activeProject?.id!==projectId)return;
+ const project=await registry.read(projectId);
+ const {client,config,token}=await sharedStackClient(project);
+ const state=await client.snapshot();
+ const remote=sharedStack.decode(state.state.records.STACK);
+ const local=sharedStack.snapshot(project);
+ if((seed||explicit)&&sharedStack.mayPublish(before,remote,local,{explicit})){
+  const actor=await client.identity();
+  const roster=await myWorkPresence.readRoster(config,token,validProjectKey(config.get('jira.projectKey')));
+  const member=roster.rows.find(row=>row.id===actor.id);
+  if(member?.roles?.some(role=>String(role).trim().toLowerCase()==='solution architect')){
+   if(activeProject?.id!==projectId)return;
+   const latest=await registry.read(projectId);
+   if(!sharedStack.same(sharedStack.snapshot(latest),local))throw Error('Local stack changed during synchronization.');
+   await client.appendMany([sharedStack.event(local)],{expectedStackId:remote?.id||''});
+   const verified=await client.snapshot();
+   if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'sharedStackStatus',projectId,value:sharedStack.decode(verified.state.records.STACK),local});
+   return;
+  }
+ }
+ if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'sharedStackStatus',projectId,value:remote,local});
+}
+function refreshSharedStackStatus(projectId,{seed=false}={}){
+ if(!projectId||openingOffline)return Promise.resolve();
+ if(sharedStackReads.has(projectId))return sharedStackReads.get(projectId);
+ const promise=syncSharedStackStatus(projectId,{seed}).catch(async error=>{
+  report('Shared technology stack status: '+String(error.message||error).slice(0,220));
+  if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'sharedStackStatus',projectId,error:'Shared stack status unavailable. Local status is not shared verification.'});
+ }).finally(()=>sharedStackReads.delete(projectId));
+ sharedStackReads.set(projectId,promise);return promise;
+}
 async function liveProjectActivity(projectId){
  if(openingOffline||activeProject?.id!==projectId)return null;
  try{
@@ -1533,6 +1572,7 @@ async function activateProject(id){
   // background Jira/Confluence refresh must not make an incomplete opening
   // appear finished or hide the selected project from the recent list.
   tree?.refresh();await aiSchedule();await rememberOpened(project.id);await refreshDashboard();
+  void refreshSharedStackStatus(project.id,{seed:true});
   ownershipRetryTimer=setInterval(()=>{
    if(activeProject?.id===project.id&&coordinationProvider()==='jira-confluence'){
     sharedOwnershipSnapshot({force:true}).then(result=>{
@@ -7023,9 +7063,12 @@ async function handleDashboardMessage(msg){
   if(hostJob)activeHostProcesses.set(hostJob,{projectId:activeProject.id,command:msg.command,startedAt:Date.now()});
   const baAction=isBAProcessCommand(msg.command),baStarted=Date.now(),baCommand=String(msg.command);
   let atgvJobError=null;
-  let baFailure='';
+  let baFailure='',stackBefore=null,stackProjectId='';
   try{
     await ready;
+    if(activeProject&&stackMutationCommands.has(msg.command)){
+     stackProjectId=activeProject.id;stackBefore=sharedStack.snapshot(await registry.read(stackProjectId));
+    }
     if(hostJob&&activeProject){
      try{
       // Only stable non-secret identifiers enter job input hashes.
@@ -9239,8 +9282,10 @@ async function handleDashboardMessage(msg){
         const safe=require('../../architect-custom-stack').loopbackPreview(endpoint);
         await vscode.env.openExternal(vscode.Uri.parse(safe));break;
       }
+      case 'architectSharedStackStatus':{requireOpened();await refreshSharedStackStatus(activeProject.id,{seed:true});break;}
       case 'architectServerStatus':{
         requireOpened();const projectId=activeProject.id,serial=architectServerOperationSerial;
+        void refreshSharedStackStatus(projectId,{seed:true});
         const project=await registry.read(projectId);
         let state={running:false,healthy:false,message:'Save a stack to enable the app server.'};
         if(project?.techStackPrepared?.stackId===project.techStackId){
@@ -13025,6 +13070,13 @@ async function handleDashboardMessage(msg){
        catch(error){report('Workflow journal finish unavailable: '+atgvJobSafeError(error));}
       }
     }
+    if(stackProjectId&&activeProject?.id===stackProjectId&&!atgvJobError){
+     try{
+      const after=sharedStack.snapshot(await registry.read(stackProjectId));
+      if(!sharedStack.same(stackBefore,after))await syncSharedStackStatus(stackProjectId,{before:stackBefore,explicit:true});
+      else void refreshSharedStackStatus(stackProjectId,{seed:true});
+     }catch(error){report('Stack status synchronization deferred: '+String(error.message||error));await notice('Local stack updated, but shared project status could not be synchronized. Refresh and review the shared status.',true);}
+    }
     if(baAction)await recordBAProcess({stage:'action',action:baCommand,status:baFailure?'failed':'finished',
       details:baFailure?baFailure.slice(0,400):'',durationMs:Date.now()-baStarted});
   }
@@ -13185,6 +13237,7 @@ async function refreshLiveRemoteData({reason='scheduled',force=false}={}){
    lastSuccess:Object.keys(results).length?new Date().toISOString():liveRemoteState.lastSuccess||'',results,errors};
   await dashboard?.webview.postMessage({type:'liveRemoteState',value:liveRemoteState});
   await postConnectedSyncState();
+  void refreshSharedStackStatus(projectId,{seed:true});
   // Background synchronization must not automatically rerender the webview.
   // Manual Refresh still publishes a new dashboard snapshot.
   return {results,errors};

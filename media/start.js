@@ -2588,6 +2588,40 @@ function architectServerRequirementReady(project,stackId){
    proof?.status==='verified'&&proof.sha===prepared.sha&&proof.branch===prepared.branch&&
    proof.root===prepared.root&&proof.stackId===stackId);
 }
+// Shared project evidence is display-only. Never substitute remote machine
+// paths or server status into local execution, approval or developer gates.
+let architectSharedStatus=null;
+function sharedArchitectEvidence(stackId){
+ return architectSharedStatus?.projectId===activeId&&!architectSharedStatus.error&&architectSharedStatus.value?.stackId===stackId?architectSharedStatus.value:null;
+}
+function renderSharedArchitectStatus(project){
+ const picker=$('architectStackSelect'),state=architectSharedStatus;
+ if(!picker||!state||state.projectId!==activeId)return;
+ const shared=state.value,local=state.local||{};
+ const summary=$('architectStackSummary'),badge=$('architectStackStatusBadge');
+ if(state.error){
+  summary.textContent=state.error+' Local checkout and server checks are specific to this computer.';
+  return;
+ }
+ if(!shared){summary.textContent='No shared stack status recorded yet. Local preparation is specific to this computer.';return;}
+ if(!architectSaveSelectionChanged&&!architectActionBusy&&Array.from(picker.options).some(option=>option.value===shared.stackId)){
+  picker.value=shared.stackId;architectStackDraft={projectId:activeId,stackId:shared.stackId};
+ }
+ const label=shared.approved?'Approved':shared.tested?'Tested':shared.saved?'Saved':shared.stackId?'Selected':'Not configured';
+ badge.textContent=label;badge.dataset.state=shared.approved?'approved':shared.tested?'tested':shared.saved?'saved':'pending';
+ summary.textContent='Shared project: '+(shared.stackId||'Not configured')+' · '+label+(shared.sha?' · '+shared.sha.slice(0,8):'')+
+  (shared.published?' · Published':'')+(shared.server?' · Server verified on saved revision':'')+
+  (shared.actor?' · '+shared.actor:'')+(shared.at?' · '+new Date(shared.at).toLocaleString():'')+
+  (local.sha!==shared.sha?' · Local checkout differs; local setup required.':' · Local server and toolchain checked separately.');
+ renderArchitectRequirements(project);refreshArchitectStageClasses(project);
+ syncArchitectStackButtons(project);renderArchitectCustomPanel();
+}
+window.addEventListener('message',event=>{
+ const m=event.data||{};if(m.type!=='sharedStackStatus'||m.projectId!==activeId)return;
+ architectSharedStatus=m;
+ if(selectedRole==='solution-architect'&&!$('architectBootstrap').classList.contains('hidden'))
+  renderSharedArchitectStatus(projects.find(p=>p.id===activeId));
+});
 function renderArchitectRequirements(project){
  const stackId=$('architectStackSelect').value;
  const stack=techStacks.find(item=>item.id===stackId);
@@ -2595,10 +2629,11 @@ function renderArchitectRequirements(project){
  if(stackId==='custom'){
   // Custom Stack has its own scan/repair lifecycle; never hide or zero its progress.
   container.classList.add('hidden');
-  const percent=Math.min(100,Math.max(0,Number(architectCustomProgressPercent)||0));
+  const shared=sharedArchitectEvidence(stackId);
+  const percent=shared&&!architectActionBusy&&!architectCustomBusy?Math.round([shared.saved,shared.server,shared.approved].filter(Boolean).length/3*100):Math.min(100,Math.max(0,Number(architectCustomProgressPercent)||0));
   $('architectStackProgressFill').style.width=percent+'%';
   $('architectStackProgress').setAttribute('aria-valuenow',String(percent));
-  $('architectStackProgressText').textContent='Custom Stack · '+(architectCustomProgressLabel||'Ready to scan')+' · '+percent+'%';
+  $('architectStackProgressText').textContent='Custom Stack · '+(shared&&!architectActionBusy&&!architectCustomBusy?'Shared project milestones':architectCustomProgressLabel||'Ready to scan')+' · '+percent+'%';
   return;
  }
  container.classList.toggle('hidden',!stack);
@@ -2607,12 +2642,12 @@ function renderArchitectRequirements(project){
   $('architectStackProgressFill').style.width='0%';$('architectStackProgress').setAttribute('aria-valuenow','0');
   $('architectStackProgressText').textContent='Choose a stack to view requirements · 0%';return;
  }
- const live=architectChecklistSession(stackId);
- const saved=!!(project?.techStackId===stackId&&project?.techStackPrepared?.stackId===stackId);
- const tested=saved&&project?.techStackValidation?.status==='tested'&&project.techStackValidation.stackId===stackId;
- const approved=saved&&project?.techStackApproval?.status==='approved'&&project.techStackApproval.stackId===stackId;
- const pushed=saved&&project?.techStackPrepared?.remotePushed===true;
- const verified=saved&&(tested||pushed);
+ const live=architectChecklistSession(stackId),shared=sharedArchitectEvidence(stackId);
+ const saved=shared?shared.saved:!!(project?.techStackId===stackId&&project?.techStackPrepared?.stackId===stackId);
+ const tested=shared?shared.tested:saved&&project?.techStackValidation?.status==='tested'&&project.techStackValidation.stackId===stackId;
+ const approved=shared?shared.approved:saved&&project?.techStackApproval?.status==='approved'&&project.techStackApproval.stackId===stackId;
+ const pushed=shared?shared.published:saved&&project?.techStackPrepared?.remotePushed===true;
+ const verified=shared?shared.tested:saved&&(tested||pushed);
  const unit=Array.isArray(stack.unit)?stack.unit.join(', '):'';
  const checks=[
   ['catalog','Remote catalog',stack.name+' · downloaded descriptor',true],
@@ -2625,7 +2660,7 @@ function renderArchitectRequirements(project){
   ['dependencies','Dependencies','Required packages / native restore',verified],
   ['tests','Automated tests',unit||'Selected stack test command',tested],
   ['build','Application build',stack.buildCommand||'Selected stack build command',tested],
-  ['server','Application server',architectServerRequirementReady(project,stackId)?'HTTP health verified for saved Git revision'+(architectServerSnapshot.running?' · Running · '+(architectServerSnapshot.url||project?.techStackPrepared?.previewUrl||stack.previewUrl):' · Stopped'):(architectServerSnapshot.url||project?.techStackPrepared?.previewUrl||stack.previewUrl||'Selected stack preview'),architectServerRequirementReady(project,stackId)],
+  ['server','Application server',shared?'Shared HTTP verification for saved revision; local runtime shown separately':architectServerRequirementReady(project,stackId)?'HTTP health verified for saved Git revision'+(architectServerSnapshot.running?' · Running · '+(architectServerSnapshot.url||project?.techStackPrepared?.previewUrl||stack.previewUrl):' · Stopped'):(architectServerSnapshot.url||project?.techStackPrepared?.previewUrl||stack.previewUrl||'Selected stack preview'),shared?shared.server:architectServerRequirementReady(project,stackId)],
   ['approval','Architect approval','Required before Developer workflow',approved]
  ];
  // Package names and version constraints come only from the activated GitHub
@@ -2638,7 +2673,7 @@ function renderArchitectRequirements(project){
  let done=0;
  for(const [id,title,description,actual] of checks){
   const unavailable=(id==='api'&&!stack.apiBaseUrl)||(id==='orm'&&!stack.orm)||(id==='sqlite'&&!stack.database);
-  const complete=!unavailable&&(['server','push'].includes(id)?actual:(actual||live.completed.has(id)));
+  const complete=!unavailable&&(shared?actual:['server','push'].includes(id)?actual:(actual||live.completed.has(id)));
   const running=!unavailable&&!complete&&!live.failed&&(live.active===id||(id.startsWith('package:')&&live.active==='dependencies'));
   const failed=unavailable||(!complete&&(live.failed===id||(id.startsWith('package:')&&live.failed==='dependencies')));
   if(complete)done++;
@@ -2689,14 +2724,14 @@ function architectStackSelection(project){
  return architectStackDraft.stackId;
 }
 function refreshArchitectStageClasses(project){
- const stackId=$('architectStackSelect').value,prepared=project?.techStackPrepared;
- const saved=!!(stackId&&prepared?.stackId===stackId&&project?.techStackId===stackId);
- const tested=saved&&project?.techStackValidation?.status==='tested'&&project.techStackValidation.stackId===stackId;
- const approved=saved&&project?.techStackApproval?.status==='approved'&&project.techStackApproval.stackId===stackId;
+ const stackId=$('architectStackSelect').value,prepared=project?.techStackPrepared,shared=sharedArchitectEvidence(stackId);
+ const saved=shared?shared.saved:!!(stackId&&prepared?.stackId===stackId&&project?.techStackId===stackId);
+ const tested=shared?shared.tested:saved&&project?.techStackValidation?.status==='tested'&&project.techStackValidation.stackId===stackId;
+ const approved=shared?shared.approved:saved&&project?.techStackApproval?.status==='approved'&&project.techStackApproval.stackId===stackId;
  const customStack=stackId==='custom';
  const preview=project?.techStackCustomPreview;
- const mockReady=!!(customStack&&saved&&['verified','local-preview-only'].includes(preview?.status)&&preview.mockOnly===true&&
-  preview.sha===prepared.sha&&preview.branch===prepared.branch);
+ const mockReady=shared?shared.server:!!(customStack&&saved&&['verified','local-preview-only'].includes(preview?.status)&&preview.mockOnly===true&&
+  preview.sha===prepared?.sha&&preview.branch===prepared?.branch);
  const serverReady=customStack?mockReady:architectServerRequirementReady(project,stackId);
  for(const [id,done,current] of [
   ['architectSaveStage',saved,!saved],['architectDependenciesStage',tested,saved&&!tested],
@@ -2705,7 +2740,7 @@ function refreshArchitectStageClasses(project){
   const step=$(id);step.classList.toggle('complete',!!done);step.classList.toggle('current',!!current);
   step.setAttribute('aria-label',step.textContent.trim()+': '+(done?'Completed':current?'Current step':'Pending'));
  }
- $('architectApprovalStatus').textContent=customStack?(approved?'Developer MOCK handoff approved · '+String(project.techStackApproval.remoteBranch||'')+' · real integrations remain unverified.':mockReady?(preview.status==='local-preview-only'?'Local mock preview running. Approve the committed Git revision only; uncommitted edits are excluded.':'Mock preview verified. Approve for Developers publishes a reviewed development-only handoff; test/build verification is optional.'):'Complete Install & Run before approving a Custom Stack development handoff.'):approved?'Approved for Developers · '+new Date(project.techStackApproval.approvedAt||Date.now()).toLocaleString():saved?'Ready for Architect approval. GitHub publication, tests and server checks are optional.':'';
+ $('architectApprovalStatus').textContent=shared?(shared.approved?'Project approval recorded · '+(shared.sha||'').slice(0,8):'Shared project approval pending. Local validation is separate.'):customStack?(approved?'Developer MOCK handoff approved · '+String(project.techStackApproval.remoteBranch||'')+' · real integrations remain unverified.':mockReady?(preview.status==='local-preview-only'?'Local mock preview running. Approve the committed Git revision only; uncommitted edits are excluded.':'Mock preview verified. Approve for Developers publishes a reviewed development-only handoff; test/build verification is optional.'):'Complete Install & Run before approving a Custom Stack development handoff.'):approved?'Approved for Developers · '+new Date(project.techStackApproval.approvedAt||Date.now()).toLocaleString():saved?'Ready for Architect approval. GitHub publication, tests and server checks are optional.':'';
 }
 function customStackForPublish(stackId,prepared){return !stackId||stackId==='custom'||!!prepared?.remotePushed||prepared?.stackId!==stackId;}
 function syncArchitectStackButtons(project){
@@ -4631,6 +4666,7 @@ function renderRoleWork(){
     updateArchitectFailureLogButtons();
     if(activeId)send('architectServerStatus',{requestId:++architectServerStatusRequest});
     renderArchitectCatalogStatus();
+    renderSharedArchitectStatus(project);
   }
 
   const root=$('taskList');root.replaceChildren();
