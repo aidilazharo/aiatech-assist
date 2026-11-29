@@ -6117,8 +6117,12 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
   }
   await progress('analyze','Project branch created from '+previewBase.slice(0,12)+': '+run.branch,{worktree:run.worktree,branch:run.branch});
   const target=await activeAiTarget();
-  const source=await developerBR.snapshotSource(run.worktree,45);
   const frontendRoots=await require('../../developer-final-ui').frontendRoots(run.worktree);
+  const sharedUi=require('../../developer-approved-ui');
+  const approvedUiFiles=await sharedUi.prepare(run.worktree,handoff,frontendRoots);
+  run.files=[...approvedUiFiles];
+  if(approvedUiFiles.length)await progress('plan','Installed '+approvedUiFiles.length+' protected approved frontend files in the isolated worktree.');
+  const source=await developerBR.snapshotSource(run.worktree,45);
   const frontendTargets=draft.frontendTargets(source,frontendRoots);
   await progress('plan','Preview frontend targets: '+(frontendTargets.entryFiles.join(', ')||frontendTargets.roots.join(', ')||'framework-specific frontend'),{worktree:run.worktree,branch:run.branch});
   let initialScan=null;
@@ -6162,7 +6166,7 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
    const focused=attempt>0&&focusNext&&rejectedFiles.length>0&&frontendRoots.length>0&&frontendTargets.entryFiles.length>0;
    const contextSource=initialScan?.context||currentSource.previews;
    if(focused)await progress('code',pendingComplement?'Retrying complementary API/persistence implementation from the preserved frontend candidate.':'Targeted frontend repair: '+frontendTargets.entryFiles.join(', '));
-   const prompt=focused?draft.frontendRepairPrompt({brId,brText:brWorkflow.asMarkdown(br),handoff,targets:frontendTargets,context:contextSource,candidate:rejectedFiles,feedback:designFailure,designSystemGuide}):draft.draftPrompt({brId,revision:br.approvedRevision,brText:brWorkflow.asMarkdown(br),stackId:project.techStackId,source:currentSource,approvedDesignHandoff:handoff,designSystemGuide,retryLog:designFailure,rejectedFiles,frontendRoots})+'\n'+designSource.guide+(initialScan?'\nPROJECT SOURCE ANALYSIS (all eligible batches): '+JSON.stringify(initialScan.findings)+'\nFULL EXISTING FILES AVAILABLE FOR UPDATE: '+JSON.stringify(initialScan.context)+'\nModify only existing files supplied in full, or add new files when required. Preserve all unrelated project code.':'')+'\nFINAL SOURCE OUTPUT CONTRACT: '+draft.MANIFEST_CONTRACT;
+   const prompt=(focused?draft.frontendRepairPrompt({brId,brText:brWorkflow.asMarkdown(br),handoff,targets:frontendTargets,context:contextSource,candidate:rejectedFiles,feedback:designFailure,designSystemGuide}):draft.draftPrompt({brId,revision:br.approvedRevision,brText:brWorkflow.asMarkdown(br),stackId:project.techStackId,source:currentSource,approvedDesignHandoff:handoff,designSystemGuide,retryLog:designFailure,rejectedFiles,frontendRoots})+'\n'+designSource.guide+(initialScan?'\nPROJECT SOURCE ANALYSIS (all eligible batches): '+JSON.stringify(initialScan.findings)+'\nFULL EXISTING FILES AVAILABLE FOR UPDATE: '+JSON.stringify(initialScan.context)+'\nModify only existing files supplied in full, or add new files when required. Preserve all unrelated project code.':'')+'\nFINAL SOURCE OUTPUT CONTRACT: '+draft.MANIFEST_CONTRACT)+(approvedUiFiles.length?sharedUi.guidance(handoff):'');
    let raw='',manifest,hasComplement=!focused||candidateHasComplement;
    try{
     raw=focused&&pendingComplement?JSON.stringify({summary:'Preserved guarded frontend candidate',files:rejectedFiles}):await aiAnswer(target,prompt,850000,{...recoveryOptions,json:true,signal:abort.signal,diagnosticRole:'software-developer',diagnostics:false});check();
@@ -6217,7 +6221,7 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
     const written=await developerBR.writeGenerated(run.worktree,manifest.files);
     review=await draft.inspectRealPreview(run.worktree,handoff); // static source gate ONLY; no TDD or build
     if(!review.passed||review.skipped)throw Error(review.issues?.join('; ')||review.reason||'Approved UI/UX application inspection was skipped.');
-    run.files=written;run.summary=String(manifest.summary||'Draft generated from approved UI/UX design.').slice(0,900);
+    run.files=[...new Set([...approvedUiFiles,...written])];run.summary=String(manifest.summary||'Draft generated from approved UI/UX design.').slice(0,900);
     run.designHandoff=design.revisions;run.designFramework=design.framework;
     designVerified=true;
     await progress('code',`Approved UI/UX structure inspected in the runnable application (${review.filesChecked} source files). Preview remains untested.`,{designHandoff:design.revisions,designFramework:design.framework,previewOnly:true});
@@ -6382,13 +6386,17 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    const draftRoot=await fs.realpath(initialDraft.worktree),protectedRoot=await fs.realpath(path.join(recoveryBase,'developer-br-draft-previews',projectId));
    if(!draftRoot.startsWith(protectedRoot+path.sep))throw Error('Initial worktree escaped project storage.');
    await developerTdd.verifyCheckpoint(draftRoot,initialDraft.checkpoint);
-   const initialFiles=await Promise.all(Object.keys(initialDraft.checkpoint.files).map(async name=>({path:name,content:await fs.readFile(path.join(draftRoot,name),'utf8')})));
-   const guarded=developerTdd.guardManifest(JSON.stringify({summary:'Initial development source',files:initialFiles}),{kind:'code'});
+   const initialFiles=await Promise.all(Object.keys(initialDraft.checkpoint.files).filter(name=>!require('../../developer-approved-ui').RESERVED.test(name)).map(async name=>({path:name,content:await fs.readFile(path.join(draftRoot,name),'utf8')})));
+   const guarded=developerTdd.guardManifest(JSON.stringify({summary:'Initial development source',files:initialFiles}),{kind:'code',allowEmpty:true});
    await assertDeveloperDesignSource(projectId,aiRoot(),designSource,repositoryReference);
    require('../../design-source-policy').guardVisualFiles(guarded.files,designSource);
    run.files=await developerBR.writeGenerated(run.worktree,guarded.files);record.codeFiles=[...run.files];
    await progress('plan','Initial implementation copied into isolated TDD worktree; already implemented behavior will be verified without fabricating RED evidence.',{files:run.files,worktree:run.worktree,branch:run.branch});
   }
+  const sharedUi=require('../../developer-approved-ui');
+  const approvedUiFiles=await sharedUi.prepare(run.worktree,approvedDesignHandoff,await require('../../developer-final-ui').frontendRoots(run.worktree));
+  run.files=[...new Set([...run.files,...approvedUiFiles])];record.codeFiles=[...new Set([...(record.codeFiles||[]),...approvedUiFiles])];
+  if(approvedUiFiles.length)await progress('plan','Installed or verified '+approvedUiFiles.length+' protected approved frontend files in the isolated TDD worktree.');
   await progress(resuming?'repair':'plan','Building the unified project artifacts for BA, SA, UI/UX and Developer before development planning…');
   let evidenceBundle;
   if(resuming&&record.contextPath){
@@ -6498,7 +6506,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    record.approvedDesignHandoff={kinds:approvedDesignHandoff.map(d=>d.kind),revisions:approvedDesignHandoff.map(d=>d.number)};
    await progress('plan','Plan Development: loaded approved UI/UX design requirements for this BR.',{designHandoff:record.approvedDesignHandoff});
   }
-  const developerRoleGuide=(await roleSkillPrompt('software-developer'))+'\n'+designSource.guide;
+  const developerRoleGuide=(await roleSkillPrompt('software-developer'))+'\n'+designSource.guide+(approvedUiFiles.length?sharedUi.guidance(approvedDesignHandoff):'');
   const roleSkillDigest=crypto.createHash('sha256').update(developerRoleGuide).digest('hex');
   // A resumed TDD run never silently switches the AI instructions or catalog
   // commit that informed its original RED tests and GREEN implementation.
@@ -7082,7 +7090,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    await progress('local','Runtime repair passed fresh unit tests and build. Restarting the generated server for real HTTP verification…',{evidence:run.evidence,files:run.files});check();
    await launchGeneratedBrServer(run,project,progress,check);
   }
-  if(run.status==='verified'){await capture();record.completedCommit=await revisionBaseline.saveCompleted(record,{worktree:run.worktree,storageRoot:path.join(recoveryBase,'developer-br-worktrees',projectId)});record.status='complete';await save('complete');if(fromInitial||record.codeFiles?.length)await context.workspaceState.update('developer.initial.'+projectId+'.'+brId,undefined);}
+  if(run.status==='verified'){if(approvedUiFiles.length){const finalShared=await require('../../developer-final-ui').inspect(run.worktree,approvedDesignHandoff);if(!finalShared.passed||finalShared.skipped)throw Error('Approved shared UI failed final completion inspection: '+finalShared.issues.join('; '));}await capture();record.completedCommit=await revisionBaseline.saveCompleted(record,{worktree:run.worktree,storageRoot:path.join(recoveryBase,'developer-br-worktrees',projectId)});record.status='complete';await save('complete');if(fromInitial||record.codeFiles?.length)await context.workspaceState.update('developer.initial.'+projectId+'.'+brId,undefined);}
  }catch(error){
   const attention=!abort.signal.aborted&&error?.code==='TDD_REPAIR_BLOCKED';
   run.status=abort.signal.aborted?'stopped':attention?'needs-attention':'failed';developerBrLast={...run,abort:null};
