@@ -1,0 +1,184 @@
+'use strict';
+// Each independent cycle is a separate versioned Confluence page. Never write
+// the legacy project-wide BR register from this module.
+const crypto=require('node:crypto');
+const path=require('node:path');
+const {verifyIdentity}=require('./ba-independent-intake');
+const {QUESTIONS,MAX_ANSWER_LENGTH,assess}=require('./ba-discovery');
+const {validateProposal}=require('./br-workflow');
+const ID=/^BR-DRAFT-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const PROJECT=/^[a-z][a-z0-9-]{0,48}$/;
+const PAGE=/^\d+$/;
+const SHA=/^[a-f0-9]{64}$/;
+const MAX_STATE=900000;
+const digest=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
+const now=()=>new Date().toISOString();
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const prefix=project=>'ATGV · BR Cycle · '+project+' · ';
+const titleFor=(project,id)=>prefix(project)+id;
+function answersOf(input={}){
+ if(!input||typeof input!=='object'||Array.isArray(input))throw Error('Invalid discovery answers.');
+ return Object.fromEntries(QUESTIONS.map(([key])=>{
+  const value=input[key]??'';
+  if(typeof value!=='string'||value.length>MAX_ANSWER_LENGTH)throw Error('Invalid discovery answer: '+key);
+  return [key,value.trim()];
+ }));
+}
+function blank(projectId,ownerId,uuid=crypto.randomUUID){
+ if(!PROJECT.test(projectId)||!ownerId)throw Error('Invalid project or owner.');
+ const id='BR-DRAFT-'+uuid();
+ if(!ID.test(id))throw Error('Invalid cycle ID.');
+ return {schema:1,projectId,id,ownerId,createdBy:ownerId,createdAt:now(),updatedAt:now(),title:'New Business Requirements',source:null,answers:answersOf(),review:null,requirements:[],transfer:null,history:[]};
+}
+function status(s){
+ if(!s.source)return 'Upload';
+ if(!assess(s.answers).canReview)return 'Discovery';
+ if(!s.review)return 'AI Review';
+ if(!s.requirements.length)return 'Generate Requirements';
+ return 'Requirements generated · publication not integrated';
+}
+function validate(s,projectId,id){
+ if(!s||s.schema!==1||s.projectId!==projectId||s.id!==id||!PROJECT.test(projectId)||!ID.test(id)||
+  typeof s.ownerId!=='string'||!s.ownerId||typeof s.createdBy!=='string'||!s.createdBy||
+  typeof s.title!=='string'||s.title.length>220||!Array.isArray(s.requirements)||!Array.isArray(s.history))
+  throw Error('Independent BR state is invalid or belongs to another project.');
+ answersOf(s.answers);
+ if(s.source&&(!SHA.test(s.source.checksum)||!/^source-[a-f0-9]{64}\.(pdf|docx|xlsx)$/.test(s.source.attachment)||
+  !s.source.attachment.startsWith('source-'+s.source.checksum+'.')||typeof s.source.name!=='string'))throw Error('Invalid source identity.');
+ if(s.transfer&&(s.transfer.from!==s.ownerId||typeof s.transfer.to!=='string'||!s.transfer.to||s.transfer.to===s.ownerId))throw Error('Invalid transfer state.');
+ if(s.review&&typeof s.review.text!=='string')throw Error('Invalid review.');
+ if(s.requirements.length)validateProposal(s.requirements);
+ return s;
+}
+function body(state){
+ const raw=JSON.stringify(state);
+ if(Buffer.byteLength(raw)>MAX_STATE)throw Error('Independent BR state exceeds the safe size limit. Split the source before retrying; no state was overwritten.');
+ return '<h1>'+esc(state.title)+'</h1><p>Cycle: '+esc(state.id)+'</p><p>Owner account: '+esc(state.ownerId)+'</p><p>Status: '+esc(status(state))+'</p><p>Source: '+esc(state.source?.name||'Not uploaded')+'</p><p>Not published to Jira by this workspace. Manage this record using ATGV; do not edit the state marker.</p><p>ATGV-BR-STATE-V1:'+Buffer.from(raw,'utf8').toString('base64')+'</p>';
+}
+function decode(page,projectId,spaceId){
+ const title=String(page?.title||''),id=title.slice(prefix(projectId).length);
+ if(!PAGE.test(String(page?.id||''))||String(page.spaceId)!==String(spaceId)||page.status!=='current'||title!==titleFor(projectId,id)||!ID.test(id))
+  throw Error('Unverified independent BR page identity.');
+ const html=String(page.body?.storage?.value||'');
+ const matches=[...html.matchAll(/ATGV-BR-STATE-V1:([A-Za-z0-9+/=]+)/g)];
+ if(matches.length!==1||matches[0][1].length>MAX_STATE*2)throw Error('Missing or invalid independent BR state marker.');
+ const raw=Buffer.from(matches[0][1],'base64').toString('utf8');
+ if(Buffer.byteLength(raw)>MAX_STATE)throw Error('Independent BR state exceeds the safe size limit.');
+ const state=validate(JSON.parse(raw),projectId,id);
+ const revision=Number(page.version?.number);
+ if(!Number.isSafeInteger(revision)||revision<1)throw Error('Unverified independent BR page revision.');
+ return {pageId:String(page.id),revision,state};
+}
+function assertWritable(state,actor){
+ if(state.ownerId!==actor)throw Error('Read-only: this BR belongs to another account.');
+ if(state.transfer)throw Error('This BR has a pending ownership transfer.');
+}
+function event(s,actor,action,extra={}){
+ s.updatedAt=now();
+ s.history=[...s.history,{at:s.updatedAt,actor,action,...extra}].slice(-100);
+}
+function invalidate(s){s.review=null;s.requirements=[];}
+function change(s,actor,action,payload={}){
+ const next=structuredClone(s);
+ if(action==='accept'||action==='reject'||action==='cancel'){
+  const transfer=next.transfer;
+  if(!transfer||(action==='cancel'?actor!==transfer.from:actor!==transfer.to))throw Error('This account cannot respond to this transfer.');
+  if(action==='accept'){
+   if(payload.eligible!==true)throw Error('Recipient must be a verified Business Analyst.');
+   next.ownerId=actor;
+  }
+  next.transfer=null;event(next,actor,action+'-transfer',{from:transfer.from,to:transfer.to});return next;
+ }
+ assertWritable(next,actor);
+ switch(action){
+  case 'upload':
+   if(next.source)throw Error('This BR already has a source. Source replacement is not yet supported in independent cycles.');
+   next.source=payload.source;next.title=payload.source.name.slice(0,220);next.answers=answersOf();invalidate(next);break;
+  case 'discovery':
+   if(!next.source)throw Error('Upload a verified source first.');
+   next.answers=answersOf(payload.answers);invalidate(next);break;
+  case 'review':
+   if(!next.source||!assess(next.answers).canReview)throw Error('Complete all 12 discovery answers first.');
+   if(typeof payload.text!=='string'||!payload.text.trim()||payload.text.length>60000)throw Error('Invalid AI review.');
+   next.review={text:payload.text,at:now(),confirmed:false};next.requirements=[];break;
+  case 'confirm-review':
+   if(!next.review)throw Error('Generate and inspect the AI review first.');
+   next.review.confirmed=true;next.review.confirmedAt=now();break;
+  case 'generate':
+   if(!next.review?.confirmed)throw Error('Confirm the current AI review first.');
+   if(!assess(next.answers).canApprove)throw Error('Resolve outstanding discovery decisions before generating requirements.');
+   next.requirements=validateProposal(payload.requirements).map((r,i)=>({...r,id:next.id+'/R-'+String(i+1).padStart(3,'0')}));
+   break;
+  case 'transfer':
+   if(payload.eligible!==true||typeof payload.to!=='string'||!payload.to||payload.to===actor)throw Error('Select another verified Business Analyst.');
+   next.transfer={from:actor,to:payload.to,at:now()};break;
+  default:throw Error('Unknown independent BR action.');
+ }
+ event(next,actor,action);return next;
+}
+class CycleStore{
+ constructor({projectId,spaceId,identity,createPage,readPage,updatePage,listPages,upload,download,attachments,uuid}){
+  if(!PROJECT.test(projectId)||!PAGE.test(String(spaceId)))throw Error('Invalid project or Confluence space.');
+  Object.assign(this,{projectId,spaceId:String(spaceId),identity,createPage,readPage,updatePage,listPages,upload,download,attachments,uuid});
+ }
+ async actor(){return verifyIdentity(await this.identity());}
+ async create(){
+  const actor=await this.actor(),state=blank(this.projectId,actor,this.uuid);
+  event(state,actor,'create');
+  const page=await this.createPage({spaceId:this.spaceId,title:titleFor(this.projectId,state.id),bodyHtml:body(state)});
+  if(!PAGE.test(String(page?.id||'')))throw Error('Confluence did not confirm the created draft page.');
+  return this.read(String(page.id));
+ }
+ async read(pageId){
+  if(!PAGE.test(String(pageId)))throw Error('Invalid BR page ID.');
+  return decode(await this.readPage(String(pageId)),this.projectId,this.spaceId);
+ }
+ async list(){
+  const actor=await this.actor(),pages=await this.listPages(this.spaceId),rows=[],errors=[];
+  for(const p of pages.filter(p=>String(p.title||'').startsWith(prefix(this.projectId)))){
+   try{const row=await this.read(p.id);rows.push({...row,status:status(row.state),mine:row.state.ownerId===actor});}
+   catch(e){errors.push({pageId:String(p.id),message:String(e.message||e).slice(0,240)});}
+  }
+  rows.sort((a,b)=>Number(b.mine)-Number(a.mine)||b.state.updatedAt.localeCompare(a.state.updatedAt));
+  return {rows,errors};
+ }
+ async save(pageId,revision,action,payload={},expectedActor=''){
+  const actor=await this.actor();
+  if(expectedActor&&actor!==expectedActor)throw Error('Verified account changed during the BR operation.');
+  const current=await this.read(pageId);
+  if(current.revision!==revision)throw Error('This BR changed. Reopen its latest revision; other BRs are unaffected.');
+  const next=change(current.state,actor,action,payload);
+  validate(next,this.projectId,current.state.id);
+  await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
+  return this.read(pageId);
+ }
+ async attach(pageId,revision,filename,bytes,expectedActor=''){
+  const actor=await this.actor();if(expectedActor&&actor!==expectedActor)throw Error('Verified account changed during source selection.');
+  const row=await this.read(pageId);
+  if(row.revision!==revision)throw Error('This BR changed before source upload.');
+  assertWritable(row.state,actor);
+  if(row.state.source)throw Error('This BR already has a source.');
+  const name=path.basename(String(filename||'')),ext=path.extname(name).toLowerCase();
+  if(!['.pdf','.docx','.xlsx'].includes(ext)||!Buffer.isBuffer(bytes)||bytes.length<10||bytes.length>12*1024*1024||name.length>220)throw Error('Select one valid Word, PDF or Excel file of 12 MB or less.');
+  const checksum=digest(bytes),attachment='source-'+checksum+ext;
+  const matches=(await this.attachments(pageId)).filter(x=>x.title===attachment);
+  if(matches.length>1)throw Error('Duplicate source attachment; inspect this BR only.');
+  const entry=matches[0]||await this.upload(pageId,attachment,bytes);
+  const verified=await this.download(pageId,entry,checksum);
+  if(!Buffer.isBuffer(verified)||!verified.equals(bytes))throw Error('Source bytes could not be verified.');
+  return this.save(pageId,revision,'upload',{source:{name,checksum,attachment}},actor);
+ }
+ async original(row){
+  await this.actor();
+  const current=await this.read(row.pageId);
+  if(current.revision!==row.revision)throw Error('BR changed before source read.');
+  const source=current.state.source;
+  if(!source)throw Error('Upload a source document first.');
+  const matches=(await this.attachments(row.pageId)).filter(x=>x.title===source.attachment);
+  if(matches.length!==1)throw Error('Verified source attachment is missing or duplicated.');
+  const bytes=await this.download(row.pageId,matches[0],source.checksum);
+  if(!Buffer.isBuffer(bytes)||digest(bytes)!==source.checksum)throw Error('Source checksum mismatch.');
+  return bytes;
+ }
+}
+module.exports={CycleStore,blank,body,decode,change,status,assertWritable,answersOf,titleFor,prefix};
