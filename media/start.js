@@ -3196,9 +3196,8 @@ function renderUxActions(){
  button.textContent=uxPipelineBusy?(uxPipelineStopping?'Stopping UI/UX…':'Stop UI/UX'):(uxReadyForPreview()?'Preview UI/UX':'Generate UI/UX');
  button.classList.toggle('ux-stop-action',uxPipelineBusy);
  button.disabled=!uxSelectedKey||(!uxPipelineBusy&&!uxReadyForPreview()&&!uxFramework)||(uxPipelineBusy&&(!uxCanStop||uxPipelineStopping));
- const regenerate=$('uxRegenerateUIUX'),previewRegenerate=$('uxPreviewRegenerate');
- regenerate.classList.toggle('hidden',!uxReadyForPreview());
- regenerate.disabled=previewRegenerate.disabled=!uxSelectedKey||!uxPipeline?.exists||!uxFramework||uxPipelineBusy||uxFrontendPublishing;
+ const previewRegenerate=$('uxPreviewRegenerate');
+ previewRegenerate.disabled=!uxSelectedKey||!uxPipeline?.exists||!uxFramework||uxPipelineBusy||uxFrontendPublishing;
  // The preview owns its own visible regeneration action; do not inherit
  // the builder's visibility when changing view or recovering a stale draft.
  previewRegenerate.classList.toggle('hidden',!uxReadyForPreview());
@@ -3465,7 +3464,6 @@ function beginUxGeneration(regenerate=false){
  if(!dispatchUxGeneration(job)){uxPipelineBusy=false;renderUxActions();}
 }
 $('uxGenerateUIUX').addEventListener('click',()=>beginUxGeneration(false));
-$('uxRegenerateUIUX').addEventListener('click',()=>beginUxGeneration(true));
 $('uxPreviewRegenerate').addEventListener('click',()=>{
  if(uxPipelineBusy||!uxPipeline?.exists)return;
  // Capture the selected revision before returning to the builder. Do not

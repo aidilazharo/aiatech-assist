@@ -13,3 +13,13 @@ test('preview displays regeneration immediately after disapproval in a compact a
  assert.match(ui,/uxPreviewRegenerate'\)\.addEventListener\('click'/);
  assert.match(ui,/beginUxGeneration\(true\)/);
 });
+
+test('Design Workspace has only the primary action; regeneration remains in preview',()=>{
+ const html=read('src/lib/webview/dashboard-html.js');
+ const group=html.match(/<div class="ux-design-actions">([^]*?)<\/div>/)[1];
+ assert.match(group,/id="uxGenerateUIUX"/);
+ assert.equal((group.match(/<button\b/g)||[]).length,1);
+ assert.doesNotMatch(html,/id="uxRegenerateUIUX"/);
+ assert.doesNotMatch(read('media/start.js'),/uxRegenerateUIUX/);
+ assert.match(html,/id="uxPreviewRegenerate"/);
+});
