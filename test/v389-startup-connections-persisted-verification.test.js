@@ -69,7 +69,7 @@ test('Saved Atlassian verification remains valid when no GitHub PAT is configure
  assert.equal(status.verified,true);
  assert.equal(status.required,true,'user must still press Next manually');
 });
-test('Changed endpoint, revoked token, missing catalog PAT or altered proof cannot bypass verification',async()=>{
+test('Changed endpoint, changed account token or altered proof cannot bypass verification',async()=>{
  const x=hostFixture();
  const ok=await x.stored();assert.ok(ok);
  x.env.extensionSettings.github.owner='changed';
@@ -82,7 +82,7 @@ test('Changed endpoint, revoked token, missing catalog PAT or altered proof cann
  assert.equal(await x.stored(),null,'changed PAT invalidates saved proof');
  x.env.tokens.github='GIT';
  x.env.secrets.delete('atgvAssist.sdlcCatalogToken');
- assert.equal(await x.stored(),null,'missing library PAT invalidates saved proof');
+ assert.ok(await x.stored(),'Library credential is independent of the verified account connection');
  x.env.secrets.set('atgvAssist.sdlcCatalogToken','GIT');
  x.env.secrets.set('atgvAssist.startupConnections.verified','not-json');
  assert.equal(await x.stored(),null,'corrupted proof must fail closed');
