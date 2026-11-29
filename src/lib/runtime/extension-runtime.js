@@ -2742,17 +2742,15 @@ async function discoverConfiguredStartupProject(){
  if(local.some(p=>sameSite(p)&&(p.settings?.confluence?.spaceId===space.id||p.settings?.confluence?.spaceKey===space.key)))throw Error('The selected space already belongs to a different saved Jira mapping. Review the existing project.');
  const remoteSpace={id:space.id,key:space.key,name:space.name,baseUrl:config.get('confluence.baseUrl')};
  // Recover existing Source Vault identity via the normal project discovery resolver.
- const previousSpaces=discoveredSpaces,previousJira=discoveredJiraProjects;
- let candidate;
- try{
-  discoveredSpaces=[remoteSpace];discoveredJiraProjects=[{key:jira.key}];
-  candidate=await resolveOpeningProject({spaceId:space.id});
- }finally{discoveredSpaces=previousSpaces;discoveredJiraProjects=previousJira;}
+ const candidate=await resolveOpeningProject({spaceId:space.id},{spaces:[remoteSpace],jiraProjects:[{key:jira.key}]});
  await check();
+ const latest=await currentRegistry.list();
+ const registered=latest.find(p=>sameSite(p)&&(p.settings?.confluence?.spaceId===space.id||p.settings?.confluence?.spaceKey===space.key));
+ if(registered){if(effectiveConfig(registered).get('jira.projectKey')===jira.key)return registered;throw Error('The selected space already belongs to a different saved Jira mapping.');}
  const normalized=normalizeProjectInput({...candidate,settings:{...candidate.settings,jira:{...candidate.settings?.jira,projectKey:jira.key},confluence:{...candidate.settings?.confluence,spaceId:space.id,spaceKey:space.key,spaceName:space.name,baseUrl:remoteSpace.baseUrl}}});
  return currentRegistry.create(normalized);
 }
-async function resolveOpeningProject(msg){
+async function resolveOpeningProject(msg,{spaces=discoveredSpaces,jiraProjects=discoveredJiraProjects}={}){
   if(!registry)throw new Error('Open a trusted VS Code workspace first.');
   const local=await registry.list();
   if(typeof msg.projectId==='string'&&msg.projectId){
@@ -2760,13 +2758,12 @@ async function resolveOpeningProject(msg){
     if(!p)throw new Error('Selected local project was not found.');
     return p;
   }
-  const space=discoveredSpaces.find(p=>p.id===String(msg.spaceId||''));
+  const space=spaces.find(p=>p.id===String(msg.spaceId||''));
   if(!space)throw new Error('Search for a Confluence space before selecting it.');
-  const matching=local.find(p=>p.settings?.confluence?.spaceId===space.id||
-    (p.settings?.confluence?.spaceKey===space.key&&
-     effectiveConfig(p).get('confluence.baseUrl')===space.baseUrl));
+  const matching=local.find(p=>effectiveConfig(p).get('confluence.baseUrl')===space.baseUrl&&
+    (p.settings?.confluence?.spaceId===space.id||p.settings?.confluence?.spaceKey===space.key));
   if(matching)return matching;
-  const jiraKey=discoveredJiraProjects.find(p=>p.key.toLowerCase()===space.key.toLowerCase())?.key||'';
+  const jiraKey=jiraProjects.find(p=>p.key.toLowerCase()===space.key.toLowerCase())?.key||'';
   let id=projectSlug(space.name);
   // On a different computer, a Confluence space may already have a project
   // source vault under an explicitly selected non-default project ID.
