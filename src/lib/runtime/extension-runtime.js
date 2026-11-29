@@ -5660,6 +5660,39 @@ async function syncApprovedBRs(expectedRevision,automatic=null){
   const summary=items.map(x=>`${x.action.toUpperCase()} ${x.kind} ${x.path}${x.key?' ('+x.key+')':''}`).join('\n');
   const response=automatic?.confirmed?'Publish Jira':await uiWarning(`Publish ${items.length} Jira changes?\n${summary.slice(0,1500)}\nRetired issues are labeled atgv-obsolete.`,{modal:true},'Publish Jira');
   if(response!=='Publish Jira'){await publishProgress('cancelled','Publication cancelled. Jira was not changed.');await dashboard?.webview.postMessage({type:'baProgress',done:true});return;}
+  // Reserve new legacy Epic numbers before any Jira writes when the shared
+  // registry is provisioned. Do not silently change an approved plan.
+  if(items.some(item=>item.action==='create'&&item.kind==='Epic')){
+   assertProject();const projectAtApproval=activeProject.id;
+   const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
+   const site=baseAtlassian(config),key=validProjectKey(config.get('jira.projectKey'));
+   const [remoteProject,space]=await Promise.all([requestJson(site+'/rest/api/3/project/'+encodeURIComponent(key),auth),getConfluenceSpace(config,token)]);
+   const check=()=>{assertProject();if(activeProject?.id!==projectAtApproval)throw Error('Project changed during BR numbering verification.');};
+   check();if(String(remoteProject?.key)!==key)throw Error('Jira project identity changed.');
+   const confluence=baseConfluence(config).replace(/\/$/,'');
+   const listPages=async spaceId=>{
+    let url=confluence+'/api/v2/spaces/'+encodeURIComponent(spaceId)+'/pages?limit=100';
+    const pages=[],seen=new Set();
+    for(let i=0;url&&i<100;i++){
+     check();if(seen.has(url))throw Error('Repeated Confluence numbering registry cursor.');seen.add(url);
+     const result=await requestJson(url,auth);check();
+     if(!Array.isArray(result?.results))throw Error('Invalid Confluence page inventory.');
+     pages.push(...result.results);
+     if(!result._links?.next){url='';break;}
+     const next=new URL(result._links.next,new URL(confluence).origin);
+     if(next.origin!==new URL(confluence).origin||!next.pathname.startsWith(new URL(confluence).pathname+'/api/v2/'))throw Error('Untrusted Confluence numbering registry cursor.');
+     url=next.toString();
+    }
+    if(url)throw Error('Confluence numbering registry inventory incomplete.');
+    return pages;
+   };
+   const outcome=await require('../../ba-legacy-number-guard').protect({items,markerFor:nodePath=>jiraScopedMarker(state,config,nodePath),
+    jiraSite:site,jiraProjectId:String(remoteProject.id),spaceId:String(space.id),listPages,
+    readPage:id=>getConfluencePage(config,token,id),updatePage:args=>writeConfluence(config,token,args),
+    identity:async()=>{check();const me=await listOwnership();check();return me;},actor,check});
+   if(outcome.mode==='legacy-only')report('Shared BR numbering registry not provisioned; legacy publication only.');
+   check();
+  }
   publicationStarted=true;
   await publishProgress('publishing',`Publishing 0 of ${total} approved Jira changes…`);
   for(const item of items){

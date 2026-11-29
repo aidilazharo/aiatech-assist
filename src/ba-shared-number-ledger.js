@@ -1,10 +1,12 @@
 'use strict';
 // Shared numeric BR reservation foundation. All publishers must use the same
 // canonical Confluence page before numeric reservations can authorize writes.
-// The legacy publisher is not yet wired to this ledger.
+// Legacy approved numbers may be reserved without silently renumbering them.
 const crypto=require('node:crypto');
 const numeric=v=>typeof v==='string'&&/^[1-9][0-9]*$/.test(v);
 const rootPattern=/^BR-DRAFT-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/R-[0-9]{3,}$/i;
+const legacyPattern=/^LEGACY-[a-f0-9]{24}$/;
+const validRoot=root=>typeof root==='string'&&(rootPattern.test(root)||legacyPattern.test(root));
 const hash=v=>crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const sequence=v=>Number.isSafeInteger(v)&&v>=0;
 const MAX=10000,MARKER='ATGV-BR-NUMBER-LEDGER-V1:';
@@ -28,7 +30,7 @@ function validate(state,projectScope){
   !Array.isArray(state.reservations)||state.reservations.length>MAX)throw Error('Invalid shared BR number ledger.');
  const roots=new Set(),numbers=new Set();
  for(const r of state.reservations){
-  if(!r||!rootPattern.test(r.root)||!sequence(r.number)||r.number<1||r.number>state.highWater||
+  if(!r||!validRoot(r.root)||!sequence(r.number)||r.number<1||r.number>state.highWater||
    roots.has(r.root)||numbers.has(r.number)||typeof r.actor!=='string'||!r.actor||
    typeof r.at!=='string'||!Number.isFinite(Date.parse(r.at)))throw Error('Invalid or duplicate BR reservation.');
   roots.add(r.root);numbers.add(r.number);
@@ -89,10 +91,11 @@ async function reserve({projectScope,spaceId,pageId,readPage,updatePage,identity
 }
 // Read-only discovery of the canonical ledger in the configured space.
 // Missing/duplicate pages are blockers, never implicit permission to initialize.
-async function inspect({projectScope,spaceId,listPages,readPage,check=()=>{}}){
+async function inspect({projectScope,spaceId,listPages,readPage,check=()=>{},allowMissing=false}){
  check();const pages=await listPages(String(spaceId));check();
  if(!Array.isArray(pages))throw Error('Invalid Confluence page inventory.');
  const matches=pages.filter(page=>page.title===titleFor(projectScope));
+ if(!matches.length&&allowMissing)return null;
  if(matches.length!==1)throw Error(matches.length?'Multiple shared BR number ledgers found.':'Shared BR number ledger not provisioned in this space.');
  const pageId=String(matches[0].id||'');
  const record=decode(await readPage(pageId),{projectScope,spaceId,pageId});check();
@@ -108,4 +111,41 @@ function assignmentsFor(state,roots){
   return {root,brId:brId(record.number)};
  });
 }
-module.exports={scope,titleFor,blank,validate,allocate,encode,decode,reserve,inspect,assignmentsFor};
+// Preserve approved legacy numbers; never reuse a reserved number or
+// backfill below the verified high-water mark.
+function claimLegacy(state,{projectScope,claims,actor,at=new Date().toISOString()}){
+ validate(state,projectScope);
+ if(!Array.isArray(claims)||!claims.length||claims.length>100||typeof actor!=='string'||!actor||
+  typeof at!=='string'||!Number.isFinite(Date.parse(at))||
+  claims.some(c=>!c||!legacyPattern.test(c.root)||!sequence(c.number)||c.number<1)||
+  new Set(claims.map(c=>c.root)).size!==claims.length||new Set(claims.map(c=>c.number)).size!==claims.length)
+  throw Error('Invalid legacy BR number reservation request.');
+ const next=structuredClone(state);
+ const byRoot=new Map(next.reservations.map(r=>[r.root,r])),byNumber=new Map(next.reservations.map(r=>[r.number,r]));
+ for(const c of [...claims].sort((a,b)=>a.number-b.number)){
+  const prior=byRoot.get(c.root);
+  if(prior){if(prior.number!==c.number)throw Error('Legacy BR identity already reserved with a different number.');continue;}
+  if(byNumber.has(c.number)||c.number<=state.highWater)
+   throw Error(brId(c.number)+' is reserved or below the shared numbering floor. Refresh BR numbering before approving a new Jira plan.');
+  if(next.reservations.length>=MAX)throw Error('Shared BR number ledger capacity exhausted.');
+  const record={root:c.root,number:c.number,actor,at};
+  next.reservations.push(record);byRoot.set(c.root,record);byNumber.set(c.number,record);
+  next.highWater=Math.max(next.highWater,c.number);
+ }
+ return validate(next,projectScope);
+}
+async function reserveLegacy({projectScope,spaceId,pageId,readPage,updatePage,identity,actor,claims}){
+ const locator={projectScope,spaceId,pageId};
+ const check=async()=>{const me=await identity();if(me?.me!==actor||me.scope!=='jira-confluence'||me.cached||me.offline)throw Error('Verified BA account changed.');};
+ await check();const current=decode(await readPage(pageId),locator);await check();
+ const next=claimLegacy(current.state,{projectScope,claims,actor});
+ if(JSON.stringify(next)!==JSON.stringify(current.state)){
+  await check();await updatePage({pageId:String(pageId),title:titleFor(projectScope),bodyHtml:encode(next),version:current.revision});
+  await check();const saved=decode(await readPage(pageId),locator);await check();
+  if(saved.revision<=current.revision||saved.state.highWater<next.highWater||
+   next.reservations.some(r=>!saved.state.reservations.some(x=>x.root===r.root&&x.number===r.number&&x.actor===r.actor&&x.at===r.at)))
+   throw Error('Legacy BR number reservation not verified. Do not publish.');
+ }
+ return claims.map(c=>({root:c.root,brId:brId(c.number)}));
+}
+module.exports={scope,titleFor,blank,validate,allocate,encode,decode,reserve,inspect,assignmentsFor,claimLegacy,reserveLegacy};
