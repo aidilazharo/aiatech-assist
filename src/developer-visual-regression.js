@@ -47,6 +47,33 @@ async function pixelCompare(page,a,b){
   return {sameSize:true,width:x.width,height:x.height,differentPixels:different,totalPixels:x.width*x.height};
  },{a:a.toString('base64'),b:b.toString('base64')});
 }
+function styleSnapshot(panel){
+ const properties=['font-family','font-size','font-weight','line-height','color','background-color','border-radius','border-width','border-color','padding','margin','display','gap','box-sizing','text-align','letter-spacing'];
+ const root=panel.getBoundingClientRect(),out={};
+ for(const [name,el] of [['panel',panel],['heading',panel.querySelector('h1')],['label',panel.querySelector('label')],['input',panel.querySelector('input')],['button',panel.querySelector('button')],['empty',panel.querySelector('.empty')]]){
+  if(!el)continue;const computed=getComputedStyle(el),r=el.getBoundingClientRect();
+  out[name]={rect:[r.x-root.x,r.y-root.y,r.width,r.height].map(v=>Math.round(v*100)/100),style:Object.fromEntries(properties.map(key=>[key,computed.getPropertyValue(key)]))};
+ }
+ return out;
+}
+function compareStyles(expected,actual){
+ if(!expected||typeof expected!=='object'||!actual||typeof actual!=='object')return [];
+ const changes=[];
+ for(const [element,ref] of Object.entries(expected)){
+  const observed=actual[element];if(!observed){changes.push({element,property:'presence',expected:'present',actual:'missing'});continue;}
+  if(JSON.stringify(ref.rect)!==JSON.stringify(observed.rect))changes.push({element,property:'relative bounds',expected:ref.rect,actual:observed.rect});
+  for(const [property,value] of Object.entries(ref.style||{}))if(value!==observed.style?.[property])changes.push({element,property,expected:String(value).slice(0,160),actual:String(observed.style?.[property]||'').slice(0,160)});
+ }
+ return changes.slice(0,50);
+}
+function guardStyleRepair(files){
+ if(!Array.isArray(files)||!files.length)throw Error('Visual repair must include an actual stylesheet change.');
+ for(const file of files){
+  const name=String(file.path||'').replace(/\\/g,'/');
+  if(!/\.(?:css|scss|sass|less)$/i.test(name)||/(?:^|\/)(?:atgv-approved|atgv-design|tests?|__tests__|node_modules|dist|build)(?:\/|$)/i.test(name))throw Error('Visual repair may only modify existing unprotected application stylesheets: '+name);
+ }
+ return files;
+}
 async function verify({worktree,url,apiUrl='',handoff,chromium,frontendRoots=[],check=()=>{},onResult=async()=>{}}){
  const items=shared.supported(handoff);
  if(!items.length)return {status:'not-applicable',passed:null,checks:[]};
@@ -90,6 +117,7 @@ async function verify({worktree,url,apiUrl='',handoff,chromium,frontendRoots=[],
       const passed=pixels.sameSize&&pixels.differentPixels===0;
       result={...result,status:passed?'passed':'mismatch',baselineSha:digest(a),actualSha:digest(b),pixels};
       referencePng=a;
+      if(!passed){try{result.styleDifferences=compareStyles(await expected.evaluate(styleSnapshot),await target.evaluate(styleSnapshot));}catch{result.styleDifferences=[];}}
      }
     }catch(e){result.reason='Component could not be compared at this viewport. Verify the route, empty state and browser readiness.';if(/invalid or overflowing bounds/.test(String(e.message)))result.status='mismatch';}
     finally{await context.close();}
@@ -101,11 +129,15 @@ async function verify({worktree,url,apiUrl='',handoff,chromium,frontendRoots=[],
  return {status,passed:status==='passed'?true:status==='mismatch'?false:null,checks,reason:status==='unavailable'?'One or more component comparisons could not be completed.':''};
 }
 function requirePassed(result,required){
- if(!required)return true;
- if(result?.status==='passed'&&result.passed===true&&Array.isArray(result.checks)&&result.checks.length>0&&result.checks.every(row=>row.status==='passed'))return true;
+ if(!required||Array.isArray(required)&&!required.length)return true;
+ const checks=result?.checks;
+ const expected=Array.isArray(required)?required.flatMap(item=>viewportSizes.map(v=>item.sourceTicketKey+'|'+item.number+'|'+item.derivedVisualContract.sha+'|'+v.width+'x'+v.height)):null;
+ const actual=Array.isArray(checks)?checks.map(row=>row.ticket+'|'+row.revision+'|'+row.contractSha+'|'+row.viewport?.width+'x'+row.viewport?.height):[];
+ const complete=expected?expected.length===actual.length&&new Set(actual).size===actual.length&&expected.every(key=>actual.includes(key)):actual.length>0;
+ if(result?.status==='passed'&&result.passed===true&&complete&&checks.every(row=>row.status==='passed'))return true;
  const mismatch=result?.status==='mismatch';
  const error=Error(mismatch?'Approved UI visual comparison failed. Correct the rendered component differences before completing development.':'Mandatory visual verification is unavailable. '+(result?.reason||'No verified comparison evidence.')+' Install a compatible Playwright/Chromium in the verified frontend package, open the approved route with an empty or synthetic dataset, then rerun verification.');
  error.code=mismatch?'UI_VISUAL_MISMATCH':'UI_VISUAL_UNAVAILABLE';
  throw error;
 }
-module.exports={viewportSizes,localUrl,resolveBrowser,baseline,pixelCompare,verify,requirePassed};
+module.exports={viewportSizes,localUrl,resolveBrowser,baseline,pixelCompare,verify,requirePassed,compareStyles,guardStyleRepair};
