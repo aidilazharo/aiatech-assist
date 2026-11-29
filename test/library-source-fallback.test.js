@@ -37,3 +37,13 @@ test('explicit Retry switches from public to private after a failed installation
 test('explicit Retry reports both failures without exposing source URLs',async()=>{
  await assert.rejects(f.resolve(config,{retryBoth:true,tokenFor:async()=>{throw Error('missing token');},remoteVersion:async()=>{throw Error('HTTP 404 '+f.FALLBACK);}}),e=>/Both approved Library sources failed/.test(e.message)&&!/https:/.test(e.message));
 });
+
+
+test('stale dedicated Library token falls back to the saved GitHub account before public source',async()=>{
+ const calls=[];const result=await f.resolve(config,{retryBoth:true,tokenFor:async()=>['stale','account'],remoteVersion:async(c,t)=>{calls.push([c.repositoryUrl,t]);if(t==='stale')throw Error('HTTP 403');return {repository:'aiamalaysia/my-fow-technology-app-techassists-enterprise-skills',private:true,sha:'b'.repeat(40),version:'0.0.11'};}});
+ assert.deepEqual(calls,[[f.PRIMARY,'stale'],[f.PRIMARY,'account']]);assert.equal(result.token,'account');
+});
+test('all private credentials denied then anonymous public source',async()=>{
+ const calls=[];const result=await f.resolve(config,{retryBoth:true,tokenFor:async()=>['stale','account'],remoteVersion:async(c,t)=>{calls.push([c.repositoryUrl,t]);if(c.repositoryUrl===f.PRIMARY)throw Error('HTTP 401');return remote;}});
+ assert.deepEqual(calls,[[f.PRIMARY,'stale'],[f.PRIMARY,'account'],[f.FALLBACK,'']]);assert.equal(result.fallback,true);
+});
