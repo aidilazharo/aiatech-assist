@@ -42,8 +42,8 @@
  const requirements=()=>brState?.brs?.filter(br=>!br.archivedFromRestart&&!['retired','retire-proposed'].includes(br.status))||[];
  const source=()=>brState?.sourceDocuments?.[0];
  const foreignOwners=()=>baForeignBROwners();
- const sharedReadOnly=()=>foreignOwners().length>0||!baOwnerState?.me;
- const readOnlyMessage=()=>{const owners=foreignOwners();return owners.length?'Read-Only · Owner: '+[...new Set(owners.map(owner=>owner.ownerName||owner.ownerId))].join(', '):'Checking ownership…';};
+ const sharedReadOnly=()=>foreignOwners().length>0||!baOwnerState?.me||!!baOwnerState?.cached||baOwnerState?.scope==='local'||!!state?.readOnly;
+ const readOnlyMessage=()=>{const owners=foreignOwners();return owners.length?'Read-Only · Owner: '+[...new Set(owners.map(owner=>owner.ownerName||owner.ownerId))].join(', '):(state?.readOnlyReason||'Checking ownership…');};
 
  const statusLabels={'not-started':'Not started','in-progress':'In progress',
    ready:'Ready','needs-attention':'Needs attention',completed:'Completed'};
@@ -607,12 +607,12 @@
    else step.removeAttribute('aria-current');
   }
   const refresh=get('baAutoRefresh'),stop=get('baAutoStop'),publish=get('baAutoPublish');
-   const ownership=get('baAutoOwnership');ownership.hidden=!foreignOwners().length;ownership.textContent=ownership.hidden?'':readOnlyMessage();
+   const ownership=get('baAutoOwnership');ownership.hidden=!sharedReadOnly();ownership.textContent=ownership.hidden?'':readOnlyMessage();
   get('baAutoProcessLog').disabled=!activeId||baProcessLogPendingProject===activeId;
   const publicationComplete=publishedArtifactsLocked(state,brState,activeId);
   refresh.disabled=sharedReadOnly()||!source()||busy()||unsaved||!!baBusyTask||discoveryImportBusy||publicationComplete;
   refresh.title=foreignOwners().length?readOnlyMessage():publicationComplete?'All requirements are published. Save new changes to refresh affected artifacts.':'Refresh Affected Artifacts';
-  stop.classList.toggle('hidden',phase!=='running');
+  stop.classList.toggle('hidden',phase!=='running'||sharedReadOnly());
   const publishLabel=phase==='publishing'?'Publishing…':'Approved and Publish';publish.textContent=publishLabel;
   publish.title=publishLabel;publish.setAttribute('aria-label',publishLabel);
   const completed=ATGVCompletedBRHistory.group(completedBARecords()).length>0;
@@ -637,7 +637,7 @@
   
   if(requirements().some(br=>br.status==='approved'&&br.needsRefresh||br.externalReviewRequired||br.roleReviewRequired||br.dependencyReviewRequired))blockers.push('requirement review is out of date');
   const blockedReady=phase==='ready'&&publish.disabled&&!busy()&&!sharedReadOnly()&&!unsaved;
-  const detail=unsaved?'Save your edits to refresh the affected artifacts.':state?.error||(blockedReady?'Publication blocked: '+(blockers.join('; ')||'required preparation evidence is incomplete')+'.':(messages[phase]||'')+(['ready','published'].includes(phase)?statusWarning:''));
+  const detail=sharedReadOnly()?readOnlyMessage()+(phase==='published'?' · Jira publication is up to date.':''):unsaved?'Save your edits to refresh the affected artifacts.':state?.error||(blockedReady?'Publication blocked: '+(blockers.join('; ')||'required preparation evidence is incomplete')+'.':(messages[phase]||'')+(['ready','published'].includes(phase)?statusWarning:''));
   renderPublicationFeedback(phase,detail);
   if(phase==='ready'&&publish.disabled&&!unsaved&&!busy()&&!sharedReadOnly())publish.setAttribute('aria-describedby','baAutoStatus');else publish.removeAttribute('aria-describedby');
   const discoverySave=get('discoverySave');

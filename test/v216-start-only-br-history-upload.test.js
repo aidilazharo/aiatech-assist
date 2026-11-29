@@ -25,11 +25,11 @@ test('completed BR record panels retain their identity and dark gray styling',()
 
 test('new BR action starts cycle then opens native upload; resume pending cycle without duplicate start',()=>{
  assert.match(ui,/function beginNewBusinessRequirement\(event\)/);
- assert.match(ui,/if\(brState\.restartPending&&[!]\(brState\.sourceDocuments\|\|\[\]\)\.length\)/);
- assert.match(ui,/send\('startOrRestartBusinessRequirements',\{revision:brState\.revision,openUploadImmediately:true\}\)/);
+ assert.match(ui,/if\(brState\.restartPending&&[!]\(brState\.sourceDocuments\|\|\[\]\)\.length&&!baForeignBROwners\(\)\.length\)/);
+ assert.match(ui,/send\('createBusinessRequirements',\{revision:brState\.revision,openUploadImmediately:true\}\)/);
  assert.match(ui,/\$\('baNewRequirement'\)\.addEventListener\('click',beginNewBusinessRequirement\)/);
  assert.doesNotMatch(ui,/\$\('baOverviewNew'\)\.addEventListener/);
- const action=host.slice(host.indexOf("case 'startOrRestartBusinessRequirements':"),host.indexOf("case 'restartDiscoverySources':"));
+ const action=host.slice(host.indexOf("case 'createBusinessRequirements':"),host.indexOf("case 'restartDiscoverySources':"));
  assert.match(action,/if\(msg\.openUploadImmediately\)\{/);
  assert.match(action,/await importDiscoveryDocument\('business-analyst'\)/);
  assert.match(host,/showOpenDialog\(\{title:replacementDigest\?'Select an updated Word, PDF or Excel workbook':'Upload one Word, PDF or Excel workbook for this Business Requirement'/);

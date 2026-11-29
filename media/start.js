@@ -5898,8 +5898,14 @@ function refreshDiscoveryGroupCounts(){
   }
 }
 function baOwner(documentId){return baOwnerState?.documents?.find(x=>x.documentId===documentId)||{ownerId:null,revision:0,pending:null};}
-function baForeignBROwners(){return (brState?.brs||[]).filter(br=>!br.archivedFromRestart&&br.status!=='retired').map(br=>baOwner('ba-br-'+br.id)).filter(owner=>owner.ownerId&&owner.ownerId!==baOwnerState?.me);}
- function baCanEdit(documentId){if(documentId==='ba-discovery')return !!activeId&&selectedRole==='business-analyst'&&!!baOwnerState?.me&&!baForeignBROwners().length;return !!baOwnerState?.me&&baOwner(documentId).ownerId===baOwnerState.me;}
+function baForeignBROwners(){
+ const active=(brState?.brs||[]).filter(br=>!br.archivedFromRestart&&br.status!=='retired');
+ const records=active.map(br=>baOwner('ba-br-'+br.id));
+ const foreign=records.filter(owner=>owner.ownerId&&owner.ownerId!==baOwnerState?.me);
+ if(brState?.cycleOwnerId&&brState.cycleOwnerId!==baOwnerState?.me&&(!records.length||records.some(owner=>owner.ownerId!==baOwnerState?.me)))foreign.push({ownerId:brState.cycleOwnerId});
+ return foreign;
+}
+ function baCanEdit(documentId){if(documentId==='ba-discovery')return !!activeId&&selectedRole==='business-analyst'&&!!baOwnerState?.me&&!baOwnerState?.cached&&baOwnerState?.scope!=='local'&&!baForeignBROwners().length;return !!baOwnerState?.me&&baOwner(documentId).ownerId===baOwnerState.me;}
 function baOwnershipLabel(documentId){
  const record=baOwner(documentId);
   return ATGVOwnershipPresentation.display(record,baOwnerState?.me,{loaded:!!baOwnerState,cached:!!baOwnerState?.cached}).text;
@@ -6321,12 +6327,12 @@ function beginNewBusinessRequirement(event){
   status('Finish the current operation, save unsaved changes and resolve pending Jira operations before starting a new Business Requirement.',true);
   return;
  }
- if(brState.restartPending&&!(brState.sourceDocuments||[]).length){
+ if(brState.restartPending&&!(brState.sourceDocuments||[]).length&&!baForeignBROwners().length){
   if(view!=='discovery')navigate('discovery');
   baViewedStep='upload';renderDiscoverySummary();triggerDiscoveryImport();return;
  }
  // The host confirms archival of an unfinished cycle before any changes.
- send('startOrRestartBusinessRequirements',{revision:brState.revision,openUploadImmediately:true});
+ send('createBusinessRequirements',{revision:brState.revision,openUploadImmediately:true});
 }
 $('baNewRequirement').addEventListener('click',beginNewBusinessRequirement);
 $('baStartMyWork').addEventListener('click',()=>{navigate('sdlc-roles');send('deliveryRefresh');send('roleHandoffOwners');});

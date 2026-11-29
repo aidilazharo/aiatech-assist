@@ -21,7 +21,7 @@ test('Change Source Documents is absent; source stages and header Restart remain
  assert.doesNotMatch(host,/id="sourceChangeActions"|id="baRestartSources"|Change Source Documents/);
  assert.doesNotMatch(ui,/baRestartSources|sourceChangeActions|showSourceChange/);
  assert.match(host,/id="baNewRequirement"/);
- assert.match(ui,/startOrRestartBusinessRequirements/);
+ assert.match(ui,/createBusinessRequirements/);
  assert.match(ui,/const showSources=displayed==='upload'/);
  assert.match(ui,/\$\('discoveryImport'\)\.disabled=sourceLocked/);
 });

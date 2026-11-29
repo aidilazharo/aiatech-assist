@@ -136,7 +136,7 @@ async function archiveRestartDrafts(registry,id,ids){
   await fs.rename(file,path.join(archive,id+'.md'));
  }
 }
-async function addSources(registry,id,revision,documents,{restart=false,actor='Business Analyst',restartedNames=[],singleSourceCycle=false,replacementDigest=''}={}){
+async function addSources(registry,id,revision,documents,{restart=false,actor='Business Analyst',ownerId='',restartedNames=[],singleSourceCycle=false,replacementDigest=''}={}){
  if(!Array.isArray(documents)||!documents.length||documents.length>10)throw Error('Upload 1–10 source documents.');
  const updated=await write(registry,id,revision,next=>{
   const sources=documents.map(x=>({name:plain(x.name,220),digest:String(x.digest||''),byteDigest:String(x.byteDigest||''),characters:Number(x.characters||0),storedName:String(x.storedName||''),uploadedBy:String(x.uploadedBy||'Unknown').slice(0,180),uploadedAt:String(x.uploadedAt||new Date().toISOString()),addedAt:x.addedAt||new Date().toISOString()}));
@@ -175,6 +175,7 @@ async function addSources(registry,id,revision,documents,{restart=false,actor='B
    next.sourceRevisionHistory=(next.sourceRevisionHistory||[]).concat({sourceId:newer.sourceId,name:newer.name,fromDigest:old.digest,toDigest:newer.digest,fromVersion:Number(old.version)||1,toVersion:newer.version,at:new Date().toISOString(),actor:String(actor||'Business Analyst').slice(0,120),review:'awaiting-discovery-and-requirement-approval',jiraChanged:false}).slice(-250);
   }
   next.sourceDocuments=sources;
+  if(ownerId&&!next.cycleOwnerId)next.cycleOwnerId=String(ownerId);
   if(replacement){
    for(const br of next.brs||[]){
     if(!impactedBrIds.has(br.id)||br.status==='retired'||br.archivedFromRestart)continue;
@@ -230,7 +231,7 @@ async function addSources(registry,id,revision,documents,{restart=false,actor='B
 }
 // Start a fresh BA workflow or archive every active source for an independent new run.
 // Approved BR snapshots, published Jira identifiers, and prior source evidence stay immutable.
-async function startOrRestart(registry,id,revision,{actor='Business Analyst'}={}){
+async function startOrRestart(registry,id,revision,{actor='Business Analyst',ownerId=''}={}){
  const updated=await write(registry,id,revision,next=>{
   if(Object.keys(next.pending||{}).length||next.baPendingReopen?.rows?.length)throw Error('Resolve pending Jira publications or reconciliation before restarting.');
   const previous=next.sourceDocuments||[];
@@ -277,6 +278,7 @@ async function startOrRestart(registry,id,revision,{actor='Business Analyst'}={}
   next.discoveryProposals=[];next.sourceConflicts=[];next.sourceConflictDecisions={};next.impact=[];next.retirementApprovals={};
   next.changeQueue=(next.changeQueue||[]).map(item=>item.status==='pending'?{...item,status:'superseded',decidedAt:at,decidedBy:'Business Requirements restart'}:item);
   next.restartPending=true;next.importEpoch=Math.max(1,Number(next.importEpoch||0)+1);
+  if(ownerId)next.cycleOwnerId=String(ownerId);
   // Recoverable two-file restart: record the pending operation *with* the
   // canonical BR reset. Discovery reset and draft archival are retried until
   // this journal is marked complete. Existing Jira records are never touched.

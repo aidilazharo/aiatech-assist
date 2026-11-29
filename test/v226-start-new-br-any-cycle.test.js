@@ -23,7 +23,7 @@ test('New Business Requirement is enabled at Start regardless of an unfinished B
  assert.match(ui,/\$\('baNewRequirement'\)\.disabled=displayed!=='start'\|\|!activeId\|\|!brState/);
  assert.doesNotMatch(ui,/canBeginOrResume|const canStartNew/);
  assert.doesNotMatch(host,/id="baNewRequirement"[^>]*\sdisabled\b/);
- assert.match(ui,/send\('startOrRestartBusinessRequirements',\{revision:brState\.revision,openUploadImmediately:true\}\)/);
+ assert.match(ui,/send\('createBusinessRequirements',\{revision:brState\.revision,openUploadImmediately:true\}\)/);
 });
 
 test('Starting from Start confirms an active cycle and prevents unsafe interruption',()=>{

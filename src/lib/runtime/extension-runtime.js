@@ -1787,8 +1787,24 @@ async function listOwnership(){
   return {scope:'local',documents:await backend.db.list(activeProject.id),me:await localMemberId()};
 }
 // Shared generation and source edits must not mutate another BA's work.
+function baCycleAccess(register,snapshot){
+ if(!snapshot?.me||snapshot.cached||snapshot.scope==='local')return {writable:false,reason:'Connect to Jira and Confluence to verify BR ownership.'};
+ const owners=new Map((snapshot.documents||[]).map(record=>[record.documentId,record]));
+ const active=(register.brs||[]).filter(br=>!br.archivedFromRestart&&br.status!=='retired');
+ const foreign=active.map(br=>owners.get('ba-br-'+br.id)).find(owner=>owner?.ownerId&&owner.ownerId!==snapshot.me);
+ if(foreign)return {writable:false,reason:'Read-Only: BR owned by '+(foreign.ownerName||foreign.ownerId)+'.'};
+ if(register.cycleOwnerId&&register.cycleOwnerId!==snapshot.me&&(!active.length||active.some(br=>owners.get('ba-br-'+br.id)?.ownerId!==snapshot.me)))
+  return {writable:false,reason:'Read-Only: this BR cycle belongs to another user.'};
+ if(register.sourceDocuments?.length&&!register.cycleOwnerId&&!active.some(br=>owners.get('ba-br-'+br.id)?.ownerId===snapshot.me)){
+  const legacyActor=register.restartHistory?.at(-1)?.actor;
+  if(legacyActor!==snapshot.me)return {writable:false,reason:'Read-Only: the existing source owner could not be verified. Synchronize ownership before editing.'};
+ }
+ return {writable:true,reason:''};
+}
 async function requireBAWritableCycle(register){
  const snapshot=await listOwnership();
+ const access=baCycleAccess(register,snapshot);
+ if(!access.writable)throw Error(access.reason);
  const owners=new Map((snapshot.documents||[]).map(record=>[record.documentId,record]));
  for(const br of register.brs||[]){
   if(br.archivedFromRestart||br.status==='retired')continue;
@@ -2987,6 +3003,8 @@ async function importDiscoveryDocument(roleId,{replacementDigest='',expectedRevi
  if(!picked?.length){await dashboard?.webview.postMessage({type:'discoveryImportCancelled'});return;}
  if(activeProject?.id!==projectId)throw Error('Project changed during upload. Select the correct project and retry.');
  const initial=await brWorkflow.load(registry,projectId);
+ await requireBAWritableCycle(initial);
+ const cycleOwnerId=await verifiedBAActor();
  if(expectedRevision&&initial.revision!==expectedRevision)throw Error('Source revision changed. Refresh before selecting an updated document.');
  const existing=initial.sourceDocuments||[];
  let selectedReplacementDigest=replacementDigest;
@@ -3019,6 +3037,8 @@ async function importDiscoveryDocument(roleId,{replacementDigest='',expectedRevi
   }
  }
  const previousVersions=[...existing,...(initial.archivedSources||[])];
+ if(!existing.length&&initial.restartPending&&!replacementDigest&&documents.some(doc=>(initial.archivedSources||[]).some(old=>old.digest===doc.digest||old.name.toLowerCase()===doc.name.toLowerCase())))
+  throw Error('This source matches an earlier BR. Use a distinct source document for a New Business Requirements cycle; existing published BRs are preserved.');
  const changes=documents.map(doc=>{
   const existingMatch=replacementSource||existing.find(x=>x.digest===doc.digest)||existing.find(x=>x.name.toLowerCase()===doc.name.toLowerCase())||previousVersions.find(x=>x.digest===doc.digest)||previousVersions.find(x=>x.name.toLowerCase()===doc.name.toLowerCase());
   return {document:doc,previous:existingMatch,identical:!!existingMatch&&existingMatch.digest===doc.digest};
@@ -3081,7 +3101,7 @@ async function importDiscoveryDocument(roleId,{replacementDigest='',expectedRevi
  }
  const current=await brWorkflow.load(registry,activeProject.id);
  if(activeProject?.id!==projectId||current.revision!==initial.revision)throw Error('Source document list or project changed during upload. Refresh and retry.');
- const register=await brWorkflow.addSources(registry,projectId,current.revision,prospective,{actor:uploader,singleSourceCycle:true,replacementDigest:selectedReplacementDigest});
+ const register=await brWorkflow.addSources(registry,projectId,current.revision,prospective,{actor:uploader,ownerId:cycleOwnerId,singleSourceCycle:true,replacementDigest:selectedReplacementDigest});
  // Persist the source-preserving Markdown files immediately after upload, even when no AI provider is configured.
  for(const {document:doc} of updatedDocuments){
   const units=await baBrTextPipeline.prepare(registry,activeProject.id,doc);
@@ -3195,6 +3215,7 @@ async function processSelectedDiscoverySources(msg){
   const selected=msg.digests;
   if(!Array.isArray(selected)||!selected.length||selected.length>10||new Set(selected).size!==selected.length)throw Error('Select at least one document.');
   const original=await brWorkflow.load(registry,run.projectId);check();
+  await requireBAWritableCycle(original);check();
   const documents=selected.map(d=>original.sourceDocuments.find(x=>x.digest===d));
   if(documents.some(x=>!x))throw Error('Source selection includes a missing document. Refresh and retry.');
   // UI revisions can become stale when background services or unrelated BR edits
@@ -11100,7 +11121,13 @@ async function handleDashboardMessage(msg){
         const projectId=activeProject.id;
         const register=await brWorkflow.load(registry,projectId);
         const session=baPreparationSessions.get(projectId);
-        if(baPreparationRun?.projectId===projectId||baAttentionRun?.projectId===projectId||session?.phase==='publishing'){
+        const access=baCycleAccess(register,await listOwnership().catch(()=>null));
+        if(activeProject?.id!==projectId)break;
+        if(!access.writable){
+         await postBAPreparation(projectId,{phase:baPublicationComplete(register)?'published':'draft',stage:baPublicationComplete(register)?'publish':brPreparationStage(register),preview:null,sourceNotes:[],error:'',readOnly:true,readOnlyReason:access.reason,title:brPreparationTitle(register)});break;
+        }
+        if(session?.readOnly)baPreparationSessions.delete(projectId);
+        if(baPreparationRun?.projectId===projectId||baAttentionRun?.projectId===projectId||(!session?.readOnly&&session?.phase==='publishing')){
          await postBAPreparation(projectId);break;
         }
         if(!register.sourceDocuments?.length){
@@ -11109,7 +11136,7 @@ async function handleDashboardMessage(msg){
         if(baPublicationComplete(register)){
          await postBAPreparation(projectId,{phase:'published',stage:'publish',preview:null,error:'',title:brPreparationTitle(register)});break;
         }
-        if(session?.preview?.revision===register.revision&&Date.now()-session.preview.verifiedAt<=300000||session?.phase==='draft'){
+        if(!session?.readOnly&&(session?.preview?.revision===register.revision&&Date.now()-session.preview.verifiedAt<=300000||session?.phase==='draft')){
          await postBAPreparation(projectId);break;
         }
         await runBRPreparation();
@@ -11133,6 +11160,7 @@ async function handleDashboardMessage(msg){
         if(baPublicationComplete(register)){
          await postBAPreparation(projectId,{phase:'published',stage:'publish',preview:null,error:'',title:brPreparationTitle(register)});break;
         }
+        await requireBAWritableCycle(register);
         await runBRPreparation();
         break;
       }
@@ -12018,12 +12046,18 @@ async function handleDashboardMessage(msg){
         break;
       }
       case 'restartUncompletedBusinessRequirement':
+      case 'createBusinessRequirements':
       case 'startOrRestartBusinessRequirements':{
         requireOpened();await requireBAOwner('ba-discovery');
         const current=await brWorkflow.load(registry,activeProject.id);
         if(current.revision!==msg.revision)throw Error('Business Requirements changed. Refresh and retry.');
         const existing=current.sourceDocuments||[];
-        const restartIncomplete=msg.type==='restartUncompletedBusinessRequirement';
+        const restartIncomplete=msg.command==='restartUncompletedBusinessRequirement';
+        const identity=await listOwnership();
+        if(!identity.me||identity.cached||identity.scope==='local')throw Error('Verify your Jira and Confluence identity before creating or restarting a BR.');
+        const access=baCycleAccess(current,identity);
+        if(!access.writable&&(restartIncomplete||!baPublicationComplete(current)))throw Error(access.reason+' An unfinished cycle cannot be replaced. Synchronize the published BR or request ownership transfer.');
+        if(baPreparationRun||baAttentionRun||jiraSyncBusy||baPublishIntent||activeDiscoveryMappingRun||sourceVaultBusy)throw Error('Finish the current local operation before starting a new BR.');
         const hasPrior=existing.length>0||(current.archivedSources||[]).length>0||(current.brs||[]).length>0||(current.sourceHistory||[]).length>0||Object.keys(current.synced||{}).length>0;
         if(restartIncomplete&&current.restartPending&&!existing.length)throw Error('This cycle is already awaiting an upload. Choose Resume instead.');
         if(restartIncomplete&&!existing.length)throw Error('There is no active uploaded document to restart. Choose Resume or New Business Requirement.');
@@ -12036,8 +12070,9 @@ async function handleDashboardMessage(msg){
           const answer=await uiWarning(`Start a new independent Business Requirements cycle?\n\nExisting published requirements and Jira links remain approved history. Active sources and discovery answers are archived for reference, and Upload opens for a new document. This does not retire or delete previously published Jira issues.`,{modal:true},action);
           if(answer!==action)break;
         }
-        const actor=(await requireBAOwner('ba-discovery')).actor;
-        const updated=await brWorkflow.startOrRestart(registry,activeProject.id,current.revision,{actor});
+        const actor=await verifiedBAActor();
+        if(actor!==identity.me)throw Error('Account changed during BR creation. Retry.');
+        const updated=await brWorkflow.startOrRestart(registry,activeProject.id,current.revision,{actor,ownerId:actor});
         // A failed discovery write leaves a journaled, safely retryable reset.
         const recovered=await brWorkflow.repairRestart(registry,activeProject.id,{clearDiscovery:async(op)=>{
           const prior=await discovery.load(registry,activeProject.id);
@@ -12049,6 +12084,7 @@ async function handleDashboardMessage(msg){
         await context.workspaceState.update('atgvAssist.baSelectedSources.'+activeProject.id,[]);
         await dashboard?.webview.postMessage({type:'discoveryRestarted',discovery:cleared,digests:[],freshStart:!hasPrior,archivedCount:existing.length});
         await dashboard?.webview.postMessage({type:'brUpdated',register:recovered.register});
+        await postBAPreparation(activeProject.id,{phase:'idle',stage:'source',title:'',preview:null,sourceNotes:[],error:'',readOnly:false,readOnlyReason:''});
         if(msg.openUploadImmediately){
           // Keep the picker in the extension host so a confirmed new cycle
           // opens the native Word/PDF dialog without requiring an extra click.
@@ -12060,6 +12096,7 @@ async function handleDashboardMessage(msg){
       case 'restartDiscoverySources':{
         requireOpened();await requireBAOwner('ba-discovery');
         const current=await brWorkflow.load(registry,activeProject.id);
+        await requireBAWritableCycle(current);
         if(current.revision!==msg.revision)throw Error('Source documents changed. Refresh and retry.');
         if(!current.sourceDocuments.length||!current.mappingCompleted)throw Error('No completed document mapping to restart.');
         const names=current.sourceDocuments.map(x=>x.name);

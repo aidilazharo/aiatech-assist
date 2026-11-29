@@ -1,0 +1,31 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+const html=fs.readFileSync(path.join(__dirname,'../src/lib/webview/dashboard-html.js'),'utf8');
+const access=new Function(host.slice(host.indexOf('function baCycleAccess('),host.indexOf('async function requireBAWritableCycle('))+';return baCycleAccess;')();
+const snapshot=(me,documents=[])=>({me,scope:'jira-confluence',documents});
+test('foreign owner cannot prepare an existing source or generated BR',()=>{
+ const r={cycleOwnerId:'a',sourceDocuments:[{}],brs:[]};
+ assert.equal(access(r,snapshot('b')).writable,false);
+ assert.equal(access(r,snapshot('a')).writable,true);
+ assert.equal(access(r,{...snapshot('a'),cached:true}).writable,false);
+ assert.equal(access({...r,brs:[{id:'BR-1'}]},snapshot('a',[{documentId:'ba-br-BR-1',ownerId:'b'}])).writable,false);
+});
+test('archived foreign approvals do not prevent a new owned cycle',()=>{
+ const r={cycleOwnerId:'b',brs:[{id:'BR-1',archivedFromRestart:true,status:'approved'}]};
+ assert.equal(access(r,snapshot('b',[{documentId:'ba-br-BR-1',ownerId:'a'}])).writable,true);
+ assert.equal(access({sourceDocuments:[]},snapshot('b')).writable,true);
+});
+test('legacy source without verified ownership fails closed',()=>{
+ assert.equal(access({sourceDocuments:[{}]},snapshot('b')).writable,false);
+ assert.equal(access({sourceDocuments:[{}],restartHistory:[{actor:'b'}]},snapshot('b')).writable,true);
+});
+test('opening foreign BR checks ownership before automatic preparation and new action is distinct',()=>{
+ const section=host.slice(host.indexOf("case 'baPreparationState':"),host.indexOf("case 'baAutoResolveAttention':"));
+ assert.ok(section.indexOf('baCycleAccess')<section.indexOf('await runBRPreparation()'));
+ assert.match(section,/readOnly:true/);
+ assert.match(host,/restartIncomplete\|\|!baPublicationComplete\(current\)/);
+ assert.match(ui,/send\('createBusinessRequirements'/);
+ assert.match(html,/> New Business Requirements<\/button>/);
+});
