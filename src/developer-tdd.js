@@ -25,6 +25,7 @@ function guardManifest(raw,{kind,allowEmpty=false}={}){
  }
  const result=pipeline.parseFileResponse(raw,{requireUnitTest:kind==='test'});
  for(const file of result.files){
+  if(/(?:^|\/)atgv-approved(?:\/|$)/i.test(file.path))throw Error('Approved shared UI files are host-managed and cannot be changed by AI. UI/UX reapproval is required.');
   const test=isTestPath(file.path);
   if(kind==='test'&&(!test||!pipeline.isUnitTestFile(file)))throw Error('RED phase must produce only executable test files. No files written.');
   if(kind!=='test'&&test)throw Error('GREEN and REFACTOR cannot edit or replace RED test files.');
