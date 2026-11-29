@@ -24,10 +24,12 @@ test('roster search is outside add form and retains the DataTable filter handler
  assert.match(dt,/search\.addEventListener\('input'/);
  assert.match(css,/\.overview-roster-search-host\{[^}]*margin-left:auto/);
 });
-test('BR action icons keep accessible names and original click handlers',()=>{
+test('BR header actions keep accessible names and original click handlers',()=>{
  const html=read('src/lib/webview/dashboard-html.js'),ui=read('media/start.js');
  assert.match(html,/id="baAutoBack"[^>]*title="Project Items" aria-label="Project Items"/);
- assert.match(html,/id="baNewRequirement"[^>]*title="New Business Requirement" aria-label="New Business Requirement"/);
+ const newRequirement=html.match(/<button id="baNewRequirement"[^>]*>.*?<\/button>/)?.[0]||'';
+ assert.match(newRequirement,/title="New Business Requirements" aria-label="New Business Requirement"/);
+ assert.match(newRequirement,/<svg aria-hidden="true"[^>]*>.*?<\/svg> New Business Requirements<\/button>/);
  assert.match(ui,/\$\('baAutoBack'\)\.addEventListener\('click'/);
  assert.match(ui,/\$\('baNewRequirement'\)\.addEventListener\('click',beginNewBusinessRequirement\)/);
 });

@@ -63,13 +63,16 @@ test('New requirements after restart do not retire previously published Jira rec
  assert.deepEqual(actions.map(x=>({path:x.path,action:x.action})),[{path:'BR-002',action:'create'}]);
  assert.equal(state.synced['BR-001'].key,'TC-100');
 }));
-test('Header action is positioned alongside Readiness and routes into a guarded restart',async()=>{
+test('Header action routes through the guarded new BR workflow before opening Upload',async()=>{
  const host=await fs.readFile(path.join(__dirname,'../test/generated/extension-source.txt'),'utf8'),ui=await fs.readFile(path.join(__dirname,'../media/start.js'),'utf8');
  assert.match(host,/id="baStartPanel"/);assert.match(host,/id="baNewRequirement"/);assert.equal((host.match(/id="baStart"/g)||[]).length,0);
- assert.match(host,/case 'startOrRestartBusinessRequirements':\{/);
- assert.match(host,/brWorkflow\.startOrRestart\(registry,activeProject.id,current.revision/);
- assert.match(host,/uiWarning\(`Start a new independent Business Requirements cycle/);
- assert.match(ui,/send\('startOrRestartBusinessRequirements',\{revision:brState.revision,openUploadImmediately:true\}\)/);
+ const handler=host.match(/case 'createBusinessRequirements':\s*case 'startOrRestartBusinessRequirements':\{([\s\S]*?)case 'restartDiscoverySources':/);
+ assert.ok(handler,'New BR must use the existing start/restart handler');
+ assert.match(handler[1],/if\(current\.revision!==msg\.revision\)throw Error/);
+ assert.match(handler[1],/if\(!access\.writable&&\(restartIncomplete\|\|!baPublicationComplete\(current\)\)\)throw Error/);
+ assert.match(handler[1],/uiWarning\(`Start a new independent Business Requirements cycle[\s\S]*?if\(answer!==action\)break;[\s\S]*?brWorkflow\.startOrRestart\(registry,activeProject\.id,current\.revision/);
+ assert.match(handler[1],/if\(msg\.openUploadImmediately\)\{[\s\S]*?await importDiscoveryDocument\('business-analyst'\)/);
+ assert.match(ui,/send\('createBusinessRequirements',\{revision:brState\.revision,openUploadImmediately:true\}\)/);
  assert.match(ui,/\$\('baNewRequirement'\)\.disabled=/);
  assert.match(ui,/const showSources=displayed==='upload'/);
 });
