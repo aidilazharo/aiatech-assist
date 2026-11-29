@@ -10598,7 +10598,14 @@ async function handleDashboardMessage(msg){
               forecast.provisional=!!result.truncated||!!result.cancelled;
              }catch(e){forecast={error:String(e.message||e)};}
             await dashboard?.webview.postMessage({type:'projectDeliveryForecast',projectId,requestId,forecast});
-            await dashboard?.webview.postMessage({type:'jiraInventoryCompleted',projectId,requestId,...result});
+            // Resolve source names only for exact verified Epic mappings. No BR restore,
+            // ownership change or Confluence write is performed during inventory refresh.
+            let sourceDocuments={};
+            if(!result.cancelled)try{
+              sourceDocuments=await confluenceBRRecovery.readSourceMetadata({registry,projectId,config,token,issues:completeItems});
+            }catch(error){report('BR source metadata unavailable: '+String(error.message||error).slice(0,250));}
+            if(activeProject?.id===projectId&&jiraInventoryCurrentRequest===requestId)
+              await dashboard?.webview.postMessage({type:'jiraInventoryCompleted',projectId,requestId,...result,sourceDocuments});
           }
         } catch(error){
           if(jiraInventoryCurrentRequest===requestId)
