@@ -126,9 +126,9 @@ test('ATGV lifecycle commands and project dashboard save defaults and overrides'
     assert.equal(globalState.get(setting('atgvAssist.extensionSettings')).github?.repo,undefined);
     handler({command:'saveGithub',settings:{owner:'aia-org',repo:'shared-docs'}});
     await until(()=>globalState.get(setting('atgvAssist.extensionSettings'))?.github?.repo==='shared-docs');
-    await until(()=>secrets.has(pending('atgvAssist.extension.githubToken'))&&secrets.has(pending('atgvAssist.sdlcCatalogToken')));
+    await until(()=>secrets.has(pending('atgvAssist.extension.githubToken')));
     assert.equal(JSON.parse(secrets.get(pending('atgvAssist.extension.githubToken'))).token,'github-personal');
-    assert.equal(secrets.get(pending('atgvAssist.sdlcCatalogToken')),'github-personal');
+    assert.equal(secrets.has(pending('atgvAssist.sdlcCatalogToken')),false);
     handler({command:'listExtensionGithubRepositories',requestId:31,owner:'aia-org'});
     await until(()=>messages.some(m=>m.type==='githubRepositoriesResult'&&m.requestId===31));
     const repos=messages.find(m=>m.type==='githubRepositoriesResult'&&m.requestId===31);
