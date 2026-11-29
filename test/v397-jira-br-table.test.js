@@ -74,11 +74,11 @@ test('combined table keeps BR links and filters without redundant row-action but
  const brColumn=capture.columns.find(column=>column.key==='brLabel');assert.ok(brColumn);
  const all=node=>[node,...node.children.flatMap(all)],linked=brColumn.render(capture.rows.find(row=>row.key==='TC-1'));
  const ownerGroup=nodes.baDocumentGroupsList.children.find(node=>node.tagName==='DETAILS'&&
-  node.children[0]?.tagName==='SUMMARY'&&all(node.children[0]).some(title=>title.textContent==='Business Requirements: BR Owner'));
- assert.ok(ownerGroup,'expected a group headed by the Jira Epic reporter');
+  node.children[0]?.tagName==='SUMMARY'&&all(node.children[0]).some(title=>title.textContent==='GATE.pdf'));
+ assert.ok(ownerGroup,'expected a group headed by the uploaded document');
  assert.equal(ownerGroup.open,false);
- const ownerButtons=all(ownerGroup).filter(node=>node.tagName==='BUTTON');
- assert.deepEqual(ownerButtons.map(node=>node.textContent),['BR-001 · Example']);
+ const ownerButtons=all(ownerGroup).filter(node=>node.tagName==='BUTTON'&&node.className.includes('ba-document-group-open'));
+ assert.deepEqual(ownerButtons.map(node=>node.textContent),['BR-001 · Example','BR-002 · Example']);
  assert.ok(all(linked).some(node=>node.textContent==='BR-001'));
  assert.equal(all(linked).find(node=>node.textContent==='View 12 Answers'),undefined);
  assert.equal(all(linked).find(node=>node.textContent.startsWith('View Jira')),undefined);

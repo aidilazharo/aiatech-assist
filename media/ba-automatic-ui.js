@@ -90,7 +90,7 @@
   cancel.disabled=transferBusy||!pending||pending.from!==baOwnerState?.me||!!baOwnerState?.cached;
   if(!pending)return;
   for(const node of root.querySelectorAll('button,input,select,textarea')){
-   if(node===cancel||node===get('baNewRequirement')||node===get('baIndependentWorkspace')||node===get('baAutoBack'))continue;
+   if(node===cancel||node===get('baNewRequirement')||node===get('baAutoBack'))continue;
    transferLockedControls.set(node,node.disabled);node.disabled=true;
   }
  }
@@ -887,7 +887,7 @@
  root.addEventListener('click',event=>{
   if(root.dataset.independentBr==='true'||!transferPending())return;
   const control=event.target.closest('button,input,select,textarea,[role="button"]');
-  if(control&&![get('baAutoTransferCancel'),get('baNewRequirement'),get('baIndependentWorkspace'),get('baAutoBack')].includes(control)){event.preventDefault();event.stopImmediatePropagation();}
+  if(control&&![get('baAutoTransferCancel'),get('baNewRequirement'),get('baAutoBack')].includes(control)){event.preventDefault();event.stopImmediatePropagation();}
  },true);
  get('baAutoClaimDocument').addEventListener('click',()=>{
   if(get('baAutoClaimDocument').disabled)return;

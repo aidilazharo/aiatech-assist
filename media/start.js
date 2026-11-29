@@ -1795,21 +1795,49 @@ function renderBADocumentGroups(groups,refs,issues){
  if(!activeId)return;
  const owners=baOwnerState?.me&&!baOwnerState.cached&&!baOwnerState.offline&&baOwnerState.scope==='jira-confluence'?baOwnerState.documents||[]:[];
  const documents=ATGVCompletedBRHistory.byDocument(groups,refs,issues,owners);
- const byOwner=new Map();
- for(const {entries} of documents){
-  for(const entry of entries){
-   const owner=entry.owner||'';
-   if(!byOwner.has(owner))byOwner.set(owner,[]);
-   byOwner.get(owner).push(entry);
-  }
- }
- if(!byOwner.size){root.append(brElement('p','muted','No published Business Requirements.'));return;}
- for(const [owner,entries] of [...byOwner].sort(([a],[b])=>Number(!a)-Number(!b)||a.localeCompare(b))){
-  const card=document.createElement('details');card.className='ba-completed-br-section ba-document-group';card.dataset.documentGroup=owner;card.open=false;
-  const heading=brElement('summary','ba-completed-br-heading');
-  heading.append(brElement('strong','ba-completed-br-title','Business Requirements: '+(owner||'Unknown owner')));card.append(heading);
+ if(!documents.length){root.append(brElement('p','muted','No published Business Requirements.'));return;}
+ const names=(values,unknown)=>[...values,...(unknown||!values.length?['Unknown']:[])].join(', ');
+ const projectId=activeId;
+ for(const group of documents){
+  const card=document.createElement('details');card.className='ba-completed-br-section ba-document-group';card.dataset.documentGroup=group.key;card.open=false;
+  const heading=brElement('summary','ba-completed-br-heading ba-document-group-heading');
+  const title=brElement('span','ba-document-group-copy');
+  title.append(brElement('strong','ba-completed-br-title',group.title),
+   brElement('span','ba-completed-br-meta','Uploader: '+names(group.uploaders,group.uploaderUnknown)+' · Owner: '+names(group.owners,group.ownerUnknown)),
+   brElement('span','ba-document-group-count',group.entries.length+' '+(group.entries.length===1?'BR':'BRs')));
+  const transfer=brElement('button','secondary ba-document-group-transfer','Transfer BR');transfer.type='button';
+  const eligible=group.entries.filter(entry=>entry.ref?.rootKey);
+  transfer.disabled=!eligible.length;
+  transfer.title=eligible.length?'Choose a Business Requirement from this document to transfer':'No linked Jira Business Requirement is available to transfer';
+  transfer.setAttribute('aria-label','Transfer BR from '+group.title);
+  transfer.addEventListener('click',event=>{
+   event.preventDefault();event.stopPropagation();card.open=false;
+   if(activeId!==projectId||!eligible.length)return;
+   const begin=ref=>{if(activeId!==projectId)return;openBARequirementModal(ref);$('baTransferOpen')?.click();};
+   if(eligible.length===1){begin(eligible[0].ref);return;}
+   // A document can contain multiple separately owned Jira epics. Never
+   // transfer the entire document implicitly: require an explicit BR choice.
+   const dialog=document.createElement('dialog');dialog.className='ba-document-transfer-dialog';
+   dialog.setAttribute('aria-label','Choose Business Requirement to transfer');
+   const label=brElement('label','','Business Requirement');
+   const picker=document.createElement('select');picker.setAttribute('aria-label','Business Requirement to transfer');
+   const placeholder=brElement('option','','Choose a Business Requirement');placeholder.value='';picker.append(placeholder);
+   eligible.forEach((entry,index)=>{const option=brElement('option','',entry.title+' · '+(entry.owner||'Unknown owner'));option.value=String(index);picker.append(option);});
+   label.append(picker);
+   const actions=brElement('div','ba-document-transfer-actions');
+   const cancel=brElement('button','secondary','Cancel');cancel.type='button';
+   const next=brElement('button','','Continue');next.type='button';next.disabled=true;
+   picker.addEventListener('change',()=>{next.disabled=picker.value==='';});
+   cancel.addEventListener('click',()=>dialog.close());
+   next.addEventListener('click',()=>{const entry=picker.value!==''?eligible[Number(picker.value)]:null;if(!entry||activeId!==projectId)return;dialog.close();begin(entry.ref);});
+   actions.append(cancel,next);
+   dialog.append(brElement('h2','','Transfer BR'),brElement('p','muted',group.title),label,actions);
+   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+   document.body.append(dialog);dialog.showModal();
+  });
+  heading.append(title,transfer);card.append(heading);
   const body=brElement('div','ba-completed-br-body ba-document-group-rows');
-  for(const entry of entries){
+  for(const entry of group.entries){
    const row=brElement('div','ba-document-group-row');
    const open=brElement('button','secondary ba-document-group-open',entry.title);open.type='button';open.addEventListener('click',()=>openBARequirementModal(entry.ref));row.append(open);
    body.append(row);
@@ -6446,7 +6474,6 @@ window.addEventListener('message',event=>{
  else if(m.cancelled)status('New Business Requirements cancelled.');
 });
 $('baNewRequirement').addEventListener('click',beginNewBusinessRequirement);
-$('baIndependentWorkspace')?.addEventListener('click',()=>{if(atgvIndependentBRHeaderAction('back'))return;if(activeId&&selectedRole==='business-analyst')send('baIndependentWorkspace',{projectId:activeId,roleId:selectedRole});});
 $('baStartMyWork').addEventListener('click',()=>{navigate('sdlc-roles');send('deliveryRefresh');send('roleHandoffOwners');});
 $('baStartSolutionDesigns').addEventListener('click',()=>navigate('planning'));
 $('baStartSDLCReadiness').addEventListener('click',()=>navigate('flow'));
@@ -10589,7 +10616,7 @@ function atgvIndependentBRClose(sendClose=false){
  if(sendClose)vscode.postMessage({type:'atgvIndependentBRAnswer',session:session.session,projectId:session.projectId,close:true});
  const page=$('discoveryView'),root=$('atgvIndependentBR');
  page?.removeAttribute('data-independent-br');page?.removeAttribute('data-independent-mode');if(root){root.replaceChildren();root.hidden=true;}
- $('baNewRequirement').disabled=!activeId;$('baIndependentWorkspace').disabled=!activeId;
+ $('baNewRequirement').disabled=!activeId;
  window.dispatchEvent(new Event('atgv:viewchange'));
 }
 function atgvIndependentBRRender(message){
@@ -10602,11 +10629,10 @@ function atgvIndependentBRRender(message){
  if(view!=='discovery')setView('discovery');
  root.replaceChildren();let sent=false;
  function el(tag,text,parent=root,cls=''){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;parent.append(node);return node;}
- function sendAnswer(value){if(sent||atgvIndependentBRSession!==message)return;sent=true;atgvIndependentBRDispatch=null;$('baNewRequirement').disabled=true;$('baIndependentWorkspace').disabled=true;root.replaceChildren();el('p','Processing Business Requirements…',root,'muted');vscode.postMessage({type:'atgvIndependentBRAnswer',session:message.session,projectId:message.projectId,id:message.id,value});}
+ function sendAnswer(value){if(sent||atgvIndependentBRSession!==message)return;sent=true;atgvIndependentBRDispatch=null;$('baNewRequirement').disabled=true;root.replaceChildren();el('p','Processing Business Requirements…',root,'muted');vscode.postMessage({type:'atgvIndependentBRAnswer',session:message.session,projectId:message.projectId,id:message.id,value});}
  function button(label,value,parent=root,primary=false){const b=el('button',label,parent,primary?'':'secondary');b.type='button';b.addEventListener('click',()=>sendAnswer(value));return b;}
  atgvIndependentBRDispatch=sendAnswer;
  $('baNewRequirement').disabled=!message.items?.some(i=>i.action==='new');
- $('baIndependentWorkspace').disabled=!message.items?.some(i=>['back','all'].includes(i.action));
  $('baAutoTitle').textContent=message.workflow?message.title:'';
  const owner=$('baAutoOwnership');owner.textContent=message.workflow?'BR owner: '+message.workflow.ownerId+(message.workflow.writable?'':' · Read-only'):'';owner.hidden=!message.workflow;
  if(!message.workflow)el('h3',message.title,root);
