@@ -10,7 +10,7 @@ const css=fs.readFileSync(path.join(root,'media/start.css'),'utf8');
 
 test('new business requirement is only shown on Start step',()=>{
  assert.match(js,/\$\('baNewRequirement'\)\.classList\.toggle\('hidden',displayed!=='start'\)/);
- assert.match(js,/\$\('baNewRequirement'\)\.disabled=displayed!=='start'\|\|!activeId\|\|!brState/);
+ assert.match(js,/\$\('baNewRequirement'\)\.disabled=displayed!=='start'\|\|!activeId;/);
  assert.match(css,/#discoveryView #baNewRequirement\.hidden\{display:none!important\}/);
 });
 test('archived source UI is absent, but immutable archive support remains',()=>{

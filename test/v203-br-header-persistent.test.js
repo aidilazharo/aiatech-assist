@@ -10,7 +10,7 @@ test('one persistent header action invokes the guarded new BR workflow and auto-
  assert.match(host,/id="baNewRequirement"[^>]*aria-label="New Business Requirement"[^>]*><svg/);
  assert.match(ui,/\$\('baNewRequirement'\)\.addEventListener\('click',beginNewBusinessRequirement\)/);
  assert.match(ui,/send\('createBusinessRequirements',\{projectId:activeId,revision:brState\?\.revision\|\|'',resolveCurrent:fromChat\|\|!brState,openUploadImmediately:true\}\)/);
- assert.match(ui,/\$\('baNewRequirement'\)\.disabled=displayed!=='start'\|\|!activeId\|\|!brState/);
+ assert.match(ui,/\$\('baNewRequirement'\)\.disabled=displayed!=='start'\|\|!activeId;/);
  assert.doesNotMatch(host,/id="baStart"/);
  assert.match(host,/id="baStartPanel" class="ba-start-history-only hidden"/);
 });
