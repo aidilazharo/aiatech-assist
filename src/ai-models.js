@@ -220,7 +220,7 @@ async function sendAiText(options={}){
   return raw;
  }catch(error){check();if(terminalProviderFailure(error))throw error;initialError=error;}
  try{
-  const recovered=await draft.recoverSourceManifest({prompt:options.prompt,mode,request,guard,check});
+  const recovered=await draft.recoverSourceManifest({prompt:options.prompt,mode,request,guard,check,getOriginal:options.recoverySource,onProgress:options.recoveryProgress});
   check();guard(recovered,{kind:'code',allowEmpty});
   return recovered;
  }catch(error){
@@ -230,7 +230,7 @@ async function sendAiText(options={}){
   if(fallback){
    activeTarget=fallback;
    try{
-    const recovered=await draft.recoverSourceManifest({prompt:options.prompt,mode,request,guard,check});
+    const recovered=await draft.recoverSourceManifest({prompt:options.prompt,mode,request,guard,check,getOriginal:options.recoverySource,onProgress:options.recoveryProgress});
     check();guard(recovered,{kind:'code',allowEmpty});
     return recovered;
    }catch(failure){check();if(terminalProviderFailure(failure))throw failure;}
