@@ -38,6 +38,7 @@ function blank(projectId,ownerId,uuid=crypto.randomUUID){
  return {schema:1,projectId,id,ownerId,createdBy:ownerId,createdAt:now(),updatedAt:now(),title:'New Business Requirements',source:null,sourceHistory:[],answers:answersOf(),review:null,requirements:[],transfer:null,history:[]};
 }
 function status(s){
+ if(s.archivedAt)return 'Archived draft';
  if(!s.source)return 'Upload';
  if(!assess(s.answers).canReview)return 'Discovery';
  if(!s.review)return 'AI Review';
@@ -46,6 +47,7 @@ function status(s){
  return 'Requirements generated · publication not integrated';
 }
 function progress(s){
+ if(s.archivedAt)return 0;
  if(!s.source)return 0;
  if(!assess(s.answers).canReview)return 15+Math.round(25*assess(s.answers).filled/QUESTIONS.length);
  if(!s.review)return 40;
@@ -67,8 +69,17 @@ function validate(s,projectId,id){
  if(s.requirements.length){
   if(!s.review?.confirmed||!assess(s.answers).canApprove)throw Error('Generated requirements are not bound to confirmed discovery.');
   validateProposal(s.requirements);
-  if(s.requirements.some((r,i)=>r.id!==s.id+'/R-'+String(i+1).padStart(3,'0')))throw Error('Invalid cycle-scoped requirement identity.');
+  const ids=s.requirements.map(r=>r.id);
+  if(new Set(ids).size!==ids.length||ids.some(id=>!Number.isSafeInteger(requirementNumber(s,id))))throw Error('Invalid cycle-scoped requirement identity.');
  }
+ if(s.requirementIdentities!==undefined){
+  const ledger=s.requirementIdentities;
+  if(!Array.isArray(ledger)||ledger.length>2000||new Set(ledger.map(x=>x?.id)).size!==ledger.length||ledger.some(x=>!x||!SHA.test(x.hash)||!Number.isSafeInteger(requirementNumber(s,x.id))))throw Error('Invalid requirement identity history.');
+  const index=new Map(ledger.map(x=>[x.id,x.hash]));
+  if(s.requirements.some(r=>index.get(r.id)!==requirementHash(r)))throw Error('Current requirement identity does not match the history.');
+ }
+ if(s.archivedAt!==undefined&&(typeof s.archivedAt!=='string'||!s.archivedAt||typeof s.archivedBy!=='string'||!s.archivedBy||s.transfer))throw Error('Invalid archived draft state.');
+ if(s.migratedFrom!==undefined&&(!PROJECT.test(s.migratedFrom)||s.migratedFrom===projectId))throw Error('Invalid migration source scope.');
  return s;
 }
 function body(state){
@@ -93,12 +104,40 @@ function decode(page,projectId,spaceId){
 function assertWritable(state,actor){
  if(state.ownerId!==actor)throw Error('Read-only: this BR belongs to another account.');
  if(state.transfer)throw Error('This BR has a pending ownership transfer.');
+ if(state.archivedAt)throw Error('This BR is archived. Restore it before editing.');
 }
 function event(s,actor,action,extra={}){
  s.updatedAt=now();
  s.history=[...s.history,{at:s.updatedAt,actor,action,...extra}].slice(-100);
 }
-function invalidate(s){s.review=null;s.requirements=[];}
+// Identical authored requirements keep their IDs even after reordering or
+// discovery invalidation. Changed content receives a new ID; never guess
+// identity from a similar title or recycle an unrelated requirement number.
+function requirementNumber(s,id){
+ const prefix=s.id+'/R-';
+ if(typeof id!=='string'||!id.startsWith(prefix)||!/^\d{3,}$/.test(id.slice(prefix.length)))return NaN;
+ const n=Number(id.slice(prefix.length));return n>0&&String(n).padStart(3,'0')===id.slice(prefix.length)?n:NaN;
+}
+function requirementHash(row){const {id,...content}=row;return digest(JSON.stringify(content));}
+function identityLedger(s){
+ return s.requirementIdentities||(s.requirementIdentities=s.requirements.map(r=>({id:r.id,hash:requirementHash(r)})));
+}
+function assignRequirements(s,proposal){
+ const rows=validateProposal(proposal),ledger=identityLedger(s),used=new Set(),hashes=new Set();
+ let max=Math.max(0,...ledger.map(r=>requirementNumber(s,r.id)));
+ return rows.map(row=>{
+  const hash=requirementHash(row);if(hashes.has(hash))throw Error('Duplicate identical requirements; merge or distinguish them before generation.');hashes.add(hash);
+  const prior=ledger.filter(r=>r.hash===hash&&!used.has(r.id));
+  let id;
+  if(prior.length===1)id=prior[0].id;
+  else{
+   if(ledger.length>=2000||!Number.isSafeInteger(max+1))throw Error('Requirement identity history limit reached; existing draft preserved.');
+   id=s.id+'/R-'+String(++max).padStart(3,'0');ledger.push({id,hash});
+  }
+  used.add(id);return {...row,id};
+ });
+}
+function invalidate(s){identityLedger(s);s.review=null;s.requirements=[];}
 function change(s,actor,action,payload={}){
  const next=structuredClone(s);
  if(action==='accept'||action==='reject'||action==='cancel'){
@@ -110,10 +149,16 @@ function change(s,actor,action,payload={}){
   }
   next.transfer=null;event(next,actor,action+'-transfer',{from:transfer.from,to:transfer.to});return next;
  }
+ if(action==='restore'){
+  if(next.ownerId!==actor||!next.archivedAt||next.transfer)throw Error('Only the owner can restore this archived draft.');
+  delete next.archivedAt;delete next.archivedBy;event(next,actor,'restore');return next;
+ }
  assertWritable(next,actor);
  switch(action){
+  case 'archive':
+   next.archivedAt=now();next.archivedBy=actor;break;
   case 'upload':
-   if(next.source)throw Error('This BR already has a source. Source replacement is not yet supported in independent cycles.');
+   if(next.source)throw Error('This BR already has a source. Use Replace source document.');
    next.source=payload.source;next.title=payload.source.name.slice(0,220);next.answers=answersOf();invalidate(next);break;
   case 'replace-source':
    if(!next.source)throw Error('Upload a source first.');
@@ -128,14 +173,14 @@ function change(s,actor,action,payload={}){
   case 'review':
    if(!next.source||!assess(next.answers).canReview)throw Error('Complete all 12 discovery answers first.');
    if(typeof payload.text!=='string'||!payload.text.trim()||payload.text.length>60000)throw Error('Invalid AI review.');
-   next.review={text:payload.text,at:now(),confirmed:false};next.requirements=[];break;
+   invalidate(next);next.review={text:payload.text,at:now(),confirmed:false};break;
   case 'confirm-review':
    if(!next.review)throw Error('Generate and inspect the AI review first.');
    next.review.confirmed=true;next.review.confirmedAt=now();break;
   case 'generate':
    if(!next.review?.confirmed)throw Error('Confirm the current AI review first.');
    if(!assess(next.answers).canApprove)throw Error('Resolve outstanding discovery decisions before generating requirements.');
-   next.requirements=validateProposal(payload.requirements).map((r,i)=>({...r,id:next.id+'/R-'+String(i+1).padStart(3,'0')}));
+   next.requirements=assignRequirements(next,payload.requirements);
    break;
   case 'transfer':
    if(payload.eligible!==true||typeof payload.to!=='string'||!payload.to||payload.to===actor)throw Error('Select another verified Business Analyst.');
@@ -182,6 +227,28 @@ class CycleStore{
   validate(next,this.projectId,current.state.id);
   await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
   return this.read(pageId);
+ }
+ // Explicit in-place migration only: no copy or delete and no automatic
+ // reassignment of legacy records. The original page/version history and
+ // attachments are retained. The caller must confirm the project mapping.
+ async migrateFrom(legacy,pageId,revision,{confirmed=false,expectedActor=''}={}){
+  if(!confirmed||!expectedActor||legacy.spaceId!==this.spaceId||legacy.projectId===this.projectId||!this.projectId.startsWith('shared-')||legacy.projectId.startsWith('shared-'))throw Error('Confirmed legacy project mapping is required.');
+  const actor=await this.actor();
+  if(actor!==expectedActor||actor!==await legacy.actor())throw Error('Verified account changed during migration.');
+  const row=await legacy.read(pageId);
+  if(row.revision!==revision)throw Error('Legacy draft changed before migration.');
+  assertWritable(row.state,actor);
+  const targetTitle=titleFor(this.projectId,row.state.id);
+  const pages=await this.listPages(this.spaceId);
+  if(pages.some(p=>String(p.title)===targetTitle))throw Error('A shared draft with this identity already exists; no migration attempted.');
+  const state={...structuredClone(row.state),projectId:this.projectId,migratedFrom:legacy.projectId};
+  event(state,actor,'migrate-local-namespace',{from:legacy.projectId,to:this.projectId});
+  validate(state,this.projectId,state.id);
+  if(await this.actor()!==actor)throw Error('Account changed before migration.');
+  await this.updatePage({pageId:row.pageId,title:targetTitle,bodyHtml:body(state),version:row.revision});
+  const migrated=await this.read(row.pageId);
+  if(migrated.state.ownerId!==actor||migrated.state.id!==row.state.id||migrated.revision<=row.revision)throw Error('Migration could not be verified; reopen the shared list before retrying.');
+  return migrated;
  }
  async attach(pageId,revision,filename,bytes,expectedActor='',{replace=false}={}){
   const actor=await this.actor();if(expectedActor&&actor!==expectedActor)throw Error('Verified account changed during source selection.');
