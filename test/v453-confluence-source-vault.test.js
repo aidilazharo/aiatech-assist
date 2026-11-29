@@ -247,3 +247,41 @@ test('genuine Discovery answer differences are reported and never auto-overwritt
   assert.equal(remote.calls.filter(x=>x.method==='POST').length,writes);
  }finally{global.fetch=prior;}
 }));
+
+
+test('a verified foreign published source-only replica can recover shared progress without merging edits',()=>{
+ const {passivePublishedReplica}=require('../src/confluence-source-vault');
+ const digest='a'.repeat(64),source={name:'gate.pdf',digest,byteDigest:'b'.repeat(64),storedName:digest+'.pdf',sourceId:'DOC-1'};
+ const local={register:{schema:1,sourceDocuments:[source],brs:[],synced:{},links:{},events:[]},discovery:JSON.stringify({answers:{problem:'same'}}),documents:[source],files:[]};
+ const remote={...local,register:{...local.register,cycleOwnerId:'owner',brs:[{id:'BR-001',status:'approved'}],synced:{'BR-001':{key:'TC-1'}}},discovery:JSON.stringify({answers:{problem:'same',scope:'approved scope'}})};
+ const ownership={scope:'jira-confluence',me:'observer',documents:[{documentId:'ba-br-BR-001',ownerId:'owner'}]};
+ const published=()=>true;
+ assert.equal(passivePublishedReplica(local,remote,ownership,published),true);
+ assert.equal(passivePublishedReplica(local,remote,{...ownership,cached:true},published),false);
+ assert.equal(passivePublishedReplica(local,remote,{...ownership,me:'owner'},published),false);
+ assert.equal(passivePublishedReplica(local,remote,ownership,()=>false),false);
+ assert.equal(passivePublishedReplica({...local,discovery:JSON.stringify({answers:{problem:'different'}})},remote,ownership,published),false);
+ assert.equal(passivePublishedReplica({...local,register:{...local.register,brs:[{id:'BR-999',status:'draft'}]}},remote,ownership,published),false);
+ assert.equal(passivePublishedReplica({...local,register:{...local.register,deletedRequirements:[{id:'BR-001'}]}},remote,ownership,published),false);
+ assert.equal(passivePublishedReplica(local,remote,{...ownership,documents:[{documentId:'ba-br-BR-001',ownerId:'owner',pending:{from:'owner',to:'observer'}}]},published),false);
+});
+test('an unchanged replica can adopt a newer remote BR register with a newly downloaded attachment',async()=>fixture(async({a,b})=>{
+ const remote=fakeConfluence(),previous=global.fetch;global.fetch=remote.handle;
+ try{
+  let state=await br.load(a,'demo');
+  state=await br.write(a,'demo',state.revision,next=>{next.brs=[{id:'BR-001',status:'draft',title:'First',features:[]}];});
+  const root=path.join(path.dirname(a.fileFor('demo')),'documents','ux');
+  await fs.mkdir(root,{recursive:true});await fs.writeFile(path.join(root,'original.png'),'ORIGINAL');
+  const sender=new ConfluenceSourceVault({registry:a,projectId:'demo',config,token:'test-token'});
+  const recipient=new ConfluenceSourceVault({registry:b,projectId:'demo',config,token:'test-token'});
+  assert.equal((await sender.sync()).conflicts.length,0);
+  assert.equal((await recipient.sync()).restored,true);
+  await fs.writeFile(path.join(root,'new.png'),'NEW VERIFIED ATTACHMENT');
+  state=await br.write(a,'demo',state.revision,next=>{next.brs[0].title='Latest';});
+  assert.equal((await sender.sync()).conflicts.length,0);
+  const result=await recipient.sync({mode:'pull'});
+  assert.equal(result.restored,true,JSON.stringify(result));
+  assert.equal(result.conflicts.length,0);
+  assert.equal((await br.load(b,'demo')).brs[0].title,'Latest');
+ }finally{global.fetch=previous;}
+}));

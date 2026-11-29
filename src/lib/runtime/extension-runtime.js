@@ -1510,7 +1510,7 @@ async function liveProjectActivity(projectId){
  }catch(error){report('Project activity read unavailable: '+String(error.message||error).slice(0,160));return null;}
 }
 
-async function syncConfluenceSourceVault(projectId,reason='scheduled'){
+async function syncConfluenceSourceVault(projectId,reason='scheduled',{mode='both',ownership=null}={}){
  if(sourceVaultBusy||openingOffline||!registry||activeProject?.id!==projectId)return {skipped:'busy, offline, or project changed'};
  sourceVaultBusy=true;
  try{
@@ -1518,7 +1518,7 @@ async function syncConfluenceSourceVault(projectId,reason='scheduled'){
   if(!config.get('confluence.spaceKey'))return {skipped:'Confluence space not configured'};
   const token=await getAtlassianToken(project);
   const vault=new ConfluenceSourceVault({registry,projectId,config,token});
-  const result=await vault.sync({mode:'both'});
+  const result=await vault.sync({mode,ownership,isPublished:baPublicationComplete});
   const note='Confluence source vault: '+result.downloaded+' document(s) downloaded, '+result.uploaded+' upload(s) synchronized'+(result.restored?', project BR state restored from Confluence':'')+'.';
   report('['+projectId+'] '+note+(result.conflicts?.length?' Conflicts: '+result.conflicts.join('; ').slice(0,600):''));
   if(activeProject?.id===projectId){
@@ -1543,6 +1543,20 @@ async function syncConfluenceSourceVault(projectId,reason='scheduled'){
   }
   return result;
  }finally{sourceVaultBusy=false;}
+}
+// Refresh the shared BR manifest before rendering a BA next action or opening
+// a BR. This is pull-only: looking at a requirement must never publish it.
+async function refreshBARegister(projectId,ownership){
+ if(activeProject?.id!==projectId)throw Error('Project changed during BR synchronization.');
+ let sync=null;
+ if(ownership?.me&&!ownership.cached&&!ownership.offline&&ownership.scope==='jira-confluence'&&
+    !baPreparationRun&&!baAttentionRun&&!jiraSyncBusy&&!baPublishIntent&&!activeDiscoveryMappingRun){
+  sync=await syncConfluenceSourceVault(projectId,'ba-read',{mode:'pull',ownership}).catch(error=>{
+   report('Shared BA state refresh: '+String(error.message||error).slice(0,250));return {conflicts:[String(error.message||error)]};
+  });
+ }
+ if(activeProject?.id!==projectId)throw Error('Project changed during BR synchronization.');
+ return {register:await brWorkflow.load(registry,projectId),sync};
 }
 async function activateProject(id){
   pendingProjectMappingTests.clear();
@@ -11338,9 +11352,10 @@ async function handleDashboardMessage(msg){
       case 'baPreparationState':{
         requireBAWorkspace(msg);
         const projectId=activeProject.id;
-        const register=await brWorkflow.load(registry,projectId);
+        const ownership=await listOwnership().catch(()=>null);
+        const {register}=await refreshBARegister(projectId,ownership);
         const session=baPreparationSessions.get(projectId);
-        const access=baCycleAccess(register,await listOwnership().catch(()=>null));
+        const access=baCycleAccess(register,ownership);
         if(activeProject?.id!==projectId)break;
         if(!access.writable){
          await postBAPreparation(projectId,{phase:baPublicationComplete(register)?'published':'draft',stage:baPublicationComplete(register)?'publish':brPreparationStage(register),preview:null,sourceNotes:[],error:'',readOnly:true,readOnlyReason:access.reason,title:brPreparationTitle(register)});break;
@@ -12268,14 +12283,17 @@ async function handleDashboardMessage(msg){
       case 'createBusinessRequirements':
       case 'startOrRestartBusinessRequirements':{
         requireOpened();await requireBAOwner('ba-discovery');
-        const current=await brWorkflow.load(registry,activeProject.id);
-        if(current.revision!==msg.revision)throw Error('Business Requirements changed. Refresh and retry.');
-        const existing=current.sourceDocuments||[];
-        const restartIncomplete=msg.command==='restartUncompletedBusinessRequirement';
+        const projectId=activeProject.id;
         const identity=await listOwnership();
         if(!identity.me||identity.cached||identity.scope==='local')throw Error('Verify your Jira and Confluence identity before creating or restarting a BR.');
+        const {register:current,sync}=await refreshBARegister(projectId,identity);
+        if(current.revision!==msg.revision)throw Error('Shared Business Requirements were refreshed. Click New Business Requirements again to continue.');
+        const existing=current.sourceDocuments||[];
+        const restartIncomplete=msg.command==='restartUncompletedBusinessRequirement';
         const access=baCycleAccess(current,identity);
+        if(baCycleTransferRecord(current,identity)?.pending)throw Error('Finish the pending Business Requirements ownership transfer before starting another cycle.');
         if(!access.writable&&(restartIncomplete||!baPublicationComplete(current)))throw Error(access.reason+' An unfinished cycle cannot be replaced. Synchronize the published BR or request ownership transfer.');
+        if(!access.writable&&(!sync||sync.skipped||sync.conflicts?.length))throw Error('Shared publication could not be verified. Refresh Jira and Confluence before starting a new BR.');
         if(baPreparationRun||baAttentionRun||jiraSyncBusy||baPublishIntent||activeDiscoveryMappingRun||sourceVaultBusy)throw Error('Finish the current local operation before starting a new BR.');
         const hasPrior=existing.length>0||(current.archivedSources||[]).length>0||(current.brs||[]).length>0||(current.sourceHistory||[]).length>0||Object.keys(current.synced||{}).length>0;
         if(restartIncomplete&&current.restartPending&&!existing.length)throw Error('This cycle is already awaiting an upload. Choose Resume instead.');
@@ -12814,8 +12832,8 @@ async function handleDashboardMessage(msg){
           let ownership=null,localBR={};
           try{
             if(activeProject?.id!==projectId)return;
-            localBR=await brWorkflow.load(registry,projectId);
             ownership=await listOwnership();
+            localBR=(await refreshBARegister(projectId,ownership)).register;
             if(activeProject?.id!==projectId)return;
           }catch(error){report('My Work BA ownership unavailable: '+String(error.message||error).slice(0,160));}
           const access=baCycleAccess(localBR,ownership);

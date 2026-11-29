@@ -133,6 +133,39 @@ function contentDifferences(local,remote){
  }
  return changes;
 }
+// Recover an older source-only observer replica only when live ownership proves
+// that the completed source belongs to a different account, and every existing
+// nonempty local value is already represented in the shared manifest. Never
+// reconcile independent local drafts, source replacements, or different answers.
+function passivePublishedReplica(local,remote,ownership,isPublished){
+ if(!ownership?.me||ownership.cached||ownership.offline||ownership.scope!=='jira-confluence'||typeof isPublished!=='function'||!isPublished(remote.register))return false;
+ const a=local.register,b=remote.register;
+ if(a.brs?.length||Object.keys(a.synced||{}).length||Object.keys(a.pending||{}).length||a.restartPending||a.restartRecovery||a.baPendingReopen||a.deletedRequirements?.length||a.completedCycles?.length||a.archivedSources?.length)return false;
+ const sources=(a.sourceDocuments||[]),other=b.sourceDocuments||[];
+ if(!sources.length||sources.length!==other.length||sources.some((s,i)=>!validDocument(s)||!validDocument(other[i])||s.digest!==other[i].digest||s.byteDigest!==other[i].byteDigest||s.storedName!==other[i].storedName))return false;
+ const docs=new Map((ownership.documents||[]).map(row=>[row.documentId,row]));
+ const cycle=docs.get('ba-cycle-'+(other[0].sourceId||other[0].digest));
+ const active=(b.brs||[]).filter(row=>!row.archivedFromRestart&&row.status!=='retired');
+ const records=active.map(row=>docs.get('ba-br-'+row.id));
+ const owner=cycle?.ownerId||(records.length&&records.every(row=>row?.ownerId===records[0]?.ownerId)?records[0]?.ownerId:'');
+ if(!owner||owner===ownership.me||cycle?.pending||records.some(row=>row?.pending||row?.ownerId&&row.ownerId!==owner)||a.cycleOwnerId&&a.cycleOwnerId!==owner)return false;
+ const left=comparableSnapshot(local),right=comparableSnapshot(remote);
+ const same=(x,y)=>JSON.stringify(stable(x))===JSON.stringify(stable(y));
+ // Empty default fields are allowed in an older replica, but a nonempty
+ // authored value must be identical. Arrays are not merged.
+ const contained=(x,y)=>{
+  if(x===undefined||x===null||x===''||Array.isArray(x)&&!x.length)return true;
+  if(plain(x))return Object.entries(x).every(([k,v])=>contained(v,plain(y)?y[k]:undefined));
+  return same(x,y);
+ };
+ const {events:localEvents,...localRegister}=left.register;
+ const {events:remoteEvents,...remoteRegister}=right.register;
+ if(!(localEvents||[]).every(event=>(remoteEvents||[]).some(other=>same(event,other))))return false;
+ // An absent legacy cycle owner is not an authored change. All other
+ // nonempty state (including source lineage and discovery) must agree.
+ if(!contained(localRegister,remoteRegister)||!contained(left.discovery,right.discovery)||!same(left.documents,right.documents))return false;
+ return left.files.every(file=>right.files.some(other=>same(file,other)));
+}
 function snapshotHash(snapshot){return sha(Buffer.from(JSON.stringify(snapshot)));}
 async function safeWrite(file,bytes,expected){
  if(!DIGEST.test(expected)||sha(bytes)!==expected)throw Error('Confluence download checksum mismatch. Original upload was not restored.');
@@ -243,6 +276,10 @@ class ConfluenceSourceVault{
  }
  async restore(manifest,remoteHash,space,pageId,attachments,{allowRegister=false,allowUpdate=false,expectedLocalHash=''}={}){
   const result={downloaded:0,restored:false,conflicts:[],uploaded:0};
+  // Check the baseline before downloading: verified new attachments change
+  // the snapshot hash and must not be mistaken for concurrent local edits.
+  const before=allowRegister?await snapshot(this.registry,this.projectId):null;
+  if(before&&expectedLocalHash&&snapshotHash(before)!==expectedLocalHash)throw Error('Local BR project changed before remote synchronization. Preserved local work.');
   const restoreFile=async(file,item,expected)=>{
    const existing=await fs.lstat(file).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
    if(existing){
@@ -272,11 +309,13 @@ class ConfluenceSourceVault{
    const blank=!current.brs.length&&!current.sourceDocuments.length&&
     !Object.keys(current.synced||{}).length&&!Object.keys(current.pending||{}).length;
    if(!blank&&!allowUpdate)throw Error('Local BR project changed during Confluence restore. Local changes were preserved.');
-   if(!blank){
-    const latest=await snapshot(this.registry,this.projectId);
-    if(!expectedLocalHash||snapshotHash(latest)!==expectedLocalHash||Object.keys(current.pending||{}).length)
-     throw Error('Local BR project changed during remote synchronization. Preserved local work.');
-   }
+   const latest=await snapshot(this.registry,this.projectId);
+   const priorFiles=new Map((before?.files||[]).map(file=>[file.relative,file.byteDigest]));
+   const remoteFiles=new Map(manifest.files.map(file=>[file.relative,file.byteDigest]));
+   const filesUnchanged=[...priorFiles].every(([relative,digest])=>latest.files.some(file=>file.relative===relative&&file.byteDigest===digest))&&
+    latest.files.every(file=>priorFiles.has(file.relative)?priorFiles.get(file.relative)===file.byteDigest:remoteFiles.get(file.relative)===file.byteDigest);
+   if(!before||!expectedLocalHash||snapshotHash({...latest,files:before.files})!==expectedLocalHash||!filesUnchanged||Object.keys(current.pending||{}).length)
+    throw Error('Local BR project changed during remote synchronization. Preserved local work.');
    const remote=structuredClone(manifest.register);
    if(remote.brs.some(b=>!/^BR-[0-9]+$/.test(String(b.id||'')))||
      remote.sourceDocuments?.some(x=>!validDocument(x))||
@@ -310,7 +349,7 @@ class ConfluenceSourceVault{
   if(allowRegister&&!result.conflicts.length)await this.recordHistory(space.id,remoteHash);
   return result;
  }
- async sync({mode='both'}={}){
+ async sync({mode='both',ownership=null,isPublished=null}={}){
   if(!['both','pull','push'].includes(mode))throw Error('Invalid Confluence vault sync mode.');
   const space=await getConfluenceSpace(this.config,this.token);
   const local=await snapshot(this.registry,this.projectId),localHash=snapshotHash(local);
@@ -338,7 +377,8 @@ class ConfluenceSourceVault{
   if(manifest&&mode!=='push'){
    const remoteChanged=!!currentHistory.remoteHash&&currentHistory.remoteHash!==remoteHash;
    const localUnchanged=!!currentHistory.localHash&&currentHistory.localHash===localHash;
-   if(localEmpty||remoteChanged&&localUnchanged){
+   const passive=passivePublishedReplica(local,manifest,ownership,isPublished);
+   if(localEmpty||remoteChanged&&localUnchanged||passive){
     result=await this.restore(manifest,remoteHash,space,pageId,items,{
      allowRegister:true,allowUpdate:!localEmpty,expectedLocalHash:localHash});
     if(result.restored)return result;
@@ -401,4 +441,4 @@ class ConfluenceSourceVault{
   return result;
  }
 }
-module.exports={ConfluenceSourceVault,validateManifest,isSafeRelative,snapshotHash,sameProjectContent,contentDifferences,comparableDiscovery,validDocument,validAttachmentId:id=>ATTACHMENT_ID.test(String(id??''))};
+module.exports={ConfluenceSourceVault,passivePublishedReplica,validateManifest,isSafeRelative,snapshotHash,sameProjectContent,contentDifferences,comparableDiscovery,validDocument,validAttachmentId:id=>ATTACHMENT_ID.test(String(id??''))};

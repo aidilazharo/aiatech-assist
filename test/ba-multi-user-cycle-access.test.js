@@ -29,3 +29,13 @@ test('opening foreign BR checks ownership before automatic preparation and new a
  assert.match(ui,/send\('createBusinessRequirements'/);
  assert.match(html,/> New Business Requirements<\/button>/);
 });
+
+test('BA view, recommendation and new-cycle host route refresh shared BR state before using local progress',()=>{
+ const opening=host.slice(host.indexOf("case 'baPreparationState':"),host.indexOf("case 'baAutoResolveAttention':"));
+ const create=host.slice(host.indexOf("case 'createBusinessRequirements':"),host.indexOf("case 'restartDiscoverySources':"));
+ assert.match(opening,/await refreshBARegister\(projectId,ownership\)/);
+ assert.match(host,/localBR=\(await refreshBARegister\(projectId,ownership\)\)\.register/);
+ assert.match(host,/syncConfluenceSourceVault\(projectId,'ba-read',\{mode:'pull',ownership\}\)/);
+ assert.ok(create.indexOf('await refreshBARegister')<create.indexOf('await brWorkflow.startOrRestart'));
+ assert.match(create,/Shared publication could not be verified/);
+});
