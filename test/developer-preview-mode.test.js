@@ -66,7 +66,7 @@ test('draft prompt specifies nonempty bounded application file manifest',()=>{
 });
 test('manifest feedback distinguishes malformed, empty, missing and oversized responses without logging code',()=>{
  const err=Error('AI file manifest must contain 1–32 files.');
- for(const [raw,expected] of [['not JSON','invalid JSON'],['{"files":[]}', 'files count: 0'],['{"summary":"private source content"}','missing files array'],[JSON.stringify({files:Array(33).fill({path:'src/private.ts',content:'private source content'})}),'files count: 33']]){
+ for(const [raw,expected] of [['','no response'],['not JSON','invalid JSON'],['{"files":[]}', 'files count: 0'],['{"summary":"private source content"}','missing files array'],[JSON.stringify({files:Array(33).fill({path:'src/private.ts',content:'private source content'})}),'files count: 33']]){
   const feedback=preview.manifestFeedback(raw,err);
   assert.ok(feedback.includes(expected));assert.match(feedback,/No generated files were written/);
   assert.doesNotMatch(feedback,/private source content|src\/private.ts/);
@@ -76,7 +76,7 @@ test('initial preview retries invalid manifests before any generated file is wri
  const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
  const run=host.slice(host.indexOf('async function runDeveloperDraftPreview('),host.indexOf('async function runDeveloperBrAutomation('));
  assert.match(run,/for\(let attempt=0;attempt<3;attempt\+\+\)/);
- assert.match(run,/try\{\s*raw=focused[^]*?manifest=developerTdd\.guardManifest\(raw,\{kind:'code'\}\);[^]*?\}catch\(error\)\{[^]*?draft\.manifestFeedback\(raw,raw\?error:Error\('AI request did not return a usable source manifest\.'\)\)[^]*?continue;/);
+ assert.match(run,/try\{\s*raw=focused[^]*?manifest=developerTdd\.guardManifest\(raw,\{kind:'code'\}\);[^]*?\}catch\(error\)\{[^]*?draft\.manifestFeedback\(raw,raw\?error:Error\(error\?\.code==='AI_PREVIEW_RECOVERY_EXHAUSTED'\?error\.message:previewModelRecovery\.classification\(error\)\)\)[^]*?continue;/);
  assert.ok(run.indexOf('draft.manifestFeedback')<run.indexOf('await developerBR.writeGenerated'));
  assert.doesNotMatch(run,/guardManifest\(raw,\{kind:'code',allowEmpty:true\}/);
 });

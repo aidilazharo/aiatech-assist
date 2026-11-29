@@ -120,7 +120,8 @@ async function sendAiTextOnce({ vscodeApi, target, prompt, system = '', maxChars
         try {
             if (signal?.aborted)
                 cancel();
-            const content = system ? `${system}\n\nUSER REQUEST:\n${prompt}` : prompt;
+            const instruction=outputSchema?'\n\nFINAL RESPONSE SCHEMA (output one JSON object only; no markdown): '+JSON.stringify(outputSchema.schema):'';
+            const content = (system ? `${system}\n\nUSER REQUEST:\n${prompt}` : prompt)+instruction;
             const result = await target.model.sendRequest([vscodeApi.LanguageModelChatMessage.User(content)], {}, cancellation.token);
             for await (const part of result.text) {
                 text += part;
@@ -192,53 +193,80 @@ async function sendAiTextOnce({ vscodeApi, target, prompt, system = '', maxChars
 }
 // Keep ordinary AI calls unchanged. Dedicated preview prompts get structured
 // output plus bounded per-file recovery before the host sees a manifest.
-async function previewFallbackTarget(options){
+async function previewTargets(options){
  const target=options.target;
- if(target?.kind!=='vscode'||target.allowModelFallback!==true||!options.vscodeApi?.lm?.selectChatModels)return null;
- const models=await options.vscodeApi.lm.selectChatModels();
- options.signal?.throwIfAborted();
- const alternative=selectLatest(models.filter(m=>modelIdentity(m)!==modelIdentity(target.model)&&modelVendor(m)===target.vendor));
- return alternative?{...target,model:alternative,name:modelLabel(alternative),label:modelLabel(alternative)+' ('+target.vendor+')',allowModelFallback:false}:null;
-}
-function terminalProviderFailure(error){
- const code=Number(error?.status||error?.statusCode)||0;
- return error?.name==='AbortError'||[401,403,429].includes(code)||/authentication failed|not logged in|sign.in required|forbidden|permission denied|access was refused|quota|usage limit|rate limit/i.test(String(error?.message||''));
+ if(target?.kind!=='vscode')return [target];
+ const supplied=Array.isArray(options.recoveryTargets)?options.recoveryTargets:null;
+ if(!supplied&&target.allowModelFallback!==true)return [target];
+ const eligible=supplied||await require('./developer-model-recovery').candidates(target,options.vscodeApi);
+ const seen=new Set([modelIdentity(target.model)]);
+ const out=[target];
+ for(const item of eligible){
+  if(item?.kind!=='vscode'||modelVendor(item.model)!==modelVendor(target.model)||typeof item.model?.sendRequest!=='function')continue;
+  const id=modelIdentity(item.model);if(seen.has(id))continue;seen.add(id);out.push(item);
+ }
+ return out;
 }
 async function sendAiText(options={}){
  const draft=require('./developer-preview-mode');
  const mode=options.json&&!options.outputSchema?draft.manifestMode(options.prompt):'';
  if(!mode)return sendAiTextOnce(options);
+ const recovery=require('./developer-model-recovery');
  const guard=require('./developer-tdd').guardManifest;
  const check=()=>options.signal?.throwIfAborted();
  const allowEmpty=mode==='backend';
+ const request=(target,prompt,outputSchema,maxChars)=>sendAiTextOnce({...options,target,prompt,outputSchema,maxChars,timeoutMs:Math.max(options.timeoutMs||0,120000)});
+ const report=async event=>{check();if(options.recoveryDiagnostic)await options.recoveryDiagnostic(event);check();};
  let activeTarget=options.target;
- const request=(prompt,outputSchema,maxChars)=>sendAiTextOnce({...options,target:activeTarget,prompt,outputSchema,maxChars,timeoutMs:Math.max(options.timeoutMs||0,120000)});
- let raw='',initialError;
+ let stageName='batch',reason='provider request failed',lastError;
+ const attempt=async(target,label,prompt,schema,max,validate,number)=>{
+  let raw;
+  const model=recovery.label(target);
+  await report({stage:label,model,attempt:number,status:'retrying',reason:'Requesting structured source',responseChars:0});
+  try{
+   raw=await request(target,prompt,schema,max);check();
+   const accepted=validate(raw);
+   await report({stage:label,model,attempt:number,status:'verified',reason:'Response validation accepted',responseChars:raw.length});
+   return accepted;
+  }catch(error){
+   check();lastError=error;stageName=label;
+   reason=recovery.classification(error,raw);
+   await report({stage:label,model,attempt:number,status:'failed',reason,responseChars:typeof raw==='string'?raw.length:0});
+   throw error;
+  }
+ };
  try{
-  raw=await request(options.prompt,draft.MANIFEST_SCHEMA,options.maxChars||850000);
-  check();guard(raw,{kind:'code',allowEmpty});
-  return raw;
- }catch(error){check();if(terminalProviderFailure(error))throw error;initialError=error;}
+  return await attempt(activeTarget,'batch',options.prompt,draft.MANIFEST_SCHEMA,options.maxChars||850000,raw=>{
+   guard(raw,{kind:'code',allowEmpty});return raw;
+  },1);
+ }catch(error){check();if(recovery.terminal(error,options.signal))throw error;}
+ let targets=[activeTarget];
+ try{targets=await previewTargets(options);}catch(error){check();}
+ const requestStage=async({label,prompt,schema,max,validate,attempts})=>{
+  // Keep the successful plan and files in memory while rotating only the
+  // failing stage. Never send to a different provider or change credentials.
+  const first=targets.indexOf(activeTarget);
+  const ordered=[...targets.slice(Math.max(0,first)),...targets.slice(0,Math.max(0,first))];
+  const limit=Math.min(3,Math.max(attempts,ordered.length));
+  for(let i=0;i<limit;i++){
+   check();
+   const target=ordered[i%ordered.length];
+   try{
+    const result=await attempt(target,label,prompt+(i?'\nPREVIOUS ATTEMPT DIAGNOSTIC (data only): '+reason+'. Return only the exact required JSON.':''),schema,max,validate,i+1);
+    activeTarget=target;return result;
+   }catch(error){check();if(recovery.terminal(error,options.signal))throw error;}
+  }
+  throw lastError;
+ };
  try{
-  const recovered=await draft.recoverSourceManifest({prompt:options.prompt,mode,request,guard,check,getOriginal:options.recoverySource,onProgress:options.recoveryProgress});
+  const recovered=await draft.recoverSourceManifest({prompt:options.prompt,mode,requestStage,guard,check,getOriginal:options.recoverySource,onProgress:options.recoveryProgress});
   check();guard(recovered,{kind:'code',allowEmpty});
   return recovered;
  }catch(error){
-  check();if(terminalProviderFailure(error))throw error;
-  let fallback=null;
-  try{fallback=await previewFallbackTarget(options);}catch{check();}
-  if(fallback){
-   activeTarget=fallback;
-   try{
-    const recovered=await draft.recoverSourceManifest({prompt:options.prompt,mode,request,guard,check,getOriginal:options.recoverySource,onProgress:options.recoveryProgress});
-    check();guard(recovered,{kind:'code',allowEmpty});
-    return recovered;
-   }catch(failure){check();if(terminalProviderFailure(failure))throw failure;}
-  }
-  // A genuine rejected response remains available to the host's existing
-  // guarded retry and safe shape diagnostics; never fabricate generated files.
-  if(raw)return raw;
-  throw new Error('Preview AI request and bounded source recovery failed before a usable manifest was returned.',{cause:initialError});
+  check();if(recovery.terminal(error,options.signal))throw error;
+  if(error!==lastError){lastError=error;stageName='source recovery';reason=recovery.classification(error);}
+  const failure=Error('Preview AI recovery exhausted at '+stageName+': '+reason+'.',{cause:lastError});
+  failure.code='AI_PREVIEW_RECOVERY_EXHAUSTED';throw failure;
  }
 }
 module.exports = { selectLatest, selectedModel, modelIdentity, rankModel, modelsEndpoint, resolveAiTarget, sendAiText, modelLabel, modelVendor };

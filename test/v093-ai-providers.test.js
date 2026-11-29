@@ -99,5 +99,28 @@ test('preview model fallback stays with the same vendor and respects explicit se
  const result=await sendAiText({vscodeApi:api,target,prompt:'ATGV_PREVIEW_MANIFEST: full\nPerson names',json:true});
  assert.deepEqual(JSON.parse(result).files.map(x=>x.path),['src/App.tsx','server/api.js']);
  const pinned=makeModel('gpt-1','approved',['{"files":[]}','{"summary":"no","paths":[]}']);
- assert.equal(await sendAiText({vscodeApi:api,target:{...target,model:pinned,allowModelFallback:false},prompt:'ATGV_PREVIEW_MANIFEST: full\nPerson names',json:true}),'{"files":[]}');
+ await assert.rejects(sendAiText({vscodeApi:api,target:{...target,model:pinned,allowModelFallback:false},prompt:'ATGV_PREVIEW_MANIFEST: full\nPerson names',json:true}),/Preview AI recovery exhausted at plan/);
+});
+
+test('preview resumes at the failed file when rotating models and emits safe diagnostics',async()=>{
+ const calls=[],events=[];
+ const make=(id,vendor,replies)=>({id,name:id,vendor,sendRequest:async(messages)=>{
+  calls.push({id,prompt:messages[0]});const reply=replies.shift();
+  if(reply instanceof Error)throw reply;
+  return {text:(async function*(){yield reply;})()};
+ }});
+ const first=make('gpt-1','approved',['not JSON',JSON.stringify({summary:'approved plan',paths:['server/api.js','src/App.tsx']}),JSON.stringify({summary:'API',files:[{path:'server/api.js',content:'export const api = 2;'}]}),'bad secret source']);
+ const next=make('gpt-2','approved',[JSON.stringify({summary:'UI',files:[{path:'src/App.tsx',content:'export const App = 2;'}]})]);
+ const other=make('gpt-99','unapproved',[]);
+ const api={lm:{selectChatModels:async()=>[first,next,other]},CancellationTokenSource:class{constructor(){this.token={};}cancel(){}dispose(){}},LanguageModelChatMessage:{User:x=>x}};
+ const result=JSON.parse(await sendAiText({vscodeApi:api,target:{kind:'vscode',model:first,vendor:'approved',allowModelFallback:true},prompt:'ATGV_PREVIEW_MANIFEST: full\nPerson names',json:true,recoveryDiagnostic:async e=>events.push(e)}));
+ assert.deepEqual(result.files.map(f=>f.path),['server/api.js','src/App.tsx']);
+ assert.deepEqual(calls.map(c=>c.id),['gpt-1','gpt-1','gpt-1','gpt-1','gpt-2']);
+ assert.match(calls[4].prompt,/export const api = 2/);
+ assert.ok(events.some(e=>e.stage==='file 2/2'&&e.status==='failed'&&e.responseChars>0));
+ assert.doesNotMatch(JSON.stringify(events),/bad secret source|export const api/);
+});
+test('preview propagates provider timeout rather than manufacturing an invalid response',async()=>{
+ const target={kind:'openai',endpoint:'https://api.openai.com/v1/responses',modelId:'test',secret:'test'};
+ await assert.rejects(sendAiText({target,prompt:'ATGV_PREVIEW_MANIFEST: full\nPerson names',json:true,request:async()=>{throw Error('request timed out');}}),e=>e.code==='AI_PREVIEW_RECOVERY_EXHAUSTED'&&/provider timeout/.test(e.message)&&/timed out/.test(e.cause.message));
 });
