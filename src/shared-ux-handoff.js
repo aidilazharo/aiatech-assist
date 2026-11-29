@@ -19,6 +19,7 @@ function validate(value,scope){
  if(value.status==='approved'&&(!/^[a-f0-9]{64}$/.test(value.sourceBRHash||'')||value.sourceBRHashScope!=='br-v1'||!Array.isArray(value.prototype?.screens)||!value.prototype.screens.length||value.prototype.screens.length>12||
   value.prototype.screens.some(s=>typeof s.name!=='string'||!s.name||!Array.isArray(s.components)||!Array.isArray(s.interactions))))
   throw Error('Invalid approved shared UI/UX screen contract.');
+ if(value.status==='approved')for(const screen of value.prototype.screens)if(Object.hasOwn(screen,'visualContract'))require('./ux-screen-contract').validate(screen.visualContract,screen);
  return {...value,exists:true};
 }
 function payload(record,register,brId,reviewerId,status=record.status){
