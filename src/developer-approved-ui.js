@@ -16,7 +16,7 @@ function bundle(handoff){
   const contract=contracts.validate(item.derivedVisualContract,{name:item.screens?.[0]?.name});
   const story=item.sourceStoryKey||item.sourceTicketKey;
   const record={exists:true,status:'approved',key:item.sourceTicketKey,sourceStoryKey:story,revisionNumber:item.number,designFramework:item.designFramework,repositorySource:{hasDesign:true},prototype:{screens:[{name:contract.screen,visualContract:contract}]}};
-  const generated=require('./ux-frontend-code').generate(record,story);
+  const generated=item.frontendSnapshot?require('./ux-approved-snapshot').verify(item.frontendSnapshot,contract,{key:item.sourceTicketKey,storyKey:story,revision:item.number}).generated:require('./ux-frontend-code').generate(record,story);
   for(const [name,content] of Object.entries(generated.files))if(!name.endsWith('.md'))files.push({path:folder(item)+'/'+path.posix.basename(name),content});
  }
  if(new Set(files.map(x=>x.path.toLowerCase())).size!==files.length)throw Error('Conflicting approved UI revisions.');
