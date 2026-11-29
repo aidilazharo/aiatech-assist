@@ -6088,13 +6088,13 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
    check();
    const currentSource=attempt?await developerBR.snapshotSource(run.worktree,45):source;
    await progress('code',`Generating runnable draft from the approved UI/UX design (${attempt+1}/3), without running tests.`,{worktree:run.worktree,branch:run.branch,designHandoff:design.revisions,designFramework:design.framework});
-   const focused=attempt>0&&focusNext&&frontendRoots.length>0&&frontendTargets.entryFiles.length>0;
+   const focused=attempt>0&&focusNext&&rejectedFiles.length>0&&frontendRoots.length>0&&frontendTargets.entryFiles.length>0;
    const contextSource=initialScan?.context||currentSource.previews;
    if(focused)await progress('code',pendingComplement?'Retrying complementary API/persistence implementation from the preserved frontend candidate.':'Targeted frontend repair: '+frontendTargets.entryFiles.join(', '));
    const prompt=focused?draft.frontendRepairPrompt({brId,brText:brWorkflow.asMarkdown(br),handoff,targets:frontendTargets,context:contextSource,candidate:rejectedFiles,feedback:designFailure,designSystemGuide}):draft.draftPrompt({brId,revision:br.approvedRevision,brText:brWorkflow.asMarkdown(br),stackId:project.techStackId,source:currentSource,approvedDesignHandoff:handoff,designSystemGuide,retryLog:designFailure,rejectedFiles,frontendRoots})+'\n'+designSource.guide+(initialScan?'\nPROJECT SOURCE ANALYSIS (all eligible batches): '+JSON.stringify(initialScan.findings)+'\nFULL EXISTING FILES AVAILABLE FOR UPDATE: '+JSON.stringify(initialScan.context)+'\nModify only existing files supplied in full, or add new files when required. Preserve all unrelated project code.':'')+'\nFINAL SOURCE OUTPUT CONTRACT: '+draft.MANIFEST_CONTRACT;
-   const raw=focused&&pendingComplement?JSON.stringify({summary:'Preserved guarded frontend candidate',files:rejectedFiles}):await aiAnswer(target,prompt,850000,{json:true,signal:abort.signal,diagnosticRole:'software-developer',diagnostics:false});check();
-   let manifest,hasComplement=!focused||candidateHasComplement;
+   let raw='',manifest,hasComplement=!focused||candidateHasComplement;
    try{
+    raw=focused&&pendingComplement?JSON.stringify({summary:'Preserved guarded frontend candidate',files:rejectedFiles}):await aiAnswer(target,prompt,850000,{json:true,signal:abort.signal,diagnosticRole:'software-developer',diagnostics:false});check();
     manifest=developerTdd.guardManifest(raw,{kind:'code'});
     if(focused){
      if(!pendingComplement&&manifest.files.some(file=>!draft.isFrontendFile(file,frontendRoots)))throw Error('Focused frontend repair must return actual frontend source files only.');
@@ -6104,8 +6104,9 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
    }catch(error){
     check();
     // A malformed or empty standalone manifest is never accepted.
-    focusNext=true;
-    designFailure=draft.manifestFeedback(raw,error);
+    if(error?.name==='AbortError'||[401,403,429].includes(Number(error?.status||error?.statusCode))||/authentication failed|sign.in required|forbidden|permission denied|quota|usage limit|rate limit/i.test(String(error?.message||'')))throw error;
+    focusNext=focused&&rejectedFiles.length>0;
+    designFailure=draft.manifestFeedback(raw,raw?error:Error('AI request did not return a usable source manifest.'));
     await progress('code',`Draft source manifest rejected (${attempt+1}/3): ${designFailure.slice(0,440)}${attempt<2?' Retrying automatically with focused frontend repair when available.':''}`);
     continue;
    }
@@ -6175,6 +6176,7 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
   const logs=developerGit.localLogs();
   if(logs.running&&developerBRServer.insideWorktree(run.worktree,logs.cwd))await developerGit.stopLocal();
   await dashboard?.webview.postMessage({type:'developerBrFailed',projectId,brId,stage:run.status,previewOnly:true,message:'Untested local preview: '+String(error.message||error).slice(0,980),worktree:run.worktree,branch:run.branch,files:run.files,evidence:[],serverLogs:logs.logs.slice(-6500),canRetry:false});
+  return {status:run.status,error:abort.signal.aborted?Object.assign(Error('Draft preview cancelled.'),{name:'AbortError'}):error};
  }finally{if(developerBrRun===run)developerBrRun=null;}
 }
 async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=false}={}){
@@ -9721,7 +9723,7 @@ async function handleDashboardMessage(msg){
         await dashboard?.webview.postMessage({type:'developerBrRecoveryInfo',projectId:activeProject.id,brId,value:{available:!!failed&&validRevision&&!!record?.checkpoint,criterion:failed?.id||record?.lastFailedCriterion||'',jiraKey:recoveryJiraKeys.has(failed?.jiraKey)?failed.jiraKey:'',epicJiraKey:recoveryEpic,retryCount:Number(record?.retryCount)||0,issueStats:developerTdd.summarizeIssueLedger(Array.isArray(record?.issueLedger)?record.issueLedger:developerTdd.mergeIssueLedger([],record?.repairHistory)),model:record?.model||'',modelHistory:(record?.modelHistory||[]).slice(-15),canRestart:!!failed,events,lastError:String(record?.lastError||'').slice(0,1600),requiresNewRevision:!!failed&&!validRevision}});
         break;
       }
-      case 'developerBrPreviewDraft':{await runDeveloperDraftPreview(String(msg.brId||''),{initial:msg.initial===true});break;}
+      case 'developerBrPreviewDraft':{const outcome=await runDeveloperDraftPreview(String(msg.brId||''),{initial:msg.initial===true});if(outcome?.error)atgvJobError=outcome.error;break;}
       case 'developerBrRun':{
         const restartFresh=msg.restartFresh===true;
         if(restartFresh){
