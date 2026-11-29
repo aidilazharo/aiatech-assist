@@ -21,6 +21,7 @@ function fixture(){
     setAttribute(name,value){this[name]=value;},
     replaceChildren(...children){this.children=children;},
     append(child){this.children.push(child);},
+    prepend(child){this.children.unshift(child);},
     addEventListener(name,fn){this['on'+name]=fn;},
     scrollIntoView(){calls.push('scroll');},
     closest(){return {classList:{contains:()=>false}};}
@@ -90,25 +91,30 @@ test('waveform wakes for text and fades through slowing, line and sleeping state
  assert.match(wave,/roleAiChat/);
  assert.match(css,/prefers-reduced-motion:reduce/);
 });
-test('buttons and guidance are generated only after a scoped response',()=>{
+test('BA actions are available immediately and guidance updates after a scoped response',()=>{
   const f=fixture();
+  const actions=f.nodes.get('atgvMyWorkAiActions');
   f.update(sample());
   assert.equal(f.nodes.get('atgvMyWorkAi').dataset.state,'thinking');
   assert.equal(f.nodes.get('atgvMyWorkAiContent').hidden,false);
-  assert.equal(f.nodes.get('atgvMyWorkAiActions').children.length,2);
+  assert.deepEqual(actions.children.map(button=>button.textContent),[
+    'New Business Requirements','View Business Requirements','Review again'
+  ]);
   assert.equal(f.timers.fire(300),true);
   assert.equal(f.sent.length,1);
   assert.equal(f.sent[0].name,'roleAiReview');
   assert.equal(f.sent[0].payload.roleId,'business-analyst');
   f.reply({type:'roleAiSuggestion',projectId:'project-one',roleId:'business-analyst',
-    requestId:1,message:'Complete the 12 discovery questions.',actionLabel:'Open Business Requirements',error:false});
+    requestId:1,message:'Complete the 12 discovery questions.',actionLabel:'Open Business Requirements',actionKind:'view',error:false});
   assert.equal(f.nodes.get('atgvMyWorkAiContent').hidden,false);
   assert.equal(f.nodes.get('atgvMyWorkAiText').textContent,'Complete the 12 discovery questions.');
-  assert.equal(f.nodes.get('atgvMyWorkAiActions').children.length,2);
+  assert.deepEqual(actions.children.map(button=>button.textContent),[
+    'New Business Requirements','Open Business Requirements','Review again'
+  ]);
   assert.equal(f.nodes.get('atgvMyWorkAi').dataset.state,'success');
   assert.equal(f.timers.fire(1250),true);
   assert.equal(f.nodes.get('atgvMyWorkAi').dataset.state,'complete');
-  f.nodes.get('atgvMyWorkAiActions').children[0].onclick();
+  actions.children[1].onclick();
   assert.ok(f.calls.includes('navigate:discovery'));
 });
 test('AI suggestions open Role Workspace for non-BA roles and do not scroll hidden work sections',()=>{
@@ -131,7 +137,14 @@ test('all roles have grounded suggestions when no provider response arrives',()=
     assert.equal(f.timers.fire(18000),true);
     assert.equal(f.nodes.get('atgvMyWorkAiContent').hidden,false,roleId);
     assert.ok(f.nodes.get('atgvMyWorkAiText').textContent.length>12,roleId);
-    assert.equal(f.nodes.get('atgvMyWorkAiActions').children.length,2,roleId);
+    const buttons=f.nodes.get('atgvMyWorkAiActions').children;
+    if(roleId==='business-analyst'){
+      assert.deepEqual(buttons.map(button=>button.textContent),[
+        'New Business Requirements','View Business Requirements','Review again'
+      ],roleId);
+    }else{
+      assert.equal(buttons.length,2,roleId);
+    }
   }
 });
 test('stale responses cannot overwrite next role, Review again re-analyzes',()=>{
