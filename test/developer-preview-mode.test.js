@@ -166,3 +166,57 @@ test('preview failures and cancellation reach the durable workflow journal',()=>
  assert.match(run,/return \{status:run\.status,error:abort\.signal\.aborted\?Object\.assign\(Error\('Draft preview cancelled\.'\),\{name:'AbortError'\}\):error\}/);
  assert.match(host,/case 'developerBrPreviewDraft':\{const outcome=await runDeveloperDraftPreview[^]*?if\(outcome\?\.error\)atgvJobError=outcome\.error;break;\}/);
 });
+
+test('publication identity rejects a stale revision, fingerprint and Jira Epic remapping',()=>{
+ const br={id:'BR-012',status:'approved',approvedRevision:2,approvedContent:{title:'Person names',objective:'Create and persist names',features:[]}};
+ const register={brs:[br],synced:{'BR-012':{key:'TC-712',issueId:'101'}}};
+ const pin=preview.publicationIdentity(register,'BR-012');
+ assert.deepEqual(preview.assertPublicationIdentity(pin,register,'BR-012'),pin);
+ assert.throws(()=>preview.assertPublicationIdentity(pin,{...register,brs:[{...br,approvedRevision:3}]},'BR-012'),/identity, revision or fingerprint changed/);
+ assert.throws(()=>preview.assertPublicationIdentity(pin,{...register,brs:[{...br,approvedContent:{...br.approvedContent,title:'Other requirement'}}]},'BR-012'),/identity, revision or fingerprint changed/);
+ assert.throws(()=>preview.assertPublicationIdentity(pin,{...register,synced:{'BR-012':{key:'TC-999',issueId:'102'}}},'BR-012'),/identity, revision or fingerprint changed/);
+});
+test('per-file recovery uses complete original content, reports progress and rejects unchanged source',async()=>{
+ const guard=require('../src/developer-tdd').guardManifest;
+ const original='export const old = 1;\n'+'// source\n'.repeat(1000);
+ const events=[],reads=[];
+ let attempts=0;
+ const raw=await preview.recoverSourceManifest({prompt:'Approved BR',mode:'full',guard,
+  getOriginal:async name=>{reads.push(name);return original;},onProgress:async event=>events.push(event),
+  request:async(prompt,schema)=>{
+   if(schema.name==='atgv_source_plan')return JSON.stringify({summary:'Implement approved feature',paths:['src/App.tsx']});
+   assert.ok(prompt.includes(JSON.stringify(original)));
+   attempts++;
+   return JSON.stringify({summary:'implementation',files:[{path:'src/App.tsx',content:attempts===1?original:'export const App = () => "Person names";'}]});
+  }});
+ assert.deepEqual(reads,['src/App.tsx']);assert.equal(attempts,2);
+ assert.deepEqual(events,[{stage:'file',index:1,total:1,path:'src/App.tsx'}]);
+ assert.equal(JSON.parse(raw).files.length,1);
+});
+test('isolated recovery reads a tracked full UTF-8 file and blocks protected or untracked files',async t=>{
+ const fsp=require('node:fs/promises'),os=require('node:os');
+ const root=await fsp.mkdtemp(path.join(os.tmpdir(),'atgv-recovery-source-'));
+ t.after(()=>fsp.rm(root,{recursive:true,force:true}));
+ await fsp.mkdir(path.join(root,'src'));
+ const body='export const existing = 1;\n'+'// complete source\n'.repeat(1000);
+ await fsp.writeFile(path.join(root,'src','App.tsx'),body);
+ await fsp.writeFile(path.join(root,'src','untracked.ts'),'export const other = true;');
+ const git=async()=> 'src/App.tsx';
+ const scan={eligiblePaths:['src/App.tsx'],context:Object.create(null)};
+ assert.equal(await preview.recoverySource(root,'src/App.tsx',{scan,git}),body);
+ assert.equal(scan.context['src/App.tsx'],body);
+ assert.equal(await preview.recoverySource(root,'src/new.ts',{git}),null);
+ await assert.rejects(preview.recoverySource(root,'src/untracked.ts',{git}),/untracked/);
+ await assert.rejects(preview.recoverySource(root,'../private.ts',{git}),/Unsafe/);
+ await assert.rejects(preview.recoverySource(root,'src/app.tsx',{git}),/casing/);
+});
+test('preview runtime revalidates publication before guarded write and launch',()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+ const run=host.slice(host.indexOf('async function runDeveloperDraftPreview('),host.indexOf('async function runDeveloperBrAutomation('));
+ assert.match(run,/draft\.assertPublicationIdentity\(publication,latest,brId\)/);
+ assert.match(run,/atgvJobHash\(current\)!==approvedHandoffDigest/);
+ assert.match(run,/await revalidatePublication\(\);\s*let review;\s*try\{\s*const written=await developerBR\.writeGenerated/);
+ assert.match(run,/await developerBR\.attachDependencies[^]*?await revalidatePublication\(\);[^]*?await launchUntestedDraftServer/);
+ assert.match(run,/recoverySource:async name=>/);
+ assert.match(run,/Generating source file /);
+});
