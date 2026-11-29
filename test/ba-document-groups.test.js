@@ -33,8 +33,8 @@ test('separate document panels appear above Jira items, start collapsed and reta
  {key:'b',title:'TCT.pdf',uploaders:['Uploader A'],owners:['Owner A'],entries:[{owner:'Owner A',title:'Three',ref:refs[2]}]}];
  const dialogBody=makeNode('body');
  const createElement=tag=>Object.assign(makeNode(tag),tag==='dialog'?{addEventListener(type,fn){this[type+'Handler']=fn},showModal(){this.open=true},close(){this.open=false;this.closeHandler?.()},remove(){}}:{});
- const render=new Function('$','activeId','baOwnerState','ATGVCompletedBRHistory','document','brElement','openBARequirementModal',renderer+'return renderBADocumentGroups;')(
-  id=>id==='baTransferOpen'?{click(){transfers++}}:rootNode,'project',null,{byDocument:()=>docs},{createElement,body:dialogBody},(tag,cls,text)=>Object.assign(makeNode(tag),{className:cls,text}),ref=>opened.push(ref));
+ const render=new Function('$','activeId','baOwnerState','ATGVCompletedBRHistory','document','brElement','openBARequirementModal','baIconAction',renderer+'return renderBADocumentGroups;')(
+  id=>id==='baTransferOpen'?{click(){transfers++}}:rootNode,'project',null,{byDocument:()=>docs},{createElement,body:dialogBody},(tag,cls,text)=>Object.assign(makeNode(tag),{className:cls,text}),ref=>opened.push(ref),(node,icon,tooltip)=>Object.assign(node,{text:icon,title:tooltip}));
  render([],[],[]);
  assert.equal(rootNode.children.length,2);
  const [first,second]=rootNode.children;
@@ -46,10 +46,29 @@ test('separate document panels appear above Jira items, start collapsed and reta
  assert.equal(first.children[1].children.length,2);
  first.children[1].children[0].children[0].click();assert.deepEqual(opened,[refs[0]]);
  const event={preventDefault(){},stopPropagation(){}};
- const button=second.children[0].children[1];assert.equal(button.text,'Transfer BR');
+ const button=second.children[0].children[1];assert.equal(button.text,'⇄');assert.match(button.dataset.tooltip,/Choose a Business Requirement/);
  second.open=true;button.click(event);assert.equal(second.open,false);assert.equal(transfers,1);assert.deepEqual(opened,[refs[0],refs[2]]);
  first.open=true;first.children[0].children[1].click(event);assert.equal(first.open,false);assert.equal(transfers,1);
  const dialog=dialogBody.children[0],picker=dialog.children[2].children[0],next=dialog.children[3].children[1];
  assert.equal(dialog.open,true);assert.equal(next.disabled,true);picker.value='1';picker.change();assert.equal(next.disabled,false);next.click();assert.equal(transfers,2);assert.deepEqual(opened,[refs[0],refs[2],refs[1]]);
  first.open=true;render([],[],[]);assert.equal(rootNode.children[0].open,false);
+});
+
+test('Jira-only BRs group by verified synchronized document digest',()=>{
+ const digest='a'.repeat(64);
+ const refs=['TC-1','TC-2','TC-3'].map(key=>({kind:'jira',rootKey:key,title:key}));
+ const sourceDocument={name:'Original.pdf',digests:[digest],uploaders:['Uploader'],uploaderUnknown:false};
+ const issues=[{key:'TC-1',sourceDocument},{key:'TC-2',sourceDocument},{key:'TC-3'}];
+ const rows=h.byDocument([],refs,issues);
+ assert.equal(rows.length,2);assert.equal(rows[0].title,'Original.pdf');assert.equal(rows[0].entries.length,2);
+ assert.deepEqual(rows[0].uploaders,['Uploader']);assert.equal(rows[1].key,'unknown');
+});
+test('shared source projection requires the exact Jira publication marker',()=>{
+ const {sourceMetadata}=require('../src/confluence-br-recovery');
+ const digest='b'.repeat(64);
+ const register={brs:[{id:'BR-001',source:{name:'Original.pdf'}}],synced:{'BR-001':{key:'TC-1',marker:'verified-marker'}},sourceDocuments:[{name:'Original.pdf',digest,uploadedBy:'Uploader'}]};
+ const issues=[{key:'TC-1',type:'Epic',labels:['verified-marker']}];
+ assert.deepEqual(sourceMetadata(register,issues),{'TC-1':{name:'Original.pdf',digests:[digest],uploaders:['Uploader'],uploaderUnknown:false}});
+ assert.deepEqual(sourceMetadata(register,[{...issues[0],labels:['wrong-marker']}]),{});
+ assert.deepEqual(sourceMetadata(register,[{...issues[0],type:'Task'}]),{});
 });
