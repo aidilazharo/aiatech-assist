@@ -23,15 +23,14 @@ test('New Business Requirement is enabled at Start regardless of an unfinished B
  assert.match(ui,/\$\('baNewRequirement'\)\.disabled=displayed!=='start'\|\|!activeId\|\|!brState/);
  assert.doesNotMatch(ui,/canBeginOrResume|const canStartNew/);
  assert.doesNotMatch(host,/id="baNewRequirement"[^>]*\sdisabled\b/);
- assert.match(ui,/send\('createBusinessRequirements',\{revision:brState\.revision,openUploadImmediately:true\}\)/);
+ assert.match(ui,/send\('createBusinessRequirements',\{projectId:activeId,revision:brState\?\.revision\|\|'',resolveCurrent:fromChat\|\|!brState,openUploadImmediately:true\}\)/);
 });
 
 test('Starting from Start confirms an active cycle and prevents unsafe interruption',()=>{
  assert.match(host,/const hasPrior=existing\.length>0/);
- assert.match(host,/uiWarning\(`Start a new independent Business Requirements cycle\?/);
- assert.match(host,/answer!==action\)break/);
+ assert.match(host,/uiWarning\(`Start a new independent Business Requirements cycle\?[^\n]*\n\s*if\(answer!==action\)\{cancelled=true;break;\}/);
  assert.match(host,/brWorkflow\.startOrRestart\(registry,activeProject\.id,current\.revision/);
- assert.match(ui,/if\(baBusyTask\|\|discoveryImportBusy\|\|brEditorSaving\|\|discoveryDirty\|\|brEditorDirty\|\|window\.ATGVBusinessRequirements\?\.dirty\(\)\|\|Object\.keys\(brState\.pending\|\|\{\}\)\.length\)/);
+ assert.match(ui,/if\(baBusyTask\|\|discoveryImportBusy\|\|brEditorSaving\|\|discoveryDirty\|\|brEditorDirty\|\|window\.ATGVBusinessRequirements\?\.dirty\(\)\|\|Object\.keys\(brState\?\.pending\|\|\{\}\)\.length\)/);
  assert.match(ui,/Finish the current operation, save unsaved changes/);
  assert.match(host,/if\(msg\.openUploadImmediately\)\{/);
  assert.match(host,/await importDiscoveryDocument\('business-analyst'\)/);

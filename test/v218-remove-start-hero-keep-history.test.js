@@ -21,7 +21,7 @@ test('keeps the header New Business Requirement, Start milestone and BR/Jira evi
  assert.match(host,/id="baCompletedJiraHistory"/);
  assert.match(ui,/details\.className='ba-completed-br-section';details\.dataset\.requirementId=group\.id;details\.dataset\.requirementTarget=target;details\.open=expandedBrIds\.has\(target\)/);
  assert.match(ui,/\$\('baNewRequirement'\)\.addEventListener\('click',beginNewBusinessRequirement\)/);
- assert.match(ui,/send\('createBusinessRequirements',\{revision:brState\.revision,openUploadImmediately:true\}\)/);
+ assert.match(ui,/send\('createBusinessRequirements',\{projectId:activeId,revision:brState\?\.revision\|\|'',resolveCurrent:fromChat\|\|!brState,openUploadImmediately:true\}\)/);
  assert.match(ui,/\$\('baStartPanel'\)\.classList\.toggle\('hidden',displayed!=='start'\)/);
 });
 test('does not change 10-step workflow or hide completed history outside Start',()=>{

@@ -68,11 +68,12 @@ test('Header action routes through the guarded new BR workflow before opening Up
  assert.match(host,/id="baStartPanel"/);assert.match(host,/id="baNewRequirement"/);assert.equal((host.match(/id="baStart"/g)||[]).length,0);
  const handler=host.match(/case 'createBusinessRequirements':\s*case 'startOrRestartBusinessRequirements':\{([\s\S]*?)case 'restartDiscoverySources':/);
  assert.ok(handler,'New BR must use the existing start/restart handler');
- assert.match(handler[1],/if\(current\.revision!==msg\.revision\)throw Error/);
+ assert.match(handler[1],/const freshIntent=msg\.command==='createBusinessRequirements'&&msg\.resolveCurrent===true&&msg\.projectId===projectId;/);
+ assert.match(handler[1],/if\(!freshIntent&&current\.revision!==msg\.revision\)throw Error/);
  assert.match(handler[1],/if\(!access\.writable&&\(restartIncomplete\|\|!baPublicationComplete\(current\)\)\)throw Error/);
- assert.match(handler[1],/uiWarning\(`Start a new independent Business Requirements cycle[\s\S]*?if\(answer!==action\)break;[\s\S]*?brWorkflow\.startOrRestart\(registry,activeProject\.id,current\.revision/);
+ assert.match(handler[1],/uiWarning\(`Start a new independent Business Requirements cycle[^\n]*\n\s*if\(answer!==action\)\{cancelled=true;break;\}[\s\S]*?if\(latest\.revision!==current\.revision\)throw Error[\s\S]*?brWorkflow\.startOrRestart\(registry,activeProject\.id,current\.revision/);
  assert.match(handler[1],/if\(msg\.openUploadImmediately\)\{[\s\S]*?await importDiscoveryDocument\('business-analyst'\)/);
- assert.match(ui,/send\('createBusinessRequirements',\{revision:brState\.revision,openUploadImmediately:true\}\)/);
+ assert.match(ui,/send\('createBusinessRequirements',\{projectId:activeId,revision:brState\?\.revision\|\|'',resolveCurrent:fromChat\|\|!brState,openUploadImmediately:true\}\)/);
  assert.match(ui,/\$\('baNewRequirement'\)\.disabled=/);
  assert.match(ui,/const showSources=displayed==='upload'/);
 });

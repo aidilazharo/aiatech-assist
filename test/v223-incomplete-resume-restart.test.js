@@ -43,7 +43,7 @@ test('restart remains a protected host operation but has no in-progress overview
  const hostEnd=host.indexOf("case 'restartDiscoverySources':",hostStart);
  const restart=host.slice(hostStart,hostEnd);
  assert.match(restart,/Restart Uncompleted Business Requirement/);
- assert.match(restart,/if\(answer!==action\)break/);
+ assert.match(restart,/uiWarning\('Restart the current unfinished Business Requirement from Upload\?[^\n]*\n\s*if\(answer!==action\)\{cancelled=true;break;\}/);
  assert.match(restart,/brWorkflow\.startOrRestart/);
  assert.match(restart,/await discovery\.save/);
  assert.match(restart,/await importDiscoveryDocument\('business-analyst'\)/);
