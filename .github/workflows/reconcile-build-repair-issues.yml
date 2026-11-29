@@ -1,0 +1,58 @@
+name: Verify and close completed build repairs
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: atgv-build-repair-closure-main
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      evidence: ${{ steps.verify.outputs.evidence }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Collect eligible repair reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/reconcile-build-repair-issues.js collect "$RUNNER_TEMP/atgv-repair-issues.json"
+      - name: Install test tooling
+        run: npm ci
+      - name: Generate test source index
+        run: node scripts/generate-source-test-index.js
+      - name: Reproduce the exact reported tests
+        id: verify
+        run: node scripts/reconcile-build-repair-issues.js verify "$RUNNER_TEMP/atgv-repair-issues.json"
+  close:
+    needs: verify
+    if: needs.verify.outputs.evidence != '' && needs.verify.outputs.evidence != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Close verified issues as completed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATGV_REPAIR_EVIDENCE: ${{ needs.verify.outputs.evidence }}
+        run: node scripts/reconcile-build-repair-issues.js close
