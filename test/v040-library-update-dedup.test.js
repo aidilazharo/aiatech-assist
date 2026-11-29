@@ -39,9 +39,10 @@ test('startup and explicit checks re-offer newer releases while hourly checks de
 test('Pull Library uses verified Git main and cannot activate obsolete ZIP archives',()=>{
  const host=read('src/lib/runtime/extension-runtime.js');
  const pull=host.slice(host.indexOf("case 'catalogPull':{"),host.indexOf("case 'openingSelect':{"));
- assert.match(pull,/resolveLibrarySource\(config,\{interactive:true,onFallback:/);
- assert.match(pull,/sdlcCatalog\.syncGitWorkspace\(config,token,workspace/);
- assert.match(pull,/active\.version!==remote\.version\|\|active\.sha!==remote\.sha/);
+ assert.match(pull,/resolveLibrarySource\(config,\{interactive:!msg\.requiredLibrary,retryBoth:true,onFallback:/);
+ assert.match(pull,/accept:async resolved=>\{\s*const \{config,token,remote\}=resolved/);
+ assert.match(pull,/sdlcCatalog\.syncGitWorkspace\(config,token,workspace,context\.globalStorageUri\.fsPath,\{expectedSha:remote\.sha,/);
+ assert.match(pull,/active\.version!==remote\.version\|\|active\.sha!==remote\.sha\|\|!await verifiedActiveLibrary\(workspace,active\)/);
  assert.doesNotMatch(pull,/importZip|inspectZip|downloadVerified\(release/);
 });
 test('the update modal displays semantic versions without build suffixes',()=>{

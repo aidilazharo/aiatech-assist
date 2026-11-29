@@ -54,7 +54,12 @@ test('host checks services sequentially, enforces read PAT for sources with opti
  assert.match(host,/check\.required&&check\.state==='error'/);
  assert.match(host,/extension-releases/);
  assert.match(host,/library-releases/);
- assert.match(host,/repositoryUrl:startupLibraryRepository\(\)/);
+ assert.match(host,/function startupLibraryRepository\(\)\{\s*return startupSetup\.FIXED_LIBRARY_REPOSITORY;/);
+ for(const command of ['catalogSave','catalogTest']){
+  const handler=host.slice(host.indexOf(`case '${command}':{`)).split(/\n\s*case '/,1)[0];
+  assert.match(handler,/const anonymous=msg\.config\?\.authentication==='public'/);
+  assert.match(handler,/normalizeConfig\(\{\.\.\.msg\.config,repositoryUrl:anonymous\?librarySourceFallback\.FALLBACK:startupLibraryRepository\(\),ref:'main',authentication:anonymous\?'public':extensionSettings\.github\?\.authentication==='vscode'\?'github':'token'\}\)/);
+ }
 });
 test('UI streams status under connection text using blue, green, red bars',()=>{
  const html=read('src/lib/webview/dashboard-html.js');

@@ -145,20 +145,60 @@ test('release preflight rejects 403/404, HTML/JSON and missing checksums before 
  await assert.rejects(updater.assertReleaseAccessible(r,{request:async(url)=>url===r.asset.url?prefix:Buffer.from('not a checksum')}),/checksum file/);
 });
 test('Library offer preflight validates the configured Git source with its own credentials and rejects inaccessible source',async()=>{
+ const librarySourceFallback=require('../src/lib/updates/library-source-fallback');
+ const {normalizeConfig}=require('../src/github-sdlc-catalog');
+ const libraryUpdateVersion=require('../src/library-update-version');
  const host=read('src/lib/runtime/extension-runtime.js');
  const source=host.slice(host.indexOf('async function checkLibraryRelease('),host.indexOf('async function checkSoftwareUpdates('));
+ const resolver=host.slice(host.indexOf('async function resolveLibrarySource('),host.indexOf('async function refreshUxFrameworkCatalog('));
+ const {PRIMARY,FALLBACK,FALLBACK_REPO}=librarySourceFallback;
+ const config={repositoryUrl:PRIMARY,authentication:'token',ref:'main'};
+ const primary={repository:new URL(PRIMARY).pathname.slice(1),private:true,sha:'a'.repeat(40),version:'0.0.12'};
+ const fallback={repository:FALLBACK_REPO,private:false,sha:'b'.repeat(40),version:primary.version};
  const calls=[];
- const run=new Function('calls','sourceStatus','librarySourceFallback',sourcePrelude()+source+';return checkLibraryRelease;');
- function sourcePrelude(){return "let catalogBusy=false,libraryRelease=null,libraryLatest=null,libraryReleaseWarnings=[],libraryReleaseAvailable=false,catalogLastCheck='',catalogLastError='',libraryUpdateError=''; const release={version:'0.0.12'};const libraryReleaseUpdater={latestAcrossRepositories:async()=>({release,latest:release,errors:[]})};const releaseUpdater={authorizedRequest:()=>null,assertReleaseAccessible:async()=>calls.push('asset')};const githubIssueAccessToken=async()=>'';const catalogUiState=async()=>({installed:{}});const libraryUpdateVersion={compareInstalledRelease:()=>({available:true})};const catalogConfig=()=>({repositoryUrl:'configured'});const catalogToken=async(config,options)=>{if(options.interactive!==false)throw Error('interactive');calls.push('credentials');return 'configured-token';};const sdlcCatalog={remoteVersion:async(config,token)=>{calls.push(config.repositoryUrl+':'+token);if(sourceStatus instanceof Error)throw sourceStatus;return sourceStatus;}};const resolveLibrarySource=async(config,{interactive=false}={})=>librarySourceFallback.resolve(config,{tokenFor:c=>catalogToken(c,{interactive}),remoteVersion:sdlcCatalog.remoteVersion});const promptLibraryRelease=async()=>calls.push('offer');const report=()=>{};const publishUpdateStatus=async()=>{};";}
- for(const status of [403,404]){
+ const createCheck=new Function('dependencies',`
+  const {calls,config,primaryStatus,fallbackStatus,librarySourceFallback,normalizeConfig,libraryUpdateVersion}=dependencies;
+  let catalogBusy=false,catalogRemote=null,libraryRelease=null,libraryLatest=null,libraryReleaseWarnings=[],
+   libraryReleaseAvailable=false,catalogLastCheck='',catalogLastError='',libraryUpdateError='';
+  const release={version:'0.0.12'};
+  const libraryReleaseUpdater={latestAcrossRepositories:async()=>({release,latest:release,errors:[]})};
+  const releaseUpdater={authorizedRequest:()=>null,assertReleaseAccessible:async candidate=>calls.push(['asset',candidate.sourceRepository,candidate.sha])};
+  const githubIssueAccessToken=async()=>'';
+  const catalogUiState=async()=>({installed:{version:'0.0.11'}});
+  const catalogConfig=()=>config;
+  const catalogTokenCandidates=async(candidate,{interactive})=>{
+   calls.push(['credentials',candidate.repositoryUrl,interactive]);
+   return ['configured-token'];
+  };
+  const sdlcCatalog={normalizeConfig,remoteVersion:async(candidate,token)=>{
+   calls.push([candidate.repositoryUrl,candidate.ref,candidate.authentication,token]);
+   const status=candidate.repositoryUrl===config.repositoryUrl?primaryStatus:fallbackStatus;
+   if(status instanceof Error)throw status;
+   return status;
+  }};
+  const promptLibraryRelease=async()=>calls.push('offer');
+  const report=()=>{};
+  const publishUpdateStatus=async()=>{};
+  ${resolver}
+  ${source}
+  return checkLibraryRelease;
+ `);
+ const run=(primaryStatus,fallbackStatus,options)=>{
   calls.length=0;
-  assert.equal(await run(calls,Error('HTTP '+status),require('../src/lib/updates/library-source-fallback'))({prompt:true}),null);
-  assert.deepEqual(calls,['credentials','configured:configured-token']);
+  return createCheck({calls,config,primaryStatus,fallbackStatus,librarySourceFallback,normalizeConfig,libraryUpdateVersion})({prompt:true,...options});
+ };
+ const privateCalls=[['credentials',PRIMARY,false],[PRIMARY,'main','token','configured-token']];
+ const publicCall=[FALLBACK,'main','public',''];
+ for(const status of [403,404]){
+  assert.equal(await run(Error('HTTP '+status),Error('HTTP 404')),null);
+  assert.deepEqual(calls,[...privateCalls,publicCall]);
  }
- calls.length=0;
- assert.equal(await run(calls,{sha:'abc',version:'0.0.11'},require('../src/lib/updates/library-source-fallback'))({prompt:true}),null);
- assert.deepEqual(calls,['credentials','configured:configured-token']);
- calls.length=0;
- assert.equal(await run(calls,{sha:'abc',version:'0.0.12'},require('../src/lib/updates/library-source-fallback'))({prompt:true}),'0.0.12');
- assert.deepEqual(calls,['credentials','configured:configured-token','asset','offer']);
+ assert.equal(await run({...primary,version:'0.0.11'}),null);
+ assert.deepEqual(calls,privateCalls);
+ assert.equal(await run(primary,undefined,{interactive:true}),'0.0.12');
+ assert.deepEqual(calls,[...privateCalls,['asset',primary.repository,primary.sha],'offer']);
+ assert.equal(await run(Error('HTTP 403'),{...fallback,private:true}),null);
+ assert.deepEqual(calls,[...privateCalls,publicCall]);
+ assert.equal(await run(Error('HTTP 403'),fallback),'0.0.12');
+ assert.deepEqual(calls,[...privateCalls,publicCall,['asset',fallback.repository,fallback.sha],'offer']);
 });
