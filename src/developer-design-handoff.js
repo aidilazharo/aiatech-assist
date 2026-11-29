@@ -51,6 +51,8 @@ function linkedJiraKeys(register,brId){
   if((node===brId||node.startsWith(brId+'/'))&&item?.key){try{keys.add(safeKey(item.key));}catch{}}
  }
  const br=(register?.brs||[]).find(row=>row.id===brId);
+ // A live Jira projection is authoritative; do not attach archived BA ticket keys.
+ if(br?.livePublishedSnapshot)return keys;
  for(const value of [br?.jiraKey,...(br?.jiraIssues||[]).map(issue=>issue.key)]){
   if(value)try{keys.add(safeKey(value));}catch{}
  }
