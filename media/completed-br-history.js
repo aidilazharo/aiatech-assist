@@ -99,5 +99,48 @@
   roots.forEach(countDescendants);
   return {roots,count:nodes.length};
  }
- return {group,titleFor,jiraTree,recover,requiresAttention,currentlyApproved,discoveryStatus};
+ // Latest snapshot determines the original source grouping; older revisions
+ // stay accessible in the existing requirement details. Never infer a
+ // document uploader from a Jira Creator or a current BR owner.
+ function byDocument(groups,refs,issues,owners=[]){
+  const result=new Map(),byKey=new Map((issues||[]).map(i=>[i.key,i]));
+  const ownerById=new Map((owners||[]).map(i=>[i.documentId,i]));
+  const localRefs=new Map((refs||[]).filter(r=>r.kind==='local').map(r=>[r.scopeId,r]));
+  const clean=x=>typeof x==='string'?x.trim():'';
+  const unique=values=>[...new Set(values.map(clean).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  function append(key,title,uploaders,entry){
+   if(!result.has(key))result.set(key,{key,title,uploaders:[],owners:[],entries:[],uploaderUnknown:false,ownerUnknown:false});
+   const row=result.get(key);
+   row.uploaders=unique([...row.uploaders,...uploaders]);row.owners=unique([...row.owners,entry.owner]);
+   row.uploaderUnknown ||= entry.uploaderUnknown;row.ownerUnknown ||= !entry.owner;
+   row.entries.push(entry);
+  }
+  for(const [index,g] of (groups||[]).entries()){
+   const snapshot=g.snapshots?.[0];if(!snapshot)continue;
+   const {br,cycle}=snapshot;
+   const ref=localRefs.get(g.id||'local-index:'+index);if(!ref)continue;
+   const name=clean(br.sourceName);
+   const names=name?name.split(' + ').map(clean).filter(Boolean):[];
+   const available=Array.isArray(cycle.sources)?cycle.sources:[];
+   // Exact original filenames only. Ambiguous same-name sources are not
+   // assigned an arbitrary uploader. Use the complete name if no match.
+   const matched=names.map(n=>available.filter(s=>clean(s.name)===n));
+   const exact=names.length>0&&matched.every(m=>m.length===1);
+   const sources=exact?matched.map(m=>m[0]):[];
+   const title=exact?sources.map(s=>clean(s.name)).join(' + '):name||'Original document unavailable';
+   const key=exact&&sources.every(s=>clean(s.digest))?'digest:'+JSON.stringify(sources.map(s=>clean(s.digest)).sort()):
+    name?'snapshot:'+JSON.stringify([cycle.id||'unknown',name]):'unknown';
+   const epic=byKey.get(ref.rootKey),local=ownerById.get('ba-br-'+g.id);
+   const owner=clean(epic?.reporter)||clean(local?.ownerName)||'';
+   const uploaders=unique(sources.map(s=>s.uploadedBy).filter(v=>clean(v).toLowerCase()!=='unknown'));
+   append(key,title,uploaders,{ref,title:g.title,revision:Number(br.approvedRevision||1),owner,
+    uploaderUnknown:!exact||sources.some(s=>!clean(s.uploadedBy)||clean(s.uploadedBy).toLowerCase()==='unknown')});
+  }
+  for(const ref of (refs||[]).filter(r=>r.kind==='jira')){
+   const epic=byKey.get(ref.rootKey);
+   append('unknown','Original document unavailable',[],{ref,title:ref.title,revision:0,owner:clean(epic?.reporter),uploaderUnknown:true});
+  }
+  return [...result.values()].sort((a,b)=>Number(a.key==='unknown')-Number(b.key==='unknown')||a.title.localeCompare(b.title)||a.key.localeCompare(b.key));
+ }
+ return {group,titleFor,jiraTree,recover,requiresAttention,currentlyApproved,discoveryStatus,byDocument};
 });

@@ -620,6 +620,7 @@ function html(webview,{resumeLibrary=false}={}){
         <button id="baDeleteIncomplete" class="danger" type="button" data-br-delete-action>Delete</button>
       </div>
     </section>
+    <section id="baDocumentGroupsSection" class="ba-jira-inventory-panel ba-document-groups" aria-labelledby="baDocumentGroupsTitle"><h2 id="baDocumentGroupsTitle">Business Requirements by document</h2><div id="baDocumentGroupsList"></div></section>
     <section id="baJiraInventorySection" class="ba-jira-inventory-panel" aria-labelledby="baJiraInventoryTitle">
       <div class="ba-jira-inventory-heading"><div><h2 id="baJiraInventoryTitle">All Jira Project Items</h2><p class="muted">Current BR owner (Jira Reporter), original creator and latest status.</p></div><div class="stack"><button id="baReviewDeletedJira" class="secondary hidden" type="button" title="Review ATGV-owned Jira issues left by previously local-only deleted Business Requirements">Review Deleted Jira</button><button id="baJiraInventoryRefresh" class="secondary" type="button">Refresh Jira Items</button></div></div>
       <div class="ba-jira-inventory-filters">

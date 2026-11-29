@@ -3374,3 +3374,14 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 .atgv-independent-question p{white-space:pre-wrap}
 #atgvIndependentBR details>summary{cursor:pointer;padding:6px 0}
 @media(max-width:550px){.atgv-independent-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Group published BRs by original source document above the single Jira inventory. */
+.ba-document-groups{margin-bottom:16px}
+.ba-document-groups h2{margin:0 0 12px}
+#baDocumentGroupsList{display:grid;gap:8px}
+.ba-document-group-title{display:grid;gap:4px;min-width:0;flex:1}
+.ba-document-group-title small{white-space:normal;overflow-wrap:anywhere}
+.ba-document-group-rows{display:grid;gap:6px}
+.ba-document-group-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) auto auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--vscode-widget-border,transparent)}
+.ba-document-group-open{text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:0}
+@media(max-width:640px){.ba-document-group-row{grid-template-columns:minmax(0,1fr) auto auto}.ba-document-group-row>small{grid-row:2;grid-column:1/-1}.ba-document-group-title small{font-size:11px}}

@@ -1472,7 +1472,7 @@ window.addEventListener('atgv:mywork-open-task',event=>{
    const filter=$(id);if(filter)filter.value='';
   }
   baJiraView='list';renderBAJiraInventory();
-  $('baJiraInventorySection')?.scrollIntoView({block:'start',behavior:'smooth'});
+  $('baDocumentGroupsSection')?.scrollIntoView({block:'start',behavior:'smooth'});
   return;
  }
  if(target==='new-business-requirements'){
@@ -1789,6 +1789,34 @@ function renderBRLink(item){
  }
  return cell;
 }
+function renderBADocumentGroups(groups,refs,issues){
+ const root=$('baDocumentGroupsList');if(!root)return;
+ const project=activeId||'',same=root.dataset.projectId===project;
+ const expanded=new Set(same?[...root.querySelectorAll('details[data-document-group][open]')].map(node=>node.dataset.documentGroup):[]);
+ root.dataset.projectId=project;root.replaceChildren();
+ if(!project)return;
+ const owners=baOwnerState?.me&&!baOwnerState.cached&&!baOwnerState.offline&&baOwnerState.scope==='jira-confluence'?baOwnerState.documents||[]:[];
+ const documents=ATGVCompletedBRHistory.byDocument(groups,refs,issues,owners);
+ if(!documents.length){root.append(brElement('p','muted','No published Business Requirements with available source evidence.'));return;}
+ const names=(values,unknown)=>[...values,...(unknown?['Not available']:[])].join(', ')||'Not available';
+ for(const group of documents){
+  const card=document.createElement('details');card.className='ba-completed-br-section ba-document-group';card.dataset.documentGroup=group.key;card.open=expanded.has(group.key);
+  const heading=brElement('summary','ba-completed-br-heading');
+  const title=brElement('div','ba-document-group-title');
+  title.append(brElement('strong','ba-completed-br-title',group.title),brElement('small','muted','Uploader: '+names(group.uploaders,group.uploaderUnknown)+' · Owner: '+names(group.owners,group.ownerUnknown)));
+  heading.append(title,brElement('span','ba-completed-br-meta',group.entries.length+' BR'+(group.entries.length===1?'':'s')));card.append(heading);
+  const body=brElement('div','ba-completed-br-body ba-document-group-rows');
+  for(const entry of group.entries){
+   const row=brElement('div','ba-document-group-row');
+   const open=brElement('button','secondary ba-document-group-open',entry.title);open.type='button';open.addEventListener('click',()=>openBARequirementModal(entry.ref));row.append(open);
+   row.append(brElement('small','muted',(entry.revision?'Approved R'+entry.revision:'Jira only')+' · Owner: '+(entry.owner||'Not available')));
+   const answers=baIconAction(brElement('button','secondary ba-view-br-answers'),'▤','View saved discovery answers');answers.type='button';answers.disabled=!entry.ref.hasAnswers;answers.addEventListener('click',()=>openBARequirementModal(entry.ref,true));row.append(answers);
+   const jira=baIconAction(brElement('button','secondary ba-view-jira'),'↗','View Jira items');jira.type='button';jira.disabled=!entry.ref.rootKey;jira.addEventListener('click',()=>openBRJiraInventory(entry.ref.scopeId));row.append(jira);
+   body.append(row);
+  }
+  card.append(body);root.append(card);
+ }
+}
 function renderBAJiraInventory(){
  const section=$('baJiraInventorySection'),statusNode=$('baJiraInventoryStatus'),root=$('baJiraInventoryTable');
  if(!section||!statusNode||!root)return;
@@ -1808,6 +1836,7 @@ function renderBAJiraInventory(){
  const inScope=jiraInventoryProject===activeId&&jiraInventoryKey===key;
  const groups=activeId?ATGVCompletedBRHistory.group(completedBARecords()):[];
  const combined=ATGVBAJiraEpics.combine(inScope?jiraInventoryItems:[],groups,key);
+ renderBADocumentGroups(groups,combined.refs,inScope?jiraInventoryItems:[]);
  for(const item of combined.rows)item.roleName=ATGVBAJiraEpics.roleName(item);
  renderBAJiraBackedEpics(combined.unlinked);brPicker.replaceChildren();
  const allBr=document.createElement('option');allBr.value='';allBr.textContent='All BRs / project';brPicker.append(allBr);
@@ -8242,7 +8271,7 @@ window.addEventListener('message',event=>{
   }
   if(m.type==='knowledgeSyncProgress'){$('knowledgeSyncStatus').textContent=m.message||'Syncing…';$('overviewKnowledgeStatus').textContent=m.message||'Syncing…';return;}
   if(m.type==='knowledgeSyncResult'){$('knowledgeSync').disabled=false;$('overviewKnowledgeSync').disabled=false;renderKnowledgeState(m.summary||{});$('knowledgeSyncStatus').textContent=m.message+(m.errors?.length?' · '+m.errors.map(e=>e.source+': '+e.message).join(' · '):'');$('overviewKnowledgeStatus').textContent=$('knowledgeSyncStatus').textContent;return;}
-  if(m.type==='baOwners'){if(m.projectId===activeId){baOwnerState=m;renderBAOwner();renderBRs();if(brEditing)updateBREditorActions();}return;}
+  if(m.type==='baOwners'){if(m.projectId===activeId){baOwnerState=m;renderBAOwner();renderBRs();if(view==='baOverview')renderBAJiraInventory();if(brEditing)updateBREditorActions();}return;}
  if(m.type==='baAutoClaimResult'&&m.projectId===activeId){
   if(m.failed?.length)status('Some unassigned BR drafts could not be auto-assigned: '+m.failed.slice(0,3).join('; '),true);
   return;
