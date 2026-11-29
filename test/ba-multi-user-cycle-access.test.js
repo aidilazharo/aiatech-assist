@@ -61,3 +61,15 @@ test('BA chat always offers new requirements without bypassing host ownership',(
  assert.match(automatic,/baSharedRegisterRestored/);
  assert.match(host,/updateAttachment|sourceVaultFlight/);
 });
+
+test('My Work new BR action can resolve current state when local register is absent',()=>{
+ const click=ui.slice(ui.indexOf('function beginNewBusinessRequirement('),ui.indexOf("$('baNewRequirement').addEventListener"));
+ assert.doesNotMatch(click,/\|\|!brState\|\|/);
+ assert.match(click,/resolveCurrent:fromChat\|\|!brState/);
+ assert.match(ui,/beginNewBusinessRequirement\(null,\{fromChat:true\}\)/);
+ const create=host.slice(host.indexOf("case 'createBusinessRequirements':"),host.indexOf("case 'restartDiscoverySources':"));
+ assert.match(create,/msg\.resolveCurrent===true&&msg\.projectId===projectId/);
+ assert.match(create,/baNewRequirementResult/);
+ assert.match(create,/latest\.revision!==current\.revision/);
+ assert.match(create,/!latestAccess\.writable&&\(restartIncomplete\|\|!baPublicationComplete\(latest\)\)/);
+});

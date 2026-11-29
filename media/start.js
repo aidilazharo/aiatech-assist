@@ -1465,7 +1465,7 @@ window.addEventListener('atgv:mywork-open-task',event=>{
     detail.projectId!==activeId||detail.roleId!==selectedRole||
     !visibleRoles().some(item=>item.id===selectedRole))return;
  if(target==='new-business-requirements'){
-  if(selectedRole==='business-analyst')beginNewBusinessRequirement();
+  if(selectedRole==='business-analyst')beginNewBusinessRequirement(null,{fromChat:true});
   return;
  }
  if(!['role-workspace','discovery','project-settings'].includes(target))return;
@@ -6384,21 +6384,38 @@ function updateSourceSubmitButton(){
 // The persistent header action starts a new BR cycle and opens the native upload
 // picker. If a fresh cycle already exists (e.g. a cancelled picker), resume it
 // without archiving history or creating another empty cycle.
-function beginNewBusinessRequirement(event){
- if(event?.currentTarget?.disabled||!brState||!activeId)return;
+let baNewRequestProject='';
+function beginNewBusinessRequirement(event,{fromChat=false}={}){
+ if(event?.currentTarget?.disabled)return;
+ if(!activeId||!workspaceOpened||selectedRole!=='business-analyst'){
+  status('Open the project and select Business Analyst before creating a Business Requirement.',true);return;
+ }
+ if(baNewRequestProject===activeId){status('Checking shared Business Requirements. A creation request is already in progress.');return;}
  // The action is always clickable in Start, including during an unfinished
  // requirement. Block unsafe interruption explicitly instead of disabling it.
- if(baBusyTask||discoveryImportBusy||brEditorSaving||discoveryDirty||brEditorDirty||window.ATGVBusinessRequirements?.dirty()||Object.keys(brState.pending||{}).length){
+ if(baBusyTask||discoveryImportBusy||brEditorSaving||discoveryDirty||brEditorDirty||window.ATGVBusinessRequirements?.dirty()||Object.keys(brState?.pending||{}).length){
   status('Finish the current operation, save unsaved changes and resolve pending Jira operations before starting a new Business Requirement.',true);
   return;
  }
- if(brState.restartPending&&!(brState.sourceDocuments||[]).length&&!baForeignBROwners().length){
+ if(!fromChat&&brState?.restartPending&&!(brState.sourceDocuments||[]).length&&!baForeignBROwners().length){
   if(view!=='discovery')navigate('discovery');
   baViewedStep='upload';renderDiscoverySummary();triggerDiscoveryImport();return;
  }
  // The host confirms archival of an unfinished cycle before any changes.
- send('createBusinessRequirements',{revision:brState.revision,openUploadImmediately:true});
+ // Chat has no guaranteed local BR register. The host resolves the latest
+ // register and validates the actor before permitting any new cycle.
+ baNewRequestProject=activeId;
+ status('Checking shared Business Requirements and ownership…');
+ send('createBusinessRequirements',{projectId:activeId,revision:brState?.revision||'',resolveCurrent:fromChat||!brState,openUploadImmediately:true});
 }
+window.addEventListener('message',event=>{
+ const m=event.data||{};
+ if(m.type!=='baNewRequirementResult')return;
+ if(baNewRequestProject===m.projectId)baNewRequestProject='';
+ if(m.projectId!==activeId)return;
+ if(m.error)status(m.message||'Unable to start Business Requirements.',true,{persistent:true});
+ else if(m.cancelled)status('New Business Requirements cancelled.');
+});
 $('baNewRequirement').addEventListener('click',beginNewBusinessRequirement);
 $('baStartMyWork').addEventListener('click',()=>{navigate('sdlc-roles');send('deliveryRefresh');send('roleHandoffOwners');});
 $('baStartSolutionDesigns').addEventListener('click',()=>navigate('planning'));

@@ -7132,6 +7132,7 @@ function isLongRunningHostProcess(command){
 function hasActiveProjectProcess(id){
  return !!id&&([...activeHostProcesses.values()].some(job=>job.projectId===id)||activeDiscoveryMappingRun?.projectId===id);
 }
+const baNewRequests=new Set();
 async function handleDashboardMessage(msg){
   if(!msg||typeof msg.command!=='string')return;
   if(workspaceResetInProgress&&msg.command!=='hostDialogResponse'){await notice('ATGV Reset is in progress. Retry after workspace replacement completes.',true);return;}
@@ -12365,12 +12366,20 @@ async function handleDashboardMessage(msg){
       case 'restartUncompletedBusinessRequirement':
       case 'createBusinessRequirements':
       case 'startOrRestartBusinessRequirements':{
-        requireOpened();await requireBAOwner('ba-discovery');
+        requireOpened();
         const projectId=activeProject.id;
+        if(msg.projectId&&msg.projectId!==projectId)throw Error('Project changed. Reopen the intended project before creating a BR.');
+        if(baNewRequests.has(projectId))throw Error('A new Business Requirements request is already running.');
+        baNewRequests.add(projectId);
+        let cancelled=false,failure='';
+        try{
+        await requireBAOwner('ba-discovery');
         const identity=await listOwnership();
         if(!identity.me||identity.cached||identity.scope==='local')throw Error('Verify your Jira and Confluence identity before creating or restarting a BR.');
         const {register:current,sync}=await refreshBARegister(projectId,identity);
-        if(current.revision!==msg.revision)throw Error('Shared Business Requirements were refreshed. Click New Business Requirements again to continue.');
+        const freshIntent=msg.command==='createBusinessRequirements'&&msg.resolveCurrent===true&&msg.projectId===projectId;
+        if(!freshIntent&&current.revision!==msg.revision)throw Error('Shared Business Requirements were refreshed. Click New Business Requirements again to continue.');
+        if(activeProject?.id!==projectId)throw Error('Project changed during BR synchronization.');
         const existing=current.sourceDocuments||[];
         const restartIncomplete=msg.command==='restartUncompletedBusinessRequirement';
         const access=baCycleAccess(current,identity);
@@ -12378,19 +12387,32 @@ async function handleDashboardMessage(msg){
         if(!access.writable&&(restartIncomplete||!baPublicationComplete(current)))throw Error(access.reason+' An unfinished cycle cannot be replaced. Synchronize the published BR or request ownership transfer.');
         if(!access.writable&&(!sync||sync.skipped||sync.conflicts?.length))throw Error('Shared publication could not be verified. Refresh Jira and Confluence before starting a new BR.');
         if(baPreparationRun||baAttentionRun||jiraSyncBusy||baPublishIntent||activeDiscoveryMappingRun||sourceVaultBusy)throw Error('Finish the current local operation before starting a new BR.');
+        if(!restartIncomplete&&current.restartPending&&!existing.length&&access.writable){
+         if(msg.openUploadImmediately)await importDiscoveryDocument('business-analyst');
+         break;
+        }
         const hasPrior=existing.length>0||(current.archivedSources||[]).length>0||(current.brs||[]).length>0||(current.sourceHistory||[]).length>0||Object.keys(current.synced||{}).length>0;
         if(restartIncomplete&&current.restartPending&&!existing.length)throw Error('This cycle is already awaiting an upload. Choose Resume instead.');
         if(restartIncomplete&&!existing.length)throw Error('There is no active uploaded document to restart. Choose Resume or New Business Requirement.');
         if(restartIncomplete){
           const action='Restart Uncompleted Business Requirement';
           const answer=await uiWarning('Restart the current unfinished Business Requirement from Upload?\n\nActive source documents and unfinished draft files will be archived. Current discovery answers and AI Review will be cleared. Previously approved Business Requirements and published Jira links will be preserved. This cannot be undone.',{modal:true},action);
-          if(answer!==action)break;
+          if(answer!==action){cancelled=true;break;}
         }else if(hasPrior){
           const action='Start New Business Requirements';
           const answer=await uiWarning(`Start a new independent Business Requirements cycle?\n\nExisting published requirements and Jira links remain approved history. Active sources and discovery answers are archived for reference, and Upload opens for a new document. This does not retire or delete previously published Jira issues.`,{modal:true},action);
-          if(answer!==action)break;
+          if(answer!==action){cancelled=true;break;}
         }
+        if(activeProject?.id!==projectId)throw Error('Project changed before creating Business Requirements.');
         const actor=await verifiedBAActor();
+        if(activeProject?.id!==projectId)throw Error('Project changed before saving Business Requirements.');
+        const latest=await brWorkflow.load(registry,projectId);
+        if(latest.revision!==current.revision)throw Error('Business Requirements changed during confirmation. Retry.');
+        const latestOwnership=await listOwnership();
+        if(activeProject?.id!==projectId||latestOwnership.me!==identity.me||latestOwnership.cached||latestOwnership.offline)throw Error('Verified project ownership changed. Retry.');
+        if(baCycleTransferRecord(latest,latestOwnership)?.pending)throw Error('Ownership transfer started during confirmation. Retry after it completes.');
+        const latestAccess=baCycleAccess(latest,latestOwnership);
+        if(!latestAccess.writable&&(restartIncomplete||!baPublicationComplete(latest)))throw Error(latestAccess.reason+' An unfinished cycle cannot be replaced.');
         if(actor!==identity.me)throw Error('Account changed during BR creation. Retry.');
         const updated=await brWorkflow.startOrRestart(registry,activeProject.id,current.revision,{actor,ownerId:actor});
         // A failed discovery write leaves a journaled, safely retryable reset.
@@ -12412,6 +12434,13 @@ async function handleDashboardMessage(msg){
           catch(e){await dashboard?.webview.postMessage({type:'discoveryImportFailed',message:e.message});throw e;}
         }
         break;
+        }catch(error){
+         failure=String(error.message||error);
+         throw error;
+        }finally{
+         baNewRequests.delete(projectId);
+         await dashboard?.webview.postMessage({type:'baNewRequirementResult',projectId,cancelled,error:!!failure,message:failure});
+        }
       }
       case 'restartDiscoverySources':{
         requireOpened();await requireBAOwner('ba-discovery');
