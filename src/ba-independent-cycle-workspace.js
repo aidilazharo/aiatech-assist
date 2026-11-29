@@ -9,6 +9,7 @@ const jiraPreview=require('./ba-independent-jira-preview');
 const jiraPreflight=require('./ba-independent-jira-preflight');
 const publicationIntent=require('./ba-independent-publication-intent');
 const numberLedger=require('./ba-shared-number-ledger');
+const registrySetup=require('./ba-number-registry-setup');
 const {verifyIdentity}=require('./ba-independent-intake');
 // Only an unambiguous, active personal draft may be opened automatically.
 // A pending incoming transfer must be offered before automatic resume.
@@ -38,7 +39,7 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
   const pages=[],seen=new Set();
   for(let count=0;next&&count<100;count++){
    check();if(seen.has(next))throw Error('Repeated Confluence pagination cursor.');seen.add(next);
-   const result=await requestJson(next,auth);pages.push(...(result.results||[]));
+   const result=await requestJson(next,auth);if(!Array.isArray(result?.results))throw Error('Invalid Confluence page inventory.');pages.push(...result.results);
    const link=result._links?.next;
    if(!link){next='';break;}
    const url=new URL(link,origin);
@@ -52,6 +53,15 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
   createPage:args=>writeConfluence(config,token,args),readPage:id=>getConfluencePage(config,token,id),
   updatePage:args=>writeConfluence(config,token,args),upload:(...args)=>sourceVault.upload(...args),
   download:(...args)=>sourceVault.download(...args),attachments:(...args)=>sourceVault.attachments(...args)};
+ const projectScope=numberLedger.scope(jiraSite,String(remoteProject.id));
+ const ledgerOptions={projectScope,spaceId:String(space.id),listPages,readPage:storeOptions.readPage,check};
+ const readFloor=()=>registrySetup.visibleFloor({request:requestJson,site:jiraSite,auth,projectId:String(remoteProject.id),projectKey:jiraKey,check});
+ const verifyAdmin=async()=>{
+  await guard();
+  const result=await requestJson(jiraSite+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(jiraKey)+'&permissions=ADMINISTER_PROJECTS%2CBROWSE_PROJECTS',auth);
+  await guard();
+  return result?.permissions?.ADMINISTER_PROJECTS?.havePermission===true&&result?.permissions?.BROWSE_PROJECTS?.havePermission===true;
+ };
  const store=new CycleStore({...storeOptions,projectId:sharedId});
  const legacyStore=new CycleStore({...storeOptions,projectId});
  ui=createBRWebview(vscode);
@@ -144,7 +154,7 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
       items.unshift({label:'Prepare / view Jira work item preview',action:'jira-preview'});
       if(s.jiraPlan)items.unshift({label:'Review and approve Jira plan (no publication)',action:'jira-approve'});
       if(s.jiraPlanApproval)items.unshift({label:'Check live Jira publication readiness',action:'jira-preflight'});
-      if(s.publicationIntent)items.unshift({label:'View saved Jira preparation evidence',action:'jira-preflight-saved'},{label:'Check shared BR numbering registry',action:'number-ledger-check'});
+      if(s.publicationIntent)items.unshift({label:'View saved Jira preparation evidence',action:'jira-preflight-saved'},{label:'Check shared BR numbering registry',action:'number-ledger-check'},{label:'Reserve shared BR numbers (no publication)',action:'number-ledger-reserve'});
      }
     }
     items.push({label:'Transfer ownership',action:'transfer'},{label:'Archive draft',action:'archive'});
@@ -193,6 +203,16 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
       break;
      }
      case 'journal-view':await view(['# Publication recovery journal','',...s.publicationJournal.items.map(i=>i.path+' · '+i.status+(i.key?' · '+i.key:'')),'','Remote publication is not enabled in this workspace.'].join('\n'));break;
+     case 'number-ledger-reserve':{
+      if(!await confirm('Reserve permanent BR numbers for this approved plan? This does not publish Jira issues. Only use this after the project administrator has completed the shared numbering cutover.','Reserve BR numbers'))break;
+      const assignments=await busy('Reserving shared BR numbers',async({verify})=>{
+       verify();const result=await registrySetup.reserveIndependent({...ledgerOptions,store,pageId:row.pageId,revision:row.revision,expectedActor:actor,
+        identity:guard,updatePage:storeOptions.updatePage,readFloor,projectId:String(remoteProject.id),projectKey:jiraKey,check:()=>{check();verify();}});
+       verify();return result;
+      });
+      await view(['# Reserved BR numbers','',...assignments.map(x=>x.brId+' · '+x.root),'','No Jira issues were created. Publication remains disabled.'].join('\n'));
+      break;
+     }
      case 'number-ledger-check':{
       const projectScope=numberLedger.scope(jiraSite,String(remoteProject.id));
       const result=await numberLedger.inspect({projectScope,spaceId:String(space.id),listPages,readPage:storeOptions.readPage,check});
@@ -201,7 +221,7 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
       const found=new Map(result.state.reservations.map(r=>[r.root,r.number]));
       await view(['# Shared BR numbering registry','', 'Confluence page: '+result.pageId,'Revision: '+result.revision,'High-water mark: '+result.state.highWater,'',
        ...roots.map(root=>root+' · '+(found.has(root)?'BR-'+String(found.get(root)).padStart(3,'0'):'Not reserved')),
-       '', 'Read-only check. The legacy publisher must use the same registry before reservation or publication is enabled.'].join('\n'));
+       '', 'Read-only check. All clients must use the shared registry. Jira publication from independent BRs remains disabled.'].join('\n'));
       break;
      }
      case 'jira-preflight-saved':await view(publicationIntent.markdown(s.publicationIntent));break;
@@ -266,7 +286,7 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
     }
    }catch(error){await guard();await notify('Could not load personal BRs: '+String(error.message||error),true);}
   }
-  const choice=await pick([{label:'My BRs',action:'mine'},{label:'New Business Requirements',action:'new'},{label:'All BRs',action:'all'},{label:'Transfers',action:'transfers'},{label:'Archived drafts',action:'archived'},{label:'Legacy local-keyed drafts',action:'legacy'},...(lastPage?[{label:'Resume last selected independent BR',action:'resume'}]:[])],'Independent Business Requirements');
+  const choice=await pick([{label:'My BRs',action:'mine'},{label:'New Business Requirements',action:'new'},{label:'All BRs',action:'all'},{label:'Transfers',action:'transfers'},{label:'Archived drafts',action:'archived'},{label:'Legacy local-keyed drafts',action:'legacy'},{label:'Shared numbering registry setup (project administrator)',action:'ledger-setup'},...(lastPage?[{label:'Resume last selected independent BR',action:'resume'}]:[])],'Independent Business Requirements');
   if(!choice)return;
   if(choice.action==='new'){await guard();await workspace(await store.create(),true,true);continue;}
   if(choice.action==='resume'){
@@ -275,6 +295,21 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
     if(row.state.ownerId!==actor||row.state.archivedAt)throw Error('The selected BR is no longer your active draft.');
     await workspace(row,false,true);
    }catch(error){await remember('');lastPage='';await notify('Last selected BR could not be resumed. Select your own draft from the worklist: '+String(error.message||error),true);}
+   continue;
+  }
+  if(choice.action==='ledger-setup'){
+   try{
+    if(!await verifyAdmin())throw Error('Only a Jira project administrator can initialize the shared numbering registry.');
+    const existing=await numberLedger.inspect({...ledgerOptions,allowMissing:true});
+    if(existing){await view('Shared numbering registry already exists. Page '+existing.pageId+' · high-water mark '+existing.state.highWater+'. No reset performed.');continue;}
+    const observed=await readFloor();await guard();
+    const input=await ui.input('Highest historical BR number (include deleted, hidden and pending legacy BRs). Visible Jira maximum: '+observed,String(observed),16);
+    if(input===undefined)continue;
+    if(!/^\d+$/.test(input)||!Number.isSafeInteger(Number(input))||Number(input)<observed)throw Error('Enter the verified historical BR number, at least '+observed+'.');
+    if(!await confirm('Initialize the only shared numbering registry for Jira '+jiraKey+' in Confluence '+String(space.key||space.id)+'? Confirm all publishing clients are upgraded, no legacy publications are in flight, all users use this same space, and the historical BR number includes hidden/deleted/pending numbers. This registry cannot be reset.','Initialize shared registry'))continue;
+    const saved=await registrySetup.provision({...ledgerOptions,actor,identity:guard,verifyAdmin,createPage:storeOptions.createPage,readFloor,historicalFloor:Number(input),confirmed:true});
+    await view('Shared numbering registry verified. Page '+saved.pageId+' · high-water mark '+saved.state.highWater+'. No Jira issues created.');
+   }catch(error){await notify(String(error.message||error),true);if(!ui.closed)await view(String(error.message||error).slice(0,500));}
    continue;
   }
   if(choice.action==='legacy'){
