@@ -25,3 +25,16 @@ test('local committed source is allowed for UX only, without accepting a wrong r
  await assert.rejects(refs.capture('/repo',{role:'software-developer',allowLocal:true,...fixture({remote:''})}),/Connect the configured/);
  const draft=refs.requirementsOnly();assert.equal(refs.identity(draft).mode,'requirements-only');assert.equal(draft.sha,'');assert.match(refs.guidance(draft),/No verified repository source/);
 });
+
+test('approved local Developer checkout safely connects verified GitHub origin without changing source',async()=>{
+ const project={techStackId:'react',techStackPrepared:{root:'/repo',stackId:'react',sha},techStackApproval:{root:'/repo',stackId:'react',sha,status:'approved',approvedBy:'architect'}};
+ let remote='',links=0,checks=0;
+ const driver={repository:async()=>({root:'/repo',sha,remote,branch:'main',clean:false}),matchesGithubRepo:(r,o,n)=>r==='https://github.com/'+o+'/'+n+'.git',
+ configureOrigin:async(root,owner,name)=>{links++;remote='https://github.com/'+owner+'/'+name+'.git';return driver.repository(root);}};
+ const args={owner:'acme',name:'app',project,driver,git:async()=>'',verifyRemote:async()=>{checks++;return {full_name:'acme/app',permissions:{pull:true,push:true}};}};
+ assert.equal((await refs.connectApprovedDeveloperCheckout('/repo',args)).remote,'https://github.com/acme/app.git');
+ assert.equal((await refs.connectApprovedDeveloperCheckout('/repo',args)).sha,sha);assert.equal(links,1);assert.equal(checks,1);
+ remote='https://github.com/other/app.git';await assert.rejects(refs.connectApprovedDeveloperCheckout('/repo',args),/different GitHub/);assert.equal(links,1);
+ remote='';await assert.rejects(refs.connectApprovedDeveloperCheckout('/repo',{...args,verifyRemote:async()=>({full_name:'acme/app',permissions:{pull:true,push:false}})}),/read\/write/);
+ await assert.rejects(refs.connectApprovedDeveloperCheckout('/repo',{...args,git:async()=>{throw Error('not ancestor');}}),/history/);assert.equal(links,1);
+});

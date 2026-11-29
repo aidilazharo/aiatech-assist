@@ -18,6 +18,34 @@ function priority(name,role){
  if(role==='uat-tester')return test?1:api?2:design?3:5;
  return design||api?1:test?3:4;
 }
+// A locally approved stack may have no origin yet. Link only the exact
+// approved project checkout to its explicitly configured, verified destination.
+// Never replace a mismatched origin or push, pull, reset or commit user files.
+async function connectApprovedDeveloperCheckout(root,{owner,name,project,driver,verifyRemote,git=runGit}={}){
+ const repo=await driver.repository(root);
+ if(!owner||!name)throw Error('Configure the project GitHub repository in Settings first.');
+ if(repo.remote){
+  if(!driver.matchesGithubRepo(repo.remote,owner,name))throw Error('The local checkout belongs to a different GitHub repository. Select the correct checkout in Settings; the existing origin has not been changed.');
+  return repo;
+ }
+ const approval=require('./architect-stack-approval').requireDeveloperApproval(project);
+ const prepared=project.techStackPrepared;
+ if(!prepared||prepared.stackId!==project.techStackId||prepared.sha!==approval.sha||!SHA.test(String(approval.sha||''))||
+  !approval.root||!prepared.root||path.resolve(repo.root)!==path.resolve(approval.root)||path.resolve(repo.root)!==path.resolve(prepared.root))
+  throw Error('The local checkout is not the approved project stack. Select the approved checkout before connecting GitHub.');
+ if(!SHA.test(String(repo.sha||'')))throw Error('Commit the approved project source before Developer work.');
+ try{await git(repo.root,'merge-base','--is-ancestor',approval.sha,repo.sha);}
+ catch{throw Error('Local Git history does not contain the approved technology stack revision. Reconcile the checkout before connecting GitHub.');}
+ const remote=await verifyRemote();
+ if(String(remote?.full_name||'').toLowerCase()!==(owner+'/'+name).toLowerCase()||remote?.permissions?.pull!==true||remote?.permissions?.push!==true||remote.archived||remote.disabled)
+  throw Error('GitHub repository read/write access could not be verified. Test the configured project credentials in Settings.');
+ const latest=await driver.repository(root);
+ if(latest.root!==repo.root||latest.sha!==repo.sha||latest.remote)throw Error('Local checkout changed while verifying GitHub. Retry without replacing an existing origin.');
+ const linked=await driver.configureOrigin(root,owner,name);
+ if(linked.root!==repo.root||linked.sha!==repo.sha||!driver.matchesGithubRepo(linked.remote,owner,name))
+  throw Error('The configured GitHub origin could not be verified after connection.');
+ return linked;
+}
 async function capture(root,{owner,name,role,driver,allowLocal=false,git=runGit}={}){
  if(!['ux-designer','software-developer','uat-tester'].includes(role))throw Error('Unsupported repository role.');
  const repo=await driver.repository(root);
@@ -61,4 +89,4 @@ function validateUat(raw,context){
  if(result.files.some(f=>!isUnitTestFile(f)||existing.has(f.path.toLowerCase())))throw Error('UAT draft must contain only new executable test files; never overwrite existing source or tests.');
  return {...result,source:identity(context),status:'draft-not-executed'};
 }
-module.exports={capture,requirementsOnly,identity,guidance,uatPrompt,validateUat};
+module.exports={capture,connectApprovedDeveloperCheckout,requirementsOnly,identity,guidance,uatPrompt,validateUat};

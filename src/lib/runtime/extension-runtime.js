@@ -5873,6 +5873,21 @@ async function committedRoleRepository(projectId,role){
  const config=effectiveConfig(activeProject),owner=config.get('github.owner'),name=config.get('github.repo');
  if(!owner||!name)throw Error('Configure the project GitHub repository in Settings first.');
  const root=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{projectRoot:aiRoot(),githubOwner:owner,githubRepo:name});
+ if(role==='software-developer'){
+  const project=await registry.read(projectId);
+  await roleRepository.connectApprovedDeveloperCheckout(root,{owner,name,project,driver:developerGit,verifyRemote:async()=>{
+   if(activeProject?.id!==projectId)throw Error('Active project changed during GitHub verification.');
+   const token=await getGithubToken(project);
+   if(!token)throw Error('Connect a GitHub account with project repository read/write access in Settings.');
+   const route=githubRepoInfo(config);
+   if(new URL(route.api).hostname!=='api.github.com')throw Error('Automatic origin connection requires the configured GitHub Cloud repository.');
+   const remote=await requestJson(route.route,{token,headers:{'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}});
+   if(activeProject?.id!==projectId)throw Error('Active project changed during GitHub verification.');
+   const latest=await registry.read(projectId);
+   if(latest.updatedAt!==project.updatedAt)throw Error('Project settings changed during GitHub verification. Retry.');
+   return remote;
+  }});
+ }
  return roleRepository.capture(root,{owner,name,role,driver:developerGit});
 }
 async function assignedUxBrScope({register,key,issue,self,config,token}){
