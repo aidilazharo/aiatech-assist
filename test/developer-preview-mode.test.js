@@ -80,3 +80,24 @@ test('initial preview retries invalid manifests before any generated file is wri
  assert.ok(run.indexOf('draft.manifestFeedback')<run.indexOf('await developerBR.writeGenerated'));
  assert.doesNotMatch(run,/guardManifest\(raw,\{kind:'code',allowEmpty:true\}/);
 });
+
+test('draft repair prompt includes the actual rejected candidate and approved screen checklist',()=>{
+ const prompt=preview.draftPrompt({brId:'BR-012',revision:1,brText:'Person CRUD',stackId:'react',
+ source:{files:['src/App.tsx'],previews:[]},approvedDesignHandoff:[{screens:[{name:'Person names'}]}],
+ retryLog:'Approved UI/UX screen "Person names" is not represented',rejectedFiles:[
+ {path:'src/App.tsx',content:'export function App(){return <h1>People</h1>}'},
+ {path:'server/api.js',content:'export const api = true;'}]});
+ assert.match(prompt,/SCREEN IMPLEMENTATION CHECKLIST/);
+ assert.match(prompt,/REJECTED CANDIDATE SOURCE/);
+ assert.match(prompt,/<h1>People<\/h1>/);
+ assert.match(prompt,/server\/api\.js/);
+ assert.match(prompt,/complete cumulative changed-file manifest relative to the ORIGINAL repository/);
+ assert.match(prompt,/visible approved screen heading/);
+});
+test('draft retry captures candidate only after guarded validation and rolls back before retry',()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+ const run=host.slice(host.indexOf('async function runDeveloperDraftPreview('),host.indexOf('async function runDeveloperBrAutomation('));
+ assert.match(run,/retryLog:designFailure,rejectedFiles/);
+ assert.match(run,/await developerTdd\.restoreChanges\(before\);[^\n]*\n\s*rejectedFiles=manifest\.files\.map/);
+ assert.ok(run.indexOf('developerTdd.guardManifest')<run.indexOf('rejectedFiles=manifest.files.map'));
+});
