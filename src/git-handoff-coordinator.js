@@ -50,6 +50,26 @@ function worktreePath(root,storyKey){const key=String(storyKey||'').toUpperCase(
 function featureRef(key){const k=String(key||'').toUpperCase();if(!JIRA.test(k))throw Error('Valid parent Jira Story key required.');return 'feature/'+k.toLowerCase();}
 async function readManifest(root,key){const filename=`src/atgv-design/${String(key).toLowerCase()}/manifest.json`;
  const raw=await git(root,'show','HEAD:'+filename).catch(()=>'');return raw?JSON.parse(raw):null;}
+function designContentSha(entries){
+ return crypto.createHash('sha256').update(JSON.stringify([...entries].sort(([a],[b])=>a.localeCompare(b)))).digest('hex');
+}
+async function verifyDesignFiles(root,sha,meta){
+ checkSha(sha);
+ const names=meta?.sourceFiles;
+ if(!Array.isArray(names)||!names.length||names.length>150||new Set(names).size!==names.length||!/^[a-f0-9]{64}$/.test(meta.contentSha||''))throw Error('Invalid approved frontend file manifest.');
+ const entries=[];
+ for(const name of names){
+  if(typeof name!=='string'||!/^src\/atgv-design\/[A-Za-z0-9/_-]+\.(?:tsx|ts|css|json|md)$/.test(name)||name.includes('..')||name===`src/atgv-design/${String(meta.storyKey).toLowerCase()}/manifest.json`)throw Error('Unsafe approved frontend file path.');
+  const tree=await git(root,'ls-tree',sha,'--',name);
+  if(!/^100(?:644|755) blob [a-f0-9]{40}\t/.test(tree))throw Error('Approved frontend file is missing or not regular: '+name);
+  // Do not trim Git stdout: trailing whitespace is part of the approved bytes.
+  const {stdout}=await exec('git',['cat-file','blob',sha+':'+name],{cwd:root,timeout:60000,maxBuffer:1024*1024,windowsHide:true,encoding:'utf8'});
+  if(stdout.length>200000)throw Error('Approved frontend file exceeds size limit: '+name);
+  entries.push([name,stdout]);
+ }
+ if(designContentSha(entries)!==meta.contentSha)throw Error('Approved frontend source checksum mismatch. UI/UX reapproval or restoration is required.');
+ return true;
+}
 async function publishDesign({root,storyKey,designKey,designRevision,approvedStackSha,files,validate=async()=>({passed:false,reason:'No build/test validation was supplied.'})}){
  const repo=await assertRepo(root),branch=featureRef(storyKey),worktree=worktreePath(repo,storyKey);
  if(!JIRA.test(String(designKey||''))||!Number.isInteger(designRevision)||designRevision<1)throw Error('Approved UI/UX design identity required.');
@@ -57,14 +77,16 @@ async function publishDesign({root,storyKey,designKey,designRevision,approvedSta
  for(const [name,content] of entries)if(!/^src\/atgv-design\/[A-Za-z0-9/_-]+\.(?:tsx|ts|css|json|md)$/.test(name)||name.includes('..')||typeof content!=='string'||content.length>200000)throw Error('Frontend publication contains an unsafe file.');
  const manifestName=`src/atgv-design/${String(storyKey).toLowerCase()}/manifest.json`;
  if(entries.some(([name])=>name===manifestName))throw Error('Generated sources may not override their authoritative manifest.');
- const contentSha=crypto.createHash('sha256').update(JSON.stringify(entries.sort(([a],[b])=>a.localeCompare(b)))).digest('hex');
+ const contentSha=designContentSha(entries);
  const existing=await remoteSha(repo,branch);
  if(existing){
   await git(repo,'fetch','--no-tags','origin','refs/heads/'+branch+':refs/remotes/origin/'+branch);
   const remote=await git(repo,'show','refs/remotes/origin/'+branch+':'+manifestName).catch(()=>'');
   const record=remote?JSON.parse(remote):null;
-  if(record?.designKey===designKey&&record.designRevision===designRevision&&record.contentSha===contentSha&&record.approvedStackSha===approvedStackSha)
+  if(record?.designKey===designKey&&record.designRevision===designRevision&&record.contentSha===contentSha&&record.approvedStackSha===approvedStackSha){
+   await verifyDesignFiles(repo,existing,record);
    return {branch,remoteSha:existing,reused:true,worktree:null};
+  }
   throw Error('A remote feature branch already exists with different design or Developer changes. Use reviewed change control.');
  }
  const base=await approvedBase(repo,approvedStackSha);
@@ -105,6 +127,7 @@ async function publishDesign({root,storyKey,designKey,designRevision,approvedSta
  await git(worktree,'add','--',...entries.map(([name])=>name),manifestName,...dependencyFiles);
  await git(worktree,'-c','user.name=ATGV UI/UX Handoff','-c','user.email=atgv-local@users.noreply.github.com','commit','-m',`Design handoff ${designKey} v${designRevision} for ${storyKey}`);
  const head=await git(worktree,'rev-parse','HEAD');
+ await verifyDesignFiles(worktree,head,manifest);
  if(await remoteSha(repo,branch))throw Error('Remote branch appeared during publication; review before retrying.');
  await git(worktree,'push','--set-upstream','origin',branch);
  if(await remoteSha(repo,branch)!==head)throw Error('GitHub branch publish did not verify against the local commit.');
@@ -115,10 +138,17 @@ async function verifyDeveloperHandoff({root,storyKey,designKey,designRevision,ap
  if(!sha)throw Error('UI/UX code has not been published to a remote Story branch.');
  await git(repo,'fetch','--no-tags','origin','refs/heads/'+branch+':refs/remotes/origin/'+branch);
  const name=`src/atgv-design/${String(storyKey).toLowerCase()}/manifest.json`;
- const raw=await git(repo,'show','refs/remotes/origin/'+branch+':'+name).catch(()=>'');
+ const raw=await git(repo,'show',sha+':'+name).catch(()=>'');
  if(!raw)throw Error('Remote Story branch has no UI/UX handoff manifest.');
  const meta=JSON.parse(raw);
  if(meta.storyKey!==storyKey||meta.designKey!==designKey||meta.designRevision!==designRevision||meta.approvedStackSha!==approvedStackSha)throw Error('Published frontend branch does not match the approved design and stack.');
+ await verifyDesignFiles(repo,sha,meta);
+ // Verify that later Developer commits did not silently replace the original
+ // approval manifest along with its source checksum.
+ const creation=(await git(repo,'log','--format=%H','--diff-filter=A',sha,'--',name)).split('\n').filter(Boolean);
+ if(creation.length!==1)throw Error('Frontend approval manifest history is ambiguous. Review the design handoff.');
+ const original=await git(repo,'show',creation[0]+':'+name);
+ if(original!==raw)throw Error('Approved frontend handoff manifest changed after publication. UI/UX reapproval is required.');
  return {branch,sha,manifest:meta,verified:true};
 }
 async function publishBackendStory({root,storyKey,approvedStackSha}){
@@ -221,4 +251,4 @@ async function deleteOwnedFeature({root,storyKey,designKeys,expectedSha}){
  }
  return {branch:result.branch,status:'deleted',sha:expectedSha,localStatus};
 }
-module.exports={inspectOwnedFeature,deleteOwnedFeature,publishApprovedStack,approvedBase,worktreePath,featureRef,publishDesign,verifyDeveloperHandoff,remoteSha,publishBackendStory,checkoutDeveloper};
+module.exports={designContentSha,verifyDesignFiles,inspectOwnedFeature,deleteOwnedFeature,publishApprovedStack,approvedBase,worktreePath,featureRef,publishDesign,verifyDeveloperHandoff,remoteSha,publishBackendStory,checkoutDeveloper};
