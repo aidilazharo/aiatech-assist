@@ -21,3 +21,5 @@ This checklist is preserved for a **later audit**. The current GATE discovery te
 | A4 | Cross-machine document lock and conflict recovery | Real multi-instance validation pending |
 
 Other outstanding clean-up (not part of the 15): disposable TC-2, TC-1 and TCC page 5341987 created in earlier sessions; no new live records were created by the current audit.
+
+> Historical audit only. Current remaining tasks are consolidated in [the active JSON backlog](../.memory/implementation-backlog.json). Do not reopen completed work solely from this snapshot.

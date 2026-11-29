@@ -1,4 +1,6 @@
-# ATGV UI/UX implementation tracker
+# ATGV UI/UX implementation history
+
+> **Historical implementation evidence.** The single active task list is now [implementation-backlog.json](implementation-backlog.json). Do not use the historical table as a separate queue; update the JSON only and retain execution evidence below.
 
 Baseline: `d26dcc7543348aae7cf9941c44768b7d544ce89c` (extension 0.1.66). 2026-11-29 MYT.
 

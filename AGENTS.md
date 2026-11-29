@@ -12,3 +12,9 @@ The source repository's `.memory/` folder contains **approved development guidan
 8. After verified PR merge, use the main-branch CI release workflow to publish a VSIX and checksum. On failure, keep the PR unmerged and surface the blocker; never bypass branch protection.
 
 9. Use the trusted role skill for all 18 SDLC roles. If an explicit artifact request belongs to another role, propose a user-clickable role switch rather than producing it under the wrong role; never switch or assign roles automatically. Informational cross-role coordination remains allowed. Keep the persistent What to do next button available, including offline.
+
+## Active implementation backlog
+
+Read `.memory/implementation-backlog.json` before selecting work. It is the only active priority queue. Resolve build/security blockers first, respect dependencies, reuse existing work, and remove fully verified tasks (and satisfied dependency references) in the same change. Keep historical checklists as evidence. Direct authorized main pushes do not increment the release version; follow current release automation and branch protections.
+
+The backlog is source-only and excluded from VSIX/source ZIP/git archive by `.memory` rules. To omit it from a working-tree clone, use `git clone --no-checkout <repository-url>` followed inside the clone by `git sparse-checkout set --no-cone '/*' '!/.memory/implementation-backlog.json'` and `git checkout main`. Normal full Git clones still contain tracked objects; sparse checkout is not a confidentiality boundary. Coding agents maintaining the backlog should use a full source checkout or explicitly include the file.

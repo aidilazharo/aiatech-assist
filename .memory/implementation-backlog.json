@@ -1,0 +1,892 @@
+{
+  "schema": 1,
+  "kind": "atgv-active-implementation-backlog",
+  "scope": "extension",
+  "baseline": "868d2f80e1b5bdfded7ff6eaae572a20480e093c",
+  "updated": "2026-11-30",
+  "purpose": "Single active source-only list of remaining implementation and verification tasks. Historical documents are evidence, not competing task queues.",
+  "priorityDefinitions": {
+    "P0": "Release, security, data-integrity or core workflow blocker",
+    "P1": "High-priority integration and usability",
+    "P2": "Role workflow completion",
+    "P3": "Cross-platform, resilience and accessibility",
+    "P4": "Final system acceptance and release"
+  },
+  "statuses": [
+    "pending",
+    "in_progress",
+    "verification_pending",
+    "blocked"
+  ],
+  "executionPolicy": [
+    "Read this list first on each coding cycle; refresh main and inspect actual implementation and latest CI before editing.",
+    "Choose the highest-priority actionable item whose dependencies are satisfied; repair current build failures first. If blocked, record a specific blocker and proceed to the next safe task.",
+    "Reuse existing code and tests; do not repeat completed implementation. Verification-pending items require evidence, not duplicate modules.",
+    "Implement and test a bounded change; preserve existing records, permissions, approvals and concurrent commits.",
+    "Remove an item only after its complete acceptance criteria are verified; remove its ID from remaining dependency arrays in the same change. Git history is the completion archive. Do not keep completed rows in the active JSON.",
+    "Maintain unique stable IDs, valid dependencies, priority order, concise acceptance criteria and sources. Update this file with each verified source change.",
+    "Direct authorized development pushes target main without changing the release version; follow configured release automation and repository protection. Never force-push.",
+    "Never place credentials, personal documents or raw sensitive logs here. Keep this file source-only and exclude it from VSIX, release ZIP and git archive. Use sparse checkout if a working-tree clone must omit it."
+  ],
+  "sourceNotes": [
+    "Existing .memory/ATGV-UIUX-IMPLEMENTATION.md tracker has no fully verified items at baseline; its bounded-recovery implementation is retained only as verification work.",
+    "Historical audit completed rows are excluded; old partial rows are merged into current tasks where still applicable. Historical failures are not assumed current.",
+    "Live administrative setup and publication need authorized test resources; no production mutation is requested by this backlog."
+  ],
+  "tasks": [
+    {
+      "id": "BUILD-001",
+      "priority": "P0",
+      "area": "quality",
+      "title": "Repair and verify current publisher integration failures",
+      "status": "in_progress",
+      "acceptance": [
+        "Reproduce current failures in test/v150-jira-publish-controlled-api.test.js; fix module resolution in extracted runtime fixture without bypassing numbering guard.",
+        "Verify exact current main with full CI; reconcile open repair issues #176 and #165 only after evidence."
+      ],
+      "dependsOn": [],
+      "sources": [
+        "https://github.com/aidilazharo/aiatech-assist/actions/runs/46282842208",
+        "https://github.com/aidilazharo/aiatech-assist/issues/176",
+        "https://github.com/aidilazharo/aiatech-assist/issues/165"
+      ]
+    },
+    {
+      "id": "BR-007",
+      "priority": "P0",
+      "area": "security",
+      "title": "Complete account and BR-cycle SQLite isolation",
+      "status": "pending",
+      "acceptance": [
+        "Scope personal selections, drafts, caches and artifacts by verified account and BR cycle; preserve shared published data.",
+        "Test account switch, multiple BAs, concurrent BRs and restart."
+      ],
+      "dependsOn": [
+        "BUILD-001"
+      ],
+      "sources": [
+        "src/ba-independent-cycle-workspace.js",
+        "src/ba-independent-cycle-store.js",
+        "src/ba-shared-number-ledger.js"
+      ]
+    },
+    {
+      "id": "BR-008",
+      "priority": "P0",
+      "area": "security",
+      "title": "Enforce remote draft access and coordination integrity",
+      "status": "pending",
+      "acceptance": [
+        "Use supported Confluence restrictions for draft confidentiality; validate tampering and ownership at host boundaries.",
+        "Document unsupported plan restrictions and fail closed; UI hiding is not access control."
+      ],
+      "dependsOn": [
+        "BR-007"
+      ],
+      "sources": [
+        "docs/OUTSTANDING_15_ITEM_AUDIT.md#A2",
+        "src/ba-independent-cycle-workspace.js",
+        "src/ba-independent-cycle-store.js",
+        "src/ba-shared-number-ledger.js"
+      ]
+    },
+    {
+      "id": "BR-001",
+      "priority": "P0",
+      "area": "BA/Jira",
+      "title": "Resolve legacy draft numbering conflicts before approval",
+      "status": "pending",
+      "acceptance": [
+        "Use canonical ledger and live floor; renumber only unapproved unlinked drafts with verified ownership; preserve approved IDs.",
+        "Test concurrent users, stale approvals, missing/duplicate ledgers."
+      ],
+      "dependsOn": [
+        "BUILD-001"
+      ],
+      "sources": [
+        "src/ba-independent-cycle-workspace.js",
+        "src/ba-independent-cycle-store.js",
+        "src/ba-shared-number-ledger.js"
+      ]
+    },
+    {
+      "id": "BR-002",
+      "priority": "P0",
+      "area": "BA/Jira",
+      "title": "Verify shared numbering cutover and reservation integration",
+      "status": "verification_pending",
+      "acceptance": [
+        "Existing administrator setup and reservation code must be tested in authorized environment.",
+        "Verify canonical registry, historical floor, all publishing clients upgraded, common space and no in-flight legacy publications.",
+        "Do not create/reset production registry without authorized admin cutover."
+      ],
+      "dependsOn": [
+        "BUILD-001",
+        "BR-001"
+      ],
+      "sources": [
+        "src/ba-independent-cycle-workspace.js",
+        "src/ba-independent-cycle-store.js",
+        "src/ba-shared-number-ledger.js"
+      ]
+    },
+    {
+      "id": "BR-003",
+      "priority": "P0",
+      "area": "BA/Jira",
+      "title": "Connect persistent journal to actual independent Jira writes",
+      "status": "pending",
+      "acceptance": [
+        "Bind current approval, numeric reservations, exact fields/types and verified user/project.",
+        "Persist and verify each attempt before remote mutation; verify remote issue and record result before advancing."
+      ],
+      "dependsOn": [
+        "BR-002"
+      ],
+      "sources": [
+        "src/ba-independent-cycle-workspace.js",
+        "src/ba-independent-cycle-store.js",
+        "src/ba-shared-number-ledger.js"
+      ]
+    },
+    {
+      "id": "BR-005",
+      "priority": "P0",
+      "area": "BA/Jira",
+      "title": "Recover partial or ambiguous live Jira publication",
+      "status": "pending",
+      "acceptance": [
+        "Reconcile uncertain writes against independently verified remote identity, parent, content and durable attempt evidence; never retry solely on empty search.",
+        "Test timeouts, restart, conflict and concurrent publisher."
+      ],
+      "dependsOn": [
+        "BR-003"
+      ],
+      "sources": [
+        "src/ba-independent-cycle-workspace.js",
+        "src/ba-independent-cycle-store.js",
+        "src/ba-shared-number-ledger.js"
+      ]
+    },
+    {
+      "id": "BR-004",
+      "priority": "P0",
+      "area": "BA/Jira",
+      "title": "Implement independent BR Approved and Publish",
+      "status": "pending",
+      "acceptance": [
+        "Wire one approved action to safe journal-backed publication; publish actual hierarchy using verified Jira fields and parent mappings.",
+        "No duplicate confirmation or false published state; retain legacy flow until parity verified."
+      ],
+      "dependsOn": [
+        "BR-003",
+        "BR-005"
+      ],
+      "sources": [
+        "src/ba-independent-cycle-workspace.js",
+        "src/ba-independent-cycle-store.js",
+        "src/ba-shared-number-ledger.js"
+      ]
+    },
+    {
+      "id": "BR-009",
+      "priority": "P0",
+      "area": "quality",
+      "title": "Validate live multi-user independent BR lifecycle",
+      "status": "verification_pending",
+      "acceptance": [
+        "Use separate authorized Atlassian accounts in a test project; verify multiple personal BRs, transfer accept/reject, archive, publication and cross-machine conflict/recovery."
+      ],
+      "dependsOn": [
+        "BR-004",
+        "BR-006",
+        "BR-008"
+      ],
+      "sources": [
+        "docs/OUTSTANDING_15_ITEM_AUDIT.md#A4",
+        "src/ba-independent-cycle-workspace.js",
+        "src/ba-independent-cycle-store.js",
+        "src/ba-shared-number-ledger.js"
+      ]
+    },
+    {
+      "id": "JIRA-001",
+      "priority": "P0",
+      "area": "Jira",
+      "title": "Verify started-work and change-request protections",
+      "status": "verification_pending",
+      "acceptance": [
+        "Audit live work-start history, ever-started marker, CR approval and closure, linked status, protected Jira updates and external edits; implement only missing behavior.",
+        "Verify Free-plan limitations without claiming Jira-side enforcement."
+      ],
+      "dependsOn": [
+        "BUILD-001"
+      ],
+      "sources": [
+        "docs/V0.1.17_30_ITEM_STATUS.md#14-16",
+        "docs/OUTSTANDING_15_ITEM_AUDIT.md#25"
+      ]
+    },
+    {
+      "id": "UI-01",
+      "priority": "P0",
+      "area": "shared",
+      "title": "Unified workflow state engine",
+      "status": "in_progress",
+      "acceptance": [
+        "Complete integration across all 18 roles; verify saved-state transitions and invalidation."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#01"
+      ]
+    },
+    {
+      "id": "UI-02",
+      "priority": "P0",
+      "area": "shared",
+      "title": "Role AI access to logs and artifacts",
+      "status": "in_progress",
+      "acceptance": [
+        "Verify authorized project-scoped log and artifact access with actual role providers."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#02"
+      ]
+    },
+    {
+      "id": "UI-03",
+      "priority": "P0",
+      "area": "shared",
+      "title": "Automatic root cause analysis, repair and retry",
+      "status": "in_progress",
+      "acceptance": [
+        "Finish bounded root-cause repair, classified retries and safe mutation recovery."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#03"
+      ]
+    },
+    {
+      "id": "UI-04",
+      "priority": "P0",
+      "area": "shared",
+      "title": "Stall detection and checkpoint resume",
+      "status": "pending",
+      "acceptance": [
+        "Detect stalled jobs; resume only verified ownership, input and checkpoint state."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#04"
+      ]
+    },
+    {
+      "id": "UI-05",
+      "priority": "P0",
+      "area": "shared",
+      "title": "Verify existing bounded recovery loops",
+      "status": "verification_pending",
+      "acceptance": [
+        "Verify existing retry and stagnation bounds across roles, cancellation and restart; do not rebuild the controller."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#05"
+      ]
+    },
+    {
+      "id": "UI-06",
+      "priority": "P0",
+      "area": "BA",
+      "title": "Process every BR document and section",
+      "status": "in_progress",
+      "acceptance": [
+        "Verify all uploaded documents and sections are mapped with per-section source evidence before approval."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#06"
+      ]
+    },
+    {
+      "id": "UI-07",
+      "priority": "P0",
+      "area": "BA",
+      "title": "Mandatory BR review acknowledgement",
+      "status": "pending",
+      "acceptance": [
+        "Require current-revision review acknowledgements before publication; no redundant confirmation after Approved and Publish."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#07"
+      ]
+    },
+    {
+      "id": "UI-08",
+      "priority": "P0",
+      "area": "shared",
+      "title": "Affected-only artifact regeneration",
+      "status": "pending",
+      "acceptance": [
+        "Finish persistent transitive impact graph and revision-aware selective regeneration of affected artifacts only."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#08",
+        "docs/OUTSTANDING_15_ITEM_AUDIT.md#17-18"
+      ]
+    },
+    {
+      "id": "UI-09",
+      "priority": "P0",
+      "area": "SA",
+      "title": "Standard/custom SA approval consistency",
+      "status": "pending",
+      "acceptance": [
+        "Apply identical readiness and approval rules to standard and custom stacks."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#09"
+      ]
+    },
+    {
+      "id": "UI-10",
+      "priority": "P0",
+      "area": "shared",
+      "title": "Persist workflow and recovery checkpoints",
+      "status": "in_progress",
+      "acceptance": [
+        "Verify durable workflow and recovery checkpoints with actual SQLite/filesystem restart and role integrations."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#10"
+      ]
+    },
+    {
+      "id": "BR-006",
+      "priority": "P1",
+      "area": "SDLC",
+      "title": "Synchronise independent published BRs across downstream roles",
+      "status": "pending",
+      "acceptance": [
+        "Expose exact approved content and Jira mappings to PM, SA, UI/UX, Developer and UAT; preserve role permissions and existing assignments."
+      ],
+      "dependsOn": [
+        "BR-004"
+      ],
+      "sources": [
+        "src/ba-independent-cycle-workspace.js",
+        "src/ba-independent-cycle-store.js",
+        "src/ba-shared-number-ledger.js"
+      ]
+    },
+    {
+      "id": "JIRA-002",
+      "priority": "P1",
+      "area": "Jira",
+      "title": "Verify Jira Feature hierarchy policy and Story fallback",
+      "status": "pending",
+      "acceptance": [
+        "Confirm supported project issue hierarchy and parent rules; never fabricate unavailable types or required fields."
+      ],
+      "dependsOn": [
+        "BUILD-001"
+      ],
+      "sources": [
+        "docs/OUTSTANDING_15_ITEM_AUDIT.md#A3"
+      ]
+    },
+    {
+      "id": "SEC-001",
+      "priority": "P1",
+      "area": "security",
+      "title": "Verify role evidence against actual authorized provider contents",
+      "status": "pending",
+      "acceptance": [
+        "Differentiate recorded links from verified evidence; use authenticated read and timestamp/checksum when appropriate."
+      ],
+      "dependsOn": [
+        "BUILD-001"
+      ],
+      "sources": [
+        "docs/INTEGRATION_AUDIT_0.1.59.md#5"
+      ]
+    },
+    {
+      "id": "SYNC-001",
+      "priority": "P1",
+      "area": "Confluence",
+      "title": "Verify approved BR AI Memory sync and background scheduling",
+      "status": "verification_pending",
+      "acceptance": [
+        "Test live authorized approved-content sync, revision conflicts, scheduling and remote/local recovery."
+      ],
+      "dependsOn": [
+        "BUILD-001"
+      ],
+      "sources": [
+        "docs/OUTSTANDING_15_ITEM_AUDIT.md#A1"
+      ]
+    },
+    {
+      "id": "UI-11",
+      "priority": "P1",
+      "area": "UI/UX",
+      "title": "Consolidate CSS",
+      "status": "in_progress",
+      "acceptance": [
+        "Finish CSS consolidation and generated design tokens without theme regressions."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#11"
+      ]
+    },
+    {
+      "id": "UI-12",
+      "priority": "P1",
+      "area": "UI/UX",
+      "title": "Shared UI components",
+      "status": "pending",
+      "acceptance": [
+        "Reuse common controls, dialogs and tables across roles."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#12"
+      ]
+    },
+    {
+      "id": "UI-13",
+      "priority": "P1",
+      "area": "UI/UX",
+      "title": "Standardize controls typography and alignment",
+      "status": "in_progress",
+      "acceptance": [
+        "Verify sizing, typography, alignment, flat icons and success/warning/error/pending colors across roles."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#13",
+        "docs/OUTSTANDING_15_ITEM_AUDIT.md#2-5"
+      ]
+    },
+    {
+      "id": "UI-14",
+      "priority": "P1",
+      "area": "UI/UX",
+      "title": "Remove duplicate navigation/functions",
+      "status": "pending",
+      "acceptance": [
+        "Remove duplicate navigation and controls; one contextual primary action; app menus inside webview; secondary menus accessible."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#14",
+        "docs/OUTSTANDING_15_ITEM_AUDIT.md#8-10"
+      ]
+    },
+    {
+      "id": "UI-15",
+      "priority": "P1",
+      "area": "Jira",
+      "title": "Shared Jira inventory with role filters",
+      "status": "pending",
+      "acceptance": [
+        "Complete shared project Jira inventory with role filters and live linked requirement status."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#15"
+      ]
+    },
+    {
+      "id": "UI-16",
+      "priority": "P1",
+      "area": "UI/UX",
+      "title": "Expandable compact Jira tables",
+      "status": "pending",
+      "acceptance": [
+        "Verify compact expandable Jira tables with responsive and keyboard navigation."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#16"
+      ]
+    },
+    {
+      "id": "UI-17",
+      "priority": "P1",
+      "area": "UI/UX",
+      "title": "Unified status terminology",
+      "status": "in_progress",
+      "acceptance": [
+        "Verify unified status terminology and measured or indeterminate progress."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#17"
+      ]
+    },
+    {
+      "id": "UI-18",
+      "priority": "P1",
+      "area": "UI/UX",
+      "title": "Standard empty/loading/error/recovery states",
+      "status": "in_progress",
+      "acceptance": [
+        "Verify standard empty/loading/error/recovery states and inline errors in real failure paths."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#18",
+        "docs/OUTSTANDING_15_ITEM_AUDIT.md#23"
+      ]
+    },
+    {
+      "id": "UI-19",
+      "priority": "P1",
+      "area": "UI/UX",
+      "title": "Remove unnecessary UI decoration/text",
+      "status": "pending",
+      "acceptance": [
+        "Remove unnecessary decoration and repeated instructions; retain actionable information."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#19"
+      ]
+    },
+    {
+      "id": "UI-20",
+      "priority": "P1",
+      "area": "settings",
+      "title": "Consolidate settings with separate scopes",
+      "status": "pending",
+      "acceptance": [
+        "Consolidate settings scopes; ensure displayed and stored credentials use authoritative SQLite source."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#20"
+      ]
+    },
+    {
+      "id": "ARCH-001",
+      "priority": "P2",
+      "area": "engineering",
+      "title": "Incrementally modularise monolithic runtime and webview",
+      "status": "pending",
+      "acceptance": [
+        "Extract bounded role modules; modernise behavior-focused tests; preserve security/licensing notes and avoid unrelated rewrites."
+      ],
+      "dependsOn": [
+        "BUILD-001"
+      ],
+      "sources": [
+        "docs/INTEGRATION_AUDIT_0.1.59.md#5"
+      ]
+    },
+    {
+      "id": "UI-21",
+      "priority": "P2",
+      "area": "BA",
+      "title": "Five-stage BA workflow",
+      "status": "pending",
+      "acceptance": [
+        "Unify legacy and independent BR webviews into one five-stage flow; retire single-BR architecture only after publication parity and migration tests."
+      ],
+      "dependsOn": [
+        "BR-004",
+        "BR-006",
+        "BR-009"
+      ],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#21"
+      ]
+    },
+    {
+      "id": "UI-22",
+      "priority": "P2",
+      "area": "BA",
+      "title": "Autosave and affected Jira preview",
+      "status": "pending",
+      "acceptance": [
+        "Complete safe autosave and affected-only Jira preview without bypassing revision approval."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#22"
+      ]
+    },
+    {
+      "id": "UI-23",
+      "priority": "P2",
+      "area": "BA",
+      "title": "Preserve post-publication progress",
+      "status": "pending",
+      "acceptance": [
+        "Preserve published progress, immutable history and prior assignees for new drafts/revisions."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#23"
+      ]
+    },
+    {
+      "id": "UI-24",
+      "priority": "P2",
+      "area": "BA",
+      "title": "Ask only unresolved business decisions",
+      "status": "pending",
+      "acceptance": [
+        "Ask only unresolved business decisions while preserving all 12 discovery areas."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#24"
+      ]
+    },
+    {
+      "id": "UI-25",
+      "priority": "P2",
+      "area": "PM",
+      "title": "Role-specific bulk assignment/workload",
+      "status": "pending",
+      "acceptance": [
+        "Verify role-specific bulk assignment, eligibility and workload; preserve unrelated assignees."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#25"
+      ]
+    },
+    {
+      "id": "UI-26",
+      "priority": "P2",
+      "area": "SA",
+      "title": "SA repository/dependency/mock workflow",
+      "status": "pending",
+      "acceptance": [
+        "Complete repository detection/pull, reuse installed dependencies or online installation, verified mock services and database."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#26"
+      ]
+    },
+    {
+      "id": "UI-27",
+      "priority": "P2",
+      "area": "SA",
+      "title": "SA runtime readiness",
+      "status": "pending",
+      "acceptance": [
+        "Verify actual install/build/run readiness before Developer approval."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#27"
+      ]
+    },
+    {
+      "id": "UI-28",
+      "priority": "P2",
+      "area": "UI/UX",
+      "title": "Maximize UX prototype space",
+      "status": "in_progress",
+      "acceptance": [
+        "Verify usable prototype space and repository-grounded responsive preview."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#28"
+      ]
+    },
+    {
+      "id": "UI-29",
+      "priority": "P2",
+      "area": "UI/UX",
+      "title": "Design revision comparison/approval",
+      "status": "in_progress",
+      "acceptance": [
+        "Finish arbitrary older-version design comparison and verify immutable approved snapshots."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#29"
+      ]
+    },
+    {
+      "id": "UI-30",
+      "priority": "P2",
+      "area": "Developer",
+      "title": "Separate developer action groups",
+      "status": "pending",
+      "acceptance": [
+        "Verify distinct development, preview, test, source and publication actions with approved UI preservation."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#30"
+      ]
+    },
+    {
+      "id": "UI-31",
+      "priority": "P2",
+      "area": "UI/UX",
+      "title": "Remove redundant progress indicators",
+      "status": "in_progress",
+      "acceptance": [
+        "Remove redundant progress indicators; verify cancellation and actual completion across roles."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#31"
+      ]
+    },
+    {
+      "id": "UI-32",
+      "priority": "P2",
+      "area": "UAT",
+      "title": "Generate UAT from approved AC",
+      "status": "pending",
+      "acceptance": [
+        "Generate regression cases from current approved acceptance criteria with traceability."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#32"
+      ]
+    },
+    {
+      "id": "UI-33",
+      "priority": "P2",
+      "area": "UAT",
+      "title": "Consolidate UAT results/evidence/defects",
+      "status": "pending",
+      "acceptance": [
+        "Consolidate results, evidence and defects with correct links and rerun handling."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#33"
+      ]
+    },
+    {
+      "id": "UI-34",
+      "priority": "P3",
+      "area": "UI/UX",
+      "title": "Responsive webview",
+      "status": "in_progress",
+      "acceptance": [
+        "Validate narrow and wide webviews without clipping or duplicate menus."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#34"
+      ]
+    },
+    {
+      "id": "UI-35",
+      "priority": "P3",
+      "area": "shared",
+      "title": "Offline/slow internet",
+      "status": "pending",
+      "acceptance": [
+        "Verify offline/slow internet recovery without accepting stale permissions or state."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#35"
+      ]
+    },
+    {
+      "id": "UI-36",
+      "priority": "P3",
+      "area": "shared",
+      "title": "Unified activity/AI/error logs",
+      "status": "in_progress",
+      "acceptance": [
+        "Complete unified project artifact hub and activity/AI/error logs with isolation and redaction."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#36"
+      ]
+    },
+    {
+      "id": "UI-37",
+      "priority": "P3",
+      "area": "UI/UX",
+      "title": "Light/dark/high contrast",
+      "status": "in_progress",
+      "acceptance": [
+        "Verify light/dark/high contrast, keyboard focus and accessibility."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#37"
+      ]
+    },
+    {
+      "id": "UI-38",
+      "priority": "P4",
+      "area": "quality",
+      "title": "Full regression suite",
+      "status": "pending",
+      "acceptance": [
+        "Run full suite on final integrated code and relevant platforms; no failures or unexplained skips."
+      ],
+      "dependsOn": [
+        "BUILD-001"
+      ],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#38"
+      ]
+    },
+    {
+      "id": "UI-39",
+      "priority": "P4",
+      "area": "quality",
+      "title": "Live Cat Name CRUD E2E with screenshots",
+      "status": "pending",
+      "acceptance": [
+        "Execute authorized live Cat Name CRUD SDLC E2E with screenshots, separate accounts, republish and recovery."
+      ],
+      "dependsOn": [
+        "BR-009",
+        "UI-21",
+        "UI-38"
+      ],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#39",
+        "docs/OUTSTANDING_15_ITEM_AUDIT.md#28-30",
+        "docs/INTEGRATION_AUDIT_0.1.59.md#7"
+      ]
+    },
+    {
+      "id": "UI-40",
+      "priority": "P4",
+      "area": "release",
+      "title": "Build/verify VSIX and authorized release",
+      "status": "pending",
+      "acceptance": [
+        "Verify VSIX, source artifacts and checksum for exact tested commit; scheduled authorized release only."
+      ],
+      "dependsOn": [
+        "UI-38",
+        "UI-39"
+      ],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#40"
+      ]
+    }
+  ]
+}

@@ -66,3 +66,5 @@
 **Validated:** archive/content access, role-engine stress, contract-level error handling, static source cleanup, 0-new-failures regression comparison, and draw.io XML output.
 
 **Not validated:** actual Windows VS Code login, token-scoped remote writes, Jira/Confluence mutation and rollback, GitHub branch/PR creation, real CI, multi-user cross-device contention, or browser-based GUI interaction in the user's workspace.
+
+> Historical audit only. Current remaining tasks are consolidated in [the active JSON backlog](../.memory/implementation-backlog.json). Do not reopen completed work solely from this snapshot.
