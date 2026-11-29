@@ -204,3 +204,17 @@ test('workflow journal drains queued SQLite operations and rejects new transacti
  try{assert.ok((await reopened.list('tech-cockpit')).some(row=>row.id===job.id));}
  finally{await reopened.drainAndClose();}
 });
+
+test('completed jobs clear blank errors and aborts are cancelled rather than failed',async t=>{
+ const root=await require('node:fs/promises').mkdtemp(require('node:path').join(require('node:os').tmpdir(),'atgv-job-result-'));
+ const {DurableWorkflowEngine}=require('../src/atgv-job-engine');
+ const engine=new DurableWorkflowEngine({root,preferSqlite:false});
+ t.after(async()=>{await engine.drainAndClose();await require('node:fs/promises').rm(root,{recursive:true,force:true});});
+ const first=await engine.begin('tech-cockpit',{command:'developerBrPreviewDraft'});
+ await engine.update('tech-cockpit',first.id,{error:'temporary warning'});
+ const completed=await engine.finish('tech-cockpit',first.id);
+ assert.equal(completed.status,'completed');assert.equal(completed.error,'');assert.equal(completed.progress,100);
+ const second=await engine.begin('tech-cockpit',{command:'developerBrPreviewDraft'});
+ const cancelled=await engine.finish('tech-cockpit',second.id,Object.assign(Error('Cancelled'),{name:'AbortError'}));
+ assert.equal(cancelled.status,'cancelled');assert.notEqual(cancelled.progress,100);
+});
