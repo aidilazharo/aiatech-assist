@@ -6,6 +6,7 @@ const path=require('node:path');
 const {verifyIdentity}=require('./ba-independent-intake');
 const {QUESTIONS,MAX_ANSWER_LENGTH,assess}=require('./ba-discovery');
 const {validateProposal}=require('./br-workflow');
+const jiraPreview=require('./ba-independent-jira-preview');
 const ID=/^BR-DRAFT-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const PROJECT=/^[a-z][a-z0-9-]{0,48}$/;
 const PAGE=/^\d+$/;
@@ -44,7 +45,9 @@ function status(s){
  if(!s.review)return 'AI Review';
  if(!s.review.confirmed)return 'Confirm AI Review';
  if(!s.requirements.length)return 'Generate Requirements';
- return 'Requirements generated · publication not integrated';
+ if(s.jiraPlanApproval)return 'Jira plan approved · publication pending';
+ if(s.jiraPlan)return 'Review Jira preview';
+ return 'Prepare Jira preview';
 }
 function progress(s){
  if(s.archivedAt)return 0;
@@ -53,7 +56,9 @@ function progress(s){
  if(!s.review)return 40;
  if(!s.review.confirmed)return 50;
  if(!s.requirements.length)return 60;
- return 75; // Remaining Jira preview, approval and publication are not implemented.
+ if(s.jiraPlanApproval)return 90;
+ if(s.jiraPlan)return 85;
+ return 75; // Jira publication is not implemented.
 }
 function validate(s,projectId,id){
  if(!s||s.schema!==1||s.projectId!==projectId||s.id!==id||!PROJECT.test(projectId)||!ID.test(id)||
@@ -78,6 +83,8 @@ function validate(s,projectId,id){
   const index=new Map(ledger.map(x=>[x.id,x.hash]));
   if(s.requirements.some(r=>index.get(r.id)!==requirementHash(r)))throw Error('Current requirement identity does not match the history.');
  }
+ if(s.jiraPlan!==undefined&&(!s.requirements.length||!SHA.test(s.jiraPlan?.binding)||!Number.isSafeInteger(s.jiraPlan.itemCount)||s.jiraPlan.itemCount<1||typeof s.jiraPlan.preparedBy!=='string'||s.jiraPlan.preparedBy!==s.ownerId||typeof s.jiraPlan.at!=='string'))throw Error('Invalid independent Jira preview record.');
+ if(s.jiraPlanApproval!==undefined&&(!s.jiraPlan||s.jiraPlanApproval?.binding!==s.jiraPlan.binding||s.jiraPlanApproval.actor!==s.ownerId||typeof s.jiraPlanApproval.at!=='string'||s.jiraPlanApproval.warningsAccepted!==true))throw Error('Invalid independent Jira plan approval.');
  if(s.archivedAt!==undefined&&(typeof s.archivedAt!=='string'||!s.archivedAt||typeof s.archivedBy!=='string'||!s.archivedBy||s.transfer))throw Error('Invalid archived draft state.');
  if(s.migratedFrom!==undefined&&(!PROJECT.test(s.migratedFrom)||s.migratedFrom===projectId))throw Error('Invalid migration source scope.');
  return s;
@@ -137,7 +144,8 @@ function assignRequirements(s,proposal){
   used.add(id);return {...row,id};
  });
 }
-function invalidate(s){identityLedger(s);s.review=null;s.requirements=[];}
+function clearJiraPlan(s){delete s.jiraPlan;delete s.jiraPlanApproval;}
+function invalidate(s){identityLedger(s);s.review=null;s.requirements=[];clearJiraPlan(s);}
 function change(s,actor,action,payload={}){
  const next=structuredClone(s);
  if(action==='accept'||action==='reject'||action==='cancel'){
@@ -145,7 +153,7 @@ function change(s,actor,action,payload={}){
   if(!transfer||(action==='cancel'?actor!==transfer.from:actor!==transfer.to))throw Error('This account cannot respond to this transfer.');
   if(action==='accept'){
    if(payload.eligible!==true)throw Error('Recipient must be a verified Business Analyst.');
-   next.ownerId=actor;
+   next.ownerId=actor;clearJiraPlan(next);
   }
   next.transfer=null;event(next,actor,action+'-transfer',{from:transfer.from,to:transfer.to});return next;
  }
@@ -156,7 +164,7 @@ function change(s,actor,action,payload={}){
  assertWritable(next,actor);
  switch(action){
   case 'archive':
-   next.archivedAt=now();next.archivedBy=actor;break;
+   clearJiraPlan(next);next.archivedAt=now();next.archivedBy=actor;break;
   case 'upload':
    if(next.source)throw Error('This BR already has a source. Use Replace source document.');
    next.source=payload.source;next.title=payload.source.name.slice(0,220);next.answers=answersOf();invalidate(next);break;
@@ -176,15 +184,30 @@ function change(s,actor,action,payload={}){
    invalidate(next);next.review={text:payload.text,at:now(),confirmed:false};break;
   case 'confirm-review':
    if(!next.review)throw Error('Generate and inspect the AI review first.');
-   next.review.confirmed=true;next.review.confirmedAt=now();break;
+   clearJiraPlan(next);next.review.confirmed=true;next.review.confirmedAt=now();break;
   case 'generate':
    if(!next.review?.confirmed)throw Error('Confirm the current AI review first.');
    if(!assess(next.answers).canApprove)throw Error('Resolve outstanding discovery decisions before generating requirements.');
-   next.requirements=assignRequirements(next,payload.requirements);
+   next.requirements=assignRequirements(next,payload.requirements);clearJiraPlan(next);
    break;
+  case 'prepare-jira':{
+   const preview=jiraPreview.prepare(next);
+   if(!preview.assessment.eligible)throw Error('Jira preview contains blockers: '+preview.assessment.errors.map(x=>x.problem).slice(0,5).join('; '));
+   if(payload.binding!==preview.binding)throw Error('Jira preview changed before saving.');
+   clearJiraPlan(next);
+   next.jiraPlan={binding:preview.binding,itemCount:preview.items.length,preparedBy:actor,at:now()};
+   break;
+  }
+  case 'approve-jira-plan':{
+   const preview=jiraPreview.prepare(next);
+   if(!preview.assessment.eligible||!next.jiraPlan||next.jiraPlan.binding!==preview.binding||payload.binding!==preview.binding)throw Error('Jira preview is stale or has blockers. Prepare it again.');
+   if(payload.warningsAccepted!==true)throw Error('Review the plan and acknowledge its warnings before approval.');
+   next.jiraPlanApproval={binding:preview.binding,actor,at:now(),warningsAccepted:true};
+   break;
+  }
   case 'transfer':
    if(payload.eligible!==true||typeof payload.to!=='string'||!payload.to||payload.to===actor)throw Error('Select another verified Business Analyst.');
-   next.transfer={from:actor,to:payload.to,at:now()};break;
+   clearJiraPlan(next);next.transfer={from:actor,to:payload.to,at:now()};break;
   default:throw Error('Unknown independent BR action.');
  }
  event(next,actor,action);return next;
@@ -256,6 +279,7 @@ class CycleStore{
   const pages=await this.listPages(this.spaceId);
   if(pages.some(p=>String(p.title)===targetTitle))throw Error('A shared draft with this identity already exists; no migration attempted.');
   const state={...structuredClone(row.state),projectId:this.projectId,migratedFrom:legacy.projectId};
+  clearJiraPlan(state);
   event(state,actor,'migrate-local-namespace',{from:legacy.projectId,to:this.projectId});
   validate(state,this.projectId,state.id);
   if(await this.actor()!==actor)throw Error('Account changed before migration.');
