@@ -71,7 +71,7 @@ async function ticketDesignsForBr(root,register,brId,{approvedHash='',sharedReco
   if(!entry.isDirectory()||entry.isSymbolicLink())continue;
   let key;try{key=safeKey(entry.name);}catch{continue;}
   if(key!==entry.name||sharedRecord&&key===sharedRecord.key)continue;
-  if(!matchingKeys.has(key))continue;
+  // Legacy design tickets can use their own key and link to the BR's Jira Story in the workflow record.
   candidates.push({key,record:await uxPipeline.read(root,key),shared:false});
  }
  if(sharedRecord)candidates.push({key:sharedRecord.key,record:sharedRecord,shared:true});

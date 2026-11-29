@@ -23,6 +23,7 @@ test('linked approved UI/UX ticket feeds final developer implementation; draft, 
  await store(root,sample('TC-406','TC-600',hash));
  await store(root,sample('TC-407','TC-401',hash,'review'));
  await store(root,sample('TC-408','TC-401','f'.repeat(64)));
+ await store(root,{...sample('TC-409','TC-401',hash),sourceBrId:'BR-009'});
  const designs=await handoff.ticketDesignsForBr(root,register,'BR-007',{approvedHash:hash});
  assert.equal(designs.length,1);assert.equal(designs[0].sourceTicketKey,'TC-405');
  assert.equal(designs[0].designFramework,'bootstrap-5.3');
@@ -75,7 +76,9 @@ test('final UI AI prompt requires the actual integrated app, approved framework 
 });
 test('developer orchestration loads approved ticket workflow and blocks placeholder app before build success',()=>{
  const run=host.slice(host.indexOf('async function runDeveloperBrAutomation('),host.indexOf('async function runDeveloperDeliveryChecks('));
- assert.match(run,/approvedHash:require\('\.\/design-proposals'\)\.approvedInputs\(register\)\.hash/);
+ const loadHandoff=host.slice(host.indexOf('async function loadCurrentDeveloperHandoff('),host.indexOf('async function developerDesignSource('));
+ assert.match(run,/const approvedDesignHandoff=await loadCurrentDeveloperHandoff\(projectId,register,brId,br\.approvedRevision,cfgProject,ownershipToken\)/);
+ assert.match(loadHandoff,/adapter\.loadForBr\(registry,projectId,brId,revision,\{root:aiRoot\(\),brRegister:register,approvedHash:designProposals\.approvedInputs\(register\)\.hash,sharedRecord\}\)/);
  assert.match(run,/developer-final-ui/);
  assert.match(run,/finalUi\.implementationPrompt/);
  assert.match(run,/finalUi\.inspect\(run\.worktree,approvedDesignHandoff\)/);
