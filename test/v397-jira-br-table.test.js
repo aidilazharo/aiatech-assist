@@ -53,7 +53,7 @@ test('combined table keeps BR links and filters without redundant row-action but
  }
  const ids=['baDocumentGroupsList','baJiraInventorySection','baJiraInventoryStatus','baJiraInventoryTable','baJiraInventoryTitle','baJiraInventoryRefresh','baReviewDeletedJira','baJiraBrFilter','baJiraTypeFilter','baJiraStatusFilter','baJiraRoleFilter','baJiraListView','baJiraTreeView','baJiraHierarchy'];
  const nodes=Object.fromEntries(ids.map(id=>[id,element()]));
- const data=[{key:'TC-1',type:'Epic',summary:'BR-001: Example',status:'To Do'},{key:'TC-2',type:'Story',parentKey:'TC-1',summary:'Story'},
+ const data=[{key:'TC-1',type:'Epic',summary:'BR-001: Example',status:'To Do',reporter:'BR Owner'},{key:'TC-2',type:'Story',parentKey:'TC-1',summary:'Story'},
   {key:'TC-9',type:'Epic',summary:'BR-003: Jira only',status:'To Do'}];
  const records=[{id:'cycle-1',sources:[{name:'GATE.pdf',digest:'a',uploadedBy:'Uploader'}],discoveryAnswers:{q1:'answer'},requirements:[
   {id:'BR-001',title:'Example',jiraKey:'TC-1',sourceName:'GATE.pdf'},
@@ -73,11 +73,18 @@ test('combined table keeps BR links and filters without redundant row-action but
  assert.ok(capture.columns.some(column=>column.key==='roleName'));assert.ok(capture.columns.some(column=>column.key==='assignee'));
  const brColumn=capture.columns.find(column=>column.key==='brLabel');assert.ok(brColumn);
  const all=node=>[node,...node.children.flatMap(all)],linked=brColumn.render(capture.rows.find(row=>row.key==='TC-1'));
- assert.ok(all(nodes.baDocumentGroupsList).some(node=>node.textContent==='GATE.pdf'));
+ const ownerGroup=nodes.baDocumentGroupsList.children.find(node=>node.tagName==='DETAILS'&&
+  node.children[0]?.tagName==='SUMMARY'&&all(node.children[0]).some(title=>title.textContent==='Business Requirements: BR Owner'));
+ assert.ok(ownerGroup,'expected a group headed by the Jira Epic reporter');
+ assert.equal(ownerGroup.open,false);
+ const ownerButtons=all(ownerGroup).filter(node=>node.tagName==='BUTTON');
+ assert.deepEqual(ownerButtons.map(node=>node.textContent),['BR-001 · Example']);
  assert.ok(all(linked).some(node=>node.textContent==='BR-001'));
  assert.equal(all(linked).find(node=>node.textContent==='View 12 Answers'),undefined);
  assert.equal(all(linked).find(node=>node.textContent.startsWith('View Jira')),undefined);
  assert.deepEqual(opened,[]);assert.deepEqual(filters,[]);
+ ownerGroup.open=true;
+ ownerButtons[0].click();assert.deepEqual(opened,[['BR-001',false]]);
  const unlinked=brColumn.render(capture.rows.find(row=>row.key==='TC-9'));
  assert.equal(all(unlinked).find(node=>node.textContent==='View 12 Answers'),undefined);
  assert.ok(all(unlinked).some(node=>node.textContent==='Jira only · no local BR evidence'));
