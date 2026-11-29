@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "atgv-active-implementation-backlog",
   "scope": "extension",
-  "baseline": "a07d9af71513ef57cbe77fbc97a1eff6d96dd0de",
+  "baseline": "dde45b08ac21a690f3d9ebf6a8fb569373535615",
   "updated": "2026-11-30",
   "purpose": "Single active source-only list of remaining implementation and verification tasks. Historical documents are evidence, not competing task queues.",
   "priorityDefinitions": {
@@ -33,7 +33,8 @@
     "Existing .memory/ATGV-UIUX-IMPLEMENTATION.md tracker has no fully verified items at baseline; its bounded-recovery implementation is retained only as verification work.",
     "Historical audit completed rows are excluded; old partial rows are merged into current tasks where still applicable. Historical failures are not assumed current.",
     "Live administrative setup and publication need authorized test resources; no production mutation is requested by this backlog.",
-    "2026-11-30 consolidation: shared single-field CRUD, protected source installation, versioned renderer snapshots, visual comparison, evidence store, strict visual gate and bounded CSS repair already have implementation on main. Only remaining integration, gaps and real verification are queued; do not recreate these modules. Source-level/mock checks do not satisfy live acceptance."
+    "2026-11-30 consolidation: shared single-field CRUD, protected source installation, versioned renderer snapshots, visual comparison, evidence store, strict visual gate and bounded CSS repair already have implementation on main. Only remaining integration, gaps and real verification are queued; do not recreate these modules. Source-level/mock checks do not satisfy live acceptance.",
+    "BR-012 RED manifest failure: Developer bounded model rotation, sanitized manifest classification, role diagnostic context and RED checkpoint handling now implemented; live Copilot and full regression verification remain in UI-02/UI-03/UI-04. Do not duplicate the helper."
   ],
   "tasks": [
     {
@@ -252,11 +253,15 @@
       "title": "Role AI access to logs and artifacts",
       "status": "in_progress",
       "acceptance": [
-        "Verify authorized project-scoped log and artifact access with actual role providers."
+        "Verify authorized project-scoped log and artifact access with actual role providers.",
+        "Verify actual project-scoped sanitized diagnostics flow into fallback requests and model-attempt histories are visible in unified logs; no raw AI output or secrets persisted."
       ],
       "dependsOn": [],
       "sources": [
-        ".memory/ATGV-UIUX-IMPLEMENTATION.md#02"
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#02",
+        "src/developer-model-recovery.js",
+        "src/project-artifacts.js",
+        "src/developer-diagnostic-report.js"
       ]
     },
     {
@@ -266,11 +271,14 @@
       "title": "Automatic root cause analysis, repair and retry",
       "status": "in_progress",
       "acceptance": [
-        "Finish bounded root-cause repair, classified retries and safe mutation recovery."
+        "Finish bounded root-cause repair, classified retries and safe mutation recovery.",
+        "Verify Developer Preview, RED, GREEN, REFACTOR, final UI and repair model rotation against real authorized VS Code models, including BR-012 malformed or empty manifests; no repeated identical request beyond existing retry budgets. Extend proven recovery to remaining role workflows without bypassing provider boundaries or mutating credentials."
       ],
       "dependsOn": [],
       "sources": [
-        ".memory/ATGV-UIUX-IMPLEMENTATION.md#03"
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#03",
+        "src/developer-model-recovery.js",
+        "test/developer-model-recovery.test.js"
       ]
     },
     {
@@ -278,13 +286,15 @@
       "priority": "P0",
       "area": "shared",
       "title": "Stall detection and checkpoint resume",
-      "status": "pending",
+      "status": "in_progress",
       "acceptance": [
-        "Detect stalled jobs; resume only verified ownership, input and checkpoint state."
+        "Detect stalled jobs; resume only verified ownership, input and checkpoint state.",
+        "Verify RED manifest exhaustion saves the correct AC and resumable checkpoint, then resumes without repeating passing criteria or fabricating RED evidence."
       ],
       "dependsOn": [],
       "sources": [
-        ".memory/ATGV-UIUX-IMPLEMENTATION.md#04"
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#04",
+        "src/lib/runtime/extension-runtime.js"
       ]
     },
     {
