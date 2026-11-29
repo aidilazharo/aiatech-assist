@@ -137,6 +137,12 @@ function workspaceSettingsBridge({state,workspaceRoot}){
    if(!SCOPED_SETTINGS.has(name))return state.update(name,value);
    const ws=workspaceRoot();
    if(!ws)throw Error('Open an ATGV workspace folder before saving connection settings.');
+   const settings=require('./workspace-connection-settings');
+   if(Object.values(settings.KEYS).includes(name)&&value!==undefined){
+    const canonical=settings.canonical(name,value);
+    const current=settings.read(ws,name,undefined);
+    if(JSON.stringify(current)!==JSON.stringify(canonical))await settings.save(ws,{[name]:canonical});
+   }
    return state.update(scopedSettingsKey(ws,name),value);
   },
   keys(){return typeof state.keys==='function'?state.keys():[];}
