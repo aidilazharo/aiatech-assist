@@ -1805,10 +1805,11 @@ function renderBADocumentGroups(groups,refs,issues){
   title.append(brElement('strong','ba-completed-br-title',group.title),
    brElement('span','ba-completed-br-meta','Uploader: '+names(group.uploaders,group.uploaderUnknown)+' · Owner: '+names(group.owners,group.ownerUnknown)),
    brElement('span','ba-document-group-count',group.entries.length+' '+(group.entries.length===1?'BR':'BRs')));
-  const transfer=brElement('button','secondary ba-document-group-transfer','Transfer BR');transfer.type='button';
+  const transfer=baIconAction(brElement('button','secondary ba-document-group-transfer'),'⇄','Transfer BR');transfer.type='button';
   const eligible=group.entries.filter(entry=>entry.ref?.rootKey);
   transfer.disabled=!eligible.length;
   transfer.title=eligible.length?'Choose a Business Requirement from this document to transfer':'No linked Jira Business Requirement is available to transfer';
+  transfer.dataset.tooltip=transfer.title;
   transfer.setAttribute('aria-label','Transfer BR from '+group.title);
   transfer.addEventListener('click',event=>{
    event.preventDefault();event.stopPropagation();card.open=false;
@@ -2335,6 +2336,10 @@ window.addEventListener('message',event=>{
  if(msg.type==='jiraInventoryCompleted'){
     const reviewStaleLinks=jiraLinkReconcileAfterRefreshRequest===msg.requestId;
     if(reviewStaleLinks)jiraLinkReconcileAfterRefreshRequest=0;
+    const syncedSources=msg.sourceDocuments||{};
+    for(const issue of jiraInventoryItems){
+      if(Object.prototype.hasOwnProperty.call(syncedSources,issue.key))issue.sourceDocument=syncedSources[issue.key];
+    }
     jiraInventoryRunning=false;jiraInventoryLoaded=true;jiraInventoryLastChecked=Date.now();jiraInventoryTruncated=!!msg.truncated;
     $('jiraInventoryRefresh').disabled=false;
     $('jiraInventoryStatus').textContent=msg.count+' Jira items loaded'+(msg.truncated?' · 20,000-item safety cap reached; additional Jira records may exist.':' · search complete.');
