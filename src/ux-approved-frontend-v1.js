@@ -1,0 +1,14 @@
+'use strict';
+// Frozen v1 approved frontend generator. Do not edit; add a new version for changes.
+function generateSharedCrud(record,story,key,contract){
+ const shared=require('./ux-approved-renderer-v1'),style=require('./repository-design-style');
+ const base='src/atgv-design/'+story.toLowerCase();
+ const provenance={storyKey:story,designKey:key,revision:record.revisionNumber,framework:String(record.designFramework||'aia-qi'),contractSha:contract.sha};
+ const js='// Designer-approved shared DOM component; do not alter without reapproval.\nexport '+shared.mount.toString()+'\n';
+ const types="export interface CrudRecord { id: string; value: string }\nexport interface CrudProvider { list(): CrudRecord[] | Promise<CrudRecord[]>; create(value: string): void | Promise<void>; update(id: string, value: string): void | Promise<void>; remove(id: string): void | Promise<void> }\nexport interface CrudContract { screen: string; field: string; min: number; max: number; empty: string }\nexport function mount(contract: CrudContract, root: HTMLElement, provider: CrudProvider): { ready: Promise<boolean>; dispose(): void };\n";
+ const tsx="import React, {useEffect,useRef} from 'react';\nimport {mount} from './SharedCrud.js';\nimport type {CrudProvider} from './SharedCrud.js';\nimport './Screens.css';\nexport const sourceJira = "+JSON.stringify(provenance)+" as const;\nconst contract = "+JSON.stringify(contract,null,2)+" as const;\nexport function ApprovedCrudScreen({provider}:{provider:CrudProvider}){\n const root=useRef<HTMLDivElement>(null);\n useEffect(()=>{if(!root.current)return;const view=mount(contract,root.current,provider);return ()=>view.dispose();},[provider]);\n return <div ref={root} data-jira-design={sourceJira.designKey} data-contract-sha={sourceJira.contractSha}/>;\n}\nexport {ApprovedCrudScreen as AtgvDesignScreens};\nexport default ApprovedCrudScreen;\n";
+ const readme='# Approved shared CRUD screen\n\nDesigner and Developer use the same DOM component and scoped CSS. Mount ApprovedCrudScreen in the existing approved application route and pass a stable CrudProvider backed by verified project APIs. Map API records to {id: string, value: string}. No default or simulated provider is exported. Do not modify SharedCrud.js, Screens.tsx, Screens.css or the approved contract without UI/UX reapproval. Application shell, integration and runtime visual verification remain Developer responsibilities.\n';
+ return {storyKey:story,designKey:key,revision:record.revisionNumber,files:{[base+'/SharedCrud.js']:js,[base+'/SharedCrud.d.ts']:types,[base+'/Screens.tsx']:tsx,[base+'/Screens.css']:shared.css(contract,style.contrast)+'\n',[base+'/index.ts']:"export {ApprovedCrudScreen,AtgvDesignScreens,sourceJira} from './Screens';\nexport type {CrudProvider,CrudRecord} from './SharedCrud.js';\n",[base+'/README.md']:readme}};
+}
+
+module.exports={generateSharedCrud};
