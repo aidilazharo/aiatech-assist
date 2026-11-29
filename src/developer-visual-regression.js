@@ -11,10 +11,10 @@ function localUrl(value){
  if(!['http:','https:'].includes(url.protocol)||!['localhost','127.0.0.1','[::1]'].includes(url.hostname)||url.username||url.password)throw Error('Visual checks require a verified local application URL.');
  return url;
 }
-function resolveBrowser(worktree){
+function resolveBrowser(worktree,frontendRoots=[]){
  // Use an already installed Playwright dependency; never install or download
  // a browser as a side effect of development.
- const roots=[worktree];const fs=require('node:fs');
+ const roots=[worktree,...frontendRoots.map(root=>path.resolve(worktree,root)).filter(root=>root.startsWith(path.resolve(worktree)+path.sep))];const fs=require('node:fs');
  for(const name of ['frontend','client','ReactTS_Frontend','apps/web'])if(fs.existsSync(path.join(worktree,name,'package.json')))roots.push(path.join(worktree,name));
  for(const root of roots){
   const req=createRequire(path.join(root,'package.json'));
@@ -47,11 +47,11 @@ async function pixelCompare(page,a,b){
   return {sameSize:true,width:x.width,height:x.height,differentPixels:different,totalPixels:x.width*x.height};
  },{a:a.toString('base64'),b:b.toString('base64')});
 }
-async function verify({worktree,url,handoff,chromium,check=()=>{},onResult=async()=>{}}){
+async function verify({worktree,url,apiUrl='',handoff,chromium,frontendRoots=[],check=()=>{},onResult=async()=>{}}){
  const items=shared.supported(handoff);
  if(!items.length)return {status:'not-applicable',passed:null,checks:[]};
- localUrl(url);check();
- const driver=chromium||resolveBrowser(worktree);
+ const origins=new Set([localUrl(url).origin]);if(apiUrl)origins.add(localUrl(apiUrl).origin);check();
+ const driver=chromium||resolveBrowser(worktree,frontendRoots);
  if(!driver)return {status:'unavailable',passed:null,reason:'Playwright is not installed in a verified project package.',checks:[]};
  let browser;try{browser=await driver.launch({headless:true,timeout:15000});}
  catch{return {status:'unavailable',passed:null,reason:'Installed Playwright Chromium could not start. Verify the local browser installation.',checks:[]};}
@@ -66,13 +66,12 @@ async function verify({worktree,url,handoff,chromium,check=()=>{},onResult=async
     try{
      // Only local requests in the disposable context. Never use the user's
      // browser profile, storage or credentials.
-     await context.route('**/*',route=>{try{const u=localUrl(route.request().url());return ['GET','HEAD','OPTIONS'].includes(route.request().method())?route.continue():route.abort();}catch{return route.abort();}});
+     await context.route('**/*',route=>{try{const u=localUrl(route.request().url());return origins.has(u.origin)&&['GET','HEAD','OPTIONS'].includes(route.request().method())?route.continue():route.abort();}catch{return route.abort();}});
      const actual=await context.newPage(),reference=await context.newPage();
      actual.setDefaultTimeout(5000);reference.setDefaultTimeout(5000);
      await actual.goto(url,{waitUntil:'domcontentloaded',timeout:12000});check();
      const target=actual.locator('[data-contract-sha="'+contract.sha+'"] .atgv-approved-crud');
      await target.waitFor({state:'visible',timeout:5000});
-     await target.locator('[aria-busy="true"]').count(); // the panel owns aria-busy
      await actual.waitForFunction(sha=>{const p=document.querySelector('[data-contract-sha="'+sha+'"] .atgv-approved-crud');return p&&p.getAttribute('aria-busy')==='false';},contract.sha,{timeout:8000});
      const safe=await target.evaluate((el,empty)=>!el.querySelector('.item')&&!!el.querySelector('.empty')&&el.querySelector('.empty').textContent===empty&&Array.from(el.querySelectorAll('input,textarea')).every(x=>!x.value),contract.empty);
      if(!safe){result.reason='Empty-state comparison requires a fresh synthetic or empty local dataset; no live records were captured.';}
@@ -85,7 +84,8 @@ async function verify({worktree,url,handoff,chromium,check=()=>{},onResult=async
       await reference.waitForFunction(()=>document.querySelector('.atgv-approved-crud')?.getAttribute('aria-busy')==='false');
       await Promise.all([actual.evaluate(()=>document.fonts.ready),reference.evaluate(()=>document.fonts.ready)]);
       const a=await expected.screenshot({animations:'disabled',timeout:5000}),b=await target.screenshot({animations:'disabled',timeout:5000});
-      const pixels=await pixelCompare(actual,a,b);
+      const comparator=await context.newPage();
+      const pixels=await pixelCompare(comparator,a,b);
       const passed=pixels.sameSize&&pixels.differentPixels===0;
       result={...result,status:passed?'passed':'mismatch',baselineSha:digest(a),actualSha:digest(b),pixels};
      }
