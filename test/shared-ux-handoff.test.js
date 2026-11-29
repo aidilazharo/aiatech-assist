@@ -27,3 +27,22 @@ test('shared approval is available without any local designer directory and disa
   assert.deepEqual(await adapter.ticketDesignsForBr(root,register,'BR-012',{approvedHash,sharedRecord:{...sharedRecord,status:'rejected'}}),[]);
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
+
+test('shared handoff writes use new attachment versions and reject stale revocations',async()=>{
+ const scope=shared.binding(register,'BR-012');
+ const store=Object.create(shared.Store.prototype);
+ const record={key:scope.key,sourceBrId:scope.brId,status:'approved',reviewedBy:'Designer',reviewedAt:'2026-11-29T00:00:00Z',generatedAt:'2026-11-28T23:00:00Z',revisionNumber:2,sourceBRHash:adapter.scopedInputs(register,scope.brId).hash,sourceBRHashScope:'br-v1',prototype:{screens:[{name:'Person names',components:['Name field'],interactions:['Save']}]}};
+ let remote=shared.payload(record,register,scope.brId,'designer-id'),writes=0;
+ store.location=async()=>({pageId:'123',name:'handoff.json',entry:{id:'att123',version:{number:1}}});
+ store.read=async()=>remote;
+ store.vault={base:'https://example.atlassian.net/wiki',requestBinary:async(url,options)=>{
+  assert.match(url,/attachment\/att123\/data$/);
+  assert.equal(options.method,'POST');
+  remote=JSON.parse(await options.body.get('file').text());writes++;
+ }};
+ const revoked=shared.payload(record,register,scope.brId,'designer-id','rejected');
+ await assert.rejects(()=>store.write(scope,revoked,{expectedReview:{...record,revisionNumber:1}}),/different shared design/);
+ assert.equal(writes,0);
+ assert.equal((await store.write(scope,revoked,{expectedReview:record})).status,'rejected');
+ assert.equal(writes,1);
+});

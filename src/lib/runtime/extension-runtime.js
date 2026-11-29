@@ -7929,7 +7929,7 @@ async function handleDashboardMessage(msg){
         if(decision==='rejected'&&current.status==='approved'&&current.sourceBrId){
          if(!String(msg.reason||'').trim())throw Error('Give a reason for rejecting the design.');
          const store=sharedUXStore(projectId,config,token),scope=shared.binding(roleRegister,current.sourceBrId);
-         await store.write(scope,shared.payload(current,roleRegister,current.sourceBrId,self.accountId,'rejected'));
+         await store.write(scope,shared.payload(current,roleRegister,current.sourceBrId,self.accountId,'rejected'),{expectedReview:current});
         }
         if(activeProject?.id!==projectId)throw Error('Project changed during design review.');
         const result=await uxDesignPipeline.decide(aiRoot(),key,decision,msg.expectedRevision,self.displayName||self.accountId,msg.reason||'');
@@ -7957,7 +7957,7 @@ async function handleDashboardMessage(msg){
          const [issue,self,roleRegister]=await Promise.all([jiraReadIssue(config,token,key),requestJson(`${baseAtlassian(config)}/rest/api/3/myself`,{token,basicEmail:String(config.get('jira.email')||'').trim()}),currentPublishedRoleRegister(projectId)]);
          await assignedUxBrScope({register:roleRegister,key,issue,self,config,token});
          const shared=require('../../shared-ux-handoff');
-         await sharedUXStore(projectId,config,token).write(shared.binding(roleRegister,current.sourceBrId),shared.payload(current,roleRegister,current.sourceBrId,self.accountId,'rejected'));
+         await sharedUXStore(projectId,config,token).write(shared.binding(roleRegister,current.sourceBrId),shared.payload(current,roleRegister,current.sourceBrId,self.accountId,'rejected'),{expectedReview:current});
         }
         if(activeProject?.id!==projectId)throw Error('Project changed before deleting design.');
         const result=await require('../../ux-design-reset').erase(aiRoot(),key,current.revision);

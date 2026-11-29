@@ -2,6 +2,7 @@
 // A project-scoped Confluence attachment carries the actual human-reviewed
 // handoff between Designer and Developer workstations, not a draft or HTML.
 const {getConfluenceSpace}=require('./clients');
+const {Blob}=require('node:buffer');
 const {ConfluenceSourceVault}=require('./confluence-source-vault');
 const {safeKey}=require('./developer-task-artifacts');
 const handoff=require('./developer-design-handoff');
@@ -25,7 +26,7 @@ function payload(record,register,brId,reviewerId,status=record.status){
  if(record.key!==scope.key||record.sourceBrId!==brId||!reviewerId||!['approved','rejected'].includes(status))throw Error('Only the verified whole-BR design may be synchronized.');
  if(status==='approved'&&(record.status!=='approved'||!record.reviewedBy||!handoff.matchesSnapshot(record,register,brId)))throw Error('Review and approve the current BR design before synchronization.');
  return validate({schema:1,...scope,status,sourceBrId:brId,sourceStoryKey:scope.key,sourceBRHash:handoff.scopedInputs(register,brId).hash,sourceBRHashScope:'br-v1',
-  reviewerId:String(reviewerId),reviewedBy:String(record.reviewedBy||reviewerId),reviewedAt:String(record.reviewedAt||new Date().toISOString()),revisionNumber:record.revisionNumber,
+  reviewerId:String(reviewerId),reviewedBy:String(record.reviewedBy||reviewerId),reviewedAt:status==='rejected'?new Date().toISOString():String(record.reviewedAt||''),generatedAt:String(record.generatedAt||''),revisionNumber:record.revisionNumber,
   designReferenceHash:String(record.designReferenceHash||''),repositorySource:record.repositorySource||null,designFramework:record.designFramework,
   sourceTaskKeys:record.sourceTaskKeys||[],prototype:status==='approved'?record.prototype:null,flow:status==='approved'?record.flow:null,handoff:status==='approved'?record.handoff:null},scope);
 }
@@ -46,13 +47,35 @@ class Store{
   if(bytes.length>MAX)throw Error('Shared UI/UX handoff exceeds size limit.');
   return validate(JSON.parse(bytes.toString('utf8')),scope);
  }
- async write(scope,value,{onlyIfMissing=false}={}){
+ async write(scope,value,{onlyIfMissing=false,expectedReview=null}={}){
   const verified=validate(value,scope),loc=await this.location(scope,true);
   if(!loc)throw Error('Could not create shared UI/UX handoff location.');
-  if(onlyIfMissing&&loc.entry)return this.read(scope);
+  if(loc.entry){
+   const prior=await this.read(scope);
+   if(onlyIfMissing)return prior;
+   if(JSON.stringify(prior)===JSON.stringify(verified))return prior;
+   if(!prior)throw Error('Shared UI/UX handoff changed during synchronization.');
+   if(verified.status==='rejected'){
+    if(prior.status==='rejected')return prior;
+    if(!expectedReview||prior.reviewedAt!==expectedReview.reviewedAt||prior.revisionNumber!==expectedReview.revisionNumber)
+     throw Error('A different shared design was approved. Reload it before disapproving or deleting.');
+   }else if(!verified.generatedAt||!(Date.parse(verified.generatedAt)>Date.parse(prior.reviewedAt))){
+    throw Error('A newer shared review exists. Regenerate and review the current BR before replacing it.');
+   }
+   const latest=await this.location(scope,false);
+   if(!latest?.entry||latest.entry.id!==loc.entry.id||latest.entry.version?.number!==loc.entry.version?.number)
+    throw Error('Shared UI/UX handoff changed during synchronization. Retry.');
+  }
   const bytes=Buffer.from(JSON.stringify(verified));
   if(bytes.length>MAX)throw Error('Shared UI/UX handoff exceeds size limit.');
-  await this.vault.upload(loc.pageId,loc.name,bytes);
+  if(loc.entry){
+   // Confluence creates an attachment with POST /attachment; a new version
+   // of an existing attachment uses POST /attachment/{id}/data.
+   if(!require('./confluence-source-vault').validAttachmentId(loc.entry.id))throw Error('Invalid shared handoff attachment ID.');
+   const form=new FormData();form.append('file',new Blob([bytes]),loc.name);
+   await this.vault.requestBinary(this.vault.base+'/rest/api/content/'+encodeURIComponent(loc.pageId)+'/child/attachment/'+encodeURIComponent(loc.entry.id)+'/data',
+    {method:'POST',body:form,headers:{'X-Atlassian-Token':'nocheck',Accept:'application/json'},max:1024*1024});
+  }else await this.vault.upload(loc.pageId,loc.name,bytes);
   const saved=await this.read(scope);
   if(!saved||JSON.stringify(saved)!==JSON.stringify(verified))throw Error('Shared UI/UX handoff write could not be verified.');
   return saved;

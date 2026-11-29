@@ -4,7 +4,7 @@ function allowed(project){return project?.settings?.development?.previewWithoutT
 function requireAllowed(project){if(!allowed(project))throw Error('Enable Allow untested development preview in this project Settings first.');}
 function requireApprovedHandoff(handoff){
  if(!Array.isArray(handoff)||!handoff.some(row=>Array.isArray(row?.screens)&&row.screens.length)){
-  throw Error('Preview Draft cannot reproduce the UI/UX Designer output: no approved design with screens is linked to this approved BR revision. Approve the UI/UX Developer Handoff and check its Jira Story mapping and BR snapshot before previewing.');
+  throw Error('Preview Draft cannot reproduce the UI/UX Designer output: no approved design with screens is linked to this approved BR revision. Open the selected BR in UI/UX Designer, review and approve Developer Handoff, and confirm shared Confluence synchronization. An existing local approval can be synchronized by reopening it on the Designer workstation.');
  }
  const frameworks=[...new Set(handoff.filter(row=>row.kind==='ux-ticket').map(row=>String(row.designFramework||'').trim()).filter(Boolean))];
  if(frameworks.length>1)throw Error('Preview Draft has conflicting approved UI/UX frameworks: '+frameworks.join(', ')+'. Obtain one consistent approved framework.');

@@ -77,6 +77,9 @@ async function ticketDesignsForBr(root,register,brId,{approvedHash='',sharedReco
  if(sharedRecord)candidates.push({key:sharedRecord.key,record:sharedRecord,shared:true});
  for(const {key,record,shared} of candidates){
   if(!record.exists||record.status!=='approved')continue;
+  // New approvals require the shared review. A local draft/approval cannot
+  // substitute for an unavailable shared record on another workstation.
+  if(!shared&&record.sourceBRHashScope==='br-v1')continue;
   const storyKey=record.sourceStoryKey||record.key;
   if(!matchingKeys.has(storyKey)&&!matchingKeys.has(record.key))continue;
   // If provided, the approved BR snapshot hash must still match the design.
