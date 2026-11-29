@@ -9,8 +9,9 @@ const jiraPreview=require('./ba-independent-jira-preview');
 const jiraPreflight=require('./ba-independent-jira-preflight');
 const {verifyIdentity}=require('./ba-independent-intake');
 async function openWorkspace({vscode,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,remember=async()=>{},lastPage='',notify=async()=>{}}){
+ let ui;
  const actor=verifyIdentity(await identity());
- const guard=async()=>{check();const live=await identity();if(verifyIdentity(live)!==actor)throw Error('Account changed while opening independent BRs.');return live;};
+ const guard=async()=>{if(ui?.closed)throw Error('BR webview closed.');check();const live=await identity();if(verifyIdentity(live)!==actor)throw Error('Account changed while opening independent BRs.');return live;};
  const {getConfluenceSpace,baseAtlassian,baseConfluence,requestJson,getConfluencePage,writeConfluence}=clients;
  const space=await getConfluenceSpace(config,token);check();
  const base=baseConfluence(config).replace(/\/$/,'');
@@ -43,12 +44,9 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
   download:(...args)=>sourceVault.download(...args),attachments:(...args)=>sourceVault.attachments(...args)};
  const store=new CycleStore({...storeOptions,projectId:sharedId});
  const legacyStore=new CycleStore({...storeOptions,projectId});
- const pick=(items,placeHolder)=>vscode.window.showQuickPick(items,{placeHolder,ignoreFocusOut:true});
- const confirm=async(message,label)=>await vscode.window.showWarningMessage(message,{modal:true},label)===label;
- const view=async(content,language='markdown')=>{
-  const doc=await vscode.workspace.openTextDocument({language,content});
-  await vscode.window.showTextDocument(doc,{preview:true,viewColumn:vscode.ViewColumn.Beside});
- };
+ ui=createBRWebview(vscode);
+ const pick=ui.pick,confirm=ui.confirm,view=ui.view;
+ try{
  const busy=async(title,work)=>vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title,cancellable:true},async(progress,cancel)=>{
   const controller=new AbortController();const sub=cancel.onCancellationRequested(()=>controller.abort());
   if(cancel.isCancellationRequested)controller.abort();
@@ -109,7 +107,7 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
  }
  async function workspace(row,autoUpload=false){
   await remember(row.pageId);lastPage=row.pageId;if(autoUpload&&!row.state.source)row=await upload(row);
-  while(true){
+  while(!ui.closed){
    await guard();row=await store.read(row.pageId);const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer&&!s.archivedAt;
    const items=[{label:'View BR details',action:'view'},{label:'Back to BR list',action:'back'}];
    if(writable){
@@ -140,8 +138,8 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
      case 'restore':
       if(await confirm('Restore this draft to your active BRs?','Restore draft'))row=await store.save(row.pageId,row.revision,'restore',{},actor);
       break;
-     case 'view':await view(details(row));return;
-     case 'view-review':await view(s.review.text);return;
+     case 'view':await view(details(row));break;
+     case 'view-review':await view(s.review.text);break;
      case 'upload':row=await upload(row);break;
      case 'replace-source':
       if(await confirm('Replace the source for this draft? The original attachment is preserved, but discovery, review and generated draft requirements will be reset for this BR only.','Replace source'))row=await upload(row,{replace:true});break;
@@ -151,7 +149,7 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
      case 'edit':{
       const question=await pick(discovery.QUESTIONS.map(([key,label])=>({label,key,description:s.answers[key]?'Answered':'Not answered'})),'Select discovery question');
       if(!question)break;
-      const answer=await vscode.window.showInputBox({prompt:question.label,value:s.answers[question.key],ignoreFocusOut:true,validateInput:v=>v.length>discovery.MAX_ANSWER_LENGTH?'Answer too long':undefined});
+      const answer=await ui.input(question.label,s.answers[question.key],discovery.MAX_ANSWER_LENGTH);
       if(answer===undefined)break;
       row=await store.editAnswer(row.pageId,row.revision,{key:question.key,value:answer,previousValue:s.answers[question.key],sourceChecksum:s.source.checksum,sourceHistoryLength:(s.sourceHistory||[]).length,baseUnreviewed:!s.review&&!s.requirements.length},actor);break;
      }
@@ -207,14 +205,14 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
       row=await store.save(row.pageId,row.revision,choice.action,{eligible},actor);break;
      }
     }
-   }catch(error){await notify(String(error.message||error),true);await vscode.window.showErrorMessage(String(error.message||error).slice(0,500));}
+   }catch(error){await notify(String(error.message||error),true);if(!ui.closed)await view(String(error.message||error).slice(0,500));}
   }
  }
  if(createImmediately){
   const row=await store.create();await notify('Independent BR created: '+row.state.id);
   await workspace(row,openUpload);return;
  }
- while(true){
+ while(!ui.closed){
   const choice=await pick([{label:'New Business Requirements',action:'new'},{label:'My BRs',action:'mine'},{label:'All BRs',action:'all'},{label:'Transfers',action:'transfers'},{label:'Archived drafts',action:'archived'},{label:'Legacy local-keyed drafts',action:'legacy'},...(lastPage?[{label:'Resume last selected independent BR',action:'resume'}]:[])],'Independent Business Requirements');
   if(!choice)return;
   if(choice.action==='new'){await workspace(await store.create(),true);continue;}
@@ -234,7 +232,7 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
     if(action?.action==='view')await view(details(row));
     if(action?.action==='migrate'&&await confirm('Confirm this legacy draft belongs to Jira '+jiraKey+' and Confluence space '+String(space.key||space.id)+'. The existing page, document attachments and owner are preserved. Other projects must not be migrated here.','Migrate draft')){
      try{await workspace(await store.migrateFrom(legacyStore,row.pageId,row.revision,{confirmed:true,expectedActor:actor}));}
-     catch(error){await notify('Migration not verified: '+String(error.message||error),true);await vscode.window.showErrorMessage('Reopen the shared and legacy lists before retrying.');}
+     catch(error){await notify('Migration not verified: '+String(error.message||error),true);if(!ui.closed)await view('Reopen the shared and legacy lists before retrying.');}
     }
    }
    continue;
@@ -242,8 +240,90 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
   const {rows,errors}=await store.list();
   if(errors.length)await notify(errors.length+' independent BR record(s) need review; valid BRs remain available.',true);
   const visible=rows.filter(r=>choice.action==='archived'?!!r.state.archivedAt:!r.state.archivedAt&&(choice.action==='mine'?r.mine:choice.action==='transfers'?r.state.transfer&&(r.state.transfer.to===actor||r.state.transfer.from===actor):true));
-  const selected=await vscode.window.showQuickPick(visible.map(r=>({label:r.state.title,description:(r.mine?'Mine':'Read-only')+' · '+r.progress+'% · '+r.status,detail:r.state.id+' · '+r.state.ownerId,row:r})),{placeHolder:visible.length?'Select independent BR (search by title, status or ID)':'No matching independent BRs',ignoreFocusOut:true,matchOnDescription:true,matchOnDetail:true});
+  const selected=await pick(visible.map(r=>({label:r.state.title,description:(r.mine?'Mine':'Read-only')+' · '+r.progress+'% · '+r.status,detail:r.state.id+' · '+r.state.ownerId,row:r})),visible.length?'Select independent BR (search by title, status or ID)':'No matching independent BRs');
   if(selected)await workspace(selected.row);
  }
+ }finally{ui.dispose();}
 }
-module.exports={openWorkspace};
+
+// WORKSPACE-0004: independent BR navigation and forms stay in webview.
+function brWebviewClient(state){
+ const vscode=acquireVsCodeApi(),main=document.getElementById('body');
+ document.getElementById('heading').textContent=state.title;
+ let sent=false;
+ function send(value){
+  if(sent)return;sent=true;main.replaceChildren();
+  document.getElementById('status').textContent='Working…';
+  vscode.postMessage({type:'answer',id:state.id,value});
+ }
+ function el(tag,text,parent=main){
+  const node=document.createElement(tag);if(text!==undefined)node.textContent=text;parent.append(node);return node;
+ }
+ function button(label,value,parent=main,primary=false){
+  const b=el('button',label,parent);b.type='button';if(primary)b.className='primary';
+  b.addEventListener('click',()=>send(value));return b;
+ }
+ if(state.mode==='pick'){
+  const list=el('div');list.className='actions';
+  if(!state.items.length)el('p','No matching Business Requirements.',list);
+  const buttons=state.items.map((item,i)=>{
+   const b=button(item.label,i,list,i===0);
+   if(item.description)el('small',item.description,b);
+   if(item.detail)el('small',item.detail,b);
+   return b;
+  });
+  if(state.items.length>8){
+   const search=document.createElement('input');search.type='search';search.placeholder='Filter requirements';
+   search.setAttribute('aria-label','Filter requirements');main.prepend(search);
+   search.addEventListener('input',()=>{
+    const q=search.value.toLowerCase();
+    buttons.forEach((b,i)=>{const item=state.items[i];b.hidden=!(item.label+' '+(item.description||'')+' '+(item.detail||'')).toLowerCase().includes(q);});
+   });
+  }
+  button('Cancel',null);
+ }else if(state.mode==='input'){
+  const a=el('textarea');a.value=state.value||'';a.maxLength=state.maxLength;a.setAttribute('aria-label',state.title);
+  const b=el('button','Save answer');b.type='button';b.className='primary';b.addEventListener('click',()=>send(a.value));button('Cancel',null);a.focus();
+ }else if(state.mode==='confirm'){
+  button(state.label,true,main,true);button('Cancel',null);
+ }else if(state.mode==='view'){
+  el('pre',state.content);button('Back',true,main,true);
+ }
+}
+function createBRWebview(vscode,nonceFactory=()=>require('node:crypto').randomBytes(24).toString('hex')){
+ const panel=vscode.window.createWebviewPanel('atgvIndependentBR','ATGV: Business Requirements',vscode.ViewColumn.Active,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[]});
+ let closed=false,pending,sequence=0;
+ const onClose=panel.onDidDispose(()=>{closed=true;pending?.finish(undefined);});
+ const nonce=nonceFactory();
+ const encode=value=>JSON.stringify(value).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
+ function ask(mode,title,data={}){
+  if(closed)return Promise.resolve(undefined);
+  if(pending)throw Error('Another BR webview interaction is active.');
+  const id=++sequence;
+  return new Promise(resolve=>{
+   let sub;
+   const finish=value=>{if(pending?.id!==id)return;pending=undefined;sub?.dispose();resolve(value);};
+   pending={id,finish};
+   sub=panel.webview.onDidReceiveMessage(msg=>{
+    if(!msg||msg.id!==id||msg.type!=='answer')return;
+    if(msg.value===null)return finish(undefined);
+    if(mode==='pick'&&(!Number.isInteger(msg.value)||msg.value<0||msg.value>=data.items.length))return;
+    if(mode==='input'&&(typeof msg.value!=='string'||msg.value.length>data.maxLength))return;
+    if((mode==='confirm'||mode==='view')&&msg.value!==true)return;
+    finish(msg.value);
+   });
+   const css='body{font:var(--vscode-font-size) var(--vscode-font-family);color:var(--vscode-foreground);background:var(--vscode-editor-background);padding:20px;max-width:960px;margin:auto}h1{font-size:20px;margin:0 0 16px}h2{font-size:16px;margin:0 0 12px;overflow-wrap:anywhere}button,input,textarea{font:inherit;color:var(--vscode-foreground);border:1px solid var(--vscode-input-border,transparent);border-radius:4px;padding:9px 12px;box-sizing:border-box}button{cursor:pointer;background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);text-align:left;margin:2px}button:hover{background:var(--vscode-button-secondaryHoverBackground)}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--vscode-focusBorder)}.primary{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}.primary:hover{background:var(--vscode-button-hoverBackground)}.actions{display:grid;gap:6px;margin:12px 0}small{display:block;opacity:.8;margin-top:4px;overflow-wrap:anywhere}input,textarea{width:100%;background:var(--vscode-input-background);color:var(--vscode-input-foreground);margin-bottom:8px}textarea{min-height:160px;resize:vertical}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}button[hidden]{display:none}';
+   const csp="default-src 'none'; style-src 'nonce-"+nonce+"'; script-src 'nonce-"+nonce+"'";
+   panel.webview.html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="'+csp+'"><title>Business Requirements</title><style nonce="'+nonce+'">'+css+'</style></head><body><h1>Business Requirements</h1><h2 id="heading"></h2><main id="body"></main><p id="status" role="status"></p><script nonce="'+nonce+'">('+brWebviewClient.toString()+')('+encode({id,mode,title,...data})+');</script></body></html>';
+  });
+ }
+ return {
+  get closed(){return closed;},
+  async pick(items,title){const i=await ask('pick',title,{items:items.map(({label,description,detail})=>({label,description,detail}))});return Number.isInteger(i)?items[i]:undefined;},
+  input(title,value,maxLength){return ask('input',title,{value,maxLength});},
+  async confirm(title,label){return (await ask('confirm',title,{label}))===true;},
+  async view(content){await ask('view','BR details',{content:String(content)});},
+  dispose(){if(!closed)panel.dispose();onClose.dispose();}
+ };
+}
+module.exports={openWorkspace,createBRWebview};
