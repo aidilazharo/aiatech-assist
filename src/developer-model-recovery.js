@@ -16,8 +16,11 @@ function shape(raw){
  }catch{return 'invalid JSON';}
 }
 function classification(error,raw){
- if(raw!==undefined)return 'manifest rejected ('+shape(raw)+')';
  const message=String(error?.message||'');
+ if(raw!==undefined){
+  const reason=/1–32 files|1-32 files|include files/.test(message)?'required nonempty bounded files array':/unit.test|executable test|RED phase/i.test(message)?'executable test required':/duplicate file|casing/i.test(message)?'duplicate or conflicting file paths':/unsafe|protected|host-managed/i.test(message)?'unsafe or protected file path':/UTF-8|content must/i.test(message)?'invalid file content':/too large|allowed size/i.test(message)?'manifest size limit':/configuration|dependency manifests/i.test(message)?'protected configuration':/valid JSON/i.test(message)?'invalid JSON':'manifest validation failed';
+  return 'manifest rejected ('+shape(raw)+'); '+reason;
+ }
  if(/timeout|timed out/i.test(message))return 'provider timeout';
  if(/output token|incomplete response|allowed size/i.test(message))return 'provider output limit';
  if(/empty text|empty response/i.test(message))return 'provider empty response';
@@ -56,9 +59,9 @@ async function run({primary,vscodeApi,prompt,request,validate,signal,check=()=>{
    return {raw,target};
   }catch(error){
    check();signal?.throwIfAborted();
-   if(terminal(error,signal))throw error;
    last=error;feedback=classification(error,raw);
    await onAttempt({attempt,model:label(target),status:'failed',reason:feedback});
+   if(terminal(error,signal))throw error;
   }
  }
  const error=Error('AI generation recovery exhausted after '+limit+' attempt(s): '+feedback+'. No rejected files were written.',{cause:last});
