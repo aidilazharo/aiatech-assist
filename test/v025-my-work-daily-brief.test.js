@@ -38,9 +38,9 @@ test("project governance settings remain Project Manager tasks, not Business Ana
  assert.deepEqual(pm.todayActions.slice(0,3).map(x=>x.label),[
   'Verify Jira connection','Verify Confluence synchronization','Set or correct the project deadline'
  ]);
- const ba=brief.build({...shared,roleId:'business-analyst',roleName:'Business Analyst',
+ const ba=brief.build({...shared,identity:{...shared.identity,accountId:'ba-a'},roleId:'business-analyst',roleName:'Business Analyst',
   tasks:[{id:'discovery',activity:'Discovery notes',completed:false}],
-  requirements:[{id:'BR-004',status:'Draft'}]});
+  requirements:[{id:'BR-004',status:'Draft',ownerId:'ba-a'},{id:'BR-005',status:'Draft',ownerId:'ba-b'}]});
  assert.deepEqual(ba.todayActions.map(x=>x.label),['Continue BR-004','Complete Discovery notes']);
  assert.equal(ba.health.code,'unverified');
  assert.ok(ba.todayActions.every(x=>x.target!=='project-settings'));
@@ -82,4 +82,26 @@ test('daily brief is based on host-verified account, saved schedule and shared r
  assert.match(wave,/greetingNode\.textContent=/);
  assert.match(wave,/atgv-mywork-ai-team-member/);
  assert.doesNotMatch(wave,/tasksTitle\.textContent='Today/);
+});
+
+test('BA recommendation never resumes another account or cached ownership',()=>{
+ const register={brs:[{id:'BR-011',status:'draft'}],sourceDocuments:[{digest:'x'}],cycleOwnerId:'a'};
+ const ownership={scope:'jira-confluence',me:'b',documents:[{documentId:'ba-br-BR-011',ownerId:'a'}]};
+ const next=brief.baNext({register,ownership,accountId:'b',writable:false});
+ assert.equal(next.kind,'view');assert.doesNotMatch(next.message,/Resume BR-011/);assert.deepEqual(next.requirements,[]);
+ assert.equal(brief.baNext({register,ownership:{...ownership,cached:true},accountId:'b',writable:true}).kind,'view');
+ assert.equal(brief.baNext({register:{},ownership,accountId:'b',writable:true}).kind,'new');
+ assert.equal(brief.baNext({register,ownership:{...ownership,me:'a'},accountId:'a',writable:true}).kind,'resume');
+ assert.equal(brief.baNext({register,ownership,accountId:'b',published:true}).kind,'new');
+});
+test('BA ownership transfer recommendations supersede personal resume',()=>{
+ const register={brs:[],sourceDocuments:[{digest:'x'}],cycleOwnerId:'a'};
+ const row={documentId:'ba-cycle-x',ownerId:'a',pending:{from:'a',to:'b'}};
+ for(const me of ['a','b'])assert.equal(brief.baNext({register,ownership:{scope:'jira-confluence',me,documents:[row]},accountId:me,cycleKey:row.documentId}).kind,'transfer');
+});
+test('BA daily brief filters unverified or foreign BRs, including same-email accounts',()=>{
+ const requirements=[{id:'BR-011',status:'draft',ownerId:'a'},{id:'BR-012',status:'draft',ownerId:'b'},{id:'BR-013',status:'draft'}];
+ const result=brief.build({roleId:'business-analyst',identity:{accountId:'b'},requirements});
+ assert.deepEqual(result.todayActions.map(x=>x.brId),['BR-012']);
+ assert.deepEqual(brief.build({roleId:'business-analyst',identity:{email:'a@example.com'},requirements}).todayActions,[]);
 });

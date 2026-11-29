@@ -67,6 +67,29 @@ function summarizeOtherUsers(rows,accountId,email){
  }
  return out;
 }
+// A BA's next action is determined by verified shared ownership, not project activity.
+function baNext({register={},ownership,accountId,cycleKey='',writable=false,published=false}={}){
+ const result=(kind,message,actionLabel,requirements=[])=>({kind,message,actionLabel,requirements});
+ if(!accountId||ownership?.me!==accountId||ownership.cached||ownership.scope==='local')
+  return result('view','BR ownership could not be verified. Reconnect Jira and Confluence before resuming or creating requirements.','View Business Requirements');
+ const docs=ownership.documents||[],cycle=docs.find(row=>row.documentId===cycleKey);
+ const incoming=docs.find(row=>row.documentId.startsWith('ba-cycle-')&&row.pending?.to===accountId);
+ if(incoming)return result('transfer','You have an incoming Business Requirements ownership transfer. Accept or reject the request.','Review Transfer');
+ if(cycle?.pending?.from===accountId)return result('transfer','Your Business Requirements transfer is pending. You can cancel it from the BR workspace.','View Pending Transfer');
+ if(cycle?.pending)return result('view','The current Business Requirements transfer is pending. You can view the BR only.','View Business Requirements');
+ const active=(register.brs||[]).filter(row=>!row.archivedFromRestart&&!/^(retired|cancelled|canceled|rejected)$/i.test(row.status));
+ const records=new Map(docs.map(row=>[row.documentId,row]));
+ const owned=active.filter(row=>records.get('ba-br-'+row.id)?.ownerId===accountId&&!records.get('ba-br-'+row.id)?.pending);
+ const sourceOwned=cycle?.ownerId===accountId||(!cycle?.ownerId&&register.cycleOwnerId===accountId);
+ const hasSource=!!register.sourceDocuments?.length||!!register.restartPending;
+ const pending=owned.filter(row=>!finished(row.status)||row.needsRefresh||row.externalReviewRequired||row.roleReviewRequired||row.dependencyReviewRequired||!register.synced?.[row.id]?.key);
+ const personal=pending.map(row=>({id:clean(row.id,40),status:'In progress',ownerId:accountId}));
+ if(writable&&!published&&(pending.length||sourceOwned&&hasSource||owned.length&&hasSource))
+  return result('resume',pending.length?'Resume '+clean(pending[0].id,40)+' and continue its requirements workflow.':'Resume your Business Requirements and continue the next milestone.','Resume Business Requirements',personal);
+ if(!writable&&!published&&(hasSource||active.length))
+  return result('view','You have no editable Business Requirements in the current cycle. Another or unverified owner has unfinished work; view it without restarting it.','View Business Requirements');
+ return result('new','You have no Business Requirements in progress. Create a new Business Requirement to begin.','New Business Requirements');
+}
 function build({
  identity={},roleId='',roleName='',projectName='',deadline='',tasks=[],assigned=[],
  requirements=[],activity=null,roster=null,config={},now=new Date()
@@ -85,7 +108,7 @@ function build({
   .filter(item=>item?.jiraKey&&!finished(item.status)).slice(0,10);
  const pendingRequirements=roleId==='business-analyst'?
   (Array.isArray(requirements)?requirements:[])
-   .filter(item=>item?.id&&!finished(item.status)).slice(0,10):[];
+   .filter(item=>identity.accountId&&item?.ownerId===identity.accountId&&item.id&&!finished(item.status)).slice(0,10):[];
  const sharedIssues=Array.isArray(activity?.inProgress)?activity.inProgress:[];
  const h=health({deadline,today,outstanding:pendingTasks.length+pendingRequirements.length,
   openJira:sharedIssues.length,knownWork:tasks.length>0||!!activity?.jiraAvailable,
@@ -151,4 +174,4 @@ function build({
    rosterAvailable:!!roster,deadlineConfigured:!!deadline}
  };
 }
-module.exports={clean,finished,guessedName,dayLocal,calendarDays,health,summarizeOtherUsers,build};
+module.exports={clean,finished,guessedName,dayLocal,calendarDays,health,summarizeOtherUsers,baNext,build};

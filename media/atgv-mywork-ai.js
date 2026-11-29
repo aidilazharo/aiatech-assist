@@ -6,7 +6,7 @@
   const root=()=>byId('atgvMyWorkAi');
   const safe=(value,max=480)=>String(value==null?'':value).replace(/[\x00-\x1f]/g,' ').trim().slice(0,max);
   const routes=Object.freeze({
-    'business-analyst':{target:'discoveryView',fallback:'Review current requirements and resume the next unfinished BR',action:'Resume Business Requirements'},
+    'business-analyst':{target:'discoveryView',fallback:'Verify your Business Requirements ownership',action:'View Business Requirements'},
     'solution-architect':{target:'architectBootstrap',fallback:'Review approved requirements and architecture prerequisites',action:'Review Architecture'},
     'ux-designer':{target:'uxDesignWorkspace',fallback:'Review assigned design tasks and developer handoff',action:'Continue UI/UX Design'},
     'software-developer':{target:'developerTaskDashboard',fallback:'Review assigned Jira tickets and your active development branch',action:'Continue Development'},
@@ -49,11 +49,9 @@
     };
     const pendingTask=snapshot.tasks?.find(t=>!t.done&&t.title);
     const pendingIssue=snapshot.assigned?.find(t=>t.key&&!/^(done|closed|resolved)$/i.test(t.status));
-    const pendingBr=snapshot.requirements?.find(b=>b.id&&!/^(approved|published|complete|completed)$/i.test(b.status));
+    if(snapshot.roleId==='business-analyst')return {suggestion:'Verifying your Business Requirements ownership. You can view shared requirements while ownership is checked.',action:'View Business Requirements',target:info.target};
     let suggestion='';
-    if(snapshot.roleId==='business-analyst'&&pendingBr)
-      suggestion='Continue '+pendingBr.id+' ('+safe(pendingBr.status,42)+') and verify the next requirements milestone.';
-    else if((snapshot.roleId==='software-developer'||snapshot.roleId==='ux-designer')&&pendingIssue)
+    if((snapshot.roleId==='software-developer'||snapshot.roleId==='ux-designer')&&pendingIssue)
       suggestion='Continue '+pendingIssue.key+' ('+safe(pendingIssue.status,42)+') and review its next role-specific step.';
     else if(snapshot.next&&!/^(all local activities completed|business requirement flow completed)$/i.test(snapshot.next))
       suggestion='Continue with: '+safe(snapshot.next,180)+'.';
@@ -86,22 +84,30 @@
     if(workspace&&!workspace.classList.contains('hidden')&&element&&!element.classList.contains('hidden'))
       element.scrollIntoView({behavior:'smooth',block:'start'});
   }
-  function actionButtons(label){
+  function actionButtons(label,kind=''){
     const list=byId('atgvMyWorkAiActions');if(!list)return;
     list.replaceChildren();
     const primary=document.createElement('button');
     primary.type='button';
     primary.textContent=safe(label,90)||nextStep(latest).action;
     primary.className='atgv-mywork-ai-button';
-    primary.addEventListener('click',()=>navigateToWork());
+    primary.addEventListener('click',()=>{
+      if(role==='business-analyst'&&kind==='new')window.dispatchEvent(new CustomEvent('atgv:mywork-open-task',{detail:{projectId:project,roleId:role,target:'new-business-requirements'}}));
+      else if(role==='business-analyst'&&kind==='transfer'){if(typeof send==='function')send('baOwnersRefresh');navigateToWork();}
+      else navigateToWork();
+    });
     list.append(primary);
+    if(role==='business-analyst'&&kind==='new'){
+      const view=document.createElement('button');view.type='button';view.className='atgv-mywork-ai-button';
+      view.textContent='View Business Requirements';view.addEventListener('click',()=>navigateToWork());list.append(view);
+    }
     const again=document.createElement('button');
     again.type='button';again.textContent='Review again';
     again.className='atgv-mywork-ai-button';
     again.addEventListener('click',()=>{signature='';if(lastSnapshot)update(lastSnapshot);});
     list.append(again);
   }
-  function result(message,action,error,requestId){
+  function result(message,action,error,requestId,kind=''){
     if(requestId!==pending||!latest||!root())return;
     lastAnswered=requestId;
     clearTimeout(watchdogTimer);
@@ -112,7 +118,7 @@
     const text=supplied||next.suggestion;
     if(typeof window.ATGVMyWorkChat?.showSuggestion==='function')window.ATGVMyWorkChat.showSuggestion(text);
     else byId('atgvMyWorkAiText').textContent=text;
-    actionButtons(action||next.action);
+    actionButtons(action||next.action,kind);
     displayResults(true);
     if(error){state('idle');return;}
     state('success');
@@ -164,7 +170,7 @@
       return;
     }
     if(msg.type==='roleAiSuggestion'&&msg.requestId===pending)
-      result(msg.message,msg.actionLabel,msg.error===true,msg.requestId);
+      result(msg.message,msg.actionLabel,msg.error===true,msg.requestId,msg.actionKind);
   });
   // A new visit rechecks today's recommendations rather than displaying a
   // stale previous day's summary, without clearing the user's chat history.

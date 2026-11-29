@@ -12671,13 +12671,7 @@ async function handleDashboardMessage(msg){
         const tasks=(role.tasks||[]).slice(0,16).map(task=>({
           id:clean(task.id,60),activity:clean(task.label),completed:authoritativeProgress[task.id]===true
         }));
-        let requirements=[];
-        if(roleId==='business-analyst'){
-          const localBR=await brWorkflow.load(registry,projectId);
-          requirements=(localBR.brs||[]).slice(0,10).map(item=>({
-            id:clean(item.id,40),status:clean(item.status,35)
-          })).filter(item=>/^BR-[0-9]{1,6}$/.test(item.id));
-        }
+        let requirements=[],baRecommendation=null;
         // Jira items arriving via webview are provisional until cross-checked
         // against the verified user's shared Jira assignment register below.
         const provisionalAssigned=(Array.isArray(input.assigned)?input.assigned:[]).slice(0,8)
@@ -12688,7 +12682,7 @@ async function handleDashboardMessage(msg){
           recommendedNext:clean(input.next,180),tasks,assigned,requirements};
         const incomplete=tasks.find(task=>!task.completed)?.activity||'';
         let pendingIssue=assigned.find(item=>!/^(done|closed|resolved)$/i.test(item.status))?.jiraKey||'';
-        const pendingRequirement=requirements.find(item=>!/^(approved|published|complete|completed)$/i.test(item.status))?.id||'';
+        let pendingRequirement='';
         const roleActionLabels={
           'business-analyst':'Resume Business Requirements',
           'solution-architect':'Review Architecture',
@@ -12709,7 +12703,7 @@ async function handleDashboardMessage(msg){
           'ai-ml-engineer':'Review AI/ML Work',
           'compliance-officer':'Review Compliance'
         };
-        const actionLabel=roleActionLabels[roleId]||'Open Role Workspace';
+        let actionLabel=roleActionLabels[roleId]||'Open Role Workspace';
         const activity=await liveProjectActivity(projectId);
         // The daily brief is deterministic, grounded in the actual configured
         // project and Jira identity. It is not supplied by the webview or AI.
@@ -12756,13 +12750,32 @@ async function handleDashboardMessage(msg){
         }catch(error){
           report('My Work daily brief identity/roster unavailable: '+String(error.message||error).slice(0,150));
         }
+        if(roleId==='business-analyst'){
+          let ownership=null,localBR={};
+          try{
+            if(activeProject?.id!==projectId)return;
+            localBR=await brWorkflow.load(registry,projectId);
+            ownership=await listOwnership();
+            if(activeProject?.id!==projectId)return;
+          }catch(error){report('My Work BA ownership unavailable: '+String(error.message||error).slice(0,160));}
+          const access=baCycleAccess(localBR,ownership);
+          baRecommendation=myWorkDailyBrief.baNext({register:localBR,ownership,accountId:verifiedPerson.accountId,
+            cycleKey:baCycleTransfer.keyFor(localBR),writable:access.writable,published:ownership?baPublicationComplete(localBR):false});
+          requirements=baRecommendation.requirements;
+          evidence.requirements=requirements;
+          evidence.recommendedNext='';
+          // Project-scoped checklist state is not a personal assignment.
+          evidence.tasks=[];
+          pendingRequirement=requirements[0]?.id||'';
+          actionLabel=baRecommendation.actionLabel;
+        }
         evidence.assigned=assigned;
         pendingIssue=assigned.find(item=>!/^(done|closed|resolved)$/i.test(item.status))?.jiraKey||'';
         const developerLogs=roleId==='software-developer'?await developerChatLogs(projectId):null;
         const dailyBrief=myWorkDailyBrief.build({
           identity:verifiedPerson,projectName:dailyProject.name||projectId,
           roleId,roleName:role.label,deadline:dailyProject.schedule?.endDate||'',
-          tasks,assigned,requirements,activity,roster:projectUsers,
+          tasks:roleId==='business-analyst'?[]:tasks,assigned,requirements,activity,roster:projectUsers,
           config:{
             jiraConfigured:!!dailyConfig.get('jira.projectKey')&&tokenAvailable,
             confluenceConfigured:!!dailyConfig.get('confluence.spaceKey')
@@ -12774,9 +12787,7 @@ async function handleDashboardMessage(msg){
           });
         // Project-wide evidence comes from the live Confluence/Jira activity registry,
         // not from the user's untrusted webview snapshot. Never treat missing data as done.
-        const sharedNext=roleId==='business-analyst'&&activity?.incompleteBRs?.length
-          ?'Resume '+activity.incompleteBRs[0].subject+' ('+activity.incompleteBRs[0].status+').':
-          roleId==='project-manager'&&activity?.inProgress?.length
+        const sharedNext=roleId==='project-manager'&&activity?.inProgress?.length
           ?'Review active Jira '+activity.inProgress[0].key+' and its dependencies.':
           roleId==='software-developer'&&activity?.inProgress?.some(x=>x.developmentConfirmed)
           ?'Review active development on '+activity.inProgress.find(x=>x.developmentConfirmed).key+' before starting another Jira task.':
@@ -12785,7 +12796,7 @@ async function handleDashboardMessage(msg){
           roleId==='solution-architect'&&activity?.incompleteBRs?.length
           ?'Review architecture impact of unfinished '+activity.incompleteBRs[0].subject+'.':'';
         const diagnosticNext=developerLogs?.available&&developerLogs.priorities?.length?'Review the unified diagnostic log: prioritize '+developerLogs.priorities[0].label+' ('+developerLogs.priorities[0].count+' matching error lines), then verify the affected repository.':'';
-        const groundedNext=diagnosticNext|| (roleId==='business-analyst'&&pendingRequirement
+        const groundedNext=baRecommendation?.message||diagnosticNext|| (roleId==='business-analyst'&&pendingRequirement
           ?'Continue '+pendingRequirement+' and review its next requirements milestone.':
           (roleId==='software-developer'||roleId==='ux-designer')&&pendingIssue
           ?'Continue '+pendingIssue+' and review its next assigned step.':
@@ -12794,7 +12805,10 @@ async function handleDashboardMessage(msg){
           incomplete?'Review and complete '+incomplete+'.':
           'Review the current '+evidence.role+' workspace for your next assigned task.');
         let message='',error=false;
-        try{
+        // BA recommendations are deterministic so the model cannot reintroduce
+        // another user's draft from project-wide activity or stale UI state.
+        if(baRecommendation)message=baRecommendation.message;
+        else try{
           const target=await activeAiTarget();
           const prompt='You are ATGV My Work role assistant. Only analyze the supplied role-scoped work summary. '+
             'Always give one concise, immediately actionable next-step suggestion in plain English (maximum 2 sentences), even if everything appears complete. '+
@@ -12816,7 +12830,7 @@ async function handleDashboardMessage(msg){
           message=groundedNext;
         }
         if(activeProject?.id===projectId)
-          await dashboard?.webview.postMessage({type:'roleAiSuggestion',projectId,roleId,requestId,message,actionLabel,error});
+          await dashboard?.webview.postMessage({type:'roleAiSuggestion',projectId,roleId,requestId,message,actionLabel,actionKind:baRecommendation?.kind||'',error});
         break;
       }
       case 'roleStepLoadScope':{

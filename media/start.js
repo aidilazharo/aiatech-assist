@@ -1464,6 +1464,10 @@ window.addEventListener('atgv:mywork-open-task',event=>{
  if(!workspaceOpened||!activeId||view!=='myWork'||
     detail.projectId!==activeId||detail.roleId!==selectedRole||
     !visibleRoles().some(item=>item.id===selectedRole))return;
+ if(target==='new-business-requirements'){
+  if(selectedRole==='business-analyst')beginNewBusinessRequirement();
+  return;
+ }
  if(!['role-workspace','discovery','project-settings'].includes(target))return;
  if(target==='discovery'&&selectedRole!=='business-analyst')return;
  if(target==='project-settings'&&selectedRole!=='project-manager')return;
