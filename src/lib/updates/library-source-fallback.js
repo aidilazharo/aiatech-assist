@@ -9,17 +9,30 @@ function selectedConfig(saved,normalize){
  if(saved?.repositoryUrl===FALLBACK&&saved.authentication==='public')return normalize({...saved,repositoryUrl:FALLBACK,ref:'main',authentication:'public'});
  return normalize({...saved,repositoryUrl:PRIMARY,ref:'main'});
 }
-async function resolve(config,{tokenFor,remoteVersion,normalize=x=>x,onFallback=()=>{}}){
- const token=await tokenFor(config);
- try{return {config,token,remote:await remoteVersion(config,token),fallback:config.repositoryUrl===FALLBACK};}
- catch(error){
-  if(config.repositoryUrl!==PRIMARY||!accessFailure(error))throw error;
-  await onFallback();
-  const next=normalize({...config,repositoryUrl:FALLBACK,ref:'main',authentication:'public'});
-  const remote=await remoteVersion(next,'');
-  if(remote?.repository?.toLowerCase()!==FALLBACK_REPO||remote.private!==false||!/^[a-f0-9]{40}$/.test(String(remote.sha||''))||!remote.version)
+// Explicit user retries try both approved sources, including missing credentials.
+async function resolve(config,{tokenFor,remoteVersion,normalize=x=>x,onFallback=()=>{},retryBoth=false,accept=null}){
+ const publicConfig=normalize({...config,repositoryUrl:FALLBACK,ref:'main',authentication:'public'});
+ const privateConfig=normalize({...config,repositoryUrl:PRIMARY,ref:'main',authentication:config.repositoryUrl===PRIMARY&&config.authentication!=='public'?config.authentication:'token'});
+ const primary=config.repositoryUrl===FALLBACK?publicConfig:privateConfig;
+ const secondary=primary.repositoryUrl===PRIMARY?publicConfig:privateConfig;
+ async function attempt(candidate){
+  const token=candidate.repositoryUrl===FALLBACK?'':await tokenFor(candidate);
+  const remote=await remoteVersion(candidate,token);
+  if(candidate.repositoryUrl===FALLBACK&&(remote?.repository?.toLowerCase()!==FALLBACK_REPO||remote.private!==false||!/^[a-f0-9]{40}$/.test(String(remote.sha||''))||!remote.version))
    throw Error('Alternative Library source could not be verified.');
-  return {config:next,token:'',remote,fallback:true};
+  const result={config:candidate,token,remote,fallback:candidate.repositoryUrl===FALLBACK};
+  if(accept)result.accepted=await accept(result);
+  return result;
+ }
+ try{return await attempt(primary);}
+ catch(error){
+  if(!retryBoth&&(primary.repositoryUrl!==PRIMARY||!accessFailure(error)))throw error;
+  await onFallback();
+  try{return await attempt(secondary);}
+  catch(other){
+   if(!retryBoth)throw other;
+   throw Error('Both approved Library sources failed. First attempt: '+safeMessage(error)+'; alternative attempt: '+safeMessage(other));
+  }
  }
 }
 function safeMessage(error){
