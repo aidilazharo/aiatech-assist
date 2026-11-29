@@ -120,7 +120,7 @@ test('setup host requires Jira and Confluence but treats GitHub source access as
    throw Error('Unexpected URL: '+url);
   },
   sdlcCatalog:{normalizeConfig:c=>c,remoteInfo:async()=>{events.push('library-main');if(denyLibrary)throw Error('Access denied');return {sha:'aabbccdd'};}},
-  context:{globalState:{update:async(key,value)=>{events.push('saved:'+key);state.set(key,value);}},secrets:{store:async(key,token)=>{secrets.set(key,token);events.push('stored:'+key);}}},
+  context:{globalState:{update:async(key,value)=>{events.push('saved:'+key);state.set(key,value);}},secrets:{get:async key=>secrets.get(key),delete:async key=>secrets.delete(key),store:async(key,token)=>{secrets.set(key,token);events.push('stored:'+key);}}},
   scheduleCatalogChecks:()=>{},
   pendingTests:{jira:null,github:null},catalogRemote:null,catalogLastCheck:'',catalogLastError:'',
   sha:value=>crypto.createHash('sha256').update(String(value)).digest('hex'),
@@ -142,5 +142,5 @@ test('setup host requires Jira and Confluence but treats GitHub source access as
  assert.equal(state.get('atgvAssist.startupSetup.completed'),undefined,'Testing alone must not mark setup complete. Proceed must do that.');
  assert.equal(secrets.get('secret-atlassian').token,'ATL');
  assert.equal(secrets.get('secret-github').token,'PAT');
- assert.equal(secrets.get('atgvAssist.sdlcCatalogToken'),'PAT');
+ assert.equal(secrets.has('atgvAssist.sdlcCatalogToken'),false,'Library must use shared GitHub credential');
 });
