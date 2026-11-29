@@ -28,6 +28,23 @@ function forBr(register,brId,revision){
  }
  return results.length?results:null;
 }
+// The live Jira projection can assign a different numeric revision on another
+// workstation. Its semantic fingerprint binds the exact published content.
+function scopedInputs(register,brId){
+ const all=proposals.approvedInputs(register),entry=all.entries.find(row=>row.id===brId);
+ if(!entry)throw Error('No approved BR snapshot for '+brId+'.');
+ const br=(register.brs||[]).find(row=>row.id===brId);
+ const {revision,...content}=entry;
+ const fingerprint=br?.livePublishedSnapshot&&/^[a-f0-9]{64}$/.test(br.publishedFingerprint||'')?br.publishedFingerprint:'';
+ const hash=require('node:crypto').createHash('sha256').update(JSON.stringify({content,binding:fingerprint||revision})).digest('hex');
+ return {entries:[entry],hash};
+}
+function matchesSnapshot(record,register,brId){
+ if(record.sourceBrId&&record.sourceBrId!==brId)return false;
+ if(record.sourceBRHashScope==='br-v1')return record.sourceBRHash===scopedInputs(register,brId).hash;
+ // Legacy records remain valid only against their exact historical aggregate.
+ return record.sourceBRHash===proposals.approvedInputs(register).hash;
+}
 function linkedJiraKeys(register,brId){
  const keys=new Set();
  for(const [node,item] of Object.entries(register?.synced||{})){
@@ -39,7 +56,7 @@ function linkedJiraKeys(register,brId){
  }
  return keys;
 }
-async function ticketDesignsForBr(root,register,brId,{approvedHash=''}={}){
+async function ticketDesignsForBr(root,register,brId,{approvedHash='',sharedRecord=null}={}){
  if(!root)return [];
  const matchingKeys=linkedJiraKeys(register,brId);
  // Never associate an unrelated ticket simply because it shares an aggregate
@@ -49,17 +66,23 @@ async function ticketDesignsForBr(root,register,brId,{approvedHash=''}={}){
  const entries=await fs.readdir(dir,{withFileTypes:true}).catch(e=>e.code==='ENOENT'?[]:Promise.reject(e));
  if(entries.length>300)throw Error('Too many UI/UX design tickets for safe approved-design discovery.');
  const result=[];
+ const candidates=[];
  for(const entry of entries){
   if(!entry.isDirectory()||entry.isSymbolicLink())continue;
   let key;try{key=safeKey(entry.name);}catch{continue;}
-  if(key!==entry.name)continue;
-  const record=await uxPipeline.read(root,key);
+  if(key!==entry.name||sharedRecord&&key===sharedRecord.key)continue;
+  if(!matchingKeys.has(key))continue;
+  candidates.push({key,record:await uxPipeline.read(root,key),shared:false});
+ }
+ if(sharedRecord)candidates.push({key:sharedRecord.key,record:sharedRecord,shared:true});
+ for(const {key,record,shared} of candidates){
   if(!record.exists||record.status!=='approved')continue;
   const storyKey=record.sourceStoryKey||record.key;
   if(!matchingKeys.has(storyKey)&&!matchingKeys.has(record.key))continue;
   // If provided, the approved BR snapshot hash must still match the design.
   // Old workflows with no source hash cannot silently qualify.
-  if(approvedHash&&record.sourceBRHash!==approvedHash)continue;
+  if(record.sourceBrId&&record.sourceBrId!==brId)continue;
+  if(approvedHash&&(record.sourceBRHashScope==='br-v1'?!matchesSnapshot(record,register,brId):record.sourceBRHash!==approvedHash))continue;
   const screens=(record.prototype?.screens||[]).slice(0,12).map(screen=>({
    name:String(screen.name||'').slice(0,150),purpose:String(screen.purpose||'').slice(0,600),
    components:(screen.components||[]).slice(0,24).map(x=>String(x).slice(0,230)),
@@ -67,7 +90,7 @@ async function ticketDesignsForBr(root,register,brId,{approvedHash=''}={}){
   }));
   if(!screens.length)continue;
   result.push({kind:'ux-ticket',number:record.revisionNumber,sourceTicketKey:key,
-   sourceStoryKey:storyKey,sourceBrId:String(record.sourceBrId||''),sourceTaskKeys:record.sourceTaskKeys||[],designReferenceHash:String(record.designReferenceHash||''),repositorySource:record.repositorySource||null,designFramework:record.repositorySource?.hasDesign?'repository':String(record.designFramework||'').slice(0,40),
+   sourceStoryKey:storyKey,sourceBrId:String(record.sourceBrId||''),sharedVerified:shared,sourceTaskKeys:record.sourceTaskKeys||[],designReferenceHash:String(record.designReferenceHash||''),repositorySource:record.repositorySource||null,designFramework:record.repositorySource?.hasDesign?'repository':String(record.designFramework||'').slice(0,40),
    approvedBy:String(record.reviewedBy||'').slice(0,140),approvedAt:String(record.reviewedAt||''),
    title:`Approved UI/UX for ${record.sourceBrId||storyKey}`,summary:String(record.handoff?.summary||'').slice(0,1600),
    screens,flows:(record.flow?.nodes||[]).slice(0,16).map(node=>String(node.label||'').slice(0,160)),
@@ -93,4 +116,4 @@ function requireMappedDesign(register,brId,handoff){
  if(required&&!handoff?.some(item=>Array.isArray(item.screens)&&item.screens.length))throw Error('Current approved UI/UX design is required for this BR. Ask the Designer to approve the current revision.');
  return true;
 }
-module.exports={forBr,linkedJiraKeys,ticketDesignsForBr,loadForBr,requireMappedDesign};
+module.exports={forBr,scopedInputs,matchesSnapshot,linkedJiraKeys,ticketDesignsForBr,loadForBr,requireMappedDesign};
