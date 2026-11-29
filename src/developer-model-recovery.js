@@ -2,7 +2,7 @@
 // Rotate only within the authorized VS Code provider. Explicit cloud endpoints,
 // credentials, selected global settings and role scope are never changed.
 const models=require('./ai-models');
-function label(target){return String(target?.label||target?.name||target?.kind||'Unknown model').slice(0,180);}
+function label(target){return String(target?.label||target?.name||target?.model?.id||target?.modelId||target?.kind||'Unknown model').slice(0,180);}
 function terminal(error,signal){
  const code=Number(error?.status||error?.statusCode)||0;
  return signal?.aborted||error?.name==='AbortError'||[401,403,429].includes(code)||/authentication failed|not logged in|sign.in required|forbidden|permission denied|access was refused|quota|usage limit|rate limit/i.test(String(error?.message||''));

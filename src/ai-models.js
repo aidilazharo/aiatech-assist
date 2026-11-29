@@ -105,6 +105,17 @@ async function resolveAiTarget({ vscodeApi, config = {}, secret = '', request = 
     }
     return { kind: provider, name: id, vendor: provider, modelId: id, endpoint, secret, label: `${id} (${provider})` };
 }
+// Only explicit schema-capability errors permit a same-endpoint retry without native formatting.
+function schemaUnsupported(error){
+ const code=Number(error?.status||error?.statusCode)||0;
+ return [400,422].includes(code)&&/response_format|output_config|json.schema|structured.output|text\.format/i.test(String(error?.message||''))&&/unsupported|not supported|unknown|unrecognized|not available|extra|not permitted|not allowed/i.test(String(error?.message||''));
+}
+async function structuredRequest(send,data,format){
+ if(!format)return send(data);
+ try{return await send({...data,...format});}
+ catch(error){if(!schemaUnsupported(error))throw error;return send(data);}
+}
+function chatFormat(outputSchema){return outputSchema?{response_format:{type:'json_schema',json_schema:{name:outputSchema.name,schema:outputSchema.schema,strict:true}}}:null;}
 async function sendAiTextOnce({ vscodeApi, target, prompt, system = '', maxChars = 60000, json = false, outputSchema, request = requestJson, signal, timeoutMs = 25000 } = {}) {
     if (!target)
         throw Error('An AI model must be selected first.');
@@ -112,6 +123,7 @@ async function sendAiTextOnce({ vscodeApi, target, prompt, system = '', maxChars
         throw Object.assign(new Error('AI request stopped.'), { name: 'AbortError' });
     const decisions=memoryForPrompt(prompt);
     if(decisions)prompt=String(prompt)+'\n\n'+decisions;
+    if(outputSchema)prompt=String(prompt)+'\n\nFINAL RESPONSE SCHEMA (output one JSON object only; no markdown): '+JSON.stringify(outputSchema.schema);
     let text = '';
     if (target.kind === 'vscode') {
         const cancellation = new vscodeApi.CancellationTokenSource();
@@ -120,8 +132,7 @@ async function sendAiTextOnce({ vscodeApi, target, prompt, system = '', maxChars
         try {
             if (signal?.aborted)
                 cancel();
-            const instruction=outputSchema?'\n\nFINAL RESPONSE SCHEMA (output one JSON object only; no markdown): '+JSON.stringify(outputSchema.schema):'';
-            const content = (system ? `${system}\n\nUSER REQUEST:\n${prompt}` : prompt)+instruction;
+            const content = system ? `${system}\n\nUSER REQUEST:\n${prompt}` : prompt;
             const result = await target.model.sendRequest([vscodeApi.LanguageModelChatMessage.User(content)], {}, cancellation.token);
             for await (const part of result.text) {
                 text += part;
@@ -145,18 +156,14 @@ async function sendAiTextOnce({ vscodeApi, target, prompt, system = '', maxChars
             text = await executeCodex({ runtimeRoot: target.runtimeRoot, cwd: target.projectDirectory, prompt, system, signal, maxChars, transport: target.transport, model: target.modelId, outputSchema });
         }
         else if (target.kind === 'openai') {
-            const data={model:target.modelId,input:messages,...(outputSchema?{text:{format:{type:'json_schema',name:outputSchema.name,schema:outputSchema.schema,strict:true}}}:{})};
-            let result;
-            try{result=await request(target.endpoint,{method:'POST',token:target.secret,data,signal,timeoutMs});}
-            catch(error){
-                if(!outputSchema||error.status!==400||!/schema|structured.output|text\.format/i.test(error.message))throw error;
-                result=await request(target.endpoint,{method:'POST',token:target.secret,data:{model:target.modelId,input:messages},signal,timeoutMs});
-            }
+            const data={model:target.modelId,input:messages};
+            const result=await structuredRequest(data=>request(target.endpoint,{method:'POST',token:target.secret,data,signal,timeoutMs}),data,outputSchema?{text:{format:{type:'json_schema',name:outputSchema.name,schema:outputSchema.schema,strict:true}}}:null);
             if(result.status==='incomplete')throw Error('AI provider returned an incomplete response.');
             text = String(result.output_text || '') || ((result.output || []).flatMap(x => x.content || []).filter(x => x.type === 'output_text').map(x => x.text || '').join(''));
         }
         else if (target.kind === 'anthropic') {
-            const result = await request(target.endpoint, { method: 'POST', headers: { 'x-api-key': target.secret, 'anthropic-version': '2023-06-01' }, data: { model: target.modelId, max_tokens: outputSchema?16000:4096, messages: [{ role: 'user', content: [system, prompt].filter(Boolean).join('\n\n') }] }, signal, timeoutMs });
+            const data={model:target.modelId,max_tokens:outputSchema?16000:4096,messages:[{role:'user',content:[system,prompt].filter(Boolean).join('\n\n')}]};
+            const result=await structuredRequest(data=>request(target.endpoint,{method:'POST',headers:{'x-api-key':target.secret,'anthropic-version':'2023-06-01'},data,signal,timeoutMs}),data,outputSchema?{output_config:{format:{type:'json_schema',schema:outputSchema.schema}}}:null);
             if(result.stop_reason==='max_tokens')throw Error('AI provider reached its output token limit.');
             text = (result.content || []).filter(x => x.type === 'text').map(x => x.text || '').join('');
         }
@@ -164,18 +171,19 @@ async function sendAiTextOnce({ vscodeApi, target, prompt, system = '', maxChars
             const url = new URL(target.endpoint);
             if (!url.searchParams.has('api-version'))
                 url.searchParams.set('api-version', '2024-10-21');
-            const result = await request(url.toString(), { method: 'POST', headers: { 'api-key': target.secret }, data: { messages, temperature: 0.1 }, signal, timeoutMs });
+            const result=await structuredRequest(data=>request(url.toString(),{method:'POST',headers:{'api-key':target.secret},data,signal,timeoutMs}),{messages,temperature:0.1},chatFormat(outputSchema));
             if(result.choices?.[0]?.finish_reason==='length')throw Error('AI provider reached its output token limit.');
             text = String(result.choices?.[0]?.message?.content || '');
         }
         else if (target.kind === 'ollama') {
             const endpoint = validateUrl(target.endpoint, { local: true }).replace(/\/$/, '') + '/api/chat';
             const result = await request(endpoint, { method: 'POST', data: { model: target.modelId, stream: false, ...(outputSchema ? {format:outputSchema.schema} : json ? { format: 'json' } : {}), messages }, signal, timeoutMs });
+            if(result.done_reason==='length')throw Error('AI provider reached its output token limit.');
             text = String(result.message?.content || '');
         }
         else if (target.kind === 'openai-compatible') {
             const endpoint = validateUrl(target.endpoint, { local: true });
-            const result = await request(endpoint, { method: 'POST', token: target.secret, data: { model: target.modelId, messages, temperature: 0.1 }, signal, timeoutMs });
+            const result=await structuredRequest(data=>request(endpoint,{method:'POST',token:target.secret,data,signal,timeoutMs}),{model:target.modelId,messages,temperature:0.1},chatFormat(outputSchema));
             if(result.choices?.[0]?.finish_reason==='length')throw Error('AI provider reached its output token limit.');
             const content = result.choices?.[0]?.message?.content;
             text = typeof content === 'string' ? content : Array.isArray(content) ? content.filter(x => x.type === 'text').map(x => x.text || '').join('') : '';

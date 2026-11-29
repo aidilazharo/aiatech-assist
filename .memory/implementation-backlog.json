@@ -273,7 +273,7 @@
       "acceptance": [
         "Finish bounded root-cause repair, classified retries and safe mutation recovery.",
         "Verify Developer Preview, RED, GREEN, REFACTOR, final UI and repair model rotation against real authorized VS Code models, including BR-012 malformed or empty manifests; no repeated identical request beyond existing retry budgets. Extend proven recovery to remaining role workflows without bypassing provider boundaries or mutating credentials.",
-        "Verify preview per-stage same-provider rotation preserves the successful file plan and earlier files, records safe model/stage/response-size diagnostics, and distinguishes absent provider output from invalid JSON in live BR-012 reproduction. Remaining: supported structured-output adapters, real provider regression and durable cross-run resume."
+        "Verify preview per-stage same-provider rotation preserves the successful file plan and earlier files, records safe model/stage/response-size diagnostics, and distinguishes absent provider output from invalid JSON in live BR-012 reproduction. Verify native Anthropic, Azure and compatible endpoint schema requests and safe downgrade on actual supported deployments; verify live provider regression and durable cross-run resume."
       ],
       "dependsOn": [],
       "sources": [

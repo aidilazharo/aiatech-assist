@@ -124,3 +124,42 @@ test('preview propagates provider timeout rather than manufacturing an invalid r
  const target={kind:'openai',endpoint:'https://api.openai.com/v1/responses',modelId:'test',secret:'test'};
  await assert.rejects(sendAiText({target,prompt:'ATGV_PREVIEW_MANIFEST: full\nPerson names',json:true,request:async()=>{throw Error('request timed out');}}),e=>e.code==='AI_PREVIEW_RECOVERY_EXHAUSTED'&&/provider timeout/.test(e.message)&&/timed out/.test(e.cause.message));
 });
+
+test('native structured formats reach Anthropic, Azure and compatible endpoints',async()=>{
+ const outputSchema=require('../src/developer-preview-mode').MANIFEST_SCHEMA;
+ const targets=[
+  {kind:'anthropic',endpoint:'https://api.anthropic.com/v1/messages',modelId:'test',secret:'key'},
+  {kind:'azure-openai',endpoint:'https://example.openai.azure.com/chat',modelId:'test',secret:'key'},
+  {kind:'openai-compatible',endpoint:'https://example.com/v1/chat/completions',modelId:'test',secret:'key'}
+ ];
+ for(const target of targets){
+  const seen=[];
+  const answer='{"summary":"ok","files":[]}';
+  const response=target.kind==='anthropic'?{content:[{type:'text',text:answer}]}:{choices:[{message:{content:answer}}]};
+  const result=await sendAiText({target,prompt:'generate',json:true,outputSchema,request:async(url,{data})=>{
+   seen.push({url,data});
+   if(seen.length===1){
+    if(target.kind==='anthropic')assert.deepEqual(data.output_config.format,{type:'json_schema',schema:outputSchema.schema});
+    else assert.deepEqual(data.response_format,{type:'json_schema',json_schema:{name:outputSchema.name,schema:outputSchema.schema,strict:true}});
+    throw Object.assign(Error('structured output not supported'),{status:400});
+   }
+   assert.equal(data.output_config,undefined);assert.equal(data.response_format,undefined);
+   assert.match(data.messages.at(-1).content,/FINAL RESPONSE SCHEMA/);
+   return response;
+  }});
+  assert.equal(result,answer);assert.equal(seen.length,2);assert.equal(seen[0].url,seen[1].url);
+ }
+});
+test('schema fallback never retries authorization or unrelated bad requests',async()=>{
+ const outputSchema=require('../src/developer-preview-mode').MANIFEST_SCHEMA;
+ const target={kind:'anthropic',endpoint:'https://api.anthropic.com/v1/messages',modelId:'test',secret:'key'};
+ for(const error of [Object.assign(Error('structured output unsupported'),{status:403}),Object.assign(Error('invalid model'),{status:400}),Object.assign(Error('rate limit'),{status:429})]){
+  let calls=0;
+  await assert.rejects(sendAiText({target,prompt:'generate',outputSchema,request:async()=>{calls++;throw error;}}),e=>e===error);
+  assert.equal(calls,1);
+ }
+});
+test('Ollama truncated outputs are rejected before manifest parsing',async()=>{
+ const target={kind:'ollama',endpoint:'http://localhost:11434',modelId:'test'};
+ await assert.rejects(sendAiText({target,prompt:'generate',request:async()=>({done_reason:'length',message:{content:'{"files":['}})}),/output token limit/);
+});
