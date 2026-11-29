@@ -8,10 +8,16 @@ const memberIds=register=>(register.brs||[]).filter(b=>!b.archivedFromRestart&&b
 function transition(documents,{document,action,actor,actorName,target,targetName,expectedRevision,scope=[],initialOwner,title}){
  accountIdentifier(actor);
  if(!/^ba-cycle-[a-zA-Z0-9._-]{1,80}$/.test(document))throw Error('Invalid BR cycle identity.');
- const previous=documents[document]||{ownerId:initialOwner,revision:0,pending:null};
- if(!previous.ownerId||previous.revision!==expectedRevision)throw Error('BR ownership changed. Refresh and retry.');
+ const previous=documents[document]||{ownerId:action==='claim'?null:initialOwner,revision:0,pending:null};
+ if(previous.revision!==expectedRevision||action!=='claim'&&!previous.ownerId)throw Error('BR ownership changed. Refresh and retry.');
  const next={...previous},now=new Date().toISOString(),updated={...documents};
- if(action==='offer'){
+ if(action==='claim'){
+  if(previous.ownerId||previous.pending)throw Error('This BR already has an owner or pending transfer. Request a transfer instead.');
+  const ids=[...new Set(scope)];
+  if(ids.some(id=>!/^ba-br-BR-[0-9]+$/.test(id)))throw Error('Invalid BR claim scope.');
+  for(const id of ids){const row=documents[id];if(row?.pending||row?.ownerId&&row.ownerId!==actor)throw Error('BR requirement ownership differs. Request transfer instead.');}
+  next.ownerId=actor;next.ownerName=String(actorName||actor).slice(0,160);next.pending=null;next.outcome=null;
+ }else if(action==='offer'){
   accountIdentifier(target);
   if(previous.ownerId!==actor||target===actor||previous.pending)throw Error('Only the current owner may offer a BR without a pending transfer.');
   const ids=[...new Set(scope)];

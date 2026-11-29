@@ -47,7 +47,12 @@
  const transferLockedControls=new Map();
  const restoreTransferControls=()=>{for(const [node,disabled] of transferLockedControls)node.disabled=disabled;transferLockedControls.clear();};
  function applyTransferControls(){
-  const pending=transferPending(),offer=get('baAutoTransfer'),cancel=get('baAutoTransferCancel');
+  const pending=transferPending(),offer=get('baAutoTransfer'),cancel=get('baAutoTransferCancel'),claim=get('baAutoClaimDocument');
+  const owner=state?.documentOwner,cycle=baCurrentCycleTransfer();
+  const canClaim=!!source()?.digest&&brState?.revision!=null&&sharedReadOnly()&&!pending&&!foreignOwners().length&&(!owner?.ownerId||owner.ownerId===baOwnerState?.me)&&(!cycle?.ownerId||cycle.ownerId===baOwnerState?.me)&&!requirements().some(br=>br.approvedContent||br.status==='approved');
+  claim.hidden=!canClaim;
+  claim.disabled=!canClaim||!baOwnerState?.me||!!baOwnerState?.cached||baOwnerState?.scope!=='jira-confluence'||busy()||dirty()||!!baBusyTask||discoveryImportBusy||transferBusy;
+  claim.title=claim.disabled?'Connect and synchronize Jira and Confluence to claim an unassigned draft.':'Take ownership of this unassigned document after verifying shared ownership.';
   offer.hidden=!!pending;
   offer.disabled=!source()||sharedReadOnly()||busy()||dirty()||!!baBusyTask||discoveryImportBusy||transferBusy;
   cancel.hidden=!pending||pending.from!==baOwnerState?.me;
@@ -846,6 +851,10 @@
   const control=event.target.closest('button,input,select,textarea,[role="button"]');
   if(control&&control!==get('baAutoTransferCancel')){event.preventDefault();event.stopImmediatePropagation();}
  },true);
+ get('baAutoClaimDocument').addEventListener('click',()=>{
+  if(get('baAutoClaimDocument').disabled)return;
+  transferBusy=true;render();invoke('baClaimDocumentOwnership',{digest:source().digest,revision:brState.revision});
+ });
  get('baAutoTransfer').addEventListener('click',()=>{
   if(get('baAutoTransfer').disabled)return;
   transferBusy=true;render();invoke('baCycleTransferOffer');

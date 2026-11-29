@@ -21,3 +21,14 @@ test('reject and cancel preserve owner and clear pending; stale decisions fail',
  assert.throws(()=>transition(offered.documents,{...input,action:'accept',actor:'b'}),/changed/);
  assert.throws(()=>transition({'ba-br-BR-1':{ownerId:'c',revision:1}},input),/differs/);
 });
+
+test('claim is restricted to an unowned cycle and rejects stale or foreign child ownership',()=>{
+ const claim={document,actor:'a',actorName:'Analyst A',expectedRevision:0,scope:['ba-br-BR-1'],action:'claim'};
+ const result=transition({},claim);
+ assert.equal(result.record.ownerId,'a');assert.equal(result.record.revision,1);
+ assert.equal(result.documents['ba-br-BR-1'],undefined);
+ assert.throws(()=>transition(result.documents,{...claim,expectedRevision:1,actor:'b'}),/already has an owner/);
+ assert.throws(()=>transition(result.documents,claim),/changed/);
+ assert.throws(()=>transition({'ba-br-BR-1':{ownerId:'b',revision:1}},claim),/differs/);
+ assert.throws(()=>transition({'ba-br-BR-1':{ownerId:'a',pending:{to:'b'},revision:1}},claim),/differs/);
+});

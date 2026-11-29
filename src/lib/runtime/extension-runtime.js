@@ -1906,6 +1906,52 @@ async function baCycleTransferPost(snapshot,projectId){
   }
  }
 }
+async function claimBADocumentOwnership(msg){
+ requireBAWorkspace(msg);requireOnline();
+ if(baCycleTransferBusy)throw Error('A BR ownership operation is already in progress.');
+ baCycleTransferBusy=true;
+ const projectId=activeProject.id,epoch=activationEpoch;
+ const check=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed. Reopen Business Requirements.');
+  if(baPreparationRun||baAttentionRun||jiraSyncBusy||baPublishIntent||activeDiscoveryMappingRun||sourceVaultBusy)throw Error('Finish the current BR operation before taking ownership.');};
+ try{
+  check();
+  const settings=await getRoleSettings(registry,projectId);
+  if(!settings.enabled.includes('business-analyst'))throw Error('Business Analyst is disabled for this project.');
+  const backend=await ownershipBackend();
+  if(backend.scope!=='jira-confluence')throw Error('Connect Jira and Confluence to take document ownership.');
+  const snapshot=await backend.client.list();
+  if(!snapshot.me||snapshot.cached||snapshot.offline||snapshot.scope!=='jira-confluence')throw Error('Live Jira and Confluence ownership is required.');
+  const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
+  const roster=await myWorkPresence.readRoster(config,token,validProjectKey(config.get('jira.projectKey')));
+  if(!baBRTransfer.candidates(roster.rows).some(user=>user.accountId===snapshot.me))throw Error('Register your Business Analyst role in My Work before taking ownership.');
+  check();
+  const before=await brWorkflow.load(registry,projectId);
+  if(before.revision!==msg.revision||before.sourceDocuments?.[0]?.digest!==msg.digest||!baCycleTransfer.keyFor(before))throw Error('BR changed. Reopen the document before taking ownership.');
+  const {register,sync}=await refreshBARegister(projectId,snapshot);
+  check();
+  if(!sync||sync.skipped||sync.conflicts?.length||sync.sharedOwner?.sourceDigest!==msg.digest)throw Error('The shared source could not be verified. Synchronize the original document before taking ownership.');
+  if(register.revision!==before.revision||baCycleTransfer.keyFor(register)!==baCycleTransfer.keyFor(before))throw Error('The shared BR changed. Review it before taking ownership.');
+  const document=baCycleTransfer.keyFor(register);
+  if(Object.keys(register.pending||{}).length||register.baPendingReopen||register.restartPending||register.restartRecovery?.pending)throw Error('Resolve pending BR operations first.');
+  const active=(register.brs||[]).filter(br=>!br.archivedFromRestart&&br.status!=='retired');
+  if(active.some(br=>br.approvedContent||br.status==='approved'||register.synced?.[br.id]))throw Error('Published or approved requirements require an ownership transfer, not a claim.');
+  const latest=await backend.client.list();check();
+  if(latest.me!==snapshot.me||latest.scope!=='jira-confluence'||latest.cached||latest.offline)throw Error('Jira identity changed. Reopen Business Requirements.');
+  const record=baCycleTransferRecord(register,latest),scope=baCycleTransfer.memberIds(register);
+  const children=scope.map(id=>(latest.documents||[]).find(row=>row.documentId===id));
+  const ownerIds=[record?.ownerId,register.cycleOwnerId,sync.sharedOwner.ownerId,register.restartHistory?.at(-1)?.actor,...children.map(row=>row?.ownerId)].filter(Boolean);
+  if(ownerIds.some(id=>id!==latest.me)||record?.pending||children.some(row=>row?.pending))throw Error('This document belongs to another user or has a pending transfer. Request ownership transfer instead.');
+  if((await brWorkflow.load(registry,projectId)).revision!==register.revision)throw Error('BR changed. Reopen and retry.');
+  check();
+  if(!record?.ownerId)await backend.client.transferBACycle({document,action:'claim',actor:latest.me,expectedRevision:record?.revision||0,scope});
+  const verified=await backend.client.list();check();
+  if(verified.me!==latest.me||baCycleTransferRecord(register,verified)?.ownerId!==latest.me||!baCycleAccess(register,verified).writable)throw Error('Ownership write could not be verified. Refresh before retrying.');
+  await offlineOwnershipCache().remember(verified);
+  await postAllOwnership();
+  await postBAPreparation(projectId,{readOnly:false,readOnlyReason:'',documentOwner:baCycleAccess(register,verified).owner,error:''});
+  await notice('Document ownership verified. You can now edit this Business Requirement.');
+ }finally{baCycleTransferBusy=false;}
+}
 async function handleBACycleTransfer(msg){
  requireBAWorkspace(msg);requireOnline();
  if(baCycleTransferBusy)throw Error('A BR transfer operation is already in progress.');
@@ -7287,6 +7333,11 @@ async function handleDashboardMessage(msg){
      }
     }
     switch(msg.command){
+      case 'baClaimDocumentOwnership':{
+       try{await claimBADocumentOwnership(msg);}
+       finally{await dashboard?.webview.postMessage({type:'baCycleTransferDone',projectId:msg.projectId});}
+       break;
+      }
       case 'baCycleTransferOffer':
       case 'baCycleTransferCancel':{
        try{await handleBACycleTransfer(msg);}
