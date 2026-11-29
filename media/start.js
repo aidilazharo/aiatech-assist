@@ -3205,7 +3205,6 @@ function renderUxActions(){
  // The preview owns its own visible regeneration action; do not inherit
  // the builder's visibility when changing view or recovering a stale draft.
  previewRegenerate.classList.toggle('hidden',!uxReadyForPreview());
- $('uxDeleteEntireDesign').disabled=!uxSelectedKey||uxPipelineBusy||!uxPipeline?.exists;
  $('uxPreviewDeleteEntireDesign').disabled=!uxSelectedKey||uxPipelineBusy||!uxPipeline?.exists;
  $('uxUploadReference').disabled=!uxSelectedKey||uxPipelineBusy;
  $('uxSelectedTicket').disabled=uxPipelineBusy;
@@ -3446,7 +3445,7 @@ function requestUxEntireDesignDeletion(){
  uxPipelineBusy=true;renderUxActions();$('uxDeleteDesignStatus').textContent='Confirm deletion in VS Code…';
  send('uxPipelineDelete',{key:uxSelectedKey,expectedRevision:uxPipeline.revision});
 }
-$('uxDeleteEntireDesign').addEventListener('click',requestUxEntireDesignDeletion);
+$('uxDownloadUnifiedLog')?.addEventListener('click',()=>send('startupExportUnifiedLog'));
 $('uxPreviewDeleteEntireDesign').addEventListener('click',requestUxEntireDesignDeletion);
 $('uxPublishFrontend').addEventListener('click',()=>{if(uxPipeline?.status!=='approved'||uxFrontendPublishing)return;uxFrontendPublishing=true;$('uxPublishFrontend').disabled=true;const message='Preparing to generate, validate and publish the BR frontend scaffold…';setUxStatus(message);$('uxPreviewReviewState').textContent=message;$('uxPreviewReviewState').classList.remove('hidden');send('uxPublishFrontend',{key:uxSelectedKey,expectedRevision:uxPipeline.revision});});
 $('uxOpenPrototypeBrowser').addEventListener('click',()=>{if(!uxReadyForPreview()||uxPipelineBusy)return;$('uxOpenPrototypeBrowser').disabled=true;$('uxPrototypeBrowserStatus').textContent='Opening the local interactive prototype in your browser…';send('uxPrototypeOpenBrowser',{key:uxSelectedKey,expectedRevision:uxPipeline.revision});});
