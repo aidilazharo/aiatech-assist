@@ -56,7 +56,7 @@ async function resolveAiTarget({ vscodeApi, config = {}, secret = '', request = 
             throw Error('The manually selected AI model is not currently accessible. Click the model name in the header to select another model or switch to Auto.');
         if (!chosen)
             throw Error(config.preferredVendor ? `No accessible models for provider "${config.preferredVendor}". Clear the preferred vendor or enable an approved model in VS Code.` : 'No accessible AI models. Open Chat: Manage Language Models, connect an approved provider, or configure Ollama / an OpenAI-compatible endpoint.');
-        return { kind: 'vscode', name: modelLabel(chosen), vendor: modelVendor(chosen), model: chosen, label: `${modelLabel(chosen)} (${modelVendor(chosen)})` };
+        return { kind: 'vscode', name: modelLabel(chosen), vendor: modelVendor(chosen), model: chosen, allowModelFallback: !selected, label: `${modelLabel(chosen)} (${modelVendor(chosen)})` };
     }
     if (provider === 'codex')
         return { kind: 'codex', name: 'Codex agent', vendor: 'OpenAI', runtimeRoot, projectDirectory, transport: config.codexTransport || 'https', modelId: String(config.model || '').trim(), label: 'OpenAI Codex (local agent)' };
@@ -192,6 +192,18 @@ async function sendAiTextOnce({ vscodeApi, target, prompt, system = '', maxChars
 }
 // Keep ordinary AI calls unchanged. Dedicated preview prompts get structured
 // output plus bounded per-file recovery before the host sees a manifest.
+async function previewFallbackTarget(options){
+ const target=options.target;
+ if(target?.kind!=='vscode'||target.allowModelFallback!==true||!options.vscodeApi?.lm?.selectChatModels)return null;
+ const models=await options.vscodeApi.lm.selectChatModels();
+ options.signal?.throwIfAborted();
+ const alternative=selectLatest(models.filter(m=>modelIdentity(m)!==modelIdentity(target.model)&&modelVendor(m)===target.vendor));
+ return alternative?{...target,model:alternative,name:modelLabel(alternative),label:modelLabel(alternative)+' ('+target.vendor+')',allowModelFallback:false}:null;
+}
+function terminalProviderFailure(error){
+ const code=Number(error?.status||error?.statusCode)||0;
+ return error?.name==='AbortError'||[401,403,429].includes(code)||/authentication failed|not logged in|sign.in required|forbidden|permission denied|access was refused|quota|usage limit|rate limit/i.test(String(error?.message||''));
+}
 async function sendAiText(options={}){
  const draft=require('./developer-preview-mode');
  const mode=options.json&&!options.outputSchema?draft.manifestMode(options.prompt):'';
@@ -199,19 +211,30 @@ async function sendAiText(options={}){
  const guard=require('./developer-tdd').guardManifest;
  const check=()=>options.signal?.throwIfAborted();
  const allowEmpty=mode==='backend';
- const request=(prompt,outputSchema,maxChars)=>sendAiTextOnce({...options,prompt,outputSchema,maxChars,timeoutMs:Math.max(options.timeoutMs||0,120000)});
+ let activeTarget=options.target;
+ const request=(prompt,outputSchema,maxChars)=>sendAiTextOnce({...options,target:activeTarget,prompt,outputSchema,maxChars,timeoutMs:Math.max(options.timeoutMs||0,120000)});
  let raw='',initialError;
  try{
   raw=await request(options.prompt,draft.MANIFEST_SCHEMA,options.maxChars||850000);
   check();guard(raw,{kind:'code',allowEmpty});
   return raw;
- }catch(error){check();initialError=error;}
+ }catch(error){check();if(terminalProviderFailure(error))throw error;initialError=error;}
  try{
   const recovered=await draft.recoverSourceManifest({prompt:options.prompt,mode,request,guard,check});
   check();guard(recovered,{kind:'code',allowEmpty});
   return recovered;
  }catch(error){
-  check();
+  check();if(terminalProviderFailure(error))throw error;
+  let fallback=null;
+  try{fallback=await previewFallbackTarget(options);}catch{check();}
+  if(fallback){
+   activeTarget=fallback;
+   try{
+    const recovered=await draft.recoverSourceManifest({prompt:options.prompt,mode,request,guard,check});
+    check();guard(recovered,{kind:'code',allowEmpty});
+    return recovered;
+   }catch(failure){check();if(terminalProviderFailure(failure))throw failure;}
+  }
   // A genuine rejected response remains available to the host's existing
   // guarded retry and safe shape diagnostics; never fabricate generated files.
   if(raw)return raw;
