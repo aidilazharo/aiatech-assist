@@ -76,7 +76,7 @@ test('initial preview retries invalid manifests before any generated file is wri
  const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
  const run=host.slice(host.indexOf('async function runDeveloperDraftPreview('),host.indexOf('async function runDeveloperBrAutomation('));
  assert.match(run,/for\(let attempt=0;attempt<3;attempt\+\+\)/);
- assert.match(run,/try\{\s*manifest=developerTdd\.guardManifest\(raw,\{kind:'code'\}\);\s*\}catch\(error\)\{[^]*?draft\.manifestFeedback\(raw,error\)[^]*?continue;/);
+ assert.match(run,/try\{\s*manifest=developerTdd\.guardManifest\(raw,\{kind:'code'\}\);[^]*?\}catch\(error\)\{[^]*?draft\.manifestFeedback\(raw,error\)[^]*?continue;/);
  assert.ok(run.indexOf('draft.manifestFeedback')<run.indexOf('await developerBR.writeGenerated'));
  assert.doesNotMatch(run,/guardManifest\(raw,\{kind:'code',allowEmpty:true\}/);
 });
@@ -100,4 +100,40 @@ test('draft retry captures candidate only after guarded validation and rolls bac
  assert.match(run,/retryLog:designFailure,rejectedFiles/);
  assert.match(run,/await developerTdd\.restoreChanges\(before\);[^\n]*\n\s*rejectedFiles=manifest\.files\.map/);
  assert.ok(run.indexOf('developerTdd.guardManifest')<run.indexOf('rejectedFiles=manifest.files.map'));
+});
+
+test('focused repair merges a frontend delta with the prior backend candidate and guards paths',()=>{
+ const backend={path:'server/index.mjs',content:'export const api=1;'};
+ const app={path:'src/App.tsx',content:'export function App(){return <h1>Person names</h1>}'};
+ assert.deepEqual(preview.mergeCandidate([backend],[app]),[backend,app]);
+ assert.deepEqual(preview.mergeCandidate([backend,app],[{...app,content:'new'}]),[backend,{...app,content:'new'}]);
+ assert.throws(()=>preview.mergeCandidate([app],[{...app,path:'src/app.tsx'}]),/casing changed/);
+ assert.equal(preview.isFrontendFile(app,['']),true);
+ assert.equal(preview.isFrontendFile(backend,['']),false);
+ assert.equal(preview.isFrontendFile({path:'src/atgv-design/App.tsx'},['']),false);
+ assert.equal(preview.isFrontendFile(app,['ReactTS_Frontend']),false);
+});
+test('focused frontend repair explicitly overrides backend-only classification and keeps exact existing entry',()=>{
+ const handoff=[{screens:[{name:'Person names'}]}];
+ const context={'src/App.tsx':'export function App(){return null}','server/index.mjs':'export const api=1;'};
+ const candidate=[{path:'server/index.mjs',content:'export const api=2;'}];
+ const args={brId:'BR-012',brText:'Person names CRUD',handoff,targets:{roots:['.'],entryFiles:['src/App.tsx']},context,candidate,feedback:'files count: 0',designSystemGuide:'Use existing layout'};
+ const prompt=preview.frontendRepairPrompt(args);
+ for(const expected of ['NOT backend-only','nonempty JSON file manifest','src/App.tsx','Person names','files count: 0','export const api=2;'])assert.ok(prompt.includes(expected),expected);
+ const complementary=preview.complementaryPrompt(args);
+ assert.match(complementary,/remaining backend\/API\/persistence/);
+ assert.match(complementary,/An empty complementary result is not a successful standalone draft/);
+});
+test('draft recovery requires cumulative nonempty guarded code and keeps UI validation before launch',()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+ const run=host.slice(host.indexOf('async function runDeveloperDraftPreview('),host.indexOf('async function runDeveloperBrAutomation('));
+ assert.match(run,/requiredPaths:frontendTargets\.entryFiles/);
+ assert.match(run,/draft\.frontendRepairPrompt\(/);
+ assert.match(run,/draft\.complementaryPrompt\(/);
+ assert.match(run,/draft\.mergeCandidate\(rejectedFiles,manifest\.files\)/);
+ assert.match(run,/manifest=developerTdd\.guardManifest\(JSON\.stringify/);
+ assert.match(run,/pendingComplement=true;focusNext=true/);
+ assert.match(run,/if\(!review\.passed\|\|review\.skipped\)throw Error/);
+ assert.ok(run.indexOf('draft.inspectRealPreview')<run.indexOf('await launchUntestedDraftServer'));
+ assert.doesNotThrow(()=>new Function(host));
 });
