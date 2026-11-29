@@ -71,3 +71,17 @@ test('Start, Settings and Library share persistence with visible Library updates
  assert.doesNotMatch(pull,/\b(?:hidden|disabled|aria-hidden)\b/);
  assert.match(html,/id="knowledgeApiKey"[^>]*hidden/);
 });
+
+
+test('connection bridge reads SQLite after another host updates it and writes through to SQLite',()=>fixture(async root=>{
+ const memory=require('../src/workspace-memory'),k=store.KEYS.extension,mirror=new Map();
+ const state={get:(key,fallback)=>mirror.get(key)??fallback,update:async(key,value)=>mirror.set(key,value)};
+ const bridge=memory.workspaceSettingsBridge({state,workspaceRoot:()=>root});
+ await bridge.update(k,config);
+ const changed={...config,jira:{...config.jira,projectKey:'NEW'}};
+ await store.save(root,{[k]:changed});
+ assert.equal(bridge.get(k).jira.projectKey,'NEW','stale mirror must not win');
+ assert.equal(store.read(root,k).jira.projectKey,'NEW');
+ await bridge.update(k,config);
+ assert.equal(store.read(root,k).jira.projectKey,'TC');
+}));
