@@ -24,7 +24,7 @@ test('project and page navigation only collapse panels when edits are saved',()=
   const {nodes,context}=fixture();
   let onViewChange,active=true,renders=0;
   Object.assign(context,{
-   unsaved,requestedProject:'demo',active:()=>active,render:()=>{renders++;},
+   unsaved,requestedProject:'demo',explicitLegacy:'',root:{dataset:{}},active:()=>active,render:()=>{renders++;},
    window:{addEventListener(event,handler){
     assert.equal(event,'atgv:viewchange');
     onViewChange=handler;

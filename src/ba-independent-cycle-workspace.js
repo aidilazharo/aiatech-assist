@@ -8,6 +8,14 @@ const workflow=require('./br-workflow');
 const jiraPreview=require('./ba-independent-jira-preview');
 const jiraPreflight=require('./ba-independent-jira-preflight');
 const {verifyIdentity}=require('./ba-independent-intake');
+// Only an unambiguous, active personal draft may be opened automatically.
+// A pending incoming transfer must be offered before automatic resume.
+function personalLanding(rows,actor,errors=[]){
+ const active=rows.filter(row=>row.state.ownerId===actor&&!row.state.archivedAt);
+ const incoming=rows.filter(row=>!row.state.archivedAt&&row.state.transfer?.to===actor);
+ const ready=active.filter(row=>!row.state.transfer);
+ return {active,incoming,auto:!errors.length&&!incoming.length&&active.length===1&&ready.length===1?ready[0]:null};
+}
 async function openWorkspace({vscode,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,remember=async()=>{},lastPage='',notify=async()=>{}}){
  let ui;
  const actor=verifyIdentity(await identity());
@@ -105,16 +113,21 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
   const s=row.state;
   return '# '+s.title+'\n\nCycle: '+s.id+'\n\nOwner account: '+s.ownerId+'\n\nStage: '+status(s)+'\n\nSource: '+(s.source?.name||'Not uploaded')+'\n\n'+discovery.asMarkdown(s.answers,s.updatedAt)+'\n## AI Review\n\n'+(s.review?.text||'Not generated')+'\n\n## Generated requirements\n\n'+s.requirements.map(r=>'### '+r.id+' · '+r.title+'\n\n'+r.objective+'\n\n'+r.scope+'\n\n'+r.acceptanceCriteria).join('\n\n')+'\n\nNot approved or published to Jira by this workspace.';
  }
- async function workspace(row,autoUpload=false){
+ async function workspace(row,autoUpload=false,personalOnly=false){
   await guard();row=await store.read(row.pageId);await guard();
   const personal=row.state.ownerId===actor;
+  if(personalOnly&&(!personal||row.state.archivedAt)){
+   if(lastPage===row.pageId){await remember('');lastPage='';}
+   await notify('This BR is no longer your active draft. Returning to My BRs.',true);return;
+  }
   if(personal&&!row.state.archivedAt){await remember(row.pageId);lastPage=row.pageId;}
-  if(autoUpload&&!row.state.source)row=await upload(row);
+  if(autoUpload&&personal&&!row.state.transfer&&!row.state.archivedAt&&!row.state.source)row=await upload(row);
   while(!ui.closed){
    await guard();row=await store.read(row.pageId);await guard();
    const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer&&!s.archivedAt;
-   if(!own&&lastPage===row.pageId){await remember('');lastPage='';}
-   if(personal&&!own&&s.transfer?.to!==actor&&s.transfer?.from!==actor)return;
+   if((!own||s.archivedAt)&&lastPage===row.pageId){await remember('');lastPage='';}
+   if((personal||personalOnly)&&!own&&s.transfer?.to!==actor&&s.transfer?.from!==actor)return;
+   if(own&&!s.archivedAt&&lastPage!==row.pageId){await remember(row.pageId);lastPage=row.pageId;}
    const items=[{label:'View BR details',action:'view'},{label:'Back to BR list',action:'back'}];
    if(writable){
     if(!s.source)items.unshift({label:'Upload business document',action:'upload'});
@@ -137,6 +150,7 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
    const choice=await pick(items,s.title+' · '+cycleProgress(s)+'% · '+status(s)+(writable?'':' · Read-only'));
    if(!choice||choice.action==='back')return;
    try{
+    await guard();
     switch(choice.action){
      case 'archive':
       if(await confirm('Archive this draft? Its documents and requirements are retained. Other BAs and BRs are unaffected.','Archive draft'))row=await store.save(row.pageId,row.revision,'archive',{},actor);
@@ -216,17 +230,31 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
  }
  if(createImmediately){
   const row=await store.create();await notify('Independent BR created: '+row.state.id);
-  await workspace(row,openUpload);return;
+  await workspace(row,openUpload,true);return;
  }
+ let firstVisit=true;
  while(!ui.closed){
+  if(firstVisit){
+   firstVisit=false;
+   try{
+    const {rows,errors}=await store.list();await guard();
+    const landing=personalLanding(rows,actor,errors);
+    if(lastPage&&!errors.length&&!landing.active.some(row=>row.pageId===lastPage)){await remember('');lastPage='';}
+    if(landing.auto){await workspace(landing.auto,false,true);continue;}
+    if(landing.incoming.length){
+     const offer=await pick(landing.incoming.map(row=>({label:row.state.title,description:'Incoming ownership transfer',detail:row.state.id,row})),'Pending ownership transfers');
+     if(offer){await workspace(offer.row);continue;}
+    }
+   }catch(error){await guard();await notify('Could not load personal BRs: '+String(error.message||error),true);}
+  }
   const choice=await pick([{label:'My BRs',action:'mine'},{label:'New Business Requirements',action:'new'},{label:'All BRs',action:'all'},{label:'Transfers',action:'transfers'},{label:'Archived drafts',action:'archived'},{label:'Legacy local-keyed drafts',action:'legacy'},...(lastPage?[{label:'Resume last selected independent BR',action:'resume'}]:[])],'Independent Business Requirements');
   if(!choice)return;
-  if(choice.action==='new'){await workspace(await store.create(),true);continue;}
+  if(choice.action==='new'){await guard();await workspace(await store.create(),true,true);continue;}
   if(choice.action==='resume'){
    try{
     await guard();const row=await store.read(lastPage);await guard();
     if(row.state.ownerId!==actor||row.state.archivedAt)throw Error('The selected BR is no longer your active draft.');
-    await workspace(row);
+    await workspace(row,false,true);
    }catch(error){await remember('');lastPage='';await notify('Last selected BR could not be resumed. Select your own draft from the worklist: '+String(error.message||error),true);}
    continue;
   }
@@ -251,7 +279,7 @@ async function openWorkspace({vscode,projectId,config,token,registry,identity,ch
   if(errors.length)await notify(errors.length+' independent BR record(s) need review; valid BRs remain available.',true);
   const visible=rows.filter(r=>choice.action==='archived'?r.mine&&!!r.state.archivedAt:!r.state.archivedAt&&(choice.action==='mine'?r.mine:choice.action==='transfers'?r.state.transfer&&(r.state.transfer.to===actor||r.state.transfer.from===actor):true));
   const selected=await pick(visible.map(r=>({label:r.state.title,description:(r.mine?'Mine':'Read-only')+' · '+r.progress+'% · '+r.status,detail:r.state.id+' · '+r.state.ownerId,row:r})),visible.length?'Select independent BR (search by title, status or ID)':'No matching independent BRs');
-  if(selected)await workspace(selected.row);
+  if(selected)await workspace(selected.row,false,choice.action==='mine'&&!selected.row.state.archivedAt);
  }
  }finally{ui.dispose();}
 }
@@ -336,4 +364,4 @@ function createBRWebview(vscode,nonceFactory=()=>require('node:crypto').randomBy
   dispose(){if(!closed)panel.dispose();onClose.dispose();}
  };
 }
-module.exports={openWorkspace,createBRWebview};
+module.exports={openWorkspace,createBRWebview,personalLanding};
