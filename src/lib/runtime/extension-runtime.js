@@ -5968,13 +5968,18 @@ async function launchGeneratedBrServer(run,project,progress,check){
  check();run.previewUrl=proof.url;
  if(run.visualHandoff?.length){
   await progress('verify','Comparing rendered approved UI component at desktop, tablet and mobile widths…');
-  run.visualRegression=await require('../../developer-visual-regression').verify({worktree:run.worktree,url:proof.url,apiUrl:run.apiUrl,handoff:run.visualHandoff,frontendRoots:await require('../../developer-final-ui').frontendRoots(run.worktree),check,onResult:async result=>{
+  const visualEngine=require('../../developer-visual-regression');
+  const evidence=await require('../../visual-evidence-store').create({root:path.dirname(registry.fileFor(run.projectId)),brId:run.brId,revision:run.revision});
+  run.visualRegression=await visualEngine.verify({worktree:run.worktree,url:proof.url,apiUrl:run.apiUrl,handoff:run.visualHandoff,frontendRoots:await require('../../developer-final-ui').frontendRoots(run.worktree),check,onResult:async (result,reference)=>{
+   await evidence.capture(result,reference);
    await progress('verify','Visual comparison '+result.viewport.width+'px · '+result.status,{visualComparison:result});
   }});
   const visual=run.visualRegression;
+  visual.artifact=await evidence.seal(visual);
+  if(run.tdd)run.tdd.visualRegression=visual;
   try{await projectDiagnosticArtifacts.appendDiagnostic(path.dirname(registry.fileFor(run.projectId)),run.projectId,'software-developer',{stage:'visual-regression',action:'compare-approved-component',status:visual.status==='mismatch'?'failed':visual.status==='passed'?'success':'warning',details:'BR '+run.brId+'; '+visual.status+'; '+JSON.stringify(visual.checks).slice(0,6500)+'; '+(visual.reason||'')});}catch(error){report('Visual regression diagnostics: '+error.message);}
-  if(visual.status==='mismatch'){const error=Error('Approved UI visual comparison failed. Review the rendered component differences before completing development.');error.code='UI_VISUAL_MISMATCH';throw error;}
-  await progress('verify',visual.status==='passed'?'Approved shared component pixel comparison passed at all three viewport sizes.':'Visual comparison not verified: '+(visual.reason||visual.status)+'. HTTP and functional checks do not establish visual equivalence.',{visualRegression:visual});
+  visualEngine.requirePassed(visual,true);
+  await progress('verify','Approved shared component pixel comparison passed at all three viewport sizes.',{visualRegression:visual});
  }
  run.status='verified';
  developerBrLast={...run,abort:null};
@@ -7140,6 +7145,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   const attention=!abort.signal.aborted&&error?.code==='TDD_REPAIR_BLOCKED';
   run.status=abort.signal.aborted?'stopped':attention?'needs-attention':'failed';developerBrLast={...run,abort:null};
   if(record){
+   if(run.visualRegression)record.visualRegression=run.visualRegression;
    record.status=run.status;record.lastError=String(error.message||error).slice(0,2200);
    const event=developerTdd.safeRepairEvent({runId:record.runId,brId,phase:'run',outcome:run.status,criterion:record.lastFailedCriterion||'',category:String(error.code||'failure'),message:record.lastError,model:selectedRecoveryModel});
    record.repairHistory.push(event);
@@ -7149,7 +7155,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    await developerTdd.saveRecord(recoveryBase,record).catch(e=>report('TDD recovery save: '+e.message));
   }
   if(run.worktree){const log=developerGit.localLogs();const relative=path.relative(run.worktree,log.cwd||'');if(log.running&&(relative===''||relative&&!relative.startsWith('..')&&!path.isAbsolute(relative)))await developerGit.stopLocal();}
-  await dashboard?.webview.postMessage({type:'developerBrFailed',projectId,brId,stage:run.status,message:String(error.message||error).slice(0,1250),files:run.files,evidence:run.evidence,worktree:run.worktree,branch:run.branch,serverLogs:error.serverLogs||developerGit.localLogs().logs.slice(-6500),canRetry:attention||run.checksPassed===true});
+  await dashboard?.webview.postMessage({type:'developerBrFailed',projectId,brId,stage:run.status,message:String(error.message||error).slice(0,1250),files:run.files,evidence:run.evidence,worktree:run.worktree,branch:run.branch,serverLogs:error.serverLogs||developerGit.localLogs().logs.slice(-6500),canRetry:attention||run.checksPassed===true&&!['UI_VISUAL_MISMATCH','UI_VISUAL_UNAVAILABLE'].includes(error.code)});
  }finally{if(developerBrRun===run)developerBrRun=null;}
 }
 async function runDeveloperDeliveryChecks(key){
@@ -9872,6 +9878,7 @@ async function handleDashboardMessage(msg){
         const prior=developerBrLast?.projectId===activeProject.id&&developerBrLast?.brId===String(msg.brId||'')?developerBrLast:context.workspaceState.get('developer.initial.'+activeProject.id+'.'+String(msg.brId||''));
         if(!prior||prior.projectId!==activeProject.id||prior.brId!==String(msg.brId||'')||!prior.worktree||!(prior.checksPassed||prior.initial||prior.previewOnly&&require('../../developer-preview-mode').allowed(await registry.read(activeProject.id))))throw Error('No approved local application exists for this BR. Generate and test normally, or enable project-level draft preview.');
         const projectId=activeProject.id,project=await registry.read(projectId);
+        if(!prior.previewOnly&&prior.visualHandoff?.length&&prior.visualRegression?.passed!==true)throw Error('Mandatory visual verification has not passed. Correct the reported visual blocker, then use Start Development to rerun the verified completion workflow.');
         const approved=developerBR.approvedBr(await currentPublishedRoleRegister(projectId),prior.brId);
         if(approved.approvedRevision!==prior.revision)throw Error('BR approval revision changed. Generate a new implementation.');
         const approval=require('../../architect-stack-approval').requireDeveloperApproval(project);
