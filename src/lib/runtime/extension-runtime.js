@@ -2717,6 +2717,41 @@ async function testExtensionGithub(msg){
 }
                                                                               
                                                                                   
+// Discover only the explicitly configured project pair. Do not import unrelated spaces.
+async function discoverConfiguredStartupProject(){
+ if(!registry||!getWorkspace()||vscode.workspace.isTrusted===false||openingLocked||activeProject||openingFlow.phase!=='search')return null;
+ const currentRegistry=registry,generation=openingGeneration,epoch=activationEpoch;
+ const config=effectiveConfig(null),jiraKey=String(config.get('jira.projectKey')||'').trim().toUpperCase(),spaceKey=String(config.get('confluence.spaceKey')||'').trim().toUpperCase();
+ if(!jiraKey||!spaceKey)return null;
+ const token=await readToken(globalSecretKey('atlassian'),globalCredentialEndpoint('atlassian'));
+ if(!token)throw Error('Save an Atlassian credential before discovering the configured project.');
+ const signature=()=>JSON.stringify([effectiveConfig(null).get('jira.baseUrl'),effectiveConfig(null).get('jira.email'),effectiveConfig(null).get('jira.projectKey'),effectiveConfig(null).get('confluence.baseUrl'),effectiveConfig(null).get('confluence.spaceKey'),effectiveConfig(null).get('github.owner'),effectiveConfig(null).get('github.repo')]);
+ const baseline=signature();
+ const [jira,space]=await Promise.all([
+  validateProjectConnection({kind:'jira',key:jiraKey,config,token}),
+  validateProjectConnection({kind:'confluence',key:spaceKey,config,token})
+ ]);
+ const check=async()=>{
+  if(registry!==currentRegistry||generation!==openingGeneration||epoch!==activationEpoch||activeProject||openingFlow.phase!=='search'||signature()!==baseline||await readToken(globalSecretKey('atlassian'),globalCredentialEndpoint('atlassian'))!==token)throw Error('Connection settings changed during project discovery. Retry Next.');
+ };
+ await check();
+ const local=await currentRegistry.list();
+ const sameSite=p=>effectiveConfig(p).get('confluence.baseUrl')===config.get('confluence.baseUrl')&&effectiveConfig(p).get('jira.baseUrl')===config.get('jira.baseUrl');
+ const existing=local.find(p=>sameSite(p)&&(p.settings?.confluence?.spaceId===space.id||p.settings?.confluence?.spaceKey===space.key)&&effectiveConfig(p).get('jira.projectKey')===jira.key);
+ if(existing)return existing;
+ if(local.some(p=>sameSite(p)&&(p.settings?.confluence?.spaceId===space.id||p.settings?.confluence?.spaceKey===space.key)))throw Error('The selected space already belongs to a different saved Jira mapping. Review the existing project.');
+ const remoteSpace={id:space.id,key:space.key,name:space.name,baseUrl:config.get('confluence.baseUrl')};
+ // Recover existing Source Vault identity via the normal project discovery resolver.
+ const previousSpaces=discoveredSpaces,previousJira=discoveredJiraProjects;
+ let candidate;
+ try{
+  discoveredSpaces=[remoteSpace];discoveredJiraProjects=[{key:jira.key}];
+  candidate=await resolveOpeningProject({spaceId:space.id});
+ }finally{discoveredSpaces=previousSpaces;discoveredJiraProjects=previousJira;}
+ await check();
+ const normalized=normalizeProjectInput({...candidate,settings:{...candidate.settings,jira:{...candidate.settings?.jira,projectKey:jira.key},confluence:{...candidate.settings?.confluence,spaceId:space.id,spaceKey:space.key,spaceName:space.name,baseUrl:remoteSpace.baseUrl}}});
+ return currentRegistry.create(normalized);
+}
 async function resolveOpeningProject(msg){
   if(!registry)throw new Error('Open a trusted VS Code workspace first.');
   const local=await registry.list();
@@ -7047,6 +7082,18 @@ async function handleDashboardMessage(msg){
          // Manual access is always available. This does not grant remote
          // permissions or falsely record a successful connection check.
          if(msg.autoResume===true)throw Error('Automatic sign-in is disabled. Click Next on the Start screen.');
+         let discoveryMessage='';
+         if(verified){
+          await dashboard?.webview.postMessage({type:'startupProjectDiscovery',status:'running',message:'Searching for the configured Jira project and Confluence space…'});
+          try{
+           const project=await discoverConfiguredStartupProject();
+           discoveryMessage=project?'Project '+project.name+' is available.':'No project keys configured. Existing projects are available.';
+          }catch(error){
+           discoveryMessage='Automatic project discovery needs attention: '+startupConnectionFailure(error);
+           await recordStartupDiagnostic({stage:'project-discovery',status:'failed',detail:startupConnectionFailure(error)});
+          }
+          await dashboard?.webview.postMessage({type:'startupProjectDiscovery',status:'complete',message:discoveryMessage});
+         }
          await persistConnectionSettings({setupComplete:true});
          startupSessionProceedApproved=true;
          startupSessionVerified=!!verified;startupVerifiedSignature=verified?.signature||'';
