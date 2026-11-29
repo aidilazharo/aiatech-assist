@@ -16,13 +16,24 @@ async function resolve(config,{tokenFor,remoteVersion,normalize=x=>x,onFallback=
  const primary=config.repositoryUrl===FALLBACK?publicConfig:privateConfig;
  const secondary=primary.repositoryUrl===PRIMARY?publicConfig:privateConfig;
  async function attempt(candidate){
-  const token=candidate.repositoryUrl===FALLBACK?'':await tokenFor(candidate);
-  const remote=await remoteVersion(candidate,token);
-  if(candidate.repositoryUrl===FALLBACK&&(remote?.repository?.toLowerCase()!==FALLBACK_REPO||remote.private!==false||!/^[a-f0-9]{40}$/.test(String(remote.sha||''))||!remote.version))
-   throw Error('Alternative Library source could not be verified.');
-  const result={config:candidate,token,remote,fallback:candidate.repositoryUrl===FALLBACK};
-  if(accept)result.accepted=await accept(result);
-  return result;
+  const raw=candidate.repositoryUrl===FALLBACK?'':await tokenFor(candidate);
+  const tokens=Array.isArray(raw)?[...new Set(raw)]:[raw];
+  if(!tokens.length)throw Error('No saved GitHub credential is available.');
+  let last;
+  for(const token of tokens){
+   try{
+    const remote=await remoteVersion(candidate,token);
+    if(candidate.repositoryUrl===FALLBACK&&(remote?.repository?.toLowerCase()!==FALLBACK_REPO||remote.private!==false||!/^[a-f0-9]{40}$/.test(String(remote.sha||''))||!remote.version))
+     throw Error('Alternative Library source could not be verified.');
+    const result={config:candidate,token,remote,fallback:candidate.repositoryUrl===FALLBACK};
+    if(accept)result.accepted=await accept(result);
+    return result;
+   }catch(error){
+    last=error;
+    if(!accessFailure(error)&&Number(error?.status||error?.statusCode)!==401&&!/\bHTTP\s+401\b/i.test(String(error?.message||error)))throw error;
+   }
+  }
+  throw last;
  }
  try{return await attempt(primary);}
  catch(error){
