@@ -88,3 +88,16 @@ test('Codex schema argument precedes prompt stdin and failed turns do not return
  assert.deepEqual(codexArguments({schemaFile:'/tmp/schema.json'}).slice(-3),['--output-schema','/tmp/schema.json','-']);
  assert.throws(()=>codexText([JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'old'}}),JSON.stringify({type:'turn.failed',error:{message:'failed'}})].join('\n')),/failed/);
 });
+
+test('preview model fallback stays with the same vendor and respects explicit selection',async()=>{
+ const makeModel=(id,vendor,responses)=>({id,name:id,vendor,sendRequest:async()=>({text:(async function*(){yield responses.shift()||'{}';})()})});
+ const first=makeModel('gpt-1','approved',['{"files":[]}','{"summary":"no","paths":[]}']);
+ const next=makeModel('gpt-2','approved',['{"summary":"full","paths":["src/App.tsx","server/api.js"]}','{"summary":"ui","files":[{"path":"src/App.tsx","content":"export const App = 1;"}]}','{"summary":"api","files":[{"path":"server/api.js","content":"export const api = 2;"}]}']);
+ const other=makeModel('gpt-99','unapproved',[]);
+ const api={lm:{selectChatModels:async()=>[first,next,other]},CancellationTokenSource:class{constructor(){this.token={};}cancel(){}dispose(){}},LanguageModelChatMessage:{User:x=>x}};
+ const target={kind:'vscode',model:first,vendor:'approved',allowModelFallback:true};
+ const result=await sendAiText({vscodeApi:api,target,prompt:'ATGV_PREVIEW_MANIFEST: full\nPerson names',json:true});
+ assert.deepEqual(JSON.parse(result).files.map(x=>x.path),['src/App.tsx','server/api.js']);
+ const pinned=makeModel('gpt-1','approved',['{"files":[]}','{"summary":"no","paths":[]}']);
+ assert.equal(await sendAiText({vscodeApi:api,target:{...target,model:pinned,allowModelFallback:false},prompt:'ATGV_PREVIEW_MANIFEST: full\nPerson names',json:true}),'{"files":[]}');
+});
