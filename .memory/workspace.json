@@ -28,6 +28,11 @@
       "id": "WORKSPACE-0003",
       "status": "accepted",
       "decision": "Use .atgv/src/error-logs as the unified sanitized error queue for startup, BA, Jira, Confluence, GitHub, Developer, Solution Architect, AI and runtime errors; preserve existing specialty diagnostics and archive submitted PR evidence."
+    },
+    {
+      "id": "WORKSPACE-0004",
+      "status": "accepted",
+      "decision": "All ATGV application menus, navigation, action selectors and workflow forms must be rendered in the ATGV webview. Do not use VS Code Quick Pick, Command Palette-style menus or native input boxes for ATGV business workflows, including independent BRs. Keep one coherent in-webview navigation system; preserve multi-BA independent BR ownership and access controls. Native OS file/folder dialogs are allowed for filesystem selection only. Audit all roles and prevent regressions."
     }
   ]
 }
