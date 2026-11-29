@@ -214,8 +214,8 @@ class DurableWorkflowEngine{
     throw Error('Cannot change terminal workflow status.');
    if(patch.phase!==undefined)job.phase=String(patch.phase).replace(/[^a-z0-9_-]/gi,'').slice(0,75);
    if(patch.progress!==undefined){if(!Number.isFinite(patch.progress)||patch.progress<0||patch.progress>100)throw Error('Invalid workflow progress.');job.progress=Math.round(patch.progress);}
-   if(patch.error!==undefined)job.error=safeError(patch.error);
-   if(patch.status){job.status=patch.status; if(patch.status==='completed')job.progress=100; if(patch.status!=='running')job.completedAt=this.now();}
+   if(patch.error!==undefined)job.error=patch.error==null||patch.error===''?'':safeError(patch.error);
+   if(patch.status){job.status=patch.status; if(patch.status==='completed'){job.progress=100;job.error='';} if(patch.status!=='running')job.completedAt=this.now();}
    job.updatedAt=this.now();
    return {changed:true,value:structuredClone(job)};
   });
@@ -234,7 +234,9 @@ class DurableWorkflowEngine{
   });
  }
  async finish(projectId,id,error=null){
-  return this.update(projectId,id,{status:error?'failed':'completed',error:error||'',phase:error?'failed':'completed'});
+  const cancelled=error?.name==='AbortError'||error?.code==='ABORT_ERR';
+  const status=cancelled?'cancelled':error?'failed':'completed';
+  return this.update(projectId,id,{status,error:error||'',phase:status});
  }
  async recover(projectId){
   return this.list(projectId,{recover:true});
