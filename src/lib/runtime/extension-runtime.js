@@ -6468,8 +6468,25 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   await progress(resuming?'repair':'plan',`Unified development evidence verified: ${evidenceBundle.manifest.files.length} BR-scoped artifacts, ${developmentEvidence.jira.length} linked Jira issues, ${developmentEvidence.sourceDocuments.length} extracted source document(s).`,{artifactContext:evidenceBundle.context});
   const save=async(phase)=>{record.phase=phase;await developerTdd.saveRecord(context.globalStorageUri.fsPath,record);await projectArtifactHub.persistDeveloperRecord(registry,projectId,record);};
   const capture=async()=>{const snapshot=await developerBR.snapshotSource(run.worktree);const names=[...new Set([...snapshot.files.filter(name=>/\.(?:js|jsx|ts|tsx|mjs|cjs|json|html|css|sql|py|go|java|cs|php|rb|vue|svelte)$/i.test(name)&&!/lock(?:file)?\.(?:json|yaml|yml)$/i.test(name)),...record.testFiles,...record.codeFiles])];record.checkpoint=await developerTdd.captureCheckpoint(run.worktree,names);};
+  const modelRecovery=require('../../developer-model-recovery');
+  const recoverDeveloperManifest=async(prompt,maxChars,{kind,allowEmpty=false,phase,criterion,offset=0,maxAttempts=3}={})=>{
+   const result=await modelRecovery.run({primary:target,vscodeApi:vscode,prompt,signal:abort.signal,check,offset,maxAttempts,
+    request:async (model,text)=>{aiDiagnosticProjects.set(model,projectId);return aiAnswer(model,text,maxChars,{json:true,signal:abort.signal,diagnosticRole:'software-developer'});},
+    validate:raw=>developerTdd.guardManifest(raw,{kind,allowEmpty}),
+    onAttempt:async event=>{
+     check();
+     const detail=phase+' '+criterion+' · '+event.model+' · '+event.reason;
+     record.modelHistory=[...(record.modelHistory||[]),{at:new Date().toISOString(),runId:record.runId,model:event.model,reason:detail,status:event.status}].slice(-80);
+     record.model=event.model;
+     await projectDiagnosticArtifacts.appendDiagnostic(path.dirname(registry.fileFor(projectId)),projectId,'software-developer',{stage:phase,action:'model-manifest-'+event.attempt,status:event.status,key:brId,details:detail}).catch(()=>{});
+     await progress(phase,'AI '+event.status+' · '+detail,{criterionId:criterion});
+     await save(record.phase);
+    }
+   });
+   return result.raw;
+  };
   const track=async(phase,outcome,criterion,attempt,message,category='')=>{
-   const event=developerTdd.safeRepairEvent({runId:record.runId,brId,phase,outcome,criterion,attempt,category,message,model:selectedRecoveryModel});
+   const event=developerTdd.safeRepairEvent({runId:record.runId,brId,phase,outcome,criterion,attempt,category,message,model:record.model||selectedRecoveryModel});
    record.repairHistory.push(event);record.lastRepair=event;
    record.issueLedger=developerTdd.mergeIssueLedger(record.issueLedger,[event]);
    await dashboard?.webview.postMessage({type:'developerBrIssueStats',projectId,brId,value:developerTdd.summarizeIssueLedger(record.issueLedger)});
@@ -6689,6 +6706,8 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    const cycleExtra={cycleIndex:cycleIndex+1,cycleTotal:criteria.length,criterion:criterion.description,criterionId:criterion.id,jiraKey:approvedJiraKeys.includes(criterion.jiraKey)?criterion.jiraKey:'',epicJiraKey};
    await progress('red',`TDD RED ${cycleLabel}: testing ${criterion.description} against the current application…`,cycleExtra);
    // Every cycle starts from the last verified GREEN implementation and passing tests.
+   record.lastFailedCriterion=criterion.id;
+   if(!resuming||cycleIndex!==failedCriterionIndex){await capture();await save('red');}
    const cycleSource=await developerBR.snapshotSource(run.worktree);
    let redManifest=null,redCollisions=[],redRetryFeedback=redHarnessFeedback.get(cycleIndex)||'',verifiedRed=null,cycleTests=null,cycleRedBefore=null;
    let implemented=false;
@@ -6704,8 +6723,16 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    for(let redAttempt=0;redAttempt<3;redAttempt++){
     if(resumeThisCriterion)break; 
     check();
-    const redRaw=await aiAnswer(target,developerTdd.testsOnlyPrompt({brText,brId,revision:br.approvedRevision,stackId:project.techStackId,source:cycleSource,criterion,discovery,approvedDesignHandoff,developmentEvidence,collisions:redCollisions,attempt:redAttempt+(redHarnessRegenerations.get(cycleIndex)||0),retryFeedback:redRetryFeedback})+developerRoleGuide+(catalogHarness.phases.red||''),260000,{json:true,signal:abort.signal});check();
+    try{
+    const redRaw=await recoverDeveloperManifest(developerTdd.testsOnlyPrompt({brText,brId,revision:br.approvedRevision,stackId:project.techStackId,source:cycleSource,criterion,discovery,approvedDesignHandoff,developmentEvidence,collisions:redCollisions,attempt:redAttempt+(redHarnessRegenerations.get(cycleIndex)||0),retryFeedback:redRetryFeedback})+developerRoleGuide+(catalogHarness.phases.red||''),260000,{kind:'test',phase:'red',criterion:criterion.id,offset:redAttempt,maxAttempts:1});check();
     redManifest=developerTdd.guardManifest(redRaw,{kind:'test'});
+    }catch(error){
+     check();if(error.code!=='AI_MODEL_RECOVERY_EXHAUSTED')throw error;
+     redRetryFeedback=String(error.message).slice(0,500);
+     criterion.status='regenerating-red';await track('red','failed',criterion.id,redAttempt+1,redRetryFeedback,'manifest');
+     await progress('red',`TDD RED ${cycleLabel}: ${redRetryFeedback}; attempt ${redAttempt+1}/3.`,cycleExtra);
+     continue;
+    }
     redCollisions=developerTdd.collidingTestPaths(redManifest.files,cycleSource.files);
     if(redCollisions.length){
      redRetryFeedback=`Protected existing test paths: ${redCollisions.join(', ')}. Create new test files only.`;
@@ -6829,7 +6856,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
     }
    }
    if(implemented)continue;
-   if(!verifiedRed)throw Error(redCollisions.length?`RED ${cycleLabel} could not generate unique test paths after 3 attempts. Conflicts: ${redCollisions.join(', ')}.`:`RED ${cycleLabel} could not validate its tests after 3 attempts. ${redRetryFeedback.slice(0,550)} GREEN is blocked until the approved runner executes real tests.`);
+   if(!verifiedRed){criterion.status='regenerating-red';record.lastFailedCriterion=criterion.id;await capture();await save('red');const blocked=Error(redCollisions.length?`RED ${cycleLabel} could not generate unique test paths after 3 attempts. Conflicts: ${redCollisions.join(', ')}.`:`RED ${cycleLabel} could not validate its tests after 3 attempts. ${redRetryFeedback.slice(0,550)} GREEN is blocked until the approved runner executes real tests.`);blocked.code='TDD_REPAIR_BLOCKED';throw blocked;}
    await progress('green',`TDD GREEN ${cycleLabel}: implementing the smallest change that passes the verified failing tests…`,cycleExtra);
    let greenPassed=false;
    let invalidLockedTest=null;
@@ -6867,8 +6894,8 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
      const scopedArgs={...promptArgs,rejectedManifestFeedback};
      const repairPrompt=recovering?developerTdd.greenRecoveryPrompt(scopedArgs):developerTdd.greenPrompt(scopedArgs);
      const scopeReminder='\nFINAL SCOPE CHECK: Generate ONLY features of the explicitly approved BR and selected acceptance criterion. The stack starter may contain sample tasks, to-do lists or café examples; those are NOT approved capabilities. Do not emit them or emoji. If the BR concerns person names, output only person-name-related changes and preserve protected contracts. Any rejected manifest must be regenerated from the BR, not repeated unchanged.';
-     const raw=await aiAnswer(target,repairPrompt+developerRoleGuide+(catalogHarness.phases[recovering?'repair':'green']||'')+scopeReminder,850000,{json:true,signal:abort.signal});check();
      try{
+      const raw=await recoverDeveloperManifest(repairPrompt+developerRoleGuide+(catalogHarness.phases[recovering?'repair':'green']||'')+scopeReminder,850000,{kind:'code',phase:recovering?'repair':'green',criterion:criterion.id,offset:attempt+manifestPass,maxAttempts:1});check();
       const candidate=developerTdd.guardManifest(raw,{kind:'code'});
       await assertDeveloperDesignSource(projectId,aiRoot(),designSource,repositoryReference);
       require('../../design-source-policy').guardVisualFiles(candidate.files,designSource);
@@ -6879,6 +6906,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
       result=candidate;
       break;
      }catch(error){
+      check();if(modelRecovery.terminal(error,abort.signal))throw error;
       rejectedManifestFeedback=`AI code manifest rejected: ${String(error.message||error).slice(0,1000)}`;
       await track(recovering?'repair':'green','failed',criterion.id,attempt+1,rejectedManifestFeedback,'manifest');
       await progress(recovering?'repair':'green',`TDD ${cycleLabel}: ${rejectedManifestFeedback.slice(0,245)}; ${manifestPass<2?'regenerating from approved BR':'manifest corrections exhausted'} (${manifestPass+1}/3 scope checks, GREEN attempt ${attempt+1}/${developerTdd.GREEN_MAX_ATTEMPTS})`,cycleExtra);
@@ -7032,8 +7060,15 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    newFeatures++;criterion.status='green-verified';record.steps.green=true;await save('refactor');check();
    await progress('refactor',`TDD REFACTOR ${cycleLabel}: improving implementation while preserving all passing tests…`,cycleExtra);
    const refSource=await developerBR.snapshotSource(run.worktree,35);
-   const refRaw=await aiAnswer(target,developerTdd.refactorPrompt({brText,source:refSource,criterion,approvedDesignHandoff})+developerRoleGuide+(catalogHarness.phases.refactor||''),500000,{json:true,signal:abort.signal});check();
-   const ref=developerTdd.guardManifest(refRaw,{kind:'refactor',allowEmpty:true});
+   let ref={files:[]};
+   try{
+    const refRaw=await recoverDeveloperManifest(developerTdd.refactorPrompt({brText,source:refSource,criterion,approvedDesignHandoff})+developerRoleGuide+(catalogHarness.phases.refactor||''),500000,{kind:'refactor',allowEmpty:true,phase:'refactor',criterion:criterion.id});check();
+    ref=developerTdd.guardManifest(refRaw,{kind:'refactor',allowEmpty:true});
+   }catch(error){
+    check();if(error.code!=='AI_MODEL_RECOVERY_EXHAUSTED')throw error;
+    await track('refactor','failed',criterion.id,3,'Optional refactor generation exhausted; verified GREEN source retained.','manifest');
+    await progress('refactor','Optional refactor skipped after bounded model recovery; keeping verified GREEN implementation.',cycleExtra);
+   }
    await assertDeveloperDesignSource(projectId,aiRoot(),designSource,repositoryReference);
    require('../../design-source-policy').guardVisualFiles(ref.files,designSource);
    if(ref.files.length){
@@ -7049,7 +7084,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    }
    criterion.status='complete';record.steps.refactor=true;await capture();await save('red');check();
   }
-  record.steps.red=true;record.steps.green=true;record.steps.refactor=true;record.status='criteria-complete';
+  record.lastFailedCriterion='';record.steps.red=true;record.steps.green=true;record.steps.refactor=true;record.status='criteria-complete';
   record.notes.push(`Criteria: ${criteria.length}, new implementations: ${newFeatures}, existing behavior verified: ${alreadyImplemented}.`);
   await save('tests');
   await progress('refactor',`TDD criteria complete: ${newFeatures} implemented, ${alreadyImplemented} verified as existing. Running final checks…`,{criteria});
