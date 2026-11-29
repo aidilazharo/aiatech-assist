@@ -1,0 +1,90 @@
+'use strict';
+// Shared numeric BR reservation foundation. All publishers must use the same
+// canonical Confluence page before numeric reservations can authorize writes.
+// The legacy publisher is not yet wired to this ledger.
+const crypto=require('node:crypto');
+const numeric=v=>typeof v==='string'&&/^[1-9][0-9]*$/.test(v);
+const rootPattern=/^BR-DRAFT-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/R-[0-9]{3,}$/i;
+const hash=v=>crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex');
+const sequence=v=>Number.isSafeInteger(v)&&v>=0;
+const MAX=10000,MARKER='ATGV-BR-NUMBER-LEDGER-V1:';
+function scope(jiraSite,jiraProjectId){
+ const url=new URL(jiraSite);
+ if(url.protocol!=='https:'||url.username||url.password||!numeric(jiraProjectId))throw Error('Invalid numeric Jira project scope.');
+ return hash([url.origin.toLowerCase(),jiraProjectId]);
+}
+function titleFor(projectScope){
+ if(!/^[a-f0-9]{64}$/.test(projectScope))throw Error('Invalid shared project scope.');
+ return 'ATGV · BR Number Ledger · '+projectScope;
+}
+function blank(projectScope,verifiedFloor){
+ titleFor(projectScope);
+ if(!sequence(verifiedFloor))throw Error('Verified legacy sequence floor is required.');
+ return {schema:1,projectScope,highWater:verifiedFloor,reservations:[]};
+}
+function validate(state,projectScope){
+ titleFor(projectScope);
+ if(!state||state.schema!==1||state.projectScope!==projectScope||!sequence(state.highWater)||
+  !Array.isArray(state.reservations)||state.reservations.length>MAX)throw Error('Invalid shared BR number ledger.');
+ const roots=new Set(),numbers=new Set();
+ for(const r of state.reservations){
+  if(!r||!rootPattern.test(r.root)||!sequence(r.number)||r.number<1||r.number>state.highWater||
+   roots.has(r.root)||numbers.has(r.number)||typeof r.actor!=='string'||!r.actor||
+   typeof r.at!=='string'||!Number.isFinite(Date.parse(r.at)))throw Error('Invalid or duplicate BR reservation.');
+  roots.add(r.root);numbers.add(r.number);
+ }
+ return state;
+}
+const brId=n=>'BR-'+String(n).padStart(3,'0');
+function allocate(state,{projectScope,roots,actor,verifiedFloor,at=new Date().toISOString()}){
+ validate(state,projectScope);
+ if(!Array.isArray(roots)||!roots.length||roots.length>100||roots.some(r=>typeof r!=='string'||!rootPattern.test(r))||
+  new Set(roots).size!==roots.length||typeof actor!=='string'||!actor||!sequence(verifiedFloor)||
+  typeof at!=='string'||!Number.isFinite(Date.parse(at)))throw Error('Invalid BR reservation request.');
+ const next=structuredClone(state);next.highWater=Math.max(next.highWater,verifiedFloor);
+ const byRoot=new Map(next.reservations.map(r=>[r.root,r]));
+ for(const root of roots){
+  if(byRoot.has(root))continue; // immutable reservation; never recycle or renumber
+  if(next.reservations.length>=MAX||!Number.isSafeInteger(next.highWater+1))throw Error('Shared BR number ledger capacity exhausted.');
+  const record={root,number:++next.highWater,actor,at};
+  next.reservations.push(record);byRoot.set(root,record);
+ }
+ validate(next,projectScope);
+ return {state:next,assignments:roots.map(root=>({root,brId:brId(byRoot.get(root).number)}))};
+}
+function encode(state){
+ validate(state,state.projectScope);
+ const raw=JSON.stringify(state);
+ if(Buffer.byteLength(raw)>768*1024)throw Error('Shared BR number ledger exceeds safe page size.');
+ return '<p>ATGV shared BR number reservations. Do not edit or reset.</p><p>'+MARKER+Buffer.from(raw).toString('base64')+'</p>';
+}
+function decode(page,{projectScope,spaceId,pageId}){
+ if(!numeric(String(pageId))||!numeric(String(spaceId))||String(page?.id)!==String(pageId)||
+  String(page?.spaceId)!==String(spaceId)||page.status!=='current'||page.title!==titleFor(projectScope)||
+  !Number.isSafeInteger(page.version?.number)||page.version.number<1)throw Error('Unverified canonical BR number ledger page.');
+ const matches=[...String(page.body?.storage?.value||'').matchAll(/ATGV-BR-NUMBER-LEDGER-V1:([A-Za-z0-9+/=]+)/g)];
+ if(matches.length!==1||matches[0][1].length>1100000)throw Error('Invalid shared BR number ledger marker.');
+ const raw=Buffer.from(matches[0][1],'base64');
+ if(raw.length>768*1024)throw Error('Shared BR number ledger exceeds safe page size.');
+ return {revision:page.version.number,state:validate(JSON.parse(raw.toString('utf8')),projectScope)};
+}
+// readPage/updatePage must use canonical, administrator-provisioned page and
+// Confluence compare-and-swap revision. Never automatically create a ledger,
+// assume an empty search is a lock, or retry an ambiguous write blindly.
+async function reserve({projectScope,spaceId,pageId,readPage,updatePage,identity,actor,roots,verifiedFloor}){
+ const locator={projectScope,spaceId,pageId};
+ const check=async()=>{const me=await identity();if(me?.me!==actor||me.scope!=='jira-confluence'||me.cached||me.offline)throw Error('Verified BA account changed.');};
+ await check();const current=decode(await readPage(pageId),locator);await check();
+ const next=allocate(current.state,{projectScope,roots,actor,verifiedFloor});
+ if(JSON.stringify(next.state)===JSON.stringify(current.state))return next.assignments;
+ await check();
+ // A conflict or network error is deliberately propagated; caller may reread
+ // the canonical ledger and explicitly retry with the same immutable roots.
+ await updatePage({pageId:String(pageId),title:titleFor(projectScope),bodyHtml:encode(next.state),version:current.revision});
+ await check();const saved=decode(await readPage(pageId),locator);await check();
+ if(saved.revision<=current.revision||saved.state.highWater<next.state.highWater||
+  next.state.reservations.some(r=>!saved.state.reservations.some(x=>x.root===r.root&&x.number===r.number&&x.actor===r.actor&&x.at===r.at)))
+  throw Error('Shared BR number reservation could not be verified. Do not publish.');
+ return next.assignments;
+}
+module.exports={scope,titleFor,blank,validate,allocate,encode,decode,reserve};
