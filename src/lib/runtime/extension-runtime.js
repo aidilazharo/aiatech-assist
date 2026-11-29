@@ -7182,9 +7182,25 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
  const epoch=activationEpoch;
  const check=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed during independent BR work.');};
  try{
-  await requireBAOwner('ba-discovery');check();
+  const settings=await getRoleSettings(registry,projectId);
+  if(!settings.enabled.includes('business-analyst'))throw Error('Business Analyst is disabled for this project.');
+  if(coordinationProvider()!=='jira-confluence')throw Error('Connect Jira and Confluence to use independent Business Requirements.');
+  check();
   const project=await registry.read(projectId),config=effectiveConfig(project),token=await getAtlassianToken(project);
-  const identity=async()=>{check();return sharedOwnershipSnapshot({force:true});};
+  // Independent creation depends on live identity and Confluence space
+  // permission, not the legacy single-cycle ownership reconciliation.
+  const identity=async()=>{
+   check();
+   const latestProject=await registry.read(projectId),latestConfig=effectiveConfig(latestProject);
+   const latestToken=await getAtlassianToken(latestProject);
+   if(latestToken!==token||baseAtlassian(latestConfig)!==baseAtlassian(config)||baseConfluence(latestConfig)!==baseConfluence(config)||
+      latestConfig.get('jira.email')!==config.get('jira.email')||latestConfig.get('jira.projectKey')!==config.get('jira.projectKey')||
+      latestConfig.get('confluence.spaceKey')!==config.get('confluence.spaceKey')||latestConfig.get('confluence.spaceId')!==config.get('confluence.spaceId'))
+    throw Error('Project connection changed. Reopen the independent BR workspace.');
+   if(!(await getRoleSettings(registry,projectId)).enabled.includes('business-analyst'))throw Error('Business Analyst is disabled for this project.');
+   const me=await requestJson(baseAtlassian(config)+'/rest/api/3/myself',{token,basicEmail:String(config.get('jira.email')||'').trim()});check();
+   return {me:String(me?.accountId||''),scope:'jira-confluence',cached:false,offline:false};
+  };
   const account=require('../../ba-independent-intake').verifyIdentity(await identity());
   const key='atgvAssist.baIndependentLast.'+projectId+'.'+sha(account).slice(0,32);
   const sourceVault=new ConfluenceSourceVault({registry,projectId,config,token});
@@ -12446,10 +12462,19 @@ async function handleDashboardMessage(msg){
         baNewRequests.add(projectId);
         let cancelled=false,failure='';
         try{
-        await requireBAOwner('ba-discovery');
-        const identity=await listOwnership();
-        if(!identity.me||identity.cached||identity.scope==='local')throw Error('Verify your Jira and Confluence identity before creating or restarting a BR.');
-        if(msg.command==='createBusinessRequirements'&&msg.independentOnly===true&&identity.scope==='jira-confluence'){
+        if(msg.command==='createBusinessRequirements'&&msg.independentOnly===true&&coordinationProvider()==='jira-confluence'){
+         await openIndependentBACycles(projectId,{createImmediately:true,openUpload:!!msg.openUploadImmediately});
+         break;
+        }
+        let identity;
+        try{
+         await requireBAOwner('ba-discovery');
+         identity=await listOwnership();
+         if(!identity.me||identity.cached||identity.offline||identity.scope==='local')throw Error('Verify your Jira and Confluence identity before creating or restarting a BR.');
+        }catch(error){
+         // A legacy coordination failure must not be a project-wide creation
+         // lock. The independent path performs its own live identity checks.
+         if(msg.command!=='createBusinessRequirements'||coordinationProvider()!=='jira-confluence')throw error;
          await openIndependentBACycles(projectId,{createImmediately:true,openUpload:!!msg.openUploadImmediately});
          break;
         }
