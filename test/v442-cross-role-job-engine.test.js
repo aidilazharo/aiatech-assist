@@ -218,3 +218,24 @@ test('completed jobs clear blank errors and aborts are cancelled rather than fai
  const cancelled=await engine.finish('tech-cockpit',second.id,Object.assign(Error('Cancelled'),{name:'AbortError'}));
  assert.equal(cancelled.status,'cancelled');assert.notEqual(cancelled.progress,100);
 });
+
+test('legacy ambiguous preview completion is quarantined, not classified as a failure',async t=>{
+ const fsp=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
+ const root=await fsp.mkdtemp(path.join(os.tmpdir(),'atgv-legacy-job-'));
+ const {DurableWorkflowEngine}=require('../src/atgv-job-engine');
+ const engine=new DurableWorkflowEngine({root,preferSqlite:false});
+ t.after(async()=>{await engine.drainAndClose();await fsp.rm(root,{recursive:true,force:true});});
+ const job=await engine.begin('tech-cockpit',{command:'developerBrPreviewDraft'});
+ await engine.transaction('tech-cockpit',rows=>{
+  Object.assign(rows.find(row=>row.id===job.id),{status:'completed',phase:'completed',progress:100,error:'Unknown error',completedAt:'2026-11-29T00:00:00.000Z'});
+  return {changed:true};
+ });
+ const clean=await engine.begin('tech-cockpit',{command:'developerBrPreviewDraft'});
+ await engine.finish('tech-cockpit',clean.id);
+ const records=await engine.recover('tech-cockpit');
+ const legacy=records.find(row=>row.id===job.id);
+ assert.equal(legacy.status,'reconcile-required');assert.equal(legacy.phase,'legacy-outcome-unverified');
+ assert.equal(legacy.legacyCompletion.status,'completed');assert.equal(legacy.legacyCompletion.progress,100);
+ assert.equal(records.find(row=>row.id===clean.id).status,'completed');
+ await assert.rejects(engine.requestRetry('tech-cockpit',job.id),/automatic replay is unsafe/);
+});
