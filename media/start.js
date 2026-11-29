@@ -1224,7 +1224,7 @@ function updateState(msg){
        !focused?.closest('#projectView')&&!focused?.closest('#settingsView'))openProject(editingId,null,{refresh:true});
     else renderTechStacks();
   }
-  if(opening.phase==='open'){
+  if(opening.phase==='open'&&!startupReturnToConnections){
     if(!workspaceOpened){workspaceOpened=true;gateBusy=false;gateError='';document.body.classList.remove('gate-mode');renderSidebarRole();navigate('sdlc-roles');}
     if(restoreLibraryAfterVendorSync&&workspaceOpened){restoreLibraryAfterVendorSync=false;if(canUseLibraryStudio())navigate('library');}
   }else if(view!=='settings'&&view!=='project'){
@@ -10178,7 +10178,7 @@ function syncRequiredLibraryGate(){
  if(!modal)return;
  const required=libraryGateRequired();
  if(!required){if(modal.open)modal.close();requiredLibraryRecovering=false;requiredLibraryError='';return;}
- if(view==='settings'&&requiredLibraryRecovering){if(modal.open)modal.close();return;}
+ if(startupReturnToConnections&&startupSetupRequired){if(modal.open)modal.close();return;}
  if(!modal.open)modal.showModal();
  $('requiredLibraryPull').disabled=requiredLibraryPulling||!!catalogState?.busy;
  $('requiredLibrarySettings').disabled=requiredLibraryPulling;
@@ -10189,7 +10189,9 @@ document.body.appendChild($('requiredLibraryModal'));
 $('requiredLibraryModal').addEventListener('cancel',event=>event.preventDefault());
 $('requiredLibrarySettings').addEventListener('click',()=>{
  if(requiredLibraryPulling)return;
- requiredLibraryRecovering=true;$('requiredLibraryModal').close();navigate('settings','library-recovery');
+ requiredLibraryRecovering=true;startupReturnToConnections=true;startupPage=1;startupSetupRequired=true;
+ $('requiredLibraryModal').close();showGate();showStartupStep(true);
+ if(startupConnectionVerified||startupConnectionTestFinished)$('startupEditConnections').focus();else $('startupJiraUrl').focus();
 });
 $('requiredLibraryPull').addEventListener('click',()=>{
  if(!libraryGateRequired()||requiredLibraryPulling||catalogState?.busy)return;
@@ -10198,7 +10200,7 @@ $('requiredLibraryPull').addEventListener('click',()=>{
  send('catalogPull',{requiredLibrary:true});
 });
 window.addEventListener('atgv:viewchange',()=>{
- if(view!=='settings')requiredLibraryRecovering=false;
+ if(!startupReturnToConnections)requiredLibraryRecovering=false;
  syncRequiredLibraryGate();
  if(workspaceFolderAvailable&&(workspaceOpened||!startupSetupRequired)&&!requiredLibraryPulling)
   send('libraryGateCheck',{requestId:++libraryGateCheckSequence});
