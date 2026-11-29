@@ -16,6 +16,13 @@ const now=()=>new Date().toISOString();
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const prefix=project=>'ATGV · BR Cycle · '+project+' · ';
 const titleFor=(project,id)=>prefix(project)+id;
+// The same Jira project/Confluence space must have one shared namespace,
+// regardless of local project slug, Jira project name/key or user's machine.
+function sharedProjectId(jiraSite,jiraProjectId,confluenceSite,spaceId){
+ const origin=value=>{const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password)throw Error('Invalid Atlassian site identity.');return u.origin.toLowerCase();};
+ if(!PAGE.test(String(jiraProjectId))||!PAGE.test(String(spaceId)))throw Error('Verified numeric Jira project and Confluence space IDs required.');
+ return 'shared-'+digest(JSON.stringify([origin(jiraSite),String(jiraProjectId),origin(confluenceSite),String(spaceId)])).slice(0,40);
+}
 function answersOf(input={}){
  if(!input||typeof input!=='object'||Array.isArray(input))throw Error('Invalid discovery answers.');
  return Object.fromEntries(QUESTIONS.map(([key])=>{
@@ -28,7 +35,7 @@ function blank(projectId,ownerId,uuid=crypto.randomUUID){
  if(!PROJECT.test(projectId)||!ownerId)throw Error('Invalid project or owner.');
  const id='BR-DRAFT-'+uuid();
  if(!ID.test(id))throw Error('Invalid cycle ID.');
- return {schema:1,projectId,id,ownerId,createdBy:ownerId,createdAt:now(),updatedAt:now(),title:'New Business Requirements',source:null,answers:answersOf(),review:null,requirements:[],transfer:null,history:[]};
+ return {schema:1,projectId,id,ownerId,createdBy:ownerId,createdAt:now(),updatedAt:now(),title:'New Business Requirements',source:null,sourceHistory:[],answers:answersOf(),review:null,requirements:[],transfer:null,history:[]};
 }
 function status(s){
  if(!s.source)return 'Upload';
@@ -54,6 +61,7 @@ function validate(s,projectId,id){
  answersOf(s.answers);
  if(s.source&&(!SHA.test(s.source.checksum)||!/^source-[a-f0-9]{64}\.(pdf|docx|xlsx)$/.test(s.source.attachment)||
   !s.source.attachment.startsWith('source-'+s.source.checksum+'.')||typeof s.source.name!=='string'))throw Error('Invalid source identity.');
+ if(s.sourceHistory!==undefined&&(!Array.isArray(s.sourceHistory)||s.sourceHistory.length>50||s.sourceHistory.some(x=>!x||!SHA.test(x.checksum)||!/^source-[a-f0-9]{64}\.(pdf|docx|xlsx)$/.test(x.attachment)||!x.attachment.startsWith('source-'+x.checksum+'.')||typeof x.name!=='string')))throw Error('Invalid prior source identity.');
  if(s.transfer&&(s.transfer.from!==s.ownerId||typeof s.transfer.to!=='string'||!s.transfer.to||s.transfer.to===s.ownerId))throw Error('Invalid transfer state.');
  if(s.review&&(typeof s.review.text!=='string'||!s.review.text.trim()||s.review.text.length>60000||typeof s.review.confirmed!=='boolean'))throw Error('Invalid review.');
  if(s.requirements.length){
@@ -107,6 +115,13 @@ function change(s,actor,action,payload={}){
   case 'upload':
    if(next.source)throw Error('This BR already has a source. Source replacement is not yet supported in independent cycles.');
    next.source=payload.source;next.title=payload.source.name.slice(0,220);next.answers=answersOf();invalidate(next);break;
+  case 'replace-source':
+   if(!next.source)throw Error('Upload a source first.');
+   if(next.source.checksum===payload.source.checksum)throw Error('The replacement has identical bytes; existing BR is unchanged.');
+   if((next.sourceHistory||[]).length>=50)throw Error('Source history limit reached; existing history preserved.');
+   next.sourceHistory=[...(next.sourceHistory||[]),{...next.source,replacedAt:now(),replacedBy:actor}];
+   next.source=payload.source;next.title=payload.source.name.slice(0,220);
+   next.answers=answersOf();invalidate(next);break;
   case 'discovery':
    if(!next.source)throw Error('Upload a verified source first.');
    next.answers=answersOf(payload.answers);invalidate(next);break;
@@ -168,21 +183,23 @@ class CycleStore{
   await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
   return this.read(pageId);
  }
- async attach(pageId,revision,filename,bytes,expectedActor=''){
+ async attach(pageId,revision,filename,bytes,expectedActor='',{replace=false}={}){
   const actor=await this.actor();if(expectedActor&&actor!==expectedActor)throw Error('Verified account changed during source selection.');
   const row=await this.read(pageId);
   if(row.revision!==revision)throw Error('This BR changed before source upload.');
   assertWritable(row.state,actor);
-  if(row.state.source)throw Error('This BR already has a source.');
+  if(row.state.source&&!replace)throw Error('This BR already has a source.');
+  if(replace&&!row.state.source)throw Error('Upload a source first.');
   const name=path.basename(String(filename||'')),ext=path.extname(name).toLowerCase();
   if(!['.pdf','.docx','.xlsx'].includes(ext)||!Buffer.isBuffer(bytes)||bytes.length<10||bytes.length>12*1024*1024||name.length>220)throw Error('Select one valid Word, PDF or Excel file of 12 MB or less.');
   const checksum=digest(bytes),attachment='source-'+checksum+ext;
+  if(replace&&row.state.source.checksum===checksum)throw Error('The replacement has identical bytes; existing BR is unchanged.');
   const matches=(await this.attachments(pageId)).filter(x=>x.title===attachment);
   if(matches.length>1)throw Error('Duplicate source attachment; inspect this BR only.');
   const entry=matches[0]||await this.upload(pageId,attachment,bytes);
   const verified=await this.download(pageId,entry,checksum);
   if(!Buffer.isBuffer(verified)||!verified.equals(bytes))throw Error('Source bytes could not be verified.');
-  return this.save(pageId,revision,'upload',{source:{name,checksum,attachment}},actor);
+  return this.save(pageId,revision,replace?'replace-source':'upload',{source:{name,checksum,attachment}},actor);
  }
  async original(row){
   await this.actor();
@@ -197,4 +214,4 @@ class CycleStore{
   return bytes;
  }
 }
-module.exports={CycleStore,blank,body,decode,change,status,progress,assertWritable,answersOf,titleFor,prefix};
+module.exports={CycleStore,blank,body,decode,change,status,progress,assertWritable,answersOf,titleFor,prefix,sharedProjectId};
