@@ -413,8 +413,8 @@ async function prepareVendorAssets({syncIfMissing=false}={}){
     let activeRoot=active?.checkout||active?.root;
     const hasBundle=activeRoot&&fsSync.existsSync(path.join(activeRoot,...catalogVendorLibraries.MANIFEST.split('/')));
     if(syncIfMissing&&!installedVendorAssets&&!hasBundle&&catalogConfig().repositoryUrl){
-      const config=catalogConfig(),token=await catalogToken(config,{interactive:false});
-      await sdlcCatalog.syncGitWorkspace(config,token,workspace,storageRoot);
+      const resolved=await resolveLibrarySource(catalogConfig(),{interactive:false,accept:async ({config,token,remote,fallback})=>sdlcCatalog.syncGitWorkspace(config,token,workspace,storageRoot,{expectedSha:remote.sha,allowApprovedFallback:true})});
+      await persistConnectionSettings({library:resolved.config});
       active=await sdlcCatalog.activeRoot(workspace);
       activeRoot=active?.checkout||active?.root;
     }
@@ -435,19 +435,34 @@ function catalogConfig(){
  // A previously verified public fallback is allowed, but never forward the private PAT to it.
  return librarySourceFallback.selectedConfig(saved,sdlcCatalog.normalizeConfig);
 }
-async function catalogToken(config,{interactive=false,enteredToken=''}={}){
-  if(config.authentication==='public')return '';
-  if(config.authentication==='token'){
-    const token=String(enteredToken||'').trim()||await context.secrets.get('atgvAssist.sdlcCatalogToken');
-    if(!token)throw Error('Configure a read-only GitHub token before testing or pulling the Library.');
-    return token;
-  }
-  const session=await workspaceGithubSession(interactive);
-  if(!session?.accessToken)throw Error('Sign in to GitHub using VS Code, or choose a read-only personal access token.');
-  return session.accessToken;
+// The Library shares the saved extension GitHub account on github.com.
+ // Independently configured Library PATs remain supported. Never forward tokens to public fallback.
+async function catalogTokenCandidates(config,{interactive=false,enteredToken=''}={}){
+ if(config.authentication==='public')return [''];
+ const tokens=[];
+ const add=value=>{const token=String(value||'').trim();if(token&&!tokens.includes(token))tokens.push(token);};
+ add(enteredToken);
+ if(config.authentication==='token'){
+  add(await context.secrets.get('atgvAssist.sdlcCatalogToken'));
+ }
+ // Only reuse the account credential bound to the public GitHub API endpoint.
+ // Project-scoped and GitHub Enterprise credentials must not leak into distribution requests.
+ try{
+  const identity=globalCredentialEndpoint('github');
+  if(identity.endpoint==='https://api.github.com')add(await readToken(globalSecretKey('github'),identity));
+ }catch{/* Missing, stale or differently bound credentials do not block other sources. */}
+ if(config.authentication==='github'||!tokens.length){
+  try{add((await workspaceGithubSession(interactive))?.accessToken);}catch{}
+ }
+ if(config.authentication==='github')add(await context.secrets.get('atgvAssist.sdlcCatalogToken'));
+ if(!tokens.length)throw Error('No saved GitHub credential is available for the private Library. Test and save GitHub connections, or try the public source.');
+ return tokens;
 }
-async function resolveLibrarySource(config,{interactive=false,onFallback=()=>{},retryBoth=false,accept=null}={}){
- return librarySourceFallback.resolve(config,{tokenFor:c=>catalogToken(c,{interactive}),remoteVersion:sdlcCatalog.remoteVersion,normalize:sdlcCatalog.normalizeConfig,onFallback,retryBoth,accept});
+async function catalogToken(config,options={}){
+ return (await catalogTokenCandidates(config,options))[0];
+}
+async function resolveLibrarySource(config,{interactive=false,onFallback=()=>{},retryBoth=true,accept=null}={}){
+ return librarySourceFallback.resolve(config,{tokenFor:c=>catalogTokenCandidates(c,{interactive}),remoteVersion:sdlcCatalog.remoteVersion,normalize:sdlcCatalog.normalizeConfig,onFallback,retryBoth,accept});
 }
 async function refreshUxFrameworkCatalog(workspace, projectId, { force = false, interactive = false } = {}) {
   if (!workspace || !projectId) return;
@@ -579,7 +594,7 @@ if((installed?.offline||installed?.sha&&/^[a-f0-9]{40}$/.test(installed.sha))&&A
    }
  }
  const updateAvailable=!!installed&&libraryUpdateVersion.compareInstalledRelease(installed,catalogRemote).available;
- return {config,installed,activeVerified,startupProceedApproved:startupSessionProceedApproved,roleSkillDescriptions,roleSkillIdentifiers,roleSkillOptions,roleSkillSelections,remote:catalogRemote,updateAvailable,lastCheck:catalogLastCheck,error:catalogLastError,busy:catalogBusy,credentialSaved:!!(await context.secrets.get('atgvAssist.sdlcCatalogToken')),readOnly:true};
+ return {config,installed,activeVerified,startupProceedApproved:startupSessionProceedApproved,roleSkillDescriptions,roleSkillIdentifiers,roleSkillOptions,roleSkillSelections,remote:catalogRemote,updateAvailable,lastCheck:catalogLastCheck,error:catalogLastError,busy:catalogBusy,credentialSaved:config.authentication!=='public'&&!!(await catalogToken(config,{interactive:false}).catch(()=>'')),readOnly:true};
 }
 async function catalogCheck({interactive=false}={}){
  if(catalogBusy)return;
@@ -1946,8 +1961,7 @@ async function storedStartupVerification(){
    readToken(globalSecretKey('atlassian'),globalCredentialEndpoint('atlassian')),
    readToken(globalSecretKey('github'),globalCredentialEndpoint('github'))
   ]);
-  const libraryToken=await context.secrets.get('atgvAssist.sdlcCatalogToken');
-  if(!atlassian||String(github||'')!==String(libraryToken||'')||proof.tokenDigest!==sha(atlassian+'\\0'+(github||'')))return null;
+  if(!atlassian||proof.tokenDigest!==sha(atlassian+'\\0'+(github||'')))return null;
   return {signature};
  }catch{return null;}
 }
@@ -10595,7 +10609,7 @@ async function handleDashboardMessage(msg){
       case 'catalogSave':{
         const config=sdlcCatalog.normalizeConfig({...msg.config,repositoryUrl:startupLibraryRepository(),ref:'main'});
         if(!config.repositoryUrl)throw Error('Enter the central GitHub Library repository URL.');
-        if(config.authentication==='token'&&!String(msg.token||'').trim()&&!await context.secrets.get('atgvAssist.sdlcCatalogToken'))throw Error('Enter a read-only GitHub token.');
+        if(config.authentication==='token')await catalogToken(config,{enteredToken:msg.token,interactive:false});
         if(config.authentication==='token'&&String(msg.token||'').trim())await context.secrets.store('atgvAssist.sdlcCatalogToken',String(msg.token).trim());
         if(config.authentication==='public')await context.secrets.delete('atgvAssist.sdlcCatalogToken');
         await persistConnectionSettings({library:config,setupComplete:false});
