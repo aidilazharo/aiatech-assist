@@ -84,6 +84,10 @@
     if(workspace&&!workspace.classList.contains('hidden')&&element&&!element.classList.contains('hidden'))
       element.scrollIntoView({behavior:'smooth',block:'start'});
   }
+  function viewBusinessRequirements(){
+    if(role!=='business-analyst'||!project||!root())return;
+    window.dispatchEvent(new CustomEvent('atgv:mywork-open-task',{detail:{projectId:project,roleId:role,target:'ba-overview'}}));
+  }
   function actionButtons(label,kind=''){
     const list=byId('atgvMyWorkAiActions');if(!list)return;
     list.replaceChildren();
@@ -94,13 +98,14 @@
     primary.addEventListener('click',()=>{
       if(role==='business-analyst'&&kind==='new')window.dispatchEvent(new CustomEvent('atgv:mywork-open-task',{detail:{projectId:project,roleId:role,target:'new-business-requirements'}}));
       else if(role==='business-analyst'&&kind==='transfer'){if(typeof send==='function')send('baOwnersRefresh');navigateToWork();}
+      else if(role==='business-analyst'&&(kind==='view'||!kind||/^view business requirements?$/i.test(primary.textContent)))viewBusinessRequirements();
       else navigateToWork();
     });
     list.append(primary);
     if(role==='business-analyst'){
       if(kind==='new'){
         const view=document.createElement('button');view.type='button';view.className='atgv-mywork-ai-button';
-        view.textContent='View Business Requirements';view.addEventListener('click',()=>navigateToWork());list.append(view);
+        view.textContent='View Business Requirements';view.addEventListener('click',viewBusinessRequirements);list.append(view);
       }else{
         // Always expose the independent new-cycle action, even during the
         // ownership check or when the current source belongs to someone else.
@@ -110,9 +115,6 @@
         create.addEventListener('click',()=>window.dispatchEvent(new CustomEvent('atgv:mywork-open-task',{detail:{projectId:project,roleId:role,target:'new-business-requirements'}})));
         if(kind==='view'||!kind)list.prepend(create);else list.append(create);
       }
-      const independent=document.createElement('button');independent.type='button';independent.className='atgv-mywork-ai-button';independent.textContent='Select BR';
-      independent.addEventListener('click',()=>window.dispatchEvent(new CustomEvent('atgv:mywork-open-task',{detail:{projectId:project,roleId:role,target:'independent-business-requirements'}})));
-      list.append(independent);
     }
     const again=document.createElement('button');
     again.type='button';again.textContent='Review again';

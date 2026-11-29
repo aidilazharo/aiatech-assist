@@ -99,13 +99,13 @@ test('BA actions are available immediately and guidance updates after a scoped r
   assert.equal(f.nodes.get('atgvMyWorkAi').dataset.state,'thinking');
   assert.equal(f.nodes.get('atgvMyWorkAiContent').hidden,false);
   assert.deepEqual(actions.children.map(button=>button.textContent),[
-    'New Business Requirements','View Business Requirements','Independent BRs','Review again'
+    'New Business Requirements','View Business Requirements','Review again'
   ]);
-  actions.children[2].onclick();
+  actions.children[1].onclick();
   assert.equal(f.events.length,1);
   assert.equal(f.events[0].type,'atgv:mywork-open-task');
   assert.deepEqual({...f.events[0].detail},{
-    projectId:'project-one',roleId:'business-analyst',target:'independent-business-requirements'
+    projectId:'project-one',roleId:'business-analyst',target:'ba-overview'
   });
   assert.equal(f.sent.length,0);
   assert.equal(f.timers.fire(300),true);
@@ -117,13 +117,13 @@ test('BA actions are available immediately and guidance updates after a scoped r
   assert.equal(f.nodes.get('atgvMyWorkAiContent').hidden,false);
   assert.equal(f.nodes.get('atgvMyWorkAiText').textContent,'Complete the 12 discovery questions.');
   assert.deepEqual(actions.children.map(button=>button.textContent),[
-    'New Business Requirements','Open Business Requirements','Independent BRs','Review again'
+    'New Business Requirements','Open Business Requirements','Review again'
   ]);
   assert.equal(f.nodes.get('atgvMyWorkAi').dataset.state,'success');
   assert.equal(f.timers.fire(1250),true);
   assert.equal(f.nodes.get('atgvMyWorkAi').dataset.state,'complete');
   actions.children[1].onclick();
-  assert.ok(f.calls.includes('navigate:discovery'));
+  assert.equal(f.events.at(-1).detail.target,'ba-overview');
 });
 test('AI suggestions open Role Workspace for non-BA roles and do not scroll hidden work sections',()=>{
  const f=fixture();
@@ -148,7 +148,7 @@ test('all roles have grounded suggestions when no provider response arrives',()=
     const buttons=f.nodes.get('atgvMyWorkAiActions').children;
     if(roleId==='business-analyst'){
       assert.deepEqual(buttons.map(button=>button.textContent),[
-        'New Business Requirements','View Business Requirements','Independent BRs','Review again'
+        'New Business Requirements','View Business Requirements','Review again'
       ],roleId);
     }else{
       assert.equal(buttons.length,2,roleId);
@@ -181,4 +181,30 @@ test('AI calls are read-only and scoped to visible role work',()=>{
   assert.match(host,/The AI cannot invoke commands/);
   assert.match(packageJson.version,/^\d+\.\d+\.\d+$/);
   assert.equal(packageJson.atgvDisplayVersion,packageJson.version);
+});
+
+test('BA briefing View Business Requirements opens unfiltered All Jira Project Items, not the editor',()=>{
+ const f=fixture();f.update(sample());f.timers.fire(300);
+ f.reply({type:'roleAiSuggestion',projectId:'project-one',roleId:'business-analyst',requestId:1,message:'No BRs in progress.',actionLabel:'New Business Requirements',actionKind:'new',error:false});
+ const buttons=f.nodes.get('atgvMyWorkAiActions').children;
+ assert.deepEqual(buttons.map(b=>b.textContent),['New Business Requirements','View Business Requirements','Review again']);
+ buttons[1].onclick();
+ assert.equal(f.events.at(-1).detail.target,'ba-overview');
+ assert.equal(f.events.at(-1).detail.projectId,'project-one');
+ buttons[0].onclick();assert.equal(f.events.at(-1).detail.target,'new-business-requirements');
+ const route=start.slice(start.indexOf("window.addEventListener('atgv:mywork-open-task'"),start.indexOf("window.addEventListener('atgv:mywork-switch-role'"));
+ assert.match(route,/detail\.projectId!==activeId/);
+ assert.match(route,/target==='ba-overview'/);
+ assert.match(route,/navigate\('ba-overview'\)/);
+ assert.match(route,/baJiraBrFilter.*baJiraTypeFilter.*baJiraStatusFilter.*baJiraRoleFilter/);
+ assert.match(route,/baJiraView='list';renderBAJiraInventory\(\)/);
+ assert.doesNotMatch(ui,/textContent='(?:Independent BRs|Select BR)'/);
+});
+test('BA resume and transfer still open the existing BR workflow',()=>{
+ for(const [kind,label] of [['resume','Resume Business Requirements'],['transfer','Review Transfer']]){
+  const f=fixture();f.update(sample());f.timers.fire(300);
+  f.reply({type:'roleAiSuggestion',projectId:'project-one',roleId:'business-analyst',requestId:1,message:'Continue.',actionLabel:label,actionKind:kind,error:false});
+  f.nodes.get('atgvMyWorkAiActions').children[0].onclick();
+  assert.ok(f.calls.includes('navigate:discovery'));
+ }
 });

@@ -1464,8 +1464,15 @@ window.addEventListener('atgv:mywork-open-task',event=>{
  if(!workspaceOpened||!activeId||view!=='myWork'||
     detail.projectId!==activeId||detail.roleId!==selectedRole||
     !visibleRoles().some(item=>item.id===selectedRole))return;
- if(target==='independent-business-requirements'){
-  if(selectedRole==='business-analyst')send('baIndependentWorkspace',{projectId:activeId,roleId:selectedRole});
+ if(target==='ba-overview'){
+  if(selectedRole!=='business-analyst')return;
+  navigate('ba-overview');
+  if(view!=='baOverview')return;
+  for(const id of ['baJiraBrFilter','baJiraTypeFilter','baJiraStatusFilter','baJiraRoleFilter']){
+   const filter=$(id);if(filter)filter.value='';
+  }
+  baJiraView='list';renderBAJiraInventory();
+  $('baJiraInventorySection')?.scrollIntoView({block:'start',behavior:'smooth'});
   return;
  }
  if(target==='new-business-requirements'){
