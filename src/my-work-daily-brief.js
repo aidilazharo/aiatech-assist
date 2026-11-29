@@ -87,7 +87,7 @@ function baNext({register={},ownership,accountId,cycleKey='',writable=false,publ
  if(writable&&!published&&(pending.length||sourceOwned&&hasSource||owned.length&&hasSource))
   return result('resume',pending.length?'Resume '+clean(pending[0].id,40)+' and continue its requirements workflow.':'Resume your Business Requirements and continue the next milestone.','Resume Business Requirements',personal);
  if(!writable&&!published&&(hasSource||active.length))
-  return result('view','You have no editable Business Requirements. The shared cycle is unfinished or not yet synchronized; refresh it before starting a new cycle.','View Business Requirements');
+  return result('view','The legacy BR is read-only or needs synchronization. Create a separate BR or open Independent BRs without changing the existing cycle.','View Business Requirements');
  return result('new','You have no Business Requirements in progress. Create a new Business Requirement to begin.','New Business Requirements');
 }
 function build({
