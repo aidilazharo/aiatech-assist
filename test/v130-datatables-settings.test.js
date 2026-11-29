@@ -55,7 +55,8 @@ test('Jira published, preview, overview and My Work use DataTables',()=>{
 });
 
 test('mandatory Library recovery opens extension settings only, without exposing project work',()=>{
- assert.match(js,/requiredLibraryRecovering=true;\$\('requiredLibraryModal'\)\.close\(\);navigate\('settings','library-recovery'\)/);
+ assert.match(js,/requiredLibraryRecovering=true;startupReturnToConnections=true;startupPage=1;startupSetupRequired=true;/);
+ assert.match(js,/\$\('requiredLibraryModal'\)\.close\(\);showGate\(\);showStartupStep\(true\)/);
  const begin=js.indexOf("if(destination==='settings'){"),end=js.indexOf("\n  if(destination==='library')",begin);
  assert.ok(begin>=0&&end>begin);
  const route=js.slice(begin,end),calls=[];
