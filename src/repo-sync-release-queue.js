@@ -12,7 +12,7 @@ function identity(source,destination,prNumber,tag){
  if(!Number.isSafeInteger(prNumber)||prNumber<1||prNumber>1000000000)throw Error('Invalid destination PR number.');
  return destination.name.toLowerCase()+'#'+prNumber+':'+tag;
 }
-function createQueue({preferences,secrets,onLog=()=>{},onChange=()=>{},request=api.githubRequest,publish=publisher.publish}){
+function createQueue({preferences,secrets,sharedCredential=async()=>'',workspaceScope=()=>'',onLog=()=>{},onChange=()=>{},request=api.githubRequest,publish=publisher.publish}){
  let ticking=false,serial=Promise.resolve();
  const rows=()=>{const value=preferences?.get?.(KEY,[]);return Array.isArray(value)?value:[];};
  const save=fn=>{
@@ -22,9 +22,9 @@ function createQueue({preferences,secrets,onLog=()=>{},onChange=()=>{},request=a
   });
   serial=work.catch(()=>{});return work;
  };
- async function enqueue({source,destination,prNumber,tag}){
+ async function enqueue({source,destination,prNumber,tag,sharedSource=false,sharedDestination=false}){
   const id=identity(source,destination,prNumber,tag);
-  await save(items=>items.some(x=>x.id===id)?items:[...items,{id,source:source.name,destination:destination.name,prNumber,tag,status:'awaiting-merge'}]);
+  await save(items=>items.some(x=>x.id===id)?items:[...items,{id,source:source.name,destination:destination.name,prNumber,tag,status:'awaiting-merge',...(sharedSource||sharedDestination?{sharedSource,sharedDestination,workspaceScope:workspaceScope()}: {})}]);
  }
  async function set(id,patch){await save(items=>items.map(x=>x.id===id?{...x,...patch}:x));}
  async function tick(){
@@ -36,8 +36,9 @@ function createQueue({preferences,secrets,onLog=()=>{},onChange=()=>{},request=a
     try{
      const source=githubUrl('https://github.com/'+job.source),destination=githubUrl('https://github.com/'+job.destination);
      if(identity(source,destination,job.prNumber,job.tag)!==job.id)throw Error('Invalid queued release identity.');
-     sourcePat=await secrets?.get?.(secretKey('Source',source));
-     destPat=await secrets?.get?.(secretKey('Destination',destination));
+     if((job.sharedSource||job.sharedDestination)&&(!job.workspaceScope||job.workspaceScope!==workspaceScope()))continue;
+     sourcePat=job.sharedSource?await sharedCredential():await secrets?.get?.(secretKey('Source',source));
+     destPat=job.sharedDestination?await sharedCredential():await secrets?.get?.(secretKey('Destination',destination));
      if(!sourcePat||!destPat)throw Error('Saved Source and Destination PATs are required. Reconnect in Workspace.');
      const result=await request(destination,destPat,'GET','/pulls/'+job.prNumber);
      if(result.status!==200)throw Error('Cannot check destination PR (HTTP '+result.status+').');
