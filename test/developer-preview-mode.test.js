@@ -76,7 +76,7 @@ test('initial preview retries invalid manifests before any generated file is wri
  const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
  const run=host.slice(host.indexOf('async function runDeveloperDraftPreview('),host.indexOf('async function runDeveloperBrAutomation('));
  assert.match(run,/for\(let attempt=0;attempt<3;attempt\+\+\)/);
- assert.match(run,/try\{\s*manifest=developerTdd\.guardManifest\(raw,\{kind:'code'\}\);[^]*?\}catch\(error\)\{[^]*?draft\.manifestFeedback\(raw,error\)[^]*?continue;/);
+ assert.match(run,/try\{\s*raw=focused[^]*?manifest=developerTdd\.guardManifest\(raw,\{kind:'code'\}\);[^]*?\}catch\(error\)\{[^]*?draft\.manifestFeedback\(raw,error\)[^]*?continue;/);
  assert.ok(run.indexOf('draft.manifestFeedback')<run.indexOf('await developerBR.writeGenerated'));
  assert.doesNotMatch(run,/guardManifest\(raw,\{kind:'code',allowEmpty:true\}/);
 });
@@ -156,4 +156,13 @@ test('bounded preview recovery rejects empty standalone plans and protected path
  const base={prompt:'Person names CRUD',mode:'full',guard};
  await assert.rejects(preview.recoverSourceManifest({...base,request:async()=>JSON.stringify({summary:'nothing',paths:[]})}),/1–32/);
  await assert.rejects(preview.recoverSourceManifest({...base,request:async()=>JSON.stringify({summary:'bad',paths:['../secret.js']})}),/Unsafe/);
+});
+
+test('preview failures and cancellation reach the durable workflow journal',()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+ const run=host.slice(host.indexOf('async function runDeveloperDraftPreview('),host.indexOf('async function runDeveloperBrAutomation('));
+ assert.match(run,/const focused=attempt>0&&focusNext&&rejectedFiles\.length>0/);
+ assert.match(run,/focusNext=focused&&rejectedFiles\.length>0/);
+ assert.match(run,/return \{status:run\.status,error:abort\.signal\.aborted\?Object\.assign\(Error\('Draft preview cancelled\.'\),\{name:'AbortError'\}\):error\}/);
+ assert.match(host,/case 'developerBrPreviewDraft':\{const outcome=await runDeveloperDraftPreview[^]*?if\(outcome\?\.error\)atgvJobError=outcome\.error;break;\}/);
 });
