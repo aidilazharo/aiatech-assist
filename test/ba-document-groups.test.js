@@ -24,12 +24,13 @@ test('separate document panels appear above Jira items, start collapsed and reta
  const root=path.join(__dirname,'..'),html=fs.readFileSync(path.join(root,'src/lib/webview/dashboard-html.js'),'utf8'),ui=fs.readFileSync(path.join(root,'media/start.js'),'utf8');
  assert.ok(html.indexOf('id="baDocumentGroupsSection"')<html.indexOf('id="baJiraInventorySection"'));
  assert.doesNotMatch(html,/>Select BR<\/button>/);
+ assert.match(html,/<h2 id="baDocumentGroupsTitle">Business Requirements<\/h2>/);
  assert.match(ui,/renderBADocumentGroups\(groups,combined.refs,inScope\?jiraInventoryItems:\[\]\)/);
  const renderer=ui.slice(ui.indexOf('function renderBADocumentGroups('),ui.indexOf('function renderBAJiraInventory()'));
  const makeNode=tag=>({tag,children:[],dataset:{},append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[]},setAttribute(){},addEventListener(type,fn){this[type]=fn}});
  const rootNode=makeNode('div'),opened=[];let transfers=0;
  const refs=[{scopeId:'jira:TC-1',rootKey:'TC-1'},{scopeId:'jira:TC-2',rootKey:'TC-2'},{scopeId:'jira:TC-3',rootKey:'TC-3'}];
- const docs=[{key:'a',title:'GATE.pdf',uploaders:['Uploader A'],owners:['Owner A'],entries:[{owner:'Owner A',title:'One',ref:refs[0]},{owner:'Owner A',title:'Two',ref:refs[1]}]},
+ const docs=[{key:'a',title:'GATE_Project.pdf',uploaders:['Uploader A'],owners:['Owner A'],entries:[{owner:'Owner A',title:'One',ref:refs[0]},{owner:'Owner A',title:'Two',ref:refs[1]}]},
  {key:'b',title:'TCT.pdf',uploaders:['Uploader A'],owners:['Owner A'],entries:[{owner:'Owner A',title:'Three',ref:refs[2]}]}];
  const dialogBody=makeNode('body');
  const createElement=tag=>Object.assign(makeNode(tag),tag==='dialog'?{addEventListener(type,fn){this[type+'Handler']=fn},showModal(){this.open=true},close(){this.open=false;this.closeHandler?.()},remove(){}}:{});
@@ -38,10 +39,11 @@ test('separate document panels appear above Jira items, start collapsed and reta
  render([],[],[]);
  assert.equal(rootNode.children.length,2);
  const [first,second]=rootNode.children;
- assert.equal(first.children[0].children[0].children[0].text,'GATE.pdf');
- assert.equal(second.children[0].children[0].children[0].text,'TCT.pdf');
- assert.equal(first.children[0].children[0].children[1].text,'Uploader: Uploader A · Owner: Owner A');
- assert.equal(first.children[0].children[0].children[2].text,'2 BRs');
+ assert.equal(first.children[0].children[0].children[0].text,'GATE Project - 2 BR - ');
+ assert.equal(second.children[0].children[0].children[0].text,'TCT - 1 BR - ');
+ assert.equal(first.children[0].children[0].children[1].text,'Owner A');
+ assert.equal(first.children[0].children[0].children.length,2);
+ assert.equal(first.children[0].children[0].title,'GATE_Project.pdf');
  assert.equal(first.open,false);assert.equal(second.open,false);
  assert.equal(first.children[1].children.length,2);
  first.children[1].children[0].children[0].click();assert.deepEqual(opened,[refs[0]]);

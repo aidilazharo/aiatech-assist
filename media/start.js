@@ -1796,15 +1796,17 @@ function renderBADocumentGroups(groups,refs,issues){
  const owners=baOwnerState?.me&&!baOwnerState.cached&&!baOwnerState.offline&&baOwnerState.scope==='jira-confluence'?baOwnerState.documents||[]:[];
  const documents=ATGVCompletedBRHistory.byDocument(groups,refs,issues,owners);
  if(!documents.length){root.append(brElement('p','muted','No published Business Requirements.'));return;}
- const names=(values,unknown)=>[...values,...(unknown||!values.length?['Unknown']:[])].join(', ');
+ // Display a readable document name without altering the stored filename or source identity.
+ const displayTitle=value=>String(value||'Original document unavailable').split(' + ').map(name=>name.replace(/\.[a-z0-9]{1,8}$/i,'').replace(/_/g,' ').replace(/\s+/g,' ').trim()).join(' + ');
+ const names=(values,unknown)=>[...values,...(unknown||!values.length?['Unknown owner']:[])].join(', ');
  const projectId=activeId;
  for(const group of documents){
   const card=document.createElement('details');card.className='ba-completed-br-section ba-document-group';card.dataset.documentGroup=group.key;card.open=false;
   const heading=brElement('summary','ba-completed-br-heading ba-document-group-heading');
   const title=brElement('span','ba-document-group-copy');
-  title.append(brElement('strong','ba-completed-br-title',group.title),
-   brElement('span','ba-completed-br-meta','Uploader: '+names(group.uploaders,group.uploaderUnknown)+' · Owner: '+names(group.owners,group.ownerUnknown)),
-   brElement('span','ba-document-group-count',group.entries.length+' '+(group.entries.length===1?'BR':'BRs')));
+  title.title=group.title;
+  title.append(brElement('strong','ba-completed-br-title',displayTitle(group.title)+' - '+group.entries.length+' BR - '),
+   brElement('span','ba-document-group-owner',names(group.owners,group.ownerUnknown)));
   const transfer=baIconAction(brElement('button','secondary ba-document-group-transfer'),'⇄','Transfer BR');transfer.type='button';
   const eligible=group.entries.filter(entry=>entry.ref?.rootKey);
   transfer.disabled=!eligible.length;
