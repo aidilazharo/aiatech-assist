@@ -352,6 +352,32 @@ function parseTreeEntries(raw,index=false){
  }
  return result;
 }
+// Copy an immutable source blob into B's object database without clean/EOL filters.
+async function stageExactSourceBlob({sourceRoot,destRoot,rel,entry,runner=run}){
+ if(!isAllowedPath(rel)||!entry||!['100644','100755'].includes(entry.mode)||! /^[a-f0-9]{40}$/.test(entry.sha))
+  throw Error('Invalid reviewed source blob: '+rel);
+ await destinationFileSafe(destRoot,rel);
+ const temp=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-exact-blob-'));
+ try{
+  const result=await exec('git',['cat-file','blob',entry.sha],{cwd:sourceRoot,encoding:'buffer',maxBuffer:MAX_SINGLE_FILE+1024,timeout:120000,windowsHide:true});
+  const bytes=result.stdout;
+  if(!Buffer.isBuffer(bytes)||bytes.length>MAX_SINGLE_FILE)throw Error('Invalid source blob bytes: '+rel);
+  const file=path.join(temp,'blob');
+  await fs.writeFile(file,bytes);
+  const object=await runner('git',['hash-object','-w','--no-filters','--',file],{cwd:destRoot});
+  if(object!==entry.sha)throw Error('Source blob hash mismatch: '+rel);
+  await runner('git',['update-index','--add','--cacheinfo',entry.mode+','+entry.sha+','+rel],{cwd:destRoot});
+  // Refresh the working tree and index stat cache using the destination's normal checkout rules.
+  await runner('git',['checkout-index','-f','-u','--',rel],{cwd:destRoot});
+ }finally{await fs.rm(temp,{recursive:true,force:true});}
+}
+function verifyMirrorEntries(files,sourceEntries,index){
+ for(const rel of files){
+  const a=sourceEntries.get(rel),b=index.get(rel);
+  if(!a||!b||a.sha!==b.sha||a.mode!==b.mode)
+   throw Error('Folder B differs from A at '+rel+' ('+(!a||!b?'missing Git entry':a.sha!==b.sha?'blob content/hash mismatch':'file mode mismatch')+'). No publication was performed.');
+ }
+}
 // Delete only prior files explicitly owned by a tracked, valid ATGV release manifest.
 async function pruneManagedReleaseArtifacts({root,tracked,sourceName,keepTag,runner}){
  const removed=[],known=new Set(tracked);
@@ -998,10 +1024,13 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
     for(let i=0;i<fix.length;i+=100)await runner('git',['update-index','--chmod='+(mode==='100755'?'+x':'-x'),'--',...fix.slice(i,i+100)],{cwd:destRoot});
    }
    index=parseTreeEntries(await runner('git',['ls-files','--stage','-z'],{cwd:destRoot}),true);
-   for(const rel of files){
-    const a=sourceEntries.get(rel),b=index.get(rel);
-    if(!a||!b||a.sha!==b.sha||a.mode!==b.mode)throw Error('Folder B differs from A at '+rel+'. No commit or push was made.');
+   const altered=files.filter(rel=>sourceEntries.get(rel)?.sha!==index.get(rel)?.sha||sourceEntries.get(rel)?.mode!==index.get(rel)?.mode);
+   if(altered.length){
+    await notify('copy','Preserving '+altered.length+' exact reviewed Git blob(s) despite destination line-ending or filter differences…');
+    for(const rel of altered)await stageExactSourceBlob({sourceRoot:cloned,destRoot,rel,entry:sourceEntries.get(rel),runner});
+    index=parseTreeEntries(await runner('git',['ls-files','--stage','-z'],{cwd:destRoot}),true);
    }
+   verifyMirrorEntries(files,sourceEntries,index);
    const extras=mirrorRemovalPlan([...index.keys()],[...files,...releaseFiles],scope,flatRelease);
    if(extras.length)throw Error('Folder B still contains obsolete tracked files: '+extras.slice(0,5).join(', ')+'. No commit or push was made.');
   }
@@ -1023,6 +1052,12 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   const commitMessage=approvedReview?String(approvedReview.commitMessage).trim():sourceChangeCommit(sourceMessage,namingFiles,namingMetadata);
   await notify('commit','Committing the reviewed change…');
   await runner('git',['commit','-m',commitMessage],{cwd:destRoot,timeout:180000});
+  if(mirror){
+   const committed=parseTreeEntries(await runner('git',['ls-tree','-r','-z','HEAD'],{cwd:destRoot}));
+   verifyMirrorEntries(files,sourceEntries,committed);
+   const extras=mirrorRemovalPlan([...committed.keys()],[...files,...releaseFiles],scope,flatRelease);
+   if(extras.length)throw Error('Committed Folder B contains obsolete paths: '+extras.slice(0,5).join(', ')+'. No push was made.');
+  }
   for(const [rel,expected] of releaseBlobs){
    const actual=await runner('git',['rev-parse','--verify','HEAD:'+rel],{cwd:destRoot});
    if(actual!==expected)throw Error('Committed release artifact differs from verified bytes: '+rel+'. No PR was published.');
@@ -1074,4 +1109,4 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   throw Error(e.message+suffix);
  }finally{await fs.rm(temp,{recursive:true,force:true}).catch(()=>{});}
 }
-module.exports={releaseInventory,readManagedSourceRelease,restoreManagedSourceRelease,materializeSourceRelease,downloadVerifiedRelease,mirrorCodePath,mirrorRemovalPlan,parseTreeEntries,sourceDeletions,fastForwardCleanCheckout,prepareSourceCheckout,releaseBasedName,sourceChangeCommit,githubUrl,baseName,scopeName,isAllowedPath,commitSubject,genericMessage,meaningfulSubject,readableTitle,branchType,branchName,stripCommitHashSuffix,formatSubject,formatCommitMessage,formatPrDetails,validateReviewPresentation,prDetails,patEnvironment,aiSyncPlan,readSourceFacts,inspectSourceCode,sync,pruneManagedReleaseArtifacts};
+module.exports={stageExactSourceBlob,verifyMirrorEntries,releaseInventory,readManagedSourceRelease,restoreManagedSourceRelease,materializeSourceRelease,downloadVerifiedRelease,mirrorCodePath,mirrorRemovalPlan,parseTreeEntries,sourceDeletions,fastForwardCleanCheckout,prepareSourceCheckout,releaseBasedName,sourceChangeCommit,githubUrl,baseName,scopeName,isAllowedPath,commitSubject,genericMessage,meaningfulSubject,readableTitle,branchType,branchName,stripCommitHashSuffix,formatSubject,formatCommitMessage,formatPrDetails,validateReviewPresentation,prDetails,patEnvironment,aiSyncPlan,readSourceFacts,inspectSourceCode,sync,pruneManagedReleaseArtifacts};
