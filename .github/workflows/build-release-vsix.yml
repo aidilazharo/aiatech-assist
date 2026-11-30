@@ -18,7 +18,59 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Advance the weekday source version independently of slow build and release jobs.
+  version:
+    name: Resolve daily source version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      source_sha: ${{ steps.resolve.outputs.source_sha }}
+    steps:
+      - name: Checkout current main for scheduled versioning
+        if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Set up Node.js for scheduled versioning
+        if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve immutable source and advance weekday version once
+        id: resolve
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" != schedule || "$REF" != refs/heads/main ]]; then
+            echo "source_sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          release_day="$(TZ=Asia/Kuala_Lumpur date +%F)"
+          weekday="$(TZ=Asia/Kuala_Lumpur date +%u)"
+          marker="release: advance scheduled version $release_day [skip ci]"
+          if (( weekday <= 5 )); then
+            if [[ -z "$(git log -1 --format=%H --fixed-strings --grep="$marker")" ]]; then
+              git config user.name 'github-actions[bot]'
+              git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+              node scripts/set-version.js
+              git add -- package.json README.md RELEASE.md src/lib/webview/dashboard-html.js
+              git diff --cached --check
+              git commit -m "$marker"
+              # Non-force push: reject competing main updates instead of overwriting them.
+              git push origin HEAD:refs/heads/main
+            fi
+          fi
+          echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Source version: $(node -p 'require("./package.json").version') ($release_day MYT)" >> "$GITHUB_STEP_SUMMARY"
+
   build:
+    needs: version
     name: Test and package VSIX
     runs-on: ${{ vars.ATGV_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 35
@@ -35,6 +87,7 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.version.outputs.source_sha }}
           persist-credentials: false
           fetch-depth: 0
 
@@ -61,13 +114,12 @@ jobs:
         with:
           python-version: '3.11'
 
+      # Only canonical version tags are official releases; legacy local tags are ignored.
       - name: Prepare scheduled release candidate
         id: prepare
         if: steps.source.outputs.ready == 'true'
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
         run: |
@@ -76,27 +128,25 @@ jobs:
           if [[ "$EVENT" != schedule || "$REF" != refs/heads/main ]]; then exit 0; fi
           release_day="$(TZ=Asia/Kuala_Lumpur date +%F)"
           weekday="$(TZ=Asia/Kuala_Lumpur date +%u)"
-          if (( weekday > 5 )); then
-            echo 'Weekend in Malaysia; no version increment.' >> "$GITHUB_STEP_SUMMARY"
+          if (( weekday > 5 )); then exit 0; fi
+          if [[ -z "$(git log -1 --format=%H --fixed-strings --grep="release: advance scheduled version $release_day [skip ci]")" ]]; then
+            echo 'No weekday version commit; skipping publication.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          if git log -1 --format=%H --fixed-strings --grep="release: advance scheduled version $release_day [skip ci]" | grep -q .; then
-            echo "Version already incremented on $release_day (MYT); skipping second release." >> "$GITHUB_STEP_SUMMARY"
+          version="$(node -p 'require("./package.json").version')"
+          if git show-ref --verify --quiet "refs/tags/v$version"; then
+            echo "Official tag v$version already exists; verify publication status before retrying." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          previous="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)"
-          previous_sha="$(git rev-parse "refs/tags/$previous^{commit}")"
-          if git diff --quiet "$previous_sha" HEAD -- . ':(exclude)release/**'; then
-            echo 'No source changes since the last release; skipping publication.' >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+          previous="$(git tag --list --sort=-version:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !seen { print; seen=1 }')"
+          if [[ -n "$previous" ]]; then
+            # Version-only and artifact-only commits must not trigger a new release.
+            changes="$(git log --format=%s "$previous..HEAD" -- . ':(exclude)release' ':(exclude)release/**' | grep -vE '^release: advance scheduled version [0-9-]+ \[skip ci\]$' || true)"
+            if [[ -z "$changes" ]]; then
+              echo 'No source changes since the previous official release; skipping publication.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
           fi
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          node scripts/set-version.js
-          git add package.json README.md RELEASE.md src/lib/webview/dashboard-html.js
-          git commit -m "release: advance scheduled version $release_day [skip ci]"
-          mkdir -p dist
-          git bundle create dist/release-source.bundle HEAD "^$GITHUB_SHA"
           echo 'publish=true' >> "$GITHUB_OUTPUT"
 
       - name: Read extension version
@@ -171,7 +221,7 @@ jobs:
           SOURCE_VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
-          git archive --format=zip --prefix="ATGV-AIATECH-Assist-v${SOURCE_VERSION}-Source/" -o "dist/${SOURCE_FILE}" HEAD
+          git archive --format=zip --prefix="ATGV-AIATECH-Assist-v${SOURCE_VERSION}-Source/" -o "dist/${SOURCE_FILE}" HEAD -- . ':(exclude)release' ':(exclude)release/**'
           test -s "dist/${SOURCE_FILE}"
           unzip -tqq "dist/${SOURCE_FILE}"
           if unzip -Z1 "dist/${SOURCE_FILE}" | grep -E '(^|/)\.memory(/|$)'; then
@@ -202,16 +252,8 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Upload verified scheduled source commit
-        if: steps.prepare.outputs.publish == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: atgv-scheduled-source-${{ github.run_id }}
-          path: dist/release-source.bundle
-          if-no-files-found: error
-          retention-days: 7
-
   windows-reset:
+    needs: version
     name: Test Windows stack reset
     runs-on: windows-latest
     timeout-minutes: 15
@@ -221,6 +263,7 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.version.outputs.source_sha }}
           persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -231,24 +274,18 @@ jobs:
 
   release:
     name: Publish GitHub release
-    needs: [build, windows-reset]
+    needs: [version, build, windows-reset]
     if: needs.build.outputs.publish == 'true' && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
     runs-on: ${{ vars.ATGV_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - name: Checkout original main revision
+      - name: Checkout tested main revision
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.version.outputs.source_sha }}
           fetch-depth: 0
-
-      - name: Download verified scheduled source commit
-        uses: actions/download-artifact@v4
-        with:
-          name: atgv-scheduled-source-${{ github.run_id }}
-          path: candidate
 
       - name: Download verified VSIX
         uses: actions/download-artifact@v4
@@ -265,7 +302,7 @@ jobs:
           FILE: ${{ needs.build.outputs.filename }}
           SOURCE_FILE: ${{ needs.build.outputs.source_filename }}
           SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
-          BASE_SHA: ${{ github.sha }}
+          BASE_SHA: ${{ needs.version.outputs.source_sha }}
         run: |
           set -euo pipefail
           tag="v${VERSION}"
@@ -276,10 +313,8 @@ jobs:
           unzip -tqq "dist/$SOURCE_FILE"
           git fetch origin main
           test "$(git rev-parse origin/main)" = "$BASE_SHA"
-          git bundle verify candidate/release-source.bundle
-          git fetch candidate/release-source.bundle HEAD
-          test "$(git rev-parse FETCH_HEAD)" = "$SOURCE_SHA"
-          test "$(git rev-parse "$SOURCE_SHA^")" = "$BASE_SHA"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$SOURCE_SHA" = "$BASE_SHA"
           if git ls-remote --exit-code --tags origin "refs/tags/$tag"; then
             echo "Release tag already exists; refusing duplicate $tag" >&2
             exit 1
