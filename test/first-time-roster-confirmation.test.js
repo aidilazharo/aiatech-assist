@@ -38,72 +38,76 @@ function fixture({email='person@example.test',failDatabase=false,existing=[]}={}
  }});
  return {state,config,presence:module.exports,me};
 }
-test('first-time user requires confirmation; cancellation never writes Confluence',async()=>{
+test('first-time authenticated user automatically registers without a prompt',async()=>{
  const {state,config,presence}=fixture();
- const pending=await presence.visit(config,'token',{projectKey:'TC'});
- assert.equal(pending.registrationPending,true);assert.equal(state.writes,0);assert.equal(state.dbWrites,0);
- const cancelled=await presence.visit(config,'token',{projectKey:'TC',roleId:'software-developer',confirmRegistration:async identity=>{
-  assert.equal(identity.name,'Verified Person');assert.equal(identity.email,'person@example.test');return false;
- }});
- assert.equal(cancelled.registrationCancelled,true);assert.equal(state.writes,0);assert.equal(state.dbWrites,0);
+ const result=await presence.visit(config,'token',{projectKey:'TC'});
+ assert.equal(result.registrationConfirmed,true);assert.equal(result.syncComplete,true);
+ assert.equal(result.rows.length,1);assert.equal(result.rows[0].id,'account-123');
+ assert.equal(result.rows[0].tasks,'No assigned task');assert.equal(state.writes,1);assert.equal(state.db.length,1);
+ await presence.visit(config,'token',{projectKey:'TC'});
+ assert.equal(state.writes,1);assert.equal(state.db.length,1);
+});
+test('inactive or changed project identity is never registered',async()=>{
+ const {state,config,presence,me}=fixture();
+ me.active=false;
+ await assert.rejects(presence.visit(config,'token',{projectKey:'TC'}),/inactive/);
+ me.active=true;
+ await assert.rejects(presence.visit(config,'token',{projectKey:'TC',assertActive:()=>{throw Error('Project changed');}}),/Project changed/);
+ assert.equal(state.writes,0);assert.equal(state.dbWrites,0);
 });
 test('confirmed user is saved, subsequent visits merge roles without prompting',async()=>{
  const {state,config,presence}=fixture();
- const first=await presence.visit(config,'token',{projectKey:'TC',roleId:'software-developer',confirmRegistration:async()=>true});
+ const first=await presence.visit(config,'token',{projectKey:'TC',roleId:'software-developer'});
  assert.equal(first.registrationConfirmed,true);assert.equal(first.syncComplete,true);assert.equal(first.rows[0].id,'account-123');
- const second=await presence.visit(config,'token',{projectKey:'TC',roleId:'ux-designer',confirmRegistration:async()=>{throw Error('Unexpected modal');}});
+ const second=await presence.visit(config,'token',{projectKey:'TC',roleId:'ux-designer'});
  assert.equal(second.rows.length,1);assert.ok(second.rows[0].roles.includes('Developer'));assert.ok(second.rows[0].roles.includes('UI/UX Designer'));
  assert.equal(state.db.length,1);
 });
 test('database failure reports partial synchronization, not full success',async()=>{
  const {state,config,presence}=fixture({failDatabase:true});
- const result=await presence.visit(config,'token',{projectKey:'TC',confirmRegistration:async()=>true});
+ const result=await presence.visit(config,'token',{projectKey:'TC'});
  assert.equal(state.writes,1);assert.equal(result.syncComplete,false);assert.match(result.registryWarning,/Database v2 sync needs attention/);
 });
 test('existing database-only user is mirrored to page without a second confirmation',async()=>{
  const {state,config,presence}=fixture({existing:[{id:'account-123',name:'Verified Person',email:'person@example.test',roles:['Developer'],tasks:'No assigned task'}]});
- const result=await presence.visit(config,'token',{projectKey:'TC',confirmRegistration:async()=>{throw Error('Unexpected modal');}});
+ const result=await presence.visit(config,'token',{projectKey:'TC'});
  assert.equal(result.rows.length,1);assert.equal(state.writes,1);assert.equal(result.syncComplete,true);
 });
 test('account ID can register even when email is not available',async()=>{
  const {config,presence}=fixture({email:''});
- const result=await presence.visit(config,'token',{projectKey:'TC',confirmRegistration:async identity=>{assert.equal(identity.email,'');return true;}});
+ const result=await presence.visit(config,'token',{projectKey:'TC'});
  assert.equal(result.rows[0].id,'account-123');assert.equal(result.syncComplete,true);
 });
 
 test('email-only existing profile prefills saved full name and email and links one account',async()=>{
  const {state,config,presence}=fixture({existing:[{id:'',name:'Saved Full Name',email:'person@example.test',roles:['Developer'],tasks:'No assigned task'}]});
- const result=await presence.visit(config,'token',{projectKey:'TC',confirmRegistration:async identity=>{
-  assert.equal(identity.name,'Saved Full Name');assert.equal(identity.email,'person@example.test');return true;
- }});
+ const result=await presence.visit(config,'token',{projectKey:'TC'});
  assert.equal(result.rows.length,1);assert.equal(result.rows[0].id,'account-123');assert.equal(result.rows[0].name,'Saved Full Name');assert.equal(state.db.length,1);
 });
 test('registered identity retains its stored full name and email',async()=>{
  const {config,presence}=fixture({existing:[{id:'account-123',name:'Saved Full Name',email:'person@example.test',roles:[],tasks:'No assigned task'}]});
- const result=await presence.visit(config,'token',{projectKey:'TC',roleId:'software-developer',confirmRegistration:async()=>{throw Error('Unexpected modal');}});
+ const result=await presence.visit(config,'token',{projectKey:'TC',roleId:'software-developer'});
  assert.equal(result.rows[0].name,'Saved Full Name');assert.equal(result.rows[0].email,'person@example.test');
 });
 test('same email linked to another account is never claimed',async()=>{
  const {state,config,presence}=fixture({existing:[{id:'other-123',name:'Other Person',email:'person@example.test',roles:[],tasks:'No assigned task'}]});
- await assert.rejects(presence.visit(config,'token',{projectKey:'TC',confirmRegistration:async()=>{throw Error('Unexpected modal');}}),/different verified Atlassian account/);
+ await assert.rejects(presence.visit(config,'token',{projectKey:'TC'}),/different verified Atlassian account/);
  assert.equal(state.writes,0);assert.equal(state.dbWrites,0);
 });
-test('only explicit Overview navigation requests modal; no project or space details',()=>{
+test('project opening, role visits and refresh use automatic registration without a modal',()=>{
  const host=fs.readFileSync(require.resolve('../src/lib/runtime/extension-runtime.js'),'utf8');
- const ui=fs.readFileSync(require.resolve('../media/start.js'),'utf8');
- assert.equal((ui.match(/overviewClicked:true/g)||[]).length,1);
- assert.match(ui,/destination==='overview'.*overviewClicked:true/);
- assert.match(host,/msg\.overviewClicked===true/);
- assert.match(host,/overviewClicked\?\{confirmRegistration:/);
- const modal=host.split("showInformationMessage('Please update your account'")[1].split(",'Confirm')")[0];
- assert.match(modal,/Full Name:/);assert.match(modal,/Email:/);
- assert.equal(modal.includes('Project:'),false);assert.equal(modal.includes('Confluence space:'),false);
+ const activate=host.slice(host.indexOf('async function activateProject('),host.indexOf('async function reconcileStartupPublishedJira('));
+ assert.match(activate,/queueMyWorkPresence\(\)/);
+ const visit=host.slice(host.indexOf('async function confirmedRosterVisit('),host.indexOf('function queueMyWorkPresence('));
+ assert.match(visit,/myWorkPresence\.visit/);
+ assert.doesNotMatch(visit,/confirmRegistration|showInformationMessage/);
+ assert.match(host,/queueMyWorkPresence\(msg\.roleId\)/);
+ assert.match(host,/result=await confirmedRosterVisit\(config,token,projectId,key,roleId\)/);
 });
-
 test('verified user reports actual installed version and later changes, without altering other users',async()=>{
  const {state,config,presence}=fixture({existing:[{id:'other-123',name:'Other Person',email:'other@example.test',roles:[],tasks:'No assigned task'}]});
  state.versions.push({id:'other-123',version:'0.1.20',reportedAt:'2026-01-01T00:00:00.000Z'});
- const options={projectKey:'TC',confirmRegistration:async()=>true};
+ const options={projectKey:'TC'};
  let result=await presence.visit(config,'token',{...options,installedVersion:'0.1.38'});
  assert.equal(result.rows.find(row=>row.id==='account-123').atgvVersion,'0.1.38');
  assert.equal(result.rows.find(row=>row.id==='other-123').atgvVersion,'0.1.20');
@@ -111,10 +115,10 @@ test('verified user reports actual installed version and later changes, without 
  assert.equal(result.rows.find(row=>row.id==='account-123').atgvVersion,'0.1.36');
  assert.equal(result.rows.find(row=>row.id==='other-123').atgvVersion,'0.1.20');
 });
-test('unregistered or cancelled users never report their installed version',async()=>{
- const {state,config,presence}=fixture();
- await presence.visit(config,'token',{projectKey:'TC',installedVersion:'0.1.38'});
- await presence.visit(config,'token',{projectKey:'TC',installedVersion:'0.1.38',confirmRegistration:async()=>false});
+test('unverified or inactive users never report their installed version',async()=>{
+ const {state,config,presence,me}=fixture();
+ me.active=false;
+ await assert.rejects(presence.visit(config,'token',{projectKey:'TC',installedVersion:'0.1.38'}),/inactive/);
  assert.equal(state.versionWrites,0);
 });
 test('Overview renders ATGV version and host reads installed package version',()=>{

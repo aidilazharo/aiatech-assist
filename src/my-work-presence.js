@@ -148,7 +148,7 @@ async function reportInstalledVersion(config,token,projectKey,databaseId,account
  try{await new ConfluenceUserDatabase(config,token,projectKey).reportVersion(databaseId,accountId,installedVersion);return '';}
  catch(error){return 'Installed ATGV version not synchronized: '+clean(error.message,180);}
 }
-async function visit(config,token,{projectKey,roleId='',installedVersion='',confirmRegistration,assertActive=()=>{}}){
+async function visit(config,token,{projectKey,roleId='',installedVersion='',assertActive=()=>{}}){
  const role=roleId?ROLES[roleId]:'';
  if(roleId&&!role)throw Error('Unknown role cannot be added to the register.');
  const auth={token,basicEmail:config.get('jira.email')};
@@ -168,13 +168,13 @@ async function visit(config,token,{projectKey,roleId='',installedVersion='',conf
  const registrationEmail=clean(matched?.email,250)||validEmail;
  let registrationConfirmed=false;
  if(!existing){
-  if(typeof confirmRegistration!=='function')return {...await snapshot(config,token,project),registrationPending:true};
-  registrationConfirmed=await confirmRegistration({id:me.accountId,name,email:registrationEmail,projectKey:project,spaceKey:initial.space.key});
+  // Automatically register the authenticated account after verifying its identity again.
   assertActive();
-  if(registrationConfirmed!==true)return {...await snapshot(config,token,project),registrationCancelled:true};
   const confirmed=await requestJson(baseAtlassian(config)+'/rest/api/3/myself',auth);
   if(confirmed?.accountId!==me.accountId||confirmed.active===false||clean(confirmed.displayName)!==clean(me.displayName)||clean(confirmed.emailAddress||config.get('jira.email'),250).toLowerCase()!==email)
-   throw Error('Connected Jira identity changed. Confirm registration again.');
+   throw Error('Connected Jira identity changed. Reconnect and retry automatic registration.');
+  assertActive();
+  registrationConfirmed=true;
  }
  let tasks='No assigned task';
  try{
@@ -188,11 +188,11 @@ async function visit(config,token,{projectKey,roleId='',installedVersion='',conf
   const {space,page,name:pageName,rows}=await readRoster(config,token,project);
   assertActive();
   const current=rows.find(x=>x.id===me.accountId)|| (validEmail?rows.find(x=>!x.id&&x.email.toLowerCase()===validEmail):null);
-  if(!current?.id&&!registrationConfirmed)throw Error('User registration changed. Confirm registration again.');
+  if(!current?.id&&!registrationConfirmed)throw Error('User registration changed. Refresh to register again.');
   if(validEmail&&rows.some(x=>x.email===validEmail&&x.id&&x.id!==me.accountId))throw Error('Email is already linked to a different verified Atlassian account. Manual reconciliation required.');
   if(current?.id&&current.id!==me.accountId)throw Error('Email is already linked to a different verified Atlassian account. Manual reconciliation required.');
   const effectiveEmail=registrationConfirmed?registrationEmail:(current?.email||validEmail);
-  if(registrationConfirmed&&current&&(clean(current.name)!==name||clean(current.email,250)!==registrationEmail))throw Error('Existing user profile changed. Reopen Overview and confirm again.');
+  if(registrationConfirmed&&current&&(clean(current.name)!==name||clean(current.email,250)!==registrationEmail))throw Error('Existing user profile changed. Refresh and retry registration.');
   const unchanged=!!current&&current.id===me.accountId&&current.email===effectiveEmail&&current.name===name&&current.tasks===tasks&&(!role||current.roles.includes(role))&&!!page&&hasEmailColumn(page.body?.storage?.value||'')&&JSON.stringify(extractRows(page.body?.storage?.value||''))===JSON.stringify(normalizeRows(rows).rows);
   if(unchanged){
    const db=await syncDatabase(config,token,project,rows);
@@ -239,7 +239,7 @@ async function addUser(config,token,{projectKey,accountId}){
  const actor=await readRoster(config,token,project);
  const roster=actor.rows;
  if(!roster.some(x=>x.id===self.accountId&&x.roles.includes('Project Manager')))
-  throw Error('Enter Project Manager My Work and confirm your Jira identity before adding users.');
+  throw Error('Enter Project Manager My Work to register your verified Jira identity before adding users.');
  const person=await requestJson(site+'/rest/api/3/user?accountId='+encodeURIComponent(id),auth);
  if(person?.accountId!==id||person.active===false)throw Error('Jira could not verify an active user with this account ID.');
  const email=clean(person.emailAddress,250).toLowerCase();

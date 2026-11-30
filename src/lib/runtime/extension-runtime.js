@@ -1634,7 +1634,8 @@ async function activateProject(id){
     if(activeProject?.id===project.id)void refreshLiveRemoteData({reason:'scheduled'}).catch(e=>report('Live Jira/Confluence refresh: '+e.message));
    },liveRemoteRefresh.INTERVAL_MS);
    liveRemoteTimer.unref?.();
-   void refreshLiveRemoteData({reason:'project-open',force:true}).catch(e=>report('Live Jira/Confluence opening fetch: '+e.message));
+   queueMyWorkPresence();
+    void refreshLiveRemoteData({reason:'project-open',force:true}).catch(e=>report('Live Jira/Confluence opening fetch: '+e.message));
    void reconcileStartupPublishedJira(project,epoch).catch(e=>report('Startup Jira reconciliation deferred: '+e.message));
   }
   return project;
@@ -2627,33 +2628,28 @@ async function publishBlueprintState(){
 const roleReadFlights=new Map();
 let presenceQueue=Promise.resolve();
 function enqueueRosterOperation(operation){const pending=presenceQueue.catch(()=>{}).then(operation);presenceQueue=pending.catch(()=>{});return pending;}
-// Only explicit Overview navigation can request first-time registration.
-async function confirmedRosterVisit(config,token,projectId,projectKey,roleId='',overviewClicked=false){
+// Register the authenticated user on any authorized project visit.
+async function confirmedRosterVisit(config,token,projectId,projectKey,roleId=''){
  if(!token)throw Error('Connect Jira and Confluence before registering.');
- const assertActive=()=>{if(activeProject?.id!==projectId)throw Error('Project changed before user registration.');};
+ const epoch=activationEpoch;
+ const assertActive=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed before user registration.');};
  assertActive();
- return myWorkPresence.visit(config,token,{projectKey,roleId,installedVersion:require('../../../package.json').version,assertActive,...(overviewClicked?{confirmRegistration:async identity=>{
-  assertActive();
-  const choice=await vscode.window.showInformationMessage('Please update your account',{modal:true,detail:'Full Name: '+identity.name+'\nEmail: '+(identity.email||'Not available from Jira')},'Confirm');
-  assertActive();
-  return choice==='Confirm';
- }}:{})});
+ return myWorkPresence.visit(config,token,{projectKey,roleId,installedVersion:require('../../../package.json').version,assertActive});
 }
-function queueMyWorkPresence(roleId){
- const projectId=activeProject?.id;
- if(!projectId)return;
- // Serialize versioned Confluence edits across role switches. Never overwrite a
- // concurrent writer; the presence adapter re-fetches after version conflicts.
+function queueMyWorkPresence(roleId=''){
+ const projectId=activeProject?.id,epoch=activationEpoch;
+ if(!projectId||openingOffline)return;
  enqueueRosterOperation(async()=>{
-  if(activeProject?.id!==projectId)return;
+  if(activeProject?.id!==projectId||activationEpoch!==epoch||openingOffline)return;
   const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
+  if(activeProject?.id!==projectId||activationEpoch!==epoch)return;
   const key=validProjectKey(config.get('jira.projectKey'));
   const result=await confirmedRosterVisit(config,token,projectId,key,roleId);
-  if(activeProject?.id===projectId)
+  if(activeProject?.id===projectId&&activationEpoch===epoch)
    await dashboard?.webview.postMessage({type:'myWorkRoster',projectId,...result});
  }).catch(async error=>{
   report('My Work Confluence user register: '+error.message);
-  if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'myWorkRosterError',projectId,message:String(error.message||error).slice(0,280)});
+  if(activeProject?.id===projectId&&activationEpoch===epoch)await dashboard?.webview.postMessage({type:'myWorkRosterError',projectId,message:String(error.message||error).slice(0,280)});
  });
 }
 async function refreshDashboard(){if(dashboard){if(activeProject)await dashboard.webview.postMessage({type:'jiraMonitorState',enabled:context.workspaceState.get('atgvAssist.monitorJira.'+activeProject.id,false)});await dashboard.webview.postMessage(await dashboardState());if(activeProject)await atgvPostJobs(activeProject.id);}}
@@ -10833,7 +10829,7 @@ async function handleDashboardMessage(msg){
              }
             }else{
              const roleId=registeredRole&&used.includes(registeredRole)&&myWorkPresence.ROLES[registeredRole]?registeredRole:'';
-             result=await confirmedRosterVisit(config,token,projectId,key,roleId,msg.overviewClicked===true);
+             result=await confirmedRosterVisit(config,token,projectId,key,roleId);
             }
             if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'myWorkRoster',projectId,...result,requestId:msg.requestId});
            });
@@ -13805,7 +13801,7 @@ async function syncAll(){
       catch(e){errors.push({source:name,message:e.message});results.push(`${name}: unavailable`);report(`[${project.id}] ${name}: ${e.message}`);}
     }
   });
-  if(connected&&openingOffline){openingOffline=false;await refreshDashboard();}
+  if(connected&&openingOffline){openingOffline=false;await refreshDashboard();queueMyWorkPresence();}
   const message=`Knowledge sync: ${results.join(' | ')||'No sources configured'}${errors.length?' · See errors in Knowledge & RAG.':''}`;
   report(`[${project.id}] ${message}`);
   return {message,results,errors,summary:store.summary()};
