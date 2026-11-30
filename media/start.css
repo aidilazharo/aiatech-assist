@@ -3411,8 +3411,8 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 /* Request-scoped assignment loading indicator. */
 .jira-assignment-progress{display:block;width:100%;height:3px;border:0;border-radius:2px;accent-color:var(--vscode-progressBar-background,var(--vscode-button-background));margin:5px 0 8px}.jira-assignment-progress[hidden]{display:none!important}
 
-/* Compact Settings overview: each existing accordion appears once, in row order.
-   Open forms use both columns so credentials, tables and actions remain usable. */
+/* Compact Settings overview: each accordion retains its assigned column when expanded.
+   Internal forms adapt to the actual panel width, not the overall webview width. */
 :is(#settingsView,#projectView).unified-settings-view:not(.hidden),
 #projectView #projectScopedOptions:not(.hidden){
  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px;align-items:start;
@@ -3427,7 +3427,10 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 :is(#settingsView,#projectView) :is(.ext-settings-accordion,.project-settings-panel){
  min-width:0;margin:0;border-radius:6px;align-self:start;
 }
-:is(#settingsView,#projectView) :is(.ext-settings-accordion,.project-settings-panel)[open]{grid-column:1/-1}
+:is(#settingsView,#projectView) :is(.ext-settings-accordion,.project-settings-panel)[open]{grid-column:auto}
+:is(#settingsView,#projectView) :is(.ext-settings-accordion,.project-settings-panel){
+ container-type:inline-size;max-width:100%;
+}
 :is(#settingsView,#projectView) :is(.ext-settings-accordion>summary,.project-settings-panel>.project-settings-panel-summary){
  min-height:32px;padding:5px 9px;gap:7px;font-size:12px;line-height:1.3;
 }
@@ -3439,4 +3442,25 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 @media(max-width:620px){
  :is(#settingsView,#projectView).unified-settings-view:not(.hidden),
  #projectView #projectScopedOptions:not(.hidden){grid-template-columns:minmax(0,1fr)}
+}
+
+/* Fit expanded forms inside the same half-width card without clipping controls. */
+:is(#settingsView,#projectView) :is(.ext-settings-content,.project-settings-panel-body) :is(section,form,fieldset,.field,.settings-inline-defaults){box-sizing:border-box;min-width:0;max-width:100%}
+:is(#settingsView,#projectView) .form-grid,
+#settingsView #extensionForm > .form-grid,
+#settingsView #githubForm .github-settings-toolbar,
+#projectView #roleSettingsSection .role-settings-list{grid-template-columns:minmax(0,1fr)}
+:is(#settingsView,#projectView) .form-grid > *{min-width:0;max-width:100%}
+:is(#settingsView,#projectView) .form-grid .full{grid-column:1/-1}
+:is(#settingsView,#projectView) :is(.ext-settings-content,.project-settings-panel-body) :is(.actions,.stack,.gate-search-bar){flex-wrap:wrap;min-width:0;max-width:100%}
+:is(#settingsView,#projectView) :is(.ext-settings-content,.project-settings-panel-body) :is(button,label,summary,.muted){overflow-wrap:anywhere;white-space:normal;max-width:100%}
+#settingsSoftwareUpdateGroup .software-update-toolbar{flex-wrap:wrap;overflow-x:visible}
+#settingsSoftwareUpdateGroup .software-update-toolbar button{white-space:normal;min-height:28px}
+#settingsView #sdlcCatalogSection .catalog-counts{grid-template-columns:repeat(2,minmax(0,1fr))}
+#projectView .ai-service-fields label{min-width:0;max-width:100%}
+@container (min-width: 440px){
+ :is(#settingsView,#projectView) .form-grid,
+ #settingsView #extensionForm > .form-grid,
+ #settingsView #githubForm .github-settings-toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #projectView #roleSettingsSection .role-settings-list{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
