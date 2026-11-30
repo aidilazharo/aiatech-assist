@@ -124,3 +124,30 @@ test('Overview renders ATGV version and host reads installed package version',()
  assert.match(ui,/label:'ATGV Version'/);
  assert.match(ui,/atgvVersionLabel:user\.atgvVersion\?'v'\+user\.atgvVersion:'Unknown'/);
 });
+
+test('roster renders a dedicated email column and reads both legacy layouts',()=>{
+ const {presence}=fixture();
+ const person={id:'account-123',name:'Verified Person',email:'person@example.test',roles:['Developer'],tasks:'TC-1 (To Do)'};
+ const rendered=presence.renderRows([person]);
+ assert.match(rendered,/<th>Name<\/th><th>Email<\/th><th>Roles<\/th><th>JIRA Task<\/th><th>Jira Account ID<\/th>/);
+ assert.match(rendered,/<td>Verified Person<\/td><td>person@example\.test<\/td>/);
+ assert.doesNotMatch(rendered,/<small>/);
+ assert.deepEqual(presence.extractRows(rendered),[person]);
+ const old='<table><tbody><tr data-atgv-account="account-123"><td>Verified Person<p><small>person@example.test</small></p></td><td>Developer</td><td>TC-1 (To Do)</td>';
+ assert.deepEqual(presence.extractRows(old+'<td><code>account-123</code></td></tr></tbody></table>'),[person]);
+ assert.deepEqual(presence.extractRows(old+'</tr></tbody></table>'),[person]);
+ const withoutEmail={...person,email:''};
+ assert.deepEqual(presence.extractRows(presence.renderRows([withoutEmail])),[withoutEmail]);
+});
+test('an unchanged registered user migrates the legacy page once on the next authorized visit',async()=>{
+ const {state,config,presence}=fixture();
+ state.page={id:'77',title:'ATGV My Work Users - TC',status:'current',version:{number:1},body:{storage:{value:'<p>ATGV My Work user register.</p><table><tbody><tr><th>Name</th><th>Roles</th><th>JIRA Task</th><th>Jira Account ID</th></tr><tr><td>Verified Person<p><small>person@example.test</small></p></td><td>Developer</td><td>No assigned task</td><td><code>account-123</code></td></tr></tbody></table>'}}};
+ const options={projectKey:'TC',roleId:'software-developer'};
+ const result=await presence.visit(config,'token',options);
+ assert.equal(state.writes,1);
+ assert.match(state.page.body.storage.value,/<th>Email<\/th>/);
+ assert.equal(result.rows[0].id,'account-123');
+ assert.equal(result.rows[0].email,'person@example.test');
+ await presence.visit(config,'token',options);
+ assert.equal(state.writes,1);
+});

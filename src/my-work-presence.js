@@ -15,19 +15,31 @@ function displayName(email,preferred=''){
  return clean(String(email||'').split('@')[0].replace(/[._+-]+/g,' ').replace(/\b[a-z]/g,c=>c.toUpperCase()))||'Unknown';
 }
 function title(key){return 'ATGV My Work Users - '+validProjectKey(key);}
+// Recognizes the dedicated email-column layout even after Confluence wraps header text in markup.
+function hasEmailColumn(body){
+ for(const match of String(body||'').matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
+  const headers=[...match[1].matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gi)].map(cell=>htmlToText(cell[1]).trim().toLowerCase());
+  if(headers.join('|')==='name|email|roles|jira task|jira account id')return true;
+ }
+ return false;
+}
+// Reads current and legacy roster tables without changing the stored identity or role schema.
 function extractRows(body){
  const rows=[];
  for(const match of String(body||'').matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
   const cells=[...match[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(x=>x[1]);
-  if(![3,4].includes(cells.length)||/<th\b/i.test(match[1]))continue;
+  if(![3,4,5].includes(cells.length)||/<th\b/i.test(match[1]))continue;
+  const separateEmail=cells.length===5;
   const rawName=clean(htmlToText(cells[0].replace(/<small\b[^>]*>[\s\S]*?<\/small>/gi,'')),250);
   const embeddedEmail=(rawName.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)||[])[0]||'';
-  const email=clean((cells[0].match(/<small\b[^>]*>([^<]*)<\/small>/i)||[])[1]||embeddedEmail,250).toLowerCase();
+  const legacyEmail=(cells[0].match(/<small\b[^>]*>([\s\S]*?)<\/small>/i)||[])[1]||'';
+  const email=clean(separateEmail?htmlToText(cells[1]):htmlToText(legacyEmail)||embeddedEmail,250).toLowerCase();
   const name=clean(rawName.replace(embeddedEmail,'').trim(),180)||displayName(email);
-  const roles=clean(htmlToText(cells[1]),500).split(/\s*;\s*/).filter(Boolean);
-  const tasks=clean(htmlToText(cells[2]),1200);
-  // Confluence storage may strip data-* attributes. Fourth-column text is durable.
-  const id=clean(cells[3]?htmlToText(cells[3]):(match[0].match(/data-atgv-account="([^"]+)"/i)||[])[1],200);
+  const roles=clean(htmlToText(cells[separateEmail?2:1]),500).split(/\s*;\s*/).filter(Boolean);
+  const tasks=clean(htmlToText(cells[separateEmail?3:2]),1200);
+  // Confluence storage may strip data-* attributes, so read the explicit ID column when present.
+  const idCell=cells[separateEmail?4:3];
+  const id=clean(idCell?htmlToText(idCell):(match[0].match(/data-atgv-account="([^"]+)"/i)||[])[1],200);
   if(!email&&!id)continue;
   rows.push({id:clean(id,200),email,name,roles:[...new Set(roles)],tasks});
  }
@@ -35,10 +47,11 @@ function extractRows(body){
  if(canonical.conflicts.length)throw Error('Confluence roster identity conflict: '+canonical.conflicts.join('; '));
  return canonical.rows;
 }
+// Renders the user register with separate name and email columns and escaped identity data.
 function renderRows(rows){
  return '<p>ATGV My Work user register. Names and roles originate from signed-in Jira identities and actual My Work visits. Jira tasks reflect the latest verified user visit.</p>'+
- '<table><tbody><tr><th>Name</th><th>Roles</th><th>JIRA Task</th><th>Jira Account ID</th></tr>'+
- rows.map(row=>'<tr data-atgv-account="'+escape(row.id)+'"><td>'+escape(row.name)+'<p><small>'+escape(row.email)+'</small></p></td><td>'+escape(row.roles.join('; '))+'</td><td>'+escape(row.tasks||'No assigned task')+'</td><td><code>'+escape(row.id)+'</code></td></tr>').join('')+'</tbody></table>';
+ '<table><tbody><tr><th>Name</th><th>Email</th><th>Roles</th><th>JIRA Task</th><th>Jira Account ID</th></tr>'+
+ rows.map(row=>'<tr data-atgv-account="'+escape(row.id)+'"><td>'+escape(row.name)+'</td><td>'+escape(row.email)+'</td><td>'+escape(row.roles.join('; '))+'</td><td>'+escape(row.tasks||'No assigned task')+'</td><td><code>'+escape(row.id)+'</code></td></tr>').join('')+'</tbody></table>';
 }
 async function locate(config,token,projectKey){
  const space=await getConfluenceSpace(config,token),name=title(projectKey);
@@ -180,7 +193,7 @@ async function visit(config,token,{projectKey,roleId='',installedVersion='',conf
   if(current?.id&&current.id!==me.accountId)throw Error('Email is already linked to a different verified Atlassian account. Manual reconciliation required.');
   const effectiveEmail=registrationConfirmed?registrationEmail:(current?.email||validEmail);
   if(registrationConfirmed&&current&&(clean(current.name)!==name||clean(current.email,250)!==registrationEmail))throw Error('Existing user profile changed. Reopen Overview and confirm again.');
-  const unchanged=!!current&&current.id===me.accountId&&current.email===effectiveEmail&&current.name===name&&current.tasks===tasks&&(!role||current.roles.includes(role))&&!!page&&JSON.stringify(extractRows(page.body?.storage?.value||''))===JSON.stringify(normalizeRows(rows).rows);
+  const unchanged=!!current&&current.id===me.accountId&&current.email===effectiveEmail&&current.name===name&&current.tasks===tasks&&(!role||current.roles.includes(role))&&!!page&&hasEmailColumn(page.body?.storage?.value||'')&&JSON.stringify(extractRows(page.body?.storage?.value||''))===JSON.stringify(normalizeRows(rows).rows);
   if(unchanged){
    const db=await syncDatabase(config,token,project,rows);
    const versionWarning=await reportInstalledVersion(config,token,project,db.databaseId,me.accountId,installedVersion);
