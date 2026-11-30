@@ -10628,8 +10628,7 @@ async function handleDashboardMessage(msg){
           if(!token)throw Error('Connect Jira credentials before transferring a Business Requirement.');
           const projectKey=validProjectKey(config.get('jira.projectKey')),base=baseAtlassian(config);
           const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
-          const [issue,permissions,me,found,register]=await Promise.all([
-            jiraReadIssueAllFields(config,token,jiraKey),
+          const [permissions,me,found,register]=await Promise.all([
             requestJson(base+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+
               '&permissions=BROWSE_PROJECTS%2CMODIFY_REPORTER',auth),
             requestJson(base+'/rest/api/3/myself',auth),
@@ -10643,43 +10642,41 @@ async function handleDashboardMessage(msg){
           const actor=rows.find(row=>row.id===actorId);
           if(!actor?.roles?.some(role=>String(role||'').trim().toLowerCase()==='business analyst'))
             throw Error('Your verified Jira account is not registered as Business Analyst. Open Business Analyst My Work and retry.');
-          const root=baBRTransfer.assertIssue(issue,projectKey,jiraKey,brId,register);
-          baBRTransfer.assertActor(root,actorId);
-          const users=baBRTransfer.candidates(rows,root.ownerId);
-          const ownerName=rows.find(row=>row.id===root.ownerId)?.name||
-            String(issue.fields?.reporter?.displayName||'Unassigned').slice(0,140);
+          const epoch=activationEpoch;
+          const assertActive=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed during document transfer.');};
+          const readIssue=key=>jiraReadIssueAllFields(config,token,key);
+          const loadScope=async()=>{
+           assertActive();
+           const items=[];
+           const scan=await jiraProjectInventory.scanProject({config,token,projectKey,shouldContinue:()=>activeProject?.id===projectId&&activationEpoch===epoch,onPage:async page=>items.push(...page.issues)});
+           assertActive();
+           if(scan.truncated||scan.cancelled)throw Error('Complete Jira inventory is required.');
+           const metadata=await confluenceBRRecovery.readSourceMetadata({registry,projectId,config,token,issues:items});
+           const keys=baBRTransfer.documentMembers(msg.documentKey,msg.documentKeys,items,metadata);
+           if(!keys.includes(jiraKey))throw Error('BR is not a member of this document.');
+           const currentRegister=await brWorkflow.load(registry,projectId);
+           const scopes=await baBRTransfer.documentScopes({keys,readIssue,projectKey,register:currentRegister,actorId});
+           assertActive();
+           return {keys,scopes,register:currentRegister,name:String(metadata[keys[0]]?.name||'Original document').slice(0,250)};
+          };
+          const group=await loadScope(),ownerIds=[...new Set(group.scopes.map(s=>s.ownerId))];
+          const users=baBRTransfer.candidates(rows,ownerIds.length===1?ownerIds[0]:'');
+          const ownerName=ownerIds.map(id=>rows.find(row=>row.id===id)?.name||(id?'Verified Jira owner':'Unassigned')).join(', ');
           if(!writing){
-            await post({type:'baJiraTransferCandidatesResult',users,ownerId:root.ownerId,ownerName,updated:root.updated});
-            break;
+           await post({type:'baJiraTransferCandidatesResult',users,ownerName,documentKey:msg.documentKey,documentKeys:group.keys,scopes:group.scopes,count:group.keys.length});break;
           }
-          const accountId=String(msg.accountId||'');
-          const recipient=users.find(user=>user.accountId===accountId);
-          if(!recipient)throw Error('Select a different verified Business Analyst from the project roster.');
-          if(String(msg.expectedUpdated||'')!==root.updated||
-            String(msg.expectedOwnerId||'')!==root.ownerId)
-            throw Error('Jira ownership changed since the BA list loaded. Reopen Transfer BR.');
-          const approved=await uiWarning('Transfer '+(root.brId||jiraKey)+' ('+jiraKey+') from '+
-            ownerName+' to '+recipient.name+'?\n\nOnly the Jira Epic Reporter will change. '+
-            'The original Creator and child issue assignees will remain unchanged.',
-            {modal:true},'Transfer BR');
-          if(approved!=='Transfer BR'){
-            await post({type:'baJiraTransferCancelled'});break;
-          }
-          if(activeProject?.id!==projectId)throw Error('Project changed before transfer.');
-          const onProgress=(phase,percent,message)=>post({type:'baJiraTransferProgress',phase,percent,message});
-          const result=await baBRTransfer.transfer({
-            projectKey,epicKey:jiraKey,brId,register,actorId,targetId:recipient.accountId,
-            expectedUpdated:root.updated,expectedOwnerId:root.ownerId,
-            readIssue:key=>jiraReadIssueAllFields(config,token,key),
-            writeReporter:(key,accountId)=>requestJson(base+'/rest/api/3/issue/'+encodeURIComponent(key),
-              {...auth,method:'PUT',data:{fields:{reporter:accountId?{accountId}:null}}}),
-            onProgress
-          });
-          await recordStartupDiagnostic({stage:'ba-br-transfer',projectId,status:'complete',tool:'Jira',
-            detail:'Transferred '+jiraKey+' BR reporter from '+(result.previousOwnerId||'Unassigned')+
-              ' to '+result.ownerId+'; original creator preserved.'});
-          await post({type:'baJiraTransferCompleted',ownerId:result.ownerId,
-            creatorId:result.creatorId,message:'Transfer completed'});
+          const recipient=users.find(user=>user.accountId===String(msg.accountId||''));
+          if(!recipient)throw Error('Select a different verified Business Analyst.');
+          if(JSON.stringify(msg.expectedScopes)!==JSON.stringify(group.scopes))throw Error('Document ownership changed. Reopen transfer.');
+          const approved=await uiWarning('Transfer all '+group.keys.length+' BRs from '+group.name+' to '+recipient.name+'?\n\nOnly Jira Epic Reporters change. Creators and child assignees remain unchanged.',{modal:true},'Transfer BR');
+          if(approved!=='Transfer BR'){await post({type:'baJiraTransferCancelled'});break;}
+          const current=await loadScope();
+          if(JSON.stringify(current.scopes)!==JSON.stringify(group.scopes))throw Error('Document membership or ownership changed during confirmation.');
+          const result=await baBRTransfer.transferDocument({keys:current.keys,expectedScopes:group.scopes,projectKey,register:current.register,actorId,targetId:recipient.accountId,readIssue,assertActive,
+           writeReporter:(key,accountId)=>requestJson(base+'/rest/api/3/issue/'+encodeURIComponent(key),{...auth,method:'PUT',data:{fields:{reporter:accountId?{accountId}:null}}}),
+           onProgress:(phase,percent,message)=>post({type:'baJiraTransferProgress',phase,percent,message})});
+          await recordStartupDiagnostic({stage:'ba-br-transfer',projectId,status:'complete',tool:'Jira',detail:'Transferred '+result.count+' document BR reporters; creators preserved.'});
+          await post({type:'baJiraTransferCompleted',ownerId:result.ownerId,count:result.count,message:'Transfer completed'});
         }catch(error){
           report('Business Requirement transfer failed: '+String(error.message||error).slice(0,350));
           await post({type:'baJiraTransferError',message:String(error.message||error).slice(0,500)});

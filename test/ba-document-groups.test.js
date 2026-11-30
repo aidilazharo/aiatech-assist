@@ -28,14 +28,14 @@ test('separate document panels appear above Jira items, start collapsed and reta
  assert.match(ui,/renderBADocumentGroups\(groups,combined.refs,inScope\?jiraInventoryItems:\[\]\)/);
  const renderer=ui.slice(ui.indexOf('function renderBADocumentGroups('),ui.indexOf('function renderBAJiraInventory()'));
  const makeNode=tag=>({tag,children:[],dataset:{},append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[]},setAttribute(){},addEventListener(type,fn){this[type]=fn}});
- const rootNode=makeNode('div'),opened=[];let transfers=0;
+ const rootNode=makeNode('div'),opened=[],scopes=[];let transfers=0;
  const refs=[{scopeId:'jira:TC-1',rootKey:'TC-1'},{scopeId:'jira:TC-2',rootKey:'TC-2'},{scopeId:'jira:TC-3',rootKey:'TC-3'}];
- const docs=[{key:'a',title:'GATE_Project.pdf',uploaders:['Uploader A'],owners:['Owner A'],entries:[{owner:'Owner A',title:'One',ref:refs[0]},{owner:'Owner A',title:'Two',ref:refs[1]}]},
- {key:'b',title:'TCT.pdf',uploaders:['Uploader A'],owners:['Owner A'],entries:[{owner:'Owner A',title:'Three',ref:refs[2]}]}];
+ const docs=[{key:'digest:'+JSON.stringify(['a'.repeat(64)]),title:'GATE_Project.pdf',uploaders:['Uploader A'],owners:['Owner A'],entries:[{owner:'Owner A',title:'One',ref:refs[0]},{owner:'Owner A',title:'Two',ref:refs[1]}]},
+ {key:'digest:'+JSON.stringify(['b'.repeat(64)]),title:'TCT.pdf',uploaders:['Uploader A'],owners:['Owner A'],entries:[{owner:'Owner A',title:'Three',ref:refs[2]}]}];
  const dialogBody=makeNode('body');
  const createElement=tag=>Object.assign(makeNode(tag),tag==='dialog'?{addEventListener(type,fn){this[type+'Handler']=fn},showModal(){this.open=true},close(){this.open=false;this.closeHandler?.()},remove(){}}:{});
  const render=new Function('$','activeId','baOwnerState','ATGVCompletedBRHistory','document','brElement','openBARequirementModal','baIconAction',renderer+'return renderBADocumentGroups;')(
-  id=>id==='baTransferOpen'?{click(){transfers++}}:rootNode,'project',null,{byDocument:()=>docs},{createElement,body:dialogBody},(tag,cls,text)=>Object.assign(makeNode(tag),{className:cls,text}),ref=>opened.push(ref),(node,icon,tooltip)=>Object.assign(node,{text:icon,title:tooltip}));
+  id=>id==='baTransferOpen'?{click(){transfers++}}:rootNode,'project',null,{byDocument:()=>docs},{createElement,body:dialogBody},(tag,cls,text)=>Object.assign(makeNode(tag),{className:cls,text}),(ref,_answers,scope)=>{opened.push(ref);if(scope)scopes.push(scope);},(node,icon,tooltip)=>Object.assign(node,{text:icon,title:tooltip}));
  render([],[],[]);
  assert.equal(rootNode.children.length,2);
  const [first,second]=rootNode.children;
@@ -48,11 +48,10 @@ test('separate document panels appear above Jira items, start collapsed and reta
  assert.equal(first.children[1].children.length,2);
  first.children[1].children[0].children[0].click();assert.deepEqual(opened,[refs[0]]);
  const event={preventDefault(){},stopPropagation(){}};
- const button=second.children[0].children[1];assert.equal(button.text,'⇄');assert.match(button.dataset.tooltip,/Choose a Business Requirement/);
+ const button=second.children[0].children[1];assert.equal(button.text,'⇄');assert.match(button.dataset.tooltip,/Transfer all 1 BRs/);
  second.open=true;button.click(event);assert.equal(second.open,false);assert.equal(transfers,1);assert.deepEqual(opened,[refs[0],refs[2]]);
- first.open=true;first.children[0].children[1].click(event);assert.equal(first.open,false);assert.equal(transfers,1);
- const dialog=dialogBody.children[0],picker=dialog.children[2].children[0],next=dialog.children[3].children[1];
- assert.equal(dialog.open,true);assert.equal(next.disabled,true);picker.value='1';picker.change();assert.equal(next.disabled,false);next.click();assert.equal(transfers,2);assert.deepEqual(opened,[refs[0],refs[2],refs[1]]);
+ first.open=true;first.children[0].children[1].click(event);assert.equal(first.open,false);assert.equal(transfers,2);
+ assert.deepEqual(scopes.map(scope=>scope.keys),[['TC-3'],['TC-1','TC-2']]);assert.equal(dialogBody.children.length,0);
  first.open=true;render([],[],[]);assert.equal(rootNode.children[0].open,false);
 });
 

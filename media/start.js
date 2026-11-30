@@ -1748,12 +1748,12 @@ function syncBARequirementModal(){
   target.openAnswers=false;
  }
 }
-function openBARequirementModal(ref,openAnswers=false){
+function openBARequirementModal(ref,openAnswers=false,documentTransfer=null){
  if(!ref||!activeId)return;
  baRequirementPriorFocus=document.activeElement;
- baRequirementModalTarget={kind:ref.kind,brId:ref.id||'',scopeId:ref.scopeId,rootKey:ref.rootKey,projectId:activeId,openAnswers};
+ baRequirementModalTarget={kind:ref.kind,brId:ref.id||'',scopeId:ref.scopeId,rootKey:ref.rootKey,projectId:activeId,openAnswers,documentTransfer};
  if(typeof resetBATransferPanel==='function')resetBATransferPanel();
- const transferButton=$('baTransferOpen');if(transferButton){transferButton.hidden=!ref.rootKey;transferButton.title='Transfer BR to another Business Analyst';transferButton.dataset.tooltip=transferButton.title;}
+ const transferButton=$('baTransferOpen');if(transferButton){transferButton.hidden=!documentTransfer;transferButton.title='Transfer all BRs under this document';transferButton.dataset.tooltip=transferButton.title;}
  baBreadcrumbAtRequirements=true;
  $('baRequirementModalTitle').textContent=ref.title||ref.label||'Business Requirement details';
  if(ref.kind==='local')renderBACompletedRecords();else renderBAJiraBackedEpics();
@@ -1809,34 +1809,16 @@ function renderBADocumentGroups(groups,refs,issues){
    brElement('span','ba-document-group-owner',names(group.owners,group.ownerUnknown)));
   const transfer=baIconAction(brElement('button','secondary ba-document-group-transfer'),'⇄','Transfer BR');transfer.type='button';
   const eligible=group.entries.filter(entry=>entry.ref?.rootKey);
-  transfer.disabled=!eligible.length;
-  transfer.title=eligible.length?'Choose a Business Requirement from this document to transfer':'No linked Jira Business Requirement is available to transfer';
+  const complete=eligible.length>0&&eligible.length===group.entries.length&&group.key.startsWith('digest:')&&new Set(eligible.map(entry=>entry.ref.rootKey)).size===eligible.length;
+  transfer.disabled=!complete;
+  transfer.title=complete?'Transfer all '+eligible.length+' BRs under this document':'Synchronize original document and all linked BRs before transferring';
   transfer.dataset.tooltip=transfer.title;
-  transfer.setAttribute('aria-label','Transfer BR from '+group.title);
+  transfer.setAttribute('aria-label','Transfer all BRs from '+group.title);
   transfer.addEventListener('click',event=>{
    event.preventDefault();event.stopPropagation();card.open=false;
-   if(activeId!==projectId||!eligible.length)return;
-   const begin=ref=>{if(activeId!==projectId)return;openBARequirementModal(ref);$('baTransferOpen')?.click();};
-   if(eligible.length===1){begin(eligible[0].ref);return;}
-   // A document can contain multiple separately owned Jira epics. Never
-   // transfer the entire document implicitly: require an explicit BR choice.
-   const dialog=document.createElement('dialog');dialog.className='ba-document-transfer-dialog';
-   dialog.setAttribute('aria-label','Choose Business Requirement to transfer');
-   const label=brElement('label','','Business Requirement');
-   const picker=document.createElement('select');picker.setAttribute('aria-label','Business Requirement to transfer');
-   const placeholder=brElement('option','','Choose a Business Requirement');placeholder.value='';picker.append(placeholder);
-   eligible.forEach((entry,index)=>{const option=brElement('option','',entry.title+' · '+(entry.owner||'Unknown owner'));option.value=String(index);picker.append(option);});
-   label.append(picker);
-   const actions=brElement('div','ba-document-transfer-actions');
-   const cancel=brElement('button','secondary','Cancel');cancel.type='button';
-   const next=brElement('button','','Continue');next.type='button';next.disabled=true;
-   picker.addEventListener('change',()=>{next.disabled=picker.value==='';});
-   cancel.addEventListener('click',()=>dialog.close());
-   next.addEventListener('click',()=>{const entry=picker.value!==''?eligible[Number(picker.value)]:null;if(!entry||activeId!==projectId)return;dialog.close();begin(entry.ref);});
-   actions.append(cancel,next);
-   dialog.append(brElement('h2','','Transfer BR'),brElement('p','muted',group.title),label,actions);
-   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-   document.body.append(dialog);dialog.showModal();
+   if(activeId!==projectId||!complete)return;
+   openBARequirementModal(eligible[0].ref,false,{key:group.key,title:group.title,keys:eligible.map(entry=>entry.ref.rootKey)});
+   $('baTransferOpen')?.click();
   });
   heading.append(title,transfer);card.append(heading);
   const body=brElement('div','ba-completed-br-body ba-document-group-rows');
@@ -2188,14 +2170,14 @@ function setBATransferProgress(percent,message){
 }
 $('baTransferOpen').addEventListener('click',()=>{
  const selected=baRequirementModalTarget;
- if(!selected?.rootKey||baTransferBusy)return;
+ if(!selected?.rootKey||!selected.documentTransfer||baTransferBusy)return;
  resetBATransferPanel();
  $('baTransferPanel').classList.remove('hidden');
- $('baTransferTitle').textContent='Transfer '+(selected.brId||selected.rootKey);
+ $('baTransferTitle').textContent='Transfer all '+selected.documentTransfer.keys.length+' BRs - '+selected.documentTransfer.title;
  $('baTransferStatus').textContent='Loading verified Business Analysts from the project roster…';
  const option=document.createElement('option');option.value='';option.textContent='Loading Business Analysts…';
  $('baTransferUsers').append(option);
- send('baJiraTransferCandidates',{roleId:selectedRole,projectId:activeId,jiraKey:selected.rootKey,brId:selected.brId,requestId:baTransferRequest});
+ send('baJiraTransferCandidates',{roleId:selectedRole,projectId:activeId,jiraKey:selected.rootKey,brId:selected.brId,documentKey:selected.documentTransfer.key,documentKeys:selected.documentTransfer.keys,requestId:baTransferRequest});
 });
 $('baTransferUsers').addEventListener('change',()=>{
  $('baTransferCommit').disabled=!baTransferState||baTransferBusy||!$('baTransferUsers').value;
@@ -2208,7 +2190,7 @@ $('baTransferCommit').addEventListener('click',()=>{
  $('baTransferCancel').disabled=true;
  setBATransferProgress(10,'Requesting Jira BR ownership transfer…');
  send('baJiraTransferOwner',{roleId:selectedRole,projectId:activeId,jiraKey:context.jiraKey,brId:context.brId,
-   accountId:target,expectedUpdated:context.updated,expectedOwnerId:context.ownerId,requestId:baTransferRequest});
+   accountId:target,documentKey:context.documentKey,documentKeys:context.documentKeys,expectedScopes:context.scopes,requestId:baTransferRequest});
 });
 window.addEventListener('message',event=>{
  const m=event.data||{};
@@ -2228,7 +2210,7 @@ window.addEventListener('message',event=>{
   }
   list.disabled=!baTransferState.users.length;
   $('baTransferStatus').textContent=baTransferState.users.length?
-    'Current BR owner: '+(m.ownerName||'Unassigned')+'. Choose another registered Business Analyst.':
+    'Transfer all '+m.count+' BRs. Current owner(s): '+(m.ownerName||'Unassigned')+'. Choose another registered Business Analyst.':
     'No eligible Business Analysts were found. Ask them to enter My Work with the Business Analyst role.';
   $('baTransferCommit').disabled=true;
  }else if(m.type==='baJiraTransferProgress'&&baTransferBusy){

@@ -7,5 +7,11 @@
     "brd",
     "discovery"
   ],
-  "decisions": []
+  "decisions": [
+    {
+      "id": "BR-DOCUMENT-TRANSFER-0001",
+      "status": "accepted",
+      "decision": "Transfer BR on a document title panel means transfer every published BR created under the same verified original document to one registered BA, never individual BR selection. Verify complete membership and ownership before writes; preserve creators, child assignees and unrelated documents. Reject incomplete or unverified scopes."
+    }
+  ]
 }

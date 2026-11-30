@@ -78,4 +78,67 @@ async function transfer({readIssue,writeReporter,projectKey,epicKey,brId='',regi
   throw Error('BR transfer could not be verified: '+String(error.message||error)+'.'+extra);
  }
 }
-module.exports={assertIssue,candidates,canModifyReporter,assertActor,transfer};
+// Resolves the complete document membership using verified source digests.
+function documentMembers(documentKey,expectedKeys,issues,metadata){
+ let digests;
+ try{if(!String(documentKey).startsWith('digest:'))throw Error();digests=JSON.parse(documentKey.slice(7));}catch{throw Error('Original document identity unavailable. Synchronize before transferring.');}
+ if(!Array.isArray(digests)||!digests.length||digests.some(d=>!/^[a-f0-9]{64}$/i.test(d)))throw Error('Invalid source document identity.');
+ const canonical=values=>JSON.stringify(values.map(v=>String(v).toLowerCase()).sort());
+ const identity=canonical(digests);
+ const keys=issues.filter(i=>String(i.type).toLowerCase()==='epic'&&Array.isArray(metadata[i.key]?.digests)&&canonical(metadata[i.key].digests)===identity).map(i=>i.key).sort();
+ if(!Array.isArray(expectedKeys)||!expectedKeys.length||expectedKeys.length>500||new Set(expectedKeys).size!==expectedKeys.length||!keys.length||new Set(keys).size!==keys.length||JSON.stringify([...expectedKeys].sort())!==JSON.stringify(keys))throw Error('Document BR membership is incomplete or changed. Refresh Jira project items.');
+ return keys;
+}
+// Verifies every member and the actor's ownership authority before writing.
+async function documentScopes({keys,readIssue,projectKey,register,actorId}){
+ const scopes=[];
+ for(const key of keys){
+  const issue=await readIssue(key);
+  const brId=Object.keys(register?.synced||{}).find(id=>BR.test(id)&&register.synced[id]?.key===key)||(/^\s*(BR-[0-9]{1,8})(?:\s|:|[·.\-–—]|$)/i.exec(String(issue?.fields?.summary||''))?.[1]||'').toUpperCase();
+  if(!brId)throw Error('Unverified BR identity: '+key);
+  const scope=assertIssue(issue,projectKey,key,brId,register);assertActor(scope,actorId);
+  if(!scope.updated)throw Error('Unverified Jira revision: '+key);
+  scopes.push(scope);
+ }
+ return scopes;
+}
+// Changes every reporter and compensates verified earlier writes if a later update fails.
+async function transferDocument({keys,expectedScopes,readIssue,writeReporter,projectKey,register,actorId,targetId,assertActive=()=>{},onProgress=()=>{}}){
+ if(!ACCOUNT.test(String(targetId||'')))throw Error('Select a verified Business Analyst.');
+ const scopes=await documentScopes({keys,readIssue,projectKey,register,actorId});
+ if(JSON.stringify(scopes)!==JSON.stringify(expectedScopes))throw Error('Document ownership changed. Reopen transfer.');
+ const changes=scopes.filter(s=>s.ownerId!==targetId),attempts=[];
+ if(!changes.length)throw Error('Selected user already owns every BR.');
+ try{
+  for(const [index,scope] of changes.entries()){
+   assertActive();
+   const latest=assertIssue(await readIssue(scope.key),projectKey,scope.key,scope.brId,register);
+   if(latest.updated!==scope.updated||latest.ownerId!==scope.ownerId)throw Error(scope.key+' changed during transfer.');
+   await onProgress('writing',20+Math.floor(65*index/changes.length),'Transferring '+(index+1)+' of '+changes.length+' BRs…');
+   assertActive();
+   const attempt={scope,verified:null};attempts.push(attempt);
+   await writeReporter(scope.key,targetId);
+   const verified=assertIssue(await readIssue(scope.key),projectKey,scope.key,scope.brId,register);
+   if(verified.ownerId!==targetId)throw Error('Ownership not confirmed: '+scope.key);
+   attempt.verified=verified;
+  }
+  for(const scope of scopes){
+   assertActive();
+   if(assertIssue(await readIssue(scope.key),projectKey,scope.key,scope.brId,register).ownerId!==targetId)throw Error('Final ownership verification failed: '+scope.key);
+  }
+  return {ownerId:targetId,count:scopes.length};
+ }catch(error){
+  const uncertain=[];
+  for(const {scope,verified} of attempts.reverse()){
+   try{
+    const current=assertIssue(await readIssue(scope.key),projectKey,scope.key,scope.brId,register);
+    if(current.ownerId===scope.ownerId)continue;
+    if(!verified||current.ownerId!==targetId||current.updated!==verified.updated){uncertain.push(scope.key);continue;}
+    await writeReporter(scope.key,scope.ownerId||null);
+    if(assertIssue(await readIssue(scope.key),projectKey,scope.key,scope.brId,register).ownerId!==scope.ownerId)uncertain.push(scope.key);
+   }catch{uncertain.push(scope.key);}
+  }
+  throw Error('Document transfer failed: '+String(error.message||error)+(uncertain.length?'. Manual reconciliation required: '+uncertain.join(', '):'. Earlier changes were restored.'));
+ }
+}
+module.exports={assertIssue,candidates,canModifyReporter,assertActor,transfer,documentMembers,documentScopes,transferDocument};

@@ -88,8 +88,22 @@ test('BR modal, host and role-aware transfer progress are wired',()=>{
  assert.match(host,/MODIFY_REPORTER/);
  assert.match(host,/myWorkPresence\.readRoster\(config,token,projectKey\)/);
  assert.match(host,/const rows=found\.rows/);
- assert.match(host,/baBRTransfer\.candidates\(rows,root\.ownerId\)/);
+ assert.match(host,/baBRTransfer\.candidates\(rows,ownerIds\.length===1\?ownerIds\[0\]:''\)/);
  assert.match(host,/baBRTransfer\.transfer/);
  assert.match(host,/baJiraTransferCompleted/);
  assert.match(host,/reporter:accountId\?\{accountId\}:null/);
+});
+
+test('complete document scope is required and all its reporters are updated',async()=>{
+ const keys=['TC-813','TC-814'],digest='a'.repeat(64),documentKey='digest:'+JSON.stringify([digest]);
+ const items=keys.map(key=>({key,type:'Epic'})),metadata=Object.fromEntries(keys.map(key=>[key,{digests:[digest]}]));
+ assert.throws(()=>transfer.documentMembers(documentKey,[keys[0]],items,metadata),/incomplete/);
+ assert.throws(()=>transfer.documentMembers('unknown',keys,items,metadata),/identity/);
+ assert.deepEqual(transfer.documentMembers(documentKey,keys,items,metadata),keys);
+ const states=new Map(keys.map((key,index)=>[key,{...issue(),key,fields:{...issue().fields,summary:'BR-00'+(index+3)+': Test'}}]));
+ const readIssue=async key=>structuredClone(states.get(key)),writes=[];
+ const writeReporter=async(key,id)=>{writes.push([key,id]);const state=states.get(key);state.fields.reporter={accountId:id};state.fields.updated='2026-11-22T20:10:00Z';};
+ const expectedScopes=await transfer.documentScopes({keys,readIssue,projectKey:project,register:{},actorId:before});
+ const result=await transfer.transferDocument({keys,expectedScopes,readIssue,writeReporter,projectKey:project,register:{},actorId:before,targetId:after});
+ assert.equal(result.count,2);assert.deepEqual(writes,keys.map(key=>[key,after]));
 });
