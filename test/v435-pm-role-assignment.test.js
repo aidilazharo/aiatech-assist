@@ -129,3 +129,19 @@ test('Individual role classification agrees with Epic role scope; no role guesse
  assert.equal(pm.roleForIssue(items[2],reg),'');
  assert.deepEqual(pm.plan({rootKey:'TC-100',items:[...items,story],projectKey:'TC',register:reg,roleId:'solution-architect'}).targets.map(x=>x.key),['TC-109']);
 });
+
+test('PM assigns only explicit descendants of the selected Jira-only BR without creating approval',()=>{
+ const rows=[{key:'TC-916',id:'9160',type:'Epic',summary:'BR-008: Benefits and Delivery Plan',updated:'1'},{key:'TC-917',type:'Story',parentKey:'TC-916',updated:'1'},{key:'TC-918',type:'Subtask',parentKey:'TC-917',labels:['atgv-role-ux-designer'],updated:'1'},{key:'TC-919',type:'Task',parentKey:'TC-916',labels:[],updated:'1'},{key:'TC-920',type:'Epic',updated:'1'},{key:'TC-921',type:'Task',parentKey:'TC-920',labels:['atgv-role-ux-designer'],updated:'1'}];
+ const issue={key:'TC-916',id:'9160',fields:{project:{key:'TC'},issuetype:{name:'Epic'},summary:rows[0].summary,updated:'1'}};
+ const local={brs:[],synced:{}};
+ const plan=pm.jiraOnlyRolePlans({rootIssue:issue,items:rows,projectKey:'TC',register:local});
+ assert.equal(plan.rootId,'BR-008');assert.deepEqual(plan.scopes[0].targets.map(t=>t.key),['TC-918']);
+ assert.deepEqual(plan.scopes[0].targets[0].chain,['TC-917']);assert.deepEqual(local.brs,[]);
+ assert.throws(()=>pm.jiraOnlyRolePlans({rootIssue:issue,items:rows,projectKey:'TC',register:{synced:{'BR-009/T-1':{key:'TC-918'}}}}),/Conflicting BR mapping/);
+ assert.throws(()=>pm.jiraOnlyRolePlans({rootIssue:issue,items:rows,projectKey:'TC',register:{synced:{'BR-008':{key:'TC-916'}}}}),/could not be verified/);
+});
+test('assignment progress is request scoped and removed on error',()=>{
+ assert.match(ui,/progress.id='jiraIssueAssignmentProgress'/);
+ assert.match(ui,/function jiraAssignmentLoading/);
+ assert.match(ui,/pmJiraAssignableUsersError[\s\S]{0,260}jiraAssignmentLoading\(false\)/);
+});

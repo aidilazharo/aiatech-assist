@@ -107,7 +107,7 @@ function makeSnapshot({root,register,items,issues,projectKey,previous,verifyMark
  const verifiedAt=new Date().toISOString();
  return {brId:root.id,epic:root.key,issueId:epic.id,fingerprint,revision,verifiedAt,publishedAt:previousSame?(previous.publishedAt||previous.verifiedAt):verifiedAt,content,evidence,synced};
 }
-async function collect({register,items,projectKey,verifyMarker,readIssue,previous={},shouldContinue=()=>true,maxIssues=350,accountId=''}){
+async function collect({register,items,projectKey,verifyMarker,readIssue,previous={},shouldContinue=()=>true,maxIssues=350,accountId='',targetEpic=''}){
  const roots=publishedRoots(items,register,{projectKey,verifyMarker}),snapshots=[],warnings=[];
  const assigned=new Set(accountId?items.filter(item=>item.assigneeId===accountId&&/^(task|subtask|sub-task|sub task|story|user story|feature)$/i.test(item.type)).map(item=>item.key):[]);
  // Recover the current user's assigned BRs before spending the bounded scan on unrelated work.
@@ -115,6 +115,7 @@ async function collect({register,items,projectKey,verifyMarker,readIssue,previou
  const counts=new Map();for(const r of roots)counts.set(r.id,(counts.get(r.id)||0)+1);
  let budget=maxIssues;
  for(const root of roots){
+  if(targetEpic&&root.key!==targetEpic)continue;
   if(!shouldContinue())throw Error('Project changed during published BR synchronization.');
   if(counts.get(root.id)!==1){warnings.push(root.id+': duplicate published Epic identity.');continue;}
   if(root.keys.length>budget){warnings.push(root.id+': published snapshot scan limit reached; refresh with a smaller scope.');continue;}

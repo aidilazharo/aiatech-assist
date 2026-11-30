@@ -3407,3 +3407,6 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 .ba-document-transfer-dialog select{width:100%;min-width:0}
 .ba-document-transfer-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 @media(max-width:480px){#baDocumentGroupsList .ba-document-group-heading{gap:7px;padding:10px}#baDocumentGroupsList .ba-document-group-transfer{flex-basis:32px;width:32px;height:32px;min-width:32px;font-size:18px;padding:0}}
+
+/* Request-scoped assignment loading indicator. */
+.jira-assignment-progress{display:block;width:100%;height:3px;border:0;border-radius:2px;accent-color:var(--vscode-progressBar-background,var(--vscode-button-background));margin:5px 0 8px}.jira-assignment-progress[hidden]{display:none!important}

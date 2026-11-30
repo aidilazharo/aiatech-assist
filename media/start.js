@@ -2334,7 +2334,7 @@ window.addEventListener('message',event=>{
  if(msg.type==='jiraInventoryError'){
     if(jiraLinkReconcileAfterRefreshRequest===msg.requestId)jiraLinkReconcileAfterRefreshRequest=0;
     jiraInventoryRunning=false;jiraInventoryError=msg.message||'Unknown error';
-    if(jiraRoleAssignmentRefresh?.requestId===msg.requestId){jiraRoleAssignmentRefresh=null;const note=document.getElementById('jiraIssueAssigneeStatus');if(note)note.textContent='Assignment saved, but refresh failed. Refresh the Jira table and reopen the Epic.';}
+    if(jiraRoleAssignmentRefresh?.requestId===msg.requestId){jiraRoleAssignmentRefresh=null;jiraAssignmentLoading(false);const note=document.getElementById('jiraIssueAssigneeStatus');if(note)note.textContent='Assignment saved, but refresh failed. Refresh the Jira table and reopen the Epic.';}
     $('jiraInventoryRefresh').disabled=false;
     $('jiraInventoryStatus').textContent='Jira search failed after '+jiraInventoryItems.length+' item(s): '+jiraInventoryError;
     renderJiraInventory();renderBAJiraInventory();renderPMDashboard();
@@ -2922,10 +2922,16 @@ function saveJiraIssueEdit(){
 function closeJiraIssueModal(){const panel=$('jiraIssueModal');panel.classList.add('hidden');panel.setAttribute('aria-hidden','true');jiraModalKey='';jiraModalUrl='';jiraModalRequest++;jiraModalSaveRequest++;resetJiraIssueEditor();if(jiraModalPreviousFocus?.isConnected)jiraModalPreviousFocus.focus();}
 function openJiraIssueModal(key){resetJiraIssueEditor();if(!/^[A-Z][A-Z0-9_]{1,20}-\d{1,12}$/.test(String(key||'')))return;jiraModalPreviousFocus=document.activeElement;jiraModalKey=key;jiraModalUrl='';$('jiraIssueModalTitle').textContent='Jira '+key;$('jiraIssueModalSubtitle').textContent='Loading live issue details…';$('jiraIssueModalBody').textContent='Retrieving Jira details…';$('jiraIssueModalOpen').disabled=true;$('jiraIssueModal').classList.remove('hidden');$('jiraIssueModal').setAttribute('aria-hidden','false');$('jiraIssueModalClose').focus();refreshJiraIssueModal();}
 function refreshJiraIssueModal(){if(!jiraModalKey)return;resetJiraIssueEditor();jiraModalUrl='';$('jiraIssueModalOpen').disabled=true;$('jiraIssueModalTitle').textContent='Jira '+jiraModalKey;$('jiraIssueModalReload').disabled=true;$('jiraIssueModalSubtitle').textContent='Refreshing ticket details…';$('jiraIssueModalBody').textContent='Loading from Jira…';send('roleJiraIssueDetails',{key:jiraModalKey,requestId:++jiraModalRequest});}
+// Toggles the indeterminate line for the current assignment request.
+function jiraAssignmentLoading(active){
+ const bar=document.getElementById('jiraIssueAssignmentProgress');
+ if(bar){bar.hidden=!active;bar.parentElement?.setAttribute('aria-busy',String(active));}
+}
 function jiraIssueAssigneeEditor(value){
  const wrap=document.createElement('div');wrap.className='jira-assignee-editor';
  const current=pmText('span','Current: '+(value.assignee||'Unassigned'),'muted');
  const isRoot=/^(?:epic|br|business requirements?)$/i.test(String(value.type||''));
+ const progress=document.createElement('progress');progress.id='jiraIssueAssignmentProgress';progress.className='jira-assignment-progress';progress.setAttribute('aria-label','Loading role assignments');wrap.setAttribute('aria-busy','true');
  const select=document.createElement('select');select.id='jiraIssueAssigneeSelect';select.setAttribute('aria-label','Select verified SDLC role assignee');select.disabled=true;
  const loading=document.createElement('option');loading.value='';loading.textContent='Loading eligible team members…';select.append(loading);
  const apply=document.createElement('button');apply.type='button';apply.className='secondary';apply.id='jiraIssueAssigneeApply';apply.textContent='Assign';apply.disabled=true;
@@ -2935,12 +2941,12 @@ function jiraIssueAssigneeEditor(value){
  apply.addEventListener('click',()=>{
   if(apply.disabled||jiraModalAssigneeBusy||!jiraModalAssigneeData||value.key!==jiraModalKey)return;
   jiraModalAssigneeBusy=true;apply.disabled=true;select.disabled=true;
-  note.textContent='Confirming Jira assignment scope and permissions…';
+  note.textContent='Confirming Jira assignment scope and permissions…';jiraAssignmentLoading(true);
   send('pmJiraSetAssignee',{projectId:activeId,key:value.key,accountId:select.value==='__unassigned__'?null:select.value,
     expectedUpdated:value.updated,requestId:++jiraModalAssigneeRequest});
  });
- if(isRoot){wrap.classList.add('jira-role-assignment-editor');const list=document.createElement('div');list.id='jiraIssueRoleAssignments';list.className='jira-role-assignment-list';wrap.append(note,list);}
- else wrap.append(current,select,apply,note);
+ if(isRoot){wrap.classList.add('jira-role-assignment-editor');const list=document.createElement('div');list.id='jiraIssueRoleAssignments';list.className='jira-role-assignment-list';wrap.append(note,progress,list);}
+ else wrap.append(current,select,apply,note,progress);
  send('pmJiraAssignableUsers',{projectId:activeId,key:value.key,requestId:++jiraModalAssigneeRequest});
  return wrap;
 }
@@ -2948,6 +2954,7 @@ function applyJiraAssigneeUsers(msg){
  if(msg.key!==jiraModalKey||!jiraModalDetail||msg.projectId!==activeId||msg.requestId!==jiraModalAssigneeRequest)return;
  const select=document.getElementById('jiraIssueAssigneeSelect'),apply=document.getElementById('jiraIssueAssigneeApply'),note=document.getElementById('jiraIssueAssigneeStatus');
  if(!note)return;
+ jiraAssignmentLoading(false);
  const list=document.getElementById('jiraIssueRoleAssignments');
  if(list&&Array.isArray(msg.roleGroups)){
   jiraModalAssigneeData=msg;list.replaceChildren();note.textContent=msg.message||'Assign each SDLC role separately.';
@@ -2967,7 +2974,7 @@ function applyJiraAssigneeUsers(msg){
    button.addEventListener('click',()=>{
     if(button.disabled||jiraModalAssigneeBusy||!jiraModalDetail||jiraModalKey!==msg.key)return;
     jiraModalAssigneeBusy=true;for(const control of list.querySelectorAll('select,button'))control.disabled=true;
-    note.textContent='Confirming '+group.role+' assignment…';
+    note.textContent='Confirming '+group.role+' assignment…';jiraAssignmentLoading(true);
     send('pmJiraSetAssignee',{projectId:activeId,key:msg.key,roleId:group.roleId,accountId:picker.value==='__unassigned__'?null:picker.value,expectedUpdated:jiraModalDetail.updated,requestId:++jiraModalAssigneeRequest});
    });
    row.append(label,current,picker,button);list.append(row);
@@ -9441,7 +9448,7 @@ window.addEventListener('message',event=>{
  const msg=event.data||{};
  if(msg.type==='pmJiraAssignableUsersResult')applyJiraAssigneeUsers(msg);
  if(msg.type==='pmJiraAssignableUsersError'&&msg.projectId===activeId&&msg.key===jiraModalKey&&msg.requestId===jiraModalAssigneeRequest){
-   const note=document.getElementById('jiraIssueAssigneeStatus');if(note)note.textContent='Assignment unavailable: '+(msg.message||'Refresh Jira and review the user roles.');
+   jiraAssignmentLoading(false);const note=document.getElementById('jiraIssueAssigneeStatus');if(note)note.textContent='Assignment unavailable: '+(msg.message||'Refresh Jira and review the user roles.');
    const select=document.getElementById('jiraIssueAssigneeSelect');if(select)select.disabled=true;
  }
  if(msg.type==='pmJiraAssigned'&&msg.projectId===activeId&&msg.key===jiraModalKey&&msg.requestId===jiraModalAssigneeRequest){
@@ -9452,7 +9459,7 @@ window.addEventListener('message',event=>{
    else{refreshJiraIssueModal();searchJiraInventory();}
  }
  if(msg.type==='pmJiraAssignmentError'&&msg.projectId===activeId&&msg.key===jiraModalKey&&msg.requestId===jiraModalAssigneeRequest){
-   jiraModalAssigneeBusy=false;const note=document.getElementById('jiraIssueAssigneeStatus');
+   jiraModalAssigneeBusy=false;jiraAssignmentLoading(false);const note=document.getElementById('jiraIssueAssigneeStatus');
    if(note)note.textContent='Jira assignment failed: '+(msg.message||'Refresh and retry.');
    const list=document.getElementById('jiraIssueRoleAssignments');if(list){for(const picker of list.querySelectorAll('select')){picker.disabled=false;picker.dispatchEvent(new Event('change'));}}
    const select=document.getElementById('jiraIssueAssigneeSelect');if(select)select.disabled=false;

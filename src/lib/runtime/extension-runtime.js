@@ -62,7 +62,7 @@ const brRoleOwnership=require('../../br-role-ownership');
 
 const livePublishedBR=require('../../live-published-br');
 const publishedMemory=new Map();
-async function refreshPublishedRoleRegister(projectId,{config,token,register,items,complete=true,accountId=''}={}){
+async function refreshPublishedRoleRegister(projectId,{config,token,register,items,complete=true,accountId='',targetEpic=''}={}){
  if(activeProject?.id!==projectId||openingOffline)throw Error('Open the connected project before reading published BRs.');
  config=config||effectiveConfig(activeProject);token=token||await getAtlassianToken(activeProject);
  if(!token)throw Error('Connect Jira to read current published Business Requirements.');
@@ -76,7 +76,7 @@ async function refreshPublishedRoleRegister(projectId,{config,token,register,ite
  let previous=publishedMemory.get(memoryKey)||{};
  try{previous={...previous,...jiraLocalStore.publishedSnapshots(registry,projectId,{site,projectKey})};}catch(error){report('Published BR SQLite history unavailable: '+error.message);}
  const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
- const result=await livePublishedBR.collect({register,items,projectKey,previous,accountId,
+ const result=await livePublishedBR.collect({register,items,projectKey,previous,accountId,targetEpic,
   verifyMarker:(id,issue)=>issue.labels?.includes(jiraScopedMarker(register,config,id))||issue.labels?.includes(jiraMarker(config,id))||issue.labels?.includes(jiraMarker(config,id,projectId)),
   readIssue:key=>requestJson(site+'/rest/api/3/issue/'+encodeURIComponent(key)+'?fields=*all&expand=names',auth),
   shouldContinue:()=>activeProject?.id===projectId});
@@ -8416,19 +8416,20 @@ async function handleDashboardMessage(msg){
           if(!item)throw Error('Jira issue is not accessible in this project.');
           const isRoot=['br','epic'].includes(pmJiraAssignment.group(item.type));
           let register=baseRegister;
-          let scope=null,groups=[],role='',roleStore=null,roleState=null,rootIssueId='';
+          let scope=null,groups=[],role='',roleStore=null,roleState=null,rootIssueId='',jiraOnly=false;
           if(isRoot){
             const snapshot=pmLatestSnapshot;
             if(!snapshot||snapshot.projectId!==projectId||snapshot.projectKey!==projectKey||Date.now()-snapshot.at>600000)throw Error('Refresh the complete Project Jira Work Items table before assigning an entire BR/Epic.');
-            register=(await refreshPublishedRoleRegister(projectId,{config,token,register:baseRegister,items:snapshot.items})).register;
-            const plans=pmJiraAssignment.rolePlans({rootKey:key,projectKey,items:snapshot.items,register});
+            register=(await refreshPublishedRoleRegister(projectId,{config,token,register:baseRegister,items:snapshot.items,targetEpic:key})).register;
+            const verified=!!require('../../br-ownership').fromKey(register,key);jiraOnly=!verified;
+            const plans=verified?pmJiraAssignment.rolePlans({rootKey:key,projectKey,items:snapshot.items,register}):pmJiraAssignment.jiraOnlyRolePlans({rootIssue:issue,projectKey,items:snapshot.items,register:baseRegister});
             rootIssueId=brRoleOwnership.rootIdentity(issue,projectKey,key);
             roleStore=new brRoleOwnership.Store(config,token,projectKey);roleState=await roleStore.read();
             const roles=require('../../my-work-role-prompts').ROLES;
             const enabled=(await getRoleSettings(registry,projectId)).roles;
             groups=enabled.filter(r=>Object.hasOwn(roles,r.id)).map(r=>{
              const group=plans.scopes.find(x=>x.roleId===r.id)||{roleId:r.id,role:roles[r.id].name,rootKey:key,rootId:plans.rootId,excludedCount:0};
-             const targets=brRoleOwnership.scopeTargets({items:snapshot.items,register,epic:key,brId:plans.rootId,roleId:r.id,projectKey});
+             const targets=verified?brRoleOwnership.scopeTargets({items:snapshot.items,register,epic:key,brId:plans.rootId,roleId:r.id,projectKey}):(group.targets||[]);
              return {...group,targets,count:targets.length};
             });
             if(writing){
@@ -8465,7 +8466,7 @@ async function handleDashboardMessage(msg){
                users:await eligibleFor(group.role,group.targets)});
             }
             await dashboard?.webview.postMessage({type:'pmJiraAssignableUsersResult',projectId,key,requestId,roleGroups,
-              message:roleGroups.length?'Assign each role independently. Shared hierarchy and other roles are unchanged.':'No verified role-specific items. Publish or repair role mappings first.'});break;
+              message:roleGroups.length?(jiraOnly?'Jira-only BR: assign explicit role tasks. Original BR approval is not recovered.':'Assign each role independently. Shared hierarchy and other roles are unchanged.'):'No verified role-specific items. Publish or repair role mappings first.'});break;
           }
           const targets=scope?.targets||[{key,updated:String(issue.fields.updated||''),owner:String(issue.fields.assignee?.accountId||''),type:item.type}];
           const eligible=await eligibleFor(role,targets);

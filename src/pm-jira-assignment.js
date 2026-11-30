@@ -89,6 +89,7 @@ function rolePlans({rootKey,items,projectKey,register}){
  const record=map.get(root);
  if(!record||!['br','epic'].includes(group(record.type)))throw Error('Select a BR or Epic in the complete Jira inventory.');
  const brId=ownership.fromKey(register,root);
+ if(!brId)throw Error('No verified published BR mapping for '+root+'. Synchronize its original BR.');
  const tree=ownership.tree(register,brId);
  if(tree.rootKey!==root)throw Error('Selected Epic is not the approved BR root.');
  const mapped=new Map(),foreign=new Set();
@@ -128,6 +129,54 @@ function rolePlans({rootKey,items,projectKey,register}){
  });
  return {rootKey:root,rootId:brId,rootUpdated:String(record.updated||''),scopes,excluded};
 }
+// Plans PM administration of an unmapped Jira Epic without inventing approved BR evidence.
+function jiraOnlyRolePlans({rootIssue,items,projectKey,register}){
+ const root=issueKey(rootIssue?.key),project=String(projectKey||'').toUpperCase(),fields=rootIssue?.fields||{};
+ if(!root.startsWith(project+'-')||fields.project?.key!==project||group(fields.issuetype?.name)!=='epic'||!/^\d+$/.test(String(rootIssue.id||'')))throw Error('Verified Jira BR Epic required.');
+ const brId=/^\s*(BR-\d{1,6})(?:\s|[:·.\-–—]|$)/i.exec(String(fields.summary||''))?.[1]?.toUpperCase();
+ if(!brId)throw Error('Jira Epic has no valid BR identifier in its summary.');
+ if(!Array.isArray(items)||items.length>20000)throw Error('Complete Jira inventory required.');
+ const map=new Map();
+ for(const item of items){const key=issueKey(item.key);if(!key.startsWith(project+'-')||map.has(key))throw Error('Invalid or duplicate Jira inventory identity.');map.set(key,item);}
+ const epic=map.get(root);
+ if(!epic||group(epic.type)!=='epic'||String(epic.id)!==String(rootIssue.id)||!fields.updated||String(epic.updated||'')!==String(fields.updated))throw Error('Jira Epic changed. Refresh project work items.');
+ const mappings=[...Object.entries(register?.synced||{}),...Object.entries(register?.roleTaskMappings||{})];
+ if(mappings.some(([,row])=>row?.key===root))throw Error('Published BR mapping for '+root+' could not be verified. Reconcile it before assigning.');
+ if((register?.deletedRequirements||[]).some(row=>row.epicKey===root||row.jiraKey===root))throw Error('This BR was deleted. Reconcile before assignment.');
+ const scopes=new Map(),excluded=[];
+ for(const item of map.values()){
+  if(item.key===root||group(item.type)==='epic')continue;
+  let parent=item.parentKey,seen=new Set([item.key]),chain=[];
+  while(parent&&parent!==root&&!seen.has(parent)&&map.has(parent)){
+   seen.add(parent);const ancestor=map.get(parent);
+   if(group(ancestor.type)==='epic')break;
+   chain.push(parent);parent=ancestor.parentKey;
+  }
+  if(parent!==root)continue;
+  if([item.key,...chain].some(key=>mappings.some(([,row])=>row?.key===key)))throw Error('Conflicting BR mapping for '+item.key+'. Reconcile before assignment.');
+  const labels=(item.labels||[]).filter(v=>typeof v==='string'&&/^atgv-role-/i.test(v));
+  const roleId=labels.length===1?canonicalRole(labels[0]):'';
+  if(!roleId||mappedRole(item,[])!==roleId){excluded.push({key:item.key,reason:'Shared or unverified role'});continue;}
+  const target={key:item.key,updated:String(item.updated||''),owner:String(item.assigneeId||''),ownerName:String(item.assignee||item.assigneeId||''),type:item.type,roleId,parentKey:String(item.parentKey||''),markers:[],rows:[],chain,rootIssueId:String(rootIssue.id),rootKey:root};
+  if(!scopes.has(roleId))scopes.set(roleId,[]);
+  scopes.get(roleId).push(target);
+ }
+ return {rootId:brId,rootKey:root,rootUpdated:String(fields.updated),scopes:[...scopes].map(([roleId,targets])=>{if(targets.length>500)throw Error('Role assignment exceeds 500 issues.');return {roleId,role:ROLES[roleId].name,rootId:brId,rootKey:root,targets,count:targets.length,excludedCount:excluded.length};}),excluded};
+}
+// Rechecks the full ancestry and immutable Epic identity for Jira-only assignment targets.
+async function verifyJiraOnlyAncestry(target,issue,readIssue,project){
+ if(!target.rootIssueId)return;
+ let parent=issue.fields?.parent?.key;
+ for(const key of target.chain||[]){
+  if(parent!==key)throw Error('Jira hierarchy changed for '+target.key);
+  const ancestor=await readIssue(key);
+  if(ancestor?.key!==key||ancestor.fields?.project?.key!==project||group(ancestor.fields?.issuetype?.name)==='epic')throw Error('Jira hierarchy changed for '+target.key);
+  parent=ancestor.fields?.parent?.key;
+ }
+ if(parent!==target.rootKey)throw Error('Jira hierarchy changed for '+target.key);
+ const epic=await readIssue(parent);
+ if(epic?.key!==parent||String(epic.id)!==target.rootIssueId||epic.fields?.project?.key!==project||group(epic.fields?.issuetype?.name)!=='epic')throw Error('Jira BR Epic identity changed.');
+}
 function plan(options){
  const all=rolePlans(options),roleId=canonicalRole(options.roleId||'software-developer');
  const scope=all.scopes.find(row=>row.roleId===roleId);
@@ -159,6 +208,7 @@ async function change({targets,projectKey,accountId,expectedUpdated,readIssue,se
   const issue=await readIssue(key),fields=issue?.fields||{};
   if(issue?.key!==key||fields.project?.key!==validProject)throw Error('Jira issue '+key+' changed project or identity; nothing assigned.');
   verifyTarget(target,issue);
+  await verifyJiraOnlyAncestry(target,issue,readIssue,validProject);
   if(!String(target.updated||'')||String(fields.updated||'')!==String(target.updated)||!rootKey&&key===targets[0].key&&String(fields.updated||'')!==String(expectedUpdated||''))throw Error(key+' was updated after it was loaded. Refresh Jira before assigning.');
   const before=String(fields.assignee?.accountId||'');
   if(before!==String(target.owner||''))throw Error(key+' assignee changed. Refresh Jira before assigning.');
@@ -171,6 +221,7 @@ async function change({targets,projectKey,accountId,expectedUpdated,readIssue,se
    if(prior.owner===desired)continue;
    const latest=await readIssue(prior.key);
    verifyTarget(prior,latest);
+   await verifyJiraOnlyAncestry(prior,latest,readIssue,validProject);
    if(latest?.key!==prior.key||latest?.fields?.project?.key!==validProject||String(latest.fields?.updated||'')!==prior.updated||String(latest.fields?.assignee?.accountId||'')!==prior.owner)
     throw Error(prior.key+' changed during assignment.');
    await setAssignee(prior.key,accountId);
@@ -192,4 +243,4 @@ async function change({targets,projectKey,accountId,expectedUpdated,readIssue,se
  return {count:original.length,changed:applied.length,accountId:accountId||null};
 }
 function canAssign(permissionResponse){return permissionResponse?.permissions?.ASSIGN_ISSUES?.havePermission===true;}
-module.exports={group,roleForIssue,rosterCandidates,excludedRole,developable,linkedDevelopmentKeys,plan,rolePlans,change,canAssign};
+module.exports={jiraOnlyRolePlans,group,roleForIssue,rosterCandidates,excludedRole,developable,linkedDevelopmentKeys,plan,rolePlans,change,canAssign};

@@ -53,3 +53,11 @@ test('explicit live role assignments remain visible without authorizing executio
  assert.equal(rows[0].taskRole,'ux-designer');assert.equal(rows[1].taskRole,'software-developer');assert.equal(rows[2].taskRole,'');
  assert.equal(rows[0].roleMappingVerified,false);assert.equal(rows[1].publishedSnapshotReady,false);
 });
+
+test('targeted Epic lookup does not spend its budget on unrelated BRs',async()=>{
+ const f=fixture(),other=f.items.map(x=>({...x,key:x.key.replace('TC-','TC-1'),id:'1'+x.id,parentKey:x.parentKey?.replace('TC-','TC-1'),summary:x.key==='TC-1'?'BR-008: Other':x.summary}));
+ const reads=[];
+ const result=await live.collect({register,items:[...other,...f.items],projectKey:'TC',targetEpic:'TC-1',maxIssues:5,verifyMarker:(_,x)=>x.labels.includes(mark),readIssue:async key=>{reads.push(key);return f.issues.find(x=>x.key===key);}});
+ assert.deepEqual(result.snapshots.map(x=>x.epic),['TC-1']);
+ assert.equal(reads.length,5);
+});
