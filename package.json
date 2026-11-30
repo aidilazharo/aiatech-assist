@@ -202,6 +202,7 @@
     "platform:check": "node scripts/check-platform.js",
     "version:set": "node scripts/set-version.js",
     "package": "node scripts/build-vsix.js",
+    "package:source": "node scripts/build-source.js",
     "vendor:offline": "node scripts/vendor-offline.js",
     "vendor:local": "node scripts/vendor-local-launcher.js",
     "service:start": "node service/server.js",

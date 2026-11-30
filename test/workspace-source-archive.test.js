@@ -1,0 +1,32 @@
+'use strict';
+const test = require('node:test'), assert = require('node:assert/strict');
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+const { python } = require('../scripts/python-runtime');
+
+test('source archive uses the exact release revision, excludes memory, and emits a checksum', t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atgv-source-zip-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+    git(['init', '-b', 'main']);
+    git(['config', 'user.email', 'test@example.invalid']);
+    git(['config', 'user.name', 'ATGV Test']);
+    for (const dir of ['src', 'scripts', '.memory']) fs.mkdirSync(path.join(root, dir));
+    fs.copyFileSync(path.join(__dirname, '../scripts/package-source.py'), path.join(root, 'scripts/package-source.py'));
+    fs.writeFileSync(path.join(root, '.gitattributes'), '.memory export-ignore\n');
+    fs.writeFileSync(path.join(root, '.memory/private.json'), '{}');
+    fs.writeFileSync(path.join(root, 'package.json'), '{"name":"atgv-aiatech-assist","version":"0.1.66"}');
+    fs.writeFileSync(path.join(root, 'src/extension.js'), 'module.exports = 1;\n');
+    git(['add', '.']); git(['commit', '-m', 'Initial release']); git(['tag', 'v0.1.66']);
+    fs.writeFileSync(path.join(root, 'src/extension.js'), 'module.exports = 2;\n');
+    git(['add', '.']); git(['commit', '-m', 'Later source']);
+    const result = python([path.join(root, 'scripts/package-source.py'), '--ref', 'v0.1.66'], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    const name = 'ATGV-AIATECH-Assist-v0.1.66-Source.zip';
+    const zip = path.join(root, 'dist', name);
+    const hash = crypto.createHash('sha256').update(fs.readFileSync(zip)).digest('hex');
+    assert.equal(fs.readFileSync(path.join(root, 'dist/source.sha256'), 'utf8').trim(), hash + '  ' + name);
+    const inspect = python(['-c', 'import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); assert not any("/.memory/" in p for p in z.namelist()); assert z.read("ATGV-AIATECH-Assist-v0.1.66-Source/src/extension.js")==b"module.exports = 1;\\n"', zip], { encoding: 'utf8' });
+    assert.equal(inspect.status, 0, inspect.stderr);
+});
