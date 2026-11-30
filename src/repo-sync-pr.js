@@ -330,6 +330,28 @@ async function readSourceFacts({cloned,source,chosenBranch,sha,sourceMessage,fil
   sourceCommitMessage:sourceMessage.slice(0,700),sourceCommitFiles:sourceCommitFiles.slice(0,30),project,codeOverview,
   destinationRepo:destination.name,baseBranch:base,files:files.slice(0,80),fileCount:files.length};
 }
+// Authoritative Workspace projection, with protected infrastructure excluded.
+function mirrorCodePath(rel,scope='.',managedRelease=false){
+ return isAllowedPath(rel)&&(scope==='.'||rel===scope||rel.startsWith(scope+'/'))&&
+  !(managedRelease&&(rel==='release'||rel.startsWith('release/')));
+}
+function mirrorRemovalPlan(tracked,sourceFiles,scope='.',managedRelease=false){
+ const keep=new Set(sourceFiles);
+ return [...new Set(tracked)].filter(rel=>!keep.has(rel)&&(
+  mirrorCodePath(rel,scope,managedRelease)||
+  (managedRelease&&(rel.startsWith('release/')||rel.startsWith('release-artifacts/'))&&
+    rel.split('/').every(seg=>seg&&seg!=='.'&&seg!=='..'))
+ )).sort();
+}
+function parseTreeEntries(raw,index=false){
+ const result=new Map();
+ for(const line of String(raw||'').split('\0').filter(Boolean)){
+  const m=(index?/^(\d+) ([a-f0-9]{40}) 0\t([\s\S]+)$/:/^(\d+) (?:blob|commit|tree) ([a-f0-9]{40})\t([\s\S]+)$/).exec(line);
+  if(!m)throw Error('Unable to verify repository tree inventory.');
+  result.set(m[3],{mode:m[1],sha:m[2]});
+ }
+ return result;
+}
 // Delete only prior files explicitly owned by a tracked, valid ATGV release manifest.
 async function pruneManagedReleaseArtifacts({root,tracked,sourceName,keepTag,runner}){
  const removed=[],known=new Set(tracked);
@@ -526,6 +548,16 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   // The official distribution pairs require an exact published main release.
   const official={ 'aidilazharo/aiatech-assist':'aiamalaysia/my-fow-technology-app-techassists-dev-sdlc','aidilazharo/tech-stacks-skills':'aiamalaysia/my-fow-technology-app-techassists-enterprise-skills' };
   const distribution=official[source.name.toLowerCase()]===destination.name.toLowerCase();
+  const mirror=!!sourceRoot,flatRelease=mirror&&distribution;
+  const sourceEntries=mirror?parseTreeEntries(await runner('git',['ls-tree','-r','-z','HEAD'],{cwd:cloned})):new Map();
+  if(flatRelease)files=files.filter(rel=>mirrorCodePath(rel,scope,true));
+  if(mirror){
+   const selected=new Set(files),deleted=new Set(deletedSourceFiles);
+   for(const [rel,entry] of sourceEntries)if(mirrorCodePath(rel,scope,flatRelease)&&!deleted.has(rel)){
+    if(!['100644','100755'].includes(entry.mode)||!selected.has(rel))
+     throw Error('Unsupported or missing tracked source entry: '+rel+'. Mirror aborted.');
+   }
+  }
   if(distribution&&(chosenBranch!=='main'||base!=='main'||scope!=='.'))
    throw Error('ATGV distribution requires full main-to-main source sync.');
   const commitPaths=await runner('git',['show','--format=','--name-only','HEAD'],{cwd:cloned}).catch(()=> '');
@@ -590,6 +622,14 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
     baseSha=baseLine?.split('\t')[0]||'';
    }
    if(!/^[a-f0-9]{40}$/.test(baseSha))throw Error('Destination PR base branch is missing or inaccessible.');
+   let mirrorDeletes=[];
+   if(mirror&&alreadyCloned){
+    await runner('git',['fetch','origin','+refs/heads/'+base+':refs/remotes/origin/'+base],{cwd:destRoot,timeout:180000,env:destinationEnv});
+    if(await runner('git',['rev-parse','refs/remotes/origin/'+base],{cwd:destRoot})!==baseSha)
+     throw Error('Repo B upstream base changed during study. Pull & Study Again.');
+    const entries=parseTreeEntries(await runner('git',['ls-tree','-r','-z',baseSha],{cwd:destRoot}));
+    mirrorDeletes=mirrorRemovalPlan([...entries.keys()],files,scope,flatRelease);
+   }
    const proposedBranch=chosenBranch!==base?branch:(aiPlan.branch&&!releaseBasedName(aiPlan.branch,{...namingMetadata,branch:true})?aiPlan.branch:branch);
    const initialBranch=baseName(proposedBranch===base?fallbackBranch:proposedBranch);
    let availableBranch='';
@@ -617,7 +657,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
     destinationRepo:destination.name,base,copyScope:scope,
     sourcePrUrl:sourcePr?.url||'',fileCount:files.length,sourceCode:facts.codeOverview,
     codeVersion:facts.project.version||'',release,releaseNotice,
-    sourceCommitFiles,excludedSourceCommitFiles,deletedSourceFiles,sourceFolder:sourceRoot,destinationFolder:destRoot,
+    sourceCommitFiles,excludedSourceCommitFiles,deletedSourceFiles,mirrorDeletes,mirrorMode:mirror,sourceFolder:sourceRoot,destinationFolder:destRoot,
     notice:'Suggestions use verified source code and latest source commit. Only a clean persistent base checkout may have been fast-forwarded; no source files were copied to Repo B.'
    }};
   }
@@ -642,7 +682,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
    }
    validateReviewPresentation(approvedReview,sha,{branchOnly,...namingMetadata});
   }
-  if(deletedSourceFiles.length){
+  if(!mirror&&deletedSourceFiles.length){
    if(!await approveSourceDeletions(deletedSourceFiles))throw Error('Local source deletions were not approved. No changes published.');
   }
   const verifyLocalSelection=async()=>{if(sourceRoot&&(await runner('git',['rev-parse','HEAD'],{cwd:cloned})!==sha||JSON.stringify(await sourceDeletions(cloned,scope,runner))!==JSON.stringify(deletedSourceFiles)))throw Error('Folder A changed during publication. Review again.');};
@@ -659,6 +699,21 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
     if(behind)await notify('destination','Folder B fast-forwarded by '+behind+' commit(s) on '+base+'.');
    }
   }
+  let mirrorDeletes=[];
+  if(mirror){
+   const entries=parseTreeEntries(await runner('git',['ls-tree','-r','-z','refs/remotes/origin/'+base],{cwd:destRoot}));
+   mirrorDeletes=mirrorRemovalPlan([...entries.keys()],files,scope,flatRelease);
+   if(flatRelease){
+    const publisher=require('./repo-sync-release-publisher'),kind=publisher.pairFor(source,destination).kind;
+    for(const rel of mirrorDeletes.filter(x=>x==='release/release.json'||/^release-artifacts\/[^/]+\/release\.json$/.test(x))){
+     const prior=JSON.parse(await runner('git',['show','refs/remotes/origin/'+base+':'+rel],{cwd:destRoot}));
+     if(prior.sourceRepository===source.name&&publisher.compareTags(prior.releaseTag,release.tag,kind)>0)
+      throw Error('Destination contains a newer managed release. No downgrade.');
+    }
+   }
+   const deletions=[...new Set([...mirrorDeletes,...deletedSourceFiles])].sort();
+   if(deletions.length&&!await approveSourceDeletions(deletions))throw Error('Mirror deletions were not approved. No changes published.');
+  }
   const remoteBranch=(await runner('git',['ls-remote','--heads','origin','refs/heads/'+branch],{cwd:destRoot,env:destinationEnv})).trim();
   if(remoteBranch){
    throw Error('Repo B branch '+branch+' already exists. Pull & Study Again to select an unused branch; no branch was overwritten.');
@@ -668,6 +723,13 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
    await runner('git',['switch','-c',branch,'refs/remotes/origin/'+base],{cwd:destRoot});
    switched=true;
   }
+  if(mirror){
+   await notify('copy','Removing '+mirrorDeletes.length+' obsolete tracked paths from Folder B…');
+   for(const rel of mirrorDeletes){
+    await destinationFileSafe(destRoot,rel);
+    await runner('git',['rm','--',rel],{cwd:destRoot});
+   }
+  }
   await notify('copy','Copying '+files.length+' eligible files into '+branch+'…');
   for(const rel of files){
    const dest=await destinationFileSafe(destRoot,rel);
@@ -675,7 +737,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
    await fs.copyFile(path.join(cloned,...rel.split('/')),dest);
   }
   // Apply only explicitly approved A deletions; preserve unrelated destination files.
-  for(const rel of deletedSourceFiles){
+  for(const rel of (mirror?[]:deletedSourceFiles)){
    await destinationFileSafe(destRoot,rel);
    await runner('git',['rm','--ignore-unmatch','--',rel],{cwd:destRoot});
   }
@@ -725,12 +787,12 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
    githubApiDefault.safeReleaseComponent(release.tag);
    for(const asset of verified){
     githubApiDefault.safeReleaseComponent(asset.name);
-    const relative='release-artifacts/'+release.tag+'/'+asset.name;
+    const relative=(flatRelease?'release/':'release-artifacts/'+release.tag+'/')+asset.name;
     const target=await destinationFileSafe(destRoot,relative);
     await fs.mkdir(path.dirname(target),{recursive:true});
     await fs.copyFile(path.join(staging,asset.name),target);releaseFiles.push(relative);
    }
-   const manifestRelative='release-artifacts/'+release.tag+'/release.json';
+   const manifestRelative=(flatRelease?'release/':'release-artifacts/'+release.tag+'/')+'release.json';
    if(releaseFiles.includes(manifestRelative))throw Error('Release contains a reserved manifest filename.');
    const manifestTarget=await destinationFileSafe(destRoot,manifestRelative);
    await fs.mkdir(path.dirname(manifestTarget),{recursive:true});
@@ -751,7 +813,9 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   }
   if(distribution&&(!release||releaseFiles.length!==release.assets.length+1))throw Error('Required release files were not copied into Folder B. No PR was published.');
   // Stage as git add . would, then prevent any unexpected file from being committed.
-  await runner('git',['add','-A','--','.'],{cwd:destRoot});
+  if(mirror){
+   for(let i=0;i<files.length;i+=100)await runner('git',['add','-f','--',...files.slice(i,i+100)],{cwd:destRoot});
+  }else await runner('git',['add','-A','--','.'],{cwd:destRoot});
   // Force-stage only exact verified release paths; ordinary ignore rules remain intact.
   if(releaseFiles.length){
    await notify('release','Staging '+releaseFiles.length+' verified release files (including manifest)…');
@@ -774,9 +838,23 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
    if(expected!==indexed)throw Error('Git altered release artifact bytes during staging: '+rel+'. No PR was published.');
    releaseBlobs.set(rel,expected);
   }
+  if(mirror){
+   let index=parseTreeEntries(await runner('git',['ls-files','--stage','-z'],{cwd:destRoot}),true);
+   for(const mode of ['100644','100755']){
+    const fix=files.filter(rel=>sourceEntries.get(rel)?.mode===mode&&index.get(rel)?.mode!==mode);
+    for(let i=0;i<fix.length;i+=100)await runner('git',['update-index','--chmod='+(mode==='100755'?'+x':'-x'),'--',...fix.slice(i,i+100)],{cwd:destRoot});
+   }
+   index=parseTreeEntries(await runner('git',['ls-files','--stage','-z'],{cwd:destRoot}),true);
+   for(const rel of files){
+    const a=sourceEntries.get(rel),b=index.get(rel);
+    if(!a||!b||a.sha!==b.sha||a.mode!==b.mode)throw Error('Folder B differs from A at '+rel+'. No commit or push was made.');
+   }
+   const extras=mirrorRemovalPlan([...index.keys()],[...files,...releaseFiles],scope,flatRelease);
+   if(extras.length)throw Error('Folder B still contains obsolete tracked files: '+extras.slice(0,5).join(', ')+'. No commit or push was made.');
+  }
   const staged=await runner('git',['diff','--cached','--name-only','-z'],{cwd:destRoot});
   const changedFiles=staged.split('\0').filter(Boolean);
-  const allowed=new Set([...files,...releaseFiles,...removedReleaseFiles,...deletedSourceFiles]);
+  const allowed=new Set([...files,...releaseFiles,...removedReleaseFiles,...deletedSourceFiles,...mirrorDeletes]);
   await verifyLocalSelection();
   if(changedFiles.some(file=>!allowed.has(file)))
    throw Error('Unexpected files staged outside the approved copy scope. No commit or push was made.');
@@ -811,7 +889,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   const result={branch,sourceBranch:chosenBranch,sourceSha:sha,sourceRepo:source.name,destinationRepo:destination.name,
    base,fileCount:changedFiles.length,codeVersion:facts.project.version||'',releaseTag:release?.tag||'',
    releaseAssetCount:release?.assets?.length||0,releaseArtifactPaths:releaseFiles,removedReleaseFiles,releaseNotice,commitMessage,
-   sourcePrUrl:sourcePr?.url||'',excludedSourceCommitFiles,deletedSourceFiles};
+   sourcePrUrl:sourcePr?.url||'',excludedSourceCommitFiles,deletedSourceFiles,mirrorDeletes};
   if(branchOnly)return result;
   const details=prDetails({source,destination,sha,scope,base,branch,count:changedFiles.length,changedFiles,sourceBranch:chosenBranch,sourceMessage,sourceCommitFiles});
   let body=details.body;
@@ -843,4 +921,4 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   throw Error(e.message+suffix);
  }finally{await fs.rm(temp,{recursive:true,force:true}).catch(()=>{});}
 }
-module.exports={sourceDeletions,fastForwardCleanCheckout,prepareSourceCheckout,releaseBasedName,sourceChangeCommit,githubUrl,baseName,scopeName,isAllowedPath,commitSubject,genericMessage,meaningfulSubject,readableTitle,branchType,branchName,stripCommitHashSuffix,formatSubject,formatCommitMessage,formatPrDetails,validateReviewPresentation,prDetails,patEnvironment,aiSyncPlan,readSourceFacts,inspectSourceCode,sync,pruneManagedReleaseArtifacts};
+module.exports={mirrorCodePath,mirrorRemovalPlan,parseTreeEntries,sourceDeletions,fastForwardCleanCheckout,prepareSourceCheckout,releaseBasedName,sourceChangeCommit,githubUrl,baseName,scopeName,isAllowedPath,commitSubject,genericMessage,meaningfulSubject,readableTitle,branchType,branchName,stripCommitHashSuffix,formatSubject,formatCommitMessage,formatPrDetails,validateReviewPresentation,prDetails,patEnvironment,aiSyncPlan,readSourceFacts,inspectSourceCode,sync,pruneManagedReleaseArtifacts};

@@ -329,6 +329,7 @@ window.addEventListener('message',e=>{
    '\\nExcluded commit paths: '+(review.excludedSourceCommitFiles||[]).slice(0,8).join(', ')+
    '\\nDestination base: '+String(review.base||'');
   get('sourceAnalysis').textContent += '\\nSource folder A: '+(review.sourceFolder||'')+'\\nDestination folder B: '+(review.destinationFolder||'')+'\\nLocal deletions: '+(review.deletedSourceFiles||[]).length;
+  if(review.mirrorMode)get('sourceAnalysis').textContent += '\\nMirror A → B: '+(review.mirrorDeletes||[]).length+' tracked paths to remove or replace in B\\n'+(review.mirrorDeletes||[]).slice(0,30).join('\\n');
   get('sourceAnalysis').textContent +=
    '\\nCopied code version: '+String(review.codeVersion||'Not declared')+
    '\\nLatest published release: '+String(review.release?.tag||'None published')+
@@ -647,7 +648,7 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
     sourceUrl:source.url,sourceBranch,sourcePrNumber,destinationFolder:checkout.B,sourceFolder:checkout.A,copyScope:scope,baseBranch:base,
     sourcePat,destPat,workspaceRoot,destinationUrl:destination.url,
     planSync,describePr,previewOnly:isPrepare,approvedReview:reviewed,branchOnly,
-    approveSourceDeletions:async files=>await vscode.window.showWarningMessage('Apply '+files.length+' local deletions from A to B?\n\n'+files.slice(0,40).join('\n')+(files.length>40?'\n… '+(files.length-40)+' more':''),{modal:true,detail:'Only these tracked source paths will be removed. Both checkouts are retained.'},'Apply Source Deletions')==='Apply Source Deletions',
+    approveSourceDeletions:async files=>await vscode.window.showWarningMessage('Remove '+files.length+' obsolete tracked paths from B to match A and refresh managed release files?\n\n'+files.slice(0,40).join('\n')+(files.length>40?'\n… '+(files.length-40)+' more':''),{modal:true,detail:'Only listed tracked paths in B will be removed on the publication branch. Protected paths and local untracked files are retained.'},'Apply Source Deletions')==='Apply Source Deletions',
     onProgress:async event=>{
      await post({type:'repoSyncProgress',stage:event.stage,message:event.message});
      if(workflowJobId)try{await onWorkflowEvent({type:'stage',jobId:workflowJobId,stage:event.stage||'processing'});}

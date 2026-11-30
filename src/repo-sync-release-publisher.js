@@ -59,14 +59,18 @@ function verifyChecksum(bytes,checksum,name){
  });
  if(matches.length!==1)throw Error('Source checksum verification failed: '+name);
 }
-function verifyProjection(source,destination){
+function verifyProjection(source,destination,{mirror=false}={}){
  if(!Array.isArray(source)||!Array.isArray(destination))throw Error('Invalid Git tree.');
  const map=new Map(destination.map(x=>[x.path,x]));
- const eligible=source.filter(x=>x.type!=='tree'&&sync.isAllowedPath(x.path));
+ const eligible=source.filter(x=>x.type!=='tree'&&(mirror?sync.mirrorCodePath(x.path,'.',true):sync.isAllowedPath(x.path)));
  if(!eligible.length||eligible.length>6000)throw Error('Invalid source projection.');
  for(const x of eligible){
   if(x.type!=='blob'||!['100644','100755'].includes(x.mode))throw Error('Unsupported tracked source entry: '+x.path);
-  if(map.get(x.path)?.sha!==x.sha)throw Error('Merged source differs: '+x.path);
+  if(map.get(x.path)?.sha!==x.sha||(mirror&&map.get(x.path)?.mode!==x.mode))throw Error('Merged source differs: '+x.path);
+ }
+ if(mirror){
+  const keep=new Set(eligible.map(x=>x.path));
+  for(const x of destination)if(x.type!=='tree'&&sync.mirrorCodePath(x.path,'.',true)&&!keep.has(x.path))throw Error('Merged destination contains obsolete source path: '+x.path);
  }
  return map;
 }
@@ -120,7 +124,9 @@ async function publish({source,destination,sourcePat,destPat,prNumber,tag,onProg
  const pr=await dg('/pulls/'+number);
  if(!pr.merged||pr.state!=='closed'||pr.base?.ref!=='main'||String(pr.base?.repo?.full_name||'').toLowerCase()!==destination.name.toLowerCase())throw Error('Destination PR must be merged into main before publishing a release.');
  const merged=sha(pr.merge_commit_sha),prUrl=api.safePrUrl(destination,pr.html_url);
- const prefix='release-artifacts/'+tag+'/';
+ const mergedEntries=await tree(destination,destPat,merged);
+ const flat=mergedEntries.some(x=>x.path==='release/release.json'&&x.type==='blob');
+ const prefix=flat?'release/':'release-artifacts/'+tag+'/';
  const manifest=JSON.parse((await readFile(destination,destPat,prefix+'release.json',merged)).toString('utf8'));
  if(manifest.schema!==1||manifest.sourceRepository!==source.name||manifest.sourceBranch!=='main'||manifest.releaseTag!==tag||manifest.matchesSourceCommit!==(manifest.sourceCommit===manifest.releaseTargetCommitish)||(manifest.releaseVersion||info.version)!==info.version||!Array.isArray(manifest.assets))throw Error('Merged PR does not contain a matching source release manifest. Re-sync the exact published main revision.');
  const codeCommit=sha(manifest.sourceCommit),sourceCommit=sha(manifest.releaseTargetCommitish);
@@ -139,7 +145,7 @@ async function publish({source,destination,sourcePat,destPat,prNumber,tag,onProg
  const codeCompare=await sg('/compare/'+codeCommit+'...main');
  if(!['ahead','identical'].includes(codeCompare.status))throw Error('Copied source commit is not in main history.');
  const sourceTree=await tree(source,sourcePat,codeCommit);
- const mergedTree=verifyProjection(sourceTree,await tree(destination,destPat,merged));
+ const mergedTree=verifyProjection(sourceTree,mergedEntries,{mirror:flat});
  // Check the current main projection again just before making a draft public.
  async function verifyCurrent(){
   const ref=await dg('/git/ref/heads/main'),head=sha(ref.object?.sha);
