@@ -52,7 +52,7 @@ test('BR details modal is outside hidden discovery/baStartPanel and opens on the
  assert.match(css,/#workView #baRequirementModal\.modal-overlay\{/);
  assert.match(css,/#workView #baRequirementModalContent\{/);
  assert.match(css,/#workView #baRequirementModalContent \.ba-completed-br-section\{/);
- assert.match(ui,/function openBARequirementModal\(ref,openAnswers=false\)\{/);
+ assert.match(ui,/function openBARequirementModal\(ref,openAnswers=false,documentTransfer=null\)\{/);
  assert.match(ui,/if\(ref\.kind==='local'\)renderBACompletedRecords\(\);else renderBAJiraBackedEpics\(\)/);
  assert.match(ui,/open\.addEventListener\('click',event=>\{event\.stopPropagation\(\);openBARequirementModal\(ref\);\}\)/);
  assert.match(ui,/onRowClick:item=>\{if\(item\._isJiraIssue===false\)openBARequirementModal\(item\._brRoots\[0\]\);else openJiraIssueModal\(item\.key\);\}/);
