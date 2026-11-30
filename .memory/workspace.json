@@ -43,6 +43,11 @@
       "id": "WORKSPACE-0006",
       "status": "accepted",
       "decision": "Workspace uses persistent sibling A (source) and B (destination) folders under the chosen parent. Pull & Study populates A first. Users can inspect and remove tracked files from A before publication. Apply only explicitly confirmed source deletions to B; preserve unrelated destination files and both checkouts. Never silently restore A deletions or overwrite dirty/mismatched checkouts. Create a reviewed destination branch and PR targeting main, without bypassing merge protections."
+    },
+    {
+      "id": "WORKSPACE-0007",
+      "status": "accepted",
+      "decision": "Workspace corporate distribution requires actual verified release binaries under Folder B/release-artifacts/<tag> in the same reviewed source commit. Extension requires VSIX and source ZIP, Library requires source ZIP, with verified checksums or authenticated published digests and release manifest. Missing or invalid artifacts block publication. Verify staged and committed raw Git blobs and pushed branch identity before creating the PR. Retain both checkouts."
     }
   ]
 }

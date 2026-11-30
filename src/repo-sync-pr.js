@@ -505,9 +505,9 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   files=await trackedFiles(cloned,scope,deletedSourceFiles);
   // Resolve the latest published source GitHub release, excluding prereleases.
   // Source and release are pinned across review and publication.
-  let release=null,releaseNotice='';
+  let release=null,releaseNotice='',releaseBlocked='';
   try{if(typeof githubApi.getLatestRelease==='function')release=await githubApi.getLatestRelease(source,sourcePat);}
-  catch(error){releaseNotice='Release unavailable; source sync continues.';await notify('release',releaseNotice);}
+  catch(error){releaseNotice='Release lookup failed: '+String(error.message||error).slice(0,200);releaseBlocked=releaseNotice;await notify('release',releaseNotice);}
   // The official distribution pairs require an exact published main release.
   const official={ 'aidilazharo/aiatech-assist':'aiamalaysia/my-fow-technology-app-techassists-dev-sdlc','aidilazharo/tech-stacks-skills':'aiamalaysia/my-fow-technology-app-techassists-enterprise-skills' };
   const distribution=official[source.name.toLowerCase()]===destination.name.toLowerCase();
@@ -533,14 +533,24 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   branch=chosenBranch===base||!cleanedSourceBranch||cleanedSourceBranch===base||cleanedSourceBranch.endsWith('/')||releaseBasedName(cleanedSourceBranch,{...namingMetadata,branch:true})
    ?fallbackBranch:baseName(cleanedSourceBranch);
   let requiredAssets=[];
+  if(distribution&&!release)releaseBlocked=releaseBlocked||'No published source release available.';
   if(distribution&&release){
    try{
     const publisher=require('./repo-sync-release-publisher');
     const kind=publisher.pairFor(source,destination).kind;
     if(!release.assets?.length||release.skippedAssetCount)throw Error('Incomplete release asset inventory');
+    // Require every distribution binary, including the extension source ZIP.
+    const version=publisher.tagInfo(release.tag,kind).version;
+    for(const [name] of publisher.required(kind,version)){
+     if(!release.assets.some(asset=>asset.name===name))throw Error('Missing mandatory release artifact: '+name);
+    }
     requiredAssets=publisher.requiredForRelease(kind,release.tag,release.assets,release.targetCommitish);
     if(release.targetCommitish!==sha)releaseNotice='Release '+release.tag+' is independent of source '+facts.project.version+'; original provenance retained.';
-   }catch(error){release=null;releaseNotice='Release incomplete; source sync continues. '+String(error.message||error).slice(0,200);}
+   }catch(error){releaseBlocked=String(error.message||error).slice(0,250);release=null;}
+  }
+  if(distribution&&releaseBlocked){
+   releaseNotice='Publication blocked: '+releaseBlocked+' Publish a complete verified source release first.';
+   if(!previewOnly)throw Error(releaseNotice+' No destination branch or PR was published.');
   }
   if(releaseNotice)await notify('release',releaseNotice);
   if(!sourcePr||previewOnly){
@@ -660,6 +670,9 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
        !/^sha256:[a-f0-9]{64}$/.test(String(item.digest||''))||
        (asset.digest&&asset.digest!==item.digest))
      throw Error('Downloaded release artifact did not match the reviewed asset: '+asset.name);
+    const bytes=await fs.readFile(local);
+    if(bytes.length!==asset.size||'sha256:'+crypto.createHash('sha256').update(bytes).digest('hex')!==item.digest)
+     throw Error('Downloaded artifact bytes differ from verified metadata: '+asset.name);
     verified.push(item);
    }
    if(distribution){
@@ -676,7 +689,10 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
      if(prior.sourceRepository===source.name&&publisher.compareTags(prior.releaseTag,release.tag,kind)>0)throw Error('Destination contains a newer managed release');
     }
    }
-   }catch(error){release=null;verified=[];releaseNotice='Release verification failed or would downgrade artifacts; source sync continues and previous artifacts are preserved.';await notify('release',releaseNotice);}
+   }catch(error){
+    if(distribution)throw Error('Required release verification failed: '+String(error.message||error).slice(0,350)+'. No destination branch or PR was published.');
+    release=null;verified=[];releaseNotice='Optional release verification failed; source sync continues.';await notify('release',releaseNotice);
+   }
   }
   if(release?.assets?.length){
    githubApiDefault.safeReleaseComponent(release.tag);
@@ -706,6 +722,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
     removedReleaseFiles.push(...await pruneManagedReleaseArtifacts({root:destRoot,tracked:tracked.split('\0').filter(Boolean),sourceName:source.name,keepTag:release.tag,runner}));
    }
   }
+  if(distribution&&(!release||releaseFiles.length!==release.assets.length+1))throw Error('Required release files were not copied into Folder B. No PR was published.');
   // Stage as git add . would, then prevent any unexpected file from being committed.
   await runner('git',['add','-A','--','.'],{cwd:destRoot});
   // Force-stage only exact verified release paths; ordinary ignore rules remain intact.
@@ -721,6 +738,14 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
    const missing=releaseFiles.filter(file=>!indexed.has(file));
    if(missing.length)
     throw Error('Verified release files are missing from Git staging: '+missing.slice(0,5).join(', ')+'. No PR was published.');
+  }
+  // Verify actual release bytes rather than accepting a filter-generated pointer.
+  const releaseBlobs=new Map();
+  for(const rel of releaseFiles){
+   const expected=await runner('git',['hash-object','--no-filters','--',rel],{cwd:destRoot});
+   const indexed=await runner('git',['rev-parse','--verify',':'+rel],{cwd:destRoot});
+   if(expected!==indexed)throw Error('Git altered release artifact bytes during staging: '+rel+'. No PR was published.');
+   releaseBlobs.set(rel,expected);
   }
   const staged=await runner('git',['diff','--cached','--name-only','-z'],{cwd:destRoot});
   const changedFiles=staged.split('\0').filter(Boolean);
@@ -740,11 +765,22 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   const commitMessage=approvedReview?String(approvedReview.commitMessage).trim():sourceChangeCommit(sourceMessage,namingFiles,namingMetadata);
   await notify('commit','Committing the reviewed change…');
   await runner('git',['commit','-m',commitMessage],{cwd:destRoot,timeout:180000});
+  for(const [rel,expected] of releaseBlobs){
+   const actual=await runner('git',['rev-parse','--verify','HEAD:'+rel],{cwd:destRoot});
+   if(actual!==expected)throw Error('Committed release artifact differs from verified bytes: '+rel+'. No PR was published.');
+  }
   await notify('push','Pushing '+branch+' using the destination PAT…');
   // An empty expected ref means the remote branch must still not exist at push
   // time, even if another actor creates it after the earlier preflight check.
   await runner('git',['push','--force-with-lease=refs/heads/'+branch+':','--set-upstream','origin',branch],{cwd:destRoot,timeout:180000,env:destinationEnv});
   pushed=true;
+  if(releaseBlobs.size){
+   const local=await runner('git',['rev-parse','HEAD'],{cwd:destRoot});
+   const refs=await runner('git',['ls-remote','--heads','origin','refs/heads/'+branch],{cwd:destRoot,env:destinationEnv});
+   const remote=String(refs||'').split(/\r?\n/).find(line=>line.endsWith('\trefs/heads/'+branch))?.split('\t')[0];
+   if(remote!==local)throw Error('Cannot verify pushed release commit. PR not published; inspect Folder B.');
+   await notify('release','Verified '+releaseBlobs.size+' release files in pushed destination commit.');
+  }
   const result={branch,sourceBranch:chosenBranch,sourceSha:sha,sourceRepo:source.name,destinationRepo:destination.name,
    base,fileCount:changedFiles.length,codeVersion:facts.project.version||'',releaseTag:release?.tag||'',
    releaseAssetCount:release?.assets?.length||0,releaseArtifactPaths:releaseFiles,removedReleaseFiles,releaseNotice,commitMessage,
