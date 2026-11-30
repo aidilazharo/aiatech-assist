@@ -3,6 +3,7 @@ const ownership = require('./br-ownership');
 // Shared parent rows are navigation only. Role-task ownership is separate.
 const {ROLES}=require('./my-work-role-prompts');
 const {roleFromType,resolveIssueRole}=require('../media/ba-jira-epics');
+const {roleLabel}=require('./jira-role-routing');
 // Published Jira approval is a read-access fact, not an assignment or
 // permission to edit an unpublished local revision.
 function publishedRoots(issues,register,{projectKey='',verifyMarker=()=>false}={}){
@@ -75,14 +76,15 @@ function enrich(issues,register,accountId,options={}){
   const brId=mapped.get(issue.key)||mapped.get(issue.parentKey)||publishedBR?.id||'';
   const br=register?.brs?.find(row=>row.id===brId);
   const snapshotReady=!!br?.approvedContent&&!!br.approvedRevision&&(ownership.publishedSnapshot(register,br)||(br.status==='approved'&&!br.needsRefresh&&!br.externalReviewRequired&&!br.roleReviewRequired&&!br.dependencyReviewRequired));
-  const labels=[...new Set((issue.labels||[]).filter(x=>typeof x==='string'&&/^atgv-role-/i.test(x)).map(x=>require('./jira-role-routing').normalizeRole(x.slice(10))))];
   // Live labels on a verified published tree allow discovery, not execution
   // or bulk assignment before canonical mappings have been recovered.
   const inProject=!!options.projectKey&&issue.key?.startsWith(String(options.projectKey).toUpperCase()+'-');
-  const roleState=resolveIssueRole(issue);
+  const labels=(issue.labels||[]).filter(label=>typeof label==='string'&&/^atgv-role-/i.test(label))
+   .map(label=>roleLabel(label.slice(10))||label);
+  const roleState=resolveIssueRole({...issue,labels});
   const discoveredRole=(publishedBR||inProject&&issue.assigneeId===accountId&&!!accountId)&&!taskRoles.has(issue.key)&&
    (/^(task|subtask|sub-task|sub task|story|user story|feature)$/i.test(issue.type)||!!roleFromType(issue.type)&&!/^business requirements?$/i.test(issue.type))&&
-   roleState.status!=='conflict'&&labels.length===1&&Object.hasOwn(ROLES,labels[0])?labels[0]:'';
+   roleState.status==='label'?roleState.id:'';
   const assigneeId=String(issue.assigneeId||'');
   return {...issue,issueType:issue.type||'Unknown',brId,brStatus:publishedBR?'Approved & Published':brStatuses.get(brId)||'',publishedApproval:!!publishedBR,publishedRootKey:publishedBR?.key||'',brRoot:!!root,
    descendantCount:root?.descendantCount||0,roleScopes:root?.roleScopes||{},taskRole:taskRoles.get(issue.key)||discoveredRole,roleMappingVerified:taskRoles.has(issue.key),publishedSnapshotReady:snapshotReady,

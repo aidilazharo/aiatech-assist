@@ -52,6 +52,18 @@ test('explicit live role assignments remain visible without authorizing executio
  const rows=require('../src/role-jira-inventory').enrich([{key:'TC-3',type:'Task',labels:['atgv-role-ux-designer'],assigneeId:'a'},{key:'TC-4',type:'Task',labels:['atgv-role-developer'],assigneeId:'a'},{key:'TC-5',type:'Task',labels:['atgv-role-ux-designer','atgv-role-software-developer'],assigneeId:'a'}],{brs:[],synced:{}},'a',{projectKey:'TC'});
  assert.equal(rows[0].taskRole,'ux-designer');assert.equal(rows[1].taskRole,'software-developer');assert.equal(rows[2].taskRole,'');
  assert.equal(rows[0].roleMappingVerified,false);assert.equal(rows[1].publishedSnapshotReady,false);
+ assert.equal(rows[1].roleMappingVerified,false);
+});
+
+test('inventory discovery requires an explicit role label consistent with the issue type',()=>{
+ const {enrich}=require('../src/role-jira-inventory');
+ const rows=enrich([
+  {key:'TC-3',type:'Development Task',labels:['atgv-role-developer'],assigneeId:'a'},
+  {key:'TC-4',type:'QA Test Case',labels:['atgv-role-developer'],assigneeId:'a'},
+  {key:'TC-5',type:'Development Task',labels:[],assigneeId:'a'},
+  {key:'TC-6',type:'Development Task',labels:['atgv-role-unknown'],assigneeId:'a'}
+ ],{brs:[],synced:{}},'a',{projectKey:'TC'});
+ assert.deepEqual(rows.map(row=>row.taskRole),['software-developer','','','']);
 });
 
 test('targeted Epic lookup does not spend its budget on unrelated BRs',async()=>{
