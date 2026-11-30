@@ -59,6 +59,25 @@ async function cleanManagedCheckout(checkout,outcome,{git=async(args,cwd)=>(awai
  await fs.rm(dir,{recursive:true,force:false});
  return true;
 }
+// Creates separate persistent source and destination folders without overwriting existing content.
+async function persistentCheckouts(folder){
+ if(await fs.realpath(folder)!==folder)throw Error('Workspace folder changed. Choose it again.');
+ const root=await fs.lstat(folder);
+ if(!root.isDirectory()||root.isSymbolicLink())throw Error('Choose a real workspace folder.');
+ try{
+  await gitExec('git',['rev-parse','--show-toplevel'],{cwd:folder,encoding:'utf8',timeout:10000});
+  throw Error('Choose a parent folder outside an existing Git checkout.');
+ }catch(error){if(!/not a git repository/i.test(String(error.stderr||error.message)))throw error;}
+ const dirs={};
+ for(const name of ['A','B']){
+  const dir=path.join(folder,name);
+  await fs.mkdir(dir,{recursive:true});
+  const stat=await fs.lstat(dir);
+  if(!stat.isDirectory()||stat.isSymbolicLink()||await fs.realpath(dir)!==dir)throw Error('Unsafe checkout folder '+name+'.');
+  dirs[name]=dir;
+ }
+ return dirs;
+}
 function safeStoredRepo(input){
  if(typeof input!=='string')return null;
  try{
@@ -130,8 +149,8 @@ ol{line-height:1.85;padding-left:20px}
 <div class="connection-action"><button id="forgetDestination" type="button" class="secondary" disabled>Forget selected</button></div>
 <label for="destinationRepo">Destination GitHub URL with PAT</label><input id="destinationRepo" type="password" required placeholder="https://USERNAME:TOKEN@github.com/OWNER/repo-b" autocomplete="off" spellcheck="false">
 <div class="connection-action"><button id="testDestination" type="button" class="secondary">Test Connection</button><span id="destinationConnection" class="connection-status" role="status" aria-live="polite">Not tested</span></div>
-<label>Local Destination Git root or empty folder (outside ATGV workspace)</label>
-<p class="muted">The folder is remembered for this repository pair. Empty folders use a temporary checkout removed after a successful PR. Existing Git checkouts and failed operations are preserved.</p><div class="folder"><button id="selectRepoB" type="button" class="secondary">Choose Destination folder</button><strong id="destinationLabel">No folder selected</strong></div>
+<label>Local Workspace parent folder (outside existing Git checkouts)</label>
+<p class="muted">Pull & Study clones or refreshes source in A. Inspect A and delete unwanted tracked files before publishing. B is the destination checkout. Both folders are retained.</p><div class="folder"><button id="selectRepoB" type="button" class="secondary">Choose Workspace folder</button><strong id="destinationLabel">No folder selected</strong></div>
 <label for="baseBranch">Destination base branch</label><input id="baseBranch" type="text" maxlength="110" placeholder="GitHub default branch (auto)">
 
 </section>
@@ -309,6 +328,7 @@ window.addEventListener('message',e=>{
    '\\nExcluded from copy: .github/ and GitHub Action manifests.'+
    '\\nExcluded commit paths: '+(review.excludedSourceCommitFiles||[]).slice(0,8).join(', ')+
    '\\nDestination base: '+String(review.base||'');
+  get('sourceAnalysis').textContent += '\\nSource folder A: '+(review.sourceFolder||'')+'\\nDestination folder B: '+(review.destinationFolder||'')+'\\nLocal deletions: '+(review.deletedSourceFiles||[]).length;
   get('sourceAnalysis').textContent +=
    '\\nCopied code version: '+String(review.codeVersion||'Not declared')+
    '\\nLatest published release: '+String(review.release?.tag||'None published')+
@@ -318,7 +338,7 @@ window.addEventListener('message',e=>{
    (review.releaseNotice?'\\n'+review.releaseNotice:'')+
    (review.release?.targetCommitish&&review.release.targetCommitish!==review.sourceSha
     ?'\\nNote: latest release targets a different commit; both revisions will be recorded.':'');
-  buttons();show('Source study completed. Review or edit the four suggestions, then approve the full operation. Destination is unchanged.','success');
+  buttons();show('Source study completed. Inspect folder A and delete unwanted tracked files before publishing. Destination B is unchanged.','success');
  }
  if(data.type==='repoConnectionResult'){
   const id=data.kind==='Source'?'sourceUrl':'destinationRepo',node=connectionNode(data.kind);
@@ -527,7 +547,7 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
    if(busy){await post({type:'repoSyncResult',success:false,message:'A repository operation is already running.'});return;}
    busy=true;
    try{
-    const picked=await vscode.window.showOpenDialog({canSelectFolders:true,canSelectFiles:false,canSelectMany:false,openLabel:'Select Destination Git root',title:'ATGV Workspace: Choose Destination Git root or an empty folder'});
+    const picked=await vscode.window.showOpenDialog({canSelectFolders:true,canSelectFiles:false,canSelectMany:false,openLabel:'Select Workspace parent',title:'ATGV Workspace: Choose parent folder for A and B'});
     if(picked?.[0]){
      const resolved=await eligibleFolder(picked[0].fsPath);
      if(!resolved)throw Error('Choose an existing real folder outside ATGV workspace; symbolic links are not supported.');
@@ -620,20 +640,20 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
    const destinationCredentials=await verifiedPat('Destination',destination);destPat=destinationCredentials.token;
    await rememberRepo('Destination',destination);
    await post({type:'repoConnectionResult',kind:'Destination',duringSync:true,success:true,safeUrl:destination.webUrl,message:'Connected · '+destination.name+' · write access verified'});
-   let checkout=null;
-   if(!isPrepare)checkout=await managedCheckout(selectedFolder);
-   if(checkout)await post({type:'repoSyncProgress',message:'Temporary destination checkout: '+checkout.dir});
+   const checkout=await persistentCheckouts(selectedFolder);
+   await post({type:'repoSyncProgress',message:'Source A: '+checkout.A+' · Destination B: '+checkout.B});
    let outcome;
    try{outcome=await repoSync.sync({
-    sourceUrl:source.url,sourceBranch,sourcePrNumber,destinationFolder:checkout?.dir||selectedFolder,copyScope:scope,baseBranch:base,
+    sourceUrl:source.url,sourceBranch,sourcePrNumber,destinationFolder:checkout.B,sourceFolder:checkout.A,copyScope:scope,baseBranch:base,
     sourcePat,destPat,workspaceRoot,destinationUrl:destination.url,
     planSync,describePr,previewOnly:isPrepare,approvedReview:reviewed,branchOnly,
+    approveSourceDeletions:async files=>await vscode.window.showWarningMessage('Apply '+files.length+' local deletions from A to B?\n\n'+files.slice(0,40).join('\n')+(files.length>40?'\n… '+(files.length-40)+' more':''),{modal:true,detail:'Only these tracked source paths will be removed. Both checkouts are retained.'},'Apply Source Deletions')==='Apply Source Deletions',
     onProgress:async event=>{
      await post({type:'repoSyncProgress',stage:event.stage,message:event.message});
      if(workflowJobId)try{await onWorkflowEvent({type:'stage',jobId:workflowJobId,stage:event.stage||'processing'});}
       catch(error){onLog('ATGV Workspace stage journal: '+String(error.message||error).slice(0,160));}
     }
-   });}catch(error){throw Error(String(error.message||error)+(checkout?' Temporary checkout retained at '+checkout.dir:''));}
+   });}catch(error){throw Error(String(error.message||error)+' Checkouts retained: '+checkout.A+' and '+checkout.B);}
    if(isPrepare){
     if(!outcome.preview||!outcome.review)throw Error('No source review generated.');
     pendingReview={folder:selectedFolder,input:{
@@ -646,7 +666,7 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
    pendingReview=null;
    createdPr=outcome.prUrl||'';
    let releaseNotice='';
-   if(distribution&&!branchOnly&&createdPr&&outcome.releaseTag){
+   if(distribution&&!branchOnly&&createdPr&&outcome.releaseTag&&!outcome.deletedSourceFiles?.length){
     try{
      if(!releaseQueue)throw Error('Release queue is unavailable.');
      const prNumber=Number(new URL(createdPr).pathname.split('/').pop());
@@ -659,13 +679,7 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
     (branchOnly?'Branch pushed: '+outcome.branch:'PR created: '+outcome.prUrl)+'\nSource: '+outcome.sourceRepo+' / '+outcome.sourceBranch+' @ '+outcome.sourceSha+
     '\nDestination: '+outcome.destinationRepo+'/'+outcome.base+
     '\nBranch: '+outcome.branch+'\nFiles selected: '+outcome.fileCount;
-   let cleanupNotice='';
-   if(checkout){
-    if(createdPr&&!branchOnly&&!outcome.unchanged){
-     try{if(await cleanManagedCheckout(checkout,outcome))cleanupNotice='\nTemporary checkout removed. Selected folder retained for the next sync.';}
-     catch(error){cleanupNotice='\nPR created; cleanup skipped: '+sanitize(error)+' · '+checkout.dir;}
-    }else cleanupNotice='\nTemporary checkout preserved: '+checkout.dir;
-   }else if(createdPr)cleanupNotice='\nExisting destination checkout preserved.';
+   const cleanupNotice='\nSource A retained: '+checkout.A+'\nDestination B retained: '+checkout.B+(outcome.deletedSourceFiles?.length?'\nApplied source deletions: '+outcome.deletedSourceFiles.length+'\nAutomatic release publication skipped: source projection differs from upstream.':'');
    const enrichedSummary=summary+'\\nCopied code version: '+(outcome.codeVersion||'Not declared')+
     '\\nLatest published release: '+(outcome.releaseTag||'None published')+
     '\\nRelease assets included: '+String(outcome.releaseAssetCount||0)+
@@ -689,4 +703,4 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
  current.webview.html=workspaceHtml({nonce:crypto.randomBytes(18).toString('base64'),version,cspSource:current.webview.cspSource});
  return current;
 }
-module.exports={open,workspaceHtml,startReleaseSync,profileKey,managedCheckout,cleanManagedCheckout};
+module.exports={open,workspaceHtml,startReleaseSync,profileKey,managedCheckout,cleanManagedCheckout,persistentCheckouts};

@@ -62,7 +62,7 @@ test('ATGV Workspace handles separate panel, local folder selection, review and 
  };
  const original=sync.sync;
  try{
-  sync.sync=async args=>{assert.equal(path.dirname(args.destinationFolder),chosen);assert.match(path.basename(args.destinationFolder),/^\.atgv-sync-/);
+  sync.sync=async args=>{assert.equal(path.dirname(args.destinationFolder),chosen);assert.equal(path.basename(args.destinationFolder),'B');assert.equal(args.sourceFolder,path.join(chosen,'A'));
    git(['init','-b','sync/test'],args.destinationFolder);
    git(['config','user.name','ATGV Test'],args.destinationFolder);
    git(['config','user.email','atgv@example.invalid'],args.destinationFolder);
@@ -77,8 +77,9 @@ test('ATGV Workspace handles separate panel, local folder selection, review and 
   await handler({command:'createSyncPr',sourceUrl:'https://github.com/Acme/repo-a',destinationUrl:'https://github.com/Acme/repo-b',copyScope:'src'});
   const success=messages.find(m=>m.type==='repoSyncResult'&&m.success&&m.prUrl.endsWith('/12'));
   assert.ok(success,JSON.stringify(messages.filter(m=>m.type==='repoSyncResult')));
-  assert.match(success.message,/Temporary checkout removed/);
-  assert.deepEqual(fs.readdirSync(chosen),[]);
+  assert.match(success.message,/Source A retained/);
+  assert.deepEqual(fs.readdirSync(chosen).sort(),['A','B']);
+  assert.ok(fs.existsSync(path.join(chosen,'B','README.md')));
   await handler({command:'openCreatedPr'});
   assert.equal(opened,'https://github.com/Acme/repo-b/pull/12');
  }finally{sync.sync=original;disposed?.();fs.rmSync(chosen,{recursive:true,force:true});}
@@ -175,4 +176,24 @@ test('Repo Sync protects PATs in subprocess environment variables',async()=>{
  assert.equal('GH_TOKEN' in env,false);
  assert.equal('GITHUB_TOKEN' in env,false);
  assert.equal('ghp_'+'s'.repeat(40) in env,false);
+});
+
+test('persistent A/B folders are reused and never deleted',async t=>{
+ const parent=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'atgv-ab-')));
+ t.after(()=>fs.rmSync(parent,{recursive:true,force:true}));
+ const first=await workspace.persistentCheckouts(parent);
+ fs.writeFileSync(path.join(first.A,'inspect.txt'),'keep');
+ assert.deepEqual(await workspace.persistentCheckouts(parent),first);
+ assert.equal(fs.readFileSync(path.join(first.A,'inspect.txt'),'utf8'),'keep');
+});
+test('source inspection records deletions and refuses modified files',async t=>{
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'atgv-a-deletions-')));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ git(['init','-b','main'],root);git(['config','user.name','ATGV Test'],root);git(['config','user.email','atgv@example.invalid'],root);
+ fs.writeFileSync(path.join(root,'remove.txt'),'old');fs.writeFileSync(path.join(root,'keep.txt'),'keep');
+ git(['add','.'],root);git(['commit','-m','initial'],root);
+ fs.unlinkSync(path.join(root,'remove.txt'));
+ assert.deepEqual(await sync.sourceDeletions(root,'.'),['remove.txt']);
+ fs.writeFileSync(path.join(root,'keep.txt'),'changed');
+ await assert.rejects(()=>sync.sourceDeletions(root,'.'),/modified or untracked/);
 });

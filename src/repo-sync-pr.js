@@ -241,8 +241,10 @@ async function destinationFileSafe(root,rel){
  }
  return target;
 }
-async function trackedFiles(source,scope){
- const raw=await run('git',['ls-files','-z'],{cwd:source});
+// Inventories tracked source files, preserving explicitly removed paths in managed A.
+async function trackedFiles(source,scope,deleted=[]){
+ const raw=await run('git',['ls-tree','-r','--name-only','-z','HEAD'],{cwd:source});
+ const omitted=new Set(deleted);
  const candidates=raw.split('\0').filter(Boolean).map(p=>p.replace(/\\/g,'/'));
  const paths=candidates.filter(p=>isAllowedPath(p)&&(scope==='.'||p===scope||p.startsWith(scope+'/')));
  if(!paths.length)throw Error('Repo A has no eligible tracked files in '+scope+'.');
@@ -252,6 +254,7 @@ async function trackedFiles(source,scope){
  for(const rel of paths){
   const file=path.resolve(source,...rel.split('/'));
   if(!file.startsWith(source+path.sep))throw Error('Invalid Git source path.');
+  if(omitted.has(rel))continue;
   const stat=await fs.lstat(file);
   if(!stat.isFile()||stat.isSymbolicLink())continue;
   if(stat.size>MAX_SINGLE_FILE)throw Error('Source file exceeds 20 MB: '+rel);
@@ -259,7 +262,7 @@ async function trackedFiles(source,scope){
   if(bytes>MAX_BYTES)throw Error('Copy exceeds 100 MB. Select a smaller scope.');
   valid.push(rel);
  }
- if(!valid.length)throw Error('No regular eligible files in selected scope.');
+ if(!valid.length&&!paths.some(p=>omitted.has(p)))throw Error('No regular eligible files in selected scope.');
  return valid;
 }
 function cleanAiField(input,limit=220){
@@ -355,7 +358,39 @@ async function pruneManagedReleaseArtifacts({root,tracked,sourceName,keepTag,run
  }
  return removed;
 }
-async function sync({sourceUrl,destinationUrl='',destinationFolder,copyScope='.',sourceBranch='',sourcePrNumber='',baseBranch='',sourcePat,destPat,workspaceRoot='',onProgress=()=>{},runner=run,githubApi=githubApiDefault,describePr=async()=>'',planSync=async()=>null,previewOnly=false,approvedReview=null,branchOnly=false}){
+// Permits only explicit deletions from A; modified or untracked source must be committed upstream first.
+async function sourceDeletions(root,scope,runner=run){
+ const status=await runner('git',['diff','--name-only','--diff-filter=ACMRTUXB','-z','HEAD','--'],{cwd:root});
+ const untracked=await runner('git',['ls-files','--others','--exclude-standard','-z'],{cwd:root});
+ if(status||untracked)throw Error('Folder A contains modified or untracked files. Only tracked-file deletions are supported; commit other changes to Repo A first.');
+ const removed=(await runner('git',['diff','--name-only','--diff-filter=D','-z','HEAD','--'],{cwd:root})).split('\0').filter(Boolean);
+ return removed.filter(p=>isAllowedPath(p)&&(scope==='.'||p===scope||p.startsWith(scope+'/'))).sort();
+}
+// Opens or fast-forwards the persistent source checkout without undoing local deletions.
+async function prepareSourceCheckout({root,source,branch,runner=run,env,previewOnly,approvedReview}){
+ const stat=await fs.lstat(root);
+ if(!stat.isDirectory()||stat.isSymbolicLink()||await fs.realpath(root)!==root)throw Error('Folder A is not a regular directory.');
+ if(!(await fs.readdir(root)).length){
+  if(approvedReview)throw Error('Folder A is empty. Pull & Study again.');
+  await runner('git',['clone','--quiet','--depth','1','--single-branch','--branch',branch,source.url,root],{timeout:180000,env});
+ }else{
+  const top=await runner('git',['rev-parse','--show-toplevel'],{cwd:root});
+  if(await fs.realpath(top)!==root)throw Error('Folder A must be its own Git checkout.');
+ }
+ const origin=await runner('git',['remote','get-url','origin'],{cwd:root});
+ if(!/^https:\/\/github\.com\//i.test(origin)||githubUrl(origin,{origin:true}).name.toLowerCase()!==source.name.toLowerCase())throw Error('Folder A origin differs from Repo A. Choose a different workspace folder.');
+ if(await runner('git',['symbolic-ref','--quiet','--short','HEAD'],{cwd:root})!==branch)throw Error('Folder A is on a different branch. Choose another folder or switch A manually.');
+ await sourceDeletions(root,'.',runner);
+ await runner('git',['fetch','--no-tags','origin','refs/heads/'+branch],{cwd:root,timeout:180000,env});
+ const remote=await runner('git',['rev-parse','FETCH_HEAD'],{cwd:root});
+ const local=await runner('git',['rev-parse','HEAD'],{cwd:root});
+ if(remote!==local){
+  if(approvedReview||!previewOnly||await runner('git',['status','--porcelain','--untracked-files=all'],{cwd:root}))throw Error('Repo A has changed or A has local deletions. Preserve your files and reconcile A before Pull & Study again.');
+  await runner('git',['merge','--ff-only','FETCH_HEAD'],{cwd:root,timeout:180000,env});
+  if(await runner('git',['rev-parse','HEAD'],{cwd:root})!==remote)throw Error('Folder A is not at the verified remote revision.');
+ }
+}
+async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder='',approveSourceDeletions=async()=>false,copyScope='.',sourceBranch='',sourcePrNumber='',baseBranch='',sourcePat,destPat,workspaceRoot='',onProgress=()=>{},runner=run,githubApi=githubApiDefault,describePr=async()=>'',planSync=async()=>null,previewOnly=false,approvedReview=null,branchOnly=false}){
  if(branchOnly&&!approvedReview)throw Error('Review the source before pushing a branch.');
  const source=githubUrl(sourceUrl),scope=scopeName(copyScope);
  let chosenBranch=sourceBranch?baseName(sourceBranch):'';
@@ -368,6 +403,12 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,copyScope='.'
   const covers=(parent,child)=>child===parent||child.startsWith(parent+path.sep);
   if(covers(workspace,destRoot)||covers(destRoot,workspace))
    throw Error('Repo B must be a separate folder outside the current ATGV workspace (not its parent or child).');
+ }
+ const sourceRoot=sourceFolder?await fs.realpath(sourceFolder):'';
+ if(sourceRoot){
+  const covers=(parent,child)=>child===parent||child.startsWith(parent+path.sep);
+  if(covers(sourceRoot,destRoot)||covers(destRoot,sourceRoot))throw Error('A and B must be separate Git checkouts.');
+  if(workspaceRoot){const workspace=await fs.realpath(workspaceRoot);if(covers(workspace,sourceRoot)||covers(sourceRoot,workspace))throw Error('A must be outside the ATGV workspace.');}
  }
  const notify=(stage,message)=>Promise.resolve(onProgress({stage,message}));
  await runner('git',['--version']);
@@ -443,13 +484,14 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,copyScope='.'
  // Derive the review branch only after inspecting Repo A's actual HEAD commit.
  let branch='';
  let aiPlan={};
- await notify('clone','Cloning '+source.name+' / '+chosenBranch+' into a temporary folder…');
+ await notify('clone',sourceRoot?'Preparing persistent Repo A checkout: '+sourceRoot:'Cloning '+source.name+' / '+chosenBranch+' into a temporary folder…');
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-repo-sync-'));
  let files=[],switched=false,pushed=false;
  try{
-  const cloned=path.join(temp,'repo-a');
+  const cloned=sourceRoot||path.join(temp,'repo-a');
   try{
-   await runner('git',['clone','--quiet','--depth','1','--single-branch','--branch',chosenBranch,source.url,cloned],{timeout:180000,env:sourceEnv});
+   if(sourceRoot)await prepareSourceCheckout({root:cloned,source,branch:chosenBranch,runner,env:sourceEnv,previewOnly,approvedReview});
+   else await runner('git',['clone','--quiet','--depth','1','--single-branch','--branch',chosenBranch,source.url,cloned],{timeout:180000,env:sourceEnv});
   }catch(error){
    if(/Remote branch .* not found in upstream origin/i.test(String(error?.message||error)))
     throw Error('Repo A has no source branch "'+chosenBranch+'". Select an existing branch or leave Source branch blank to use the GitHub default. No Repo B changes were published.');
@@ -459,7 +501,8 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,copyScope='.'
   if(!/^[a-f0-9]{40}$/.test(sha))throw Error('Could not verify Repo A source commit.');
   const sourceMessage=(await runner('git',['log','-1','--pretty=%B'],{cwd:cloned})).trim();
   if(!sourceMessage||sourceMessage.length>12000)throw Error('Repo A commit message is missing or too large.');
-  files=await trackedFiles(cloned,scope);
+  const deletedSourceFiles=sourceRoot?await sourceDeletions(cloned,scope,runner):[];
+  files=await trackedFiles(cloned,scope,deletedSourceFiles);
   // Resolve the latest published source GitHub release, excluding prereleases.
   // Source and release are pinned across review and publication.
   let release=null,releaseNotice='';
@@ -541,7 +584,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,copyScope='.'
     destinationRepo:destination.name,base,copyScope:scope,
     sourcePrUrl:sourcePr?.url||'',fileCount:files.length,sourceCode:facts.codeOverview,
     codeVersion:facts.project.version||'',release,releaseNotice,
-    sourceCommitFiles,excludedSourceCommitFiles,
+    sourceCommitFiles,excludedSourceCommitFiles,deletedSourceFiles,sourceFolder:sourceRoot,destinationFolder:destRoot,
     notice:'Suggestions use verified source code structure and latest source commit. No Repo B files were changed.'
    }};
   }
@@ -566,6 +609,11 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,copyScope='.'
    }
    validateReviewPresentation(approvedReview,sha,{branchOnly,...namingMetadata});
   }
+  if(deletedSourceFiles.length){
+   if(!await approveSourceDeletions(deletedSourceFiles))throw Error('Local source deletions were not approved. No changes published.');
+  }
+  const verifyLocalSelection=async()=>{if(sourceRoot&&(await runner('git',['rev-parse','HEAD'],{cwd:cloned})!==sha||JSON.stringify(await sourceDeletions(cloned,scope,runner))!==JSON.stringify(deletedSourceFiles)))throw Error('Folder A changed during publication. Review again.');};
+  await verifyLocalSelection();
   await notify('source','Source HEAD verified. '+(approvedReview?'Using reviewed branch and commit details.':'Using source commit and PR metadata.'));
   await runner('git',['check-ref-format','--branch',branch],{cwd:destRoot});
   await notify('preflight',files.length+' tracked files; checking '+destination.name+' / '+base+'…');
@@ -589,6 +637,12 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,copyScope='.'
    await fs.mkdir(path.dirname(dest),{recursive:true});
    await fs.copyFile(path.join(cloned,...rel.split('/')),dest);
   }
+  // Apply only explicitly approved A deletions; preserve unrelated destination files.
+  for(const rel of deletedSourceFiles){
+   await destinationFileSafe(destRoot,rel);
+   await runner('git',['rm','--ignore-unmatch','--',rel],{cwd:destRoot});
+  }
+  await verifyLocalSelection();
   // Release assets are copied with the reviewed code in the same commit.
   const releaseFiles=[],removedReleaseFiles=[];
   let verified=[],staging;
@@ -670,7 +724,8 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,copyScope='.'
   }
   const staged=await runner('git',['diff','--cached','--name-only','-z'],{cwd:destRoot});
   const changedFiles=staged.split('\0').filter(Boolean);
-  const allowed=new Set([...files,...releaseFiles,...removedReleaseFiles]);
+  const allowed=new Set([...files,...releaseFiles,...removedReleaseFiles,...deletedSourceFiles]);
+  await verifyLocalSelection();
   if(changedFiles.some(file=>!allowed.has(file)))
    throw Error('Unexpected files staged outside the approved copy scope. No commit or push was made.');
   if(!changedFiles.length){
@@ -693,7 +748,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,copyScope='.'
   const result={branch,sourceBranch:chosenBranch,sourceSha:sha,sourceRepo:source.name,destinationRepo:destination.name,
    base,fileCount:changedFiles.length,codeVersion:facts.project.version||'',releaseTag:release?.tag||'',
    releaseAssetCount:release?.assets?.length||0,releaseArtifactPaths:releaseFiles,removedReleaseFiles,releaseNotice,commitMessage,
-   sourcePrUrl:sourcePr?.url||'',excludedSourceCommitFiles};
+   sourcePrUrl:sourcePr?.url||'',excludedSourceCommitFiles,deletedSourceFiles};
   if(branchOnly)return result;
   const details=prDetails({source,destination,sha,scope,base,branch,count:changedFiles.length,changedFiles,sourceBranch:chosenBranch,sourceMessage,sourceCommitFiles});
   let body=details.body;
@@ -725,4 +780,4 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,copyScope='.'
   throw Error(e.message+suffix);
  }finally{await fs.rm(temp,{recursive:true,force:true}).catch(()=>{});}
 }
-module.exports={releaseBasedName,sourceChangeCommit,githubUrl,baseName,scopeName,isAllowedPath,commitSubject,genericMessage,meaningfulSubject,readableTitle,branchType,branchName,stripCommitHashSuffix,formatSubject,formatCommitMessage,formatPrDetails,validateReviewPresentation,prDetails,patEnvironment,aiSyncPlan,readSourceFacts,inspectSourceCode,sync,pruneManagedReleaseArtifacts};
+module.exports={sourceDeletions,prepareSourceCheckout,releaseBasedName,sourceChangeCommit,githubUrl,baseName,scopeName,isAllowedPath,commitSubject,genericMessage,meaningfulSubject,readableTitle,branchType,branchName,stripCommitHashSuffix,formatSubject,formatCommitMessage,formatPrDetails,validateReviewPresentation,prDetails,patEnvironment,aiSyncPlan,readSourceFacts,inspectSourceCode,sync,pruneManagedReleaseArtifacts};
