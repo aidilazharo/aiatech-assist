@@ -366,6 +366,21 @@ async function sourceDeletions(root,scope,runner=run){
  const removed=(await runner('git',['diff','--name-only','--diff-filter=D','-z','HEAD','--'],{cwd:root})).split('\0').filter(Boolean);
  return removed.filter(p=>isAllowedPath(p)&&(scope==='.'||p===scope||p.startsWith(scope+'/'))).sort();
 }
+// Update only a clean checkout to a fetched, verified commit; never reset or clean.
+async function fastForwardCleanCheckout({root,remote,label,runner=run,env}){
+ const local=await runner('git',['rev-parse','HEAD'],{cwd:root});
+ if(local===remote)return 0;
+ if(await runner('git',['status','--porcelain','--untracked-files=all'],{cwd:root}))
+  throw Error(label+' has local modifications, deletions or untracked files. Upstream changed; reconcile the checkout before Pull & Study again. All local files are retained.');
+ const counts=String(await runner('git',['rev-list','--left-right','--count',local+'...'+remote],{cwd:root})).trim().match(/^(\d+)\s+(\d+)$/);
+ if(!counts)throw Error(label+' commit relationship could not be verified. Checkout retained.');
+ const ahead=Number(counts[1]),behind=Number(counts[2]);
+ if(ahead||!behind)throw Error(label+' is '+ahead+' commit(s) ahead and '+behind+' behind upstream. Reconcile local commits before Pull & Study again; checkout retained.');
+ await runner('git',['merge','--ff-only','--no-overwrite-ignore',remote],{cwd:root,timeout:180000,env});
+ if(await runner('git',['rev-parse','HEAD'],{cwd:root})!==remote)
+  throw Error(label+' is not at the verified remote revision. Checkout retained.');
+ return behind;
+}
 // Opens or fast-forwards the persistent source checkout without undoing local deletions.
 async function prepareSourceCheckout({root,source,branch,runner=run,env,previewOnly,approvedReview}){
  const stat=await fs.lstat(root);
@@ -383,12 +398,9 @@ async function prepareSourceCheckout({root,source,branch,runner=run,env,previewO
  await sourceDeletions(root,'.',runner);
  await runner('git',['fetch','--no-tags','origin','refs/heads/'+branch],{cwd:root,timeout:180000,env});
  const remote=await runner('git',['rev-parse','FETCH_HEAD'],{cwd:root});
- const local=await runner('git',['rev-parse','HEAD'],{cwd:root});
- if(remote!==local){
-  if(approvedReview||!previewOnly||await runner('git',['status','--porcelain','--untracked-files=all'],{cwd:root}))throw Error('Repo A has changed or A has local deletions. Preserve your files and reconcile A before Pull & Study again.');
-  await runner('git',['merge','--ff-only','FETCH_HEAD'],{cwd:root,timeout:180000,env});
-  if(await runner('git',['rev-parse','HEAD'],{cwd:root})!==remote)throw Error('Folder A is not at the verified remote revision.');
- }
+ if(approvedReview&&approvedReview.sourceSha!==remote)
+  throw Error('Repo A upstream commit changed after review. Pull & Study Again to refresh the source; no publication was performed.');
+ return fastForwardCleanCheckout({root,remote,label:'Folder A',runner,env});
 }
 async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder='',approveSourceDeletions=async()=>false,copyScope='.',sourceBranch='',sourcePrNumber='',baseBranch='',sourcePat,destPat,workspaceRoot='',onProgress=()=>{},runner=run,githubApi=githubApiDefault,describePr=async()=>'',planSync=async()=>null,previewOnly=false,approvedReview=null,branchOnly=false}){
  if(branchOnly&&!approvedReview)throw Error('Review the source before pushing a branch.');
@@ -490,7 +502,10 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
  try{
   const cloned=sourceRoot||path.join(temp,'repo-a');
   try{
-   if(sourceRoot)await prepareSourceCheckout({root:cloned,source,branch:chosenBranch,runner,env:sourceEnv,previewOnly,approvedReview});
+   if(sourceRoot){
+    const behind=await prepareSourceCheckout({root:cloned,source,branch:chosenBranch,runner,env:sourceEnv,previewOnly,approvedReview});
+    if(behind)await notify('source','Folder A fast-forwarded by '+behind+' commit(s); studying the latest source.');
+   }
    else await runner('git',['clone','--quiet','--depth','1','--single-branch','--branch',chosenBranch,source.url,cloned],{timeout:180000,env:sourceEnv});
   }catch(error){
    if(/Remote branch .* not found in upstream origin/i.test(String(error?.message||error)))
@@ -561,11 +576,19 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   if(excludedSourceCommitFiles.length)
    await notify('source','Source commit has '+excludedSourceCommitFiles.length+' excluded or deleted path(s): '+excludedSourceCommitFiles.slice(0,3).join(', '));
   if(previewOnly){
-   // Verify actual destination base without fetching or changing Repo B files.
-   const baseRefs=await runner('git',['ls-remote','--heads','--',destination.url,'refs/heads/'+base],{
-    cwd:destRoot,timeout:120000,env:destinationEnv});
-   const baseLine=String(baseRefs||'').split(/\r?\n/).find(x=>x.endsWith('\trefs/heads/'+base));
-   const baseSha=baseLine?.split('\t')[0]||'';
+   // Refresh B only on its clean base branch; leave retained feature branches alone.
+   let baseSha='';
+   if(sourceRoot&&alreadyCloned&&oldBranch===base){
+    await runner('git',['fetch','origin','+refs/heads/'+base+':refs/remotes/origin/'+base],{cwd:destRoot,timeout:180000,env:destinationEnv});
+    baseSha=await runner('git',['rev-parse','refs/remotes/origin/'+base],{cwd:destRoot});
+    const behind=await fastForwardCleanCheckout({root:destRoot,remote:baseSha,label:'Folder B',runner,env:destinationEnv});
+    if(behind)await notify('destination','Folder B fast-forwarded by '+behind+' commit(s) on '+base+'.');
+   }else{
+    const baseRefs=await runner('git',['ls-remote','--heads','--',destination.url,'refs/heads/'+base],{
+     cwd:destRoot,timeout:120000,env:destinationEnv});
+    const baseLine=String(baseRefs||'').split(/\r?\n/).find(x=>x.endsWith('\trefs/heads/'+base));
+    baseSha=baseLine?.split('\t')[0]||'';
+   }
    if(!/^[a-f0-9]{40}$/.test(baseSha))throw Error('Destination PR base branch is missing or inaccessible.');
    const proposedBranch=chosenBranch!==base?branch:(aiPlan.branch&&!releaseBasedName(aiPlan.branch,{...namingMetadata,branch:true})?aiPlan.branch:branch);
    const initialBranch=baseName(proposedBranch===base?fallbackBranch:proposedBranch);
@@ -595,7 +618,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
     sourcePrUrl:sourcePr?.url||'',fileCount:files.length,sourceCode:facts.codeOverview,
     codeVersion:facts.project.version||'',release,releaseNotice,
     sourceCommitFiles,excludedSourceCommitFiles,deletedSourceFiles,sourceFolder:sourceRoot,destinationFolder:destRoot,
-    notice:'Suggestions use verified source code structure and latest source commit. No Repo B files were changed.'
+    notice:'Suggestions use verified source code and latest source commit. Only a clean persistent base checkout may have been fast-forwarded; no source files were copied to Repo B.'
    }};
   }
   if(approvedReview){
@@ -628,9 +651,13 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   await runner('git',['check-ref-format','--branch',branch],{cwd:destRoot});
   await notify('preflight',files.length+' tracked files; checking '+destination.name+' / '+base+'…');
   await runner('git',['fetch','origin','+refs/heads/'+base+':refs/remotes/origin/'+base],{cwd:destRoot,timeout:180000,env:destinationEnv});
-  if(approvedReview?.baseSha){
+  if(approvedReview?.baseSha||(sourceRoot&&oldBranch===base)){
    const baseSha=await runner('git',['rev-parse','refs/remotes/origin/'+base],{cwd:destRoot});
-   if(baseSha!==approvedReview.baseSha)throw Error('Repo B base changed after the review; analyze again before publishing.');
+   if(approvedReview?.baseSha&&baseSha!==approvedReview.baseSha)throw Error('Repo B upstream base changed after review. Pull & Study Again before publishing.');
+   if(sourceRoot&&oldBranch===base){
+    const behind=await fastForwardCleanCheckout({root:destRoot,remote:baseSha,label:'Folder B',runner,env:destinationEnv});
+    if(behind)await notify('destination','Folder B fast-forwarded by '+behind+' commit(s) on '+base+'.');
+   }
   }
   const remoteBranch=(await runner('git',['ls-remote','--heads','origin','refs/heads/'+branch],{cwd:destRoot,env:destinationEnv})).trim();
   if(remoteBranch){
@@ -816,4 +843,4 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   throw Error(e.message+suffix);
  }finally{await fs.rm(temp,{recursive:true,force:true}).catch(()=>{});}
 }
-module.exports={sourceDeletions,prepareSourceCheckout,releaseBasedName,sourceChangeCommit,githubUrl,baseName,scopeName,isAllowedPath,commitSubject,genericMessage,meaningfulSubject,readableTitle,branchType,branchName,stripCommitHashSuffix,formatSubject,formatCommitMessage,formatPrDetails,validateReviewPresentation,prDetails,patEnvironment,aiSyncPlan,readSourceFacts,inspectSourceCode,sync,pruneManagedReleaseArtifacts};
+module.exports={sourceDeletions,fastForwardCleanCheckout,prepareSourceCheckout,releaseBasedName,sourceChangeCommit,githubUrl,baseName,scopeName,isAllowedPath,commitSubject,genericMessage,meaningfulSubject,readableTitle,branchType,branchName,stripCommitHashSuffix,formatSubject,formatCommitMessage,formatPrDetails,validateReviewPresentation,prDetails,patEnvironment,aiSyncPlan,readSourceFacts,inspectSourceCode,sync,pruneManagedReleaseArtifacts};

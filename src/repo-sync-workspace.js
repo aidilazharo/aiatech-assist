@@ -268,7 +268,7 @@ get('selectRepoB').addEventListener('click',()=>{invalidateReview();send({comman
 get('repoSyncForm').addEventListener('submit',e=>{
  e.preventDefault();
  if(busy||!folder||!get('repoSyncForm').reportValidity())return;
- busy=true;createdPr='';reviewReady=false;get('reviewPanel').hidden=true;buttons();show('Cloning and studying Source; Destination stays untouched.');
+ busy=true;createdPr='';reviewReady=false;get('reviewPanel').hidden=true;buttons();show('Refreshing and studying Source; a clean Destination base may be fast-forwarded.');
  send({command:'prepareSyncReview',sourceUrl:consumeUrl('sourceUrl'),sourceBranch:get('sourceBranch').value.trim(),sourcePrNumber:get('sourcePrNumber').value.trim(),destinationUrl:consumeUrl('destinationRepo'),copyScope:get('copyScope').value.trim()||'.',baseBranch:get('baseBranch').value.trim()});
 });
 function publishReviewed(branchOnly){
@@ -338,7 +338,7 @@ window.addEventListener('message',e=>{
    (review.releaseNotice?'\\n'+review.releaseNotice:'')+
    (review.release?.targetCommitish&&review.release.targetCommitish!==review.sourceSha
     ?'\\nNote: latest release targets a different commit; both revisions will be recorded.':'');
-  buttons();show('Source study completed. Inspect folder A and delete unwanted tracked files before publishing. Destination B is unchanged.','success');
+  buttons();show('Source study completed. Inspect folder A and delete unwanted tracked files before publishing. No source files have been copied to B.','success');
  }
  if(data.type==='repoConnectionResult'){
   const id=data.kind==='Source'?'sourceUrl':'destinationRepo',node=connectionNode(data.kind);
@@ -359,7 +359,7 @@ window.addEventListener('message',e=>{
   busy=false;buttons();show(data.message||'Saved connection action finished.',data.success?'success':'ready');
  }
  if(data.type==='releaseQueueStatus'){const items=Array.isArray(data.items)?data.items:[];get('releaseQueueStatus').textContent=items.length?items.slice(-10).map(x=>x.destination+' #'+x.prNumber+' · '+x.tag+' · '+x.status+(x.detail?' — '+x.detail:'')+(x.url?' — '+x.url:'')).join('\\n'):'No queued release.';}
- if(data.type==='repoSyncResult'){busy=false;createdPr=data.success?String(data.prUrl||''):'';if(data.success){reviewReady=false;get('reviewPanel').hidden=true;}buttons();show(data.message||'Sync finished.',data.success?'success':'error');}
+ if(data.type==='repoSyncResult'){busy=false;createdPr=data.success?String(data.prUrl||''):'';if(data.success||data.reviewInvalidated){reviewReady=false;get('reviewPanel').hidden=true;}buttons();show(data.message||'Sync finished.',data.success?'success':'error');}
 });
 buttons();
 send({command:'getRepoSyncSaved'});
@@ -689,8 +689,10 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
   }catch(error){
    workflowFailure=error;
    const reason=sanitize(error,[sourcePat,destPat,source?.token,destination?.token]);
+   const reviewInvalidated=isPublish&&/changed after review|changed since review|changed after the review/i.test(reason);
+   if(reviewInvalidated)pendingReview=null;
    onLog('Repo Sync failed: '+reason);
-   await post({type:'repoSyncResult',success:false,message:reason});
+   await post({type:'repoSyncResult',success:false,message:reason,reviewInvalidated});
   }finally{
    if(workflowJobId)try{await onWorkflowEvent({type:'finish',jobId:workflowJobId,error:workflowFailure});}
     catch(error){onLog('ATGV Workspace finish journal: '+String(error.message||error).slice(0,160));}
