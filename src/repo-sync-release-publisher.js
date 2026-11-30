@@ -24,9 +24,10 @@ function tagInfo(tag,kind){
  const value=String(tag||'');
  const local=/^v(\d+)\.(\d+)\.(\d+)-local\.([a-f0-9]{7,40})$/.exec(value);
  const re=kind==='extension'?/^v(\d+)\.(\d+)\.(\d+)-build\.(\d+)$/:/^v(\d+)\.(\d+)\.(\d+)-source-build\.(\d+)$/;
- const m=local||re.exec(value);
- if(!m||m.slice(1,local?4:5).some(n=>!Number.isSafeInteger(Number(n))))throw Error('Select the exact published ATGV source release tag.');
- return {version:m.slice(1,4).map(Number).join('.'),key:[...m.slice(1,4).map(Number),local?0:Number(m[4])],localCommit:local?local[4]:''};
+ const canonical=/^v(\d+)\.(\d+)\.(\d+)$/.exec(value);
+ const m=canonical||local||re.exec(value);
+ if(!m||m.slice(1,canonical||local?4:5).some(n=>!Number.isSafeInteger(Number(n))))throw Error('Select the exact published ATGV source release tag.');
+ return {version:m.slice(1,4).map(Number).join('.'),key:[...m.slice(1,4).map(Number),canonical?Number.MAX_SAFE_INTEGER:local?0:Number(m[4])],localCommit:local&&!canonical?local[4]:''};
 }
 function compare(a,b){for(let i=0;i<4;i++){if(a[i]!==b[i])return a[i]-b[i];}return 0;}
 function compareTags(a,b,kind){return compare(tagInfo(a,kind).key,tagInfo(b,kind).key);}

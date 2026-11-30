@@ -34,6 +34,8 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(sync.find_marker(marker), ("a" * 40, "v0.0.81-build.99"))
         self.assertIsNone(sync.find_marker(marker + "\n" + marker))
         self.assertGreater(sync.version_key("v0.1.0-build.1"), sync.version_key("v0.0.99-build.99"))
+        self.assertGreater(sync.version_key("v0.1.0"), sync.version_key("v0.1.0-build.99"))
+        self.assertEqual(sync.find_marker(sync.marker("a" * 40, "v0.1.0")), ("a" * 40, "v0.1.0"))
 
     def test_checksum(self):
         with tempfile.TemporaryDirectory() as tmp:

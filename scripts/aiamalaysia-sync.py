@@ -13,8 +13,8 @@ DEST_REPO = "aiamalaysia/my-fow-technology-app-techassists-dev-sdlc"
 SOURCE = Path(os.environ.get("GITHUB_WORKSPACE", ".")) / "source"
 DEST = Path(os.environ.get("GITHUB_WORKSPACE", ".")) / "destination"
 SHA_RE = re.compile(r"[0-9a-f]{40}")
-TAG_RE = re.compile(r"v(\d+)\.(\d+)\.(\d+)-build\.(\d+)")
-MARKER_RE = re.compile(r"(?m)^ATGV-Sync: ([0-9a-f]{40}) (v\d+\.\d+\.\d+-build\.\d+)$")
+TAG_RE = re.compile(r"v(\d+)\.(\d+)\.(\d+)(?:-build\.(\d+))?")
+MARKER_RE = re.compile(r"(?m)^ATGV-Sync: ([0-9a-f]{40}) (v\d+\.\d+\.\d+(?:-build\.\d+)?)$")
 ASSET_LIMIT = 80 * 1024 * 1024
 
 
@@ -55,7 +55,7 @@ def version_key(tag):
     match = TAG_RE.fullmatch(tag or "")
     if not match:
         raise RuntimeError("Invalid release tag")
-    return tuple(map(int, match.groups()))
+    return (*map(int, match.groups()[:3]), int(match[4]) if match[4] else 9007199254740991)
 
 
 def source_version(commit):
@@ -126,7 +126,7 @@ def release_for(commit, tag=None):
     valid = []
     for row in rows:
         t = row.get("tag_name", "")
-        if not TAG_RE.fullmatch(t) or not t.startswith(f"v{version}-build."):
+        if not TAG_RE.fullmatch(t) or ".".join(map(str, version_key(t)[:3])) != version:
             continue
         if row.get("draft") or row.get("target_commitish") != commit:
             continue

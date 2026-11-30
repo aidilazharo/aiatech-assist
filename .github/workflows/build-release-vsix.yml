@@ -8,6 +8,9 @@ on:
     branches:
       - main
   workflow_dispatch:
+  schedule:
+    # 06:00 and 18:00 Malaysia time (UTC+08:00).
+    - cron: '0 22,10 * * *'
 
 concurrency:
   group: atgv-vsix-${{ github.ref }}
@@ -25,11 +28,14 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       filename: ${{ steps.meta.outputs.filename }}
       source_filename: ${{ steps.meta.outputs.source_filename }}
+      publish: ${{ steps.prepare.outputs.publish }}
+      source_sha: ${{ steps.meta.outputs.source_sha }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Check for ATGV source
         id: source
@@ -54,6 +60,34 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Prepare scheduled release candidate
+        id: prepare
+        if: steps.source.outputs.ready == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          echo 'publish=false' >> "$GITHUB_OUTPUT"
+          if [[ "$EVENT" != schedule || "$REF" != refs/heads/main ]]; then exit 0; fi
+          previous="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)"
+          previous_sha="$(git rev-parse "refs/tags/$previous^{commit}")"
+          if git diff --quiet "$previous_sha" HEAD -- . ':(exclude)release/**'; then
+            echo 'No source changes since the last release; skipping publication.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          node scripts/set-version.js
+          git add package.json README.md RELEASE.md src/lib/webview/dashboard-html.js
+          git commit -m 'release: advance scheduled version [skip ci]'
+          mkdir -p dist
+          git bundle create dist/release-source.bundle HEAD "^$GITHUB_SHA"
+          echo 'publish=true' >> "$GITHUB_OUTPUT"
+
       - name: Read extension version
         if: steps.source.outputs.ready == 'true'
         id: meta
@@ -66,6 +100,7 @@ jobs:
             throw new Error('Unexpected ATGV package name or version');
           }
           fs.appendFileSync(process.env.GITHUB_OUTPUT,
+            'source_sha=' + require('node:child_process').execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim() + '\n' +
             'version=' + pkg.version + '\n' +
             'filename=' + pkg.name + '-' + pkg.version + '.vsix\n' +
             'source_filename=ATGV-AIATECH-Assist-v' + pkg.version + '-Source.zip\n');
@@ -156,6 +191,15 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+      - name: Upload verified scheduled source commit
+        if: steps.prepare.outputs.publish == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: atgv-scheduled-source-${{ github.run_id }}
+          path: dist/release-source.bundle
+          if-no-files-found: error
+          retention-days: 7
+
   windows-reset:
     name: Test Windows stack reset
     runs-on: windows-latest
@@ -177,12 +221,24 @@ jobs:
   release:
     name: Publish GitHub release
     needs: [build, windows-reset]
-    if: needs.build.outputs.source_ready == 'true' && github.event_name != 'pull_request'
+    if: needs.build.outputs.publish == 'true' && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
     runs-on: ${{ vars.ATGV_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      - name: Checkout original main revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Download verified scheduled source commit
+        uses: actions/download-artifact@v4
+        with:
+          name: atgv-scheduled-source-${{ github.run_id }}
+          path: candidate
+
       - name: Download verified VSIX
         uses: actions/download-artifact@v4
         with:
@@ -197,21 +253,44 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
           FILE: ${{ needs.build.outputs.filename }}
           SOURCE_FILE: ${{ needs.build.outputs.source_filename }}
-          SOURCE_SHA: ${{ github.sha }}
-          BUILD_NUMBER: ${{ github.run_number }}
+          SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+          BASE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          tag="v${VERSION}-build.${BUILD_NUMBER}"
-          test -s "dist/${FILE}"
-          test -s "dist/${SOURCE_FILE}"
-          if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" "dist/${FILE}" "dist/vsix.sha256" "dist/vsix-size-report.json" "dist/vsix-size-report.md" "dist/${SOURCE_FILE}" "dist/source.sha256" \
-              --target "$SOURCE_SHA" \
-              --title "ATGV v${VERSION}" \
-              --notes "Automated main-branch VSIX build. Source commit: ${SOURCE_SHA}. Regression suite and package verification passed." \
-              --latest
+          tag="v${VERSION}"
+          for f in "$FILE" "$SOURCE_FILE" vsix.sha256 source.sha256 vsix-size-report.json vsix-size-report.md; do
+            test -s "dist/$f"
+          done
+          (cd dist && sha256sum -c vsix.sha256 && sha256sum -c source.sha256)
+          unzip -tqq "dist/$SOURCE_FILE"
+          git fetch origin main
+          test "$(git rev-parse origin/main)" = "$BASE_SHA"
+          git bundle verify candidate/release-source.bundle
+          git fetch candidate/release-source.bundle HEAD
+          test "$(git rev-parse FETCH_HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse "$SOURCE_SHA^")" = "$BASE_SHA"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag"; then
+            echo "Release tag already exists; refusing duplicate $tag" >&2
+            exit 1
           else
-            gh release upload "$tag" "dist/${FILE}" "dist/vsix.sha256" "dist/vsix-size-report.json" "dist/vsix-size-report.md" "dist/${SOURCE_FILE}" "dist/source.sha256" --clobber
-            gh release edit "$tag" --title "ATGV v${VERSION}" --draft=false --prerelease=false --latest
+            status=$?
+            test "$status" -eq 2
           fi
+          git switch --detach "$SOURCE_SHA"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm -r --ignore-unmatch -- release/
+          mkdir -p release
+          cp "dist/$FILE" "dist/$SOURCE_FILE" dist/vsix.sha256 dist/source.sha256 release/
+          (cd release && sha256sum -c vsix.sha256 && sha256sum -c source.sha256)
+          git add -f -- "release/$FILE" "release/$SOURCE_FILE" release/vsix.sha256 release/source.sha256
+          git commit -m "release: store verified ATGV v${VERSION} artifacts [skip ci]"
+          # Non-forced push rejects concurrent changes to main. No feature branches are created.
+          git push origin HEAD:refs/heads/main
+          git tag "$tag" "$SOURCE_SHA"
+          git push origin "refs/tags/$tag"
+          gh release create "$tag" "dist/${FILE}" "dist/vsix.sha256" "dist/vsix-size-report.json" "dist/vsix-size-report.md" "dist/${SOURCE_FILE}" "dist/source.sha256" \
+            --verify-tag --target "$SOURCE_SHA" --title "ATGV v${VERSION}" \
+            --notes "Scheduled verified release. Source commit: ${SOURCE_SHA}. Regression suite and package verification passed. VSIX SHA-256: $(cut -d ' ' -f 1 dist/vsix.sha256)." --draft
+          gh release edit "$tag" --draft=false --prerelease=false --latest
           echo "GitHub release: $tag" >> "$GITHUB_STEP_SUMMARY"

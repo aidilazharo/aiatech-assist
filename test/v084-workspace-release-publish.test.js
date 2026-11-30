@@ -7,6 +7,9 @@ test('publisher restricts repository pairs and release tag families',()=>{
  assert.equal(publisher.pairFor(source,destination).kind,'extension');
  assert.throws(()=>publisher.pairFor(source,{name:'other/repo'}),/restricted/);
  assert.equal(publisher.tagInfo('v0.0.84-build.921','extension').version,'0.0.84');
+ assert.equal(publisher.tagInfo('v0.0.84','extension').version,'0.0.84');
+ assert.equal(publisher.tagInfo('v0.0.84','library').version,'0.0.84');
+ assert.ok(publisher.compareTags('v0.0.84','v0.0.84-build.921','extension')>0);
  assert.equal(publisher.tagInfo('v0.0.8-source-build.38','library').version,'0.0.8');
  assert.throws(()=>publisher.tagInfo('v0.0.8-source-build.38','extension'),/exact/);
 });
