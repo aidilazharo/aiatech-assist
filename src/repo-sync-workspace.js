@@ -149,7 +149,7 @@ ol{line-height:1.85;padding-left:20px}
 <div class="connection-action"><button id="forgetDestination" type="button" class="secondary" disabled>Forget selected</button></div>
 <label for="destinationRepo">Destination GitHub URL with PAT</label><input id="destinationRepo" type="password" required placeholder="https://USERNAME:TOKEN@github.com/OWNER/repo-b" autocomplete="off" spellcheck="false">
 <div class="connection-action"><button id="testDestination" type="button" class="secondary">Test Connection</button><span id="destinationConnection" class="connection-status" role="status" aria-live="polite">Not tested</span></div>
-<label>Local Workspace parent folder (outside existing Git checkouts)</label>
+<label>Local Workspace parent folder (outside ATGV workspace and existing Git checkouts)</label>
 <p class="muted">Pull & Study clones or refreshes source in A. Inspect A and delete unwanted tracked files before publishing. B is the destination checkout. Both folders are retained.</p><div class="folder"><button id="selectRepoB" type="button" class="secondary">Choose Workspace folder</button><strong id="destinationLabel">No folder selected</strong></div>
 <label for="baseBranch">Destination base branch</label><input id="baseBranch" type="text" maxlength="110" placeholder="GitHub default branch (auto)">
 
