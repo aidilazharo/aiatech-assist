@@ -2,6 +2,7 @@
 // Role labels identify responsibility, never a real Jira assignee.
 // Only the project's verified Jira roster can resolve user account IDs.
 const {ROLES}=require('./my-work-role-prompts');
+const {roleFromType}=require('../media/ba-jira-epics');
 const ALIASES=Object.freeze({uiux:'ux-designer',developer:'software-developer',qa:'qa-engineer',uat:'uat-tester',sa:'solution-architect',pm:'project-manager',ba:'business-analyst'});
 function normalizeRole(id){const raw=String(id||'').trim().toLowerCase(),value=ALIASES[raw]||raw;return value&&Object.hasOwn(ROLES,value)?value:'';}
 function roleLabel(id){const value=normalizeRole(id);return value?'atgv-role-'+value:'';}
@@ -22,5 +23,5 @@ const CUES=Object.freeze([
  ['technical-writer',/^(?:technical documentation|user guide|api documentation|release notes|runbook documentation)\b/i]
 ]);
 function inferTaskRole(item={}){const title=String(item.title||item.summary||'').trim(),found=CUES.filter(([,rule])=>rule.test(title)).map(([id])=>id);return found.length===1?found[0]:'';}
-function resolveRole(item={}){const explicit=item.jiraDetails?.roleId??item.roleId;if(explicit){const value=normalizeRole(explicit);if(!value)throw Error('Unknown SDLC role: '+String(explicit).slice(0,80));return value;}return item.kind==='Task'?inferTaskRole(item):'';}
+function resolveRole(item={}){const explicit=item.jiraDetails?.roleId??item.roleId;if(explicit){const value=normalizeRole(explicit);if(!value)throw Error('Unknown SDLC role: '+String(explicit).slice(0,80));return value;}return roleFromType(item.issueType||item.type||item.jiraDetails?.issueType)|| (item.kind==='Task'?inferTaskRole(item):'');}
 module.exports={normalizeRole,roleLabel,roleChoices,inferTaskRole,resolveRole};

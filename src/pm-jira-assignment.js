@@ -17,6 +17,7 @@ function group(type){
 const DEV_LABEL='atgv-role-software-developer';
 const ownership=require('./br-ownership');
 const {ROLES}=require('./my-work-role-prompts');
+const {roleFromType,resolveIssueRole}=require('../media/ba-jira-epics');
 const ROLE_LABELS=Object.freeze(Object.fromEntries(Object.entries(ROLES).map(([id,role])=>['atgv-role-'+id,role.name])));
 function roleForIssue(issue,register){
  if(!issue||['br','epic'].includes(group(issue.type)))return '';
@@ -68,13 +69,15 @@ function canonicalRole(value){
 }
 function mappedRole(item,rows){
  const type=group(item.type),feature=/^features?$/i.test(String(item.type||''));
- if(!['task','subtask','story'].includes(type)&&!feature)return '';
+ const typed=roleFromType(item.type);
+ if(!['task','subtask','story'].includes(type)&&!feature&&(!typed||['br','epic'].includes(type)))return '';
+ if(resolveIssueRole(item).status==='conflict')return '';
  const labels=[...new Set((item.labels||[]).filter(x=>String(x).toLowerCase().startsWith('atgv-role-')).map(canonicalRole))];
  const declared=[];
  for(const [path,row] of rows){
   for(const hint of [row.roleId,row.roleLabel,path.match(/\/ROLE-([^/]+)$/i)?.[1]].filter(Boolean))declared.push(canonicalRole(hint));
  }
- const hints=[...new Set([...labels,...declared])];
+ const hints=[...new Set([...labels,...declared,...(typed?[typed]:[])])];
  if(hints.length)return hints.length===1?hints[0]:'';
  // Shared Stories/Features are not implicitly Developer-owned. Legacy mapped implementation tasks are.
  if(!['task','subtask'].includes(type))return '';

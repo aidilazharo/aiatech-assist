@@ -103,12 +103,38 @@
   return {rows:[...localOnly,...rows],refs,unlinked};
  }
  const roles=Object.freeze({"business-analyst":"Business Analyst","solution-architect":"Solution Architect","ux-designer":"UI/UX Designer","software-developer":"Developer","project-manager":"Project Manager","qa-engineer":"QA Engineer","uat-tester":"UAT Tester","product-owner":"Product Owner","scrum-master":"Scrum Master","security-engineer":"Security Engineer","data-engineer":"Data Engineer / DBA","technical-writer":"Technical Writer","operations-support":"Operations / Support","release-manager":"Release / DevOps","technical-lead":"Technical Lead","business-owner":"Business Owner / Approver","ai-ml-engineer":"AI / ML Engineer","compliance-officer":"Compliance / Risk Officer"});
+ // Exact Jira issue-type names only; never infer a role from an assignee or generic Story.
+ const typeRoles=Object.freeze({
+  'business requirement':'business-analyst','business requirements':'business-analyst',
+  'solution architecture':'solution-architect','architecture review':'solution-architect',
+  'ui/ux design':'ux-designer','ux design':'ux-designer',
+  'development task':'software-developer','developer task':'software-developer',
+  'qa test case':'qa-engineer','qa verification':'qa-engineer',
+  'uat test case':'uat-tester','user acceptance test case':'uat-tester','user acceptance testing':'uat-tester',
+  'project coordination':'project-manager','project management':'project-manager',
+  'security review':'security-engineer','data engineering':'data-engineer',
+  'technical documentation':'technical-writer','release management':'release-manager',
+  'operations support':'operations-support','product ownership':'product-owner',
+  'scrum management':'scrum-master','compliance review':'compliance-officer',
+  'ai/ml engineering':'ai-ml-engineer','technical leadership':'technical-lead','business approval':'business-owner'
+ });
+ function roleFromType(type){
+  const name=String(type||'').trim().toLowerCase().replace(/[_-]+/g,' ').replace(/\s+/g,' ');
+  return Object.hasOwn(typeRoles,name)?typeRoles[name]:'';
+ }
+ function resolveIssueRole(item){
+  const inferred=roleFromType(item?.type||item?.issueType);
+  const ids=[...new Set((Array.isArray(item?.labels)?item.labels:[]).filter(label=>typeof label==='string'&&/^atgv-role-/i.test(label)).map(label=>label.toLowerCase().slice(10)))];
+  if(ids.length){
+   if(ids.length!==1||!Object.hasOwn(roles,ids[0])||(inferred&&inferred!==ids[0]))return {id:'',status:'conflict'};
+   return {id:ids[0],status:'label'};
+  }
+  return inferred?{id:inferred,status:'inferred'}:{id:'',status:'unknown'};
+ }
  function roleName(item){
-  const ids=[...new Set((Array.isArray(item?.labels)?item.labels:[]).filter(label=>typeof label==='string'&&label.startsWith('atgv-role-')).map(label=>label.slice(10)))];
-  if(!ids.length)return 'Not specified';
-  if(ids.length!==1||!Object.hasOwn(roles,ids[0]))return 'Needs role review';
-  return roles[ids[0]];
+  const result=resolveIssueRole(item);
+  return result.status==='conflict'?'Needs role review':roles[result.id]||'Not specified';
  }
  function projectRows(items,groups,projectKey){return combine(items,groups,projectKey).rows.filter(row=>row._isJiraIssue!==false).map(row=>({...row,roleName:roleName(row)}));}
- return {brFromSummary,unlinkedEpics,combine,roleName,projectRows};
+ return {brFromSummary,unlinkedEpics,combine,roleFromType,resolveIssueRole,roleName,projectRows};
 });

@@ -1,6 +1,7 @@
 'use strict';
 // Trusted host-side role-task checks; browser-selected role alone grants no privilege.
 const {ROLES}=require('./my-work-role-prompts');
+const {resolveIssueRole}=require('../media/ba-jira-epics');
 const LABELS=Object.freeze(Object.fromEntries(Object.keys(ROLES).map(id=>[id,'atgv-role-'+id])));
 const STORY=/^[A-Z][A-Z0-9]{1,19}-[1-9][0-9]*$/;
 function roleLabel(roleId){return LABELS[String(roleId||'')]||'';}
@@ -10,7 +11,8 @@ function roleMatches(labels,roleId){const own=roleLabel(roleId),roles=(Array.isA
 function requireRole(issue,roleId,projectKey){
  const fields=issue?.fields||{};
  if(fields.project?.key!==projectKey)throw Error('Jira ticket is not in the selected project.');
- if(!roleMatches(fields.labels,roleId))throw Error('This Jira subtask belongs to another SDLC role and cannot be claimed in the selected role workspace.');
+ const known=resolveIssueRole({type:fields.issuetype?.name,labels:fields.labels});
+ if(known.status==='conflict'||(known.id&&known.id!==roleId)||!roleMatches(fields.labels,roleId))throw Error('This Jira subtask belongs to another SDLC role and cannot be claimed in the selected role workspace.');
  return roleLabel(roleId);
 }
 function storyKey(issue,description=''){
