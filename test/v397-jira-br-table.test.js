@@ -74,8 +74,10 @@ test('combined table keeps BR links and filters without redundant row-action but
  const brColumn=capture.columns.find(column=>column.key==='brLabel');assert.ok(brColumn);
  const all=node=>[node,...node.children.flatMap(all)],linked=brColumn.render(capture.rows.find(row=>row.key==='TC-1'));
  const ownerGroup=nodes.baDocumentGroupsList.children.find(node=>node.tagName==='DETAILS'&&
-  node.children[0]?.tagName==='SUMMARY'&&all(node.children[0]).some(title=>title.textContent==='GATE.pdf'));
+  node.children[0]?.tagName==='SUMMARY'&&node.children[0].children.some(title=>title.className==='ba-document-group-copy'&&title.title==='GATE.pdf'));
  assert.ok(ownerGroup,'expected a group headed by the uploaded document');
+ const heading=all(ownerGroup.children[0]).find(node=>node.className==='ba-completed-br-title');
+ assert.equal(heading?.textContent,'GATE - 2 BR - ');
  assert.equal(ownerGroup.open,false);
  const ownerButtons=all(ownerGroup).filter(node=>node.tagName==='BUTTON'&&node.className.includes('ba-document-group-open'));
  assert.deepEqual(ownerButtons.map(node=>node.textContent),['BR-001 · Example','BR-002 · Example']);
