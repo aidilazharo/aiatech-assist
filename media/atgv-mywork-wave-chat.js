@@ -173,6 +173,12 @@
    project=nextProject;role=nextRole;pendingId=++sequence;pending=false;
    if(repoPanel){hideDevTools();updateRepoFolders([],'project');repoSelect.value='project';gitControls();}
    // Keep the role context accessible without displaying an extra chat heading.
+   input.placeholder=({
+    'business-analyst':'type ba-tools',
+    'solution-architect':'type sa-tools',
+    'project-manager':'type pm-tools',
+    'software-developer':'type dev-tools'
+   })[nextRole]||'Ask about your current role or task…';
    input.setAttribute('aria-label','Message ATGV AI · '+String(snapshot.roleName||nextRole).slice(0,100));
    writer=null;queue.length=0;transcript.replaceChildren();input.value='';
    greetingNode=null;briefingNode=null;lastBriefRequest=0;
