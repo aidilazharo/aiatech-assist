@@ -522,7 +522,7 @@ async function fastForwardCleanCheckout({root,remote,label,runner=run,env}){
  return behind;
 }
 // Opens or fast-forwards the persistent source checkout without undoing local deletions.
-async function prepareSourceCheckout({root,source,branch,runner=run,env,previewOnly,approvedReview}){
+async function prepareSourceCheckout({root,source,branch,runner=run,env,previewOnly,approvedReview,onUpstreamAdvance=()=>{}}){
  const stat=await fs.lstat(root);
  if(!stat.isDirectory()||stat.isSymbolicLink()||await fs.realpath(root)!==root)throw Error('Folder A is not a regular directory.');
  if(!(await fs.readdir(root)).length){
@@ -538,8 +538,18 @@ async function prepareSourceCheckout({root,source,branch,runner=run,env,previewO
  await sourceDeletions(root,'.',runner);
  await runner('git',['fetch','--no-tags','origin','refs/heads/'+branch],{cwd:root,timeout:180000,env});
  const remote=await runner('git',['rev-parse','FETCH_HEAD'],{cwd:root});
- if(approvedReview&&approvedReview.sourceSha!==remote)
-  throw Error('Repo A upstream commit changed after review. Pull & Study Again to refresh the source; no publication was performed.');
+ if(approvedReview){
+  const local=await runner('git',['rev-parse','HEAD'],{cwd:root});
+  if(!/^[a-f0-9]{40}$/.test(String(approvedReview.sourceSha||''))||local!==approvedReview.sourceSha)
+   throw Error('Folder A HEAD changed since review. Pull & Study Again; checkout retained.');
+  if(remote!==local){
+   try{await runner('git',['merge-base','--is-ancestor',local,remote],{cwd:root});}
+   catch{throw Error('Repo A history changed since review or ancestry cannot be verified. Pull & Study Again; checkout retained.');}
+   await onUpstreamAdvance(remote);
+  }
+  await restoreManagedSourceRelease(root,runner);
+  return 0;
+ }
  await restoreManagedSourceRelease(root,runner);
  return fastForwardCleanCheckout({root,remote,label:'Folder A',runner,env});
 }
@@ -642,9 +652,13 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
  let files=[],switched=false,pushed=false;
  try{
   const cloned=sourceRoot||path.join(temp,'repo-a');
+  let newerSourceHead='';
   try{
    if(sourceRoot){
-    const behind=await prepareSourceCheckout({root:cloned,source,branch:chosenBranch,runner,env:sourceEnv,previewOnly,approvedReview});
+    const behind=await prepareSourceCheckout({root:cloned,source,branch:chosenBranch,runner,env:sourceEnv,previewOnly,approvedReview,onUpstreamAdvance:async remote=>{
+     newerSourceHead=remote;
+     await notify('source','Repo A advanced to '+remote.slice(0,12)+'. Publishing the unchanged reviewed Folder A snapshot '+approvedReview.sourceSha.slice(0,12)+'.');
+    }});
     if(behind)await notify('source','Folder A fast-forwarded by '+behind+' commit(s); studying the latest source.');
    }
    else await runner('git',['clone','--quiet','--depth','1','--single-branch','--branch',chosenBranch,source.url,cloned],{timeout:180000,env:sourceEnv});
@@ -662,7 +676,16 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   // Resolve the latest published source GitHub release, excluding prereleases.
   // Source and release are pinned across review and publication.
   let release=null,releaseNotice='',releaseBlocked='';
-  try{if(typeof githubApi.getLatestRelease==='function')release=await githubApi.getLatestRelease(source,sourcePat);}
+  try{
+   if(sourceRoot&&approvedReview){
+    if(approvedReview.release){
+     if(typeof githubApi.getReleaseByTag==='function')release=await githubApi.getReleaseByTag(source,sourcePat,approvedReview.release.tag);
+     else if(typeof githubApi.getLatestRelease==='function')release=await githubApi.getLatestRelease(source,sourcePat);
+     else throw Error('Reviewed release lookup is unavailable.');
+     if(!release||JSON.stringify(release)!==JSON.stringify(approvedReview.release))throw Error('Reviewed release changed since review. Pull & Study Again.');
+    }
+   }else if(typeof githubApi.getLatestRelease==='function')release=await githubApi.getLatestRelease(source,sourcePat);
+  }
   catch(error){releaseNotice='Release lookup failed: '+String(error.message||error).slice(0,200);releaseBlocked=releaseNotice;await notify('release',releaseNotice);}
   // The official distribution pairs require an exact published main release.
   const official={ 'aidilazharo/aiatech-assist':'aiamalaysia/my-fow-technology-app-techassists-dev-sdlc','aidilazharo/tech-stacks-skills':'aiamalaysia/my-fow-technology-app-techassists-enterprise-skills' };
@@ -1019,7 +1042,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   const result={branch,sourceBranch:chosenBranch,sourceSha:sha,sourceRepo:source.name,destinationRepo:destination.name,
    base,fileCount:changedFiles.length,codeVersion:facts.project.version||'',releaseTag:release?.tag||'',
    releaseAssetCount:release?.assets?.length||0,releaseArtifactPaths:releaseFiles,removedReleaseFiles,releaseNotice,commitMessage,
-   sourcePrUrl:sourcePr?.url||'',excludedSourceCommitFiles,deletedSourceFiles,mirrorDeletes};
+   sourcePrUrl:sourcePr?.url||'',excludedSourceCommitFiles,deletedSourceFiles,mirrorDeletes,newerSourceHead};
   if(branchOnly)return result;
   const details=prDetails({source,destination,sha,scope,base,branch,count:changedFiles.length,changedFiles,sourceBranch:chosenBranch,sourceMessage,sourceCommitFiles});
   let body=details.body;

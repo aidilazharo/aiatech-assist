@@ -26,9 +26,12 @@ test('clean persistent A and B fast-forward when one commit behind',async t=>{
  assert.equal(await fastForwardCleanCheckout({root:b,remote:latest,label:'Folder B',runner}),1);
  for(const dir of [a,b]){assert.equal(git(['rev-parse','HEAD'],dir),latest);assert.equal(git(['status','--porcelain'],dir),'');assert.equal(fs.readFileSync(path.join(dir,'new.txt'),'utf8'),'upstream');}
 });
-test('stale review cannot publish; a fresh study updates clean A',async t=>{
+test('reviewed A remains pinned when upstream advances; fresh study updates clean A',async t=>{
  const {a,original,latest,runner,source}=setup(t);
- await assert.rejects(()=>prepareSourceCheckout({root:a,source,branch:'main',runner,approvedReview:{sourceSha:original}}),/upstream commit changed after review/);
+ let observed='';
+ assert.equal(await prepareSourceCheckout({root:a,source,branch:'main',runner,approvedReview:{sourceSha:original},onUpstreamAdvance:sha=>{observed=sha;}}),0);
+ assert.equal(observed,latest);
+ await assert.rejects(()=>prepareSourceCheckout({root:a,source,branch:'main',runner,approvedReview:{sourceSha:latest}}),/HEAD changed since review/);
  assert.equal(git(['rev-parse','HEAD'],a),original);
  await prepareSourceCheckout({root:a,source,branch:'main',runner,previewOnly:true});
  assert.equal(git(['rev-parse','HEAD'],a),latest);
@@ -50,4 +53,13 @@ test('diverged B and local untracked files are never overwritten',async t=>{
  await assert.rejects(()=>fastForwardCleanCheckout({root:b,remote:latest,label:'Folder B',runner}),/1 commit\(s\) ahead and 1 behind/);
  assert.equal(git(['rev-parse','HEAD'],b),local);
  assert.equal(fs.readFileSync(path.join(b,'local.txt'),'utf8'),'local');
+});
+
+test('reviewed A permits tracked deletions but rejects edits even when upstream advances',async t=>{
+ const {a,original,runner,source}=setup(t);
+ fs.unlinkSync(path.join(a,'keep.txt'));
+ await prepareSourceCheckout({root:a,source,branch:'main',runner,approvedReview:{sourceSha:original}});
+ assert.equal(fs.existsSync(path.join(a,'keep.txt')),false);
+ fs.writeFileSync(path.join(a,'keep.txt'),'edited');
+ await assert.rejects(()=>prepareSourceCheckout({root:a,source,branch:'main',runner,approvedReview:{sourceSha:original}}),/modified or untracked/);
 });

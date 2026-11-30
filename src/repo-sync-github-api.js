@@ -150,14 +150,16 @@ function acceptedReleaseAsset(asset){
  try{safeReleaseComponent(asset.name);}catch{return false;}
  return Number.isSafeInteger(asset.size)&&asset.size>0&&asset.size<=MAX_RELEASE_ASSET;
 }
-async function getLatestRelease(repo,token,request=githubRequest){
+async function getLatestRelease(repo,token,request=githubRequest,reviewedTag=''){
  const official=['aidilazharo/aiatech-assist','aidilazharo/tech-stacks-skills'].includes(repo.name.toLowerCase());
- const res=await request(repo,token,'GET',official?'/releases/latest':'/releases?per_page=10');
+ const pinned=reviewedTag?safeReleaseComponent(reviewedTag):'';
+ const single=official||!!pinned;
+ const res=await request(repo,token,'GET',pinned?'/releases/tags/'+encodeURIComponent(pinned):official?'/releases/latest':'/releases?per_page=10');
  if(official&&res.status===404)return null;
  if(res.status===404)throw Error('Source GitHub Releases cannot be read (HTTP 404).');
  if(res.status!==200)throw Error('Source GitHub Releases lookup failed (HTTP '+res.status+').');
- if(!official&&!Array.isArray(res.body))throw Error('Source GitHub release response is invalid.');
- const releases=(official?[res.body]:res.body).filter(r=>r&&!r.draft&&!r.prerelease&&r.published_at&&r.tag_name);
+ if(!single&&!Array.isArray(res.body))throw Error('Source GitHub release response is invalid.');
+ const releases=(single?[res.body]:res.body).filter(r=>r&&!r.draft&&!r.prerelease&&r.published_at&&r.tag_name&&(!pinned||r.tag_name===pinned));
  releases.sort((a,b)=>String(b.published_at).localeCompare(String(a.published_at)));
  if(!releases.length)return null;
  const latest=releases[0];
@@ -191,6 +193,7 @@ async function getLatestRelease(repo,token,request=githubRequest){
   targetCommitish:String(latest.target_commitish||'').slice(0,120),
   publishedAt:String(latest.published_at),assets,skippedAssetCount:rawAssets.length-assets.length};
 }
+async function getReleaseByTag(repo,token,tag,request=githubRequest){return getLatestRelease(repo,token,request,safeReleaseComponent(tag));}
 async function downloadReleaseAsset(repo,token,asset,destination){
  assertToken(token);
  if(!acceptedReleaseAsset(asset))throw Error('Selected release asset is invalid or exceeds 20 MB.');
@@ -239,4 +242,4 @@ async function downloadReleaseAsset(repo,token,asset,destination){
  return {name:asset.name,size:bytes.length,digest,verified:!!asset.digest};
 }
 
-module.exports={githubRequest,getRepository,getSourceRepository,getSourcePullRequest,getSourcePrForCommit,findOpenPr,createPr,safePrUrl,getLatestRelease,downloadReleaseAsset,safeReleaseComponent};
+module.exports={githubRequest,getRepository,getSourceRepository,getSourcePullRequest,getSourcePrForCommit,findOpenPr,createPr,safePrUrl,getLatestRelease,getReleaseByTag,downloadReleaseAsset,safeReleaseComponent};

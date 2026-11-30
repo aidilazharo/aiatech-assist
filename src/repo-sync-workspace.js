@@ -169,7 +169,7 @@ ol{line-height:1.85;padding-left:20px}
 <label for="reviewDescription">PR description (for pull requests)</label><textarea id="reviewDescription" rows="4" maxlength="4000"></textarea>
 <div class="actions"><button id="publishReviewed" type="button">Push & Create PR</button><button id="pushBranchOnly" type="button" class="secondary">Push Branch Only</button><button id="redoReview" type="button" class="secondary">Pull & Study Again</button></div>
 </section>
-<section class="card full" id="releaseQueueCard"><h2>5. Release Synchronization</h2><p class="muted">The latest available verified stable release is copied independently of source version. Missing or invalid releases do not block source sync. Previous managed artifacts are retained when no valid replacement exists. Destination GitHub Actions remain disabled.</p><div id="releaseQueueStatus" class="status" role="status" aria-live="polite">No queued release.</div><div class="actions"><button id="checkReleaseSync" type="button" class="secondary">Check Release Status</button></div></section></div></form>
+<section class="card full" id="releaseQueueCard"><h2>5. Release Synchronization</h2><p class="muted">The reviewed source commit and verified release are pinned. New source commits do not invalidate an unchanged Folder A. Missing or invalid mandatory release files block distribution publication. Destination GitHub Actions remain disabled.</p><div id="releaseQueueStatus" class="status" role="status" aria-live="polite">No queued release.</div><div class="actions"><button id="checkReleaseSync" type="button" class="secondary">Check Release Status</button></div></section></div></form>
 
 </main>
 <script nonce="__NONCE__">
@@ -332,7 +332,7 @@ window.addEventListener('message',e=>{
   if(review.mirrorMode)get('sourceAnalysis').textContent += '\\nMirror A → B: '+(review.mirrorDeletes||[]).length+' tracked paths to remove or replace in B\\n'+(review.mirrorDeletes||[]).slice(0,30).join('\\n');
   get('sourceAnalysis').textContent +=
    '\\nCopied code version: '+String(review.codeVersion||'Not declared')+
-   '\\nLatest published release: '+String(review.release?.tag||'None published')+
+   '\\nReviewed release: '+String(review.release?.tag||'None published')+
    '\\nRelease assets to include: '+String(review.release?.assets?.length||0)+
    (review.sourceReleasePaths?.length?'\\nVerified Folder A release files: '+review.sourceReleasePaths.join(', '):'')+
    (review.release?.assets?.length?' ('+review.release.assets.slice(0,8).map(a=>a.name).join(', ')+')':'')+
@@ -340,7 +340,7 @@ window.addEventListener('message',e=>{
    (review.releaseNotice?'\\n'+review.releaseNotice:'')+
    (review.release?.targetCommitish&&review.release.targetCommitish!==review.sourceSha
     ?'\\nNote: latest release targets a different commit; both revisions will be recorded.':'');
-  buttons();show('Source study completed. Inspect folder A and delete unwanted tracked files before publishing. No source files have been copied to B.','success');
+  buttons();show('Source study completed. Folder A is pinned to the reviewed commit until Pull & Study Again. Inspect A before publishing.','success');
  }
  if(data.type==='repoConnectionResult'){
   const id=data.kind==='Source'?'sourceUrl':'destinationRepo',node=connectionNode(data.kind);
@@ -360,7 +360,7 @@ window.addEventListener('message',e=>{
  if(data.type==='repoSyncForgetResult'){
   busy=false;buttons();show(data.message||'Saved connection action finished.',data.success?'success':'ready');
  }
- if(data.type==='releaseQueueStatus'){const items=Array.isArray(data.items)?data.items:[];get('releaseQueueStatus').textContent=items.length?items.slice(-10).map(x=>x.destination+' #'+x.prNumber+' · '+x.tag+' · '+x.status+(x.detail?' — '+x.detail:'')+(x.url?' — '+x.url:'')).join('\\n'):'No queued release.';}
+ if(data.type==='releaseQueueStatus'){const items=(Array.isArray(data.items)?data.items:[]).filter(x=>x.status!=='closed-unmerged');get('releaseQueueStatus').textContent=items.length?items.slice(-10).map(x=>x.destination+' #'+x.prNumber+' · '+x.tag+' · '+x.status+(x.detail?' — '+x.detail:'')+(x.url?' — '+x.url:'')).join('\\n'):'No queued release.';}
  if(data.type==='repoSyncResult'){busy=false;createdPr=data.success?String(data.prUrl||''):'';if(data.success||data.reviewInvalidated){reviewReady=false;get('reviewPanel').hidden=true;}buttons();show(data.message||'Sync finished.',data.success?'success':'error');}
 });
 buttons();
@@ -682,7 +682,7 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
     '\nDestination: '+outcome.destinationRepo+'/'+outcome.base+
     '\nBranch: '+outcome.branch+'\nFiles selected: '+outcome.fileCount;
    const cleanupNotice='\nSource A retained: '+checkout.A+'\nDestination B retained: '+checkout.B+(outcome.deletedSourceFiles?.length?'\nApplied source deletions: '+outcome.deletedSourceFiles.length+'\nAutomatic release publication skipped: source projection differs from upstream.':'');
-   const enrichedSummary=summary+'\\nCopied code version: '+(outcome.codeVersion||'Not declared')+
+   const enrichedSummary=summary+(outcome.newerSourceHead?'\nRepo A has newer commits at '+outcome.newerSourceHead.slice(0,12)+'; published the reviewed snapshot.':'')+'\\nCopied code version: '+(outcome.codeVersion||'Not declared')+
     '\\nLatest published release: '+(outcome.releaseTag||'None published')+
     '\\nRelease assets included: '+String(outcome.releaseAssetCount||0)+
     '\\nRelease artifact paths: '+(outcome.releaseArtifactPaths||[]).join(', ')+(outcome.releaseNotice?'\n'+outcome.releaseNotice:'');
