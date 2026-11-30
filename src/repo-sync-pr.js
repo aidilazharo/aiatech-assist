@@ -81,6 +81,30 @@ function slugify(value){
  return String(value||'').normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g,'')
   .replace(/[^a-z0-9]+/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,'');
 }
+// Identifies release-derived names while allowing changes to release functionality.
+function releaseBasedName(value,{release=null,codeVersion='',branch=false}={}){
+ const raw=String(value||'').trim();
+ const subject=branch?raw:commitSubject(raw);
+ if(branch&&/^(?:release|releases|version|versions|tag)\//i.test(subject))return true;
+ if(/(?:^|[^a-z0-9])v?\d+\.\d+\.\d+(?=$|[^a-z0-9])/i.test(subject))return true;
+ if(branch&&/(?:^|[-/])v?\d+[-.]\d+[-.]\d+(?=$|[-/])/i.test(subject))return true;
+ const normalized=slugify(raw),subjectSlug=slugify(actionText(subject));
+ const branchSlug=branch?slugify(raw.replace(/^[^/]+\//,'')):'';
+ for(const id of [release?.tag,codeVersion]){
+  const token=slugify(id);
+  if(token&&('-'+normalized+'-').includes('-'+token+'-'))return true;
+ }
+ const title=slugify(release?.name);
+ return !!title&&(subjectSlug===title||branchSlug===title||normalized===title);
+}
+// Chooses a factual source-change message when supplied metadata is release-derived.
+function sourceChangeCommit(message,files=[],metadata={}){
+ if(!releaseBasedName(message,metadata))return formatCommitMessage(message);
+ const candidates=[branchType(message)+': '+pathsSummary(files),'chore: Update source files','chore: Synchronize reviewed code changes'];
+ const safe=candidates.find(candidate=>!releaseBasedName(candidate,metadata));
+ if(!safe)throw Error('Enter a source-change commit message without the release name or version.');
+ return formatCommitMessage(safe);
+}
 // Use the actual code-change category, never the fact that two repos are
 // being synchronized, to name destination review branches.
 function branchType(sourceMessage=''){
@@ -92,14 +116,19 @@ function branchType(sourceMessage=''){
  if(/^(?:sync|mirror|import|copy|pull)\b/i.test(subject))return 'sync';
  return 'chore';
 }
-function branchName(repo,sha,sourceMessage='',files=[]){
+function branchName(repo,sha,sourceMessage='',files=[],metadata={}){
  const short=String(sha||'').slice(0,8).toLowerCase();
  if(!/^[a-f0-9]{8}$/.test(short))throw Error('Source commit SHA is required for Repo Sync naming.');
  const prefix=branchType(sourceMessage)+'/';
- const slug=slugify(actionText(meaningfulSubject(sourceMessage,files)))||'source-update';
+ const intent=sourceChangeCommit(meaningfulSubject(sourceMessage,files),files,metadata);
+ const slug=slugify(actionText(intent))||'source-update';
  const room=110-prefix.length;
  const name=stripCommitHashSuffix(prefix+slug.slice(0,room).replace(/-$/,''),sha);
- return baseName(name===prefix?prefix+'source-update':name);
+ const candidate=baseName(name===prefix?prefix+'source-update':name);
+ if(!releaseBasedName(candidate,{...metadata,branch:true}))return candidate;
+ const safe=[prefix+'source-update',prefix+'reviewed-code-changes'].find(value=>!releaseBasedName(value,{...metadata,branch:true}));
+ if(!safe)throw Error('Enter a source-change branch name without the release name or version.');
+ return baseName(safe);
 }
 // Strip a hash only from the final branch component; preserve meaningful numbers.
 function stripCommitHashSuffix(value,sha=''){
@@ -140,7 +169,9 @@ function formatPrDetails(value,fallback=''){
  if(!bullets.length&&fallback)bullets.push('- '+String(fallback).trim());
  return bullets.join('\n').slice(0,4000).trim();
 }
-function validateReviewPresentation(review,sha,{branchOnly=false}={}){
+function validateReviewPresentation(review,sha,{branchOnly=false,release=null,codeVersion=''}={}){
+ if(releaseBasedName(review.branch,{branch:true,release,codeVersion}))throw Error('Use a branch name describing source changes, not a release name or version.');
+ if(releaseBasedName(review.commitMessage,{release,codeVersion}))throw Error('Use a commit message describing source changes, not a release name or version.');
  if(stripCommitHashSuffix(review.branch,sha)!==String(review.branch||'').trim())
   throw Error('Remove the trailing commit hash from the destination branch name.');
  if(branchOnly)return;
@@ -245,10 +276,10 @@ function aiSyncPlan(raw,source,sourceMessage='',sourceSha=''){
  if(branch&&sourceSha&&!/^[a-f0-9]{40}$/i.test(sourceSha))branch='';
  if(branch)try{baseName(branch);}catch{branch='';}
  const suffix=branch.slice(prefix.length).replace(/[-_/]+/g,' ');
- if(branch&&(genericMessage(suffix)||/^(?:main|master|develop|dev|source|latest|sync|updates|changes)$/.test(suffix)))branch='';
+ if(branch&&(releaseBasedName(branch,{branch:true})||genericMessage(suffix)||/^(?:main|master|develop|dev|source|latest|sync|updates|changes)$/.test(suffix)))branch='';
  const commitMessage=cleanAiField(raw.commitMessage,110);
  const prTitle=cleanAiField(raw.prTitle,110);
- return {branch,commitMessage:genericMessage(commitMessage)?'':formatCommitMessage(commitMessage),
+ return {branch,commitMessage:genericMessage(commitMessage)||releaseBasedName(commitMessage)?'':formatCommitMessage(commitMessage),
   prTitle:genericMessage(prTitle)?'':formatSubject(prTitle),prDescription:formatPrDetails(raw.prDescription)};
 }
 async function inspectSourceCode(cloned,files){
@@ -451,11 +482,13 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,copyScope='.'
   }
   // GitHub cannot create a pull request where the review branch equals the base.
   // Reuse the actual source branch in every other case.
-  const fallbackBranch=branchName(source.repo,sha,sourceMessage,sourceCommitFiles.length?sourceCommitFiles:files);
-  const cleanedSourceBranch=stripCommitHashSuffix(chosenBranch,sha);
-  branch=chosenBranch===base||!cleanedSourceBranch||cleanedSourceBranch===base||cleanedSourceBranch.endsWith('/')
-   ?fallbackBranch:baseName(cleanedSourceBranch);
   const facts=await readSourceFacts({cloned,source,chosenBranch,sha,sourceMessage,files,destination,base,sourceCommitFiles});
+  const namingMetadata={release,codeVersion:facts.project.version||''};
+  const namingFiles=sourceCommitFiles.length?sourceCommitFiles:files;
+  const fallbackBranch=branchName(source.repo,sha,sourceMessage,namingFiles,namingMetadata);
+  const cleanedSourceBranch=stripCommitHashSuffix(chosenBranch,sha);
+  branch=chosenBranch===base||!cleanedSourceBranch||cleanedSourceBranch===base||cleanedSourceBranch.endsWith('/')||releaseBasedName(cleanedSourceBranch,{...namingMetadata,branch:true})
+   ?fallbackBranch:baseName(cleanedSourceBranch);
   let requiredAssets=[];
   if(distribution&&release){
    try{
@@ -481,7 +514,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,copyScope='.'
    const baseLine=String(baseRefs||'').split(/\r?\n/).find(x=>x.endsWith('\trefs/heads/'+base));
    const baseSha=baseLine?.split('\t')[0]||'';
    if(!/^[a-f0-9]{40}$/.test(baseSha))throw Error('Destination PR base branch is missing or inaccessible.');
-   const proposedBranch=chosenBranch!==base?branch:(aiPlan.branch||branch);
+   const proposedBranch=chosenBranch!==base?branch:(aiPlan.branch&&!releaseBasedName(aiPlan.branch,{...namingMetadata,branch:true})?aiPlan.branch:branch);
    const initialBranch=baseName(proposedBranch===base?fallbackBranch:proposedBranch);
    let availableBranch='';
    for(let index=1;index<=100;index++){
@@ -499,7 +532,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,copyScope='.'
    const proposedBody=sourcePr?sourcePr.body:(aiPlan.prDescription||'- '+readableTitle(sourceMessage,sourceCommitFiles||files));
    const proposed={
     branch:availableBranch,
-    commitMessage:formatCommitMessage(proposedCommit).slice(0,12000),
+    commitMessage:sourceChangeCommit(proposedCommit,namingFiles,namingMetadata).slice(0,12000),
     prTitle:formatSubject(proposedTitle).slice(0,110),
     prDescription:formatPrDetails(proposedBody,readableTitle(sourceMessage,sourceCommitFiles.length?sourceCommitFiles:files))
    };
@@ -531,7 +564,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,copyScope='.'
     if(!String(approvedReview.prTitle||'').trim()||String(approvedReview.prTitle).length>110)throw Error('Enter a PR title up to 110 characters.');
     if(!String(approvedReview.prDescription||'').trim()||String(approvedReview.prDescription).length>4000)throw Error('Enter a short PR description (up to 4000 characters).');
    }
-   validateReviewPresentation(approvedReview,sha,{branchOnly});
+   validateReviewPresentation(approvedReview,sha,{branchOnly,...namingMetadata});
   }
   await notify('source','Source HEAD verified. '+(approvedReview?'Using reviewed branch and commit details.':'Using source commit and PR metadata.'));
   await runner('git',['check-ref-format','--branch',branch],{cwd:destRoot});
@@ -640,7 +673,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,copyScope='.'
    const existingPr=remoteBranch?await githubApi.findOpenPr(destination,destPat,{branch,base}):'';
    return {unchanged:true,prUrl:existingPr,message:'Repo B already has the same eligible files from Repo A '+chosenBranch+'.'+(existingPr?' Existing PR: '+existingPr:''),sourceSha:sha,sourceBranch:chosenBranch,branch,fileCount:files.length};
   }
-  const commitMessage=approvedReview?String(approvedReview.commitMessage).trim():formatCommitMessage(sourceMessage);
+  const commitMessage=approvedReview?String(approvedReview.commitMessage).trim():sourceChangeCommit(sourceMessage,namingFiles,namingMetadata);
   await notify('commit','Committing the reviewed change…');
   await runner('git',['commit','-m',commitMessage],{cwd:destRoot,timeout:180000});
   await notify('push','Pushing '+branch+' using the destination PAT…');
@@ -683,4 +716,4 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,copyScope='.'
   throw Error(e.message+suffix);
  }finally{await fs.rm(temp,{recursive:true,force:true}).catch(()=>{});}
 }
-module.exports={githubUrl,baseName,scopeName,isAllowedPath,commitSubject,genericMessage,meaningfulSubject,readableTitle,branchType,branchName,stripCommitHashSuffix,formatSubject,formatCommitMessage,formatPrDetails,validateReviewPresentation,prDetails,patEnvironment,aiSyncPlan,readSourceFacts,inspectSourceCode,sync,pruneManagedReleaseArtifacts};
+module.exports={releaseBasedName,sourceChangeCommit,githubUrl,baseName,scopeName,isAllowedPath,commitSubject,genericMessage,meaningfulSubject,readableTitle,branchType,branchName,stripCommitHashSuffix,formatSubject,formatCommitMessage,formatPrDetails,validateReviewPresentation,prDetails,patEnvironment,aiSyncPlan,readSourceFacts,inspectSourceCode,sync,pruneManagedReleaseArtifacts};

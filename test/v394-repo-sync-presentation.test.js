@@ -43,3 +43,16 @@ test('PR descriptions use at most ten points and edited review values are valida
  assert.throws(()=>sync.validateReviewPresentation({...review,prDescription:'A sentence.'},''),/bullet points/);
  assert.throws(()=>sync.validateReviewPresentation({...review,prDescription:result.concat('- Extra').join('\n')},''),/maximum of 10/);
 });
+
+test('Workspace branch names and commit messages describe source changes instead of releases',()=>{
+ const sha='a'.repeat(40),metadata={release:{tag:'v1.2.3',name:'Autumn Delivery'},codeVersion:'1.2.4'};
+ assert.equal(sync.branchName('repo',sha,'chore: release v1.2.3',['src/main.js'],metadata),'chore/update-src-main-js');
+ assert.equal(sync.sourceChangeCommit('Autumn Delivery',['src/main.js'],metadata),'chore: Update src/main.js');
+ assert.equal(sync.sourceChangeCommit('fix: correct release asset validation',['src/main.js'],metadata),'fix: Correct release asset validation');
+ assert.equal(sync.sourceChangeCommit('fix: source repair\n\nOriginal body.',['src/main.js'],metadata),'fix: Source repair\n\nOriginal body.');
+ assert.equal(sync.aiSyncPlan({branch:'chore/release-v1-2-3',commitMessage:'chore: release v1.2.3'},null,'chore: release v1.2.3',sha).branch,'');
+ assert.throws(()=>sync.validateReviewPresentation({branch:'release/v1.2.3',commitMessage:'fix: Repair code'},sha,{branchOnly:true,...metadata}),/branch name/);
+ assert.throws(()=>sync.validateReviewPresentation({branch:'chore/autumn-delivery',commitMessage:'fix: Repair code'},sha,{branchOnly:true,...metadata}),/branch name/);
+ assert.throws(()=>sync.validateReviewPresentation({branch:'fix/repair-code',commitMessage:'chore: version 1.2.4'},sha,{branchOnly:true,...metadata}),/commit message/);
+ assert.doesNotThrow(()=>sync.validateReviewPresentation({branch:'fix/repair-code',commitMessage:'fix: Repair code'},sha,{branchOnly:true,...metadata}));
+});

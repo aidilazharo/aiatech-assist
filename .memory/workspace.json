@@ -33,6 +33,11 @@
       "id": "WORKSPACE-0004",
       "status": "accepted",
       "decision": "All ATGV application menus, navigation, action selectors and workflow forms must be rendered in the ATGV webview. Do not use VS Code Quick Pick, Command Palette-style menus or native input boxes for ATGV business workflows, including independent BRs. Keep one coherent in-webview navigation system; preserve multi-BA independent BR ownership and access controls. Native OS file/folder dialogs are allowed for filesystem selection only. Audit all roles and prevent regressions."
+    },
+    {
+      "id": "WORKSPACE-0005",
+      "status": "accepted",
+      "decision": "ATGV: Workspace repository synchronization must generate destination branch names and commit messages from actual source-code changes, never from a release name, tag or version number. Reject release-derived inherited, AI-generated and manually edited branch/commit names before publishing. Keep release metadata and version numbers separate for artifact provenance, verification and display; do not change release versioning or source history."
     }
   ]
 }
