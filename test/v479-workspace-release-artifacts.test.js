@@ -82,7 +82,9 @@ test('Reviewed PR includes latest release binaries and source version in the sam
  const srcSha=git(['rev-parse','HEAD'],a);
  git(['init','-b','main'],b);git(['config','user.name','ATGV Test'],b);git(['config','user.email','atgv@example.invalid'],b);
  fs.writeFileSync(path.join(b,'destination-only.txt'),'preserve\n');
+ fs.writeFileSync(path.join(b,'.gitignore'),'*.vsix\n*.zip\n*.sha256\n/release-artifacts/\n');
  git(['add','--all'],b);git(['commit','-m','Initial destination'],b);
+ fs.writeFileSync(path.join(b,'unrelated-private.zip'),'do not stage');
  git(['init','--bare','-b','main',bare],root);
  git(['remote','add','origin',bare],b);git(['push','origin','main'],b);
  const payload=Buffer.from('Test VSIX binary bytes');
@@ -125,6 +127,9 @@ test('Reviewed PR includes latest release binaries and source version in the sam
  const result=await sync.sync({...params,approvedReview:preview.review});
  assert.equal(result.prUrl,'https://github.com/Acme/target/pull/50');
  assert.equal(prCount,1);assert.equal(downloaded,1);
+ assert.equal(git(['ls-files','--','unrelated-private.zip'],b),'');
+ assert.equal(fs.readFileSync(path.join(b,'unrelated-private.zip'),'utf8'),'do not stage');
+ assert.equal(fs.readFileSync(path.join(b,'.gitignore'),'utf8'),'*.vsix\n*.zip\n*.sha256\n/release-artifacts/\n');
  assert.equal(result.codeVersion,'1.2.3');assert.equal(result.releaseTag,'v1.2.3');
  assert.equal(fs.readFileSync(path.join(b,'release-artifacts','v1.2.3','sample.vsix')).toString(),payload.toString());
  const manifest=JSON.parse(fs.readFileSync(path.join(b,'release-artifacts','v1.2.3','release.json'),'utf8'));
@@ -148,6 +153,7 @@ for(const mode of ['older','missing','corrupt'])test('Official Workspace main sy
  git(['add','--all'],a);git(['commit','-m','feat: newer source'],a);
  const sha=git(['rev-parse','HEAD'],a),older='a'.repeat(40);
  fs.writeFileSync(path.join(b,'keep.txt'),'destination');
+ fs.writeFileSync(path.join(b,'.gitignore'),'*.vsix\n*.zip\n*.sha256\n/release-artifacts/\n');
  git(['add','--all'],b);git(['commit','-m','initial destination'],b);
  git(['init','--bare','-b','main',bare],root);git(['remote','add','origin',bare],b);git(['push','origin','main'],b);
  const source='aidilazharo/aiatech-assist',destination='aiamalaysia/my-fow-technology-app-techassists-dev-sdlc',targetUrl='https://github.com/'+destination+'.git';
@@ -169,5 +175,6 @@ for(const mode of ['older','missing','corrupt'])test('Official Workspace main sy
  if(mode==='older'){
   assert.equal(result.releaseTag,tag);const record=JSON.parse(fs.readFileSync(manifest));
   assert.equal(record.sourceCommit,sha);assert.equal(record.releaseTargetCommitish,older);assert.equal(record.releaseVersion,'0.0.94');assert.equal(record.matchesSourceCommit,false);
+  for(const asset of assets)assert.ok(git(['ls-files','--','release-artifacts/'+tag+'/'+asset.name],b),'verified ignored artifact must be tracked');
  }else{assert.equal(result.releaseTag,'');assert.ok(!fs.existsSync(manifest));assert.equal(result.releaseAssetCount,0);}
 });

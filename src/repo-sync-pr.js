@@ -625,7 +625,9 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,copyScope='.'
    }catch(error){release=null;verified=[];releaseNotice='Release verification failed or would downgrade artifacts; source sync continues and previous artifacts are preserved.';await notify('release',releaseNotice);}
   }
   if(release?.assets?.length){
+   githubApiDefault.safeReleaseComponent(release.tag);
    for(const asset of verified){
+    githubApiDefault.safeReleaseComponent(asset.name);
     const relative='release-artifacts/'+release.tag+'/'+asset.name;
     const target=await destinationFileSafe(destRoot,relative);
     await fs.mkdir(path.dirname(target),{recursive:true});
@@ -652,12 +654,19 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,copyScope='.'
   }
   // Stage as git add . would, then prevent any unexpected file from being committed.
   await runner('git',['add','-A','--','.'],{cwd:destRoot});
-  // Abort if ignore rules prevented any required binary/manifest from being indexed.
+  // Force-stage only exact verified release paths; ordinary ignore rules remain intact.
   if(releaseFiles.length){
+   await notify('release','Staging '+releaseFiles.length+' verified release files (including manifest)…');
+   try{
+    await runner('git',['add','-f','--',...releaseFiles],{cwd:destRoot});
+   }catch(error){
+    throw Error('Could not explicitly stage verified release files; no PR was published. '+String(error.message||error).slice(0,500));
+   }
    const tracked=await runner('git',['ls-files','--cached','-z','--',...releaseFiles],{cwd:destRoot});
    const indexed=new Set(tracked.split('\0').filter(Boolean));
-   if(releaseFiles.some(file=>!indexed.has(file)))
-    throw Error('Release artifacts were ignored or excluded from Git staging; no PR was published.');
+   const missing=releaseFiles.filter(file=>!indexed.has(file));
+   if(missing.length)
+    throw Error('Verified release files are missing from Git staging: '+missing.slice(0,5).join(', ')+'. No PR was published.');
   }
   const staged=await runner('git',['diff','--cached','--name-only','-z'],{cwd:destRoot});
   const changedFiles=staged.split('\0').filter(Boolean);
