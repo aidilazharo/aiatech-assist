@@ -285,10 +285,9 @@ jobs:
           (cd release && sha256sum -c vsix.sha256 && sha256sum -c source.sha256)
           git add -f -- "release/$FILE" "release/$SOURCE_FILE" release/vsix.sha256 release/source.sha256
           git commit -m "release: store verified ATGV v${VERSION} artifacts [skip ci]"
-          # Non-forced push rejects concurrent changes to main. No feature branches are created.
-          git push origin HEAD:refs/heads/main
+          # Publish the tested commit and tag atomically; reject concurrent changes to main.
           git tag "$tag" "$SOURCE_SHA"
-          git push origin "refs/tags/$tag"
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/$tag"
           gh release create "$tag" "dist/${FILE}" "dist/vsix.sha256" "dist/vsix-size-report.json" "dist/vsix-size-report.md" "dist/${SOURCE_FILE}" "dist/source.sha256" \
             --verify-tag --target "$SOURCE_SHA" --title "ATGV v${VERSION}" \
             --notes "Scheduled verified release. Source commit: ${SOURCE_SHA}. Regression suite and package verification passed. VSIX SHA-256: $(cut -d ' ' -f 1 dist/vsix.sha256)." --draft
