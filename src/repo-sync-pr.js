@@ -380,13 +380,131 @@ async function pruneManagedReleaseArtifacts({root,tracked,sourceName,keepTag,run
  }
  return removed;
 }
+// Folder A's release/ is a verified local overlay, not a source-code edit.
+const releaseReceiptName='atgv-workspace-release.json';
+const releasePath=rel=>rel.startsWith('release/');
+async function releaseInventory(dir){
+ const stat=await fs.lstat(dir).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
+ if(!stat)return [];
+ if(!stat.isDirectory()||stat.isSymbolicLink())throw Error('Unsafe managed release directory.');
+ const names=(await fs.readdir(dir)).sort(),entries=[];
+ let total=0;
+ for(const name of names){
+  githubApiDefault.safeReleaseComponent(name);
+  const filename=path.join(dir,name),st=await fs.lstat(filename);
+  if(!st.isFile()||st.isSymbolicLink()||st.size>MAX_SINGLE_FILE)throw Error('Unmanaged or unsafe release file: '+name);
+  total+=st.size;if(total>MAX_BYTES)throw Error('Release directory exceeds safe size.');
+  entries.push({name,digest:crypto.createHash('sha256').update(await fs.readFile(filename)).digest('hex')});
+ }
+ return entries;
+}
+async function releaseReceipt(root){
+ const git=await fs.lstat(path.join(root,'.git')).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
+ if(!git?.isDirectory()||git.isSymbolicLink())return '';
+ return path.join(root,'.git',releaseReceiptName);
+}
+async function readManagedSourceRelease(root,runner=run){
+ const receipt=await releaseReceipt(root);
+ if(!receipt)return null;
+ const stat=await fs.lstat(receipt).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
+ if(!stat)return null;
+ if(!stat.isFile()||stat.isSymbolicLink()||stat.size>131072)throw Error('Unsafe Folder A release receipt.');
+ const meta=JSON.parse(await fs.readFile(receipt,'utf8'));
+ if(meta.schema!==1||meta.head!==await runner('git',['rev-parse','HEAD'],{cwd:root})||
+    !Array.isArray(meta.files)||!meta.files.length||
+    JSON.stringify(meta.files)!==JSON.stringify(await releaseInventory(path.join(root,'release')))||
+    await runner('git',['diff','--cached','--name-only','--','release/'],{cwd:root}))
+  throw Error('Folder A managed release was edited or HEAD changed. Preserve your files and reconcile release/ before continuing.');
+ return {receipt,meta};
+}
+async function restoreManagedSourceRelease(root,runner=run){
+ const managed=await readManagedSourceRelease(root,runner);
+ if(!managed)return;
+ const dir=path.join(root,'release');
+ const backup=await fs.mkdtemp(path.join(root,'.git','atgv-release-restore-'));
+ const saved=path.join(backup,'release');
+ await fs.rename(dir,saved);
+ try{
+  const tracked=await runner('git',['ls-tree','-r','--name-only','-z','HEAD','--','release/'],{cwd:root});
+  if(tracked)await runner('git',['restore','--source=HEAD','--worktree','--','release/'],{cwd:root});
+  await fs.unlink(managed.receipt);
+ }catch(error){
+  // Retain the verified overlay if restoring the source checkout fails.
+  await fs.rm(dir,{recursive:true,force:true});
+  await fs.rename(saved,dir);
+  throw error;
+ }finally{await fs.rm(backup,{recursive:true,force:true});}
+}
+async function materializeSourceRelease({root,staging,manifest,runner=run}){
+ const receipt=await releaseReceipt(root);
+ if(!receipt)throw Error('Folder A needs a regular Git checkout for managed releases.');
+ if(await readManagedSourceRelease(root,runner))throw Error('Folder A release overlay was not restored before refresh.');
+ if(await runner('git',['status','--porcelain','--untracked-files=all','--','release/'],{cwd:root}))
+  throw Error('Folder A release/ contains local changes. Preserve them before refreshing the managed release.');
+ const dir=path.join(root,'release'),existing=await releaseInventory(dir);
+ const tracked=new Set((await runner('git',['ls-tree','-r','--name-only','-z','HEAD','--','release/'],{cwd:root})).split('\0').filter(Boolean));
+ // Do not overwrite ignored user files or non-release source content.
+ const known=/^(?:atgv-aiatech-assist-[0-9.]+\.vsix|ATGV-AIATECH-Assist-v[0-9.]+-Source\.zip|tech-stacks-skills-[0-9.]+-source\.zip|(?:vsix|source|library-source)\.sha256|vsix-size-report\.(?:json|md)|release\.json)$/;
+ if(existing.some(f=>!tracked.has('release/'+f.name)||!known.test(f.name))||
+    [...tracked].some(rel=>!existing.some(f=>'release/'+f.name===rel)))
+  throw Error('Folder A release/ contains unmanaged files; move them before refreshing the release package.');
+ const temp=await fs.mkdtemp(path.join(root,'.git','atgv-release-stage-'));
+ const next=path.join(temp,'next'),saved=path.join(temp,'previous');
+ let moved=false,installed=false;
+ try{
+  await fs.mkdir(next);
+  for(const asset of manifest.assets){
+   githubApiDefault.safeReleaseComponent(asset.name);
+   await fs.copyFile(path.join(staging,asset.name),path.join(next,asset.name));
+  }
+  await fs.writeFile(path.join(next,'release.json'),JSON.stringify(manifest,null,2)+'\n','utf8');
+  const files=await releaseInventory(next);
+  const head=await runner('git',['rev-parse','HEAD'],{cwd:root});
+  const record={schema:1,head,files};
+  if(await fs.lstat(dir).catch(e=>e.code==='ENOENT'?null:Promise.reject(e))){await fs.rename(dir,saved);moved=true;}
+  await fs.rename(next,dir);installed=true;
+  await fs.writeFile(receipt,JSON.stringify(record)+'\n',{encoding:'utf8',flag:'wx'});
+  return files.map(x=>'release/'+x.name);
+ }catch(error){
+  if(installed)await fs.rm(dir,{recursive:true,force:true});
+  if(moved)await fs.rename(saved,dir);
+  throw error;
+ }finally{await fs.rm(temp,{recursive:true,force:true});}
+}
+async function downloadVerifiedRelease({source,sourcePat,release,requiredAssets,staging,githubApi,notify}){
+ if(typeof githubApi.downloadReleaseAsset!=='function')throw Error('Release download support is unavailable.');
+ await notify('release','Downloading '+release.assets.length+' verified asset(s) from '+release.tag+'…');
+ await fs.mkdir(staging,{recursive:true});
+ const verified=[],seen=new Set();
+ for(const asset of release.assets){
+  githubApiDefault.safeReleaseComponent(asset.name);
+  if(asset.name==='release.json'||seen.has(asset.name.toLowerCase()))throw Error('Reserved or duplicate release asset: '+asset.name);
+  seen.add(asset.name.toLowerCase());
+  const local=path.join(staging,asset.name);
+  const item=await githubApi.downloadReleaseAsset(source,sourcePat,asset,local);
+  if(!item||item.name!==asset.name||item.size!==asset.size||
+     !/^sha256:[a-f0-9]{64}$/.test(String(item.digest||''))||(asset.digest&&asset.digest!==item.digest))
+   throw Error('Downloaded release artifact did not match the reviewed asset: '+asset.name);
+  const bytes=await fs.readFile(local);
+  if(bytes.length!==asset.size||'sha256:'+crypto.createHash('sha256').update(bytes).digest('hex')!==item.digest)
+   throw Error('Downloaded artifact bytes differ from verified metadata: '+asset.name);
+  verified.push(item);
+ }
+ if(requiredAssets.length){
+  const {verifyReleaseArtifact}=require('./repo-sync-release-publisher');
+  for(const [asset,checksum] of requiredAssets)verifyReleaseArtifact(await fs.readFile(path.join(staging,asset)),checksum?await fs.readFile(path.join(staging,checksum)):null,asset,release.assets.find(a=>a.name===asset));
+ }
+ return verified;
+}
 // Permits only explicit deletions from A; modified or untracked source must be committed upstream first.
 async function sourceDeletions(root,scope,runner=run){
  const status=await runner('git',['diff','--name-only','--diff-filter=ACMRTUXB','-z','HEAD','--'],{cwd:root});
  const untracked=await runner('git',['ls-files','--others','--exclude-standard','-z'],{cwd:root});
- if(status||untracked)throw Error('Folder A contains modified or untracked files. Only tracked-file deletions are supported; commit other changes to Repo A first.');
+ const managed=await readManagedSourceRelease(root,runner);
+ const actual=raw=>String(raw||'').split('\0').filter(Boolean).filter(rel=>!managed||!releasePath(rel));
+ if(actual(status).length||actual(untracked).length)throw Error('Folder A contains modified or untracked files. Only tracked-file deletions are supported; commit other changes to Repo A first.');
  const removed=(await runner('git',['diff','--name-only','--diff-filter=D','-z','HEAD','--'],{cwd:root})).split('\0').filter(Boolean);
- return removed.filter(p=>isAllowedPath(p)&&(scope==='.'||p===scope||p.startsWith(scope+'/'))).sort();
+ return removed.filter(p=>(!managed||!releasePath(p))&&isAllowedPath(p)&&(scope==='.'||p===scope||p.startsWith(scope+'/'))).sort();
 }
 // Update only a clean checkout to a fetched, verified commit; never reset or clean.
 async function fastForwardCleanCheckout({root,remote,label,runner=run,env}){
@@ -422,6 +540,7 @@ async function prepareSourceCheckout({root,source,branch,runner=run,env,previewO
  const remote=await runner('git',['rev-parse','FETCH_HEAD'],{cwd:root});
  if(approvedReview&&approvedReview.sourceSha!==remote)
   throw Error('Repo A upstream commit changed after review. Pull & Study Again to refresh the source; no publication was performed.');
+ await restoreManagedSourceRelease(root,runner);
  return fastForwardCleanCheckout({root,remote,label:'Folder A',runner,env});
 }
 async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder='',approveSourceDeletions=async()=>false,copyScope='.',sourceBranch='',sourcePrNumber='',baseBranch='',sourcePat,destPat,workspaceRoot='',onProgress=()=>{},runner=run,githubApi=githubApiDefault,describePr=async()=>'',planSync=async()=>null,previewOnly=false,approvedReview=null,branchOnly=false}){
@@ -592,6 +711,9 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
      if(!release.assets.some(asset=>asset.name===name))throw Error('Missing mandatory release artifact: '+name);
     }
     requiredAssets=publisher.requiredForRelease(kind,release.tag,release.assets,release.targetCommitish);
+    if(flatRelease)for(const [,checksum] of publisher.required(kind,version)){
+     if(!release.assets.some(asset=>asset.name===checksum))throw Error('Missing mandatory release checksum: '+checksum);
+    }
     if(release.targetCommitish!==sha)releaseNotice='Release '+release.tag+' is independent of source '+facts.project.version+'; original provenance retained.';
    }catch(error){releaseBlocked=String(error.message||error).slice(0,250);release=null;}
   }
@@ -599,6 +721,26 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
    releaseNotice='Publication blocked: '+releaseBlocked+' Publish a complete verified source release first.';
    if(!previewOnly)throw Error(releaseNotice+' No destination branch or PR was published.');
   }
+  let sourceReleasePaths=[],sourceReleaseVerified=[],sourceReleaseStaging='',sourceReleaseManifest=null;
+  if(flatRelease&&release){
+   try{
+    sourceReleaseStaging=path.join(temp,'verified-release-a');
+    sourceReleaseVerified=await downloadVerifiedRelease({source,sourcePat,release,requiredAssets,staging:sourceReleaseStaging,githubApi,notify});
+    sourceReleaseManifest={
+     schema:1,sourceRepository:source.name,sourceBranch:chosenBranch,
+     sourceCommit:sha,codeVersion:facts.project.version||null,
+     releaseTag:release.tag,releaseName:release.name,releaseUrl:release.url,
+     releaseTargetCommitish:release.targetCommitish,releasePublishedAt:release.publishedAt,
+     releaseVersion:require('./repo-sync-release-publisher').tagInfo(release.tag,require('./repo-sync-release-publisher').pairFor(source,destination).kind).version,
+     matchesSourceCommit:release.targetCommitish===sha,assets:sourceReleaseVerified
+    };
+    sourceReleasePaths=await materializeSourceRelease({root:cloned,staging:sourceReleaseStaging,manifest:sourceReleaseManifest,runner});
+    await notify('release','Folder A release/ contains '+sourceReleasePaths.length+' verified files (including manifest).');
+   }catch(error){
+    throw Error('Folder A release verification failed: '+String(error.message||error)+'. No destination branch or PR was published.');
+   }
+  }
+  if(flatRelease&&releaseBlocked)throw Error(releaseNotice+' No destination branch or PR was published.');
   if(releaseNotice)await notify('release',releaseNotice);
   if(!sourcePr||previewOnly){
    await notify('ai','Studying verified source-code structure and commit history for the proposed branch, commit and PR details…');
@@ -656,7 +798,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
     ...proposed,sourceSha:sha,baseSha,sourceBranch:chosenBranch,sourceRepo:source.name,
     destinationRepo:destination.name,base,copyScope:scope,
     sourcePrUrl:sourcePr?.url||'',fileCount:files.length,sourceCode:facts.codeOverview,
-    codeVersion:facts.project.version||'',release,releaseNotice,
+    codeVersion:facts.project.version||'',release,releaseNotice,sourceReleasePaths,
     sourceCommitFiles,excludedSourceCommitFiles,deletedSourceFiles,mirrorDeletes,mirrorMode:mirror,sourceFolder:sourceRoot,destinationFolder:destRoot,
     notice:'Suggestions use verified source code and latest source commit. Only a clean persistent base checkout may have been fast-forwarded; no source files were copied to Repo B.'
    }};
@@ -747,28 +889,15 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   let verified=[],staging;
   if(release?.assets?.length){
    try{
-   if(typeof githubApi.downloadReleaseAsset!=='function')
-    throw Error('Cannot include release assets: download support is unavailable.');
-   await notify('release','Downloading '+release.assets.length+' verified asset(s) from '+release.tag+'…');
-   staging=path.join(temp,'verified-release');
-   await fs.mkdir(staging,{recursive:true});
-   for(const asset of release.assets){
-    const local=path.join(staging,asset.name);
-    const item=await githubApi.downloadReleaseAsset(source,sourcePat,asset,local);
-    if(!item||item.name!==asset.name||item.size!==asset.size||
-       !/^sha256:[a-f0-9]{64}$/.test(String(item.digest||''))||
-       (asset.digest&&asset.digest!==item.digest))
-     throw Error('Downloaded release artifact did not match the reviewed asset: '+asset.name);
-    const bytes=await fs.readFile(local);
-    if(bytes.length!==asset.size||'sha256:'+crypto.createHash('sha256').update(bytes).digest('hex')!==item.digest)
-     throw Error('Downloaded artifact bytes differ from verified metadata: '+asset.name);
-    verified.push(item);
+   if(flatRelease){
+    // The bytes in A were verified before any B branch was created.
+    await readManagedSourceRelease(cloned,runner);
+    staging=path.join(cloned,'release');
+    verified=sourceReleaseVerified;
+   }else{
+    staging=path.join(temp,'verified-release');
+    verified=await downloadVerifiedRelease({source,sourcePat,release,requiredAssets,staging,githubApi,notify});
    }
-   if(distribution){
-    const {verifyReleaseArtifact}=require('./repo-sync-release-publisher');
-    for(const [asset,checksum] of requiredAssets)verifyReleaseArtifact(await fs.readFile(path.join(staging,asset)),checksum?await fs.readFile(path.join(staging,checksum)):null,asset,release.assets.find(a=>a.name===asset));
-   }
-   if(verified.some(a=>a.name==='release.json'))throw Error('Reserved release manifest filename');
    if(distribution){
     const publisher=require('./repo-sync-release-publisher');
     const kind=publisher.pairFor(source,destination).kind;
@@ -796,7 +925,8 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
    if(releaseFiles.includes(manifestRelative))throw Error('Release contains a reserved manifest filename.');
    const manifestTarget=await destinationFileSafe(destRoot,manifestRelative);
    await fs.mkdir(path.dirname(manifestTarget),{recursive:true});
-   await fs.writeFile(manifestTarget,JSON.stringify({
+   if(flatRelease)await fs.copyFile(path.join(cloned,'release','release.json'),manifestTarget);
+   else await fs.writeFile(manifestTarget,JSON.stringify({
     schema:1,sourceRepository:source.name,sourceBranch:chosenBranch,
     sourceCommit:sha,codeVersion:facts.project.version||null,
     releaseTag:release.tag,releaseName:release.name,releaseUrl:release.url,
@@ -921,4 +1051,4 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   throw Error(e.message+suffix);
  }finally{await fs.rm(temp,{recursive:true,force:true}).catch(()=>{});}
 }
-module.exports={mirrorCodePath,mirrorRemovalPlan,parseTreeEntries,sourceDeletions,fastForwardCleanCheckout,prepareSourceCheckout,releaseBasedName,sourceChangeCommit,githubUrl,baseName,scopeName,isAllowedPath,commitSubject,genericMessage,meaningfulSubject,readableTitle,branchType,branchName,stripCommitHashSuffix,formatSubject,formatCommitMessage,formatPrDetails,validateReviewPresentation,prDetails,patEnvironment,aiSyncPlan,readSourceFacts,inspectSourceCode,sync,pruneManagedReleaseArtifacts};
+module.exports={releaseInventory,readManagedSourceRelease,restoreManagedSourceRelease,materializeSourceRelease,downloadVerifiedRelease,mirrorCodePath,mirrorRemovalPlan,parseTreeEntries,sourceDeletions,fastForwardCleanCheckout,prepareSourceCheckout,releaseBasedName,sourceChangeCommit,githubUrl,baseName,scopeName,isAllowedPath,commitSubject,genericMessage,meaningfulSubject,readableTitle,branchType,branchName,stripCommitHashSuffix,formatSubject,formatCommitMessage,formatPrDetails,validateReviewPresentation,prDetails,patEnvironment,aiSyncPlan,readSourceFacts,inspectSourceCode,sync,pruneManagedReleaseArtifacts};

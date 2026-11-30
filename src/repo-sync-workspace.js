@@ -334,6 +334,7 @@ window.addEventListener('message',e=>{
    '\\nCopied code version: '+String(review.codeVersion||'Not declared')+
    '\\nLatest published release: '+String(review.release?.tag||'None published')+
    '\\nRelease assets to include: '+String(review.release?.assets?.length||0)+
+   (review.sourceReleasePaths?.length?'\\nVerified Folder A release files: '+review.sourceReleasePaths.join(', '):'')+
    (review.release?.assets?.length?' ('+review.release.assets.slice(0,8).map(a=>a.name).join(', ')+')':'')+
    (review.release?.skippedAssetCount?'\\nSkipped oversized or unsupported assets: '+review.release.skippedAssetCount:'')+
    (review.releaseNotice?'\\n'+review.releaseNotice:'')+
