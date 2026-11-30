@@ -3410,3 +3410,33 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 
 /* Request-scoped assignment loading indicator. */
 .jira-assignment-progress{display:block;width:100%;height:3px;border:0;border-radius:2px;accent-color:var(--vscode-progressBar-background,var(--vscode-button-background));margin:5px 0 8px}.jira-assignment-progress[hidden]{display:none!important}
+
+/* Compact Settings overview: each existing accordion appears once, in row order.
+   Open forms use both columns so credentials, tables and actions remain usable. */
+:is(#settingsView,#projectView).unified-settings-view:not(.hidden),
+#projectView #projectScopedOptions:not(.hidden){
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px;align-items:start;
+}
+:is(#settingsView,#projectView).unified-settings-view>.view-heading,
+:is(#settingsView,#projectView).unified-settings-view>h1,
+:is(#settingsView,#projectView) .settings-group-label,
+#projectView #projectScopedOptions{grid-column:1/-1}
+:is(#settingsView,#projectView).unified-settings-view>h1{margin:2px 0 0;font-size:20px}
+:is(#settingsView,#projectView) .settings-group-label{margin:7px 0 0;line-height:1.3}
+#projectView.unified-settings-view{margin-top:6px}
+:is(#settingsView,#projectView) :is(.ext-settings-accordion,.project-settings-panel){
+ min-width:0;margin:0;border-radius:6px;align-self:start;
+}
+:is(#settingsView,#projectView) :is(.ext-settings-accordion,.project-settings-panel)[open]{grid-column:1/-1}
+:is(#settingsView,#projectView) :is(.ext-settings-accordion>summary,.project-settings-panel>.project-settings-panel-summary){
+ min-height:32px;padding:5px 9px;gap:7px;font-size:12px;line-height:1.3;
+}
+:is(#settingsView,#projectView) :is(.ext-settings-accordion>summary,.project-settings-panel>.project-settings-panel-summary)>span:first-child{
+ flex:1;min-width:0;overflow-wrap:anywhere;
+}
+:is(#settingsView,#projectView) .ext-settings-badge{flex:0 0 auto;font-size:10px;padding:1px 6px;line-height:1.4}
+:is(#settingsView,#projectView) :is(.ext-settings-content,.project-settings-panel-body){min-width:0;padding:8px 10px}
+@media(max-width:620px){
+ :is(#settingsView,#projectView).unified-settings-view:not(.hidden),
+ #projectView #projectScopedOptions:not(.hidden){grid-template-columns:minmax(0,1fr)}
+}
