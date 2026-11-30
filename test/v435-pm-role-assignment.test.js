@@ -145,3 +145,11 @@ test('assignment progress is request scoped and removed on error',()=>{
  assert.match(ui,/function jiraAssignmentLoading/);
  assert.match(ui,/pmJiraAssignableUsersError[\s\S]{0,260}jiraAssignmentLoading\(false\)/);
 });
+
+test('verified assignments have an Edit state and permit retries of incomplete Jira synchronization',()=>{
+ assert.match(ui,/button\.textContent=editing\?'Assign':'Edit'/);
+ assert.match(ui,/if\(!editing\)\{editing=true;update\(\);picker\.focus\(\);return;\}/);
+ assert.match(host,/needsSync:!!saved&&group\.targets\.some/);
+ assert.match(ui,/msg\.accountId\?'Edit':'Assign'/);
+ assert.match(host,/snapshot=\{projectId,projectKey,items,at:Date\.now\(\)\}/);
+});

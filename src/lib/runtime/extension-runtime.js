@@ -8418,8 +8418,14 @@ async function handleDashboardMessage(msg){
           let register=baseRegister;
           let scope=null,groups=[],role='',roleStore=null,roleState=null,rootIssueId='',jiraOnly=false;
           if(isRoot){
-            const snapshot=pmLatestSnapshot;
-            if(!snapshot||snapshot.projectId!==projectId||snapshot.projectKey!==projectKey||Date.now()-snapshot.at>600000)throw Error('Refresh the complete Project Jira Work Items table before assigning an entire BR/Epic.');
+            let snapshot=pmLatestSnapshot;
+            // Rebuild stale or missing inventory rather than requiring the PM to leave the modal.
+            if(!snapshot||snapshot.projectId!==projectId||snapshot.projectKey!==projectKey||Date.now()-snapshot.at>600000||!snapshot.items.some(row=>row.key===key&&row.updated===item.updated)){
+              const items=[];
+              const scan=await jiraProjectInventory.scanProject({config,token,projectKey,shouldContinue:()=>activeProject?.id===projectId,onPage:async page=>items.push(...page.issues)});
+              if(scan.cancelled||scan.truncated||activeProject?.id!==projectId)throw Error('Complete Jira inventory is required for role assignment.');
+              snapshot={projectId,projectKey,items,at:Date.now()};pmLatestSnapshot=snapshot;
+            }
             register=(await refreshPublishedRoleRegister(projectId,{config,token,register:baseRegister,items:snapshot.items,targetEpic:key})).register;
             const verified=!!require('../../br-ownership').fromKey(register,key);jiraOnly=!verified;
             const plans=verified?pmJiraAssignment.rolePlans({rootKey:key,projectKey,items:snapshot.items,register}):pmJiraAssignment.jiraOnlyRolePlans({rootIssue:issue,projectKey,items:snapshot.items,register:baseRegister});
@@ -8461,7 +8467,8 @@ async function handleDashboardMessage(msg){
             for(const group of groups){
               const owners=[...new Set(group.targets.map(row=>row.owner))];
               const saved=brRoleOwnership.recordFor(roleState.documents,key,group.roleId,rootIssueId);
-              roleGroups.push({roleId:group.roleId,role:group.role,count:group.count,owner:saved?saved.ownerId||'':owners.length===1?owners[0]:owners.length?'':'',
+              roleGroups.push({roleId:group.roleId,role:group.role,count:group.count,owner:saved?saved.ownerId||'':owners.length===1?owners[0]:owners.length?null:'',
+               needsSync:!!saved&&group.targets.some(row=>String(row.owner||'')!==String(saved.ownerId||'')),
                ownerLabel:saved?saved.ownerName||'Unassigned':owners.length===1?(group.targets[0].ownerName||'Unassigned'):owners.length?'Mixed assignees':'Unassigned',
                users:await eligibleFor(group.role,group.targets)});
             }
@@ -8501,7 +8508,7 @@ async function handleDashboardMessage(msg){
           pmLatestSnapshot=null; // Stale assignee state must never be trusted.
           await recordStartupDiagnostic({stage:'pm-jira-assignment',projectId,status:'complete',tool:'Jira',detail:
             'PM updated '+result.changed+' of '+result.count+' development/role-matched issue assignments for '+key+'; role '+role+'.'});
-          await dashboard?.webview.postMessage({type:'pmJiraAssigned',projectId,key,requestId,success:true,...result,role,excludedCount:scope?.excludedCount||0});
+          await dashboard?.webview.postMessage({type:'pmJiraAssigned',projectId,key,requestId,success:true,...result,role,roleId:scope?.roleId||'',ownerName:targetLabel,excludedCount:scope?.excludedCount||0});
         }catch(error){
           report('PM Jira assignment failed: '+String(error.message||error).slice(0,300));
           await dashboard?.webview.postMessage({type:writing?'pmJiraAssignmentError':'pmJiraAssignableUsersError',

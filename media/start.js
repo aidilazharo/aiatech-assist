@@ -2966,17 +2966,27 @@ function applyJiraAssigneeUsers(msg){
    const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Select assignee';picker.append(placeholder);
    const empty=document.createElement('option');empty.value='__unassigned__';empty.textContent='Unassigned';picker.append(empty);
    for(const user of group.users||[]){const option=document.createElement('option');option.value=user.accountId;option.textContent=user.name;picker.append(option);}
-   if(group.owner&&!group.users.some(user=>user.accountId===group.owner)){const old=document.createElement('option');old.value=group.owner;old.textContent=group.ownerLabel+' (not eligible)';old.disabled=true;picker.append(old);}
+   if(group.owner&&!(group.users||[]).some(user=>user.accountId===group.owner)){const old=document.createElement('option');old.value=group.owner;old.textContent=group.ownerLabel+' (not eligible)';old.disabled=true;picker.append(old);}
    const previous=group.owner===null?'':group.owner||'__unassigned__';
    picker.value=previous;
-   const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent='Assign';button.disabled=true;
-   picker.addEventListener('change',()=>{button.disabled=jiraModalAssigneeBusy||!picker.value||picker.value===previous;});
+   let editing=!group.owner||!!group.needsSync;
+   const button=document.createElement('button');button.type='button';button.className='secondary';
+   row.dataset.roleId=group.roleId;
+   const update=()=>{
+    picker.disabled=jiraModalAssigneeBusy||!editing;
+    button.textContent=editing?'Assign':'Edit';
+    button.disabled=jiraModalAssigneeBusy||(editing&&(!picker.value||picker.value===previous&&!group.needsSync));
+   };
+   if(group.needsSync)current.textContent+=' · Jira task synchronization needed';
+   picker.addEventListener('change',update);
    button.addEventListener('click',()=>{
     if(button.disabled||jiraModalAssigneeBusy||!jiraModalDetail||jiraModalKey!==msg.key)return;
+    if(!editing){editing=true;update();picker.focus();return;}
     jiraModalAssigneeBusy=true;for(const control of list.querySelectorAll('select,button'))control.disabled=true;
     note.textContent='Confirming '+group.role+' assignment…';jiraAssignmentLoading(true);
     send('pmJiraSetAssignee',{projectId:activeId,key:msg.key,roleId:group.roleId,accountId:picker.value==='__unassigned__'?null:picker.value,expectedUpdated:jiraModalDetail.updated,requestId:++jiraModalAssigneeRequest});
    });
+   update();
    row.append(label,current,picker,button);list.append(row);
   }
   return;
@@ -9455,7 +9465,7 @@ window.addEventListener('message',event=>{
    jiraModalAssigneeBusy=false;
    if(msg.cancelled){refreshJiraIssueModal();return;}
    status(msg.changed+' of '+msg.count+' Jira work item(s) assigned and verified'+(msg.excludedCount?' · '+msg.excludedCount+' specialist-role item(s) unchanged':'')+'.');
-   if(document.getElementById('jiraIssueRoleAssignments')){searchJiraInventory();jiraRoleAssignmentRefresh={projectId:activeId,key:jiraModalKey,requestId:jiraInventoryRequest};const note=document.getElementById('jiraIssueAssigneeStatus');if(note)note.textContent='Assignment saved. Refreshing Jira role assignments…';}
+   if(document.getElementById('jiraIssueRoleAssignments')){const row=[...document.querySelectorAll('#jiraIssueRoleAssignments .jira-role-assignment-row')].find(node=>node.dataset.roleId===msg.roleId);if(row){const button=row.querySelector('button');if(button){button.textContent=msg.accountId?'Edit':'Assign';button.disabled=true;}const current=row.querySelector('span');if(current)current.textContent='Current: '+(msg.ownerName||'Unassigned');}jiraAssignmentLoading(true);searchJiraInventory();jiraRoleAssignmentRefresh={projectId:activeId,key:jiraModalKey,requestId:jiraInventoryRequest};const note=document.getElementById('jiraIssueAssigneeStatus');if(note)note.textContent='Assignment saved. Refreshing Jira role assignments…';}
    else{refreshJiraIssueModal();searchJiraInventory();}
  }
  if(msg.type==='pmJiraAssignmentError'&&msg.projectId===activeId&&msg.key===jiraModalKey&&msg.requestId===jiraModalAssigneeRequest){
