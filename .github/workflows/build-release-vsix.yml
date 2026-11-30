@@ -180,6 +180,14 @@ jobs:
       - name: Test AIA Malaysia distribution automation
         run: python3 -m unittest discover -s scripts -p 'test_aiamalaysia_sync.py'
 
+      # Check the standalone builder without executing destructive checkout operations.
+      - name: Audit release script syntax and test inventory
+        if: steps.source.outputs.ready == 'true'
+        run: |
+          bash -n scripts/build-atgv-release.sh
+          bash scripts/build-atgv-release.sh --check
+          npm run test:audit
+
       - name: Run regression suite
         if: steps.source.outputs.ready == 'true'
         run: npm test
