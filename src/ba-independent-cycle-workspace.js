@@ -1,5 +1,5 @@
 'use strict';
-// Host-side independent BR workspace. No legacy register or Jira mutation.
+// Host-side independent BR workspace with journaled Jira publication.
 const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
 const {CycleStore,status,progress:cycleProgress,sharedProjectId,overviewRemovalBlocker}=require('./ba-independent-cycle-store');
 const discovery=require('./ba-discovery');
@@ -9,6 +9,7 @@ const workflow=require('./br-workflow');
 const jiraPreview=require('./ba-independent-jira-preview');
 const jiraPreflight=require('./ba-independent-jira-preflight');
 const publicationIntent=require('./ba-independent-publication-intent');
+const publisher=require('./ba-independent-publisher');
 const numberLedger=require('./ba-shared-number-ledger');
 const registrySetup=require('./ba-number-registry-setup');
 const {verifyIdentity}=require('./ba-independent-intake');
@@ -22,7 +23,7 @@ function personalLanding(rows,actor,errors=[]){
 }
 function overviewRows(rows,actor){
  return rows.filter(r=>!r.state.archivedAt).map(r=>{
-  const s=r.state,own=s.ownerId===actor,transfer=!!s.transfer,canResume=own&&!transfer&&!s.publicationJournal;
+  const s=r.state,own=s.ownerId===actor,transfer=!!s.transfer,canResume=own&&!transfer&&(!s.publicationJournal||Array.isArray(s.publicationJournal.items));
   const deleteBlocked=overviewRemovalBlocker(s,actor);
   return {pageId:String(r.pageId),revision:r.revision,title:s.source?.name||s.title,id:s.id,ownerId:s.ownerId,mine:own,canResume,canDelete:!deleteBlocked,deleteBlocked,
    status:r.status,progress:r.progress,prepared:!!s.publicationIntent,transfer};
@@ -230,7 +231,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   }
   if(personal&&!row.state.archivedAt){await remember(row.pageId);lastPage=row.pageId;}
   if(autoUpload&&personal&&!row.state.transfer&&!row.state.archivedAt&&!row.state.source)row=await upload(row);
-  const autoReviewAttempts=new Set(),autoGenerateAttempts=new Set(),autoDecisionAttempts=new Set(),autoMapAttempts=new Set(),autoPreviewAttempts=new Set(),autoConfirmAttempts=new Set(),decisionFeedback=new Map();
+  const autoReviewAttempts=new Set(),autoGenerateAttempts=new Set(),autoDecisionAttempts=new Set(),autoMapAttempts=new Set(),autoPreviewAttempts=new Set(),autoConfirmAttempts=new Set(),autoPublishAttempts=new Set(),decisionFeedback=new Map();
   while(!ui.closed){
    await guard();row=await store.read(row.pageId);await guard();
    const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer&&!s.archivedAt&&!s.publicationJournal;
@@ -244,7 +245,10 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     try{row=await store.save(row.pageId,row.revision,'complete-ai-review',{},actor);continue;}
     catch(error){await notify('Automatic AI review finalization failed: '+String(error.message||error),true);}
    }
+   const publicationComplete=publisher.complete(s),completed=publisher.completedRequirements(s);
+   const canPublish=own&&!s.archivedAt&&!s.transfer&&!publicationComplete&&!!s.jiraPlan&&!s.publicationJournal?.items.some(i=>i.status==='uncertain'||i.status==='in-flight');
    const items=[{label:'Select BR',action:'back'},{label:'New Business Requirements',action:'new'}];
+   if(canPublish)items.unshift({label:'Approved and Publish',action:'jira-publish'});
    if(own&&s.publicationJournal)items.unshift({label:'View publication recovery journal',action:'journal-view'});
    if(writable){
     if(!s.source)items.unshift({label:'Upload business document',action:'upload'});
@@ -261,13 +265,13 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       if(s.publicationIntent)items.unshift({label:'View saved Jira preparation evidence',action:'jira-preflight-saved'},{label:'Check shared BR numbering registry',action:'number-ledger-check'},{label:'Reserve shared BR numbers (no publication)',action:'number-ledger-reserve'});
      }
     }
-    // Independent publication is not implemented; never offer a draft transfer before verified publication.
+    // Keep source and draft mutations separate from the publication journal.
    }else if(own&&s.archivedAt)items.unshift({label:'Restore archived draft',action:'restore'});
    else if(s.transfer?.from===actor)items.unshift({label:'Cancel transfer',action:'cancel'});
    else if(s.transfer?.to===actor)items.unshift({label:'Accept transfer',action:'accept'},{label:'Reject transfer',action:'reject'});
-   const stage=!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;
+   const stage=publicationComplete?4:!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;
    const ownerName=await ownerDisplayName(s.ownerId);
-   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan?jiraPreview.markdown(s,jiraPreview.prepare(s)):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,
+   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan?jiraPreview.markdown(s,jiraPreview.prepare(s)):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,autoPublish:canPublish&&!autoPublishAttempts.has(row.pageId),completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
    if(!choice||choice.action==='back'){
@@ -329,7 +333,16 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       else if(!plan.assessment.eligible)await notify('Jira preview has '+plan.assessment.errors.length+' blocker(s). No approval or publication performed.',true);
       break;
      }
-     case 'journal-view':await view(['# Publication recovery journal','',...s.publicationJournal.items.map(i=>i.path+' · '+i.status+(i.key?' · '+i.key:'')),'','Remote publication is not enabled in this workspace.'].join('\n'));break;
+     case 'jira-publish':{
+      if(!canPublish)break;
+      autoPublishAttempts.add(row.pageId);
+      row=await busy('Approved and Publish',async({verify,progress})=>publisher.publish({row,store,actor,config,token,site:jiraSite,auth,projectId:String(remoteProject.id),projectKey:jiraKey,request:requestJson,guard,check:verify,
+       reserve:current=>registrySetup.reserveIndependent({...ledgerOptions,store,pageId:current.pageId,revision:current.revision,expectedActor:actor,identity:guard,updatePage:storeOptions.updatePage,readFloor,projectId:String(remoteProject.id),projectKey:jiraKey,check:verify}),
+       verifyReservations:async roots=>numberLedger.assignmentsFor((await numberLedger.inspect({...ledgerOptions,check:verify})).state,roots),
+       onProgress:(n,total)=>progress.report({message:'Verified '+n+'/'+total+' Jira work items',percent:100*n/total})}),4);
+      await notify('Approved and Publish completed: '+publisher.completedRequirements(row.state).length+' verified BRs.');break;
+     }
+     case 'journal-view':await view(['# Publication recovery journal','',...s.publicationJournal.items.map(i=>i.path+' · '+i.status+(i.key?' · '+i.key:'')),'','Publication is complete only when every journal item is independently verified.'].join('\n'));break;
      case 'number-ledger-reserve':{
       if(!await confirm('Reserve permanent BR numbers for this approved plan? This does not publish Jira issues. Only use this after the project administrator has completed the shared numbering cutover.','Reserve BR numbers'))break;
       const assignments=await busy('Reserving shared BR numbers',async({verify})=>{
@@ -337,7 +350,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
         identity:guard,updatePage:storeOptions.updatePage,readFloor,projectId:String(remoteProject.id),projectKey:jiraKey,check:()=>{check();verify();}});
        verify();return result;
       },3);
-      await view(['# Reserved BR numbers','',...assignments.map(x=>x.brId+' · '+x.root),'','No Jira issues were created. Publication remains disabled.'].join('\n'));
+      await view(['# Reserved BR numbers','',...assignments.map(x=>x.brId+' · '+x.root),'','No Jira issues were created by this reservation.'].join('\n'));
       break;
      }
      case 'number-ledger-check':{
@@ -348,7 +361,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       const found=new Map(result.state.reservations.map(r=>[r.root,r.number]));
       await view(['# Shared BR numbering registry','', 'Confluence page: '+result.pageId,'Revision: '+result.revision,'High-water mark: '+result.state.highWater,'',
        ...roots.map(root=>root+' · '+(found.has(root)?'BR-'+String(found.get(root)).padStart(3,'0'):'Not reserved')),
-       '', 'Read-only check. All clients must use the shared registry. Jira publication for this BR remains disabled.'].join('\n'));
+       '', 'Read-only check. All clients must use the shared registry.'].join('\n'));
       break;
      }
      case 'jira-preflight-saved':await view(publicationIntent.markdown(s.publicationIntent));break;
@@ -364,7 +377,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       if(report.checksPassed)row=await store.save(row.pageId,row.revision,'record-jira-preflight',{report},actor);
       else if(s.publicationIntent)row=await store.save(row.pageId,row.revision,'clear-jira-preflight',{},actor);
       await view(jiraPreflight.markdown(report));
-      await notify(report.checksPassed?'Live Jira preparation evidence saved. Publication remains disabled.':'Live Jira preflight found '+report.errors.length+' blocker(s). No Jira writes performed.',!report.checksPassed);
+      await notify(report.checksPassed?'Live Jira preparation evidence saved.':'Live Jira preflight found '+report.errors.length+' blocker(s). No Jira writes performed.',!report.checksPassed);
       break;
      }
      case 'jira-approve':{

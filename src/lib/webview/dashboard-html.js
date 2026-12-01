@@ -440,7 +440,7 @@ function html(webview,{resumeLibrary=false}={}){
         <li data-ba-auto-stage="source"><span>1</span><div><strong>Prepare Source</strong><small>Source and ISO BRD</small></div></li>
         <li data-ba-auto-stage="requirements"><span>2</span><div><strong>Develop Requirements</strong><small>Discovery and individual BRs</small></div></li>
         <li data-ba-auto-stage="jira"><span>3</span><div><strong>Prepare Jira Preview</strong><small>Hierarchy and fields</small></div></li>
-        <li data-ba-auto-stage="publish"><span>4</span><div><strong>Approved and Publish</strong><small>Manual confirmation</small></div></li>
+        <li data-ba-auto-stage="publish"><span>4</span><div><strong>Approved and Publish</strong><small>Automatic Jira publication</small></div></li>
       </ol>
     </section>
     <div id="baAutoSourceEntry" class="ba-auto-source-entry" aria-label="Upload and prepare source documents"></div>

@@ -10776,7 +10776,7 @@ function atgvIndependentBRNavigation({sessionProject,project,view,role,opened,wo
 }
 let atgvIndependentBRHeaderOriginal=null;
 function atgvIndependentBRSourceAction(workflow){return workflow?.source?'replace-source':'upload';}
-function atgvIndependentBRSectionsReady(workflow){return !!(workflow?.source&&workflow.reviewConfirmed&&workflow.requirements?.length&&workflow.planPrepared);}
+function atgvIndependentBRSectionsReady(workflow){return workflow?.publicationComplete===true;}
 function atgvIndependentBRHeader(workflow,items=[]){
  const b=$('baNewRequirement');
  if(!atgvIndependentBRHeaderOriginal)atgvIndependentBRHeaderOriginal={html:b.innerHTML,title:b.title,aria:b.getAttribute('aria-label')};
@@ -10898,7 +10898,7 @@ function atgvIndependentBRRender(message){
    const meter=el('progress',undefined,summary,'atgv-independent-section-progress');meter.max=100;meter.value=percent;meter.setAttribute('aria-label',title+' progress');
    el('span',percent+'%',summary,'atgv-independent-section-percent');
    const badge=el('span',state==='ready'?'Ready':state==='completed'?'Completed':state==='in-progress'?'In progress':'Not started',summary,'ba-auto-badge');badge.dataset.state=state;
-   if(!sectionsReady){summary.setAttribute('aria-disabled','true');summary.title='Sections unlock after all BR preparation steps complete.';}
+   if(!sectionsReady){summary.setAttribute('aria-disabled','true');summary.title='Sections unlock after Approved and Publish completes successfully.';}
    summary.addEventListener('click',event=>{if(d.dataset.locked==='true')event.preventDefault();});
    summary.addEventListener('keydown',event=>{if(d.dataset.locked==='true'&&['Enter',' '].includes(event.key))event.preventDefault();});
    d.addEventListener('toggle',()=>{if(d.dataset.locked==='true'&&d.open)d.open=false;});
@@ -10917,15 +10917,20 @@ function atgvIndependentBRRender(message){
   const jira=section('Jira Work Items','',w.planPrepared?'ready':'not-started',w.planPrepared?100:0);
   if(w.jiraDraftPreview)el('pre',w.jiraDraftPreview,jira);
   const jiraActions=el('div',undefined,jira,'atgv-independent-toolbar');action('jira-preflight-saved',jiraActions);action('journal-view',jiraActions);
-  const history=section('Completed requirements','','not-started',0);el('p','No completed requirements for this BR.',history,'muted');
+  if(w.jiraFieldMapping){el('h3','Jira field mapping',jira);el('pre',w.jiraFieldMapping,jira);}
+  const historyPercent=w.requirementCount?Math.floor(100*(w.completedCount||0)/w.requirementCount):0;
+  const history=section('Completed requirements',w.completedCount?String(w.completedCount)+' BRs':'',w.publicationComplete?'completed':w.completedCount?'in-progress':'not-started',historyPercent);
+  for(const r of w.completedRequirements||[])el('p',r.id+' · '+r.title+' · '+r.key,history);
+  if(!w.completedCount)el('p','No verified published requirements for this BR.',history,'muted');
   independentBRProgressPanel(root);
-  if(!sectionsReady&&w.writable&&w.source&&!w.autoMap&&!w.autoResolve&&!w.autoGenerate&&!w.autoPreview&&!get('review')&&!get('confirm'))el('p','Automatic preparation encountered a blocker. See the workflow notification or unified log.',root,'muted');
+  if(!sectionsReady&&w.writable&&w.source&&!w.autoMap&&!w.autoResolve&&!w.autoGenerate&&!w.autoPreview&&!w.autoPublish&&!w.publicationComplete&&!get('review')&&!get('confirm'))el('p','Automatic preparation encountered a blocker. See the workflow notification or unified log.',root,'muted');
   const footer=el('div',undefined,root,'ba-auto-footer atgv-independent-toolbar');
-  if(!sectionsReady)el('p','Sections unlock when all BR preparation steps are complete.',footer,'muted atgv-independent-lock-note');
+  if(!sectionsReady)el('p','Sections unlock after Approved and Publish completes successfully.',footer,'muted atgv-independent-lock-note');
   const actions=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-actions');
   if(get('transfer'))action('transfer',actions);else if(w.writable){const transfer=el('button','Transfer ownership',actions,'secondary');transfer.type='button';transfer.disabled=true;transfer.title='Available after Approved and Publish completes successfully.';}
   action('cancel',actions);action('accept',actions,true);action('reject',actions);action('restore',actions);
-  const publish=el('button','Approved and Publish',actions);publish.type='button';publish.disabled=true;publish.title='Jira publication for this record is not enabled yet.';
+  if(get('jira-publish'))action('jira-publish',actions,true);
+  else{const publish=el('button',w.publicationComplete?'Approved and Published':'Approved and Publish',actions);publish.type='button';publish.disabled=true;publish.title=w.publicationComplete?'Jira publication verified.':'Waiting for a valid Jira preview or publication recovery.';}
   const autoReview=get('review');
   const autoResolve=get('resolve-decisions');
   if(w.writable&&w.autoMap&&get('map'))sendAnswer(get('map').index);
@@ -10934,6 +10939,7 @@ function atgvIndependentBRRender(message){
   else if(w.writable&&!w.reviewConfirmed&&get('confirm'))sendAnswer(get('confirm').index);
   else if(w.writable&&w.autoGenerate&&get('generate'))sendAnswer(get('generate').index);
   else if(w.writable&&w.autoPreview&&get('jira-preview'))sendAnswer(get('jira-preview').index);
+  else if(w.autoPublish&&get('jira-publish'))sendAnswer(get('jira-publish').index);
  }else if(message.mode==='pick'){
   const list=el('div',undefined,root,'atgv-independent-list');
   if(!message.items.length)el('p','No matching Business Requirements.',list,'muted');

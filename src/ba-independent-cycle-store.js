@@ -41,6 +41,7 @@ function blank(projectId,ownerId,uuid=crypto.randomUUID){
  if(!ID.test(id))throw Error('Invalid cycle ID.');
  return {schema:1,projectId,id,ownerId,createdBy:ownerId,createdAt:now(),updatedAt:now(),title:'New Business Requirements',source:null,sourceHistory:[],answers:answersOf(),review:null,requirements:[],transfer:null,history:[]};
 }
+function publicationComplete(s){return !!s.publicationJournal?.items?.length&&s.publicationJournal.items.every(i=>i.status==='confirmed');}
 function status(s){
  if(s.archivedAt)return 'Archived draft';
  if(!s.source)return 'Upload';
@@ -48,6 +49,7 @@ function status(s){
  if(!s.review)return 'AI Review';
  if(!s.review.confirmed)return 'Finalize AI draft review';
  if(!s.requirements.length)return 'Generate Requirements';
+ if(publicationComplete(s))return 'Approved and Published';
  if(s.publicationJournal)return 'Jira publication journal · '+s.publicationJournal.items.filter(i=>i.status==='confirmed').length+'/'+s.publicationJournal.items.length+' verified';
  if(s.publicationIntent)return 'Jira preflight saved · publication pending';
  if(s.jiraPlanApproval)return 'Jira plan approved · publication pending';
@@ -61,9 +63,11 @@ function progress(s){
  if(!s.review)return 40;
  if(!s.review.confirmed)return 50;
  if(!s.requirements.length)return 60;
+ if(publicationComplete(s))return 100;
+ if(s.publicationJournal)return 90+Math.floor(9*s.publicationJournal.items.filter(i=>i.status==='confirmed').length/s.publicationJournal.items.length);
  if(s.jiraPlanApproval)return 90;
  if(s.jiraPlan)return 85;
- return 75; // Jira publication is not implemented.
+ return 75;
 }
 // Only genuinely empty owned drafts may be automatically removed from the active worklist.
 function emptyDraft(s,actor){
@@ -107,7 +111,7 @@ function validate(s,projectId,id){
 function body(state){
  const raw=JSON.stringify(state);
  if(Buffer.byteLength(raw)>MAX_STATE)throw Error('Independent BR state exceeds the safe size limit. Split the source before retrying; no state was overwritten.');
- return '<h1>'+esc(state.title)+'</h1><p>Cycle: '+esc(state.id)+'</p><p>Owner account: '+esc(state.ownerId)+'</p><p>Status: '+esc(status(state))+'</p><p>Source: '+esc(state.source?.name||'Not uploaded')+'</p><p>Not published to Jira by this workspace. Manage this record using ATGV; do not edit the state marker.</p><p>ATGV-BR-STATE-V1:'+Buffer.from(raw,'utf8').toString('base64')+'</p>';
+ return '<h1>'+esc(state.title)+'</h1><p>Cycle: '+esc(state.id)+'</p><p>Owner account: '+esc(state.ownerId)+'</p><p>Status: '+esc(status(state))+'</p><p>Source: '+esc(state.source?.name||'Not uploaded')+'</p><p>'+(publicationComplete(state)?'Jira publication verified.':'Jira publication not yet verified.')+' Manage this record using ATGV; do not edit the state marker.</p><p>ATGV-BR-STATE-V1:'+Buffer.from(raw,'utf8').toString('base64')+'</p>';
 }
 function decode(page,projectId,spaceId){
  const title=String(page?.title||''),id=title.slice(prefix(projectId).length);

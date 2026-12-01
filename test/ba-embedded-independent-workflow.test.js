@@ -82,7 +82,7 @@ test('AI decision resolution is automatically dispatched before review and bound
  assert.match(host,/store\.save\(row\.pageId,row\.revision,'generalize-decisions',\{answers:result\.answers,decisionDraft:result\.decisionDraft\},actor\)/);
 });
 
-test('generalized decisions allow draft preparation without a separate policy prompt and never approve publication automatically',()=>{
+test('generalized decisions allow draft preparation without a separate policy prompt while preserving policy safeguards',()=>{
  const root=path.join(__dirname,'..'),store=fs.readFileSync(path.join(root,'src/ba-independent-cycle-store.js'),'utf8'),host=fs.readFileSync(path.join(root,'src/ba-independent-cycle-workspace.js'),'utf8');
  assert.match(store,/if\(!decisionResolution\.canDraft\(next\)\)/);
  assert.doesNotMatch(store,/Confirm outstanding business policies before approving Jira publication/);

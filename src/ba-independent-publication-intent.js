@@ -2,6 +2,7 @@
 // Preparation evidence only: no numeric allocation, Jira writes or authorization.
 const crypto=require('node:crypto'),preview=require('./ba-independent-jira-preview');
 const hash=v=>crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex');
+const {fieldSection}=require('./jira-preview-details');
 const numeric=v=>typeof v==='string'&&/^[1-9][0-9]*$/.test(v);
 const sha=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 function planOf(state,actor){
@@ -43,17 +44,18 @@ function prepare(state,report,actor,now=Date.now()){
    !Array.isArray(row.fields)||row.schema==null)
    throw Error('Unverified Jira work item or existing marker candidate.');
   return {path:row.path,marker:row.marker,parent:row.parent,kind:row.kind,issueTypeId:row.issueTypeId,
-   issueType:row.issueType,subtask:row.subtask,fieldSchemaHash:hash([row.schema,row.fields])};
+   issueType:row.issueType,subtask:row.subtask,fieldSchemaHash:hash([row.schema,row.fields]),
+   ...(row.fields.some(f=>fieldSection(f.name))?{fieldMapping:row.fields.filter(f=>fieldSection(f.name)).map(f=>({id:f.id,name:f.name,status:f.status}))}:{})};
  });
  const data={schema:1,status:'prepared-only',actor,binding:plan.binding,projectId:report.projectId,
   projectKey:report.projectKey,checkedAt:report.checkedAt,items};
  return validate(state,{...data,fingerprint:hash(data)});
 }
 function markdown(intent){
- return ['# Saved Jira publication preparation','','Status: Prepared only — no Jira writes authorized.',
+ return ['# Saved Jira publication preparation','','Status: Saved field mapping and preparation evidence.',
   'Project: '+intent.projectKey+' ('+intent.projectId+')','Checked: '+intent.checkedAt,
   'Plan: '+intent.binding,'Evidence fingerprint: '+intent.fingerprint,'',
-  ...intent.items.map(r=>'- '+r.kind+' · '+r.path+' · '+r.issueType+' ('+r.issueTypeId+')'),
-  '', 'A fresh live preflight, shared numeric BR allocation and durable write recovery are still required before publication.'].join('\n');
+  ...intent.items.flatMap(r=>['- '+r.kind+' · '+r.path+' · '+r.issueType+' ('+r.issueTypeId+')',...(r.fieldMapping||[]).map(f=>'  - '+f.name+' ('+f.id+'): '+f.status)]),
+  '', 'Acceptance criteria and Definition of Done use the mapped fields when available; otherwise available content remains in the issue description. Publication is tracked separately in the durable journal.'].join('\n');
 }
 module.exports={prepare,validate,markdown};
