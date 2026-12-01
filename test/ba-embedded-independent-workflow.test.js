@@ -58,7 +58,7 @@ test('independent draft ownership transfer stays disabled until verified publica
 
 test('BR footer aligns the lock hint and actions, and shows verified owner names rather than account IDs',()=>{
  const root=path.join(__dirname,'..'),ui=fs.readFileSync(path.join(root,'media/start.js'),'utf8'),host=fs.readFileSync(path.join(root,'src/ba-independent-cycle-workspace.js'),'utf8'),css=fs.readFileSync(path.join(root,'media/start.css'),'utf8');
- assert.match(ui,/el\('p','Sections unlock when all BR preparation steps are complete\.',footer,'muted atgv-independent-lock-note'\)/);
+ assert.match(ui,/el\('p','Sections unlock after Approved and Publish completes successfully\.',footer,'muted atgv-independent-lock-note'\)/);
  assert.match(css,/\.ba-auto-footer\{display:flex;align-items:center;justify-content:flex-end/);
  assert.match(ui,/message\.workflow\.ownerName\|\|'Name unavailable'/);
  assert.match(host,/user\?\.accountId===accountId&&typeof user\.displayName==='string'/);
