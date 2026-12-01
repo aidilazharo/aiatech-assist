@@ -5,6 +5,7 @@ const crypto=require('node:crypto');
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const updater=require('./github-release-updater');
+const network=require('./release-network');
 const REPO='aiamalaysia/my-fow-technology-app-techassists-enterprise-skills';
 // Fixed release sources; independent of the selected project or owner.
 const RELEASE_REPOSITORIES=Object.freeze([REPO,'aidilazharo/tech-stacks-skills']);
@@ -51,7 +52,7 @@ async function latest({repository=REPO,request=updater.getBytes}={}){
 async function latestAcrossRepositories({request=updater.getBytes}={}){
  const results=await Promise.allSettled(RELEASE_REPOSITORIES.map(repository=>fetchReleaseList({repository,request})));
  const errors=results.flatMap((result,index)=>result.status==='rejected'?[RELEASE_REPOSITORIES[index]+': '+String(result.reason?.message||result.reason)]:[]);
- if(errors.length===results.length)throw Error('Cannot check ATGV Library releases: '+errors.join('; '));
+ if(errors.length===results.length)throw network.aggregate('Library',results,errors);
  const found=[];
  results.forEach((result,index)=>{
   if(result.status!=='fulfilled')return;

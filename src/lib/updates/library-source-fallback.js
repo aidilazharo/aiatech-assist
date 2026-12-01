@@ -49,7 +49,7 @@ async function resolve(config,{tokenFor,remoteVersion,normalize=x=>x,onFallback=
 function safeMessage(error){
  return String(error?.message||error||'Unknown error')
   .replace(/https?:\/\/[^\s<>"']+/gi,'[update source]')
-  .replace(/(?:api\.)?github\.com\b/gi,'GitHub')
+  // Keep allowlisted public GitHub hostnames for useful network diagnostics.
   .replace(/(?:\/repos\/)?(?:aidilazharo|aiamalaysia)\/[A-Za-z0-9_.-]+(?:\/[^\s<>"']*)?/gi,'[update source]')
   .slice(0,600);
 }

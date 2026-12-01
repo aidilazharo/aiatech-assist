@@ -47,3 +47,8 @@ test('all private credentials denied then anonymous public source',async()=>{
  const calls=[];const result=await f.resolve(config,{retryBoth:true,tokenFor:async()=>['stale','account'],remoteVersion:async(c,t)=>{calls.push([c.repositoryUrl,t]);if(c.repositoryUrl===f.PRIMARY)throw Error('HTTP 401');return remote;}});
  assert.deepEqual(calls,[[f.PRIMARY,'stale'],[f.PRIMARY,'account'],[f.FALLBACK,'']]);assert.equal(result.fallback,true);
 });
+
+test('sanitized DNS diagnostic preserves the actual GitHub hostname',()=>{
+ const message=f.safeMessage('getaddrinfo ENOTFOUND api.github.com /repos/'+f.FALLBACK_REPO);
+ assert.match(message,/ENOTFOUND api\.github\.com/);assert.doesNotMatch(message,/aidilazharo|\/repos\//);
+});

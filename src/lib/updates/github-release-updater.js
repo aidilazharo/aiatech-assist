@@ -9,6 +9,7 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const {URL}=require('node:url');
 const buildIdentity=require('./extension-build-identity');
+const network=require('./release-network');
 
 const REPO='aiamalaysia/my-fow-technology-app-techassists-dev-sdlc';
 // Fixed release sources; never derive these from the project or logged-in owner.
@@ -82,7 +83,10 @@ function validUrl(url){
  if(parsed.username||parsed.password)throw Error('Credentials in update URLs are not allowed.');
  return parsed;
 }
-function getBytes(url,{maxBytes=MAX_JSON,accept='application/vnd.github+json',redirects=3,token='',probe=false}={}){
+function getBytes(url,options={}){
+ return network.withRetry(()=>getBytesOnce(url,options));
+}
+function getBytesOnce(url,{maxBytes=MAX_JSON,accept='application/vnd.github+json',redirects=3,token='',probe=false}={}){
  return new Promise((resolve,reject)=>{
   let u;try{u=validUrl(url);}catch(e){reject(e);return;}
   const headers={'User-Agent':'atgv-aiatech-assist-updater','Accept':accept,'X-GitHub-Api-Version':'2022-11-28'};
@@ -90,12 +94,13 @@ function getBytes(url,{maxBytes=MAX_JSON,accept='application/vnd.github+json',re
   const allowed=[...RELEASE_REPOSITORIES,'aiamalaysia/my-fow-technology-app-techassists-enterprise-skills','aidilazharo/tech-stacks-skills'];
   if(token&&u.hostname==='api.github.com'&&allowed.some(repo=>u.pathname==='/repos/'+repo+'/releases'||u.pathname.startsWith('/repos/'+repo+'/releases/')))headers.Authorization='Bearer '+token;
   if(probe)headers.Range='bytes=0-3';
-  const request=https.get(u,{headers,timeout:15000},response=>{
+  let transport;try{transport=network.optionsFor(u);}catch(error){reject(error);return;}
+  const request=https.get(u,{...transport,headers,timeout:15000,rejectUnauthorized:true},response=>{
    const status=response.statusCode||0;
    if([301,302,303,307,308].includes(status)&&response.headers.location){
     response.resume();if(redirects<1){reject(Error('Too many GitHub redirects.'));return;}
     const next=new URL(response.headers.location,u).toString();
-    getBytes(next,{maxBytes,accept,redirects:redirects-1,token,probe}).then(resolve,reject);return;
+    getBytesOnce(next,{maxBytes,accept,redirects:redirects-1,token,probe}).then(resolve,reject);return;
    }
    if(status!==200&&!(probe&&status===206)){response.resume();reject(Error(`GitHub release request returned HTTP ${status}.`));return;}
    if(probe){
@@ -114,7 +119,7 @@ function getBytes(url,{maxBytes=MAX_JSON,accept='application/vnd.github+json',re
    response.on('data',chunk=>{length+=chunk.length;if(length>maxBytes){response.destroy(Error('GitHub update download exceeds size limit.'));return;}chunks.push(chunk);});
    response.on('error',reject);response.on('end',()=>resolve(Buffer.concat(chunks)));
   });
-  request.on('timeout',()=>request.destroy(Error('GitHub update request timed out.')));
+  request.on('timeout',()=>request.destroy(Object.assign(Error('GitHub update request timed out.'),{code:'ETIMEDOUT'})));
   request.on('error',reject);
  });
 }
@@ -142,7 +147,7 @@ async function latestRelease({version,repositoryUrl=DEFAULT_RELEASE_URL,request=
 async function latestAcrossRepositories({version,request=getBytes,includeCurrent=true,verifyAccess=false,exactVersion='',excludeRepository='',installedManifest=null}={}){
  const results=await Promise.allSettled(RELEASE_REPOSITORIES.map(repository=>fetchReleaseList({repositoryUrl:`https://github.com/${repository}/releases/latest`,request})));
  const errors=results.flatMap((result,index)=>result.status==='rejected'?[RELEASE_REPOSITORIES[index]+': '+String(result.reason?.message||result.reason)]:[]);
- if(errors.length===results.length)throw Error('Cannot check ATGV extension releases: '+errors.join('; '));
+ if(errors.length===results.length)throw network.aggregate('extension',results,errors);
  const found=[];
  for(const result of results.filter(x=>x.status==='fulfilled')){
   const {repo,releases}=result.value;
