@@ -87,41 +87,93 @@ function inspectGroup(group,index){
  for(const [key,reason] of lifecycleConflicts(group.rows))issues.set(key,reason);
  return {byLabel,phases,issues,children};
 }
-function project(rows,{complete=true}={}){
- const index=scopeIndex(rows),states=new Map(),prior=new Map();let earlier=[];
- for(const group of index.ordered){
-  const state=inspectGroup(group,index);states.set(group.root.key,state);prior.set(group.root.key,[...earlier]);
-  if(group.error||state.issues.size||group.rows.some(r=>!done(r)))earlier.push(group.prefix+' ('+group.root.key+')');
+// Jira links and BA-approved dependency labels are authoritative, never BR number.
+const DEP_PREFIX='atgv-br-depends-on-';
+const ISSUE_KEY=/^[A-Z][A-Z0-9_]{0,29}-[1-9][0-9]*$/;
+function dependencyLabels(row){return rawLabels(row).filter(l=>typeof l==='string'&&l.startsWith(DEP_PREFIX));}
+function directDependencies(row){return [...new Set([...(Array.isArray(row.dependsOn)?row.dependsOn:[]),...dependencyLabels(row).map(l=>l.slice(DEP_PREFIX.length))])];}
+function dependencyGraph(index,states){
+ const graph=new Map(index.all.map(r=>[r.key,new Set(directDependencies(r))])),errors=new Map();
+ for(const row of index.all){
+  const own=index.membership.get(row.key);
+  for(const l of dependencyLabels(row)){
+   const key=l.slice(DEP_PREFIX.length);
+   if(!ISSUE_KEY.test(key)||!index.groups.has(row.key)||!index.groups.has(key)||key===row.key)errors.set(row.key,'Invalid approved BR dependency '+l+'; BA must reconcile.');
+  }
+  const group=index.groups.get(own),state=states.get(own);
+  if(!group||!state)continue;
+  // Root-level cross-BR blockers are inherited by EVERY task; root-to-own-child
+  // links are ordinary closure prerequisites and must not lock their own child.
+  for(const key of directDependencies(group.root))if(index.membership.get(key)!==own||key===group.root.key)graph.get(row.key).add(key);
+  for(const child of state.children.get(row.key)||[])graph.get(row.key).add(child.key);
  }
+ // An adjacent predecessor chain expresses the entire sequential phase/item
+ // order in linear space, without introducing any cross-BR chronological edges.
+ for(const state of states.values()){
+  const sorted=[...state.byLabel].sort(([a],[b])=>compare(a,b));
+  for(let n=1;n<sorted.length;n++)for(const row of sorted[n][1])for(const before of sorted[n-1][1])graph.get(row.key).add(before.key);
+ }
+ const degree=new Map(),reverse=new Map();
+ for(const [key,deps] of graph){
+  let count=0;
+  for(const dep of deps){
+   if(!graph.has(dep)){errors.set(key,'Prerequisite '+(dep||'(missing key)')+' is not visible in the tracked Jira inventory.');continue;}
+   count++;
+   if(!reverse.has(dep))reverse.set(dep,[]);
+   reverse.get(dep).push(key);
+  }
+  degree.set(key,count);
+ }
+ const queue=[...degree].filter(([,n])=>n===0).map(([k])=>k),visited=new Set(),satisfied=new Map();
+ for(let n=0;n<queue.length;n++){
+  const key=queue[n],row=index.byKey.get(key),own=index.membership.get(key),group=index.groups.get(own),state=states.get(own);
+  visited.add(key);
+  satisfied.set(key,!!group&&!group.error&&!state?.issues.size&&!errors.has(key)&&done(row)&&[...graph.get(key)].every(d=>satisfied.get(d)===true));
+  for(const dependent of reverse.get(key)||[]){degree.set(dependent,degree.get(dependent)-1);if(degree.get(dependent)===0)queue.push(dependent);}
+ }
+ const unresolved=new Set([...graph.keys()].filter(k=>!visited.has(k)));
+ return {graph,errors,unresolved,satisfied};
+}
+function inspectAll(index){return new Map(index.ordered.map(g=>[g.root.key,inspectGroup(g,index)]));}
+function project(rows,{complete=true}={}){
+ const index=scopeIndex(rows),states=inspectAll(index),{graph,errors,unresolved,satisfied}=dependencyGraph(index,states);
  return rows.map(row=>{
   if(!tracked(row))return row;
-  const group=index.groups.get(index.membership.get(row.key)),state=group&&states.get(group.root.key),ls=labels(row),label=ls.length===1?ls[0]:'',p=parse(label),blockers=[];
+  const group=index.groups.get(index.membership.get(row.key)),state=group&&states.get(group.root.key),ls=labels(row),label=ls.length===1?ls[0]:'',blockers=[];
   if(!complete)blockers.push('Refresh complete Jira inventory');
   if(!group)blockers.push(index.errors.get(row.key)||'BA must link a Jira BR root.');
   else{
    if(group.error)blockers.push(group.error);
-   const previous=prior.get(group.root.key)||[];
-   if(previous.length)blockers.push('Complete all earlier BRs first: '+previous.slice(0,6).join(', ')+(previous.length>6?' and '+(previous.length-6)+' more':''));
-   if(state.issues.size){const reason=state.issues.get(row.key);blockers.push(reason||'Resolve incomplete or conflicting completion order within '+group.prefix);}
-   if(p&&p.prefix===group.prefix){
-    const required=[];
-    for(const [l,items] of state.byLabel)if(compare(l,label)<0&&(items.length!==1||!done(items[0])))required.push(l);
-    if(required.length)blockers.push(required.sort(compare).slice(0,8).join(', ')+(required.length>8?' and '+(required.length-8)+' more':'')+' must be completed');
-   }
-   // Closing aggregate parents cannot leave unfinished child work.
-   for(const child of state.children.get(row.key)||[])if(!done(child))blockers.push(child.key+' must be completed');
+   if(state.issues.size)blockers.push(state.issues.get(row.key)||'Resolve incomplete or conflicting completion order within '+group.prefix);
   }
-  for(const key of row.dependsOn||[]){const dep=index.byKey.get(key);if(!dep||!done(dep))blockers.push(key+' must be completed');}
-  return {...row,completionOrder:label,completionBr:group?.prefix||'',completionBrRoot:group?.root.key||'',completionBlocked:blockers.length>0,completionBlockers:blockers};
+  if(errors.has(row.key))blockers.push(errors.get(row.key));
+  if(unresolved.has(row.key))blockers.push('Circular or transitively circular Jira dependencies; BA must reconcile.');
+  const deps=[...(graph.get(row.key)||[])],waiting=deps.filter(key=>satisfied.get(key)!==true);
+  if(waiting.length)blockers.push('Prerequisites must be completed: '+waiting.slice(0,8).map(key=>{const p=index.byKey.get(key);return (p&&labels(p)[0]?labels(p)[0]+' ':'')+'('+key+')';}).join(', ')+(waiting.length>8?' and '+(waiting.length-8)+' more':''));
+  const rootDependencies=group?directDependencies(group.root).filter(key=>index.membership.get(key)!==group.root.key):[];
+  return {...row,completionOrder:label,completionBr:group?.prefix||'',completionBrRoot:group?.root.key||'',completionDependencies:deps,completionBrDependencies:rootDependencies,completionBlocked:blockers.length>0,completionBlockers:blockers};
  });
+}
+// Only new root-to-root dependencies may be proposed by AI. Existing approved
+// labels and native Jira links are preserved; manual task links remain valid.
+function validateDependencies(rows,proposal=[]){
+ const index=scopeIndex(rows),out=[],seen=new Set();
+ if(!Array.isArray(proposal)||proposal.length>12)throw Error('Review at most 12 new BR dependencies at once.');
+ for(const p of proposal){
+  const blocked=String(p?.blockedKey||''),prerequisite=String(p?.prerequisiteKey||''),reason=String(p?.reason||'').trim();
+  const id=blocked+'>'+prerequisite;
+  if(!ISSUE_KEY.test(blocked)||!ISSUE_KEY.test(prerequisite)||!index.groups.has(blocked)||!index.groups.has(prerequisite)||blocked===prerequisite||seen.has(id)||!reason||reason.length>240||directDependencies(index.byKey.get(blocked)).includes(prerequisite))throw Error('Invalid, existing or duplicate proposed BR dependency: '+id);
+  seen.add(id);out.push({blockedKey:blocked,prerequisiteKey:prerequisite,reason,label:DEP_PREFIX+prerequisite});
+ }
+ return out;
 }
 function planContext(rows){
  const index=scopeIndex(rows);
  if(index.errors.size)throw Error([...index.errors.values()][0]);
  const bad=index.ordered.find(g=>g.error);if(bad)throw Error(bad.error);
- return index.all.map(row=>{const group=index.groups.get(index.membership.get(row.key));return {key:row.key,type:row.type,summary:row.summary,brPrefix:group.prefix,brRoot:group.root.key,brCreated:group.root.created,parentKeys:parentKeys(row),dependsOn:row.dependsOn||[],labels:labels(row),legacyLabels:legacyLabels(row),needsLabel:needsLabel(row)};});
+ return index.all.map(row=>{const group=index.groups.get(index.membership.get(row.key));return {key:row.key,type:row.type,summary:row.summary,brPrefix:group.prefix,brRoot:group.root.key,brCreated:group.root.created,parentKeys:parentKeys(row),dependsOn:directDependencies(row),labels:labels(row),legacyLabels:legacyLabels(row),needsLabel:needsLabel(row)};});
 }
-function validatePlan(rows,proposal){
+function validatePlan(rows,proposal,dependencies=[]){
  const context=planContext(rows),byKey=new Map(context.map(r=>[r.key,r])),missing=context.filter(r=>r.needsLabel),updates=new Map(),used=new Set();
  if(!Array.isArray(proposal)||proposal.length!==missing.length)throw Error('AI must label every missing or legacy Jira order exactly once.');
  for(const row of context){if(row.labels.length>1)throw Error('Resolve multiple existing BR labels for '+row.key);if(row.labels.length===1){if(used.has(row.labels[0]))throw Error('Duplicate existing BR order label '+row.labels[0]);used.add(row.labels[0]);}}
@@ -130,38 +182,48 @@ function validatePlan(rows,proposal){
   if(!row?.needsLabel||updates.has(p.key)||!parsed||parsed.prefix!==row.brPrefix||row.labels.length&&row.labels[0]!==p.label||!row.labels.length&&used.has(p.label))throw Error('Invalid, duplicate or wrong-BR AI completion label for '+String(p?.key||'item'));
   updates.set(p.key,p.label);used.add(p.label);
  }
- const final=rows.map(r=>updates.has(r.key)?{...r,labels:[...rawLabels(r).filter(l=>!LEGACY.test(l)&&!SCOPED.test(l)),updates.get(r.key)]}:r);
+ const proposedDependencies=validateDependencies(rows,dependencies),adds=new Map();
+ for(const d of proposedDependencies){if(!adds.has(d.blockedKey))adds.set(d.blockedKey,[]);adds.get(d.blockedKey).push(d.label);}
+ const final=rows.map(r=>{const ls=updates.has(r.key)?[...rawLabels(r).filter(l=>!LEGACY.test(l)&&!SCOPED.test(l)),updates.get(r.key)]:rawLabels(r);return {...r,labels:[...ls,...(adds.get(r.key)||[])]};});
  const index=scopeIndex(final);
  for(const group of index.ordered){
   if(group.error)throw Error(group.error);
   const state=inspectGroup(group,index);if(state.issues.size)throw Error([...state.issues.values()][0]);
  }
- for(const row of index.all)for(const key of row.dependsOn||[]){const dep=index.byKey.get(key);if(!dep||compare(labels(dep)[0],labels(row)[0])>=0)throw Error('Completion order conflicts with Jira dependency '+key+' → '+row.key);}
+ const graph=dependencyGraph(index,inspectAll(index));
+ if(graph.errors.size)throw Error([...graph.errors.values()][0]);
+ if(graph.unresolved.size)throw Error('Circular Jira dependency or conflict with sequential task order: '+[...graph.unresolved].slice(0,8).join(', '));
  return [...updates].map(([key,label])=>({key,label}));
 }
 async function liveRows(config,token){const rows=[];const {scanProject}=require('./jira-project-inventory');const result=await scanProject({config,token,projectKey:config.get('jira.projectKey'),repairRoleLabels:false,onPage:p=>rows.push(...p.issues)});if(result.cancelled||result.truncated)throw Error('Complete Jira inventory required before changing work.');return rows;}
 async function assertReady(config,token,key){const rows=await liveRows(config,token);const row=project(rows).find(r=>r.key===key);if(!row)throw Error('Jira issue is not visible in the selected project.');if(row.completionBlocked)throw Error(key+' is blocked: '+row.completionBlockers.join('; '));return row;}
 // Publish approved changes using atomic add/remove operations; leave unrelated labels unchanged.
-async function publish(config,token,rows,proposal,shouldContinue=()=>true){
- const updates=validatePlan(rows,proposal),{requestJson,baseAtlassian}=require('./clients'),auth={token,basicEmail:config.get('jira.email')},site=baseAtlassian(config);
+async function publish(config,token,rows,proposal,shouldContinue=()=>true,dependencies=[]){
+ const updates=validatePlan(rows,proposal,dependencies),approved=validateDependencies(rows,dependencies),{requestJson,baseAtlassian}=require('./clients'),auth={token,basicEmail:config.get('jira.email')},site=baseAtlassian(config);
  const projectKey=String(config.get('jira.projectKey')||'').toUpperCase();
  const permissions=await requestJson(site+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+'&permissions=EDIT_ISSUES',auth);
  if(permissions?.permissions?.EDIT_ISSUES?.havePermission!==true)throw Error('Jira Edit Issues permission required.');
- const fingerprint=items=>JSON.stringify(items.filter(tracked).map(r=>[r.key,r.updated,r.created,parentKeys(r),labels(r),legacyLabels(r)]).sort((a,b)=>a[0].localeCompare(b[0])));
- const before=await liveRows(config,token);if(fingerprint(before)!==fingerprint(rows))throw Error('Jira changed during AI labeling. Refresh and retry.');
- // Publish roots first so a partial retry retains the same chronological anchors.
- const index=scopeIndex(rows),rootKeys=new Set(index.ordered.map(g=>g.root.key)),byKey=new Map(rows.map(r=>[r.key,r]));
- updates.sort((a,b)=>Number(rootKeys.has(b.key))-Number(rootKeys.has(a.key))||compare(a.label,b.label));
- for(const update of updates){
-  if(!shouldContinue())throw Error('Project changed; labeling stopped. Refresh before resuming.');
-  const url=site+'/rest/api/3/issue/'+encodeURIComponent(update.key),latest=await requestJson(url+'?fields=project,labels,updated',auth),prior=byKey.get(update.key);
-  if(latest.fields?.project?.key!==projectKey||latest.fields?.updated!==prior.updated||JSON.stringify(labels(latest))!==JSON.stringify(labels(prior))||JSON.stringify(legacyLabels(latest))!==JSON.stringify(legacyLabels(prior)))throw Error('Jira changed during labeling: '+update.key);
-  const operations=legacyLabels(latest).map(remove=>({remove}));if(!labels(latest).includes(update.label))operations.push({add:update.label});
+ const fingerprint=items=>JSON.stringify(items.filter(tracked).map(r=>[r.key,r.updated,r.created,parentKeys(r),labels(r).sort(),legacyLabels(r).sort(),directDependencies(r).sort(),dependencyLabels(r).sort()]).sort((a,b)=>a[0].localeCompare(b[0])));
+ const before=await liveRows(config,token);if(fingerprint(before)!==fingerprint(rows))throw Error('Jira changed during AI review. Refresh and retry.');
+ const byKey=new Map(rows.map(r=>[r.key,r])),writes=new Map();
+ for(const d of approved){const w=writes.get(d.blockedKey)||{key:d.blockedKey,dependencies:[]};w.dependencies.push(d.label);writes.set(w.key,w);}
+ // Publish dependency roots first; each update changes only exact approved labels.
+ const roots=new Set(scopeIndex(rows).ordered.map(g=>g.root.key));
+ updates.sort((a,b)=>Number(roots.has(b.key))-Number(roots.has(a.key))||compare(a.label,b.label));
+ for(const u of updates){const w=writes.get(u.key)||{key:u.key,dependencies:[]};w.label=u.label;writes.set(u.key,w);}
+ const liveDependencies=issue=>[...new Set((issue.fields?.issuelinks||[]).filter(l=>/is blocked by/i.test(String(l.type?.inward||''))&&l.inwardIssue).map(l=>String(l.inwardIssue.key||'')))].sort();
+ for(const update of writes.values()){
+  if(!shouldContinue())throw Error('Project changed; publication stopped. Refresh before resuming.');
+  const url=site+'/rest/api/3/issue/'+encodeURIComponent(update.key),latest=await requestJson(url+'?fields=project,labels,updated,issuelinks',auth),prior=byKey.get(update.key);
+  if(latest.fields?.project?.key!==projectKey||latest.fields?.updated!==prior.updated||JSON.stringify(labels(latest).sort())!==JSON.stringify(labels(prior).sort())||JSON.stringify(legacyLabels(latest).sort())!==JSON.stringify(legacyLabels(prior).sort())||JSON.stringify(dependencyLabels(latest).sort())!==JSON.stringify(dependencyLabels(prior).sort())||JSON.stringify(liveDependencies(latest))!==JSON.stringify([...new Set(prior.dependsOn||[])].sort()))throw Error('Jira changed during publication: '+update.key);
+  const operations=update.dependencies.filter(l=>!rawLabels(latest).includes(l)).map(add=>({add}));
+  if(update.label){operations.push(...legacyLabels(latest).map(remove=>({remove})));if(!labels(latest).includes(update.label))operations.push({add:update.label});}
   if(operations.length)await requestJson(url,{...auth,method:'PUT',data:{update:{labels:operations}}});
-  const verified=await requestJson(url+'?fields=labels',auth);if(labels(verified).length!==1||labels(verified)[0]!==update.label||legacyLabels(verified).length)throw Error('Completion label could not be verified: '+update.key);
+  const verified=await requestJson(url+'?fields=labels',auth);
+  if(update.label&&(labels(verified).length!==1||labels(verified)[0]!==update.label||legacyLabels(verified).length)||update.dependencies.some(l=>!rawLabels(verified).includes(l)))throw Error('Published completion order or dependency could not be verified: '+update.key);
  }
- const after=await liveRows(config,token);
- if(updates.some(u=>labels(after.find(r=>r.key===u.key)||{}).join()!==u.label))throw Error('Label publication needs reconciliation. Refresh Jira.');
+ const after=await liveRows(config,token),observed=new Map(after.map(r=>[r.key,r]));
+ if(updates.some(u=>labels(observed.get(u.key)||{}).join()!==u.label)||approved.some(d=>!rawLabels(observed.get(d.blockedKey)||{}).includes(d.label)))throw Error('Jira publication needs reconciliation. Refresh Jira.');
  validatePlan(after,[]);return updates.length;
 }
-module.exports={tracked,labels,legacyLabels,needsLabel,done,parse,compare,scopeIndex,planContext,lifecycleRank,lifecycleConflicts,project,validatePlan,liveRows,assertReady,publish};
+module.exports={tracked,labels,legacyLabels,needsLabel,done,parse,compare,scopeIndex,planContext,lifecycleRank,lifecycleConflicts,directDependencies,validateDependencies,project,validatePlan,liveRows,assertReady,publish};

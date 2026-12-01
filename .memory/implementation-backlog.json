@@ -829,15 +829,17 @@
       "id": "BR-ORDER-001",
       "priority": "P1",
       "area": "Jira cross-role BR sequencing",
-      "title": "Verify BR-prefixed chronological completion order across real Jira projects",
+      "title": "Verify dependency-based parallel BR execution across real Jira projects",
       "status": "verification_pending",
       "acceptance": [
-        "Verify live BA-approved migration and remote label readback across independent documents, Jira hierarchy variants and concurrent users; test role selection/start/completion and aggregate root closure.",
-        "Verify remaining legacy whole-BR paths and external Jira workflow validators, orphan reconciliation, and full regression/VSIX build; maintain chronological anchors when BRs are retired or removed."
+        "Verify live BA-approved migration and dependency-label publication/readback, native blocking links, independent BR parallel execution, cross-BR dependency inheritance, reopened prerequisites and concurrent users.",
+        "Verify remaining legacy whole-BR paths and external Jira workflow validators, orphan reconciliation, cross-project dependency visibility, and full regression/VSIX build; maintain chronological BR identity anchors when BRs are retired or removed.",
+        "Verify cumulative reviewed task merges under parallel BR execution, release-scoped combined regression, QA/UAT approval and production release gates; preserve independent branches and never overwrite parallel changes."
       ],
       "dependsOn": [],
       "sources": [
-        "2026-12-01 user request: BR-001-A1 labels and first-created BR completed before later BRs"
+        "2026-12-01 user request: BR-001-A1 labels and first-created BR completed before later BRs",
+        "2026-12-01 user approved dependency-based parallel BR execution instead of strict chronological locks"
       ]
     },
     {

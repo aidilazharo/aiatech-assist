@@ -16,7 +16,7 @@
     {
       "id": "BR-COMPLETION-ORDER-0001",
       "status": "accepted",
-      "decision": "Completion-order labels use BR-001-A1 format: project-wide chronological BR sequence anchored to actual Jira root identity and creation timestamp, followed by independent sequential phase and item order. All earlier BR items, including aggregate root, must be Done before subsequent BR work starts or completes; reopening earlier work blocks later work. Aggregate parents finish after children. BA-approved AI migration replaces legacy bare order labels only, retaining unrelated Jira labels and existing valid qualified labels. Do not infer ambiguous BR links or renumber existing anchors."
+      "decision": "Completion-order labels use BR-001-A1 format: the project-wide chronological BR prefix identifies actual Jira root identity and creation sequence, NOT an execution prerequisite. Independent BRs can start and finish concurrently regardless of creation number. Within each BR, phases and items remain strictly sequential and aggregate parents finish after children. Honor explicit Jira is blocked by links and BA-approved root labels atgv-br-depends-on-<JIRA-KEY>; cross-BR root dependencies gate every task in the dependent BR, task dependencies gate the relevant work and its downstream sequence. Reopened prerequisites re-lock dependent work, and missing or circular dependencies fail closed. BA-reviewed AI proposals may add justified root dependencies only after confirmation, never silently infer or remove links; migrate legacy order labels while preserving unrelated and existing valid qualified labels. Do not renumber anchors. Cumulative reviewed Git integration and approved production-release gates remain separate from BR numbering."
     }
   ]
 }
