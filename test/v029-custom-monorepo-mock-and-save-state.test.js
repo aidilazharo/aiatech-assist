@@ -101,7 +101,7 @@ test('Mock execution is explicit, scoped to Vite and never silently selects a re
  });
 });
 
-test('Save Stack remains green and disabled after save, re-enables blue on user selection change',()=>{
+test('Custom Stack offers launch after save and locks only with a reachable runtime for this project',()=>{
  const js=read('media/start.js'),css=read('media/start.css');
  const a=js.indexOf('function syncArchitectStackButtons(project){');
  const b=js.indexOf('\nlet roleJiraProject=',a);
@@ -113,12 +113,14 @@ test('Save Stack remains green and disabled after save, re-enables blue on user 
   architectResetStack:{},architectTestStack:{},architectApproveStack:{}
  };
  const instance=new Function('$','architectServerRequirementReady',`
-  let activeId='demo',architectActionBusy=false,
+  let activeId='demo',architectActionBusy=false,architectCustomBusy=false,architectCustomRunning=false,
+   architectCustomRuntime={projectId:'',reachable:null},
    architectSaveSelectionProjectId='',architectSaveSelectionChanged=false;
   ${code}
   return {
    render:project=>syncArchitectStackButtons(project),
    busy:value=>{architectActionBusy=value},
+   runtime:(projectId,running,reachable)=>{architectCustomRunning=running;architectCustomRuntime={projectId,reachable}},
    changed:()=>{architectSaveSelectionProjectId=activeId;architectSaveSelectionChanged=true},
    saved:()=>{architectSaveSelectionChanged=false},
    project:id=>{activeId=id}
@@ -134,6 +136,17 @@ test('Save Stack remains green and disabled after save, re-enables blue on user 
  instance.render(catalog);
  assert.equal(elements.architectResetStack.disabled,true);
  instance.busy(false);
+ instance.render(saved);
+ assert.equal(elements.architectSaveStack.disabled,false);
+ assert.equal(elements.architectSaveStack.classList.saved,false);
+ assert.equal(elements.architectSaveStack.textContent,'Save Stack');
+ instance.runtime('another-project',true,true);
+ instance.render(saved);
+ assert.equal(elements.architectSaveStack.disabled,false);
+ instance.runtime('demo',true,false);
+ instance.render(saved);
+ assert.equal(elements.architectSaveStack.disabled,false);
+ instance.runtime('demo',true,true);
  instance.render(saved);
  assert.equal(elements.architectSaveStack.disabled,true);
  assert.equal(elements.architectSaveStack.classList.saved,true);

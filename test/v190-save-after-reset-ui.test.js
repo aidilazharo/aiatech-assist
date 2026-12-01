@@ -16,7 +16,7 @@ function mock(){
  controls.architectSaveStack.setAttribute=()=>{};
  const context=vm.createContext({
   activeId:'project-a',techStacks:[{id:'react'},{id:'angular'}],
-  architectStackDraft:{projectId:'',stackId:''},architectActionBusy:false,
+  architectStackDraft:{projectId:'',stackId:''},architectActionBusy:false,architectCustomBusy:false,
   architectSaveSelectionProjectId:'project-a',architectSaveSelectionChanged:false,
   $:id=>controls[id]
  });
@@ -52,6 +52,9 @@ test('after reset, changing selection allows Save; blank selections and active o
  vm.runInContext('syncArchitectStackButtons(project)',vm.createContext({...context,project}));
  assert.equal(controls.architectSaveStack.disabled,true);
  controls.architectStackSelect.value='angular';context.architectActionBusy=true;
+ vm.runInContext('syncArchitectStackButtons(project)',vm.createContext({...context,project}));
+ assert.equal(controls.architectSaveStack.disabled,true);
+ context.architectActionBusy=false;context.architectCustomBusy=true;
  vm.runInContext('syncArchitectStackButtons(project)',vm.createContext({...context,project}));
  assert.equal(controls.architectSaveStack.disabled,true);
 });

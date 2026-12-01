@@ -40,9 +40,11 @@ test('UI has Custom Stack, requested roster controls, accessible icons and progr
  const ui=fsSync.readFileSync(path.join(__dirname,'..','media/start.js'),'utf8');
  const host=fsSync.readFileSync(path.join(__dirname,'..','src/lib/runtime/extension-runtime.js'),'utf8');
  assert.match(ui,/Custom Stack \(scan existing repository\)/);
- for(const id of ['architectCustomScan','architectCustomRun','architectCustomStop','startupUnifiedLog','architectDownloadUnifiedLog','overviewUserRows'])
+ for(const id of ['architectCustomScan','architectSaveStack','architectStopInstall','architectCustomStop','startupUnifiedLog','architectDownloadUnifiedLog','overviewUserRows'])
   assert.ok(html.includes('id="'+id+'"'),id);
- for(const id of ['architectCustomScan','architectCustomRun','architectCustomStop'])
+ assert.doesNotMatch(html,/id="architectCustomRun"/);
+ assert.match(ui,/\$\('architectStopInstall'\)\.addEventListener\('click',\(\)=>\{\s*if\([^\n]*send\('architectCustomStop'/);
+ for(const id of ['architectCustomScan','architectSaveStack','architectCustomInstallRun','architectCustomRun','architectCustomStop'])
   assert.ok(host.includes("case '"+id+"':"),id);
  assert.match(html,/Assigned Jira Tasks/);
  assert.match(ui,/paintStartupStack\(summary,/);

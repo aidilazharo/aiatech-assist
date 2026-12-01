@@ -122,9 +122,10 @@ test('No configured repository or catalog-as-project is rejected before filesyst
 test('Custom Stack Save discovers project folders and offers a rescan action',()=>{
  const ui=read('media/start.js'),host=read('src/lib/runtime/extension-runtime.js');
  const git=read('src/developer-git.js'),repo=read('src/architect-repository.js');
- assert.match(ui,/save\.disabled=architectActionBusy\|\|!activeId/);
- assert.match(ui,/architectBegin\('architectSaveStack','Checking configured project repository/);
- assert.match(ui,/Choose Save Stack to discover project folders and initialize or verify Git/);
+ assert.match(ui,/save\.disabled=architectActionBusy\|\|architectCustomBusy\|\|!activeId/);
+ assert.match(ui,/architectRunAfterSaveProject=activeId;\s*if\(!architectBegin\('architectSaveStack','Preparing repository/);
+ assert.match(ui,/Choose Save Stack to prepare the repository, install dependencies and start both services/);
+ assert.match(ui,/\$\('architectCustomScan'\)\.addEventListener\('click'/);
  assert.match(host,/architectRepository\.chooseCustomFolder/);
  assert.match(host,/if\(id==='custom'\)/);
  assert.match(host,/architectRepository\.ensureCustom/);
