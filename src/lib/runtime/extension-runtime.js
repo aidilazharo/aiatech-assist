@@ -134,7 +134,7 @@ const startupDiagnostics=require('../startup-diagnostics');
 const myWorkPresence=require('../../my-work-presence');
 const myWorkDailyBrief=require('../../my-work-daily-brief');
 const myWorkRoleSkillRouter=require('../../my-work-role-skill-router');
-const {SelfImprovement}=require('../../self-improvement');
+const {IssueStore}=require('../../self-improvement');
 const idleImprovement=require('../../idle-improvement');
 const selfImprovementView=require('../../self-improvement-view');
 const githubIssueLogs=require('../../github-user-issue-logs');
@@ -1191,7 +1191,7 @@ async function setLlmToken(){
   invalidateModelStatus();await refreshDashboard();
   uiInformation('Model provider API key saved securely.');
 }
-let selfImprovementManager=null,idleImprovementTimer=null,idleImprovementBusy=false,idleImprovementNotified=false;
+let selfImprovementManager=null;
 let architectInstallAbort=null;
 function captureLocalIssue(command,error,category='error'){
  if(!selfImprovementManager||!context?.globalStorageUri?.fsPath)return;
@@ -1204,59 +1204,18 @@ function captureLocalIssue(command,error,category='error'){
  const workspace=getWorkspace()?.uri.fsPath;
  if(workspace&&fsSync.existsSync(path.join(workspace,'.atgv')))void idleImprovement.writeLog(workspace,item).catch(e=>report('Error-log capture: '+e.message));
 }
-// Open the existing issue review panel with optional local notification context.
-function openIssueReport(screen='',notification=null){
+// Open the compact report modal and retain diagnostics locally.
+async function openIssueReport(screen='',notification=null){
  if(!selfImprovementManager)throw Error('Issue reporting is not ready yet.');
- return selfImprovementView.open(vscode,{manager:selfImprovementManager,storage:context.globalStorageUri.fsPath,version:require('../../../package.json').version,screen,notification,
-  getRepository:async target=>{if(target==='extension')return extensionSourceRepository;const url=catalogConfig().repositoryUrl;if(!url)throw Error('Configure the GitHub SDLC Library in Settings first.');return url;},
-  getToken:async(target,write)=>{const token=await githubIssueAccessToken({interactive:true});if(token)return token;return target==='library'?catalogToken(catalogConfig(),{interactive:true}):'';},
-  onSdkInstalled:()=>invalidateModelStatus()
- });
+ if(!dashboard){await uiInformation('Open ATGV Start to report an issue.');return;}
+ dashboard.reveal(vscode.ViewColumn.One,false);
+ return selfImprovementView.open(dashboard,{store:selfImprovementManager.store,screen,notification,
+  getToken:()=>githubIssueAccessToken({interactive:false})});
 }
-// Periodic maintenance is bound to an active, trusted VS Code workspace.
-// Never silently starts a background OS service or automatically merges a PR.
-async function idleMaintenanceIsIdle(){
- return !selfImprovementManager?.busy&&!aiServiceBusy&&!catalogBusy&&!jiraSyncBusy&&
-  !jiraMonitorBusy&&!autoSyncBusy&&!sourceVaultBusy&&!softwareCheckBusy&&!liveRemoteBusy&&
-  !remoteBRDeletionBusy&&!localBackupBusy&&!roleRepairBusy&&!openingLocked&&
-  !developerBrRun&&!developerChatGitBusy&&!architectInstallAbort&&!activeHostProcesses.size&&
-  !vscode.workspace.textDocuments?.some(doc=>doc.isDirty);
-}
-async function idleMaintenanceTick(){
- const workspace=getWorkspace()?.uri.fsPath;
- if(!workspace||!fsSync.existsSync(path.join(workspace,'.atgv'))||!context||idleImprovementBusy||
-  cfg().get('selfImprovement.autoMaintenanceEnabled',true)!==true||
-  vscode.workspace.isTrusted===false)return;
- idleImprovementBusy=true;
- try{
-  const zone=String(cfg().get('selfImprovement.maintenanceTimeZone','system')||'system');
-  if(idleImprovement.localSlot(new Date(),zone).hour!==12)return;
-  if(!await copilotRepairSdk.installed(context.globalStorageUri.fsPath))return;
-  const result=await idleImprovement.runWindow({
-   workspace,manager:selfImprovementManager,globalState:context.globalState,zone,
-   isIdle:idleMaintenanceIsIdle,
-   getRepository:async target=>target==='extension'?extensionSourceRepository:catalogConfig().repositoryUrl,
-   getToken:async()=>githubIssueAccessToken({interactive:false}),
-   progress:message=>{report('Idle improvement: '+String(message).slice(0,220));return Promise.resolve();}
-  });
-  if(result.status==='disabled-read-only'&&!idleImprovementNotified){
-   idleImprovementNotified=true;
-   void uiWarning('ATGV automatic improvement disabled: saved GitHub PAT has read-only access. All error logs were preserved. Update the PAT to recheck permissions.');
-  }else if(!['outside-window','already-checked','busy','unavailable','credentials-unavailable','disabled-read-only'].includes(result.status) &&
-    (result.status!=='empty'||result.merged||result.awaitingChecks))
-   report('Idle improvement: '+result.status+'; matched reports '+(result.duplicates||0)+'; PRs '+(result.prs||0)+
-    '; merged '+(result.merged||0)+'; pending CI '+(result.awaitingChecks||0));
- }catch(error){report('Idle improvement stopped; logs retained: '+String(error.message||error).slice(0,350));}
- finally{idleImprovementBusy=false;}
-}
+// Preserve the diagnostic directory layout without running local source repair.
 function startIdleMaintenance(){
- if(idleImprovementTimer)clearInterval(idleImprovementTimer);
  const workspace=getWorkspace()?.uri.fsPath;
- if(!workspace)return;
- if(fsSync.existsSync(path.join(workspace,'.atgv')))void idleImprovement.ensureLayout(workspace).catch(error=>report('ATGV .atgv/src setup: '+error.message));
- idleImprovementTimer=setInterval(()=>void idleMaintenanceTick(),60000);
- idleImprovementTimer.unref?.();
- void idleMaintenanceTick();
+ if(workspace&&fsSync.existsSync(path.join(workspace,'.atgv')))void idleImprovement.ensureLayout(workspace).catch(error=>report('ATGV .atgv/src setup: '+error.message));
 }
 
 async function guarded(fn){try{return await fn();}catch(e){captureLocalIssue('ATGV',e);report('ERROR '+e.message);uiError('ATGV AIATECH Assist: '+e.message);return undefined;}}
@@ -1389,7 +1348,7 @@ async function developerChatGitAction(msg){
    await vscode.commands.executeCommand('revealFileInOS',vscode.Uri.file(selected.root));
   }else if(msg.action==='pull'){
    if(vscode.workspace.isTrusted===false||openingOffline)throw Error('Git Pull requires a trusted, online workspace.');
-   if(developerBrRun||architectInstallAbort||idleImprovementBusy||selfImprovementManager?.busy)throw Error('Finish the active development or maintenance operation first.');
+   if(developerBrRun||architectInstallAbort)throw Error('Finish the active development or maintenance operation first.');
    const clone=!selected.repo&&selected.cloneReady===true&&!!selected.expectedRepo;
    const repo=selected.repo|| (clone?selected.expectedRepo:null);
    if(!repo)throw Error('No verified checkout or empty managed source folder. Existing files will not be overwritten.');
@@ -1403,7 +1362,7 @@ async function developerChatGitAction(msg){
   }else if(msg.action&&msg.action!=='status'){
    if(!selected.repo||!selected.local)throw Error('This folder does not have a verified GitHub checkout. Open it to configure Git first.');
    if(vscode.workspace.isTrusted===false||openingOffline)throw Error('Git writes require a trusted, online workspace.');
-   if(developerBrRun||architectInstallAbort||idleImprovementBusy||selfImprovementManager?.busy)throw Error('Finish the active development or maintenance operation first.');
+   if(developerBrRun||architectInstallAbort)throw Error('Finish the active development or maintenance operation first.');
    let value='';
    if(msg.action==='branch'||msg.action==='commit'||msg.action==='pr'){
     const prompt=msg.action==='branch'?'Work branch (e.g. fix/runtime-startup)':msg.action==='commit'?'Commit message for staged source files':'Pull request title';
@@ -7529,7 +7488,8 @@ async function handleDashboardMessage(msg){
         }
         break;
       }
-      case 'openIssueReport':openIssueReport(String(msg.screen||''),msg.notification);break;
+      case 'openIssueReport':await openIssueReport(String(msg.screen||''),msg.notification);break;
+      case 'submitIssueReport':await selfImprovementView.submit(dashboard,msg);break;
       case 'getIssueLogs':{
         const requestId=msg.requestId,panel=dashboard;
         if(!Number.isSafeInteger(requestId)||requestId<1)break;
@@ -14139,7 +14099,7 @@ function activate(ctx){
   context=Object.create(ctx);Object.defineProperty(context,'secrets',{value:vault,enumerable:true});
   Object.defineProperty(context,'globalState',{value:workspaceMemory.workspaceSettingsBridge({state:ctx.globalState,workspaceRoot:()=>getWorkspace()?.uri.fsPath||''}),enumerable:true});
   output=vscode.window.createOutputChannel('ATGV AIATECH Assist');
-  selfImprovementManager=new SelfImprovement({root:ctx.globalStorageUri.fsPath,askCopilot:options=>copilotRepairSdk.analyze(ctx.globalStorageUri.fsPath,options)});
+  selfImprovementManager={store:new IssueStore(ctx.globalStorageUri.fsPath)};
   ctx.subscriptions.push(output);
   ready=(async()=>{
    const signature=await installationSignature(ctx.extensionUri.fsPath,require('../../../package.json').version);
@@ -14224,5 +14184,5 @@ function activate(ctx){
   void installationStartup().catch(e=>{captureLocalIssue('installationStartup',e);report('Install/start workflow: '+e.message);uiError('ATGV startup: '+e.message);});
   report('ATGV extension activated. Run ATGV: Start to manage workspace projects.');
 }
-function deactivate(){atgvDurableJobs?.close();atgvDurableJobs=null;atgvDurableJobsRoot='';if(idleImprovementTimer){clearInterval(idleImprovementTimer);idleImprovementTimer=null;}if(liveRemoteTimer){clearInterval(liveRemoteTimer);liveRemoteTimer=null;}if(catalogWatch){clearInterval(catalogWatch);catalogWatch=null;}if(softwareUpdateTimer)clearInterval(softwareUpdateTimer);if(softwareStartupTimer)clearTimeout(softwareStartupTimer);void developerGit.stopLocal().catch(()=>{});}
+function deactivate(){atgvDurableJobs?.close();atgvDurableJobs=null;atgvDurableJobsRoot='';if(liveRemoteTimer){clearInterval(liveRemoteTimer);liveRemoteTimer=null;}if(catalogWatch){clearInterval(catalogWatch);catalogWatch=null;}if(softwareUpdateTimer)clearInterval(softwareUpdateTimer);if(softwareStartupTimer)clearTimeout(softwareStartupTimer);void developerGit.stopLocal().catch(()=>{});}
 module.exports={activate,deactivate};

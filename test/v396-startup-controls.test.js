@@ -76,3 +76,20 @@ test('notification issue action and safe GitHub repository fallback are wired',a
  assert.doesNotMatch(url.searchParams.get('body'),/SECRET_/);
  await assert.rejects(()=>reporter.selectRepository({request:async()=>response(primary,false)}),/Neither ATGV/);
 });
+
+test('direct report submission falls back after permission denial without exporting descriptions',async()=>{
+ const reporter=require('../src/github-user-issue-reporter'),[primary,mirror]=reporter.REPOSITORIES,calls=[];
+ const request=async(url,options)=>{
+  calls.push({url,...options});const repository=url.split('/repos/')[1].replace(/\/issues$/,'');
+  if(options.method==='GET')return {ok:true,json:async()=>({full_name:repository,has_issues:true})};
+  if(repository===primary)return {status:403,json:async()=>({message:'Resource not accessible'})};
+  return {status:201,json:async()=>({number:42,html_url:'https://github.com/'+mirror+'/issues/42'})};
+ };
+ const result=await reporter.submit({observed:'invalid JSON PRIVATE_DATA',screen:'discovery'},{request,getToken:async()=> 'test-token'});
+ assert.equal(result.repository,mirror);assert.equal(result.number,42);
+ assert.equal(calls.filter(x=>x.method==='POST').length,2);
+ for(const call of calls.filter(x=>x.method==='POST')){assert.match(call.body,/ATGV-USER-REPORT-V1/);assert.doesNotMatch(call.body,/PRIVATE_DATA|test-token/);}
+ const view=read('src/self-improvement-view.js'),host=read('src/lib/runtime/extension-runtime.js');
+ assert.doesNotMatch(view,/openExternal|createWebviewPanel|manager\.prepare/);
+ assert.doesNotMatch(host,/idleImprovement\.runWindow|new SelfImprovement\(/);
+});

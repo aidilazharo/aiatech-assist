@@ -3487,3 +3487,8 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #discoveryView #baRunning .ba-running-indeterminate.ba-running-measured{animation:none;transform:none;left:0;transition:width .25s ease;}
 #discoveryView .workflow-step.ba-processing .milestone-circle::after{content:"";position:absolute;inset:-6px;border:2px solid transparent;border-top-color:var(--vscode-focusBorder,#509df2);border-right-color:var(--vscode-focusBorder,#509df2);border-radius:50%;pointer-events:none;animation:ba-spin .9s linear infinite!important;}
 @media(prefers-reduced-motion:reduce){#discoveryView .workflow-step.ba-processing .milestone-circle::after{animation:none!important;}}
+
+/* Compact issue reporting modal in the existing dashboard theme. */
+#issueReportModal{width:min(480px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;padding:20px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background));color:var(--vscode-foreground);border:1px solid var(--vscode-panel-border);border-radius:8px;}
+#issueReportModal::backdrop{background:rgba(0,0,0,.55);}
+#issueReportModal label{display:block;margin:12px 0 5px;font-weight:600;}#issueReportModal select,#issueReportModal textarea{width:100%;}#issueReportModal textarea{min-height:90px;resize:vertical;}#issueReportModal .actions{display:flex;justify-content:flex-end;gap:8px;}#issueReportStatus[data-error="true"]{color:var(--vscode-errorForeground);}

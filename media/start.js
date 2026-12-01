@@ -298,6 +298,41 @@ let spaceSearchSequence=0,settingsSearchId=null,modelPickerChoice='',modelPicker
 let activeDoc=null,quill=null,docDirty=false,docMode='quill',docComplex=false,docSaving=false,docBackTo='work',documentOwner=null,documentOwnerScope='local',documentOwnerMe=null,documentOwnerCached=false,activeDiagram=null,diagramCanvas=null,diagramDirty=false,diagramSaving=false;
 const send=(command,extra={})=>vscode.postMessage({command,...extra});
 for(const id of ['reportIssue','gateReportIssue'])$(id)?.addEventListener('click',()=>send('openIssueReport',{screen:id==='gateReportIssue'?'start':typeof view==='string'?view:''}));
+// Submit reports without leaving the current webview.
+let issueReportSession='',issueReportBusy=false,issueReportUncertain=false;
+function setIssueReportBusy(busy){
+ issueReportBusy=busy;
+ for(const id of ['issueReportCategory','issueReportDescription','issueReportCancel'])$(id).disabled=busy;
+ $('submitGithub').disabled=busy||issueReportUncertain;
+ $('submitGithub').textContent=busy?'Submitting…':'Submit Report';
+}
+$('issueReportCancel').addEventListener('click',()=>{if(!issueReportBusy)$('issueReportModal').close();});
+$('issueReportModal').addEventListener('cancel',event=>{if(issueReportBusy)event.preventDefault();});
+$('issueReportForm').addEventListener('submit',event=>{
+ event.preventDefault();if(issueReportBusy||issueReportUncertain||!$('issueReportDescription').value.trim())return;
+ setIssueReportBusy(true);$('issueReportStatus').textContent='Submitting report…';$('issueReportStatus').dataset.error='false';
+ send('submitIssueReport',{id:issueReportSession,category:$('issueReportCategory').value,observed:$('issueReportDescription').value});
+});
+window.addEventListener('message',event=>{
+ const m=event.data||{};
+ if(m.type==='openIssueReportModal'){
+  if(issueReportBusy)return;
+  issueReportSession=m.id;issueReportUncertain=!!m.uncertain;$('issueReportCancel').textContent='Cancel';
+  $('issueReportContext').textContent=m.screen?'Screen: '+m.screen:'';
+  $('issueReportCategory').value=m.category||'error';$('issueReportDescription').value=m.observed||'';
+  $('issueReportStatus').textContent=issueReportUncertain?'Previous submission unconfirmed. Contact support.':'';
+  $('issueReportStatus').dataset.error=String(issueReportUncertain);
+  setIssueReportBusy(false);
+  if(!$('issueReportModal').open)$('issueReportModal').showModal();
+  $('issueReportDescription').focus();
+ }
+ if(m.type==='issueReportResult'&&m.id===issueReportSession){
+  issueReportUncertain=!!m.uncertain;setIssueReportBusy(false);
+  $('issueReportStatus').textContent=m.message||'';$('issueReportStatus').dataset.error=String(!!m.error);
+  if(m.success){$('submitGithub').disabled=true;$('issueReportDescription').disabled=true;$('issueReportCategory').disabled=true;$('issueReportCancel').textContent='Close';}
+ }
+});
+
 let aiChangeResolutionView=window.ATGVAIChangeResolution.createChangeResolutionView(
  document.getElementById('atgv-ai-change-resolution'),
  {send:message=>send('aiChangeResolution',{action:message.action,issueId:message.issueId,instructions:message.instructions})}

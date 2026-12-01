@@ -67,9 +67,8 @@ async function selectRepository({ request = globalThis.fetch, getToken = async (
     throw Error('Neither ATGV issue repository is accessible with Issues enabled. Check network, GitHub sign-in or organization access. Your local report is retained.');
 }
 
-// Open a browser submission draft rather than requiring repository write permissions.
-async function prepare(issue, options = {}) {
-    const repository = await selectRepository(options);
+// Build metadata-only issue payloads for the server repair queue.
+function payload(issue) {
     const safe = metadata(issue);
     const title = '[ATGV user-reported] ' + safe.errorCode + ' · ' + safe.category;
     const fence = String.fromCharCode(96).repeat(3);
@@ -83,10 +82,59 @@ async function prepare(issue, options = {}) {
         '',
         'Optional: add non-confidential reproduction steps. Do not include logs, credentials, employee details, business requirements or internal project information.'
     ].join('\n');
+    return {title,body};
+}
+
+// Legacy draft builder retained for compatibility, never opened by the dashboard.
+async function prepare(issue, options = {}) {
+    const repository = await selectRepository(options);
+    const {title,body} = payload(issue);
     const url = new URL('https://github.com/' + repository + '/issues/new');
     url.searchParams.set('title', title);
     url.searchParams.set('body', body);
     return { repository, url: url.href };
 }
 
-module.exports = { REPOSITORIES, metadata, selectRepository, prepare };
+// Submit directly using the configured user's credential; only retry definite access denials.
+async function submit(issue, {request = globalThis.fetch, getToken = async () => ''} = {}) {
+    const token = await getToken();
+    if (!token) throw Error('GitHub credential unavailable. Update GitHub access in ATGV Settings and retry.');
+    const report = payload(issue);
+    for (const repository of REPOSITORIES) {
+        if (!await accessible(repository, token, request)) continue;
+        let response;
+        try {
+            response = await request('https://api.github.com/repos/' + repository + '/issues', {
+                method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
+                headers: {Accept:'application/vnd.github+json','User-Agent':'ATGV-AIATECH-Assist',
+                    'Content-Type':'application/json',Authorization:'Bearer '+token},
+                body:JSON.stringify(report)
+            });
+        } catch {
+            throw Object.assign(Error('Submission unconfirmed. Contact support before resubmitting.'),{uncertain:true});
+        }
+        if (response.status === 201) {
+            let data;
+            try {data=await response.json();} catch {}
+            if (!Number.isSafeInteger(data?.number)||data.number<1||data.html_url!=='https://github.com/'+repository+'/issues/'+data.number)
+                throw Object.assign(Error('GitHub accepted the report but its reference is unconfirmed. Contact support.'),{uncertain:true});
+            return {repository,number:data.number,url:data.html_url};
+        }
+        if (response.status===401) throw Error('GitHub authentication failed. Update ATGV Settings.');
+        if (response.status===429||response.headers?.get?.('retry-after')||response.headers?.get?.('x-ratelimit-remaining')==='0')
+            throw Error('GitHub is rate limiting requests. Retry later.');
+        if (response.status===403) {
+            let message='';
+            try {message=String((await response.json()).message||'');} catch {}
+            if (/rate.limit|abuse|spam/i.test(message)) throw Error('GitHub is rate limiting requests. Retry later.');
+            continue;
+        }
+        if ([404,410].includes(response.status)) continue;
+        if (response.status>=500||!response.status) throw Object.assign(Error('Submission unconfirmed. Contact support before resubmitting.'),{uncertain:true});
+        throw Error('GitHub rejected the report (HTTP '+response.status+').');
+    }
+    throw Error('Neither ATGV repository accepts reports using this credential. Ask your administrator for Issues write permission; source-code write is not needed.');
+}
+
+module.exports = { REPOSITORIES, metadata, selectRepository, prepare, payload, submit };
+

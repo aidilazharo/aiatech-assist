@@ -36,10 +36,10 @@ test('Copilot SDK adapter rejects agent tool execution and cleans up the session
  assert.equal(sdk.compatibleNode('20.18.0'),false);assert.equal(sdk.compatibleNode('20.19.0'),true);assert.equal(sdk.compatibleNode('22.11.0'),false);assert.equal(sdk.compatibleNode('22.12.0'),true);
 });
 
-test('report webview exposes UI and workflow reports and its inline script compiles',()=>{
- const doc=view.html('test-nonce','0.3.95');
- for(const text of ['Report an Issue','UI or layout','Process or workflow','Performance','Set up Copilot SDK','Analyze &amp; Prepare Fix','Commit &amp; Create PR'])assert.ok(doc.includes(text),text);
- const script=doc.match(/<script nonce="test-nonce">([\s\S]*?)<\/script>/)?.[1];assert.ok(script);assert.doesNotThrow(()=>new Function(script));
+test('issue report is a compact modal without local repair actions',()=>{
+ const doc=view.html();
+ for(const text of ['Report an Issue','UI or layout','Process or workflow','Performance','Submit Report','<dialog'])assert.ok(doc.includes(text),text);
+ for(const text of ['Set up Copilot SDK','Analyze &amp; Prepare Fix','Commit &amp; Create PR','Merge &amp; Release'])assert.ok(!doc.includes(text),text);
 });
 
 test('a local repair can be proposed, reviewed, verified, committed and submitted as a PR',async t=>{
