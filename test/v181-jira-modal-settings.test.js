@@ -4,8 +4,10 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const os=require('node:os');
+const vm=require('node:vm');
 const {getRoleSettings,saveRoleSettings,loadProjectRoles}=require('../src/sdlc-catalog');
 const catalog=require('../src/github-sdlc-catalog');
+const projectReadCache=require('../src/project-read-cache');
 const read=file=>require('node:fs').readFileSync(path.join(__dirname,'..',file),'utf8');
 
 test('Jira ID, summary and data row open a modal, preserving Assign to Me',()=>{
@@ -22,13 +24,12 @@ test('Jira ID, summary and data row open a modal, preserving Assign to Me',()=>{
  assert.match(web,/Escape.*?closeJiraIssueModal/s);
 });
 
-test('Jira detail requests are project-scoped, read-only, and do not leak credentials',()=>{
+test('Jira detail requests are project-scoped, read-only, and do not leak credentials',async t=>{
  const host=read('test/generated/extension-source.txt');
  const start=host.indexOf("case 'roleJiraIssueDetails':{");
  const end=host.indexOf("case 'roleJiraIssueSave':{",start);
  assert.ok(start>=0&&end>start);
  const section=host.slice(start,end);
- assert.match(section,/requireOpened\(\);requireOnline\(\)/);
  assert.match(section,/developerGit\.jiraKey\(msg\.key\)/);
  assert.match(section,/issue\.fields\?\.project\?\.key!==validProjectKey/);
  assert.match(section,/jiraReadIssueAllFields\(config,token,key\)/);
@@ -36,6 +37,51 @@ test('Jira detail requests are project-scoped, read-only, and do not leak creden
  assert.doesNotMatch(section,/method:\s*'PUT'|method:\s*'POST'|method:\s*'DELETE'/);
  assert.match(section,/requestId:msg\.requestId/);
  assert.doesNotMatch(section,/token:token|value:token|jiraToken:token/);
+
+ const config={};
+ const token='fixture-credential';
+ const request={key:'TC-1',requestId:17};
+ let opened=false;
+ let cached={savedAt:100,value:{key:request.key,summary:'Cached issue',coreEditable:{summary:true},editors:[{id:'summary'}],transitions:[{id:'1'}]}};
+ const readCache=t.mock.fn(()=>cached);
+ const readJira=t.mock.fn(async()=>{throw Error('Unexpected Jira request while offline');});
+ const postMessage=t.mock.fn();
+ const loadDetails=vm.runInNewContext(`(async msg=>{switch('roleJiraIssueDetails'){${section}}})`,{
+  activeProject:{id:'demo'},activationEpoch:1,openingOffline:true,
+  requireOpened:()=>{if(!opened)throw Error('Open an ATGV project first.');},
+  developerGit:{jiraKey:key=>key},effectiveConfig:()=>config,getAtlassianToken:async()=>token,
+  readRemoteView:readCache,projectReadCache,jiraReadIssueAllFields:readJira,
+  jiraIssueFieldMetadata:readJira,jiraAvailableTransitions:readJira,
+  isConnectivityFailure:()=>false,dashboard:{webview:{postMessage}}
+ });
+
+ await assert.rejects(()=>loadDetails(request),/Open an ATGV project first/);
+ assert.equal(readCache.mock.callCount(),0);
+ assert.equal(postMessage.mock.callCount(),0);
+
+ opened=true;
+ await loadDetails(request);
+ assert.deepEqual([...readCache.mock.calls[0].arguments],['demo',config,token,'jira-detail-tc-1']);
+ const [reply]=postMessage.mock.calls[0].arguments;
+ assert.equal(reply.type,'roleJiraIssueDetails');
+ assert.equal(reply.projectId,'demo');
+ assert.equal(reply.key,request.key);
+ assert.equal(reply.requestId,request.requestId);
+ assert.equal(reply.value.summary,'Cached issue');
+ assert.equal(reply.value.cached,true);
+ assert.equal(reply.value.cachedAt,100);
+ assert.deepEqual(reply.value.coreEditable,{summary:false,description:false});
+ assert.deepEqual(reply.value.editors,[]);
+ assert.deepEqual(reply.value.transitions,[]);
+ assert.ok(!JSON.stringify(reply).includes(token));
+
+ cached=null;
+ await loadDetails(request);
+ const [miss]=postMessage.mock.calls[1].arguments;
+ assert.equal(miss.type,'roleJiraIssueDetailsError');
+ assert.equal(miss.requestId,request.requestId);
+ assert.match(miss.message,/No synchronized issue details/);
+ assert.equal(readJira.mock.callCount(),0);
 });
 
 test('User role order survives serialization and adjusts the enabled My Work role order',async()=>{
