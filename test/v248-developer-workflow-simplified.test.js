@@ -14,7 +14,11 @@ test('Assigned Jira Tasks uses an accessible single-select dropdown and preserve
  assert.match(client,/root\.replaceChildren\(\)/);
  assert.match(client,/root\.value=developerSelectedTicket/);
  assert.match(client,/if\(developerArtifactDirty\)\{root\.value=developerSelectedTicket/);
- assert.match(client,/option\.textContent=`\$\{item\.key\} · \$\{item\.summary/);
+ const picker=client.slice(client.indexOf('function showDeveloperAssignedTickets('),client.indexOf('function selectDeveloperTicket('));
+ assert.match(picker,/option\.value=item\.key/);
+ assert.match(picker,/option\.textContent=`\$\{item\.completionOrder\|\|'Missing order'\} · \$\{item\.key\} · \$\{item\.summary\|\|'Untitled Jira issue'\} · \$\{item\.status\|\|'Unknown'\}\$\{item\.completionBlocked\?' · Blocked':''\}`/);
+ assert.match(picker,/option\.disabled=item\.completionBlocked!==false/);
+ assert.match(picker,/option\.title=\(item\.completionBlockers\|\|\[\]\)\.join\('; '\)/);
  assert.match(client,/syncDeveloperBrJira\(\)/);
  assert.doesNotMatch(client,/if\(mine\.length\)selectDeveloperTicket\(mine\[0\]\.key\)/);
 });

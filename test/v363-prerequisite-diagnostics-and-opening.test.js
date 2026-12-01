@@ -39,7 +39,7 @@ test('unified startup diagnostics persist installations, failures and opening re
   await diagnostics.append(temp,{stage:'post-install-verification',tool:'java',status:'not-detected',detail:'Restart VS Code and Refresh.'});
   await diagnostics.append(temp,{stage:'project-opening',projectId:'example',status:'failed',detail:'Open an ATGV project first.'});
   const content=await diagnostics.report(temp);
-  assert.match(content,/Unified Startup, Prerequisite and Project Opening Diagnostics/);
+  assert.match(content,/^ATGV AIATECH Assist — Unified Startup, Prerequisite, Project Opening and BA Publication Diagnostics\n/);
   assert.match(content,/command-succeeded/);
   assert.match(content,/not-detected/);
   assert.match(content,/project-opening/);

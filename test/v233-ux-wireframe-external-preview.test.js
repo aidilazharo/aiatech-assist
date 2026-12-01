@@ -24,22 +24,26 @@ test('offline prototype HTML has working local navigation and protects against u
  assert.doesNotMatch(html,/fetch\(|XMLHttpRequest|https:\/\//);
  assert.throws(()=>exporter.render({...record,status:'rejected'}),/UI\/UX draft/);
 });
-test('workspace groups Jira and framework selectors ahead of generation with optional image references underneath',()=>{
+test('workspace groups BR selection, design system, optional upload and generation above reference previews',()=>{
  const section=host.slice(host.indexOf('<section id="uxDesignWorkspace"'),host.indexOf('<section id="roleJiraWork"'));
  const toolbar=section.indexOf('class="ux-design-toolbar"'),header=section.indexOf('ux-design-heading');
  assert.ok(header>0&&toolbar>header);
  assert.ok(section.indexOf('id="uxDesignVersionInfo"')<toolbar);
- assert.ok(section.indexOf('id="uxSelectedTicket"')>toolbar);
- assert.ok(section.indexOf('id="uxSelectedTicket"')<section.indexOf('id="uxUploadReference"'));
- assert.ok(section.indexOf('id="uxGenerateUIUX"')<section.indexOf('id="uxUploadReference"'));
- assert.match(section,/<label for="uxSelectedTicket">Business Requirement <button id="uxRoleJiraRefresh"/);
+ const controls=['uxSelectedTicket','uxDesignFramework','uxUploadReference','uxFrameworkSync','uxGenerateUIUX','uxReferencePreview'];
+ let previous=toolbar;
+ for(const id of controls){
+  const index=section.indexOf(`id="${id}"`);
+  assert.ok(index>previous,id);
+  previous=index;
+ }
+ assert.match(section,/<label for="uxSelectedTicket">Business Requirement<\/label>/);
  assert.match(section,/<select id="uxSelectedTicket" aria-label="Assigned Business Requirement">/);
- assert.match(section,/Optional · up to 10 images/);
- assert.doesNotMatch(section,/Required · up to 10 images/);
+ assert.match(section,/class="ux-framework-picker"><select id="uxDesignFramework"[^>]*>[\s\S]*?<\/select><button[^>]*id="uxUploadReference"/);
+ assert.match(section,/id="uxUploadReference"[^>]*aria-label="Upload design reference"[^>]*title="Upload design reference \(optional, up to 10 images\)"/);
+ assert.doesNotMatch(section,/Required · up to 10 images|id="uxRoleJiraRefresh"/);
  const selector=ui.slice(ui.indexOf('function renderUxTickets(rows){'),ui.indexOf('function loadUxDrafts(){'));
  assert.match(selector,/option\.value=root\.key/);
  assert.doesNotMatch(selector,/option\.value=item\.key|createElement\('optgroup'\)/);
- assert.match(section,/id="uxDesignFramework"/);
  assert.doesNotMatch(section,/Generate one complete, reviewable UI\/UX design for an assigned Jira ticket/);
  assert.match(css,/\.ux-design-heading/);assert.match(css,/\.ux-reference-thumb/);
 });

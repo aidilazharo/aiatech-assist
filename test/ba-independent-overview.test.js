@@ -1,9 +1,8 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
-const src=fs.readFileSync(path.join(__dirname,'../src/ba-independent-cycle-workspace.js'),'utf8');
-const {overviewRemovalBlocker,change}=require('../src/ba-independent-cycle-store');
-const {overviewRows,removeOverviewRecord}=new Function('overviewRemovalBlocker',src.slice(src.indexOf('function overviewRows('),src.indexOf('async function openWorkspace('))+'return {overviewRows,removeOverviewRecord};')(overviewRemovalBlocker);
+const {change}=require('../src/ba-independent-cycle-store');
+const {overviewRows,removeOverviewRecord}=require('../src/ba-independent-cycle-workspace');
 const row=(pageId,ownerId='me',extra={})=>({pageId:String(pageId),revision:3,status:'Discovery',progress:38,state:{id:'BR-'+pageId,title:'Source '+pageId,ownerId,source:{name:'Source '+pageId+'.pdf'},history:[],...extra}});
 test('overview exposes removal only on eligible owned drafts and never archived records',()=>{
  const result=overviewRows([row(1),row(2,'other',{publicationIntent:{}}),row(3,'me',{archivedAt:'date'}),row(4,'me',{transfer:{}}),row(5,'me',{publicationIntent:{}}),row(6,'me',{publicationJournal:{}})],'me');

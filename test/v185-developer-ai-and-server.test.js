@@ -24,11 +24,18 @@ test('AI Development button sends a real copilot start request, not Jira refresh
  assert.doesNotMatch(js,/\$\('developerTaskRefresh'\)\.addEventListener\('click',\(\)=>loadRoleJiraIssues/);
  for(const type of ['devCopilotAI','devCopilotStartResult','devCopilotStartError','devCopilotStartCancelled'])assert.ok(js.includes(type));
 });
-test('Developer branch starts from the saved GitHub bootstrap branch and validates assignment',()=>{
+test('Developer verifies bootstrap readiness and assignment before preparing a cumulative task branch',()=>{
  const host=read('test/generated/extension-source.txt'),scope=host.split("case 'devCopilotStart':{")[1].split("case 'devRepositoryStatus':{")[0];
  assert.match(scope,/const base=prepared\.branch/);
- assert.match(scope,/createBranch\(folder,key,\{summary,base\}\)/);
- assert.match(scope,/issue\.fields\?\.assignee\?\.accountId!==self\.accountId/);
+ assert.match(scope,/checkReadiness\(folder,\{owner:[^\n]+,base,stackId\}\)/);
+ assert.match(scope,/if\(!readiness\.readyBranch\)throw/);
+ const assignment=/if\(!self\?\.accountId\|\|issue\.fields\?\.assignee\?\.accountId&&issue\.fields\.assignee\.accountId!==self\.accountId\)throw/;
+ const claim=/issue=await claimTaskForRun\(\{projectId:activeProject\.id,config,token,key,roleId:'software-developer',register:designRegister,issue\}\)/;
+ const release=/integration=await service\.ensureRelease\(folder,project\.techStackApproval\.sha\)/;
+ const branch=/const result=await service\.prepareTask\(folder,key,project\.techStackApproval\.sha\)/;
+ for(const guard of [assignment,claim,release,branch])assert.match(scope,guard);
+ assert.ok(scope.search(assignment)<scope.search(claim)&&scope.search(claim)<scope.search(release)&&scope.search(release)<scope.search(branch));
+ assert.doesNotMatch(scope,/developerGit\.createBranch\(/);
  assert.match(scope,/devCopilotStartCancelled/);
 });
 test('Architect controls expose server state through one Run/Stop toggle',()=>{

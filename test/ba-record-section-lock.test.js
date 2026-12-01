@@ -7,12 +7,17 @@ test('source button toggles without starting a new cycle',()=>{
  assert.equal(atgvIndependentBRSourceAction({source:''}),'upload');
  assert.equal(atgvIndependentBRSourceAction({source:'BRD.pdf'}),'replace-source');
 });
-test('all section bodies remain locked until preparation is complete',()=>{
- const ready={source:'BRD.pdf',reviewConfirmed:true,requirements:[{}],planApproved:true,preflightSaved:true};
- assert.equal(atgvIndependentBRSectionsReady(ready),true);
- for(const key of Object.keys(ready))assert.equal(atgvIndependentBRSectionsReady({...ready,[key]:null}),false,key);
- assert.equal(atgvIndependentBRSectionsReady({...ready,requirements:[]}),false);
+test('all section bodies remain locked until publication is verified',()=>{
+ const prepared={source:'BRD.pdf',reviewConfirmed:true,requirements:[{}],planApproved:true,preflightSaved:true};
+ const partial={...prepared,journalExists:true,completedCount:1,requirementCount:2,publicationComplete:false};
+ assert.equal(atgvIndependentBRSectionsReady(undefined),false);
+ assert.equal(atgvIndependentBRSectionsReady(prepared),false);
+ assert.equal(atgvIndependentBRSectionsReady(partial),false);
+ assert.equal(atgvIndependentBRSectionsReady({...partial,completedCount:2,publicationComplete:'true'}),false);
+ assert.equal(atgvIndependentBRSectionsReady({...partial,completedCount:2,publicationComplete:true}),true);
  assert.match(source,/d\.dataset\.locked=String\(!sectionsReady\);d\.open=false/);
+ assert.match(source,/summary\.addEventListener\('click',event=>\{if\(d\.dataset\.locked==='true'\)event\.preventDefault\(\);\}/);
+ assert.match(source,/summary\.addEventListener\('keydown',event=>\{if\(d\.dataset\.locked==='true'&&\['Enter',' '\]\.includes\(event\.key\)\)event\.preventDefault\(\);\}/);
  assert.match(source,/atgv-independent-section-progress/);
  assert.match(source,/atgv-independent-spinner/);
 });
