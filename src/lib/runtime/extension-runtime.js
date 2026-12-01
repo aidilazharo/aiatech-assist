@@ -33,7 +33,7 @@ const handoffProgress=require('../../handoff-progress');
 const {loadDocument,saveDocument,saveDocumentMarkdown,taskFor,documentLocation}=require('../../document-editor');
 const {getRoleSettings,saveRoleSettings,createProjectRole,updateProjectRole,deleteProjectRole}=require('../../sdlc-catalog');
 const roleSkillIdentifier=require('../../role-skill-identifier');
-const {normalizeMapping,validateProjectConnection,canCreatePage}=require('../../project-connection-validation');
+const {normalizeMapping,validateProjectConnection,canCreatePage,spaceOperations}=require('../../project-connection-validation');
 const roleConnectionPolicy=require('../../role-connection-policy');
 const {projectHealth}=require('../../project-health');
 const {readTimeline,saveRoleTimeline,saveBulkRoleTimelines,readDiagram,saveDiagramModel}=require('../../planning');
@@ -2243,6 +2243,10 @@ function startupConnectionFailure(error){
  const cause=String(error?.cause?.code||error?.code||'');
  if(/timeout|timed out/i.test(text+' '+String(error?.name||'')+' '+cause))return 'Connection timed out. Check the network, DNS, proxy or firewall.';
  if(/fetch failed|network|connection|certificate|ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH/i.test(text+' '+cause))return 'Cannot connect. Check the network, DNS, proxy or firewall.';
+ if(/Confluence space ID and key do not match|Invalid Confluence space ID/i.test(text))return 'Saved Confluence space ID does not match its key. Re-test and save the Confluence mapping in Project Settings.';
+ if(/Confluence space .*not found or not accessible|Confluence space .*not verified/i.test(text))return 'Configured Confluence space is not readable or no longer exists. Check its key and View Space access in Project Settings.';
+ if(/Confluence operations response is incomplete/i.test(text))return 'Confluence returned no usable space operations. Verify the token scope and Create Page permission.';
+ if(/Confluence space identity changed/i.test(text))return 'Confluence space identity changed during verification. Re-test the project mapping.';
  if(/token|credential|account has changed/i.test(text))return 'Enter a valid token for the selected account and test again.';
  return 'Could not verify the response. Check the service URL and account access.';
 }
@@ -2487,13 +2491,13 @@ async function roleConnectionAccess(roleId){
     // expose the same information through include-operations=true.
     try{
      const response=await requestJson(url+'/operations',auth);
-     allowed=Array.isArray(response?.operations)?response.operations:response?.operations?.results;
+     allowed=spaceOperations(response);
      if(!Array.isArray(allowed))throw Error('Confluence operations response is incomplete');
     }catch(error){
      const detail=await requestJson(url+'?include-operations=true',auth);
      if(String(detail?.id)!==String(space.id)||String(detail?.key||'').toUpperCase()!==spaceKey.toUpperCase())
       throw Error('Confluence space identity changed during permission verification');
-     allowed=detail?.operations?.results;
+     allowed=spaceOperations(detail);
      if(!Array.isArray(allowed))throw error;
     }
     observed.confluenceWrite=canCreatePage(allowed);
@@ -7698,7 +7702,16 @@ async function handleDashboardMessage(msg){
          const roles=await getRoleSettings(registry,activeProject.id);
          if(!roles.roles.some(role=>role.id===requestedRole&&role.enabled!==false))break;
         }
+        const epoch=activationEpoch,projectId=activeProject?.id;
         const access=await roleConnectionAccess(requestedRole);
+        if(activationEpoch!==epoch||activeProject?.id!==projectId)break;
+        // Recover the current project's connectivity, not an old startup flag.
+        // Read access only clears offline mode; mutation handlers still enforce writes.
+        if(openingOffline&&access.capabilities?.jiraRead&&access.capabilities?.confluenceRead){
+         openingOffline=false;
+         await refreshDashboard();
+         queueMyWorkPresence();
+        }
         await dashboard?.webview.postMessage({type:'roleConnectionAccess',access});
         break;
       }
@@ -10944,9 +10957,23 @@ async function handleDashboardMessage(msg){
            config=effectiveConfig(activeProject);token=await getAtlassianToken(activeProject);
            key=validProjectKey(config.get('jira.projectKey'));
            if(openingOffline){
-            if(adding)throw Error('Connect to Jira and Confluence before adding a user.');
-            if(!await postCachedMyWorkRoster(projectId,config,token,key,msg.requestId,epoch))throw Error('No synchronized local roster yet. Connect and refresh once.');
-            break;
+            // Startup may have failed before credentials were fixed. Check the
+            // current project live before blocking an explicit roster action.
+            try{
+             const [user,jira,space]=await Promise.all([
+              testJiraConnection(config,token),
+              requestJson(baseAtlassian(config)+'/rest/api/3/project/'+encodeURIComponent(key),{token,basicEmail:config.get('jira.email'),timeoutMs:9000}),
+              getConfluenceSpace(config,token)
+             ]);
+             if(!user?.accountId||String(jira?.key||'').toUpperCase()!==key||!space?.id||String(space.key||'').toUpperCase()!==String(config.get('confluence.spaceKey')||'').trim().toUpperCase())throw Error('Jira account or project/Confluence mapping could not be verified.');
+             if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed during connection recheck.');
+             openingOffline=false;
+             await refreshDashboard();
+            }catch(error){
+             if(adding)throw Error('Cannot add user: '+startupConnectionFailure(error)+' Verify the active Jira project and Confluence space in Project Settings, then retry.');
+             if(!await postCachedMyWorkRoster(projectId,config,token,key,msg.requestId,epoch))throw Error('No synchronized local roster yet. '+startupConnectionFailure(error));
+             break;
+            }
            }
            if(!adding)await postCachedMyWorkRoster(projectId,config,token,key,msg.requestId,epoch);
            requireOnline();

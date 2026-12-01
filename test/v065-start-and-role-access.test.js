@@ -51,6 +51,7 @@ function probeHarness({projectKeys=true,jiraRead=true,jiraWrite=true,confluenceC
     BROWSE_PROJECTS:{havePermission:jiraRead},CREATE_ISSUES:{havePermission:jiraWrite}}};
    if(url.endsWith('/operations')){
     if(opsShape==='fallback')throw Error('HTTP 404');
+    if(opsShape==='results')return {results:[{operation:confluenceCreate?'create':'read',targetType:'page'}]};
     return {operations:[{operation:confluenceCreate?'create':'read',targetType:'page'}]};
    }
    if(url.includes('include-operations'))return {id:'123',key:'TCC',operations:{results:[{operation:confluenceCreate?'create':'read',targetType:'page'}]}};
@@ -58,6 +59,7 @@ function probeHarness({projectKeys=true,jiraRead=true,jiraWrite=true,confluenceC
    throw Error('Unexpected request: '+url);
   },
   canCreatePage:require('../src/project-connection-validation').canCreatePage,
+  spaceOperations:require('../src/project-connection-validation').spaceOperations,
   roleConnectionPolicy:policy,
   report:()=>{},startupConnectionFailure:e=>String(e.message||e)
  };
@@ -96,4 +98,19 @@ test('actual Jira and Confluence permission denial remains visible and cannot un
  assert.ok(result.issues.some(x=>x.includes('Jira Create Issues')));
  assert.ok(result.issues.some(x=>x.includes('Confluence Create Page')));
  assert.deepEqual(Array.from(result.missing),['Jira write','Confluence write']);
+});
+
+test('Confluence top-level operations results verify without inventing permissions',async()=>{
+ const {check}=probeHarness({opsShape:'results'});
+ assert.equal((await check('business-analyst')).ready,true);
+ const denied=probeHarness({opsShape:'results',confluenceCreate:false});
+ assert.equal((await denied.check('business-analyst')).capabilities.confluenceWrite,false);
+});
+test('My Work retries live Jira and Confluence before rejecting a stale startup offline flag',()=>{
+ const host=read('src/lib/runtime/extension-runtime.js');
+ const start=host.indexOf("case 'myWorkRosterAddUser':"),end=host.indexOf("case 'pmJiraTransition':",start);
+ const handler=host.slice(start,end);
+ assert.match(handler,/if\(openingOffline\)\{[\s\S]*?testJiraConnection\(config,token\)[\s\S]*?getConfluenceSpace\(config,token\)[\s\S]*?openingOffline=false/);
+ assert.match(handler,/myWorkPresence\.addUser/);
+ assert.doesNotMatch(handler,/Connect to Jira and Confluence before adding a user/);
 });

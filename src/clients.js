@@ -72,22 +72,22 @@ function baseConfluence(config) {
 }
 function atlassianAuth(config, token) { return { token, basicEmail: config.get('jira.email').trim() }; }
 async function getConfluenceSpace(config, token) {
-    const key = config.get('confluence.spaceKey').trim();
+    const key = String(config.get('confluence.spaceKey')||'').trim();
     if (!key)
         throw new Error('Set atgvAssist.confluence.spaceKey.');
     const confluence = baseConfluence(config);
-    const id = config.get('confluence.spaceId').trim();
+    const id = String(config.get('confluence.spaceId')||'').trim();
     if (id) {
         if (!/^\d+$/.test(id))
             throw new Error('Invalid Confluence space ID.');
         const space = await requestJson(`${confluence}/api/v2/spaces/${id}`, atlassianAuth(config, token));
-        if (space.key !== key)
+        if (String(space?.id||'') !== id || String(space?.key||'').toUpperCase() !== key.toUpperCase())
             throw new Error('Confluence space ID and key do not match. Check project settings.');
         return space;
     }
     const url = `${confluence}/api/v2/spaces?keys=${encodeURIComponent(key)}&limit=5`;
     const res = await requestJson(url, atlassianAuth(config, token));
-    const sp = (res.results || []).find(x => x.key === key);
+    const sp = (res.results || []).find(x => String(x?.key||'').toUpperCase() === key.toUpperCase());
     if (!sp)
         throw new Error(`Confluence space "${key}" not found or not accessible.`);
     return sp;

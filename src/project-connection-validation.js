@@ -14,6 +14,14 @@ function normalizeMapping(kind, value) {
   return key;
 }
 
+// Normalize supported Confluence Cloud operation envelopes without granting
+// access from a malformed or missing response.
+function spaceOperations(response){
+  for(const value of [response?.operations,response?.operations?.results,response?.results])
+    if(Array.isArray(value))return value;
+  return null;
+}
+
 function canCreatePage(operations) {
   if(!Array.isArray(operations))return false;
   return operations.some(entry=>{
@@ -56,12 +64,18 @@ async function validateProjectConnection({kind,key,config,token,request=requestJ
   catch(e){throw Error(`Confluence space ${selected} is not accessible: ${e.message}`);}
   const space=(result?.results||[]).find(item=>String(item?.key||'').toUpperCase()===selected);
   if(!space||!/^[0-9]+$/.test(String(space.id||'')))throw Error(`Confluence space ${selected} was not found or is not readable. Mapping was not saved.`);
-  let detail;
-  try {detail=await request(`${site}/api/v2/spaces/${space.id}?include-operations=true`,auth);}
-  catch(e){throw Error(`Could not check Confluence permissions for ${selected}: ${e.message}. Mapping was not saved.`);}
-  if(String(detail?.key||'').toUpperCase()!==selected||String(detail?.id)!==String(space.id))throw Error('Confluence returned a different space. Mapping was not saved.');
-  if(!canCreatePage(detail?.operations?.results))throw Error(`Confluence ${selected}: space is readable, but Create Page permission was denied or could not be confirmed. Ask a space administrator to grant page creation permission. Mapping was not saved.`);
-  return {kind,key:selected,id:String(space.id),name:String(detail.name||space.name||selected).slice(0,160),permissions:['View Space','Create Page'],message:`Confluence ${selected}: View Space and Create Page verified. You can save this mapping.`};
+  let detail,allowed;
+  try{
+    detail=await request(`${site}/api/v2/spaces/${space.id}?include-operations=true`,auth);
+    if(String(detail?.key||'').toUpperCase()!==selected||String(detail?.id)!==String(space.id))throw Error('Confluence returned a different space. Mapping was not saved.');
+    allowed=spaceOperations(detail);
+  }catch(e){throw Error(`Could not check Confluence permissions for ${selected}: ${e.message}. Mapping was not saved.`);}
+  if(!allowed){
+    try{allowed=spaceOperations(await request(`${site}/api/v2/spaces/${space.id}/operations`,auth));}
+    catch(e){throw Error(`Could not check Confluence permissions for ${selected}: ${e.message}. Mapping was not saved.`);}
+  }
+  if(!canCreatePage(allowed))throw Error(`Confluence ${selected}: space is readable, but Create Page permission was denied or could not be confirmed. Ask a space administrator to grant page creation permission. Mapping was not saved.`);
+  return {kind,key:selected,id:String(space.id),name:String(detail?.name||space.name||selected).slice(0,160),permissions:['View Space','Create Page'],message:`Confluence ${selected}: View Space and Create Page verified. You can save this mapping.`};
 }
 
-module.exports={normalizeMapping,canCreatePage,validateProjectConnection};
+module.exports={normalizeMapping,canCreatePage,spaceOperations,validateProjectConnection};
