@@ -965,20 +965,15 @@ function renderDiscovered(){
   renderSpaceTable('settingsSpaces',spaces);
 }
 function renderTechStacks(){
-  const root=$('techStackGrid');root.replaceChildren();
-  const items=techStacks;
-  $('clearTechStack').setAttribute('aria-pressed',String(selectedTechStackId===''));
-  for(const stack of items){
-    const button=document.createElement('button');button.type='button';button.className='tech-card';
-    button.style.setProperty('--tech-accent',stack.accent);button.setAttribute('aria-pressed',String(selectedTechStackId===stack.id));
-    const title=document.createElement('strong');title.className='tech-title';title.textContent=stack.label;
-    const runtime=document.createElement('span');runtime.className='tech-runtime';runtime.textContent=stack.runtime+(stack.language?' • '+stack.language:'')+(stack.buildTool?' • '+stack.buildTool:'');
-    const group=(label,values)=>{const wrap=document.createElement('div');wrap.className='tech-group';const heading=document.createElement('b');heading.textContent=label;const desc=document.createElement('span');desc.textContent=values.length?values.join(' • '):'TBD';wrap.append(heading,desc);return wrap;};
-    button.append(title,runtime);
-    if(stack.id){button.append(group('UNIT / COMPONENT',stack.unit),group('INTEGRATION / CONTRACT / E2E',[...stack.integration,...stack.e2e]),group('TEMPLATE', [stack.templateRepository]));}
-    else{const note=document.createElement('span');note.textContent='Leave technology selection open';button.append(note);}
-    button.addEventListener('click',()=>{selectedTechStackId=stack.id;renderTechStacks();});root.append(button);
-  }
+ const root=$('techStackGrid');root.replaceChildren();
+ const add=(id,label)=>{const option=document.createElement('option');option.value=id;option.textContent=label;root.append(option);};
+ add('','Auto-detect / no template');
+ for(const stack of techStacks)if(stack.id)add(stack.id,stack.label||stack.name||stack.id);
+ if(selectedTechStackId&&!Array.from(root.options).some(option=>option.value===selectedTechStackId))add(selectedTechStackId,selectedTechStackId+' (saved selection)');
+ root.value=selectedTechStackId;
+ const stack=techStacks.find(item=>item.id===selectedTechStackId);
+ const detail=$('projectStackDetail');
+ if(detail)detail.textContent=stack?[stack.runtime,stack.language,stack.buildTool].filter(Boolean).join(' · ')||'Selected catalog template':selectedTechStackId?'Saved project stack; catalog details unavailable.':'Existing repositories can be scanned without choosing a template.';
 }
 function projectSettingsSignature(project){
  return JSON.stringify(project?[project.id,project.name,project.techStackId,project.schedule,project.settings]:null);
@@ -2410,8 +2405,8 @@ $('projectConnectionForm').addEventListener('submit',event=>{
 });
 let lastRosterProject='';
 function renderOverviewConnections(data){
- if(activeId&&lastRosterProject!==activeId){lastRosterProject=activeId;send('myWorkRosterRefresh',{projectId:activeId,roleId:selectedRole});}
- if(!activeId)lastRosterProject='';
+ if(activeId&&lastRosterProject!==activeId){lastRosterProject=activeId;renderMyWorkRoster([]);$('overviewUserStatus').textContent='Loading local My Work users…';send('myWorkRosterRefresh',{projectId:activeId,roleId:selectedRole});}
+ if(!activeId&&lastRosterProject){lastRosterProject='';renderMyWorkRoster([]);}
  projectConnectionsSnapshot=data||{jira:{},confluence:{}};
  renderStartupMappings();
 }
@@ -5976,7 +5971,7 @@ $('catalogForm').addEventListener('submit',event=>{event.preventDefault();$('cat
 $('catalogTest').addEventListener('click',()=>{$('catalogStatus').textContent='Testing GitHub connection…';send('catalogTest',{config:catalogFormConfig(),token:read('catalogToken')});});
 $('catalogPull').addEventListener('click',()=>{$('catalogStatus').textContent='Pulling and validating the GitHub catalog…';send('catalogPull');});
 $('catalogCheck').addEventListener('click',()=>{$('catalogStatus').textContent='Checking approved catalog version…';send('catalogCheck');});
-$('clearTechStack').addEventListener('click',()=>{selectedTechStackId='';renderTechStacks();});
+$('techStackGrid').addEventListener('change',()=>{selectedTechStackId=$('techStackGrid').value;renderTechStacks();});
 $('back').addEventListener('click',()=>{if(roleSettingsDirty){status('Save project role settings before leaving Project Settings.',true);return;}if(workspaceOpened)navigate('overview');else showGate();});
 $('projectGithubRepositoryUrl').addEventListener('input',()=>{
  const value=$('projectGithubRepositoryUrl').value.trim();
@@ -9049,6 +9044,7 @@ window.addEventListener('message',event=>{
   if(rosterAddProject===activeId&&m.requestId!==rosterAddRequest)return;
   renderMyWorkRoster(m.rows);
   if((m.reason==='added-user'||m.addCancelled)&&m.requestId===rosterAddRequest){rosterAddProject='';setRosterAddBusy(false);if(m.reason==='added-user'&&m.syncComplete)$('overviewUserAccountId').value='';}
+  if(m.cached){$('overviewUserStatus').textContent=(m.rows?.length||0)+' users · Cached SQLite data · Last synchronized '+new Date(m.cachedAt).toLocaleString()+' · Read-only snapshot; live assignments may be stale.';return;}
   $('overviewUserStatus').textContent=(m.registrationPending?'Open Overview to confirm registration · ':m.registrationCancelled?'Registration cancelled · ':m.addCancelled?'User selection cancelled · ':m.syncComplete===false?'Confluence page saved; database sync incomplete · ':m.registrationConfirmed?'Registered '+(m.registeredName||'')+' · ':m.reason==='added-user'?(m.registrationAction==='updated'?'Updated ':'Added ')+(m.registeredName||m.registeredAccountId)+' · ':'')+(m.rows?.length||0)+' users · assigned Jira tasks refreshed'+(m.assignmentWarning?' · '+m.assignmentWarning:'')+(m.registryWarning?' · '+m.registryWarning:'')+(m.versionWarning?' · '+m.versionWarning:'')+(m.databaseId?' · Database v2 #'+m.databaseId:'')+' · Confluence space '+(m.spaceKey||'')+(m.updatedAt?' · '+new Date(m.updatedAt).toLocaleString():'');
  }else if(m.type==='myWorkRosterError'){
   if(rosterAddProject===activeId&&m.requestId!==rosterAddRequest)return;

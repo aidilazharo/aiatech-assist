@@ -711,3 +711,16 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
 .ux-revision-comparison>summary{cursor:pointer;font-weight:600;color:var(--atgv-ui-text)}
 .ux-revision-comparison>p{margin:6px 0;font-size:var(--atgv-ui-label)}
 .ux-revision-comparison>ul{padding-inline-start:20px;margin:6px 0;display:grid;gap:4px;font-size:var(--atgv-ui-label)}
+
+/* Compact technology-stack selection and secondary actions. */
+#projectView .atgv-project-stack-field{max-width:100%;min-width:0;margin:12px 0}
+#projectView #techStackGrid{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+#projectView #projectStackDetail{margin:5px 0 0;overflow-wrap:anywhere}
+#projectView .developer-preview-option{display:flex;align-items:center;gap:8px;justify-content:flex-start}
+#projectView .developer-preview-option input{width:auto;flex:none;margin:0}
+#workView .architect-simple-fields #architectStopInstall:disabled{display:none}
+#workView .atgv-stack-more{min-width:0;margin:0;padding:0;border:0;background:transparent}
+#workView .atgv-stack-more summary{cursor:pointer;padding:7px 10px;border:1px solid var(--vscode-input-border,#555);border-radius:4px;font-size:11px;white-space:nowrap}
+#workView .atgv-stack-more-items{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+#workView .atgv-stack-more-items button{max-width:100%;white-space:normal}
+@media(max-width:600px){#workView .atgv-stack-more[open]{flex:1 1 100%}}

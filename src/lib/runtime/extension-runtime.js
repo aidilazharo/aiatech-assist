@@ -2586,6 +2586,7 @@ async function publishBlueprintState(){
   ]);
   await dashboard.webview.postMessage({type:'blueprintState',register:blueprints,assessment:deliveryBlueprint.assess(brs,designs,blueprints)});
 }
+const rosterCache=require('../../my-work-roster-cache');
 const roleReadFlights=new Map();
 let presenceQueue=Promise.resolve();
 function enqueueRosterOperation(operation){const pending=presenceQueue.catch(()=>{}).then(operation);presenceQueue=pending.catch(()=>{});return pending;}
@@ -2597,6 +2598,19 @@ async function confirmedRosterVisit(config,token,projectId,projectKey,roleId='')
  assertActive();
  return myWorkPresence.visit(config,token,{projectKey,roleId,installedVersion:require('../../../package.json').version,assertActive});
 }
+// Publish only cached display data; never use cached roles to authorize a remote mutation.
+async function postCachedMyWorkRoster(projectId,config,token,key,requestId,epoch=activationEpoch){
+ try{
+  const cached=rosterCache.read(registry,projectId,rosterCache.binding(config,key,token));
+  if(!cached||activeProject?.id!==projectId||activationEpoch!==epoch)return false;
+  await dashboard?.webview.postMessage({type:'myWorkRoster',projectId,...cached.value,cached:true,cachedAt:cached.savedAt,requestId});
+  return true;
+ }catch(error){report('My Work SQLite cache read: '+error.message);return false;}
+}
+function saveMyWorkRoster(projectId,config,token,key,result){
+ try{rosterCache.save(registry,projectId,rosterCache.binding(config,key,token),result);}
+ catch(error){report('My Work SQLite cache write: '+error.message);}
+}
 function queueMyWorkPresence(roleId=''){
  const projectId=activeProject?.id,epoch=activationEpoch;
  if(!projectId||openingOffline)return;
@@ -2606,8 +2620,10 @@ function queueMyWorkPresence(roleId=''){
   if(activeProject?.id!==projectId||activationEpoch!==epoch)return;
   const key=validProjectKey(config.get('jira.projectKey'));
   const result=await confirmedRosterVisit(config,token,projectId,key,roleId);
-  if(activeProject?.id===projectId&&activationEpoch===epoch)
+  if(activeProject?.id===projectId&&activationEpoch===epoch){
+   saveMyWorkRoster(projectId,config,token,key,result);
    await dashboard?.webview.postMessage({type:'myWorkRoster',projectId,...result});
+  }
  }).catch(async error=>{
   report('My Work Confluence user register: '+error.message);
   if(activeProject?.id===projectId&&activationEpoch===epoch)await dashboard?.webview.postMessage({type:'myWorkRosterError',projectId,message:String(error.message||error).slice(0,280)});
@@ -10781,12 +10797,20 @@ async function handleDashboardMessage(msg){
        }
        case 'myWorkRosterAddUser':
        case 'myWorkRosterRefresh':{
-         const projectId=msg.projectId,adding=msg.command==='myWorkRosterAddUser';
+         const projectId=msg.projectId,adding=msg.command==='myWorkRosterAddUser',epoch=activationEpoch;
+         let config,token,key;
          try{
-           requireOpened();requireOnline();
+           requireOpened();
            if(projectId!==activeProject.id)throw Error('Project changed. Reopen the roster.');
-           const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
-           const key=validProjectKey(config.get('jira.projectKey'));
+           config=effectiveConfig(activeProject);token=await getAtlassianToken(activeProject);
+           key=validProjectKey(config.get('jira.projectKey'));
+           if(openingOffline){
+            if(adding)throw Error('Connect to Jira and Confluence before adding a user.');
+            if(!await postCachedMyWorkRoster(projectId,config,token,key,msg.requestId,epoch))throw Error('No synchronized local roster yet. Connect and refresh once.');
+            break;
+           }
+           if(!adding)await postCachedMyWorkRoster(projectId,config,token,key,msg.requestId,epoch);
+           requireOnline();
            const used=context.workspaceState.get('atgvAssist.usedRoles.'+projectId,[])||[];
            const registeredRole=String(msg.roleId||'');
            await enqueueRosterOperation(async()=>{
@@ -10809,10 +10833,15 @@ async function handleDashboardMessage(msg){
              const roleId=registeredRole&&used.includes(registeredRole)&&myWorkPresence.ROLES[registeredRole]?registeredRole:'';
              result=await confirmedRosterVisit(config,token,projectId,key,roleId);
             }
-            if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'myWorkRoster',projectId,...result,requestId:msg.requestId});
+            if(activeProject?.id===projectId&&activationEpoch===epoch){
+             saveMyWorkRoster(projectId,config,token,key,result);
+             if(!adding&&result.registryWarning&&await postCachedMyWorkRoster(projectId,config,token,key,msg.requestId,epoch))return;
+             await dashboard?.webview.postMessage({type:'myWorkRoster',projectId,...result,requestId:msg.requestId});
+            }
            });
          }catch(error){
-           if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'myWorkRosterError',projectId,requestId:msg.requestId,message:String(error.message||error).slice(0,280)});
+           if(!adding&&config&&token&&key&&!/\b(?:401|403)\b|forbidden|unauthorized/i.test(String(error.message||error))&&await postCachedMyWorkRoster(projectId,config,token,key,msg.requestId,epoch))break;
+           if(activeProject?.id===projectId&&activationEpoch===epoch)await dashboard?.webview.postMessage({type:'myWorkRosterError',projectId,requestId:msg.requestId,message:String(error.message||error).slice(0,280)});
          }
          break;
        }
