@@ -821,7 +821,9 @@
         "Run live multi-user GitHub/Jira integration and full regression/VSIX tests for per-ticket UI/UX publication, Developer isolated task branches and reviewed merges; verify merge recovery and stale/divergent branch protection.",
         "Integrate legacy whole-BR development, Solution Architect and remaining code-producing roles into per-task release publication; verify approvals and Jira completion gates across all entry points.",
         "Introduce explicit Jira release identity/rollover for successive releases, approved final production merge/deployment, and safe cleanup of merged task branches without invalidating remote completion evidence.",
-        "Verify UI/UX and Developer completion fail closed without verified GitHub merge, including recovery from a deleted merged task branch through exact PR history. Production release, rollover and remaining code-producing role paths are still pending."
+        "Verify UI/UX and Developer completion fail closed without verified GitHub merge, including recovery from a deleted merged task branch through exact PR history. Production release, rollover and remaining code-producing role paths are still pending.",
+        "Verify project-wide production promotion UI: exact release SHA QA/UAT sign-offs authored by verified Jira task assignees, all non-deployment prerequisites complete, code contributions integrated, independent production PR review and successful checks on protected main. Deployment provider execution, explicit release-version rollover and branch cleanup remain pending.",
+        "Verify actual GitHub production deployment success on the exact merge commit before allowing production deployment task closure; no inferred or simulated production success."
       ],
       "dependsOn": [],
       "sources": [

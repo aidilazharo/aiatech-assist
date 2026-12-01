@@ -4640,6 +4640,12 @@ function renderRoleStepFlow(role){
  $('roleStepStatus').textContent=data.completed+' of '+data.total+' steps locally verified · '+selectedRoleStepScope+' scope · '+(selected?.title||'');
  const outputs=$('roleStepOutputs');outputs.replaceChildren();
  if(!selected)return;
+ if(['qa-engineer','uat-tester'].includes(role.id)&&['signoff','accept'].includes(selected.id)){
+  const signoff=document.createElement('button');signoff.type='button';signoff.className='secondary';signoff.textContent='Record Release Sign-off';signoff.disabled=!activeId||selectedRoleStepScope==='project';signoff.title='Record actual test evidence against the exact integrated release SHA on a completed assigned Jira task.';signoff.addEventListener('click',()=>send('recordReleaseSignoff',{roleId:role.id,scopeId:selectedRoleStepScope}));outputs.append(signoff);
+ }
+ if(role.id==='release-manager'&&['prepare','build','deploy','verify'].includes(selected.id)){
+  for(const [action,label] of (['prepare','build'].includes(selected.id)?[['create','Create Production PR'],['merge','Merge Reviewed Production PR']]:[['verify-deployment','Verify Production Deployment']])){const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent=label;button.disabled=!activeId;button.addEventListener('click',()=>send('promoteCumulativeRelease',{action}));outputs.append(button);}
+ }
  if(role.id==='uat-tester'&&selected.id==='scenarios'){
   const generate=document.createElement('button');generate.type='button';generate.className='secondary';generate.textContent='Generate UAT Tests from Repository';generate.disabled=!activeId||selectedRoleStepScope==='project'||/^BR-\\d+$/.test(selectedRoleStepScope);
   generate.title='Load an assigned UAT Jira task scope. Generate reviewable tests against committed project code; no tests are executed.';

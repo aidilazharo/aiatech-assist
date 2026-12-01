@@ -6086,6 +6086,72 @@ async function cumulativeReleaseService(projectId,config,write=false){
  if(new URL(route.api).hostname!=='api.github.com')throw Error('Cumulative integration currently requires GitHub Cloud.');
  return require('../../cumulative-release').createService({owner:config.get('github.owner'),name:config.get('github.repo'),projectKey:validProjectKey(config.get('jira.projectKey')),token,guard:()=>activeProject?.id===projectId});
 }
+// Shared Jira sign-off and production promotion are bound to the exact integration SHA.
+async function releaseRoleContext(roleId){
+ requireOpened();requireOnline();
+ const projectId=activeProject.id,epoch=activationEpoch,config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject),projectKey=validProjectKey(config.get('jira.projectKey'));
+ if(!token)throw Error('Connect Jira before release work.');
+ const check=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed during release work.');};check();
+ const auth={token,basicEmail:String(config.get('jira.email')||'').trim()},site=baseAtlassian(config);
+ const [self,roster,settings]=await Promise.all([requestJson(site+'/rest/api/3/myself',auth),myWorkPresence.readRoster(config,token,projectKey),getRoleSettings(registry,projectId)]);
+ const eligible=id=>new Set(pmJiraAssignment.rosterCandidates(roster.rows,roleExpertProfiles.ROLES[id].name).map(x=>x.accountId));
+ if(!settings.enabled.includes(roleId)||!self?.accountId||!eligible(roleId).has(self.accountId))throw Error('Verified '+roleId+' membership is required.');
+ const root=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{projectRoot:aiRoot(),githubOwner:config.get('github.owner'),githubRepo:config.get('github.repo')});
+ const service=await cumulativeReleaseService(projectId,config,roleId==='release-manager'),release=await service.readRelease(root,{required:true});check();
+ return {projectId,config,token,projectKey,auth,site,self,eligible,root,service,release,check};
+}
+async function releaseComments(c,key){
+ const comments=[];let start=0;
+ for(let i=0;i<20;i++){
+  c.check();const response=await requestJson(c.site+'/rest/api/3/issue/'+encodeURIComponent(key)+'/comment?maxResults=100&startAt='+start,c.auth);
+  if(!Array.isArray(response?.comments)||!Number.isSafeInteger(response.total)||response.total<0||response.startAt!==start)throw Error('Incomplete Jira comment inventory for '+key);
+  comments.push(...response.comments);
+  if(comments.length>=response.total)return comments;
+  if(!response.comments.length)throw Error('Incomplete Jira sign-off history.');
+  start+=response.comments.length;
+ }
+ throw Error('Jira sign-off history exceeds the safe limit.');
+}
+async function recordReleaseSignoff(msg){
+ const id=String(msg.roleId||'');if(!['qa-engineer','uat-tester'].includes(id))throw Error('Select the QA or UAT role.');
+ const c=await releaseRoleContext(id),gate=require('../../production-release-gate'),order=require('../../jira-completion-order'),key=developerGit.jiraKey(msg.scopeId);
+ const validate=async()=>{c.check();const row=await order.assertReady(c.config,c.token,key);if(gate.role(row)!==id||row.assigneeId!==c.self.accountId||!order.done(row))throw Error('Complete the assigned '+id+' Jira task before recording a release sign-off.');if((await c.service.readRelease(c.root,{required:true})).sha!==c.release.sha)throw Error('Integrated source changed; retest and sign off the current release.');return row;};
+ const row=await validate(),marker=gate.marker(id,c.release.sha,key);
+ const evidence=await uiInput({prompt:'Enter the actual QA/UAT test report URL or non-confidential evidence reference for '+c.release.sha.slice(0,12)+'.',validateInput:value=>value.trim().length>=3&&value.trim().length<=500?undefined:'Provide a 3–500 character evidence reference.'});
+ if(evidence===undefined)return;
+ if(await uiWarning('Confirm you personally verified the integrated release '+c.release.sha+' against '+key+' and the referenced test evidence? A Jira sign-off comment will be recorded.',{modal:true},'Record Release Sign-off')!=='Record Release Sign-off')return;
+ await validate();
+ const comments=await releaseComments(c,key);
+ if(!gate.matchesSignoff(row,c.release.sha,comments,c.eligible(id),textFromAdf)){
+  const value=await requestJson(c.site+'/rest/api/3/issue/'+encodeURIComponent(key)+'/comment',{...c.auth,method:'POST',data:{body:require('../../remote-actions').adf(marker+'\nEvidence: '+evidence.trim())}});
+  if(!value?.id)throw Error('Jira sign-off write was not confirmed. Refresh the issue before retrying.');
+ }
+ await validate();
+ if(!gate.matchesSignoff(row,c.release.sha,await releaseComments(c,key),c.eligible(id),textFromAdf))throw Error('Jira sign-off could not be verified.');
+ await notice('Release sign-off verified for '+key+' @ '+c.release.sha.slice(0,12)+'.');
+}
+async function promoteCumulativeRelease(msg){
+ const c=await releaseRoleContext('release-manager'),gate=require('../../production-release-gate'),order=require('../../jira-completion-order');
+ if(msg.action==='verify-deployment'){const proof=await c.service.verifyProductionDeployment(c.root);await notice('Production deployment verified: '+proof.commit+' · deployment #'+proof.deploymentId+'. Complete the assigned deployment task through Jira.');return;}
+ if(!['create','merge'].includes(msg.action))throw Error('Invalid release action.');
+ const validate=async release=>{
+  c.check();const roster=await myWorkPresence.readRoster(c.config,c.token,c.projectKey);
+  const eligible=id=>new Set(pmJiraAssignment.rosterCandidates(roster.rows,roleExpertProfiles.ROLES[id].name).map(x=>x.accountId));
+  if(!eligible('release-manager').has(c.self.accountId))throw Error('Release Manager membership changed.');
+  const plan=gate.plan(await order.liveRows(c.config,c.token),release.sha);
+  const result=await gate.verify(plan,{verifyContribution:key=>c.service.verifyIntegrated(c.root,key,{required:true}),readComments:key=>releaseComments(c,key),eligible:{'qa-engineer':eligible('qa-engineer'),'uat-tester':eligible('uat-tester')},text:textFromAdf});
+  // Do not accept a changing Jira issue inventory while reviewing the release.
+  const after=gate.plan(await order.liveRows(c.config,c.token),release.sha);
+  const fingerprint=p=>JSON.stringify(p.required.map(r=>[r.key,r.updated,r.status,r.assigneeId,r.completionOrder,r.completionBlocked]).sort((a,b)=>a[0].localeCompare(b[0])));
+  if(after.blockers.length||fingerprint(after)!==fingerprint(plan)||JSON.stringify(after.deployment.sort())!==JSON.stringify(plan.deployment.sort()))throw Error('Jira release readiness changed; refresh.');
+  c.check();return result;
+ };
+ const readiness=await validate(c.release),merge=msg.action==='merge';
+ const label=merge?'Merge Reviewed Production PR':'Create Production PR';
+ if(await uiWarning((merge?'Merge the independently reviewed production PR into protected main':'Create a production PR into main')+' for '+c.release.branch+' @ '+c.release.sha+'? '+readiness.required+' prerequisite Jira items and exact QA/UAT sign-offs verified. Deployment is separate; this will not mark deployment complete.',{modal:true},label)!==label)return;
+ const result=await c.service.production(c.root,c.release.sha,{merge,validate});
+ await notice(result.merged?'Production merge verified at '+result.mainSha+'. Verify deployment in your configured environment before closing the deployment Jira task.':'Production PR created. Independent approval and successful checks are required. '+result.pr);
+}
 async function cumulativeRoleSource(projectId,config,root){
  const project=await registry.read(projectId),approval=project?.techStackApproval;
  if(!approval?.sha||!(approval.remoteVerified&&approval.remoteSha===approval.sha||project.techStackPrepared?.remotePushed&&project.techStackPrepared?.sha===approval.sha))return null;
@@ -6096,12 +6162,13 @@ async function verifyCumulativeJiraTransition(config,token,key,transition){
  const order=require('../../jira-completion-order');
  if(!order.completionTransition(transition))return;
  const issue=await jiraReadIssue(config,token,key),labels=issue.fields?.labels||[];
- const codeTask=labels.some(l=>['atgv-role-ux-designer','atgv-role-software-developer','atgv-code-change'].includes(l));
- if(!codeTask)return;
+ const gate=require('../../production-release-gate'),codeTask=gate.codeTask({labels}),deployment=gate.deploymentTask({labels,summary:issue.fields?.summary});
+ if(!codeTask&&!deployment)return;
  if(!config.get('github.owner')||!config.get('github.repo'))throw Error('Connect the project GitHub repository and integrate the code contribution before completing this Jira task.');
  const projectId=activeProject.id,root=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{projectRoot:aiRoot(),githubOwner:config.get('github.owner'),githubRepo:config.get('github.repo')});
  const service=await cumulativeReleaseService(projectId,config);
- await service.verifyIntegrated(root,key,{required:true});
+ if(codeTask)await service.verifyIntegrated(root,key,{required:true});
+ if(deployment)await service.verifyProductionDeployment(root);
 }
 async function cumulativeTaskRoot(projectId,key,fallback){
  const local=context.workspaceState.get('atgvAssist.developerStories.'+projectId,{})?.[key];
@@ -7435,6 +7502,7 @@ async function publishDeveloperCompletion(details){
   const latest=await jiraReadIssue(config,token,key);
   if(latest.fields?.assignee?.accountId!==self.accountId||latest.fields?.project?.key!==validProjectKey(config.get('jira.projectKey')))throw Error('Jira assignment or project changed. Completion has been paused.');
   if(String(latest.fields?.status?.statusCategory?.key||'').toLowerCase()==='done')throw Error('Jira issue already Done outside this completion operation. Reconcile the remote transition.');
+  await verifyCumulativeJiraTransition(config,token,key,done);
   await jiraMove(config,token,key,done.id,String(latest.fields?.updated||''));
   state={...state,status:'done',finishedAt:new Date().toISOString(),jiraStatus:done.to};
   await developerCompletion.saveJson(aiRoot(),key,'publication.json',state);
@@ -13765,6 +13833,8 @@ async function handleDashboardMessage(msg){
         await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(destination),{preview:true});
         await refreshDashboard();break;
       }
+      case 'recordReleaseSignoff':await recordReleaseSignoff(msg);break;
+      case 'promoteCumulativeRelease':await promoteCumulativeRelease(msg);break;
       case 'roleStepAction':{
         requireOpened();
         const projectId=activeProject.id,roles=(await workState(registry,projectId)).roles;

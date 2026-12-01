@@ -100,10 +100,10 @@ function createService({owner,name,projectKey,token,request=api.githubRequest,gi
   if(await branchSha(branch)!==sha||await git(location,'rev-parse','HEAD')!==sha||await branchSha(base)!==release.sha)throw Error('Remote work advanced during preparation; refresh the task.');
   return {root:location,branch,base,baseSha:release.sha,head:sha,action:'cumulative-task'};
  }
- async function findPr(branch,head){
-  const result=ok(await call('GET','/pulls?state=all&head='+encodeURIComponent(owner+':'+branch)+'&base='+encodeURIComponent(base)+'&per_page=100'),200,'Task PR lookup');
+ async function findPr(branch,head,target=base){
+  const result=ok(await call('GET','/pulls?state=all&head='+encodeURIComponent(owner+':'+branch)+'&base='+encodeURIComponent(target)+'&per_page=100'),200,'Pull request lookup');
   if(!Array.isArray(result)||result.length>=100)throw Error('Task PR history needs reconciliation.');
-  const matching=result.filter(p=>p.head?.ref===branch&&p.base?.ref===base&&String(p.head?.repo?.full_name||'').toLowerCase()===repo.name.toLowerCase()&&String(p.base?.repo?.full_name||'').toLowerCase()===repo.name.toLowerCase());
+  const matching=result.filter(p=>p.head?.ref===branch&&p.base?.ref===target&&String(p.head?.repo?.full_name||'').toLowerCase()===repo.name.toLowerCase()&&String(p.base?.repo?.full_name||'').toLowerCase()===repo.name.toLowerCase());
   const candidates=matching.filter(p=>p.head?.sha===head&&(p.state==='open'||p.merged_at));
   if(candidates.length>1)throw Error('Multiple matching task PRs; review manually.');
   if(!candidates.length&&matching.some(p=>p.state==='open'))throw Error('An open task PR points at another commit. Refresh GitHub.');
@@ -173,6 +173,72 @@ function createService({owner,name,projectKey,token,request=api.githubRequest,gi
   if(verified.merged!==true||verified.head?.sha!==sha||verified.head?.ref!==branch||verified.base?.ref!==base||String(verified.head?.repo?.full_name||'').toLowerCase()!==repo.name.toLowerCase()||String(verified.base?.repo?.full_name||'').toLowerCase()!==repo.name.toLowerCase()||!await ancestor(root,sha,release.sha))throw Error('Merged task evidence does not match current integration; reconcile before completion.');
   return {branch,base,head:sha,releaseSha:release.sha,pr:verified.html_url};
  }
- return {base,readRelease,ensureRelease,prepareTask,openPr,mergeReviewed,verifyIntegrated};
+ // Promotion is a reviewed GitHub PR, never a direct main push.
+ async function production(root,expectedSha,{merge=false,validate}={}){
+  if(!SHA.test(expectedSha||'')||typeof validate!=='function')throw Error('Exact release SHA and live production readiness validation are required.');
+  await checkRepo(root,true);
+  const target='main',release=await readRelease(root,{required:true}),mainSha=await branchSha(target);
+  if(release.sha!==expectedSha||!mainSha)throw Error('Release or main changed; refresh production readiness.');
+  await fetchBranch(root,target,mainSha);
+  const prior=await findPr(base,expectedSha,target);
+  const identity=p=>p?.head?.sha===expectedSha&&p.head?.ref===base&&p.base?.ref===target&&String(p.head?.repo?.full_name||'').toLowerCase()===repo.name.toLowerCase()&&String(p.base?.repo?.full_name||'').toLowerCase()===repo.name.toLowerCase();
+  if(prior?.merged_at){
+   const p=ok(await call('GET','/pulls/'+prior.number),200,'Read merged production PR');
+   if(!identity(p)||p.merged!==true||!await ancestor(root,expectedSha,mainSha))throw Error('Existing production merge needs reconciliation.');
+   return {merged:true,sha:expectedSha,mainSha,pr:p.html_url};
+  }
+  if(mainSha===expectedSha||!await ancestor(root,mainSha,expectedSha))throw Error('Integration must contain the current main and new contributions; reconcile before production.');
+  const assertBaseline=async()=>{if(await branchSha(base)!==expectedSha||await branchSha(target)!==mainSha)throw Error('Release or main advanced; revalidate and review again.');};
+  await validate(release);await assertBaseline();
+  let candidate=prior;
+  if(!candidate){
+   if(merge)throw Error('Create and review the production pull request first.');
+   const result=await call('POST','/pulls',{head:base,base:target,title:'ATGV: promote verified integrated release',body:'ATGV production candidate '+expectedSha+'. Jira readiness and SHA-bound QA/UAT sign-offs were verified before opening this PR. Review the complete integrated release and required checks.',maintainer_can_modify:false});
+   if(result.status===422)candidate=await findPr(base,expectedSha,target);
+   else candidate=ok(result,201,'Create production pull request');
+  }
+  if(!identity(candidate)||!Number.isSafeInteger(candidate.number)||candidate.number<1)throw Error('Production PR identity changed.');
+  if(!merge)return {merged:false,sha:expectedSha,pr:candidate.html_url,reason:'Independent production review and checks required.'};
+  const pr=ok(await call('GET','/pulls/'+candidate.number),200,'Read production pull request');
+  if(!identity(pr)||pr.base?.sha!==mainSha||pr.state!=='open'||pr.draft||pr.mergeable!==true||pr.mergeable_state!=='clean')throw Error('Production PR is not clean and ready at the reviewed baseline.');
+  const protection=ok(await call('GET','/branches/main'),200,'Verify main protection');
+  if(protection.protected!==true||protection.commit?.sha!==mainSha)throw Error('Protected main at the reviewed baseline is required for production promotion.');
+  const reviews=ok(await call('GET','/pulls/'+pr.number+'/reviews?per_page=100'),200,'Read production approvals');
+  if(!Array.isArray(reviews)||reviews.length>=100)throw Error('Production review history needs reconciliation.');
+  const latest=new Map();
+  for(const item of reviews)if(item.user?.id&&['APPROVED','CHANGES_REQUESTED','DISMISSED'].includes(item.state))latest.set(String(item.user.id),item);
+  const independent=[...latest.values()].filter(x=>String(x.user.id)!==String(pr.user?.id));
+  if(!independent.some(x=>x.state==='APPROVED'&&x.commit_id===expectedSha)||independent.some(x=>x.state==='CHANGES_REQUESTED'))throw Error('Independent approval of the exact production commit is required.');
+  const checks=ok(await call('GET','/commits/'+expectedSha+'/check-runs?per_page=100'),200,'Read production checks');
+  const status=ok(await call('GET','/commits/'+expectedSha+'/status?per_page=100'),200,'Read production status');
+  if(!Array.isArray(checks.check_runs)||checks.total_count>checks.check_runs.length||checks.check_runs.some(c=>c.status!=='completed'||!['success','neutral','skipped'].includes(c.conclusion))||status.total_count>0&&status.state!=='success'||!checks.check_runs.some(c=>c.conclusion==='success')&&!(status.total_count>0&&status.state==='success'))throw Error('Successful production checks on the exact release SHA are required.');
+  await validate(release);await assertBaseline();
+  const merged=ok(await call('PUT','/pulls/'+pr.number+'/merge',{sha:expectedSha,merge_method:'merge'}),200,'Merge reviewed production release');
+  if(merged.merged!==true||!SHA.test(merged.sha||''))throw Error('GitHub did not confirm the production merge.');
+  const after=await branchSha(target);await fetchBranch(root,target,after);
+  if(!await ancestor(root,expectedSha,after)||!await ancestor(root,mainSha,after)||!await ancestor(root,merged.sha,after))throw Error('Production merge could not be verified. Reconcile GitHub before deployment.');
+  return {merged:true,sha:expectedSha,mainSha:after,pr:pr.html_url};
+ }
+ // A merged PR alone is not deployment. Require the actual production
+ // environment to report success on the exact merge commit.
+ async function verifyProductionDeployment(root){
+  await checkRepo(root);const release=await readRelease(root,{required:true}),main=await branchSha('main');
+  if(!main)throw Error('Production main is unavailable.');
+  await fetchBranch(root,'main',main);
+  const candidate=await findPr(base,release.sha,'main');
+  if(!candidate?.merged_at)throw Error('The current integrated release has not been promoted through a production PR.');
+  const pr=ok(await call('GET','/pulls/'+candidate.number),200,'Verify production PR');
+  const commit=pr.merge_commit_sha;
+  if(pr.merged!==true||pr.head?.sha!==release.sha||pr.head?.ref!==base||pr.base?.ref!=='main'||String(pr.head?.repo?.full_name||'').toLowerCase()!==repo.name.toLowerCase()||String(pr.base?.repo?.full_name||'').toLowerCase()!==repo.name.toLowerCase()||!SHA.test(commit||'')||!await ancestor(root,commit,main)||!await ancestor(root,release.sha,commit))throw Error('Production merge evidence does not match current release.');
+  const deployments=ok(await call('GET','/deployments?sha='+commit+'&environment=production&per_page=100'),200,'Read production deployment');
+  if(!Array.isArray(deployments)||deployments.length>=100)throw Error('Production deployment inventory needs reconciliation.');
+  const candidates=deployments.filter(d=>d.sha===commit&&d.environment==='production'&&Number.isSafeInteger(d.id)&&d.id>0).sort((a,b)=>b.id-a.id);
+  if(!candidates.length)throw Error('No production deployment exists for the verified merge commit. Deploy using the approved environment.');
+  const deployment=candidates[0],statuses=ok(await call('GET','/deployments/'+deployment.id+'/statuses?per_page=100'),200,'Read deployment status');
+  if(!Array.isArray(statuses)||!statuses.length||statuses[0].state!=='success'||statuses[0].environment&&statuses[0].environment!=='production')throw Error('The latest exact-commit production deployment has not succeeded.');
+  if(await branchSha(base)!==release.sha)throw Error('Integrated release advanced while checking deployment.');
+  return {releaseSha:release.sha,commit,deploymentId:deployment.id,verified:true};
+ }
+ return {base,readRelease,ensureRelease,prepareTask,openPr,mergeReviewed,verifyIntegrated,production,verifyProductionDeployment};
 }
 module.exports={releaseRef,taskRef,createService};
