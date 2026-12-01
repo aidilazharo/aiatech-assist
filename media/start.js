@@ -10919,9 +10919,10 @@ function atgvIndependentBRRender(message){
   independentBRProgressPanel(root);
   const footer=el('div',undefined,root,'ba-auto-footer atgv-independent-toolbar');
   if(!sectionsReady)el('p','Sections unlock after Approved and Publish completes successfully.',footer,'muted atgv-independent-lock-note');
+  const ownership=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-ownership');
+  if(get('transfer'))action('transfer',ownership);else if(w.writable){const transfer=el('button','Transfer ownership',ownership,'secondary');transfer.type='button';transfer.disabled=true;transfer.title='Available after Approved and Publish completes successfully.';}
+  action('cancel',ownership);action('accept',ownership,true);action('reject',ownership);action('restore',ownership);
   const actions=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-actions');
-  if(get('transfer'))action('transfer',actions);else if(w.writable){const transfer=el('button','Transfer ownership',actions,'secondary');transfer.type='button';transfer.disabled=true;transfer.title='Available after Approved and Publish completes successfully.';}
-  action('cancel',actions);action('accept',actions,true);action('reject',actions);action('restore',actions);
   // Publication is automatic; the footer is a status indicator, not a manual trigger.
   const publish=el('button',w.publicationComplete?'Approved and Published':'Approved and Publish',actions);publish.type='button';publish.disabled=true;publish.title=w.publicationComplete?'Jira publication verified.':w.publicationBlocked||'Automatic Jira publication pending or in progress.';
   const autoReview=get('review');

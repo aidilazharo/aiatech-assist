@@ -3624,11 +3624,11 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #atgvIndependentBR progress:indeterminate,#baIndependentResumeProgress:indeterminate{background:linear-gradient(90deg,transparent 0%,#3fb950 50%,transparent 100%),var(--vscode-widget-border,#30363d);background-size:35% 100%,100% 100%;background-repeat:no-repeat;animation:atgvIndependentSweep 1.2s ease-in-out infinite}
 #atgvIndependentBR progress:indeterminate::-webkit-progress-bar,#baIndependentResumeProgress:indeterminate::-webkit-progress-bar{background:transparent}
 @keyframes atgvIndependentSweep{0%{background-position:-55% 0,0 0}100%{background-position:155% 0,0 0}}
-#atgvIndependentBR .ba-auto-footer{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;width:100%}
+#atgvIndependentBR .ba-auto-footer{display:grid;align-items:center;grid-template-columns:minmax(max-content,1fr) minmax(0,2fr) minmax(max-content,1fr);grid-template-areas:'ownership note actions';gap:12px;width:100%}
+#atgvIndependentBR .atgv-independent-footer-ownership{grid-area:ownership;justify-self:start;justify-content:flex-start;min-width:0;margin:0}
 #atgvIndependentBR .atgv-independent-lock-note{grid-area:note;min-width:0;margin:0;text-align:center;justify-self:center}
-#atgvIndependentBR .ba-auto-footer:has(.atgv-independent-lock-note){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) minmax(0,1fr);grid-template-areas:'. note actions';gap:12px}
-#atgvIndependentBR .ba-auto-footer:has(.atgv-independent-lock-note) .atgv-independent-footer-actions{grid-area:actions;justify-self:end}
-@media(max-width:1000px){#atgvIndependentBR .ba-auto-footer:has(.atgv-independent-lock-note){grid-template-columns:minmax(0,1fr);grid-template-areas:'note' 'actions'}}
+#atgvIndependentBR .ba-auto-footer .atgv-independent-footer-actions{grid-area:actions;justify-self:end}
+@media(max-width:750px){#atgvIndependentBR .ba-auto-footer{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:'note note' 'ownership actions'}#atgvIndependentBR .atgv-independent-footer-ownership,#atgvIndependentBR .atgv-independent-footer-actions{flex-wrap:wrap;max-width:100%}}
 #atgvIndependentBR .ba-auto-badge[data-state="blocked"]{color:var(--vscode-errorForeground);border-color:var(--vscode-errorForeground)}
 #atgvIndependentBR .atgv-independent-footer-actions{margin-left:auto;justify-content:flex-end;flex:0 0 auto;max-width:100%}
 #atgvIndependentBR .atgv-independent-missing{width:100%}
