@@ -51,6 +51,27 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  const jiraKey=String(config.get('jira.projectKey')||'').trim();
  if(!jiraKey)throw Error('Select the Jira project before opening Business Requirements.');
  const jiraSite=baseAtlassian(config);
+ const ownerNames=new Map();
+ // Resolve display names within this verified Jira connection, never use them for authorization.
+ async function ownerDisplayName(accountId){
+  if(ownerNames.has(accountId))return ownerNames.get(accountId);
+  await guard();
+  let name='';
+  try{
+   const user=await requestJson(jiraSite+'/rest/api/3/user?accountId='+encodeURIComponent(accountId),auth);
+   if(user?.accountId===accountId&&typeof user.displayName==='string')name=user.displayName.trim().slice(0,200);
+  }catch(error){
+   // Jira user-directory visibility can be restricted; use the verified BA roster if available.
+   try{
+    const entry=(await eligibleBAs()).find(user=>user.accountId===accountId);
+    const display=entry?.displayName||entry?.name;
+    if(typeof display==='string')name=display.trim().slice(0,200);
+   }catch{}
+  }
+  await guard();
+  if(name&&name!==accountId){ownerNames.set(accountId,name);return name;}
+  return 'Name unavailable';
+ }
  const remoteProject=await requestJson(jiraSite+'/rest/api/3/project/'+encodeURIComponent(jiraKey),auth);
  check();
  const sharedId=sharedProjectId(jiraSite,remoteProject.id,base,space.id);
@@ -211,7 +232,8 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    else if(s.transfer?.from===actor)items.unshift({label:'Cancel transfer',action:'cancel'});
    else if(s.transfer?.to===actor)items.unshift({label:'Accept transfer',action:'accept'},{label:'Reject transfer',action:'reject'});
    const stage=!s.source?0:!s.requirements.length?1:!s.publicationIntent?2:3;
-   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,reviewConfirmed:!!s.review?.confirmed,planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,
+   const ownerName=await ownerDisplayName(s.ownerId);
+   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
    if(!choice||choice.action==='back'){

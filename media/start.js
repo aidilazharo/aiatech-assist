@@ -10880,7 +10880,7 @@ function atgvIndependentBRRender(message){
  atgvIndependentBRHeader(message.workflow,message.items);
  if(!message.workflow)$('baNewRequirement').disabled=!message.items?.some(i=>i.action==='new');
  $('baAutoTitle').textContent=message.workflow?message.title:'';
- const owner=$('baAutoOwnership');owner.textContent=message.workflow?'BR owner: '+message.workflow.ownerId+(message.workflow.writable?'':' · Read-only'):'';owner.hidden=!message.workflow;
+ const owner=$('baAutoOwnership');owner.textContent=message.workflow?'BR owner: '+(message.workflow.ownerName||'Name unavailable')+(message.workflow.writable?'':' · Read-only'):'';owner.hidden=!message.workflow;
  if(!message.workflow)el('h3',message.title,root);
  if(message.mode==='pick'&&message.workflow){
   const w=message.workflow,entries=message.items.map((item,index)=>({...item,index})),get=action=>entries.find(i=>i.action===action);
@@ -10919,9 +10919,7 @@ function atgvIndependentBRRender(message){
   const jiraActions=el('div',undefined,jira,'atgv-independent-toolbar');action('jira-preview',jiraActions,!w.planPrepared);action('jira-approve',jiraActions,!w.planApproved);action('jira-preflight',jiraActions,w.planApproved&&!w.preflightSaved);action('jira-preflight-saved',jiraActions);action('number-ledger-check',jiraActions);action('number-ledger-reserve',jiraActions);action('journal-view',jiraActions);
   const history=section('Completed requirements','','not-started',0);el('p','No completed requirements for this BR.',history,'muted');
   independentBRProgressPanel(root);
-  const footer=el('div',undefined,root,'ba-auto-footer atgv-independent-toolbar');
   if(!sectionsReady){
-   el('p','Sections unlock when all BR preparation steps are complete.',root,'muted');
    // Keep required manual actions outside locked section bodies; never bypass review or Jira safeguards.
    const nextActions=el('div',undefined,root,'atgv-independent-toolbar');
    const next=w.source?(!w.reviewConfirmed?(w.review?'confirm':get('review')?'review':'map'):!w.requirements.length?'generate':!w.planPrepared?'jira-preview':!w.planApproved?'jira-approve':'jira-preflight'):'upload';
@@ -10931,7 +10929,9 @@ function atgvIndependentBRRender(message){
    // Missing answers remain individually accessible when automated preparation cannot proceed.
    if(next==='map'&&questions.length){const missing=el('details',undefined,nextActions,'atgv-independent-missing');el('summary','Complete discovery information',missing);for(const q of questions){const row=el('div',undefined,missing,'atgv-independent-question');button(q.label,q.index,row);el('p',q.answer||'Not answered',row,'muted');}}
   }
-  const actions=el('div',undefined,footer,'atgv-independent-toolbar');
+  const footer=el('div',undefined,root,'ba-auto-footer atgv-independent-toolbar');
+  if(!sectionsReady)el('p','Sections unlock when all BR preparation steps are complete.',footer,'muted atgv-independent-lock-note');
+  const actions=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-actions');
   if(get('transfer'))action('transfer',actions);else if(w.writable){const transfer=el('button','Transfer ownership',actions,'secondary');transfer.type='button';transfer.disabled=true;transfer.title='Available after Approved and Publish completes successfully.';}
   action('cancel',actions);action('accept',actions,true);action('reject',actions);action('restore',actions);
   const publish=el('button','Approved and Publish',actions);publish.type='button';publish.disabled=true;publish.title='Jira publication for this record is not enabled yet.';
