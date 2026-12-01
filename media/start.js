@@ -6167,7 +6167,7 @@ function stageProgress(task,message,percent){
   refreshBAHeadingProgress();
   return;
  }
- const id=task==='generate'?'brGenerationProgress':null; // Jira progress is shown only in the main workflow meter.
+ const id=task==='generate'?'brGenerationProgress':null;
  if(!id)return;
  const root=$(id);root.classList.remove('hidden');root.replaceChildren();
  const text=document.createElement('div');text.className='ba-stage-message';
@@ -6381,7 +6381,9 @@ function baBusy(task,message,percent){
  if(task)stageProgress(task,message,percent);
  else $('brGenerationProgress')?.classList.add('hidden');
  baBusyTask=task||'';
- $('baRunning').classList.toggle('hidden',!baBusyTask);
+ // Step 10 shows its own progress based on confirmed Jira changes.
+ if(task==='jiraSync')$('baRunning').classList.add('hidden');
+ else $('baRunning').classList.toggle('hidden',!baBusyTask);
  const measured=Number.isFinite(percent);
  const meter=$('baRunning').querySelector('[role=progressbar]');
  const fill=meter?.querySelector('.ba-running-indeterminate');
