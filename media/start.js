@@ -9658,7 +9658,7 @@ window.addEventListener('message',event=>{
  if(msg.type==='roleJiraIssueDetailsError'&&msg.key===jiraModalKey&&msg.requestId===jiraModalRequest){$('jiraIssueModalReload').disabled=false;$('jiraIssueModalBody').textContent='Unable to load Jira ticket: '+(msg.message||'Retry or check Jira permissions.');$('jiraIssueModalSubtitle').textContent='Request failed';}
  if(msg.type==='completionOrderProgress'&&msg.projectId){
    const previous=baCompletionOrderProgressByProject.get(msg.projectId);
-   if(!previous||previous.requestId===msg.requestId){
+   if(!previous||previous.requestId===msg.requestId||(msg.automatic===true&&msg.phase==='loading'&&!previous.busy)){
     baCompletionOrderProgressByProject.set(msg.projectId,{requestId:msg.requestId,phase:msg.phase,message:msg.message,busy:!!msg.busy});
     if(msg.projectId===activeId)renderBACompletionOrderProgress();
    }
