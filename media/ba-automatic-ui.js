@@ -85,7 +85,9 @@
   claim.disabled=!canClaim||!baOwnerState?.me||!!baOwnerState?.cached||baOwnerState?.scope!=='jira-confluence'||busy()||dirty()||!!baBusyTask||discoveryImportBusy||transferBusy;
   claim.title=claim.disabled?'Connect and synchronize Jira and Confluence to claim an unassigned draft.':'Take ownership of this unassigned document after verifying shared ownership.';
   offer.hidden=!!pending;
-  offer.disabled=!source()||sharedReadOnly()||busy()||dirty()||!!baBusyTask||discoveryImportBusy||transferBusy;
+  const publicationComplete=publishedArtifactsLocked(state,brState,activeId);
+  offer.disabled=!publicationComplete||!source()||sharedReadOnly()||busy()||dirty()||!!baBusyTask||discoveryImportBusy||transferBusy;
+  offer.title=publicationComplete?'Transfer ownership of the published document.':'Available after Approved and Publish completes successfully.';
   cancel.hidden=!pending||pending.from!==baOwnerState?.me;
   cancel.disabled=transferBusy||!pending||pending.from!==baOwnerState?.me||!!baOwnerState?.cached;
   if(!pending)return;

@@ -206,7 +206,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       if(s.publicationIntent)items.unshift({label:'View saved Jira preparation evidence',action:'jira-preflight-saved'},{label:'Check shared BR numbering registry',action:'number-ledger-check'},{label:'Reserve shared BR numbers (no publication)',action:'number-ledger-reserve'});
      }
     }
-    items.push({label:'Transfer ownership',action:'transfer'});
+    // Independent publication is not implemented; never offer a draft transfer before verified publication.
    }else if(own&&s.archivedAt)items.unshift({label:'Restore archived draft',action:'restore'});
    else if(s.transfer?.from===actor)items.unshift({label:'Cancel transfer',action:'cancel'});
    else if(s.transfer?.to===actor)items.unshift({label:'Accept transfer',action:'accept'},{label:'Reject transfer',action:'reject'});
@@ -318,14 +318,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       }
       break;
      }
-     case 'transfer':{
-      const candidates=(await eligibleBAs()).filter(x=>x.accountId!==actor);
-      const recipient=await pick(candidates.map(x=>({label:x.name||x.displayName||x.accountId,description:x.accountId,accountId:x.accountId})),'Select verified Business Analyst');
-      if(recipient&&await confirm('Offer ownership of this BR to '+recipient.label+'? Only this BR will become read-only while the transfer is pending.','Transfer')){
-       const eligible=(await eligibleBAs()).some(x=>x.accountId===recipient.accountId);
-       row=await store.save(row.pageId,row.revision,'transfer',{to:recipient.accountId,eligible},actor);
-      }break;
-     }
+     case 'transfer':throw Error('Transfer ownership is available only after Approved and Publish completes successfully.');
      case 'accept':case 'reject':case 'cancel':{
       if(!await confirm('Confirm '+choice.label.toLowerCase()+' for this BR?','Confirm'))break;
       const eligible=choice.action==='accept'?(await eligibleBAs()).some(x=>x.accountId===actor):false;

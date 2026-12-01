@@ -47,3 +47,11 @@ test('independent BR review runs automatically without view or run review button
  assert.match(ui,/key!=='review'&&key!=='view-review'/);
  assert.match(ui,/AI Review findings/);
 });
+
+test('independent draft ownership transfer stays disabled until verified publication exists',()=>{
+ const root=path.join(__dirname,'..'),host=fs.readFileSync(path.join(root,'src/ba-independent-cycle-workspace.js'),'utf8'),ui=fs.readFileSync(path.join(root,'media/start.js'),'utf8'),legacy=fs.readFileSync(path.join(root,'media/ba-automatic-ui.js'),'utf8');
+ assert.doesNotMatch(host,/items\.push\(\{label:'Transfer ownership',action:'transfer'\}\)/);
+ assert.match(host,/case 'transfer':throw Error\('Transfer ownership is available only after Approved and Publish/);
+ assert.match(ui,/transfer\.disabled=true;transfer\.title='Available after Approved and Publish/);
+ assert.match(legacy,/const publicationComplete=publishedArtifactsLocked\(state,brState,activeId\);\s*offer\.disabled=!publicationComplete/);
+});
