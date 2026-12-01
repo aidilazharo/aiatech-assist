@@ -46,13 +46,14 @@ async function connectApprovedDeveloperCheckout(root,{owner,name,project,driver,
   throw Error('The configured GitHub origin could not be verified after connection.');
  return linked;
 }
-async function capture(root,{owner,name,role,driver,allowLocal=false,git=runGit}={}){
+async function capture(root,{owner,name,role,driver,allowLocal=false,git=runGit,integration=null}={}){
  if(!['ux-designer','software-developer','uat-tester'].includes(role))throw Error('Unsupported repository role.');
  const repo=await driver.repository(root);
  const local=role==='ux-designer'&&allowLocal&&!repo.remote;
  if(!local&&(!owner||!name||!driver.matchesGithubRepo(repo.remote,owner,name))){const e=Error('Connect the configured GitHub project repository before '+role+' work.');e.code='ROLE_REPOSITORY_ORIGIN';throw e;}
  if(!SHA.test(String(repo.sha||''))){const e=Error('Review and commit the project source before '+role+' work.');e.code='ROLE_REPOSITORY_UNBORN';throw e;}
- const sha=repo.sha;
+ const sha=integration?.sha||repo.sha;
+ if(integration&&(!SHA.test(sha)||local||await git(repo.root,'rev-parse','refs/remotes/origin/'+integration.branch)!==sha))throw Error('Integrated source revision is not verified locally.');
  const listing=await git(repo.root,'ls-tree','-r','-l',sha);
  const rows=listing.split('\n').map(line=>line.match(/^(100(?:644|755)) blob [a-f0-9]+\s+(\d+)\t(.+)$/i)).filter(Boolean)
   .map(m=>({name:m[3],size:Number(m[2])})).filter(x=>eligible(x.name)&&x.size<=160000&&x.size>0);
@@ -72,7 +73,7 @@ async function capture(root,{owner,name,role,driver,allowLocal=false,git=runGit}
   previews.push({path:item.name,content});
  }
  const hasDesign=names.some(n=>/\.(?:css|scss|sass|less|tsx|jsx|vue|svelte)$|(?:^|\/)(?:design-system|app-shell|theme|tokens|layouts?)(?:\/|\.|-)/i.test(n)&&!/(?:^|\/)(?:tests?|__tests__|e2e)(?:\/|$)|\.(?:test|spec)\./i.test(n));
- return {root:repo.root,repository:local?'local-project':owner+'/'+name,branch:repo.branch,sha,clean:repo.clean===true,hasDesign,style:hasDesign?designStyle.extract(styleInputs):{colors:{},evidence:[]},files:names.sort().slice(0,600),trackedPaths,previews};
+ return {root:repo.root,repository:local?'local-project':owner+'/'+name,branch:integration?.branch||repo.branch,sha,clean:integration?true:repo.clean===true,hasDesign,style:hasDesign?designStyle.extract(styleInputs):{colors:{},evidence:[]},files:names.sort().slice(0,600),trackedPaths,previews};
 }
 function requirementsOnly(){return {mode:'requirements-only',repository:'',branch:'',sha:'',hasDesign:false,files:[],previews:[]};}
 function identity(context){return {mode:context.mode||'committed',repository:context.repository,branch:context.branch,sha:context.sha,hasDesign:context.hasDesign,style:context.style||{colors:{},evidence:[]}};}

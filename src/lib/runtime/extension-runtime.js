@@ -5986,10 +5986,12 @@ async function collectDeveloperCompletion(key,requiredTypes,accepted=false){
  ]);
  if(!self?.accountId||issue.fields?.assignee?.accountId!==self.accountId||issue.fields?.project?.key!==validProjectKey(config.get('jira.projectKey')))throw Error('Only the current Jira assignee can complete a ticket in the selected project.');
  const root=await architectRepository.resolve(context.workspaceState,activeProject.id,developerGit,{projectRoot:aiRoot(),githubOwner:effectiveConfig(activeProject).get('github.owner'),githubRepo:effectiveConfig(activeProject).get('github.repo')});
- const repo=await developerGit.repository(root);
+ const repo=await developerGit.repository(await cumulativeTaskRoot(activeProject.id,key,root));
  if(!developerGit.matchesGithubRepo(repo.remote,config.get('github.owner'),config.get('github.repo')))throw Error('Local Git origin does not match the configured GitHub repository.');
- const fileData=await developerGit.readArtifactFiles(root,'main');
- const files=repo.clean&&fileData.basis==='origin/main'?fileData.files:[];
+ const taskState=context.workspaceState.get('atgvAssist.developerStories.'+activeProject.id,{})?.[key];
+ const releaseBranch=taskState?.releaseBranch||'main';
+ const fileData=await developerGit.readArtifactFiles(repo.root,releaseBranch);
+ let files=repo.clean&&fileData.basis==='origin/'+releaseBranch?fileData.files:[];
  const selected=developerCompletion.categories(requiredTypes);
  const artifacts=await Promise.all(selected.map(type=>developerArtifacts.read(aiRoot(),key,type)));
  const checks=await developerCompletion.readJson(aiRoot(),key,'verification.json');
@@ -5998,17 +6000,18 @@ async function collectDeveloperCompletion(key,requiredTypes,accepted=false){
  let pr=null;
  if(developerCompletion.branchFor(key,repo.branch)){
   const prs=await requestJson(`${github.route}/pulls?head=${encodeURIComponent(github.owner+':'+repo.branch)}&state=all&per_page=30`,ghAuth);
-  const matches=(Array.isArray(prs)?prs:[]).filter(item=>item.head?.ref===repo.branch&&item.head?.repo?.full_name?.toLowerCase()===(github.owner+'/'+github.repo).toLowerCase());
+  const matches=(Array.isArray(prs)?prs:[]).filter(item=>item.head?.ref===repo.branch&&item.base?.ref===releaseBranch&&item.head?.repo?.full_name?.toLowerCase()===(github.owner+'/'+github.repo).toLowerCase());
   const found=matches.find(item=>item.head?.sha===repo.sha)||matches[0];
   if(found){
    const reviews=await requestJson(`${github.route}/pulls/${found.number}/reviews?per_page=100`,ghAuth);
    pr={...found,reviews:Array.isArray(reviews)?reviews:[]};
+   if(taskState?.releaseBranch&&found.head?.sha===repo.sha&&found.merged_at&&repo.clean){const service=await cumulativeReleaseService(activeProject.id,config);await service.verifyIntegrated(repo.root,key,{required:true});const changes=await requestJson(github.route+'/pulls/'+found.number+'/files?per_page=100',ghAuth);if(!Array.isArray(changes)||changes.length>=100)throw Error('Merged PR file inventory requires manual reconciliation.');files=changes.map(x=>String(x.filename||'')).filter(Boolean);}
   }
  }
  const evaluation=developerCompletion.evaluate({key,issue,accountId:self.accountId,projectKey:validProjectKey(config.get('jira.projectKey')),repo,files,checks,artifacts,requiredTypes:selected,pr,stackApproved:true,accepted});
  const state=await brWorkflow.load(registry,activeProject.id);
  const brLinks=[...new Set(Object.entries(state.synced||{}).filter(([,row])=>row?.key===key).map(([record])=>record.split('/')[0]))].filter(id=>/^BR-\d+$/.test(id));
- return {evaluation,key,issue,self,repo,files,checks,artifacts,requiredTypes:selected,pr,brLinks,config,token,github};
+ return {evaluation,key,issue,self,repo,files,checks,artifacts,requiredTypes:selected,pr,brLinks,config,token,github,releaseBranch:taskState?.releaseBranch||''};
 }
 async function launchGeneratedBrServer(run,project,progress,check){
  const stacks=await listStacks(getWorkspace()?.uri.fsPath);
@@ -6070,6 +6073,37 @@ async function launchUntestedDraftServer(run,project,progress,check){
  if(run.initial)await context.workspaceState.update('developer.initial.'+run.projectId+'.'+run.brId,{...run,abort:null});
  await progress('complete',run.initial?`Required application endpoints are running at ${proof.url}. Start TDD; no tests or build have run.`:`UNTESTED PREVIEW ONLY — ${proof.url}. No acceptance criteria, tests, builds or API contract have been verified. Use normal Start Development before delivery.`,{previewOnly:true,initial:!!run.initial,files:run.files,evidence:[],architecture:await developerBRArchitecture.inspect(run.worktree,run.files),worktree:run.worktree,branch:run.branch,previewUrl:proof.url,serverLogs:proof.serverLogs,summary:run.summary||'Local draft only; tests not run.',canRetry:false});
 }
+async function cumulativeReleaseService(projectId,config,write=false){
+ if(activeProject?.id!==projectId)throw Error('Active project changed.');
+ const token=await getGithubToken(activeProject,write);
+ if(!token)throw Error('GitHub authentication is required for cumulative release integration.');
+ const route=githubRepoInfo(config);
+ if(new URL(route.api).hostname!=='api.github.com')throw Error('Cumulative integration currently requires GitHub Cloud.');
+ return require('../../cumulative-release').createService({owner:config.get('github.owner'),name:config.get('github.repo'),projectKey:validProjectKey(config.get('jira.projectKey')),token,guard:()=>activeProject?.id===projectId});
+}
+async function cumulativeRoleSource(projectId,config,root){
+ const project=await registry.read(projectId),approval=project?.techStackApproval;
+ if(!approval?.sha||!(approval.remoteVerified&&approval.remoteSha===approval.sha||project.techStackPrepared?.remotePushed&&project.techStackPrepared?.sha===approval.sha))return null;
+ const local=await developerGit.repository(root);if(!local.remote)return null;
+ return (await cumulativeReleaseService(projectId,config)).readRelease(root,{approvedStackSha:approval.sha});
+}
+async function verifyCumulativeJiraTransition(config,token,key,transition){
+ if(!/^(done)$/i.test(transition.statusCategory||'')&&!/^(done|completed|closed|resolved)$/i.test(transition.to||''))return;
+ const issue=await jiraReadIssue(config,token,key),labels=issue.fields?.labels||[];
+ if(!labels.some(l=>['atgv-role-ux-designer','atgv-role-software-developer'].includes(l)))return;
+ if(!config.get('github.owner')||!config.get('github.repo'))return;
+ const projectId=activeProject.id,root=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{projectRoot:aiRoot(),githubOwner:config.get('github.owner'),githubRepo:config.get('github.repo')});
+ const service=await cumulativeReleaseService(projectId,config);
+ const verified=await service.verifyIntegrated(root,key);
+ if(!verified&&labels.includes('atgv-role-software-developer'))throw Error('Complete and merge the Developer task branch before closing the Jira task.');
+}
+async function cumulativeTaskRoot(projectId,key,fallback){
+ const local=context.workspaceState.get('atgvAssist.developerStories.'+projectId,{})?.[key];
+ if(!local?.root)return fallback;
+ const candidate=await developerGit.repository(local.root),base=await developerGit.repository(fallback);
+ if(candidate.branch!==require('../../cumulative-release').taskRef(key)||candidate.remote!==base.remote||path.resolve(candidate.root)!==path.resolve(require('../../git-handoff-coordinator').worktreePath(base.root,key))||await developerBR.runGit(candidate.root,'rev-parse','--path-format=absolute','--git-common-dir')!==await developerBR.runGit(base.root,'rev-parse','--path-format=absolute','--git-common-dir'))throw Error('Saved task worktree no longer matches the selected project.');
+ return candidate.root;
+}
 async function committedRoleRepository(projectId,role){
  if(activeProject?.id!==projectId)throw Error('Active project changed; repository reference blocked.');
  const config=effectiveConfig(activeProject),owner=config.get('github.owner'),name=config.get('github.repo');
@@ -6090,7 +6124,9 @@ async function committedRoleRepository(projectId,role){
    return remote;
   }});
  }
- return roleRepository.capture(root,{owner,name,role,driver:developerGit});
+ const integration=await cumulativeRoleSource(projectId,config,root);
+ if(role==='uat-tester'&&!integration)throw Error('The verified cumulative release branch must exist before UAT repository testing.');
+ return roleRepository.capture(root,{owner,name,role,driver:developerGit,integration});
 }
 async function assignedUxBrScope({register,key,issue,self,config,token}){
  const ownership=require('../../br-ownership'),projectKey=validProjectKey(config.get('jira.projectKey'));
@@ -6111,7 +6147,7 @@ async function uxDesignRepository(projectId){
   if(/^The GitHub repository is configured, but no local checkout is selected\.|^No usable project Git checkout\./.test(String(error.message)))return roleRepository.requirementsOnly();
   throw error;
  }
- try{return await roleRepository.capture(root,{owner,name,role:'ux-designer',driver:developerGit,allowLocal:true});}
+ try{return await roleRepository.capture(root,{owner,name,role:'ux-designer',driver:developerGit,allowLocal:true,integration:owner&&name?await cumulativeRoleSource(projectId,config,root):null});}
  catch(error){if(['ROLE_REPOSITORY_ORIGIN','ROLE_REPOSITORY_UNBORN'].includes(error.code))return roleRepository.requirementsOnly();throw error;}
 }
 async function requireSameUxDesignRepository(projectId,source){
@@ -7324,24 +7360,24 @@ async function runDeveloperDeliveryChecks(key){
  requireOpened();requireOnline();
  require('../../architect-stack-approval').requireDeveloperApproval(await registry.read(activeProject.id));
  const root=await architectRepository.resolve(context.workspaceState,activeProject.id,developerGit,{projectRoot:aiRoot(),githubOwner:effectiveConfig(activeProject).get('github.owner'),githubRepo:effectiveConfig(activeProject).get('github.repo')});
- const repo=await developerGit.repository(root);
+ const taskRoot=await cumulativeTaskRoot(activeProject.id,key,root),repo=await developerGit.repository(taskRoot);
  if(!repo.clean||!developerCompletion.branchFor(key,repo.branch)||!repo.sha)throw Error('Checkout a clean committed feature branch for '+key+' before testing.');
  const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
  const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
  const [issue,self]=await Promise.all([requestJson(`${baseAtlassian(config)}/rest/api/3/issue/${encodeURIComponent(key)}?fields=assignee,project`,auth),requestJson(`${baseAtlassian(config)}/rest/api/3/myself`,auth)]);
  if(issue.fields?.project?.key!==validProjectKey(config.get('jira.projectKey'))||!self?.accountId||issue.fields?.assignee?.accountId!==self.accountId)throw Error('Only the assigned Jira developer may run completion checks.');
- const inspection=await developerGit.inspectScripts(root);
+ const inspection=await developerGit.inspectScripts(taskRoot);
  if(!inspection.targets.length||inspection.targets.some(t=>!['test','build'].every(op=>t.scripts.includes(op))||t.installed===false))throw Error('Install project dependencies and configure test and build targets for every application before verifying delivery.');
  const results=[];
  for(const target of inspection.targets){
   for(const operation of ['test','build']){
-   const result=await developerGit.executeLocal(root,{relative:target.relative,operation});
+   const result=await developerGit.executeLocal(taskRoot,{relative:target.relative,operation});
    results.push({target:target.relative,operation,head:result.head,at:result.at,passed:result.passed,logDigest:developerCompletion.digest(result.logs||''),logExcerpt:String(result.logs||'').slice(-1400)});
    if(!result.passed)break;
   }
   if(results.at(-1)?.passed===false)break;
  }
- const after=await developerGit.repository(root);
+ const after=await developerGit.repository(taskRoot);
  if(after.sha!==repo.sha||!after.clean||after.branch!==repo.branch)throw Error('The Git working tree or HEAD changed while running checks. Commit and run the checks again.');
  const record={key,root:repo.root,branch:repo.branch,head:repo.sha,at:new Date().toISOString(),targets:inspection.targets.map(t=>t.relative),results};
  await developerCompletion.saveJson(aiRoot(),key,'verification.json',record);
@@ -7353,10 +7389,11 @@ async function publishDeveloperCompletion(details){
  await require('../../jira-completion-order').assertReady(config,token,key);
  let state=await developerCompletion.readJson(aiRoot(),key,'publication.json')||{};
  if(state.head&&state.head!==repo.sha)throw Error('A different completion attempt exists for this Jira issue. Review the existing record before publishing another revision.');
+ if(details.releaseBranch){const service=await cumulativeReleaseService(activeProject.id,config,true);if(service.base!==details.releaseBranch)throw Error('Release identity changed.');const result=await service.mergeReviewed(repo.root,key,repo.sha);if(!result.merged)throw Error('Jira completion blocked: '+result.reason+' '+result.pr);state={...state,head:repo.sha,releaseBranch:result.base,releaseSha:result.releaseSha};await developerCompletion.saveJson(aiRoot(),key,'publication.json',state);}
  const marker='[ATGV-DELIVERY:'+activeProject.id+':'+key+':'+repo.sha+']';
  const reportArgs={key,issue,repo,files,checks,artifacts,requiredTypes,pr,brLinks,actor:self.displayName||self.accountId,jiraUrl:baseAtlassian(config)+'/browse/'+encodeURIComponent(key)};
  const saved=await developerCompletion.writeReport(aiRoot(),key,developerCompletion.reportMarkdown(reportArgs));
- if(!state.head){state={head:repo.sha,reportPath:saved,createdAt:new Date().toISOString()};await developerCompletion.saveJson(aiRoot(),key,'publication.json',state);}
+ if(!state.reportPath){state={...state,head:repo.sha,reportPath:saved,createdAt:new Date().toISOString()};await developerCompletion.saveJson(aiRoot(),key,'publication.json',state);}
  if(!state.confluenceId&&String(config.get('confluence.spaceKey')||'').trim()){
   const space=await getConfluenceSpace(config,token);
   const title=`ATGV Delivery ${key} - ${activeProject.id} - ${repo.sha.slice(0,12)}`;
@@ -7378,7 +7415,7 @@ async function publishDeveloperCompletion(details){
   const prior=(recent.comments||[]).find(c=>textFromAdf(c.body).includes(marker));
   if(prior?.id)state={...state,jiraCommentId:String(prior.id)};
   else{
-   const content=[marker,`Delivery report for ${key} verified at Git commit ${repo.sha}.`,`GitHub PR: ${pr.html_url}`,`Confluence delivery report: ${state.confluenceUrl||'Not configured; local report saved'}`,`Local project report: ${saved}`].join('\n');
+   const content=[marker,`Delivery report for ${key} verified at Git commit ${repo.sha}.`,`GitHub PR: ${pr.html_url}`,state.releaseBranch?'Integrated release: '+state.releaseBranch+' @ '+state.releaseSha:'Legacy delivery branch',`Confluence delivery report: ${state.confluenceUrl||'Not configured; local report saved'}`,`Local project report: ${saved}`].join('\n');
    const created=await requestJson(jiraUrl+'/comment',{...auth,method:'POST',data:{body:require('../../remote-actions').adf(content)}});
    if(!created?.id)throw Error('Jira did not confirm the comment ID. Check the issue before retrying.');
    state={...state,jiraCommentId:String(created.id)};
@@ -8332,13 +8369,15 @@ async function handleDashboardMessage(msg){
         const reference=require('../../design-source-policy').optionalReference(await uxDesignReferences.readBundle(aiRoot(),key));
         if(reference.sha256!==record.designReferenceHash)throw Error('Design reference changed. Regenerate and approve before publishing.');
         if(!record.repositorySource?.sha||record.repositorySource.repository==='local-project')throw Error('Design approval is local. Connect the configured GitHub project repository and regenerate against its committed revision before publishing frontend code.');
-        await requireSameRoleRepository(projectId,'ux-designer',record.repositorySource);
+        await require('../../jira-completion-order').assertReady(config,token,key);
         const output=require('../../ux-frontend-code').generate(record,record.sourceStoryKey);
         const root=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{projectRoot:aiRoot(),githubOwner:config.get('github.owner'),githubRepo:config.get('github.repo')});
         const repo=await developerGit.repository(root);
         if(config.get('github.owner')&&config.get('github.repo')&&!developerGit.matchesGithubRepo(repo.remote,config.get('github.owner'),config.get('github.repo')))throw Error('Project Git repository does not match configured GitHub origin.');
         const remoteBranch=previouslyPublished?approval.remoteBranch:prepared.branch;
         if(!remoteBranch||await require('../../git-handoff-coordinator').remoteSha(root,remoteBranch)!==approval.sha)throw Error('Approved stack SHA is not verified on the remote branch. Publish the stack before publishing frontend code.');
+        const existingTaskSha=await require('../../git-handoff-coordinator').remoteSha(root,require('../../cumulative-release').taskRef(key));
+        if(!existingTaskSha){const latest=await uxDesignRepository(projectId);if(latest.sha!==record.repositorySource.sha||latest.repository!==record.repositorySource.repository)throw Error('Design source changed. Regenerate and approve against the latest integrated release.');}
         const confirmation=await uiWarning(`Generate and publish ${output.files?Object.keys(output.files).length:0} frontend scaffold files for Jira ${record.sourceBrId?'BR Epic':'Story'} ${output.storyKey} to a remote Git feature branch?\n\nATGV installs locked project dependencies into an isolated task worktree, compiles the component, and runs the stack build and tests before pushing. The generated code contains mock UI only and must be completed by Developers.`,{modal:true},'Generate & Publish UI/UX Code');
         if(confirmation!=='Generate & Publish UI/UX Code'){await dashboard?.webview.postMessage({type:'uxFrontendPublishCancelled',projectId,key});break;}
         await dashboard?.webview.postMessage({type:'uxFrontendPublishProgress',projectId,key,message:'Installing dependencies, compiling and testing the frontend before publication…'});
@@ -8355,9 +8394,14 @@ async function handleDashboardMessage(msg){
           await dashboard?.webview.postMessage({type:'uxFrontendPublishProgress',projectId,key,message:'Frontend build and tests passed. Verifying and publishing the remote Story branch…'});
           return {passed:true,dependencyFiles:storyDependencies.dependencyFiles};
         };
-        const result=await require('../../git-handoff-coordinator').publishDesign({root,storyKey:output.storyKey,designKey:key,designRevision:record.revisionNumber,approvedStackSha:approval.sha,files:output.files,validate:validation});
+        const service=await cumulativeReleaseService(projectId,config,true),integration=await service.ensureRelease(root,approval.sha);
+        if(!existingTaskSha&&record.repositorySource.sha!==integration.sha)throw Error('The release baseline differs from the approved UI/UX source. Regenerate against the integrated release.');
+        const pushOrigins=(await developerBR.runGit(root,'remote','get-url','--push','--all','origin')).split('\n');if(pushOrigins.length!==1||!developerGit.matchesGithubRepo(pushOrigins[0],config.get('github.owner'),config.get('github.repo')))throw Error('Git push origin differs from the configured project.');
+        const result=await require('../../git-handoff-coordinator').publishDesign({root,storyKey:output.storyKey,designKey:key,designRevision:record.revisionNumber,approvedStackSha:approval.sha,files:output.files,integration,validate:validation});
+        const merged=await service.mergeReviewed(root,key,result.remoteSha,{create:true});
+        await notice(merged.merged?'UI/UX contribution merged into '+merged.base+' at '+merged.releaseSha.slice(0,12):'UI/UX PR awaiting integration: '+merged.pr+' · '+merged.reason+'. After review, retry publication or use the GitHub PR.');
         if(activeProject?.id!==projectId)throw Error('Project changed during publication; verify the remote Story branch before proceeding.');
-        await dashboard?.webview.postMessage({type:'uxFrontendPublished',projectId,key,storyKey:output.storyKey,branch:result.branch,sha:result.remoteSha,reused:result.reused});
+        await dashboard?.webview.postMessage({type:'uxFrontendPublished',projectId,key,storyKey:output.storyKey,branch:result.branch,sha:result.remoteSha,reused:result.reused,merged:merged.merged,releaseBranch:merged.base,releaseSha:merged.releaseSha||'',pr:merged.pr,reason:merged.reason||''});
         break;
       }
       case 'uxPipelineDecide':{
@@ -10286,10 +10330,8 @@ async function handleDashboardMessage(msg){
         await require('../../jira-completion-order').assertReady(config,token,key);
         if(String(issue.fields?.status?.statusCategory?.key||'').toLowerCase()==='done')throw Error('Jira issue is already completed; review before starting a new development branch.');
         const roleTask=(issue.fields?.labels||[]).includes('atgv-role-software-developer');
-        const sourceStory=roleTask?require('../../jira-role-eligibility').storyKey(issue,textFromAdf(issue.fields?.description)):key;
-        const existing=roleTask?require('../../git-handoff-coordinator').featureRef(sourceStory):(await developerGit.findLocalStoryBranch(folder,key)||await developerGit.findStoryBranch(folder,key));
-        const branch=existing||developerGit.branchName(key,summary);
-        const choice=await uiWarning(`Start AI development for ${key} (${stackId}) on branch ${branch}? ${roleTask?'The existing remote parent Story branch and UI/UX handoff must be verified; an isolated worktree will be used.':existing?'Existing branch will be resumed.':'A new local feature branch will be created.'} Jira will not be transitioned. AI will prepare a code implementation draft; no application files will be overwritten, committed or pushed automatically.`,{modal:true},'Start AI Development');
+        const branch=require('../../cumulative-release').taskRef(key);
+        const choice=await uiWarning(`Start AI development for ${key} (${stackId}) on branch ${branch}? The approved cumulative release and any UI/UX handoff will be verified. ATGV will create or resume an isolated remote Jira task branch. Jira will not be transitioned. AI will prepare a code implementation draft; no application changes will be overwritten, committed or pushed automatically; the task branch itself is created remotely.`,{modal:true},'Start AI Development');
         if(choice!=='Start AI Development'){await dashboard?.webview.postMessage({type:'devCopilotStartCancelled',key,message:'AI Development cancelled. No branch or files were changed.'});break;}
         const target=await activeAiTarget();
         if(!await askAiSendConsent(`Send Jira ${key}, sanitized committed project source excerpts and linked uploaded design reference evidence to ${target.label} for an implementation draft?`)){await dashboard?.webview.postMessage({type:'devCopilotStartCancelled',key,message:'AI consent declined. No branch or files were changed.'});break;}
@@ -10297,20 +10339,20 @@ async function handleDashboardMessage(msg){
         issue=await claimTaskForRun({projectId:activeProject.id,config,token,key,roleId:'software-developer',register:designRegister,issue});
         const designBrId=require('../../br-ownership').fromKey(designRegister,key);
         if(!designBrId)throw Error('Link this development task to its approved BR before drafting.');
-        const designRepo=await committedRoleRepository(activeProject.id,'software-developer');
+        const service=await cumulativeReleaseService(activeProject.id,config,true),integration=await service.ensureRelease(folder,project.techStackApproval.sha);
+        if(roleTask)await require('../../jira-task-handoff').ensureDeveloperReady({config,token,issue,project,root:folder,aiRoot:aiRoot(),integrationBranch:integration.branch});
+        const result=await service.prepareTask(folder,key,project.techStackApproval.sha);
+        const designRepo=await roleRepository.capture(result.root,{owner:config.get('github.owner'),name:config.get('github.repo'),role:'software-developer',driver:developerGit});
         const designSource=await developerDesignSource(activeProject.id,aiRoot(),designRepo,designRegister,designBrId,[],target);
-        const result=roleTask
-          ?(await require('../../jira-task-handoff').ensureDeveloperReady({config,token,issue,project,root:folder,aiRoot:aiRoot()}),await require('../../git-handoff-coordinator').checkoutDeveloper({root:folder,storyKey:sourceStory}))
-          :existing?await developerGit.resumeBranch(folder,existing):await developerGit.createBranch(folder,key,{summary,base});
         const local=context.workspaceState.get('atgvAssist.developerStories.'+activeProject.id,{})||{};
-        local[key]={branch:result.branch,baseSha:result.baseSha||'',createdAt:new Date().toISOString()};
+        local[key]={branch:result.branch,root:result.root,releaseBranch:result.base,baseSha:result.baseSha||'',createdAt:new Date().toISOString()};
         await context.workspaceState.update('atgvAssist.developerStories.'+activeProject.id,local);
         await dashboard?.webview.postMessage({type:'developerBranch',value:{...result,key,summary}});
         queueProjectActivity([{type:'development_started',subject:key,status:'started',title:summary,revision:result.branch,role:'software-developer'}]);
         const prompt=`Act as a senior developer. Start implementing Jira ${key} for technology stack ${stackId}. Produce a practical development proposal with exact file paths, code examples for key changes and unit tests, plus a sequence of small commits. The draft must be suitable for developer review, never claim files were written or tests passed. Summarize security and integration implications. Jira summary: ${summary}. Jira requirement: ${textFromAdf(issue.fields?.description||'').slice(0,14000)}. Repository branch: ${result.branch}. Use the committed source evidence below. Do not invent file contents or design details.\n${designSource.guide}`;
         const answer=await aiAnswer(target,prompt,28000);
         await dashboard?.webview.postMessage({type:'devCopilotAI',value:{key,action:'start',text:String(answer).slice(0,28000),model:target.label,branch:result.branch}});
-        await dashboard?.webview.postMessage({type:'devCopilotStartResult',value:{key,branch:result.branch,base,stackId,readyTest:readiness.readyTest}});
+        await dashboard?.webview.postMessage({type:'devCopilotStartResult',value:{key,branch:result.branch,base:result.base,stackId,readyTest:readiness.readyTest}});
         break;
       }
       case 'devRepositoryStatus':{
@@ -10363,6 +10405,7 @@ async function handleDashboardMessage(msg){
         const available=await jiraAvailableTransitions(effectiveConfig(activeProject),token,key);
         const target=available.find(t=>t.id===String(msg.transitionId));if(!target)throw Error('Select a valid transition.');
         const yes=await uiWarning(`Transition Jira ${key} to ${target.to} using ${target.name}?`,{modal:true},'Update Jira');if(yes!=='Update Jira')break;
+        await verifyCumulativeJiraTransition(effectiveConfig(activeProject),token,key,target);
         const result=await jiraMove(effectiveConfig(activeProject),token,key,msg.transitionId,msg.expectedUpdated);
         await dashboard?.webview.postMessage({type:'developerJiraAction',value:result});queueProjectActivity([{type:'jira_status_changed',subject:key,status:result.status,title:'Jira task transitioned',revision:String(msg.expectedUpdated||''),role:'software-developer'}]);await notice('Jira moved: '+key+' → '+result.status);break;
       }
@@ -10370,13 +10413,16 @@ async function handleDashboardMessage(msg){
         requireOpened();require('../../architect-stack-approval').requireDeveloperApproval(activeProject);requireOnline();const folder=context.workspaceState.get('atgvAssist.localRepo.'+activeProject.id);if(!folder)throw Error('Choose a repository first.');
         const key=developerGit.jiraKey(msg.key),yes=await uiWarning(`Push the currently checked-out committed branch for ${key} to origin?`,{modal:true},'Push Story');if(yes!=='Push Story')break;
         const config=effectiveConfig(activeProject),token=await getGithubToken(activeProject,true);if(!token)throw Error('GitHub authentication required. Test the selected authentication method in Settings.');
-        const result=await developerGit.pushStory(folder,key,{token,owner:config.get('github.owner'),name:config.get('github.repo')});await dashboard?.webview.postMessage({type:'developerExecution',operation:'push',value:{message:'Pushed '+result.branch,head:result.sha}});break;
+        const taskRoot=await cumulativeTaskRoot(activeProject.id,key,folder);
+        const result=await developerGit.pushStory(taskRoot,key,{token,owner:config.get('github.owner'),name:config.get('github.repo')});await dashboard?.webview.postMessage({type:'developerExecution',operation:'push',value:{message:'Pushed '+result.branch,head:result.sha}});break;
       }
       case 'devStoryPR':{
         requireOpened();require('../../architect-stack-approval').requireDeveloperApproval(activeProject);requireOnline();const key=developerGit.jiraKey(msg.key),folder=context.workspaceState.get('atgvAssist.localRepo.'+activeProject.id);if(!folder)throw Error('Choose a repository first.');
-        const repo=await developerGit.repository(folder),prefix='feature/'+key.toLowerCase();if(!(repo.branch===prefix||repo.branch.startsWith(prefix+'-')))throw Error('Checkout the Jira-linked branch first.');
+        const taskRoot=await cumulativeTaskRoot(activeProject.id,key,folder),repo=await developerGit.repository(taskRoot),prefix='feature/'+key.toLowerCase();if(!(repo.branch===prefix||repo.branch.startsWith(prefix+'-')))throw Error('Checkout the Jira-linked branch first.');
         if(!repo.clean)throw Error('Commit your changes before creating a PR.');
         const config=effectiveConfig(activeProject),token=await getGithubToken(activeProject,true);if(!token)throw Error('GitHub authentication required.');
+        const cumulative=context.workspaceState.get('atgvAssist.developerStories.'+activeProject.id,{})?.[key]?.releaseBranch;
+        if(cumulative){const service=await cumulativeReleaseService(activeProject.id,config,true);if(cumulative!==service.base)throw Error('Task release identity changed.');const yes=await uiWarning('Create reviewed task PR into '+service.base+'?',{modal:true},'Create Task PR');if(yes!=='Create Task PR')break;const pr=await service.openPr(taskRoot,key,repo.sha);await dashboard?.webview.postMessage({type:'developerExecution',operation:'PR',value:{message:'Task PR: '+pr.html_url}});break;}
         const owner=config.get('github.owner'),{route}=githubRepoInfo(config);
         const existing=await requestJson(`${route}/pulls?state=open&head=${encodeURIComponent(owner+':'+repo.branch)}`,{token,headers:{Accept:'application/vnd.github+json'}});
         if(Array.isArray(existing)&&existing.length){await dashboard?.webview.postMessage({type:'developerExecution',operation:'PR',value:{message:'Existing PR: '+existing[0].html_url}});break;}
@@ -11099,6 +11145,7 @@ async function handleDashboardMessage(msg){
            if(!selected)throw Error('No permitted Jira transition to '+target+'. Available: '+(transitions.map(t=>t.to).join(', ')||'none'));
            const accepted=await uiWarning('Move '+key+' from '+String(issue.fields?.status?.name||'current status')+' to '+selected.to+' in Jira?',{modal:true},'Move Jira Issue');
            if(accepted!=='Move Jira Issue')throw Error('Cancelled; no Jira changes made.');
+           await verifyCumulativeJiraTransition(config,token,key,selected);
            const result=await jiraMove(config,token,key,selected.id,String(msg.expectedUpdated));
            await dashboard?.webview.postMessage({type:'pmJiraTransitionResult',projectId,success:true,...result});
          }catch(error){

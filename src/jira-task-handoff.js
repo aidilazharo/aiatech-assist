@@ -22,7 +22,7 @@ async function uiuxTaskForStory({config,token,story,issue}){
  if(result.nextPageToken&&!result.isLast)throw Error('More than 100 related UI/UX tasks exist. Narrow the Story before proceeding.');
  return (result.issues||[]).filter(item=>item.fields?.project?.key===projectKey&&sameStory(item,story,!isLegacy));
 }
-async function ensureDeveloperReady({config,token,issue,project,root,aiRoot}){
+async function ensureDeveloperReady({config,token,issue,project,root,aiRoot,integrationBranch}){
  const role=require('./jira-role-eligibility');
  role.requireRole(issue,'software-developer',validProjectKey(config.get('jira.projectKey')));
  if(!Array.isArray(issue.fields?.labels)||!issue.fields.labels.includes('atgv-role-software-developer'))return null;
@@ -32,11 +32,17 @@ async function ensureDeveloperReady({config,token,issue,project,root,aiRoot}){
  const tasks=await uiuxTaskForStory({config,token,story,issue});
  if(tasks.length>1)throw Error('Multiple UI/UX role tasks for one Story require reviewed design reconciliation.');
  if(tasks.length){
+  if(integrationBranch){
+   if(tasks[0].fields?.status?.statusCategory?.key!=='done')throw Error('The prerequisite UI/UX Jira task must be completed after its reviewed code merge.');
+   const remote=await verifyDeveloperHandoff({root,storyKey:story,designKey:tasks[0].key,approvedStackSha:approval.sha,integrationBranch});
+   return {storyKey:story,branch:remote.branch,sha:remote.sha,designRequired:true,designKey:tasks[0].key};
+  }
   const ux=await read(aiRoot,tasks[0].key);
   if(ux.status!=='approved'||ux.sourceStoryKey!==story)throw Error('The parent Story UI/UX design is not yet approved.');
   const remote=await verifyDeveloperHandoff({root,storyKey:story,designKey:ux.key,designRevision:ux.revisionNumber,approvedStackSha:approval.sha});
   return {storyKey:story,branch:remote.branch,sha:remote.sha,designRequired:true,designKey:ux.key};
  }
+ if(integrationBranch)return {storyKey:story,branch:integrationBranch,designRequired:false};
  const backend=await publishBackendStory({root,storyKey:story,approvedStackSha:approval.sha});
  return {storyKey:story,branch:backend.branch,sha:backend.sha,designRequired:false};
 }

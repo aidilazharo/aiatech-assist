@@ -70,8 +70,8 @@ async function verifyDesignFiles(root,sha,meta){
  if(designContentSha(entries)!==meta.contentSha)throw Error('Approved frontend source checksum mismatch. UI/UX reapproval or restoration is required.');
  return true;
 }
-async function publishDesign({root,storyKey,designKey,designRevision,approvedStackSha,files,validate=async()=>({passed:false,reason:'No build/test validation was supplied.'})}){
- const repo=await assertRepo(root),branch=featureRef(storyKey),worktree=worktreePath(repo,storyKey);
+async function publishDesign({root,storyKey,designKey,designRevision,approvedStackSha,files,integration=null,validate=async()=>({passed:false,reason:'No build/test validation was supplied.'})}){
+ const repo=await assertRepo(root),branch=featureRef(integration?designKey:storyKey),worktree=worktreePath(repo,integration?designKey:storyKey);
  if(!JIRA.test(String(designKey||''))||!Number.isInteger(designRevision)||designRevision<1)throw Error('Approved UI/UX design identity required.');
  const entries=Object.entries(files||{});if(!entries.length||entries.length>150)throw Error('No frontend source files to publish.');
  for(const [name,content] of entries)if(!/^src\/atgv-design\/[A-Za-z0-9/_-]+\.(?:tsx|ts|js|d\.ts|css|json|md)$/.test(name)||name.includes('..')||typeof content!=='string'||content.length>200000)throw Error('Frontend publication contains an unsafe file.');
@@ -89,7 +89,8 @@ async function publishDesign({root,storyKey,designKey,designRevision,approvedSta
   }
   throw Error('A remote feature branch already exists with different design or Developer changes. Use reviewed change control.');
  }
- const base=await approvedBase(repo,approvedStackSha);
+ const base=integration?{sha:checkSha(integration.sha),source:integration.branch}:await approvedBase(repo,approvedStackSha);
+ if(integration){if(await remoteSha(repo,integration.branch)!==base.sha)throw Error('Release changed before design publication. Refresh design source.');await git(repo,'merge-base','--is-ancestor',approvedStackSha,base.sha);}
  const existingLocal=await git(repo,'show-ref','--verify','refs/heads/'+branch).then(()=>true,()=>false);
  if(existingLocal)throw Error('Local feature branch already exists. Review the interrupted publication before retrying.');
  if(await fs.lstat(worktree).then(()=>true,e=>e.code==='ENOENT'?false:Promise.reject(e)))throw Error('Task worktree already exists. Inspect the previous attempt before retrying.');
@@ -133,15 +134,15 @@ async function publishDesign({root,storyKey,designKey,designRevision,approvedSta
  if(await remoteSha(repo,branch)!==head)throw Error('GitHub branch publish did not verify against the local commit.');
  return {branch,remoteSha:head,reused:false,worktree,baseSha:base.sha,baseSource:base.source};
 }
-async function verifyDeveloperHandoff({root,storyKey,designKey,designRevision,approvedStackSha}){
- const repo=await assertRepo(root),branch=featureRef(storyKey),sha=await remoteSha(repo,branch);
+async function verifyDeveloperHandoff({root,storyKey,designKey,designRevision,approvedStackSha,integrationBranch}){
+ const repo=await assertRepo(root),branch=integrationBranch||featureRef(storyKey),sha=await remoteSha(repo,branch);
  if(!sha)throw Error('UI/UX code has not been published to a remote Story branch.');
  await git(repo,'fetch','--no-tags','origin','refs/heads/'+branch+':refs/remotes/origin/'+branch);
  const name=`src/atgv-design/${String(storyKey).toLowerCase()}/manifest.json`;
  const raw=await git(repo,'show',sha+':'+name).catch(()=>'');
  if(!raw)throw Error('Remote Story branch has no UI/UX handoff manifest.');
  const meta=JSON.parse(raw);
- if(meta.storyKey!==storyKey||meta.designKey!==designKey||meta.designRevision!==designRevision||meta.approvedStackSha!==approvedStackSha)throw Error('Published frontend branch does not match the approved design and stack.');
+ if(meta.storyKey!==storyKey||meta.designKey!==designKey||(designRevision!=null&&meta.designRevision!==designRevision)||meta.approvedStackSha!==approvedStackSha)throw Error('Published frontend branch does not match the approved design and stack.');
  await verifyDesignFiles(repo,sha,meta);
  // Verify that later Developer commits did not silently replace the original
  // approval manifest along with its source checksum.

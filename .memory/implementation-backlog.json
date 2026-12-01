@@ -3,7 +3,7 @@
   "kind": "atgv-active-implementation-backlog",
   "scope": "extension",
   "baseline": "dde45b08ac21a690f3d9ebf6a8fb569373535615",
-  "updated": "2026-11-30",
+  "updated": "2026-12-01",
   "purpose": "Single active source-only list of remaining implementation and verification tasks. Historical documents are evidence, not competing task queues.",
   "priorityDefinitions": {
     "P0": "Release, security, data-integrity or core workflow blocker",
@@ -807,6 +807,22 @@
         "src/visual-evidence-store.js",
         "src/developer-diagnostic-report.js",
         "test/visual-evidence-store.test.js"
+      ]
+    },
+    {
+      "id": "GIT-CUMULATIVE-001",
+      "priority": "P1",
+      "area": "cross-role Git integration",
+      "title": "Complete and verify cumulative Jira-driven release orchestration",
+      "status": "verification_pending",
+      "acceptance": [
+        "Run live multi-user GitHub/Jira integration and full regression/VSIX tests for per-ticket UI/UX publication, Developer isolated task branches and reviewed merges; verify merge recovery and stale/divergent branch protection.",
+        "Integrate legacy whole-BR development, Solution Architect and remaining code-producing roles into per-task release publication; verify approvals and Jira completion gates across all entry points.",
+        "Introduce explicit Jira release identity/rollover for successive releases, approved final production merge/deployment, and safe cleanup of merged task branches without invalidating remote completion evidence."
+      ],
+      "dependsOn": [],
+      "sources": [
+        "2026-12-01 user request: cumulative A, A+B, A+B+C, A+B+C+D integration"
       ]
     },
     {
