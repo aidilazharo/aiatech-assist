@@ -3,7 +3,8 @@
 # Preflight validates runtime, SQLite, Git identity and GitHub CLI before testing.
 # Configuration errors stop without AI repair or artifact cleanup.
 # Dedicated checkouts ONLY: uncommitted tracked and untracked work is discarded.
-# Sync both main branches, delete old generated artifacts/logs, build/test once.
+# Sync both main branches, clean transient build outputs/logs, build/test once.
+# Verified local packages live in each checkout's release/local/; official tracked release files stay untouched.
 # Success: save verified VSIX, source ZIP and checksums locally; GitHub Actions alone publishes official releases.
 # Failure: one Codex repair, push verified source only, then exit. Keep the script outside both checkouts.
 # Stop at the first failed test group; repair once, then exit.
@@ -68,6 +69,63 @@ assert choose([parse(repo, make_issue(data, False))], {}) is None
 assert choose([first], {env['user_group_key'](first):{'status':'PENDING_RELEASE'}}) is None
 assert choose([first], {env['user_group_key'](first):{'attempts':3}}) is None
 print("User issue schema, cross-repository grouping and approval tests: PASS")
+# Exercise local release replacement without touching live checkouts or GitHub.
+import os
+import shutil
+import tempfile
+from pathlib import Path
+local_env = {'os': os, 'shutil': shutil, 'tempfile': tempfile, 'Path': Path,
+             'hashlib': hashlib, 're': re, 'checkout_git': lambda *args: '',
+             'log': lambda *args: None}
+def test_fail(message):
+    raise RuntimeError(message)
+local_env['fail'] = test_fail
+for node in tree.body:
+    if isinstance(node, ast.FunctionDef) and node.name in {'sha', 'copy', 'publish_local_set', 'clean_legacy_packages'}:
+        exec(compile(ast.Module(body=[node], type_ignores=[]), '<local-release-tests>', 'exec'), local_env)
+with tempfile.TemporaryDirectory() as directory:
+    base = Path(directory)
+    checkout = base / 'checkout'
+    checkout.mkdir()
+    assets = base / 'assets'
+    assets.mkdir()
+    old = assets / 'atgv-aiatech-assist-0.1.66.vsix'
+    new = assets / 'atgv-aiatech-assist-0.1.67.vsix'
+    sidecar = assets / 'vsix.sha256'
+    old.write_bytes(b'old')
+    new.write_bytes(b'new')
+    sidecar.write_bytes(b'checksum')
+    publish = local_env['publish_local_set']
+    publish(checkout, (old, sidecar))
+    local = checkout / 'release' / 'local'
+    official = checkout / 'release' / 'official.txt'
+    official.write_text('official')
+    try:
+        publish(checkout, (new, assets / 'missing.zip'))
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError('Missing asset accepted')
+    assert (local / old.name).read_bytes() == b'old'
+    publish(checkout, (new, sidecar))
+    assert not (local / old.name).exists() and (local / new.name).read_bytes() == b'new'
+    assert official.read_text() == 'official'
+    local_env['checkout_git'] = lambda *args: 'release/local/tracked'
+    try:
+        publish(checkout, (old, sidecar))
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError('Tracked destination accepted')
+    assert (local / new.name).read_bytes() == b'new'
+    local_env['BASE'] = base
+    legacy = base / old.name
+    legacy.write_bytes(b'legacy')
+    unrelated = base / 'other.zip'
+    unrelated.write_bytes(b'unrelated')
+    local_env['clean_legacy_packages']()
+    assert not legacy.exists() and unrelated.exists()
+print("Local release isolation, replacement, failure preservation and legacy cleanup tests: PASS")
 CHECK_PY
     exit 0
 fi
@@ -276,6 +334,51 @@ def copy(src,dst):
         if sha(src)!=sha(p): fail('Copy checksum mismatch')
         os.replace(p,dst)
     finally: p.unlink(missing_ok=True)
+
+# Replace the dedicated ignored local release set only after all files are copied and checked.
+def publish_local_set(checkout, assets):
+    root = checkout / 'release'
+    dest = root / 'local'
+    if root.is_symlink() or dest.is_symlink():
+        fail('Unsafe local release directory: '+str(dest))
+    root.mkdir(exist_ok=True)
+    if dest.exists() and not dest.is_dir():
+        fail('Local release path is not a directory: '+str(dest))
+    if checkout_git(checkout, 'ls-files', '--', 'release/local'):
+        fail('Local release path contains tracked files: '+str(dest))
+    names = [asset.name for asset in assets]
+    if len(names) != len(set(names)) or not names:
+        fail('Invalid local release asset set')
+    if dest.exists() and any(p.is_symlink() or not p.is_file() or not re.fullmatch(
+            r'(?:atgv-aiatech-assist-\d+\.\d+\.\d+\.vsix|ATGV-AIATECH-Assist-v\d+\.\d+\.\d+-Source\.zip|tech-stacks-skills-\d+\.\d+\.\d+-source\.zip|(?:vsix|source|library-source)\.sha256)', p.name) for p in dest.iterdir()):
+        fail('Unexpected content in local release directory: '+str(dest))
+    with tempfile.TemporaryDirectory(prefix='.atgv-local-', dir=root) as temp:
+        stage = Path(temp) / 'next'
+        stage.mkdir()
+        for asset in assets:
+            if asset.is_symlink() or not asset.is_file() or not asset.stat().st_size:
+                fail('Missing or unsafe local release asset: '+str(asset))
+            copy(asset, stage / asset.name)
+        previous = Path(temp) / 'previous'
+        moved = False
+        try:
+            if dest.exists():
+                os.replace(dest, previous)
+                moved = True
+            os.replace(stage, dest)
+        except BaseException:
+            if moved and not dest.exists():
+                os.replace(previous, dest)
+            raise
+    log('Verified local artifact set: '+str(dest))
+
+# Remove legacy parent-folder packages only after both replacement sets are verified.
+def clean_legacy_packages():
+    pattern = r'(?:atgv-aiatech-assist-\d+\.\d+\.\d+\.vsix|ATGV-AIATECH-Assist-v\d+\.\d+\.\d+-Source\.zip|tech-stacks-skills-\d+\.\d+\.\d+-source\.zip|(?:vsix|source|library-source)\.sha256)'
+    for f in BASE.iterdir():
+        if f.is_file() and not f.is_symlink() and re.fullmatch(pattern, f.name):
+            f.unlink()
+            log('Removed legacy parent-folder artifact: '+str(f))
 
 # Remove common credential patterns from diagnostic text.
 def redact(text):
@@ -669,12 +772,11 @@ def save_verified_extension(pkg, source, output):
     checksum = RUN / 'vsix.sha256'
     checksum.write_text(sha(output) + '  ' + output.name + '\n', encoding='ascii')
     require_remote(REPO, source)
-    for asset in (output, checksum, archive, source_checksum):
-        copy(asset, BASE / asset.name)
     with zipfile.ZipFile(output) as z:
         built=json.loads(z.read('extension/package.json'))
     revision=built.get('atgvBuild',{}).get('revision','')
     if revision and not re.fullmatch(r'[A-Z]{1,12}',revision): fail('Invalid extension revision suffix')
+    publish_local_set(REPO, (output, checksum, archive, source_checksum))
     log('Local verified extension: v' + pkg['version'] + ('.'+revision if revision else '') + ' | ' + source)
     log('Official publication is handled by GitHub Actions; no package commit or local tag created.')
 
@@ -720,14 +822,13 @@ def build_cmd(*args,**kwargs):
 def clean_generated():
     # Dedicated output locations only. Never recursively delete source fixtures,
     # dependencies, arbitrary directories or remote release assets.
-    roots={BASE,REPO.parent,REPO/'release',REPO/'dist',LIB_REPO/'dist'}
+    # Preserve both last-known-good local release sets and legacy parent outputs until success.
+    roots={REPO/'dist',LIB_REPO/'dist'}
     for root in roots:
         if root.is_symlink(): fail('Unsafe artifact directory: '+str(root))
         if not root.is_dir(): continue
         for f in root.iterdir():
             if f.is_file() and not f.is_symlink() and (re.fullmatch(r'(?:atgv-aiatech-assist[^/]*|ATGV-AIATECH-Assist-v[^/]*-Source|tech-stacks-skills[^/]*|vsix|source|library-source|build-atgv-release[^/]*)\.(?:vsix|zip|sha|sha256|log)',f.name)):
-                # Tracked release artifacts are replaced only at successful publication.
-                if root==REPO/'release' and capture('git','ls-files','--error-unmatch','--',str(f.relative_to(REPO)),check=False).returncode==0: continue
                 f.unlink();log('Deleted old generated artifact: '+str(f))
     for f in LOGROOT.iterdir():
         if f==LOG or f.is_symlink(): continue
@@ -744,7 +845,7 @@ def clean_generated():
 
 # Audit, test, package and verify the extension.
 def build_extension(pkg):
-    output=REPO.parent/f'{pkg["name"]}-{pkg["version"]}.vsix'
+    output=RUN/f'{pkg["name"]}-{pkg["version"]}.vsix'
     if output.exists() or output.is_symlink(): fail('Expected new VSIX path is not empty: '+str(output))
     build_cmd('npm', 'install', '--ignore-scripts', '--no-save', '--no-package-lock', '--no-audit', '--no-fund', '--prefer-offline')
     build_cmd('git', 'diff', '--check')
@@ -758,7 +859,7 @@ def build_extension(pkg):
         # Compatibility with older runner versions that write /tmp/atgv-test-*.
         # Their summarized failures are already captured in the session log.
     try:
-        build_cmd('npm','run','package',timeout=TEST_TIMEOUT,env=dict(ENV,ATGV_TEST_FAIL_FAST='1',TMPDIR=str(RUN)))
+        build_cmd('npm','run','package',timeout=TEST_TIMEOUT,env=dict(ENV,ATGV_TEST_FAIL_FAST='1',TMPDIR=str(RUN),ATGV_VSIX_OUTPUT_DIR=str(RUN)))
     finally:
         merge_test_logs(tmp)
     try:
@@ -793,7 +894,7 @@ def build_library(source):
         build_cmd('npm','run','build',cwd=folder,timeout=TEST_TIMEOUT)
     prefix='tech-stacks-skills-'+version
     archive=RUN/(prefix+'-source.zip')
-    build_cmd('git','archive','--format=zip','--prefix='+prefix+'/', '-o',str(archive),source,cwd=c)
+    build_cmd('git','archive','--format=zip','--prefix='+prefix+'/', '-o',str(archive),source,'--','.',':(exclude)release',':(exclude)release/**',':(exclude)release-artifacts',':(exclude)release-artifacts/**',cwd=c)
     extracted=RUN/'library-extracted';extracted.mkdir()
     try:
         with zipfile.ZipFile(archive) as z:
@@ -818,8 +919,7 @@ def build_library(source):
 def save_verified_library(source, result):
     version, archive, checksum = result
     require_remote(LIB_REPO, source)
-    copy(archive, BASE / archive.name)
-    copy(checksum, BASE / 'library-source.sha256')
+    publish_local_set(LIB_REPO, (archive, checksum))
     log('Local verified Library: v' + version + ' | ' + source)
 
 
@@ -1199,6 +1299,7 @@ try:
     if checkout_git(LIB_REPO,'status','--porcelain','--untracked-files=all'): fail('Unexpected Library changes during successful build; no publication.')
     save_verified_extension(pkg, ext_source, output)
     save_verified_library(lib_source, lib_result)
+    clean_legacy_packages()
     log('SUCCESS: both builds verified locally; session complete.')
     if REPAIR_STATE.is_file() and not REPAIR_STATE.is_symlink(): REPAIR_STATE.unlink()
     # Retain the current successful audit log; the next run cleans old ATGV logs.

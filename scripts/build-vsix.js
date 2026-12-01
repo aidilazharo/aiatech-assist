@@ -4,7 +4,8 @@ const {python} = require('./python-runtime');
 const path = require('node:path');
 const root = path.join(__dirname, '..');
 const pkg = require(path.join(root, 'package.json'));
-const target = path.join(root, '..', `${pkg.name}-${pkg.version}.vsix`);
+const outputDir = process.env.ATGV_VSIX_OUTPUT_DIR || path.join(root, '..');
+const target = path.resolve(outputDir, `${pkg.name}-${pkg.version}.vsix`);
 for (const [name, args] of [
     [process.execPath, [path.join(__dirname, 'generate-ui-theme.js'), '--check']],
     ['python', [path.join(__dirname, 'package-vsix.py')]],

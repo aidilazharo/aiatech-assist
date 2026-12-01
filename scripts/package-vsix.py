@@ -1,6 +1,6 @@
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
-import json, zipfile, re, subprocess, tempfile, hashlib
+import json, zipfile, re, subprocess, tempfile, hashlib, os
 from datetime import datetime, timezone
 
 root=Path(__file__).resolve().parent.parent
@@ -84,7 +84,8 @@ for name in files:
         content_types.append(f'<Override PartName={quoteattr("/extension/"+name)} ContentType="text/plain" />')
 content_types.append('</Types>')
 types='\n'.join(content_types)+'\n'
-output=root.parent/f'{pkg["name"]}-{semver}.vsix'
+output=Path(os.environ.get('ATGV_VSIX_OUTPUT_DIR', str(root.parent))).resolve()/f'{pkg["name"]}-{semver}.vsix'
+output.parent.mkdir(parents=True, exist_ok=True)
 # Keep source files untouched. The build-only optimizers emit only modified
 # production assets to this isolated staging folder; all others are packaged
 # byte-for-byte from source. Node packages never enter the VSIX.

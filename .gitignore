@@ -30,3 +30,7 @@
 # Editor and platform files
 .DS_Store
 /.vscode/
+
+# Verified local server packages (official tracked release assets are separate).
+/release/local/
+/release/.atgv-local-*/
