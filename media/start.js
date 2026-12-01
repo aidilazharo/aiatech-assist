@@ -5767,6 +5767,64 @@ $('pullLibraryFiles').addEventListener('click',()=>{
 $('viewExtensionRelease').addEventListener('click',()=>send('viewExtensionRelease'));
 $('viewLibraryRelease').addEventListener('click',()=>send('viewLibraryRelease'));
 
+
+// Keep Settings inputs intact while opening the read-only unified issue log.
+let issueLogsReturnView='settings',issueLogsRequest=0,issueLogsRows=[];
+function refreshIssueLogs(){
+ const requestId=++issueLogsRequest;
+ $('issueLogsRefresh').disabled=true;
+ $('issueLogsStatus').textContent='Loading open and closed reports from both repositories…';
+ $('issueLogsSources').replaceChildren();
+ issueLogsRows=[];renderIssueLogs();
+ send('getIssueLogs',{requestId});
+}
+// Render only host-validated metadata; never interpret GitHub issue content as markup.
+function renderIssueLogs(){
+ const search=$('issueLogsSearch').value.trim().toLowerCase(),filter=$('issueLogsFilter').value,repository=$('issueLogsRepository').value;
+ const rows=issueLogsRows.filter(row=>(filter==='all'||filter===row.statusCode)&&(repository==='all'||repository===row.repository)&&
+   (!search||[row.number,row.repository,row.errorCode,row.category,row.version,row.platform,row.status,row.screen].join(' ').toLowerCase().includes(search)));
+ const target=$('issueLogsRows');target.replaceChildren();
+ $('issueLogsCount').textContent=rows.length+' of '+issueLogsRows.length+' reported issues';
+ for(const row of rows){
+  const tr=document.createElement('tr'),number=document.createElement('td'),button=document.createElement('button');
+  button.type='button';button.className='secondary';button.textContent='#'+row.number;button.title='Open issue in GitHub';
+  button.addEventListener('click',()=>send('openReportedIssue',{repository:row.repository,number:row.number}));
+  number.append(button);tr.append(number);
+  cell(tr,row.repository);cell(tr,row.errorCode+' · '+row.category+(row.screen?' · '+row.screen:''));
+  cell(tr,row.version+' · '+row.platform);
+  const statusCell=document.createElement('td'),badge=document.createElement('span');
+  badge.className='issue-logs-state';badge.dataset.state=row.statusCode;badge.textContent=row.status;statusCell.append(badge);tr.append(statusCell);
+  cell(tr,row.updatedAt?new Date(row.updatedAt).toLocaleString():'—');target.append(tr);
+ }
+ if(!rows.length){
+  const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=6;
+  td.textContent=$('issueLogsRefresh').disabled?'Loading…':'No matching reports.';tr.append(td);target.append(tr);
+ }
+}
+$('settingsLogs').addEventListener('click',()=>{
+ issueLogsReturnView=view==='project'?'project':'settings';
+ setView('issueLogs');refreshIssueLogs();
+});
+$('issueLogsBack').addEventListener('click',()=>{issueLogsRequest++;$('issueLogsRefresh').disabled=false;setView(issueLogsReturnView);$('settingsLogs').focus();});
+$('issueLogsRefresh').addEventListener('click',refreshIssueLogs);
+$('issueLogsSearch').addEventListener('input',renderIssueLogs);
+$('issueLogsFilter').addEventListener('change',renderIssueLogs);
+$('issueLogsRepository').addEventListener('change',renderIssueLogs);
+window.addEventListener('message',event=>{
+ const m=event.data||{};
+ if(m.type!=='issueLogsResult'||m.requestId!==issueLogsRequest||view!=='issueLogs')return;
+ $('issueLogsRefresh').disabled=false;
+ issueLogsRows=Array.isArray(m.rows)?m.rows:[];
+ const sources=$('issueLogsSources');sources.replaceChildren();
+ for(const source of m.sources||[]){
+  const p=document.createElement('p');p.className='muted';
+  p.textContent=source.repository+' — '+(source.status==='ok'?source.count+' reports':source.status==='partial'?'Partial results ('+source.count+'): '+source.message:source.message);
+  sources.append(p);
+ }
+ $('issueLogsStatus').textContent=m.error?'Unable to load issue logs. Retry or check GitHub connection.':(m.sources||[]).every(s=>s.status==='ok')?'All accessible reports loaded.':'Some repository data could not be loaded. Results may be incomplete.';
+ renderIssueLogs();
+});
+
 $('settingsBack').addEventListener('click',()=>{if(roleSettingsDirty){status('Save role settings before leaving Settings.',true);return;}if(workspaceOpened)navigate('overview');else{spaces=[];showGate();}});
 $('settingsSpaceSearch').addEventListener('click',()=>{
   const query=read('settingsSpaceQuery');

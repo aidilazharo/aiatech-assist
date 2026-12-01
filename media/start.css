@@ -3464,3 +3464,18 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
  #settingsView #githubForm .github-settings-toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}
  #projectView #roleSettingsSection .role-settings-list{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* Unified issue logs: responsive, read-only table and status filters. */
+#issueLogsView .view-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.issue-logs-sources{margin:8px 0 14px;overflow-wrap:anywhere}
+.issue-logs-sources p{margin:4px 0}
+.issue-logs-filters{display:grid;grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr));gap:12px;align-items:end}
+.issue-logs-filters input,.issue-logs-filters select{width:100%;min-width:0}
+.issue-logs-table-wrap{overflow:auto;max-width:100%;border:1px solid var(--vscode-panel-border);border-radius:6px}
+.issue-logs-table{width:100%;min-width:680px;border-collapse:collapse;text-align:left}
+.issue-logs-table th,.issue-logs-table td{padding:8px 10px;border-bottom:1px solid var(--vscode-panel-border);vertical-align:middle;overflow-wrap:anywhere}
+.issue-logs-table td:nth-child(2){max-width:240px}
+.issue-logs-state{display:inline-block;font-weight:600;white-space:nowrap}
+.issue-logs-state[data-state="closed"]{color:var(--vscode-testing-iconPassed,var(--vscode-foreground))}
+.issue-logs-state[data-state="pending"],.issue-logs-state[data-state="review"]{color:var(--vscode-editorWarning-foreground,var(--vscode-foreground))}
+@media(max-width:650px){.issue-logs-filters{grid-template-columns:1fr}}

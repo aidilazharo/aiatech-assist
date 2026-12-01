@@ -137,6 +137,7 @@ const myWorkRoleSkillRouter=require('../../my-work-role-skill-router');
 const {SelfImprovement}=require('../../self-improvement');
 const idleImprovement=require('../../idle-improvement');
 const selfImprovementView=require('../../self-improvement-view');
+const githubIssueLogs=require('../../github-user-issue-logs');
 const copilotRepairSdk=require('../../copilot-repair-sdk');
 const jiraControl=require('../../jira-change-control');
 const jiraDuplicates=require('../../jira-duplicate-cleanup');
@@ -7529,6 +7530,22 @@ async function handleDashboardMessage(msg){
         break;
       }
       case 'openIssueReport':openIssueReport(String(msg.screen||''),msg.notification);break;
+      case 'getIssueLogs':{
+        const requestId=msg.requestId,panel=dashboard;
+        if(!Number.isSafeInteger(requestId)||requestId<1)break;
+        try{
+          const result=await githubIssueLogs.load({getToken:()=>githubIssueAccessToken({interactive:false})});
+          if(dashboard===panel)await panel?.webview.postMessage({type:'issueLogsResult',requestId,...result});
+        }catch{
+          if(dashboard===panel)await panel?.webview.postMessage({type:'issueLogsResult',requestId,error:true,rows:[],sources:[]});
+        }
+        break;
+      }
+      case 'openReportedIssue':{
+        const url=githubIssueLogs.issueUrl(msg.repository,msg.number);
+        if(url)await vscode.env.openExternal(vscode.Uri.parse(url));
+        break;
+      }
       case 'architectStopInstall':{
         if(architectInstallAbort){architectInstallAbort.abort();await dashboard?.webview.postMessage({type:'architectStackProgress',projectId:activeProject?.id,message:'Stopping the current dependency installation. Previous failed versions remain recorded.'});}
         break;

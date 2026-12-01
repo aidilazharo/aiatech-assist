@@ -1125,6 +1125,18 @@ def repair_user_issue(key, reports, state, pkg, source, lib_source):
         require_remote(REPO, candidate)
         log('USER_ISSUE_FIX_PUSHED: ' + candidate + '; awaiting official verified release.')
         for member in reports:
+            # Publish a maintainer-controlled status label for the read-only Settings Logs page.
+            try:
+                repository = member['repository']
+                labels = json.loads(val('gh', 'label', 'list', '--repo', repository, '--search', 'atgv-pending-release',
+                                        '--limit', '20', '--json', 'name', cwd=BASE))
+                if not any(label.get('name') == 'atgv-pending-release' for label in labels):
+                    must('gh', 'label', 'create', 'atgv-pending-release', '--repo', repository, '--color', 'D4A72C',
+                         '--description', 'Verified ATGV fix awaiting official release', cwd=BASE)
+                must('gh', 'issue', 'edit', str(member['number']), '--repo', repository,
+                     '--add-label', 'atgv-pending-release', cwd=BASE)
+            except Exception:
+                log('USER_ISSUES: pending-release label unavailable.')
             try:
                 must('gh', 'issue', 'comment', str(member['number']), '--repo', member['repository'], '--body',
                      'Verified fix committed to main: https://github.com/' + EXT + '/commit/' + candidate +
