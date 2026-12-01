@@ -820,7 +820,8 @@
       "acceptance": [
         "Run live multi-user GitHub/Jira integration and full regression/VSIX tests for per-ticket UI/UX publication, Developer isolated task branches and reviewed merges; verify merge recovery and stale/divergent branch protection.",
         "Integrate legacy whole-BR development, Solution Architect and remaining code-producing roles into per-task release publication; verify approvals and Jira completion gates across all entry points.",
-        "Introduce explicit Jira release identity/rollover for successive releases, approved final production merge/deployment, and safe cleanup of merged task branches without invalidating remote completion evidence."
+        "Introduce explicit Jira release identity/rollover for successive releases, approved final production merge/deployment, and safe cleanup of merged task branches without invalidating remote completion evidence.",
+        "Verify UI/UX and Developer completion fail closed without verified GitHub merge, including recovery from a deleted merged task branch through exact PR history. Production release, rollover and remaining code-producing role paths are still pending."
       ],
       "dependsOn": [],
       "sources": [
@@ -836,7 +837,8 @@
       "acceptance": [
         "Verify live BA-approved migration and dependency-label publication/readback, native blocking links, independent BR parallel execution, cross-BR dependency inheritance, reopened prerequisites and concurrent users.",
         "Verify remaining legacy whole-BR paths and external Jira workflow validators, orphan reconciliation, cross-project dependency visibility, and full regression/VSIX build; maintain chronological BR identity anchors when BRs are retired or removed.",
-        "Verify cumulative reviewed task merges under parallel BR execution, release-scoped combined regression, QA/UAT approval and production release gates; preserve independent branches and never overwrite parallel changes."
+        "Verify cumulative reviewed task merges under parallel BR execution, release-scoped combined regression, QA/UAT approval and production release gates; preserve independent branches and never overwrite parallel changes.",
+        "Verify generic Jira editor transition gating, role-step task auto-claim, and assigned-user live roster checks with real accounts. Content edits must be saved separately before advancing tracked Jira status."
       ],
       "dependsOn": [],
       "sources": [

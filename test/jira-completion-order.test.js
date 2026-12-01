@@ -79,3 +79,12 @@ test('missing dependency visibility blocks even completed downstream chain; inde
  const r=fixture();r[1].dependsOn=['OTHER-999'];assert.equal(get(r,'APP-11').completionBlocked,true);assert.equal(get(r,'APP-12').completionBlocked,true);assert.equal(get(r,'APP-21').completionBlocked,false);
  assert.throws(()=>order.validatePlan(r,[]),/not visible/);
 });
+
+test('every tracked issue advancement uses the same live dependency gate; reopening remains possible',async()=>{
+ const order=require('../src/jira-completion-order'),issue={key:'APP-10',fields:{issuetype:{name:'Task'}}};const calls=[];
+ const gate=async(c,t,key)=>{calls.push(key);throw Error('blocked');};
+ await assert.rejects(order.assertTransitionReady({},'token',issue,{to:'Development',statusCategory:'indeterminate'},gate),/blocked/);
+ await assert.rejects(order.assertTransitionReady({},'token',issue,{to:'Done',statusCategory:'done'},gate),/blocked/);
+ await order.assertTransitionReady({},'token',issue,{to:'To Do',statusCategory:'new'},gate);
+ assert.deepEqual(calls,['APP-10','APP-10']);
+});

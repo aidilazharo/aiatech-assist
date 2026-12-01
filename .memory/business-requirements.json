@@ -32,6 +32,11 @@
       "id": "BR-INLINE-PROGRESS-0001",
       "status": "accepted",
       "decision": "Independent BR preparation uses only session-scoped in-webview operation progress, full-width green section and overall bars, an animated circular spinner and safe cancellation. Remove routine Archive draft, View BR details, Map source with AI and Edit discovery answer selector from the workflow. Preserve auto mapping, necessary retry and missing-question recovery, ownership, review and publication safeguards. Archive remains available through the authorized overview trash icon."
+    },
+    {
+      "id": "BR-EXECUTION-GATES-0001",
+      "status": "accepted",
+      "decision": "Generic Jira editor and role ticket actions must honor live completion-order gating; supported role starts claim exactly one eligible Jira task. Tracked content edits and advancing status are separate operations so gates see saved content. UI/UX, Developer and explicitly atgv-code-change tasks require verified Git integration before Jira completion, including deleted merged branch recovery by exact PR evidence. Local evidence verification is not Jira completion."
     }
   ]
 }

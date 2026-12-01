@@ -53,3 +53,11 @@ test('a stale branch or missing independent approval cannot integrate',async()=>
  assert.equal((await f.service.mergeReviewed('/repo','APP-1',B,{create:true})).merged,false);
  await assert.rejects(f.service.verifyIntegrated('/repo','APP-1',{required:true}),/not merged/);
 });
+
+test('a deleted merged task branch retains verifiable PR evidence but an unmerged task does not',async()=>{
+ const f=fixture(),branch=taskRef('APP-1');f.branches[branch]=B;f.reviews.push({user:{id:2},state:'APPROVED',commit_id:B});
+ await f.service.mergeReviewed('/repo','APP-1',B,{create:true});delete f.branches[branch];
+ assert.equal((await f.service.verifyIntegrated('/repo','APP-1',{required:true})).head,B);
+ await assert.rejects(f.service.verifyIntegrated('/repo','APP-2',{required:true}),/No published contribution/);
+ f.branches[f.base]=A;await assert.rejects(f.service.verifyIntegrated('/repo','APP-1',{required:true}),/does not match/);
+});

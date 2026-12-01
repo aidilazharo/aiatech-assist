@@ -15,7 +15,7 @@ function changedFields(live,draft){
  if(draft.description!==richTextValue(live.fields?.description))fields.description=adf(draft.description);
  return fields;
 }
-async function save({config,token,key,expectedUpdated,draft,read=draft?.fieldValues!==undefined?jiraReadIssueAllFields:jiraReadIssue,metadata=jiraIssueFieldMetadata,transitions=jiraAvailableTransitions,request=requestJson}){
+async function save({config,token,key,expectedUpdated,draft,read=draft?.fieldValues!==undefined?jiraReadIssueAllFields:jiraReadIssue,metadata=jiraIssueFieldMetadata,transitions=jiraAvailableTransitions,request=requestJson,beforeTransition=async(issue,transition)=>require('./jira-completion-order').assertTransitionReady(config,token,issue,transition)}){
  validIssueKey(key);
  const projectKey=validProjectKey(config.get('jira.projectKey'));
  if(!key.startsWith(projectKey+'-'))throw Error('Issue is outside the configured Jira project.');
@@ -43,6 +43,9 @@ async function save({config,token,key,expectedUpdated,draft,read=draft?.fieldVal
   const options=await transitions(config,token,key);
   transition=options.find(x=>x.id===clean.transitionId);
   if(!transition)throw Error('Selected Jira workflow transition is no longer available. Refresh and choose a valid status.');
+  // Check before the first mutation, including combined content/status edits.
+  await beforeTransition(latest,transition);
+  if(contentChanged&&require('./jira-completion-order').executionTransition(transition)&&require('./jira-completion-order').tracked(latest))throw Error('Save content changes first, refresh the Jira issue, then move status so dependency readiness is rechecked against the saved revision.');
  }
  if(!contentChanged&&!transition)return {key,changed:false,contentChanged:false,statusChanged:false,issue:latest,remoteDigest:remoteFingerprint(latest),summary:String(latest.fields?.summary||''),description:richTextValue(latest.fields?.description),status:String(latest.fields?.status?.name||'')};
  const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};

@@ -156,12 +156,22 @@ function createService({owner,name,projectKey,token,request=api.githubRequest,gi
  async function verifyIntegrated(root,key,{required=false}={}){
   const release=await readRelease(root,{required}),branch=taskRef(key);
   if(!release)return null;
-  const sha=await branchSha(branch);
-  if(!sha){if(required)throw Error('No published contribution for '+key+'; integrate its task branch first.');return null;}
-  await fetchBranch(root,branch,sha);
-  const pr=await findPr(branch,sha);
-  if(!pr?.merged_at||!await ancestor(root,sha,release.sha))throw Error('Task '+key+' is not merged into '+base+'. Review and integrate the task PR before completion.');
-  return {branch,base,head:sha,releaseSha:release.sha,pr:pr.html_url};
+  let sha=await branchSha(branch),pr;
+  if(sha){await fetchBranch(root,branch,sha);pr=await findPr(branch,sha);}
+  else{
+   // A deleted merged feature branch is not missing delivery evidence. Verify
+   // the exact merged PR and its head ancestry from the release itself.
+   const rows=ok(await call('GET','/pulls?state=closed&head='+encodeURIComponent(owner+':'+branch)+'&base='+encodeURIComponent(base)+'&per_page=100'),200,'Read merged task history');
+   if(!Array.isArray(rows)||rows.length>=100)throw Error('Task PR history needs reconciliation.');
+   const merged=rows.filter(p=>p.merged_at&&p.head?.ref===branch&&p.base?.ref===base&&String(p.head?.repo?.full_name||'').toLowerCase()===repo.name.toLowerCase()&&String(p.base?.repo?.full_name||'').toLowerCase()===repo.name.toLowerCase()&&SHA.test(p.head?.sha||''));
+   if(merged.length>1)throw Error('Multiple merged task revisions; reconcile the exact delivery before completion.');
+   if(!merged.length){if(required)throw Error('No published contribution for '+key+'; integrate its task branch first.');return null;}
+   pr=merged[0];sha=pr.head.sha;
+  }
+  if(!pr?.merged_at||!Number.isSafeInteger(pr.number)||pr.number<1)throw Error('Task '+key+' is not merged into '+base+'. Review and integrate the task PR before completion.');
+  const verified=ok(await call('GET','/pulls/'+pr.number),200,'Verify merged task PR');
+  if(verified.merged!==true||verified.head?.sha!==sha||verified.head?.ref!==branch||verified.base?.ref!==base||String(verified.head?.repo?.full_name||'').toLowerCase()!==repo.name.toLowerCase()||String(verified.base?.repo?.full_name||'').toLowerCase()!==repo.name.toLowerCase()||!await ancestor(root,sha,release.sha))throw Error('Merged task evidence does not match current integration; reconcile before completion.');
+  return {branch,base,head:sha,releaseSha:release.sha,pr:verified.html_url};
  }
  return {base,readRelease,ensureRelease,prepareTask,openPr,mergeReviewed,verifyIntegrated};
 }

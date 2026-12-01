@@ -106,7 +106,12 @@ async function claimTaskForRun({projectId,config,token,key,roleId,register,issue
  if(!self?.accountId)throw Error('Jira account identity unavailable.');
  const existing=String(issue.fields?.assignee?.accountId||'');
  if(existing&&existing!==self.accountId)throw Error('This Jira task is assigned to another user.');
- if(existing===self.accountId){if(current.assigneeId!==self.accountId)throw Error('Jira assignment changed. Refresh before running.');return issue;}
+ if(existing===self.accountId){
+  if(current.assigneeId!==self.accountId)throw Error('Jira assignment changed. Refresh before running.');
+  const roster=await myWorkPresence.readRoster(config,token,projectKey);
+  if(!pmJiraAssignment.rosterCandidates(roster.rows,role.name).some(u=>u.accountId===self.accountId))throw Error('Verified SDLC role membership is required.');
+  if(activeProject?.id!==projectId)throw Error('Project changed.');return issue;
+ }
  if(current.assigneeId)throw Error('Jira assignment changed. Refresh before running.');
  const scope=ownership.roleTree(register,ownership.fromKey(register,key),roleId);
  const [root,roster,permissions,users]=await Promise.all([jiraReadIssue(config,token,scope.rootKey),myWorkPresence.readRoster(config,token,projectKey),requestJson(base+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+'&permissions=ASSIGN_ISSUES',auth),requestJson(base+'/rest/api/3/user/assignable/search?issueKey='+encodeURIComponent(key)+'&maxResults=1000',auth)]);
@@ -6088,14 +6093,15 @@ async function cumulativeRoleSource(projectId,config,root){
  return (await cumulativeReleaseService(projectId,config)).readRelease(root,{approvedStackSha:approval.sha});
 }
 async function verifyCumulativeJiraTransition(config,token,key,transition){
- if(!/^(done)$/i.test(transition.statusCategory||'')&&!/^(done|completed|closed|resolved)$/i.test(transition.to||''))return;
+ const order=require('../../jira-completion-order');
+ if(!order.completionTransition(transition))return;
  const issue=await jiraReadIssue(config,token,key),labels=issue.fields?.labels||[];
- if(!labels.some(l=>['atgv-role-ux-designer','atgv-role-software-developer'].includes(l)))return;
- if(!config.get('github.owner')||!config.get('github.repo'))return;
+ const codeTask=labels.some(l=>['atgv-role-ux-designer','atgv-role-software-developer','atgv-code-change'].includes(l));
+ if(!codeTask)return;
+ if(!config.get('github.owner')||!config.get('github.repo'))throw Error('Connect the project GitHub repository and integrate the code contribution before completing this Jira task.');
  const projectId=activeProject.id,root=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{projectRoot:aiRoot(),githubOwner:config.get('github.owner'),githubRepo:config.get('github.repo')});
  const service=await cumulativeReleaseService(projectId,config);
- const verified=await service.verifyIntegrated(root,key);
- if(!verified&&labels.includes('atgv-role-software-developer'))throw Error('Complete and merge the Developer task branch before closing the Jira task.');
+ await service.verifyIntegrated(root,key,{required:true});
 }
 async function cumulativeTaskRoot(projectId,key,fallback){
  const local=context.workspaceState.get('atgvAssist.developerStories.'+projectId,{})?.[key];
@@ -8480,9 +8486,10 @@ async function handleDashboardMessage(msg){
         const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
         if(!token)throw Error('Connect Jira in Settings before generating a design.');
         const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
-        const [issue,self]=await Promise.all([requestJson(`${baseAtlassian(config)}/rest/api/3/issue/${encodeURIComponent(key)}?fields=summary,description,status,assignee,project,updated,parent,labels,issuetype`,auth),requestJson(`${baseAtlassian(config)}/rest/api/3/myself`,auth)]);
+        const self=await requestJson(`${baseAtlassian(config)}/rest/api/3/myself`,auth);
+        const issue=await claimTaskForRun({projectId:activeProject.id,config,token,key,roleId:'ux-designer'});
         if(issue.fields?.project?.key!==validProjectKey(config.get('jira.projectKey')))throw Error('Jira ticket is outside this project.');
-        if(!self?.accountId||issue.fields?.assignee?.accountId!==self.accountId)throw Error('Assign this Jira ticket to yourself before generating wireframes or mockups.');
+        if(!self?.accountId||issue.fields?.assignee?.accountId!==self.accountId)throw Error('Jira task assignment changed.');
         require('../../br-ownership').requireTask(await currentPublishedRoleRegister(activeProject.id),issue,'ux-designer');
         if(String(issue.fields?.status?.statusCategory?.key||'').toLowerCase()==='done')throw Error('This Jira ticket is already Done. Reopen it in Jira before starting new design work.');
         const registered=await currentPublishedRoleRegister(activeProject.id),approved=designProposals.approvedInputs(registered);
@@ -8740,7 +8747,7 @@ async function handleDashboardMessage(msg){
           const managed=Object.entries(register.synced||{}).find(([,item])=>item?.key===key);
           const before=await jiraReadIssue(config,token,key);
           if(managed)verifyLinkedJiraIdentity(register,config,managed[0],before);
-          const result=await jiraItemEditor.save({config,token,key,expectedUpdated:msg.expectedUpdated,draft:{summary:msg.summary,description:msg.description,transitionId:msg.transitionId,fieldValues:msg.fieldValues??{}}});
+          const result=await jiraItemEditor.save({config,token,key,expectedUpdated:msg.expectedUpdated,draft:{summary:msg.summary,description:msg.description,transitionId:msg.transitionId,fieldValues:msg.fieldValues??{}},beforeTransition:async(issue,transition)=>{await require('../../jira-completion-order').assertTransitionReady(config,token,issue,transition);await verifyCumulativeJiraTransition(config,token,key,transition);if(activeProject?.id!==projectId)throw Error('Project changed before Jira update.');}});
           let updated=register,brWarning='';
           if(result.changed&&managed){
             try{
@@ -13728,6 +13735,7 @@ async function handleDashboardMessage(msg){
       case 'roleStepLoadScope':{
         requireOpened();
         const roles=(await workState(registry,activeProject.id)).roles;
+        if(msg.start===true){requireOnline();const projectId=activeProject.id,config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);await claimTaskForRun({projectId,config,token,key:developerGit.jiraKey(msg.scopeId),roleId:String(msg.roleId||'')});}
         const result=await roleStepEngine.overview(registry,activeProject.id,roles,msg.scopeId||'project');
         await dashboard?.webview.postMessage({type:'roleStepScopeLoaded',scopeId:result.scopeId,roleSteps:result});
         break;
@@ -13759,14 +13767,27 @@ async function handleDashboardMessage(msg){
       }
       case 'roleStepAction':{
         requireOpened();
-        const roles=(await workState(registry,activeProject.id)).roles;
+        const projectId=activeProject.id,roles=(await workState(registry,projectId)).roles;
+        if(!roles.some(role=>role.id===msg.roleId))throw Error('Selected role is not enabled.');
+        const scope=String(msg.scopeId||'');
+        const config=effectiveConfig(activeProject),projectKey=String(config.get('jira.projectKey')||'').toUpperCase();
         if(msg.roleId==='uat-tester'){
-          const projectId=activeProject.id;
           await committedRoleRepository(projectId,'uat-tester');
-          const assigned=await assignedUatScope(projectId,String(msg.scopeId||''),{claim:true});
+          const assigned=await assignedUatScope(projectId,scope,{claim:true});
           if(msg.kind==='set-status'&&msg.status==='verified')msg={...msg,reviewer:assigned.self.displayName||assigned.self.accountId};
-        }
-        await roleStepEngine.update(registry,activeProject.id,roles,msg);
+        }else if(projectKey&&scope.startsWith(projectKey+'-')){
+          requireOnline();const key=developerGit.jiraKey(scope),token=await getAtlassianToken(activeProject);
+          const issue=await claimTaskForRun({projectId,config,token,key,roleId:msg.roleId});
+          if(msg.kind==='set-status'&&msg.status==='verified'){
+            await require('../../jira-completion-order').assertReady(config,token,key);
+            // Local evidence verification is not a Jira status transition.
+            const self=await requestJson(baseAtlassian(config)+'/rest/api/3/myself',{token,basicEmail:String(config.get('jira.email')||'').trim()});
+            if(!self?.accountId||issue.fields?.assignee?.accountId!==self.accountId)throw Error('Jira task assignment changed.');
+            msg={...msg,reviewer:self.displayName||self.accountId};
+          }
+        }else if(scope!=='project'&&!/^BR-[0-9]{1,12}$/.test(scope))throw Error('Select a Jira task from the active project.');
+        if(activeProject?.id!==projectId)throw Error('Project changed.');
+        await roleStepEngine.update(registry,projectId,roles,msg);
         await refreshDashboard();
         break;
       }

@@ -196,6 +196,12 @@ function validatePlan(rows,proposal,dependencies=[]){
  return [...updates].map(([key,label])=>({key,label}));
 }
 async function liveRows(config,token){const rows=[];const {scanProject}=require('./jira-project-inventory');const result=await scanProject({config,token,projectKey:config.get('jira.projectKey'),repairRoleLabels:false,onPage:p=>rows.push(...p.issues)});if(result.cancelled||result.truncated)throw Error('Complete Jira inventory required before changing work.');return rows;}
+// Reopening/backlog transitions remain available so blockers can be repaired.
+function executionTransition(transition){return /^(done|indeterminate)$/i.test(transition?.statusCategory||'')||/^(done|completed|closed|resolved|in progress|in development|testing|in review)$/i.test(transition?.to||'');}
+function completionTransition(transition){return /^done$/i.test(transition?.statusCategory||'')||/^(done|completed|closed|resolved)$/i.test(transition?.to||'');}
+async function assertTransitionReady(config,token,issue,transition,ready=assertReady){
+ if(tracked(issue)&&executionTransition(transition))return ready(config,token,issue.key);
+}
 async function assertReady(config,token,key){const rows=await liveRows(config,token);const row=project(rows).find(r=>r.key===key);if(!row)throw Error('Jira issue is not visible in the selected project.');if(row.completionBlocked)throw Error(key+' is blocked: '+row.completionBlockers.join('; '));return row;}
 // Publish approved changes using atomic add/remove operations; leave unrelated labels unchanged.
 async function publish(config,token,rows,proposal,shouldContinue=()=>true,dependencies=[]){
@@ -226,4 +232,4 @@ async function publish(config,token,rows,proposal,shouldContinue=()=>true,depend
  if(updates.some(u=>labels(observed.get(u.key)||{}).join()!==u.label)||approved.some(d=>!rawLabels(observed.get(d.blockedKey)||{}).includes(d.label)))throw Error('Jira publication needs reconciliation. Refresh Jira.');
  validatePlan(after,[]);return updates.length;
 }
-module.exports={tracked,labels,legacyLabels,needsLabel,done,parse,compare,scopeIndex,planContext,lifecycleRank,lifecycleConflicts,directDependencies,validateDependencies,project,validatePlan,liveRows,assertReady,publish};
+module.exports={tracked,labels,legacyLabels,needsLabel,done,parse,compare,scopeIndex,planContext,lifecycleRank,lifecycleConflicts,directDependencies,validateDependencies,project,validatePlan,liveRows,assertReady,executionTransition,completionTransition,assertTransitionReady,publish};

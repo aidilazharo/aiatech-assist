@@ -4554,7 +4554,7 @@ function renderRoleJiraIssues(items,incomplete=false){
     open.setAttribute('aria-label',`Open or edit design for Jira ${item.key}`);
     open.addEventListener('click',()=>openUxDesignForIssue(item.key));cell.append(open);
    }
-   if(individual&&item.mine&&item.completionBlocked===false&&!designer){const run=document.createElement('button');run.type='button';run.className='secondary';run.textContent='Open Task';run.addEventListener('click',()=>{if(developer){selectDeveloperTicket(item.key);return;}selectedRoleStepScope=item.key;roleStepScopedData=null;$('roleStepScope').value=item.key;send('roleStepLoadScope',{scopeId:item.key});$('roleStepFlow')?.scrollIntoView({behavior:'smooth',block:'start'});});cell.append(run);}
+   if(individual&&(item.mine||item.unassigned&&!developer)&&claimAllowed&&!designer){const run=document.createElement('button');run.type='button';run.className='secondary';run.textContent='Open Task';run.addEventListener('click',()=>{if(developer){selectDeveloperTicket(item.key);return;}selectedRoleStepScope=item.key;roleStepScopedData=null;$('roleStepScope').value=item.key;send('roleStepLoadScope',{scopeId:item.key,roleId:selectedRole,start:true});$('roleStepFlow')?.scrollIntoView({behavior:'smooth',block:'start'});});cell.append(run);}
    return cell;
   }}
  ],{label:'Jira issues for '+visibleRoleLabel(roleData.roles.find(r=>r.id===selectedRole)||{label:'My Work'}),pageSize:5,sortKey:'key',pinFirst:selectedRole==='ux-designer'?(item=>item.mine):undefined,onRowClick:item=>openJiraIssueModal(item.key)});

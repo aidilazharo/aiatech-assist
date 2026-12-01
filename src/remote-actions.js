@@ -347,7 +347,8 @@ async function jiraMove(config, token, key, transitionId, expectedUpdated) {
     if (!selected)
         throw Error('Selected Jira workflow transition is no longer available.');
     const order=require('./jira-completion-order');
-    if (order.tracked(current) && (/^(done|indeterminate)$/i.test(selected.statusCategory)||/^(done|completed|closed|resolved|in progress|in development|testing|in review)$/i.test(selected.to))) await order.assertReady(config,token,key);
+    if(current.fields?.project?.key!==validProjectKey(config.get('jira.projectKey')))throw Error('Jira issue is outside the selected project.');
+    await order.assertTransitionReady(config,token,current,selected);
     await requestJson(`${baseAtlassian(config)}/rest/api/3/issue/${encodeURIComponent(key)}/transitions`, { ...jiraAuth(config, token), method: 'POST', data: { transition: { id: selected.id } } });
     return { key, transition: selected.name, status: selected.to };
 }
