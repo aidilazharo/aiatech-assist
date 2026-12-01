@@ -161,7 +161,15 @@ button:focus-visible{outline:2px solid var(--vscode-focusBorder,#649ed2);outline
 #workView .pm-metric strong{font-size:25px;line-height:1.2;font-variant-numeric:tabular-nums}
 #workView .pm-metric span{font-size:12px;font-weight:600}
 #workView .pm-metric small{font-size:10px;line-height:1.4}
-#workView .pm-dashboard-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#workView .pm-dashboard-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+#workView .pm-dashboard-collapse{padding:0}
+#workView .pm-dashboard-collapse>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;font-size:15px;font-weight:700;cursor:pointer;list-style:none;outline-offset:-3px}
+#workView .pm-dashboard-collapse>summary::-webkit-details-marker{display:none}
+#workView .pm-dashboard-collapse>summary::after{content:'▸';color:var(--vscode-descriptionForeground);flex:none}
+#workView .pm-dashboard-collapse[open]>summary::after{content:'▾'}
+#workView .pm-dashboard-collapse[open]>summary{border-bottom:1px solid var(--atgv-line)}
+#workView .pm-dashboard-collapse>.pm-collapse-body{padding:12px 16px}
+#workView .pm-dashboard-collapse>.pm-collapse-body>p:first-child{margin-top:0}
 #workView .pm-panel{padding:17px 20px;border:1px solid var(--atgv-line);border-radius:10px;background:var(--atgv-surface);min-width:0;margin:0 0 14px}
 #workView .pm-panel h3{font-size:15px;margin:0 0 8px}
 #workView .pm-panel-title{margin-bottom:10px}

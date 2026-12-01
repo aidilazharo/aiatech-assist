@@ -66,3 +66,16 @@ test('PM My Work connects to shared project-scoped Jira scan, DataTables and gov
  assert.match(css,/#workView\.role-pm-dashboard>#pmDailyCockpit:not\(\.hidden\)/);
  assert.match(css,/#workView \.pm-dashboard-grid/);
 });
+
+test('PM action queue and delivery progress panels are collapsed by default and independently expandable',()=>{
+ for(const [title,body] of [['pmQueueTitle','pmActionQueue'],['pmProgressTitle','pmDeliveryProgress']]){
+  const start=host.indexOf('<details class="pm-panel pm-dashboard-collapse" aria-labelledby="'+title+'">');
+  assert.ok(start>=0,title+' must start as a closed native details panel');
+  const panel=host.slice(start,host.indexOf('</details>',start));
+  assert.ok(panel.includes('<summary id="'+title+'">'));
+  assert.ok(panel.includes('id="'+body+'"'));
+  assert.doesNotMatch(panel.slice(0,panel.indexOf('>')),/\bopen\b/);
+  if(title==='pmProgressTitle')assert.ok(panel.includes('id="pmMilestones"'));
+ }
+ assert.match(css,/#workView \.pm-dashboard-grid\{[^}]*align-items:start/);
+});
