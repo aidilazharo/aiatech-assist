@@ -135,6 +135,27 @@
   const result=resolveIssueRole(item);
   return result.status==='conflict'?'Needs role review':roles[result.id]||'Not specified';
  }
+ // Parent roles are display-only: derive them from actual linked descendants.
+ function displayRoles(rows){
+  const byKey=new Map(rows.map(row=>[row.key,row])),children=new Map();
+  for(const row of rows)for(const parent of new Set([row.parentKey,row.sourceStoryKey].filter(Boolean))){
+   if(parent!==row.key&&byKey.has(parent)){if(!children.has(parent))children.set(parent,[]);children.get(parent).push(row.key);}
+  }
+  return rows.map(row=>{
+   const direct=resolveIssueRole(row);
+   if(direct.status==='conflict'||direct.id)return {...row,roleName:roleName(row),roleNames:[roleName(row)]};
+   if(!/^(epic|business requirements?|features?|(?:user )?stor(?:y|ies))$/i.test(row.type||row.issueType||''))return {...row,roleName:'Not specified',roleNames:['Not specified']};
+   const visited=new Set([row.key]),queue=[row.key],ids=new Set();
+   for(let i=0;i<queue.length;i++)for(const key of children.get(queue[i])||[]){
+    if(visited.has(key))continue;visited.add(key);
+    const child=byKey.get(key);if(/^(epic|business requirements?)$/i.test(child.type||child.issueType||''))continue;
+    const role=resolveIssueRole(child);if(role.id)ids.add(role.id);
+    queue.push(key);
+   }
+   const names=[...ids].map(id=>roles[id]).sort();
+   return {...row,roleName:names.length?names.join(', '):'Shared / no role tasks',roleNames:names.length?names:['Shared / no role tasks']};
+  });
+ }
  // Active Jira inventory must never resurrect a missing Epic from a local
  // completed snapshot. Retain the underlying approved BR and audit history.
  // Absence is only meaningful after a complete, successful project scan.
@@ -154,5 +175,5 @@
  function roleRows(rows,roleId){const keys=new Set(),byKey=new Map(rows.map(r=>[r.key,r]));for(const r of rows){if(r.taskRole===roleId||resolveIssueRole(r).id===roleId||r.roleScopes?.[roleId]?.count>0){keys.add(r.key);for(const key of r.roleScopes?.[roleId]?.keys||[])keys.add(key);}}
 const queue=[...keys];for(let i=0;i<queue.length;i++){const r=byKey.get(queue[i]);if(!r)continue;for(const key of [r.parentKey,r.sourceStoryKey,r.publishedRootKey,...(r._brRefs||[]).map(ref=>ref.rootKey)])if(byKey.has(key)&&!keys.has(key)){keys.add(key);queue.push(key);}}
 return rows.filter(r=>keys.has(r.key));}
- return {brFromSummary,unlinkedEpics,combine,roleFromType,resolveIssueRole,roleName,projectRows,activeGroups,roleRows};
+ return {brFromSummary,unlinkedEpics,combine,roleFromType,resolveIssueRole,roleName,displayRoles,projectRows,activeGroups,roleRows};
 });
