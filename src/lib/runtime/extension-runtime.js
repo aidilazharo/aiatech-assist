@@ -76,14 +76,25 @@ async function refreshPublishedRoleRegister(projectId,{config,token,register,ite
  let previous=publishedMemory.get(memoryKey)||{};
  try{previous={...previous,...jiraLocalStore.publishedSnapshots(registry,projectId,{site,projectKey})};}catch(error){report('Published BR SQLite history unavailable: '+error.message);}
  const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
+ let independentRoots=[],independentWarnings=[];
+ try{
+  const independent=await openIndependentBACycles(projectId,{publishedRootsOnly:true});
+  independentRoots=independent.roots||[];independentWarnings=independent.warnings||[];
+ }catch(error){independentWarnings.push('Independent BR publication journal: '+String(error.message||error).slice(0,240));}
+ if(activeProject?.id!==projectId)throw Error('Project changed during independent BR verification.');
+ const independentById=new Map(independentRoots.map(row=>[row.id,row]));
+ const verifyMarker=(id,issue)=>{
+  const independent=independentById.get(id);
+  return independent?issue.key===independent.key&&issue.labels?.includes(independent.marker):issue.labels?.includes(jiraScopedMarker(register,config,id))||issue.labels?.includes(jiraMarker(config,id))||issue.labels?.includes(jiraMarker(config,id,projectId));
+ };
  const result=await livePublishedBR.collect({register,items,projectKey,previous,accountId,targetEpic,
-  verifyMarker:(id,issue)=>issue.labels?.includes(jiraScopedMarker(register,config,id))||issue.labels?.includes(jiraMarker(config,id))||issue.labels?.includes(jiraMarker(config,id,projectId)),
+  verifyMarker,
   readIssue:key=>requestJson(site+'/rest/api/3/issue/'+encodeURIComponent(key)+'?fields=*all&expand=names',auth),
   shouldContinue:()=>activeProject?.id===projectId});
  if(activeProject?.id!==projectId)throw Error('Project changed during published BR verification.');
  publishedMemory.set(memoryKey,{...previous,...Object.fromEntries(result.snapshots.map(s=>[s.epic,s]))});
  try{jiraLocalStore.publishedSnapshots(registry,projectId,{site,projectKey,snapshots:result.snapshots});}catch(error){report('Published BR SQLite save unavailable: '+error.message);}
- return {register:livePublishedBR.project(register,result.snapshots),warnings:result.warnings};
+ return {register:livePublishedBR.project(register,result.snapshots),warnings:[...independentWarnings,...result.warnings],independentRoots};
 }
 async function currentPublishedRoleRegister(projectId){
  return (await refreshPublishedRoleRegister(projectId)).register;
@@ -1953,7 +1964,7 @@ async function claimBADocumentOwnership(msg){
  try{
   check();
   const settings=await getRoleSettings(registry,projectId);
-  if(!settings.enabled.includes('business-analyst'))throw Error('Business Analyst is disabled for this project.');
+  if(!publishedRootsOnly&&!settings.enabled.includes('business-analyst'))throw Error('Business Analyst is disabled for this project.');
   const backend=await ownershipBackend();
   if(backend.scope!=='jira-confluence')throw Error('Connect Jira and Confluence to take document ownership.');
   const snapshot=await backend.client.list();
@@ -7584,11 +7595,11 @@ function hasActiveProjectProcess(id){
 }
 const baNewRequests=new Set();
 const baIndependentWorkspaceRequests=new Set();
-async function openIndependentBACycles(projectId,{createImmediately=false,openUpload=false,overviewOnly=false,openPageId='',deleteRecord=null}={}){
+async function openIndependentBACycles(projectId,{createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,openPageId='',deleteRecord=null}={}){
  requireOpened();
  if(activeProject?.id!==projectId)throw Error('Project changed. Reopen Business Analyst My Work.');
- if(!overviewOnly&&baIndependentWorkspaceRequests.has(projectId))throw Error('The independent BR workspace is already open.');
- if(!overviewOnly)baIndependentWorkspaceRequests.add(projectId);
+ if(!overviewOnly&&!publishedRootsOnly&&baIndependentWorkspaceRequests.has(projectId))throw Error('The independent BR workspace is already open.');
+ if(!overviewOnly&&!publishedRootsOnly)baIndependentWorkspaceRequests.add(projectId);
  const epoch=activationEpoch;
  const check=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed during independent BR work.');};
  try{
@@ -7607,7 +7618,7 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
       latestConfig.get('jira.email')!==config.get('jira.email')||latestConfig.get('jira.projectKey')!==config.get('jira.projectKey')||
       latestConfig.get('confluence.spaceKey')!==config.get('confluence.spaceKey')||latestConfig.get('confluence.spaceId')!==config.get('confluence.spaceId'))
     throw Error('Project connection changed. Reopen the independent BR workspace.');
-   if(!(await getRoleSettings(registry,projectId)).enabled.includes('business-analyst'))throw Error('Business Analyst is disabled for this project.');
+   if(!publishedRootsOnly&&!(await getRoleSettings(registry,projectId)).enabled.includes('business-analyst'))throw Error('Business Analyst is disabled for this project.');
    const auth={token,basicEmail:String(config.get('jira.email')||'').trim()},jiraKey=validProjectKey(config.get('jira.projectKey'));
    const [me,permissions]=await Promise.all([
     requestJson(baseAtlassian(config)+'/rest/api/3/myself',auth),
@@ -7620,7 +7631,7 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
   const key='atgvAssist.baIndependentLast.'+projectId+'.'+sha(account).slice(0,32);
   const sourceVault=new ConfluenceSourceVault({registry,projectId,config,token});
   return await require('../../ba-independent-cycle-workspace').openWorkspace({
-   vscode,dashboardPanel:dashboard,projectId,config,token,registry,identity,check,sourceVault,createImmediately,openUpload,overviewOnly,openPageId,deleteRecord,
+   vscode,dashboardPanel:dashboard,projectId,config,token,registry,identity,check,sourceVault,createImmediately,openUpload,overviewOnly,publishedRootsOnly,openPageId,deleteRecord,
    confirmDelete:async(message,label)=>(await uiWarning(message,{modal:true},label))===label,
    lastPage:context.workspaceState.get(key,''),
    remember:pageId=>context.workspaceState.update(key,pageId),
@@ -7630,7 +7641,7 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
    eligibleBAs:async()=>{check();const found=await myWorkPresence.readRoster(config,token,validProjectKey(config.get('jira.projectKey')));return baBRTransfer.candidates(found.rows);},
    ai:async(prompt,maxChars,options)=>{check();const target=await activeAiTarget();check();return aiAnswer(target,prompt,maxChars,{...options,diagnosticRole:'business-analyst',diagnostics:false});}
   });
- }finally{if(!overviewOnly)baIndependentWorkspaceRequests.delete(projectId);}
+ }finally{if(!overviewOnly&&!publishedRootsOnly)baIndependentWorkspaceRequests.delete(projectId);}
 }
 
 async function handleDashboardMessage(msg){
@@ -8960,9 +8971,11 @@ async function handleDashboardMessage(msg){
         }
         if(!sameRoleProject())return null;
         register=await brWorkflow.load(registry,projectId);
-        const discoveryRegister=register;
+        let discoveryRegister=register;
         const projection=await refreshPublishedRoleRegister(projectId,{config,token,register,items:all,accountId:self.accountId,complete:!result.truncated&&!result.cancelled});
         register=projection.register;warnings.unshift(...projection.warnings);
+        const independentById=new Map((projection.independentRoots||[]).map(row=>[row.id,row]));
+        // Use verified publication identity for role discovery even when a live snapshot is not yet ready.
         try{jiraLocalStore.saveMappings(registry,projectId,{site:jiraSite,register});}
         catch(error){report('Jira SQLite mapping index unavailable: '+String(error.message||error));}
         let roleRecords=null,liveItems=all;
@@ -8981,7 +8994,7 @@ async function handleDashboardMessage(msg){
           }
         }catch(error){warnings.push('Shared BR role ownership: '+String(error.message||error).slice(0,240));}
         if(!sameRoleProject())return null;
-        let items=inventory.enrich(liveItems,register,self.accountId,{projectKey,discoveryRegister,verifyMarker:(id,issue)=>issue.labels?.includes(jiraScopedMarker(discoveryRegister,config,id))||issue.labels?.includes(jiraMarker(config,id))||issue.labels?.includes(jiraMarker(config,id,projectId))});
+        let items=inventory.enrich(liveItems,register,self.accountId,{projectKey,discoveryRegister,verifyMarker:(id,issue)=>independentById.has(id)?issue.key===independentById.get(id).key&&issue.labels?.includes(independentById.get(id).marker):issue.labels?.includes(jiraScopedMarker(discoveryRegister,config,id))||issue.labels?.includes(jiraMarker(config,id))||issue.labels?.includes(jiraMarker(config,id,projectId))});
         if(roleRecords)items=brRoleOwnership.overlay(items,roleRecords,self.accountId,enabledRoles,register);
           if(!sameRoleProject())return null;
           items=require('../../jira-completion-order').project(items,{complete:!result.truncated&&!result.cancelled});
