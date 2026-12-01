@@ -760,3 +760,12 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
  #settingsView.unified-settings-view .ext-settings-content .form-grid,
  #settingsView.unified-settings-view #githubForm .github-settings-toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* Live BR resume stays outside the asynchronous Confluence inventory. */
+#baIndependentResumePanel[hidden],#baIndependentResumeSpinner[hidden]{display:none!important}
+#baIndependentResumePanel .ba-completed-br-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px}
+#baIndependentResumePanel .ba-document-group-copy{display:grid;gap:4px;flex:1;min-width:0}
+#baIndependentResumePanel .atgv-independent-feedback{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#baIndependentResumePanel .atgv-independent-spinner{display:inline-block;width:16px;height:16px;flex:none;border:2px solid var(--vscode-widget-border,#555);border-top-color:var(--vscode-progressBar-background,#1689df);border-radius:50%;animation:atgvIndependentSpin .8s linear infinite}
+#baIndependentResumeProgress{width:100%;height:5px;accent-color:var(--vscode-progressBar-background)}
+@media(prefers-reduced-motion:reduce){#baIndependentResumePanel .atgv-independent-spinner{animation:none}}
