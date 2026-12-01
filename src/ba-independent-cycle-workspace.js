@@ -42,7 +42,7 @@ async function removeOverviewRecord({store,actor,request,confirm,guard=async()=>
  if(saved.state.id!==row.state.id||saved.revision<=row.revision||!saved.state.archivedAt||saved.state.archivedBy!==actor)throw Error('Draft removal could not be verified. Refresh the overview.');
  return {archived:true,pageId:row.pageId};
 }
-async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,openPageId='',deleteRecord=null,confirmDelete=async()=>false,remember=async()=>{},lastPage='',notify=async()=>{},diagnostic=async()=>{}}){
+async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,openPageId='',deleteRecord=null,confirmDelete=async()=>false,remember=async()=>{},lastPage='',notify=async()=>{},diagnostic=async()=>{},onPublished=null}){
  let ui;
  const actor=verifyIdentity(await identity());
  const guard=async()=>{if(ui?.closed)throw Error('BR webview closed.');check();const live=await identity();if(verifyIdentity(live)!==actor)throw Error('Account changed while opening independent BRs.');return live;};
@@ -374,7 +374,22 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
        onProgress:(n,total)=>progress.report({message:'Verified '+n+'/'+total+' Business Requirements',percent:total?100*n/total:0})})}),4);
       publicationPhase='Approved and Publish';
       await logPublication('complete',publisher.completedRequirements(row.state).length+' BRs verified.');
-      await notify('Approved and Publish completed: '+publisher.completedRequirements(row.state).length+' verified BRs.');break;
+      await notify('Approved and Publish completed: '+publisher.completedRequirements(row.state).length+' verified BRs.');
+      // The journal is committed before the separate post-publication review.
+      // A review failure must never mark Jira publication failed or retry creates.
+      if(onPublished&&publisher.complete(row.state)){
+       const journal=structuredClone(row.state.publicationJournal);
+       try{
+        const run=async onProgress=>onPublished(journal,onProgress);
+        const result=ui.closed?await run(()=>{}):await busy('Review Order & Dependencies with AI',async({progress})=>run(({message})=>progress.report({message,percent:null})),4);
+        if(result?.status!=='complete')await logBA('ba-post-publication','Review Order & Dependencies with AI',result?.status||'incomplete','Jira publication remains verified.');
+       }catch(error){
+        const reason=String(error.message||error).slice(0,500);
+        await logBA('ba-post-publication','Review Order & Dependencies with AI','failed',reason);
+        await notify('Jira publication succeeded. Completion-order review needs retry: '+reason,true);
+       }
+      }
+      break;
      }
      case 'journal-view':await view(['# Publication recovery journal','',...s.publicationJournal.items.map(i=>i.path+' · '+i.status+(i.key?' · '+i.key:'')),'','Publication is complete only when every journal item is independently verified.'].join('\n'));break;
      case 'number-ledger-reserve':{
