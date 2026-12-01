@@ -70,9 +70,9 @@ function decode(page,{projectScope,spaceId,pageId}){
  if(raw.length>768*1024)throw Error('Shared BR number ledger exceeds safe page size.');
  return {revision:page.version.number,state:validate(JSON.parse(raw.toString('utf8')),projectScope)};
 }
-// readPage/updatePage must use canonical, administrator-provisioned page and
-// Confluence compare-and-swap revision. Never automatically create a ledger,
-// assume an empty search is a lock, or retry an ambiguous write blindly.
+// readPage/updatePage must use a verified canonical page and Confluence
+// compare-and-swap revision. Allocation never creates a ledger or retries
+// an ambiguous write blindly; bootstrap is handled by registry setup.
 async function reserve({projectScope,spaceId,pageId,readPage,updatePage,identity,actor,roots,verifiedFloor}){
  const locator={projectScope,spaceId,pageId};
  const check=async()=>{const me=await identity();if(me?.me!==actor||me.scope!=='jira-confluence'||me.cached||me.offline)throw Error('Verified BA account changed.');};
@@ -90,7 +90,7 @@ async function reserve({projectScope,spaceId,pageId,readPage,updatePage,identity
  return next.assignments;
 }
 // Read-only discovery of the canonical ledger in the configured space.
-// Missing/duplicate pages are blockers, never implicit permission to initialize.
+// Missing/duplicate pages are not implicit permission to initialize.
 async function inspect({projectScope,spaceId,listPages,readPage,check=()=>{},allowMissing=false}){
  check();const pages=await listPages(String(spaceId));check();
  if(!Array.isArray(pages))throw Error('Invalid Confluence page inventory.');

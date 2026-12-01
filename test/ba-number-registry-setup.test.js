@@ -22,3 +22,29 @@ test('registry provisioning requires admin and historical floor and is idempoten
  assert.equal((await setup.provision({...args,historicalFloor:99})).state.highWater,35);
  assert.equal(creates,1);
 });
+
+test('automatic missing registry initialization uses visible floor and never resets existing registry',async()=>{
+ let page,creates=0,adminChecks=0,scans=0;
+ const args={projectScope,spaceId:'2',actor:'a',identity:async()=>({me:'a',scope:'jira-confluence'}),
+ verifyAdmin:async()=>{adminChecks++;return true;},listPages:async()=>page?[page]:[],readPage:async()=>structuredClone(page),
+ createPage:async({title,bodyHtml})=>{creates++;page={id:'1',spaceId:'2',title,status:'current',version:{number:1},body:{storage:{value:bodyHtml}}};return page;},
+ readFloor:async()=>31,readRecovery:async()=>{scans++;return [{rows:[],errors:[]}];}};
+ assert.equal((await setup.initializeMissing(args)).state.highWater,31);
+ assert.equal((await setup.initializeMissing({...args,readFloor:async()=>99,verifyAdmin:async()=>false})).state.highWater,31);
+ assert.equal(creates,1);assert.equal(scans,1);assert.ok(adminChecks>=2);
+});
+test('automatic initialization rejects incomplete recovery and missing prior reservations',async()=>{
+ const args={projectScope,spaceId:'2',actor:'a',identity:async()=>({me:'a',scope:'jira-confluence'}),verifyAdmin:async()=>true,
+ listPages:async()=>[],readPage:async()=>{},createPage:async()=>{assert.fail('must not create');},readFloor:async()=>0};
+ await assert.rejects(setup.initializeMissing({...args,verifyAdmin:async()=>false}),/administrator/);
+ await assert.rejects(setup.initializeMissing({...args,readRecovery:async()=>[{rows:[],errors:['unreadable']}]}),/incomplete/);
+ await assert.rejects(setup.initializeMissing({...args,readRecovery:async()=>[{rows:[{state:{publicationJournal:{}}}],errors:[]}]}),/Recover the original registry/);
+});
+test('automatic initialization adopts a verified concurrent creation without retrying create',async()=>{
+ let page,creates=0;
+ const args={projectScope,spaceId:'2',actor:'a',identity:async()=>({me:'a',scope:'jira-confluence'}),verifyAdmin:async()=>true,
+ listPages:async()=>page?[page]:[],readPage:async()=>structuredClone(page),
+ createPage:async({title,bodyHtml})=>{creates++;page={id:'1',spaceId:'2',title,status:'current',version:{number:1},body:{storage:{value:bodyHtml}}};throw Error('HTTP 409');},
+ readFloor:async()=>0,readRecovery:async()=>[{rows:[],errors:[]}]};
+ assert.equal((await setup.initializeMissing(args)).state.highWater,0);assert.equal(creates,1);
+});

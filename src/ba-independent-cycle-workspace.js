@@ -345,7 +345,13 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       publicationPhase='Approved and Publish';
       await logPublication('started','Automatic publication started.');
       row=await busy('Approved and Publish',async({verify,progress})=>publisher.retryPublication({check:verify,read:()=>store.read(row.pageId),run:async()=>publisher.publish({row:await store.read(row.pageId),store,actor,config,token,site:jiraSite,auth,projectId:String(remoteProject.id),projectKey:jiraKey,request:requestJson,guard,check:verify,
-       reserve:current=>registrySetup.reserveIndependent({...ledgerOptions,store,pageId:current.pageId,revision:current.revision,expectedActor:actor,identity:guard,updatePage:storeOptions.updatePage,readFloor,projectId:String(remoteProject.id),projectKey:jiraKey,check:verify}),
+       reserve:async current=>{
+        const record=await registrySetup.initializeMissing({...ledgerOptions,actor,identity:guard,verifyAdmin,createPage:storeOptions.createPage,readFloor,readRecovery:()=>Promise.all([store.list(),legacyStore.list()]),check:verify,
+         onPhase:async phase=>{publicationPhase=phase;await logPublication('started','Scanning readable Jira and BR recovery inventory.');}});
+        await logPublication('complete','Shared BR registry verified; high-water mark '+record.state.highWater+'.');
+        publicationPhase='Reserve shared BR numbers';
+        return registrySetup.reserveIndependent({...ledgerOptions,store,pageId:current.pageId,revision:current.revision,expectedActor:actor,identity:guard,updatePage:storeOptions.updatePage,readFloor,projectId:String(remoteProject.id),projectKey:jiraKey,check:verify});
+       },
        verifyReservations:async roots=>numberLedger.assignmentsFor((await numberLedger.inspect({...ledgerOptions,check:verify})).state,roots),
        onPhase:async phase=>{publicationPhase=phase;await logPublication('started','Publication stage started.');},
        onProgress:(n,total)=>progress.report({message:'Verified '+n+'/'+total+' Business Requirements',percent:total?100*n/total:0})})}),4);

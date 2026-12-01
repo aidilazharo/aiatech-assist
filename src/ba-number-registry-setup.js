@@ -51,6 +51,40 @@ async function provision({projectScope,spaceId,actor,identity,verifyAdmin,listPa
  if(saved.pageId!==String(created.id)||saved.state.highWater<historicalFloor)throw Error('Canonical registry creation could not be verified.');
  return saved;
 }
+// Initialize only a missing registry from the complete readable project inventory.
+// Historical deleted/hidden numbers cannot be inferred from live Jira search.
+// Never reconstruct a missing ledger when surviving publication journals prove
+// that durable reservations may already exist.
+async function initializeMissing({projectScope,spaceId,actor,identity,verifyAdmin,listPages,readPage,createPage,readFloor,readRecovery,check=()=>{},onPhase=async()=>{}}){
+ const locator={projectScope,spaceId,listPages,readPage,check,allowMissing:true};
+ const verify=async()=>{check();if(verifyIdentity(await identity())!==actor||await verifyAdmin()!==true)throw Error('Automatic BR registry initialization requires a verified Jira project administrator.');check();};
+ const existing=await ledger.inspect(locator);
+ if(existing)return existing;
+ await onPhase('Initialize missing shared BR numbering registry');
+ await verify();
+ if(typeof readRecovery!=='function')throw Error('BR recovery inventory is unavailable.');
+ const inventories=await readRecovery();check();
+ if(!Array.isArray(inventories)||!inventories.length||inventories.some(i=>!Array.isArray(i?.rows)||!Array.isArray(i?.errors)||i.errors.length))throw Error('BR recovery inventory is incomplete; registry initialization is unsafe.');
+ if(inventories.some(i=>i.rows.some(r=>r.state?.publicationJournal)))throw Error('A publication journal already exists but its numbering registry is missing. Recover the original registry instead of creating a new one.');
+ const floor=await readFloor();
+ if(!sequence(floor))throw Error('Invalid Jira BR number floor.');
+ await verify();
+ const prior=await ledger.inspect(locator);if(prior)return prior;
+ const state=ledger.blank(projectScope,floor);
+ let created;
+ try{created=await createPage({spaceId:String(spaceId),title:ledger.titleFor(projectScope),bodyHtml:ledger.encode(state)});}
+ catch(error){
+  // Another client may have created the same canonical title, or the
+  // create response may have been lost. Re-read; never blindly create again.
+  await verify();const recovered=await ledger.inspect(locator);
+  if(recovered&&recovered.state.highWater>=floor)return recovered;
+  throw Error('Automatic BR registry creation could not be verified: '+String(error.message||error));
+ }
+ await verify();
+ const saved=await ledger.inspect({...locator,allowMissing:false});
+ if(!numeric(String(created?.id||''))||saved.pageId!==String(created.id)||saved.state.highWater<floor)throw Error('Automatic canonical registry creation could not be verified.');
+ return saved;
+}
 async function reserveIndependent({store,pageId,revision,expectedActor,projectScope,spaceId,listPages,readPage,updatePage,identity,readFloor,projectId,projectKey,check=()=>{}}){
  const verify=async()=>{check();if(verifyIdentity(await identity())!==expectedActor)throw Error('Verified BA account changed.');check();};
  await verify();const row=await store.read(pageId);
@@ -73,4 +107,4 @@ async function reserveIndependent({store,pageId,revision,expectedActor,projectSc
  if(after.revision!==revision||after.state.ownerId!==expectedActor)throw Error('BR changed during reservation. Reserved identities are retained; reopen the current BR.');
  return assignments;
 }
-module.exports={visibleFloor,provision,reserveIndependent};
+module.exports={visibleFloor,provision,initializeMissing,reserveIndependent};
