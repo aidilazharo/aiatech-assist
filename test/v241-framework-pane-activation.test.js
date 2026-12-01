@@ -76,5 +76,7 @@ test('catalogue style guide opens embedded in work view without creating a VS Co
  assert.match(ui,/function uxGuideDraw/);
  assert.match(ui,/function uxGuidePreview/);
  assert.match(ui,/createElement\(tag\)/);
- assert.doesNotMatch(ui.slice(ui.indexOf('function uxGuideNode('),ui.indexOf('function updateUxFrameworkDocs(){')),/\.innerHTML\s*=/);
+ const guideStart=ui.indexOf('function uxGuideNode('),guideEnd=ui.indexOf('function renderUxFrameworkOptions(');
+ assert.ok(guideStart>=0&&guideEnd>guideStart);
+ assert.doesNotMatch(ui.slice(guideStart,guideEnd),/\.innerHTML\s*=/);
 });

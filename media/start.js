@@ -1887,7 +1887,7 @@ function renderBAJiraInventory(){
  root.classList.add('ba-jira-project-table','atgv-jira-common-table');
  $('baJiraInventoryTitle').textContent='All Jira Project Items'+(key?' · '+key:'');
  $('baJiraInventoryRefresh').disabled=!activeId||!key||jiraInventoryRunning;
- let orderButton=$('baCompletionOrder');if(!orderButton){orderButton=document.createElement('button');orderButton.id='baCompletionOrder';orderButton.type='button';orderButton.className='secondary';orderButton.textContent='Create Completion Order with AI';$('baJiraInventoryRefresh').after(orderButton);orderButton.addEventListener('click',()=>send('baCompletionOrder'));}
+ const orderButton=$('baCompletionOrder');
  const missing=jiraInventoryItems.filter(row=>/^(br|business requirements?|epic|features?|(?:user )?stor(?:y|ies)|tasks?|sub[- ]?tasks?)$/i.test(row.type||'')&&(!(row.labels||[]).some(l=>/^BR-[0-9]{3,8}-[A-Z][1-9][0-9]{0,3}$/.test(l))||(row.labels||[]).some(l=>/^[A-Z][1-9][0-9]{0,3}$/.test(l))));orderButton.hidden=!jiraInventoryItems.some(row=>/^(br|business requirements?|epic|features?|(?:user )?stor(?:y|ies)|tasks?|sub[- ]?tasks?)$/i.test(row.type||''));orderButton.textContent=missing.length?'Create Order & Dependencies with AI':'Review Order & Dependencies with AI';orderButton.disabled=!activeId||!key||jiraInventoryRunning||!jiraInventoryLoaded||jiraInventoryTruncated;orderButton.title=missing.length?missing.length+' Jira items need a BR-prefixed completion-order label or migration':'Review independent BR execution, dependencies and sequential delivery phases';
  const hasDeleted=!!(brState?.deletedRequirements||[]).some(t=>t.remoteRecordsPreserved===true&&Array.isArray(t.jiraIssues)&&t.jiraIssues.some(i=>i.key));
  $('baReviewDeletedJira').classList.toggle('hidden',!hasDeleted);$('baReviewDeletedJira').disabled=!activeId||!key||jiraInventoryRunning;
@@ -2208,6 +2208,7 @@ $('baJiraInventoryRefresh').addEventListener('click',()=>{
  searchJiraInventory();
  if(jiraInventoryRunning)jiraLinkReconcileAfterRefreshRequest=jiraInventoryRequest;
 });
+$('baCompletionOrder').addEventListener('click',()=>send('baCompletionOrder'));
 
 function resetBATransferPanel(){
  baTransferRequest++;
@@ -3252,20 +3253,12 @@ function uxGuideDraw(){
   section.append(cards);root.append(section);
  }
 }
-function updateUxFrameworkDocs(){
- const selected=uxFrameworks.find(item=>item.id===$('uxDesignFramework').value);
- const button=$('uxFrameworkDocs');
- if(!button)return;
- button.disabled=!selected;
- button.setAttribute('aria-label','Open '+(selected?.label||'selected framework')+' components from SDLC Catalog');
- button.title=selected?'Show '+selected.label+' visual style guide in the right pane':'Pull and activate the SDLC Catalog to view frameworks';
-}
 function renderUxFrameworkOptions(frameworks,selected){
  const picker=$('uxDesignFramework');
  if(!Array.isArray(frameworks)){
    uxFramework=uxFrameworks.some(item=>item.id===selected)?selected:uxFramework;
    picker.value=uxFramework;
-   updateUxFrameworkDocs();return;
+   return;
  }
  // Catalog IDs legitimately contain periods (e.g. bootstrap-5.3). Match the host catalog ID grammar.
  uxFrameworks=frameworks.filter(item=>item&&/^[a-z0-9][a-z0-9_.-]{0,79}$/i.test(item.id)&&typeof item.label==='string').slice(0,30);
@@ -3276,7 +3269,6 @@ function renderUxFrameworkOptions(frameworks,selected){
  picker.value=uxFramework;
  // Reviewed/approved designs lock changes, not the ability to inspect available choices.
  picker.disabled=!uxFrameworks.length || uxPipelineBusy;
- updateUxFrameworkDocs();
 }
 function setUxRejectFeedback(open){
  $('uxReviewActions').classList.toggle('hidden',!open);
@@ -3343,7 +3335,6 @@ function renderUxActions(){
  $('uxSelectedTicket').disabled=uxPipelineBusy;
  // Framework availability is workspace-wide, not gated by Jira assignment.
  $('uxDesignFramework').disabled=!uxFrameworks.length||uxPipelineBusy;
- updateUxFrameworkDocs();
  renderUxProgress();
 }
 function renderUxTickets(rows){
@@ -3559,7 +3550,6 @@ $('uxDesignFramework').addEventListener('change',()=>{
   return;
  }
  uxFramework=$('uxDesignFramework').value;
- updateUxFrameworkDocs();
  if(uxSelectedKey)send('uxFrameworkSave',{key:uxSelectedKey,framework:uxFramework});
 });
 $('uxFrameworkSync').addEventListener('click',()=>{
@@ -3567,7 +3557,6 @@ $('uxFrameworkSync').addEventListener('click',()=>{
  $('uxFrameworkSource').textContent='Refreshing design systems from GitHub main…';
  send('uxFrameworkSync',{key:uxSelectedKey||''});
 });
-$('uxFrameworkDocs')?.addEventListener('click',()=>{if(!$('uxDesignFramework').value)return;send('uxFrameworkOpenDocs',{framework:$('uxDesignFramework').value});});
 $('uxFrameworkReactivate').addEventListener('click',()=>{send('uxFrameworkReactivate',{key:uxSelectedKey||''});});
 $('uxGuideClose').addEventListener('click',()=>{$('uxDesignWorkspace').classList.remove('ux-guide-open');$('uxFrameworkRightPane').classList.add('hidden');$('uxDesignFramework').focus();});
 $('uxGuideSearch').addEventListener('input',()=>{uxGuideFilter=$('uxGuideSearch').value.toLowerCase().trim().slice(0,80);uxGuideDraw();});
@@ -3641,7 +3630,7 @@ window.addEventListener('message',event=>{
  if(m.type==='uxFrameworkLoaded'&&m.key===uxSelectedKey){renderUxFrameworkOptions(m.frameworks,m.value);renderUxFrameworkAvailability(m);$('uxFrameworkSync').disabled=false;$('uxFrameworkReactivate').disabled=false;renderUxActions();if(!uxFramework)setUxStatus(m.error||'No activated design framework. Pull and activate the SDLC Catalog in Settings.');}
  if(m.type==='uxFrameworkCatalogChanged'){renderUxFrameworkOptions(m.frameworks,uxFramework);renderUxFrameworkAvailability(m);$('uxFrameworkSync').disabled=false;renderUxActions();}
  if(m.type==='uxFrameworkCatalogRefreshError'){$('uxFrameworkSync').disabled=false;const info=$('uxFrameworkSource');info.textContent='Catalog update unavailable: '+String(m.message||'Check your GitHub connection.').slice(0,320)+' · Using local design systems.';}
- if(m.type==='uxFrameworkCatalogueLoaded'){renderUxFrameworkGuide(m);updateUxFrameworkDocs();}
+ if(m.type==='uxFrameworkCatalogueLoaded')renderUxFrameworkGuide(m);
  if(m.type==='uxDesignReferenceLoaded'&&m.key===uxSelectedKey){uxReferenceAvailable=!!m.value?.exists;renderUxReference(m.value);renderUxActions();if(m.uploaded)setUxStatus('Design references saved for '+m.key+'.');if(m.deleted)setUxStatus('Design reference image deleted for '+m.key+'.');}
  if(m.type==='uxDesignReferenceCancelled'&&m.key===uxSelectedKey)loadUxDrafts();
  if(m.type==='uxDesignLoaded'&&m.value?.key===uxSelectedKey){uxDrafts[m.value.kind]=m.value;if(view==='uxPreview'){renderUxVisuals('uxWireframePreviews','wireframe');renderUxVisuals('uxMockupPreviews','mockup');}}

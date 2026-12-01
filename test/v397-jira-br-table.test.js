@@ -43,6 +43,7 @@ test('BR cards are hosted in an accessible details modal within the combined Jir
 });
 
 test('combined table keeps BR links and filters without redundant row-action buttons',()=>{
+ assert.match(read('src/lib/webview/dashboard-html.js'),/<button id="baCompletionOrder"[^>]*\bhidden\b[^>]*\bdisabled\b/);
  const ui=read('media/start.js'),from=ui.indexOf('function renderBADocumentGroups('),to=ui.indexOf('// Project Manager My Work',from);assert.ok(from>=0&&to>from);
  const helpersFrom=ui.indexOf('function brElement('),helpersTo=ui.indexOf('// Render a single viewport-level tooltip',helpersFrom);assert.ok(helpersFrom>=0&&helpersTo>helpersFrom);
  function element(tag='div'){
@@ -51,7 +52,7 @@ test('combined table keeps BR links and filters without redundant row-action but
    querySelectorAll(){return this.children.filter(node=>node.tagName==='DETAILS'&&node.dataset.documentGroup&&node.open);},
    get options(){return this.children;},setAttribute(){},addEventListener(type,fn){handlers[type]=fn;},click(){if(!this.disabled)handlers.click?.({stopPropagation(){}});}};
  }
- const ids=['baDocumentGroupsList','baJiraInventorySection','baJiraInventoryStatus','baJiraInventoryTable','baJiraInventoryTitle','baJiraInventoryRefresh','baReviewDeletedJira','baJiraBrFilter','baJiraTypeFilter','baJiraStatusFilter','baJiraRoleFilter','baJiraListView','baJiraTreeView','baJiraHierarchy'];
+ const ids=['baDocumentGroupsList','baJiraInventorySection','baJiraInventoryStatus','baJiraInventoryTable','baJiraInventoryTitle','baJiraInventoryRefresh','baCompletionOrder','baReviewDeletedJira','baJiraBrFilter','baJiraTypeFilter','baJiraStatusFilter','baJiraRoleFilter','baJiraListView','baJiraTreeView','baJiraHierarchy'];
  const nodes=Object.fromEntries(ids.map(id=>[id,element()]));
  const data=[{key:'TC-1',type:'Epic',summary:'BR-001: Example',status:'To Do',reporter:'BR Owner'},{key:'TC-2',type:'Story',parentKey:'TC-1',summary:'Story'},
   {key:'TC-4',type:'Epic',summary:'BR-002: Example',status:'To Do'},
@@ -73,6 +74,9 @@ test('combined table keeps BR links and filters without redundant row-action but
   [prelude,ui.slice(helpersFrom,helpersTo),ui.slice(from,to),'return renderBAJiraInventory;'].join('\n'));
  const render=make({createElement:element},id=>nodes[id],model,history,tables,data,records,(ref,answers)=>opened.push([ref.scopeId,!!answers]),id=>filters.push(id),id=>jira.push(id));
  render();
+ assert.equal(nodes.baCompletionOrder.hidden,false);
+ assert.equal(nodes.baCompletionOrder.disabled,false);
+ assert.equal(nodes.baCompletionOrder.textContent,'Create Order & Dependencies with AI');
  assert.deepEqual(capture.rows.map(row=>row.key).sort(),['TC-1','TC-2','TC-4','TC-9']);
  assert.deepEqual(nodes.baJiraBrFilter.options.map(option=>option.value),['','BR-001','BR-002','jira:TC-9']);
  assert.match(nodes.baJiraInventoryStatus.textContent,/1 unavailable BR\(s\) hidden; local history retained/);
