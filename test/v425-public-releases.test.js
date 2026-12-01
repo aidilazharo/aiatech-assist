@@ -33,8 +33,8 @@ test('all four fixed repositories are queried, including development repositorie
  const calls=[];
  const extension=await ext.latestAcrossRepositories({version:'0.4.20',request:apiRequest({'aiamalaysia/my-fow-technology-app-techassists-dev-sdlc':[release('aiamalaysia/my-fow-technology-app-techassists-dev-sdlc','v0.4.25-build.2',['atgv-aiatech-assist-0.4.25.vsix','vsix.sha256'])]},calls)});
  const library=await lib.latestAcrossRepositories({request:apiRequest({'aiamalaysia/my-fow-technology-app-techassists-enterprise-skills':[release('aiamalaysia/my-fow-technology-app-techassists-enterprise-skills','v1.1.18-source-build.2',['tech-stacks-skills-1.1.18-source.zip','library-source.sha256'])]},calls)});
- assert.deepEqual(ext.RELEASE_REPOSITORIES,['aiamalaysia/my-fow-technology-app-techassists-dev-sdlc','aidilazharo/aiatech-assist']);
- assert.deepEqual(lib.RELEASE_REPOSITORIES,['aiamalaysia/my-fow-technology-app-techassists-enterprise-skills','aidilazharo/tech-stacks-skills']);
+ assert.deepEqual(ext.RELEASE_REPOSITORIES,['aidilazharo/aiatech-assist','aiamalaysia/my-fow-technology-app-techassists-dev-sdlc']);
+ assert.deepEqual(lib.RELEASE_REPOSITORIES,['aidilazharo/tech-stacks-skills','aiamalaysia/my-fow-technology-app-techassists-enterprise-skills']);
  assert.equal(extension.release.repository,'aiamalaysia/my-fow-technology-app-techassists-dev-sdlc');
  assert.equal(library.release.repository,'aiamalaysia/my-fow-technology-app-techassists-enterprise-skills');
  for(const repository of [...ext.RELEASE_REPOSITORIES,...lib.RELEASE_REPOSITORIES])assert.ok(calls.includes('https://api.github.com/repos/'+repository+'/releases/latest'),repository);

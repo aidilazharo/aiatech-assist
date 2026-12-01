@@ -13,7 +13,7 @@ const network=require('./release-network');
 
 const REPO='aiamalaysia/my-fow-technology-app-techassists-dev-sdlc';
 // Fixed release sources; never derive these from the project or logged-in owner.
-const RELEASE_REPOSITORIES=Object.freeze([REPO,'aidilazharo/aiatech-assist']);
+const RELEASE_REPOSITORIES=Object.freeze(['aidilazharo/aiatech-assist',REPO]);
 const DEFAULT_RELEASE_URL=`https://github.com/${REPO}/releases`;
 const API=`https://api.github.com/repos/${REPO}/releases?per_page=30`;
 const PINNED_RELEASE_URL=`https://github.com/${REPO}/releases/latest`;
@@ -269,7 +269,7 @@ function authorizedRequest(token,request=getBytes){return async(url,options={})=
  catch(error){
   const u=new URL(url);
   const publicRelease=u.hostname==='api.github.com'&&['aidilazharo/aiatech-assist','aidilazharo/tech-stacks-skills'].some(repo=>u.pathname==='/repos/'+repo+'/releases'||u.pathname.startsWith('/repos/'+repo+'/releases/'));
-  if(!token||!publicRelease||!require('./library-source-fallback').accessFailure(error))throw error;
+  if(!token||!publicRelease||!require('./library-source-fallback').accessFailure(error)||/rate.limit|retry.after|too many requests/i.test(String(error?.message||error)))throw error;
   return request(url,{...options,token:''});
  }
 };}

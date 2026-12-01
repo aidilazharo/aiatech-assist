@@ -189,17 +189,18 @@ test('Library offer preflight validates the configured Git source with its own c
   return createCheck({calls,config,primaryStatus,fallbackStatus,librarySourceFallback,normalizeConfig,libraryUpdateVersion})({prompt:true,...options});
  };
  const privateCalls=[['credentials',PRIMARY,false],[PRIMARY,'main','token','configured-token']];
- const publicCall=[FALLBACK,'main','public',''];
+ const publicCalls=[['credentials',FALLBACK,false],[FALLBACK,'main','public','configured-token']];
+ const anonymous=[FALLBACK,'main','public',''];
  for(const status of [403,404]){
   assert.equal(await run(Error('HTTP '+status),Error('HTTP 404')),null);
-  assert.deepEqual(calls,[...privateCalls,publicCall]);
+  assert.deepEqual(calls,[...publicCalls,anonymous,...privateCalls]);
  }
- assert.equal(await run({...primary,version:'0.0.11'}),null);
- assert.deepEqual(calls,privateCalls);
- assert.equal(await run(primary,undefined,{interactive:true}),'0.0.12');
- assert.deepEqual(calls,[...privateCalls,['asset',primary.repository,primary.sha],'offer']);
- assert.equal(await run(Error('HTTP 403'),{...fallback,private:true}),null);
- assert.deepEqual(calls,[...privateCalls,publicCall]);
- assert.equal(await run(Error('HTTP 403'),fallback),'0.0.12');
- assert.deepEqual(calls,[...privateCalls,publicCall,['asset',fallback.repository,fallback.sha],'offer']);
+ assert.equal(await run(primary,{...fallback,version:'0.0.11'}),null);
+ assert.deepEqual(calls,publicCalls);
+ assert.equal(await run(primary,fallback,{interactive:true}),'0.0.12');
+ assert.deepEqual(calls,[...publicCalls,['asset',fallback.repository,fallback.sha],'offer']);
+ assert.equal(await run(primary,{...fallback,private:true}),'0.0.12');
+ assert.deepEqual(calls,[...publicCalls,...privateCalls,['asset',primary.repository,primary.sha],'offer']);
+ assert.equal(await run(primary,Error('HTTP 403')),'0.0.12');
+ assert.deepEqual(calls,[...publicCalls,anonymous,...privateCalls,['asset',primary.repository,primary.sha],'offer']);
 });

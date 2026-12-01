@@ -8,7 +8,7 @@ const updater=require('./github-release-updater');
 const network=require('./release-network');
 const REPO='aiamalaysia/my-fow-technology-app-techassists-enterprise-skills';
 // Fixed release sources; independent of the selected project or owner.
-const RELEASE_REPOSITORIES=Object.freeze([REPO,'aidilazharo/tech-stacks-skills']);
+const RELEASE_REPOSITORIES=Object.freeze(['aidilazharo/tech-stacks-skills',REPO]);
 const LATEST_URL='https://github.com/'+REPO+'/releases/latest';
 const API_LATEST='https://api.github.com/repos/'+REPO+'/releases/latest';
 const API_LIST='https://api.github.com/repos/'+REPO+'/releases?per_page=30';
