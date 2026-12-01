@@ -46,6 +46,7 @@ test('combined table keeps BR links and filters without redundant row-action but
  assert.match(read('src/lib/webview/dashboard-html.js'),/<button id="baCompletionOrder"[^>]*\bhidden\b[^>]*\bdisabled\b/);
  const ui=read('media/start.js'),from=ui.indexOf('function renderBADocumentGroups('),to=ui.indexOf('// Project Manager My Work',from);assert.ok(from>=0&&to>from);
  const helpersFrom=ui.indexOf('function brElement('),helpersTo=ui.indexOf('// Render a single viewport-level tooltip',helpersFrom);assert.ok(helpersFrom>=0&&helpersTo>helpersFrom);
+ const iconFrom=ui.indexOf('function sourceActionIcon('),iconTo=ui.indexOf('function renderSourceDocuments(',iconFrom);assert.ok(iconFrom>=0&&iconTo>iconFrom);
  function element(tag='div'){
   const handlers={};return {tagName:tag.toUpperCase(),children:[],dataset:{},value:'',className:'',textContent:'',disabled:false,
    classList:{add(){},toggle(){}},append(...nodes){this.children.push(...nodes);},replaceChildren(){this.children=[];},
@@ -71,8 +72,8 @@ test('combined table keeps BR links and filters without redundant row-action but
   'function prioritizeJiraCreators(rows){return rows}function updateBAJiraFilterOptions(){}'
  ].join('\n');
  const make=new Function('document','$','ATGVBAJiraEpics','ATGVCompletedBRHistory','ATGVDataTables','data','records','openBARequirementModal','openBRJiraInventory','openJiraIssueModal',
-  [prelude,ui.slice(helpersFrom,helpersTo),ui.slice(from,to),'return renderBAJiraInventory;'].join('\n'));
- const render=make({createElement:element},id=>nodes[id],model,history,tables,data,records,(ref,answers)=>opened.push([ref.scopeId,!!answers]),id=>filters.push(id),id=>jira.push(id));
+  [prelude,ui.slice(helpersFrom,helpersTo),ui.slice(iconFrom,iconTo),ui.slice(from,to),'return renderBAJiraInventory;'].join('\n'));
+ const render=make({createElement:element,createElementNS:(_namespace,tag)=>element(tag)},id=>nodes[id],model,history,tables,data,records,(ref,answers)=>opened.push([ref.scopeId,!!answers]),id=>filters.push(id),id=>jira.push(id));
  render();
  assert.equal(nodes.baCompletionOrder.hidden,false);
  assert.equal(nodes.baCompletionOrder.disabled,false);

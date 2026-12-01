@@ -29,6 +29,7 @@ test('separate document panels appear above Jira items, start collapsed and reta
  assert.match(inventory,/const liveItems=inScope\?jiraInventoryItems:\[\];/);
  assert.match(inventory,/renderBADocumentGroups\(groups,combined\.refs,liveItems\)/);
  const renderer=ui.slice(ui.indexOf('function renderBADocumentGroups('),ui.indexOf('function renderBAJiraInventory()'));
+ const iconFrom=ui.indexOf('function sourceActionIcon('),iconTo=ui.indexOf('function renderSourceDocuments(',iconFrom);assert.ok(iconFrom>=0&&iconTo>iconFrom);
  const makeNode=tag=>({tag,children:[],dataset:{},append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[]},setAttribute(){},addEventListener(type,fn){this[type]=fn}});
  const rootNode=makeNode('div'),opened=[],scopes=[];let transfers=0;
  const refs=[{scopeId:'jira:TC-1',rootKey:'TC-1'},{scopeId:'jira:TC-2',rootKey:'TC-2'},{scopeId:'jira:TC-3',rootKey:'TC-3'}];
@@ -36,8 +37,9 @@ test('separate document panels appear above Jira items, start collapsed and reta
  {key:'digest:'+JSON.stringify(['b'.repeat(64)]),title:'TCT.pdf',uploaders:['Uploader A'],owners:['Owner A'],entries:[{owner:'Owner A',title:'Three',ref:refs[2]}]}];
  const dialogBody=makeNode('body');
  const createElement=tag=>Object.assign(makeNode(tag),tag==='dialog'?{addEventListener(type,fn){this[type+'Handler']=fn},showModal(){this.open=true},close(){this.open=false;this.closeHandler?.()},remove(){}}:{});
- const render=new Function('$','activeId','baOwnerState','ATGVCompletedBRHistory','document','brElement','openBARequirementModal','baIconAction',renderer+'return renderBADocumentGroups;')(
-  id=>id==='baTransferOpen'?{click(){transfers++}}:rootNode,'project',null,{byDocument:()=>docs},{createElement,body:dialogBody},(tag,cls,text)=>Object.assign(makeNode(tag),{className:cls,text}),(ref,_answers,scope)=>{opened.push(ref);if(scope)scopes.push(scope);},(node,icon,tooltip)=>Object.assign(node,{text:icon,title:tooltip}));
+ const render=new Function('$','activeId','baOwnerState','ATGVCompletedBRHistory','document','brElement','openBARequirementModal','baIconAction',
+  [ui.slice(iconFrom,iconTo),renderer,'return renderBADocumentGroups;'].join('\n'))(
+  id=>id==='baTransferOpen'?{click(){transfers++}}:rootNode,'project',null,{byDocument:()=>docs},{createElement,createElementNS:(_namespace,tag)=>makeNode(tag),body:dialogBody},(tag,cls,text)=>Object.assign(makeNode(tag),{className:cls,text}),(ref,_answers,scope)=>{opened.push(ref);if(scope)scopes.push(scope);},(node,icon,tooltip)=>Object.assign(node,{text:icon,title:tooltip}));
  render([],[],[]);
  assert.equal(rootNode.children.length,2);
  const [first,second]=rootNode.children;
