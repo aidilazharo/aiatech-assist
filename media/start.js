@@ -10923,8 +10923,8 @@ function atgvIndependentBRRender(message){
   const actions=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-actions');
   if(get('transfer'))action('transfer',actions);else if(w.writable){const transfer=el('button','Transfer ownership',actions,'secondary');transfer.type='button';transfer.disabled=true;transfer.title='Available after Approved and Publish completes successfully.';}
   action('cancel',actions);action('accept',actions,true);action('reject',actions);action('restore',actions);
-  if(get('jira-publish'))action('jira-publish',actions,true);
-  else{const publish=el('button',w.publicationComplete?'Approved and Published':'Approved and Publish',actions);publish.type='button';publish.disabled=true;publish.title=w.publicationComplete?'Jira publication verified.':'Waiting for a valid Jira preview or publication recovery.';}
+  // Publication is automatic; the footer is a status indicator, not a manual trigger.
+  const publish=el('button',w.publicationComplete?'Approved and Published':'Approved and Publish',actions);publish.type='button';publish.disabled=true;publish.title=w.publicationComplete?'Jira publication verified.':'Automatic Jira publication pending or in progress.';
   const autoReview=get('review');
   const autoResolve=get('resolve-decisions');
   if(w.writable&&w.autoMap&&get('map'))sendAnswer(get('map').index);
