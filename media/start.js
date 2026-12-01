@@ -10747,8 +10747,20 @@ requestNetworkHealth();
  * Legacy controls remain mounted but are hidden and never receive independent
  * state. Only the host resolves the selected page, ownership and revision. */
 let atgvIndependentBRSession=null,atgvIndependentBRDispatch=null;
+let atgvIndependentBRHeaderOriginal=null;
+function atgvIndependentBRSourceAction(workflow){return workflow?.source?'replace-source':'upload';}
+function atgvIndependentBRSectionsReady(workflow){return !!(workflow?.source&&workflow.reviewConfirmed&&workflow.requirements?.length&&workflow.planApproved&&workflow.preflightSaved);}
+function atgvIndependentBRHeader(workflow,items=[]){
+ const b=$('baNewRequirement');
+ if(!atgvIndependentBRHeaderOriginal)atgvIndependentBRHeaderOriginal={html:b.innerHTML,title:b.title,aria:b.getAttribute('aria-label')};
+ if(!workflow){const o=atgvIndependentBRHeaderOriginal;b.innerHTML=o.html;b.title=o.title;if(o.aria===null)b.removeAttribute('aria-label');else b.setAttribute('aria-label',o.aria);b.disabled=!activeId;return;}
+ const action=atgvIndependentBRSourceAction(workflow),label=action==='upload'?'Upload Source Document':'Replace Source Document';
+ b.textContent=label;b.title=label;b.setAttribute('aria-label',label);b.disabled=!workflow.writable||!items.some(i=>i.action===action);
+}
+
 function atgvIndependentBRHeaderAction(action){
  if(!atgvIndependentBRSession)return false;
+ if(action==='new'&&atgvIndependentBRSession.workflow)action=atgvIndependentBRSourceAction(atgvIndependentBRSession.workflow);
  const index=atgvIndependentBRSession.items?.findIndex(i=>i.action===action||action==='back'&&i.action==='all');
  if(Number.isInteger(index)&&index>=0&&atgvIndependentBRDispatch)atgvIndependentBRDispatch(index);
  return true;
@@ -10759,7 +10771,7 @@ function atgvIndependentBRClose(sendClose=false){
  if(sendClose)vscode.postMessage({type:'atgvIndependentBRAnswer',session:session.session,projectId:session.projectId,close:true});
  const page=$('discoveryView'),root=$('atgvIndependentBR');
  page?.removeAttribute('data-independent-br');page?.removeAttribute('data-independent-mode');if(root){root.replaceChildren();root.hidden=true;}
- $('baNewRequirement').disabled=!activeId;
+ atgvIndependentBRHeader(null);
  window.dispatchEvent(new Event('atgv:viewchange'));
 }
 function atgvIndependentBRRender(message){
@@ -10770,12 +10782,24 @@ function atgvIndependentBRRender(message){
  const root=$('atgvIndependentBR'),page=$('discoveryView');
  atgvIndependentBRSession=message;page.dataset.independentBr='true';page.dataset.independentMode=message.workflow?'workflow':message.mode;root.hidden=false;
  if(view!=='discovery')setView('discovery');
- root.replaceChildren();let sent=false;
+ root.replaceChildren();root.removeAttribute('aria-busy');let sent=false;
  function el(tag,text,parent=root,cls=''){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;parent.append(node);return node;}
- function sendAnswer(value){if(sent||atgvIndependentBRSession!==message)return;sent=true;atgvIndependentBRDispatch=null;$('baNewRequirement').disabled=true;root.replaceChildren();el('p','Processing Business Requirements…',root,'muted');vscode.postMessage({type:'atgvIndependentBRAnswer',session:message.session,projectId:message.projectId,id:message.id,value});}
+ function sendAnswer(value){
+  if(sent||atgvIndependentBRSession!==message)return;sent=true;atgvIndependentBRDispatch=null;$('baNewRequirement').disabled=true;
+  if(message.workflow){
+   root.setAttribute('aria-busy','true');$('baAutoSteps').setAttribute('aria-busy','true');
+   for(const node of root.querySelectorAll('button,select,input,textarea'))node.disabled=true;
+   for(const d of root.querySelectorAll('.ba-auto-artifact')){d.dataset.locked='true';d.open=false;d.querySelector('summary').setAttribute('aria-disabled','true');}
+   const feedback=root.querySelector('.atgv-independent-feedback');if(feedback){feedback.replaceChildren();el('span',undefined,feedback,'atgv-independent-spinner').setAttribute('aria-hidden','true');el('span','Processing Business Requirements…',feedback);}
+   const next=message.items?.[value]?.action,activeSection=next==='upload'||next==='replace-source'?0:['map','review','confirm','edit','generate'].includes(next)?next==='generate'?2:1:next?.startsWith('jira-')?3:-1;
+   const bar=root.querySelectorAll('.atgv-independent-section-progress')[activeSection];if(bar)bar.removeAttribute('value');
+  }else{root.replaceChildren();const feedback=el('p',undefined,root,'atgv-independent-feedback muted');el('span',undefined,feedback,'atgv-independent-spinner').setAttribute('aria-hidden','true');el('span','Processing Business Requirements…',feedback);}
+  vscode.postMessage({type:'atgvIndependentBRAnswer',session:message.session,projectId:message.projectId,id:message.id,value});
+ }
  function button(label,value,parent=root,primary=false){const b=el('button',label,parent,primary?'':'secondary');b.type='button';b.addEventListener('click',()=>sendAnswer(value));return b;}
  atgvIndependentBRDispatch=sendAnswer;
- $('baNewRequirement').disabled=!message.items?.some(i=>i.action==='new');
+ atgvIndependentBRHeader(message.workflow,message.items);
+ if(!message.workflow)$('baNewRequirement').disabled=!message.items?.some(i=>i.action==='new');
  $('baAutoTitle').textContent=message.workflow?message.title:'';
  const owner=$('baAutoOwnership');owner.textContent=message.workflow?'BR owner: '+message.workflow.ownerId+(message.workflow.writable?'':' · Read-only'):'';owner.hidden=!message.workflow;
  if(!message.workflow)el('h3',message.title,root);
@@ -10787,28 +10811,43 @@ function atgvIndependentBRRender(message){
   $('baAutoSteps').setAttribute('aria-busy','false');
   const used=new Set(),artifacts=el('div',undefined,root,'ba-auto-artifacts');
   function action(action,parent,primary=false,label){const item=get(action);if(item&&!used.has(item.index)){button(label||item.label,item.index,parent,primary);used.add(item.index);}}
-  function section(title,count,state,open){
-   const d=el('details',undefined,artifacts,'ba-auto-artifact');d.dataset.status=state;d.open=open;
+  const sectionsReady=atgvIndependentBRSectionsReady(w);
+  function section(title,count,state,percent){
+   const d=el('details',undefined,artifacts,'ba-auto-artifact');d.dataset.status=state;d.dataset.locked=String(!sectionsReady);d.open=false;
    const summary=el('summary',undefined,d);const name=el('strong',title,summary);if(count)el('small',' '+count,name);
+   const meter=el('progress',undefined,summary,'atgv-independent-section-progress');meter.max=100;meter.value=percent;meter.setAttribute('aria-label',title+' progress');
+   el('span',percent+'%',summary,'atgv-independent-section-percent');
    const badge=el('span',state==='ready'?'Ready':state==='completed'?'Completed':state==='in-progress'?'In progress':'Not started',summary,'ba-auto-badge');badge.dataset.state=state;
+   if(!sectionsReady){summary.setAttribute('aria-disabled','true');summary.title='Sections unlock after all BR preparation steps complete.';}
+   summary.addEventListener('click',event=>{if(d.dataset.locked==='true')event.preventDefault();});
+   summary.addEventListener('keydown',event=>{if(d.dataset.locked==='true'&&['Enter',' '].includes(event.key))event.preventDefault();});
+   d.addEventListener('toggle',()=>{if(d.dataset.locked==='true'&&d.open)d.open=false;});
    return el('div',undefined,d,'ba-auto-body');
   }
-  const source=section('Business Documents','',w.source?'ready':'not-started',w.stage===0);
+  const source=section('Business Documents','',w.source?'ready':'not-started',w.source?100:0);
   if(w.source)el('p',w.source,source);
   else el('p','No business documents uploaded.',source,'muted');
   const sourceActions=el('div',undefined,source,'atgv-independent-toolbar');action('upload',sourceActions,true);action('replace-source',sourceActions);
   const questions=entries.filter(i=>i.group==='question');
-  const discovery=section('Discovery','12 questions',w.stage>1?'ready':w.source?'in-progress':'not-started',w.stage===1);
+  const discovery=section('Discovery','12 questions',w.reviewConfirmed?'ready':w.source?'in-progress':'not-started',w.reviewConfirmed?100:Math.round(80*questions.filter(i=>String(i.answer||'').trim()).length/12)+(w.review?10:0));
   const discoveryActions=el('div',undefined,discovery,'atgv-independent-toolbar');action('map',discoveryActions,!w.review);action('review',discoveryActions,!w.reviewConfirmed&&!!w.review);action('confirm',discoveryActions,true);
   for(const item of questions){const row=el('div',undefined,discovery,'atgv-independent-question');el('strong',item.label,row);el('p',item.answer||'Not answered',row,'muted');button('Edit answer',item.index,row);used.add(item.index);}
   if(w.review){el('h3','AI Review',discovery);el('pre',w.review,discovery);}
-  const requirements=section('Generated Requirements',w.requirements.length?w.requirements.length+' individual BRs':'',w.requirements.length?'ready':w.reviewConfirmed?'in-progress':'not-started',w.reviewConfirmed&&!w.requirements.length);
+  const requirements=section('Generated Requirements',w.requirements.length?w.requirements.length+' individual BRs':'',w.requirements.length?'ready':w.reviewConfirmed?'in-progress':'not-started',w.requirements.length?100:0);
   action('generate',requirements,true);
   w.requirements.forEach(r=>{const d=el('details',undefined,requirements);el('summary',r.title,d);el('p',r.objective,d);el('p',r.scope,d);el('p',r.acceptanceCriteria,d);});
-  const jira=section('Jira Work Items','',w.preflightSaved?'ready':w.planPrepared?'in-progress':'not-started',w.stage===2||w.stage===3);
+  const jira=section('Jira Work Items','',w.preflightSaved?'ready':w.planPrepared?'in-progress':'not-started',w.preflightSaved?100:w.planApproved?75:w.planPrepared?50:0);
   const jiraActions=el('div',undefined,jira,'atgv-independent-toolbar');action('jira-preview',jiraActions,!w.planPrepared);action('jira-approve',jiraActions,!w.planApproved);action('jira-preflight',jiraActions,w.planApproved&&!w.preflightSaved);action('jira-preflight-saved',jiraActions);action('number-ledger-check',jiraActions);action('number-ledger-reserve',jiraActions);action('journal-view',jiraActions);
-  const history=section('Completed requirements','','not-started',false);el('p','No completed requirements for this BR.',history,'muted');
-  const footer=el('div',undefined,root,'ba-auto-footer atgv-independent-toolbar');el('p',w.status+' · '+w.progress+'%',footer,'muted');
+  const history=section('Completed requirements','','not-started',0);el('p','No completed requirements for this BR.',history,'muted');
+  const footer=el('div',undefined,root,'ba-auto-footer atgv-independent-toolbar');const feedback=el('p',w.status+' · '+w.progress+'%',footer,'atgv-independent-feedback muted');
+  if(!sectionsReady){
+   el('p','Sections unlock when all BR preparation steps are complete.',root,'muted');
+   // Keep required manual actions outside locked section bodies; never bypass review or Jira safeguards.
+   const nextActions=el('div',undefined,root,'atgv-independent-toolbar');
+   const next=w.source?(!w.reviewConfirmed?(w.review?'confirm':get('review')?'review':'map'):!w.requirements.length?'generate':!w.planPrepared?'jira-preview':!w.planApproved?'jira-approve':'jira-preflight'):'upload';
+   for(const key of [next,'view-review','map','review','generate','jira-preview','jira-approve','jira-preflight']){const item=get(key);if(item&&key!=='upload'&&key!=='replace-source'&&!nextActions.querySelector('[data-action="'+key+'"]')){const b=button(item.label,item.index,nextActions,key===next);b.dataset.action=key;}}
+   if(questions.length){const select=el('select',undefined,nextActions);select.setAttribute('aria-label','Select discovery question to edit');const placeholder=el('option','Edit discovery answer…',select);placeholder.value='';for(const q of questions){const option=el('option',q.label,select);option.value=String(q.index);}select.addEventListener('change',()=>{if(select.value!=='')sendAnswer(Number(select.value));});}
+  }
   const actions=el('div',undefined,footer,'atgv-independent-toolbar');action('transfer',actions);action('cancel',actions);action('accept',actions,true);action('reject',actions);action('restore',actions);action('archive',actions);action('view',actions);
   const publish=el('button','Approved and Publish',actions);publish.type='button';publish.disabled=true;publish.title='Jira publication for this record is not enabled yet.';
  }else if(message.mode==='pick'){

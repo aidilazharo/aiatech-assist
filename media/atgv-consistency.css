@@ -724,3 +724,13 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
 #workView .atgv-stack-more-items{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
 #workView .atgv-stack-more-items button{max-width:100%;white-space:normal}
 @media(max-width:600px){#workView .atgv-stack-more[open]{flex:1 1 100%}}
+
+/* BR record: visible section progress, locked summaries, and active operation spinner. */
+#atgvIndependentBR .ba-auto-artifact[data-locked="true"]>summary{cursor:not-allowed}
+#atgvIndependentBR .ba-auto-artifact>summary>strong{flex:1 1 auto;min-width:0}
+#atgvIndependentBR .atgv-independent-section-progress{flex:0 1 160px;width:160px;min-width:48px;height:6px;accent-color:var(--vscode-progressBar-background)}
+#atgvIndependentBR .atgv-independent-section-percent{min-width:38px;text-align:right;font-size:11px;font-variant-numeric:tabular-nums;color:var(--vscode-descriptionForeground)}
+#atgvIndependentBR .atgv-independent-feedback{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#atgvIndependentBR .atgv-independent-spinner{display:inline-block;width:18px;height:18px;flex:none;border:2px solid var(--vscode-widget-border,#555);border-top-color:var(--vscode-progressBar-background,#1689df);border-radius:50%;animation:atgvIndependentSpin .8s linear infinite}
+@keyframes atgvIndependentSpin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#atgvIndependentBR .atgv-independent-spinner{animation-duration:2s}}
