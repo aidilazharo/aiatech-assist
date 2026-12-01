@@ -3343,7 +3343,7 @@ function renderUxTickets(rows){
   const scope=root?.roleScopes?.['ux-designer'];
   if(!root||(!tasks.length&&!scope?.mine))continue;
   const verified=!!scope?.mine&&!!scope?.count&&tasks.length===scope.count&&tasks.every(item=>item.roleMappingVerified!==false&&item.publishedSnapshotReady!==false);
-  const option=document.createElement('option');option.value=root.key;option.textContent=br.id+' · '+String(br.approvedContent?.title||br.title||'Untitled requirement')+(verified?'':' · '+(scope?.count?'UI/UX assignment incomplete':'Waiting for UI/UX tasks'));
+  const option=document.createElement('option');option.value=root.key;option.textContent=root.key+' · '+br.id+' · '+String(br.approvedContent?.title||br.title||'Untitled requirement')+(verified?'':' · '+(scope?.count?'UI/UX assignment incomplete':'Waiting for UI/UX tasks'));
   option.disabled=!verified;picker.append(option);if(verified)ready.push(root);
  }
  uxSelectedKey=ready.some(item=>item.key===previous)?previous:ready[0]?.key||'';picker.value=uxSelectedKey;
