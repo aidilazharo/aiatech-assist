@@ -1656,10 +1656,6 @@ button:focus-visible{outline:2px solid var(--vscode-focusBorder,#649ed2);outline
 #workView .developer-br-stage.preview-current strong{color:var(--vscode-charts-orange,#c58d47)}
 #workView .developer-br-stage.preview-skipped::before{opacity:.5;border-style:dashed;animation:none}
 #workView .developer-br-stage.preview-skipped strong,#workView .developer-br-stage.preview-skipped small{opacity:.6}
-#workView.role-software-developer .developer-br-actions #developerBrPreviewDraft{box-sizing:border-box;width:44px;min-width:44px;max-width:44px;height:44px;min-height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex:0 0 44px;line-height:1}
-#workView.role-software-developer .developer-br-actions #developerBrPreviewDraft svg{display:block;pointer-events:none}
-#workView.role-software-developer .developer-br-actions #developerBrPreviewDraft.hidden{display:none!important}
-#workView.role-software-developer .developer-br-actions #developerBrPreviewDraft:focus-visible{outline:2px solid var(--vscode-focusBorder,#65b0ec);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){#workView .developer-br-stage.preview-current::before{animation:none!important}}
 
 
@@ -3281,7 +3277,7 @@ body:not(.gate-mode) .app-layout{
 #workView.role-software-developer .developer-br-picker-row:has(.developer-br-change-badge:not(.hidden)) select{padding-right:104px!important}
 #workView.role-software-developer .developer-br-actions{width:auto;flex-wrap:nowrap;gap:5px;align-items:center}
 #workView.role-software-developer .developer-br-actions button{width:auto;min-height:36px;padding:6px 10px;flex-shrink:0;white-space:nowrap}
-#workView.role-software-developer .developer-br-actions #developerBrPreviewDraft,#workView.role-software-developer .developer-br-actions #developerRoleJiraRefresh{box-sizing:border-box;width:36px;min-width:36px;max-width:36px;height:36px;min-height:36px;flex:0 0 36px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+#workView.role-software-developer .developer-br-actions #developerRoleJiraRefresh{box-sizing:border-box;width:36px;min-width:36px;max-width:36px;height:36px;min-height:36px;flex:0 0 36px;padding:0;display:inline-flex;align-items:center;justify-content:center}
 @container(max-width:420px){#workView.role-software-developer .developer-br-topbar{grid-template-columns:minmax(100px,1fr) auto}}
 
 /* Startup connection mappings and real Jira/Confluence sync milestones. */

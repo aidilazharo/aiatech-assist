@@ -794,8 +794,9 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
 #workView .ux-workflow-step.running .ux-workflow-number{box-shadow:none}
 #workView .atgv-stage-orbit{display:none;position:absolute;left:50%;z-index:4;box-sizing:border-box;border:3px solid transparent;border-top-color:var(--vscode-textLink-foreground,#82bdfa);border-right-color:var(--vscode-textLink-foreground,#82bdfa);border-radius:50%;pointer-events:none;transform:translate(-50%,-50%)}
 #workView .architect-stepper>span.current:not(.complete)>.atgv-stage-orbit{display:block;top:13.5px;width:39px;height:39px;animation:atgvStageCenteredOrbit .9s linear infinite}
-#workView .developer-workflow-step.current:not(.complete)>.atgv-stage-orbit,
-#workView .developer-br-stage.preview-current>.atgv-stage-orbit{display:block;top:19px;width:50px;height:50px;animation:atgvStageCenteredOrbit .9s linear infinite}
+#workView .developer-workflow-step.current:not(.complete):not(.developer-br-stage)>.atgv-stage-orbit,
+#workView .developer-br-stage.running.current>.atgv-stage-orbit,
+#workView .developer-br-stage.preview-current.running>.atgv-stage-orbit{display:block;top:19px;width:50px;height:50px;animation:atgvStageCenteredOrbit .9s linear infinite}
 #workView .developer-br-steps .developer-br-stage:is(.current,.preview-current)>.atgv-stage-orbit{top:calc(var(--atgv-tdd-circle,38px) / 2);width:calc(var(--atgv-tdd-circle,38px) + 12px);height:calc(var(--atgv-tdd-circle,38px) + 12px)}
 #workView #architectBootstrap .architect-stepper>span.current::before,
 #workView .architect-stepper>span.current::before,

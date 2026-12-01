@@ -26,14 +26,12 @@ function renderPreview(phase,{ready=false,stage=phase,preview=true,owns=true,loa
  vm.runInNewContext(renderer+'\nrenderDeveloperBrStages();',ctx);
  return nodes;
 }
-test('Preview Draft uses a tooltip-accessible eye icon and retains project permission gate',()=>{
- assert.match(host,/id="developerBrPreviewDraft"[^>]+aria-label="Preview Draft"[^>]*><svg/);
- assert.match(host,/<svg[^>]+aria-hidden="true"/);
- assert.doesNotMatch(host,/>Preview Draft<\/button>/);
- assert.match(css,/#developerBrPreviewDraft\{[^}]+width:44px/);
- assert.match(view,/preview\.classList\.toggle\('hidden',false\)/);
- assert.match(view,/preview\.disabled=!projectDraftPreviewEnabled\(\)/);
- assert.match(view,/preview\.title='Preview Draft/);
+test('Developer toolbar removes the standalone eye button and uses the shared rotating ring',()=>{
+ assert.doesNotMatch(host,/id="developerBrPreviewDraft"/);
+ assert.doesNotMatch(view,/\$\('developerBrPreviewDraft'\)/);
+ const shared=fs.readFileSync(path.join(root,'media/atgv-consistency.css'),'utf8');
+ assert.match(shared,/developer-br-stage\.preview-current\.running>\.atgv-stage-orbit\{[^}]*animation:atgvStageCenteredOrbit/);
+ assert.match(view,/el\.classList\.toggle\('running',!!\(developerBrSelected/);
 });
 test('Draft preview moves through Analyze, Plan, Local and Verify circles without falsely passing TDD',()=>{
  const phaseOrder=['analyze','plan','local','verify'];
@@ -68,11 +66,9 @@ test('Preview backend reports live Verify phase from HTTP readiness; no test/bui
  assert.match(view,/developerBrDone=msg\.stage==='complete'&&!developerBrPreviewOnly/);
 });
 
-test('Draft preview requires current verified role ownership',()=>{
- assert.equal(renderPreview('idle',{ready:true,preview:false,serverRunning:false}).developerBrPreviewDraft.disabled,false);
- assert.equal(renderPreview('idle',{ready:true,preview:false,serverRunning:false,owns:false}).developerBrPreviewDraft.disabled,true);
- assert.equal(renderPreview('idle',{ready:true,preview:false,serverRunning:false,loaded:false}).developerBrPreviewDraft.disabled,true);
- assert.equal(renderPreview('idle',{ready:true,preview:false,serverRunning:false,inventoryProject:'other'}).developerBrPreviewDraft.disabled,true);
- assert.equal(renderPreview('idle',{ready:true,preview:false,serverRunning:false,inventoryRole:'ux-designer'}).developerBrPreviewDraft.disabled,true);
- assert.equal(renderPreview('idle',{ready:true,preview:false,serverRunning:false,taskCount:0}).developerBrPreviewDraft.disabled,true);
+test('Developer stage spins only during a running operation',()=>{
+ const busy=renderPreview('plan');assert.equal(busy.developerBrStepPlan.classList.contains('running'),true);
+ assert.equal(busy.developerBrStepAnalyze.classList.contains('running'),false);
+ const ready=renderPreview('verify',{ready:true});assert.equal(ready.developerBrStepVerify.classList.contains('running'),false);
+ const failed=renderPreview('local',{stage:'failed'});assert.equal(failed.developerBrStepLocal.classList.contains('running'),false);
 });

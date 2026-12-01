@@ -41,11 +41,11 @@ test('preview AI prompt cannot request changes to tests or dependency manifests'
  assert.equal(preview.status({worktree:'/tmp/draft'}).productionReady,false);
 });
 
-test('UI and controller have a separate preview action and cannot mark delivery as tested',()=>{
+test('Initial Development uses the preview controller without a separate eye action and cannot mark delivery as tested',()=>{
  const html=fs.readFileSync(path.join(__dirname,'..','test','generated','extension-source.txt'),'utf8');
  const js=fs.readFileSync(path.join(__dirname,'..','media','start.js'),'utf8');
  assert.match(html,/id="projectPreviewWithoutTests"/);
- assert.match(html,/id="developerBrPreviewDraft"[^>]*aria-label="Preview Draft"[^>]*><svg[^>]+aria-hidden="true"/);
+ assert.doesNotMatch(html,/id="developerBrPreviewDraft"/);
  assert.doesNotMatch(html,/Preview Draft \(No Tests?\)/);
  assert.match(html,/case 'developerBrPreviewDraft'/);
  assert.match(html,/await launchUntestedDraftServer/);
@@ -54,7 +54,7 @@ test('UI and controller have a separate preview action and cannot mark delivery 
  assert.match(js,/developerBrDraftPhases/);
  assert.match(js,/developerBrDraftReady=msg\.stage==='complete'/);
  assert.match(js,/projectDraftPreviewEnabled\(\)/);
- assert.match(js,/developerBrPreviewDraft'\)\.addEventListener/);
+ assert.match(js,/send\('developerBrPreviewDraft',\{brId:developerBrSelected,initial:true\}\)/);
 });
 
 

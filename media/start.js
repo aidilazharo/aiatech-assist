@@ -3883,6 +3883,7 @@ function renderDeveloperBrStages(){
   }
   if(state==='complete'||state==='preview-complete')completed++;
   el.className='developer-workflow-step developer-br-stage '+state;
+  el.classList.toggle('running',!!(developerBrSelected&&(developerBrBusy||developerBrServerBusy)&&!developerBrStopping&&(state==='current'||state==='preview-current')));
   if(state==='current'||state==='preview-current')el.setAttribute('aria-current','step');else el.removeAttribute('aria-current');
   const small=el.querySelector('small');if(small)small.textContent=state==='complete'?'Completed':state==='preview-complete'?'Draft step done':state==='preview-current'?'Draft in progress…':state==='preview-skipped'?'Skipped (draft)':state==='current'?'In progress…':state==='failed'?'Needs attention':'Pending';
  });
@@ -3905,8 +3906,6 @@ function renderDeveloperBrStages(){
  start.textContent=developerBrStopping?'Stopping Development…':processing?'■ Stop Development':developerBrDone?'Verify Delivery':developerBrStage==='needs-attention'?'↻ Fix Failed Tests':initialMode&&initialReady?(developerBrServerRunning?'▶ Start TDD':developerBrStage==='failed'?'↻ Fix Runtime Issues':'▶ Run Application'):developerBrPreviewOnly&&developerBrDraftReady?'▶ Start TDD':developerBrCanRetry&&developerBrStage==='server-stopped'?'▶ Run Application':developerBrPreviewOnly?'↻ Initial Development':developerBrStage==='failed'||developerBrStage==='stopped'?'↻ Resume Development':'▶ Initial Development';
  const ownsScope=roleJiraLoaded&&roleJiraProject===activeId&&roleJiraRole==='software-developer'&&roleJiraItems.some(item=>item.brRoot&&item.brId===developerBrSelected&&item.roleScopes?.['software-developer']?.mine&&item.roleScopes['software-developer'].count>0);
  start.disabled=!developerBrSelected||developerBrStopping||developerBrAssignmentBusy||(!processing&&(developerBrServerBusy||!ownsScope));
- const preview=$('developerBrPreviewDraft');preview.classList.toggle('hidden',false);preview.disabled=!projectDraftPreviewEnabled()||!developerBrSelected||developerBrBusy||developerBrServerRunning||developerBrServerBusy||developerBrAssignmentBusy||!ownsScope;preview.title='Preview Draft — create and open an untested local application. Tests and builds are skipped; approval and delivery remain locked.';if(!projectDraftPreviewEnabled())preview.title+=' Enable Allow untested development preview in Project Settings.';
- if(developerBrServerRunning&&ownsScope){preview.disabled=false;preview.title='Open running application in browser';}
  start.classList.toggle('is-stopping',developerBrStopping);
  start.classList.toggle('is-running',processing&&!developerBrStopping);
  start.title=processing?'Stop the current AI development process':!roleJiraLoaded||roleJiraProject!==activeId?'Refresh Jira tasks to verify Developer ownership.':!ownsScope?'Assign the remaining Developer tasks for this BR before starting development.':(typeof developerBrRecovery!=='undefined'&&developerBrRecovery?.available)?'Resume from the failed criterion using persisted repair history and the currently selected AI model':developerBrDone?'Review required acceptance and delivery evidence':initialMode&&initialReady?'Run the initial application or begin TDD after runtime readiness':'Start initial implementation without tests; delivery stays locked until TDD and verification';
@@ -4051,13 +4050,6 @@ function stopDeveloperBr(){
  $('developerBrStatus').textContent='Stopping development and the generated application server…';
  renderDeveloperBrStages();send('developerBrStop',{brId:developerBrSelected});
 }
-$('developerBrPreviewDraft').addEventListener('click',()=>{
- if(developerBrServerRunning&&developerBrUrl){send('developerBrOpenPreview');return;}
- if(!projectDraftPreviewEnabled()||!developerBrSelected||developerBrBusy||developerBrServerRunning||developerBrServerBusy)return;
- resetDeveloperBr('analyze');developerBrPreviewOnly=true;developerBrBusy=true;developerBrStage='analyze';developerBrDraftPhase='analyze';developerBrDraftReady=false;
- $('developerBrStatus').textContent='UNTESTED LOCAL PREVIEW — generating a draft without TDD or production build. Not eligible for approval.';renderDeveloperBrStages();
- send('developerBrPreviewDraft',{brId:developerBrSelected});
-});
 $('developerBrStart').addEventListener('click',()=>{
  if(!developerBrSelected||developerBrStopping)return;
  if(developerBrBusy){stopDeveloperBr();return;}
