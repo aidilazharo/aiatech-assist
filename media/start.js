@@ -10915,7 +10915,7 @@ function atgvIndependentBRRender(message){
    // Keep required manual actions outside locked section bodies; never bypass review or Jira safeguards.
    const nextActions=el('div',undefined,root,'atgv-independent-toolbar');
    const next=w.source?(!w.reviewConfirmed?(w.review?'confirm':get('review')?'review':'map'):!w.requirements.length?'generate':!w.planPrepared?'jira-preview':!w.planApproved?'jira-approve':'jira-preflight'):'upload';
-   for(const key of [next,'view-review','review','generate','jira-preview','jira-approve','jira-preflight']){const item=get(key);if(item&&key!=='upload'&&key!=='replace-source'&&!nextActions.querySelector('[data-action="'+key+'"]')){const b=button(item.label,item.index,nextActions,key===next);b.dataset.action=key;}}
+   for(const key of [next,'view-review','review','generate','jira-preview','jira-approve','jira-preflight']){const item=get(key);if(item&&key!=='map'&&key!=='upload'&&key!=='replace-source'&&!nextActions.querySelector('[data-action="'+key+'"]')){const b=button(item.label,item.index,nextActions,key===next);b.dataset.action=key;}}
    // Missing answers remain individually accessible when automated preparation cannot proceed.
    if(next==='map'&&questions.length){const missing=el('details',undefined,nextActions,'atgv-independent-missing');el('summary','Complete discovery information',missing);for(const q of questions){const row=el('div',undefined,missing,'atgv-independent-question');button(q.label,q.index,row);el('p',q.answer||'Not answered',row,'muted');}}
   }
