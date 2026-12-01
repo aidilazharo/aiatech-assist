@@ -3644,3 +3644,6 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 /* Keep saved and active BR progress on the title row at compact widths. */
 @container (max-width:660px){#baIndependentOverviewList .ba-overview-record>.ba-document-group-heading{grid-template-columns:12px minmax(0,1fr) minmax(72px,.6fr) 78px 32px;grid-template-areas:"arrow title progress action delete" ". meta meta action delete"}}
 @container (max-width:360px){#baIndependentOverviewList .ba-overview-record>.ba-document-group-heading{grid-template-columns:10px minmax(0,1fr) minmax(64px,.65fr) 32px;grid-template-areas:"arrow title progress delete" ". meta meta delete" ". action action delete"}}
+
+/* Embed PM's shared circular workflow directly under the cockpit title without a second panel. */
+#workView.role-pm-dashboard #pmDailyCockpit > .role-overview{display:block!important;width:100%;min-width:0;box-sizing:border-box;margin:14px 0 16px;padding:0;border:0;border-radius:0;background:transparent}

@@ -79,3 +79,12 @@ test('PM action queue and delivery progress panels are collapsed by default and 
  }
  assert.match(css,/#workView \.pm-dashboard-grid\{[^}]*align-items:start/);
 });
+
+
+test('PM circular progress is placed below the cockpit title and restored on role switch',()=>{
+ const start=host.indexOf('id="pmDailyCockpit"');
+ assert.ok(start>=0&&host.indexOf('Daily Delivery Cockpit',start)<host.indexOf('id="pmDataStatus"',start));
+ assert.match(ui,/if\(roleId==='project-manager'\)\{\s*if\(pmProgressOverview\.parentElement!==pmCockpit\)\$\('pmDataStatus'\)\.before\(pmProgressOverview\)/);
+ assert.match(ui,/pmCockpit\.after\(pmProgressOverview\)/);
+ assert.match(css,/#workView\.role-pm-dashboard #pmDailyCockpit > \.role-overview\{[^}]*width:100%[^}]*border:0/);
+});

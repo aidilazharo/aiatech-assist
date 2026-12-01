@@ -4741,6 +4741,16 @@ function applyFocusedRoleLayout(roleId){
  $('baMyWorkDashboard').classList.add('hidden');
  $('pmDailyCockpit').classList.toggle('hidden',roleId!=='project-manager');
  work.classList.toggle('role-pm-dashboard',roleId==='project-manager');
+ // Keep the single shared circular stepper below the PM cockpit heading; restore its original location for other roles.
+ const pmProgressOverview=work.querySelector('.role-overview');
+ const pmCockpit=$('pmDailyCockpit');
+ if(pmProgressOverview&&pmCockpit){
+  if(roleId==='project-manager'){
+   if(pmProgressOverview.parentElement!==pmCockpit)$('pmDataStatus').before(pmProgressOverview);
+  }else if(pmProgressOverview.parentElement===pmCockpit){
+   pmCockpit.after(pmProgressOverview);
+  }
+ }
 }
 // Only show identifiers verified in the active downloaded SDLC Catalog.
 // Never infer e.g. `ba.standard` from a role's display name.
