@@ -8,6 +8,18 @@ const journalModule=require('./ba-independent-write-journal');
 const fieldPlanner=require('./jira-field-preflight');
 const remote=require('./remote-actions');
 const hash=v=>crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex');
+// Retry only transient read/CAS failures; an ambiguous Jira create must never be retried.
+function retryable(error){const message=String(error?.message||error);return !/uncertain|durable journal|reconcil|not provisioned|permission|blocker|identity|changed since preflight/i.test(message)&&(/HTTP (?:409|412|429|502|503|504)\b|version conflict|ETIMEDOUT|ECONNRESET|EAI_AGAIN|fetch failed|timeout|timed out|Refresh (?:the )?live Jira preflight/i.test(message));}
+async function retryPublication({run,read,check=()=>{},delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))}){
+ for(let attempt=0;;attempt++){
+  check();try{return await run();}catch(error){
+   if(attempt>=2||!retryable(error))throw error;
+   const current=await read();
+   if(current.state.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))throw error;
+   await delay(1000*(attempt+1));check();
+  }
+ }
+}
 const complete=s=>!!s.publicationJournal?.items?.length&&s.publicationJournal.items.every(i=>i.status==='confirmed');
 function completedRequirements(s){
  const j=s.publicationJournal;
@@ -74,6 +86,7 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
   if(issue?.key!==key||String(f?.project?.id)!==projectId||f?.project?.key!==projectKey||String(f?.issuetype?.id)!==entry.issueTypeId||f?.reporter?.accountId!==actor||String(f?.parent?.key||'')!==parentKey||markers.length!==1||markers[0]!==entry.marker)throw Error('Jira issue identity could not be independently verified.');
   return {verified:true,attemptId:entry.attemptId,projectId,reporterId:actor,issueTypeId:entry.issueTypeId,key,markers,parentKey};
  };
+ onProgress(completedRequirements(row.state).length,row.state.requirements.length);
  const pending=journal.items.filter(i=>i.status==='pending');
  if(pending.length){
   const matches=await readMarkers({request,site,auth,projectKey,projectId,markers:pending.map(i=>i.marker),check});
@@ -94,9 +107,9 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
    try{await store.advancePublicationJournal(row.pageId,row.revision,{expectedActor:actor,action:'uncertain',path,attemptId});}catch{}
    throw Error('Jira publication stopped; inspect the durable journal before retrying: '+String(error.message||error));
   }
-  onProgress(row.state.publicationJournal.items.filter(i=>i.status==='confirmed').length,row.state.publicationJournal.items.length);
+  onProgress(completedRequirements(row.state).length,row.state.requirements.length);
  }
  if(!complete(row.state))throw Error('Publication is not fully verified.');
  return row;
 }
-module.exports={publish,complete,completedRequirements};
+module.exports={publish,complete,completedRequirements,retryable,retryPublication};

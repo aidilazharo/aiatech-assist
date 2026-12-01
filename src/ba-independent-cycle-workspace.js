@@ -231,7 +231,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   }
   if(personal&&!row.state.archivedAt){await remember(row.pageId);lastPage=row.pageId;}
   if(autoUpload&&personal&&!row.state.transfer&&!row.state.archivedAt&&!row.state.source)row=await upload(row);
-  const autoReviewAttempts=new Set(),autoGenerateAttempts=new Set(),autoDecisionAttempts=new Set(),autoMapAttempts=new Set(),autoPreviewAttempts=new Set(),autoConfirmAttempts=new Set(),autoPublishAttempts=new Set(),decisionFeedback=new Map();
+  const autoReviewAttempts=new Set(),autoGenerateAttempts=new Set(),autoDecisionAttempts=new Set(),autoMapAttempts=new Set(),autoPreviewAttempts=new Set(),autoConfirmAttempts=new Set(),autoPublishAttempts=new Set(),publicationErrors=new Map(),decisionFeedback=new Map();
   while(!ui.closed){
    await guard();row=await store.read(row.pageId);await guard();
    const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer&&!s.archivedAt&&!s.publicationJournal;
@@ -271,7 +271,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    else if(s.transfer?.to===actor)items.unshift({label:'Accept transfer',action:'accept'},{label:'Reject transfer',action:'reject'});
    const stage=publicationComplete?4:!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;
    const ownerName=await ownerDisplayName(s.ownerId);
-   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan?jiraPreview.markdown(s,jiraPreview.prepare(s)):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,autoPublish:canPublish&&!autoPublishAttempts.has(row.pageId),completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
+   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan?jiraPreview.markdown(s,jiraPreview.prepare(s)):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write requires reconciliation.':'')||''):'',autoPublish:canPublish&&!autoPublishAttempts.has(row.pageId),completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
    if(!choice||choice.action==='back'){
@@ -336,10 +336,11 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      case 'jira-publish':{
       if(!canPublish)break;
       autoPublishAttempts.add(row.pageId);
-      row=await busy('Approved and Publish',async({verify,progress})=>publisher.publish({row,store,actor,config,token,site:jiraSite,auth,projectId:String(remoteProject.id),projectKey:jiraKey,request:requestJson,guard,check:verify,
+      publicationErrors.delete(row.pageId);
+      row=await busy('Approved and Publish',async({verify,progress})=>publisher.retryPublication({check:verify,read:()=>store.read(row.pageId),run:async()=>publisher.publish({row:await store.read(row.pageId),store,actor,config,token,site:jiraSite,auth,projectId:String(remoteProject.id),projectKey:jiraKey,request:requestJson,guard,check:verify,
        reserve:current=>registrySetup.reserveIndependent({...ledgerOptions,store,pageId:current.pageId,revision:current.revision,expectedActor:actor,identity:guard,updatePage:storeOptions.updatePage,readFloor,projectId:String(remoteProject.id),projectKey:jiraKey,check:verify}),
        verifyReservations:async roots=>numberLedger.assignmentsFor((await numberLedger.inspect({...ledgerOptions,check:verify})).state,roots),
-       onProgress:(n,total)=>progress.report({message:'Verified '+n+'/'+total+' Jira work items',percent:100*n/total})}),4);
+       onProgress:(n,total)=>progress.report({message:'Verified '+n+'/'+total+' Business Requirements',percent:total?100*n/total:0})})}),4);
       await notify('Approved and Publish completed: '+publisher.completedRequirements(row.state).length+' verified BRs.');break;
      }
      case 'journal-view':await view(['# Publication recovery journal','',...s.publicationJournal.items.map(i=>i.path+' · '+i.status+(i.key?' · '+i.key:'')),'','Publication is complete only when every journal item is independently verified.'].join('\n'));break;
@@ -397,7 +398,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       row=await store.save(row.pageId,row.revision,choice.action,{eligible},actor);break;
      }
     }
-   }catch(error){await notify(String(error.message||error),true);}
+   }catch(error){if(choice.action==='jira-publish')publicationErrors.set(row.pageId,String(error.message||error).slice(0,500));await notify(String(error.message||error),true);}
   }
  }
  if(openPageId){

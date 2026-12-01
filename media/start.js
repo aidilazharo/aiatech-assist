@@ -1845,7 +1845,7 @@ function renderBADocumentGroups(groups,refs,issues){
  if(!activeId)return;
  const owners=baOwnerState?.me&&!baOwnerState.cached&&!baOwnerState.offline&&baOwnerState.scope==='jira-confluence'?baOwnerState.documents||[]:[];
  const documents=ATGVCompletedBRHistory.byDocument(groups,refs,issues,owners);
- if(!documents.length){root.append(brElement('p','muted','No published Business Requirements.'));return;}
+ if(!documents.length)return;
  // Display a readable document name without altering the stored filename or source identity.
  const displayTitle=value=>String(value||'Original document unavailable').split(' + ').map(name=>name.replace(/\.[a-z0-9]{1,8}$/i,'').replace(/_/g,' ').replace(/\s+/g,' ').trim()).join(' + ');
  const names=(values,unknown)=>[...values,...(unknown||!values.length?['Unknown owner']:[])].join(', ');
@@ -10892,7 +10892,7 @@ function atgvIndependentBRRender(message){
    const summary=el('summary',undefined,d);const name=el('strong',title,summary);if(count)el('small',' '+count,name);
    const meter=el('progress',undefined,summary,'atgv-independent-section-progress');meter.max=100;meter.value=percent;meter.setAttribute('aria-label',title+' progress');
    el('span',percent+'%',summary,'atgv-independent-section-percent');
-   const badge=el('span',state==='ready'?'Ready':state==='completed'?'Completed':state==='in-progress'?'In progress':'Not started',summary,'ba-auto-badge');badge.dataset.state=state;
+   const badge=el('span',state==='ready'?'Ready':state==='completed'?'Completed':state==='in-progress'?'In progress':state==='blocked'?'Blocked':'Not started',summary,'ba-auto-badge');badge.dataset.state=state;
    if(!sectionsReady){summary.setAttribute('aria-disabled','true');summary.title='Sections unlock after Approved and Publish completes successfully.';}
    summary.addEventListener('click',event=>{if(d.dataset.locked==='true')event.preventDefault();});
    summary.addEventListener('keydown',event=>{if(d.dataset.locked==='true'&&['Enter',' '].includes(event.key))event.preventDefault();});
@@ -10907,14 +10907,15 @@ function atgvIndependentBRRender(message){
   const discovery=section('Discovery','12 questions',w.reviewConfirmed?'ready':w.source?'in-progress':'not-started',w.reviewConfirmed?100:Math.round(80*questions.filter(i=>String(i.answer||'').trim()).length/12)+(w.review?10:0));
   for(const item of questions){const row=el('div',undefined,discovery,'atgv-independent-question');el('strong',item.label,row);el('p',item.answer||'Not specified in source',row,'muted');}
   if(w.review){el('h3','AI Review',discovery);el('pre',w.review,discovery);}
-  const requirements=section('Generated Requirements',w.requirements.length?w.requirements.length+' individual BRs':'',w.requirements.length?'ready':'not-started',w.requirements.length?100:0);
+  const requirements=section('Generated Requirements','',w.requirements.length?'ready':'not-started',w.requirements.length?100:0);
   w.requirements.forEach(r=>{const d=el('details',undefined,requirements);el('summary',r.title,d);el('p',r.objective,d);el('p',r.scope,d);el('p',r.acceptanceCriteria,d);});
   const jira=section('Jira Work Items','',w.planPrepared?'ready':'not-started',w.planPrepared?100:0);
   if(w.jiraDraftPreview)el('pre',w.jiraDraftPreview,jira);
   const jiraActions=el('div',undefined,jira,'atgv-independent-toolbar');action('jira-preflight-saved',jiraActions);action('journal-view',jiraActions);
   if(w.jiraFieldMapping){el('h3','Jira field mapping',jira);el('pre',w.jiraFieldMapping,jira);}
   const historyPercent=w.requirementCount?Math.floor(100*(w.completedCount||0)/w.requirementCount):0;
-  const history=section('Completed requirements',w.completedCount?String(w.completedCount)+' BRs':'',w.publicationComplete?'completed':w.completedCount?'in-progress':'not-started',historyPercent);
+  const history=section('Completed requirements','',w.publicationComplete?'completed':w.publicationBlocked?'blocked':w.autoPublish||w.journalExists||w.completedCount?'in-progress':'not-started',historyPercent);
+  if(w.publicationBlocked)history.closest('details').querySelector('.ba-auto-badge').title=w.publicationBlocked;
   for(const r of w.completedRequirements||[])el('p',r.id+' · '+r.title+' · '+r.key,history);
   if(!w.completedCount)el('p','No verified published requirements for this BR.',history,'muted');
   independentBRProgressPanel(root);
@@ -10924,7 +10925,7 @@ function atgvIndependentBRRender(message){
   if(get('transfer'))action('transfer',actions);else if(w.writable){const transfer=el('button','Transfer ownership',actions,'secondary');transfer.type='button';transfer.disabled=true;transfer.title='Available after Approved and Publish completes successfully.';}
   action('cancel',actions);action('accept',actions,true);action('reject',actions);action('restore',actions);
   // Publication is automatic; the footer is a status indicator, not a manual trigger.
-  const publish=el('button',w.publicationComplete?'Approved and Published':'Approved and Publish',actions);publish.type='button';publish.disabled=true;publish.title=w.publicationComplete?'Jira publication verified.':'Automatic Jira publication pending or in progress.';
+  const publish=el('button',w.publicationComplete?'Approved and Published':'Approved and Publish',actions);publish.type='button';publish.disabled=true;publish.title=w.publicationComplete?'Jira publication verified.':w.publicationBlocked||'Automatic Jira publication pending or in progress.';
   const autoReview=get('review');
   const autoResolve=get('resolve-decisions');
   if(w.writable&&w.autoMap&&get('map'))sendAnswer(get('map').index);

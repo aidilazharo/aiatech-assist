@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const {complete,completedRequirements,publish}=require('../src/ba-independent-publisher');
+const {complete,completedRequirements,publish,retryPublication,retryable}=require('../src/ba-independent-publisher');
 test('requirements are completed only after every descendant is confirmed',()=>{
  const s={requirements:[{id:'r',title:'Login'}],publicationJournal:{assignments:[{root:'r',brId:'BR-001'}],items:[{path:'r',status:'confirmed',key:'P-1'},{path:'r/t',status:'pending'}]}};
  assert.equal(complete(s),false);assert.deepEqual(completedRequirements(s),[]);
@@ -22,4 +22,19 @@ test('automatic publication footer is never a manual Jira create trigger',()=>{
  assert.doesNotMatch(ui,/action\('jira-publish',actions,true\)/);
  assert.match(ui,/const publish=el\('button',w\.publicationComplete\?'Approved and Published':'Approved and Publish',actions\);publish\.type='button';publish\.disabled=true/);
  assert.match(ui,/w\.autoPublish&&get\('jira-publish'\)/);
+});
+
+test('transient failures retry automatically but uncertain writes never retry',async()=>{
+ let attempts=0;
+ const result=await retryPublication({run:async()=>{if(++attempts===1)throw Error('HTTP 503');return 'done';},read:async()=>({state:{}}),delay:async()=>{}});
+ assert.equal(result,'done');assert.equal(attempts,2);
+ attempts=0;
+ await assert.rejects(retryPublication({run:async()=>{attempts++;throw Error('HTTP 503');},read:async()=>({state:{publicationJournal:{items:[{status:'in-flight'}]}}}),delay:async()=>{}}),/503/);
+ assert.equal(attempts,1);assert.equal(retryable(Error('Shared BR number ledger not provisioned in this space.')),false);
+});
+test('BA omits empty publication notice and generated requirement count',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ assert.doesNotMatch(ui,/No published Business Requirements\./);
+ assert.match(ui,/section\('Generated Requirements','',/);
+ assert.match(ui,/w\.publicationBlocked\?'blocked'/);
 });
