@@ -7,5 +7,11 @@
     "quality",
     "test"
   ],
-  "decisions": []
+  "decisions": [
+    {
+      "id": "REGRESSION-RELEASE-0001",
+      "status": "accepted",
+      "decision": "Routine same-base server shell builds skip all regression/unit/smoke suites and Library starter tests/builds; retain artifact identity, archive, catalog/vendor and VSIX activation integrity checks. Before the script changes the base version on a Malaysian weekday, run all existing Extension and Library full test gates on current main; a failed test prohibits the increment. Do not falsely claim skipped tests passed. Automated issue-fix regression and verification requirements remain unchanged."
+    }
+  ]
 }

@@ -3,13 +3,14 @@
 # Preflight validates runtime, SQLite, Git identity and GitHub CLI before testing.
 # Configuration errors stop without AI repair or artifact cleanup.
 # Dedicated checkouts ONLY: uncommitted tracked and untracked work is discarded.
-# Sync both main branches, clean transient build outputs/logs, build/test once.
+# Sync both main branches, clean transient outputs/logs, and package the latest source.
 # Verified local packages live in each checkout's release/local/; official tracked release files stay untouched.
 # Success: save verified packages locally and publish immutable GitHub releases from this script only.
 # Failure: one Codex repair, push verified source only, then exit. Keep the script outside both checkouts.
-# Stop at the first failed test group; repair once, then exit.
-# A successful build still requires every test group to pass.
-# The next scheduled execution runs the full build again. Never stash or force-push.
+# Routine same-base revisions skip ALL regression suites; package/identity checks remain mandatory.
+# Before a weekday base-version increment, run the complete Extension and Library test gates.
+# A failed full test blocks the increment; verified issue repairs still require regression evidence.
+# Never stash or force-push.
 # ATGV_TEST_TIMEOUT=1800, ATGV_COMMAND_TIMEOUT=600, ATGV_CODEX_TIMEOUT=1200.
 # ATGV_CODEX_MODEL=gpt-6.2-astra (or auto to use CLI/config default).
 # ATGV_CODEX_FALLBACK_MODEL=gpt-6.2-sol; ATGV_CODEX_EFFORT=high.
@@ -136,6 +137,85 @@ assert tag_for('0.1.67','extension',{'v0.1.67':'a'*40},'b'*40,'A') == 'v0.1.67-b
 assert tag_for('0.1.67','extension',{'v0.1.67-build.7':'b'*40},'b'*40,'A') == 'v0.1.67-build.7'
 assert tag_for('1.2.3','library',{'v1.2.3-source-build.10':'a'*40},'b'*40) == 'v1.2.3-source-build.11'
 print("Immutable release tag allocation tests: PASS")
+# Verify the ordering and explicit fast path without invoking GitHub or builds.
+release_nodes = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+gate = release_nodes['advance_weekday']
+gate_calls = [n for n in ast.walk(gate) if isinstance(n, ast.Call)]
+before = [n.lineno for n in gate_calls if isinstance(n.func, ast.Name) and n.func.id == 'before_increment']
+bump = [n.lineno for n in gate_calls if isinstance(n.func, ast.Name) and n.func.id == 'must' and any(isinstance(a, ast.Constant) and a.value == 'scripts/set-version.js' for a in n.args)]
+assert len(before) == len(bump) == 1 and before[0] < bump[0]
+for name in ('build_extension','build_library','build_extension_source'):
+    assert any(a.arg == 'full_tests' for a in release_nodes[name].args.args)
+    assert any(isinstance(n, ast.If) and isinstance(n.test, ast.Name) and n.test.id == 'full_tests' for n in ast.walk(release_nodes[name]))
+exec(compile(ast.Module(body=[release_nodes['release_test_notes']], type_ignores=[]), '<release-test-evidence>', 'exec'), local_env)
+notes = local_env['release_test_notes']
+assert 'skipped' in notes('package-only') and 'before' in notes('pre-version') and 'passed' in notes('full')
+assert 'build_extension(pkg, full_tests=False, prepared=version_advanced)' in body
+assert 'build_library(lib_source, full_tests=False)' in body
+print("Pre-version full test gate, fast packaging and truthful release evidence: PASS")
+# Mock the actual gate to prove that a failing suite cannot mutate the version.
+from types import SimpleNamespace
+with tempfile.TemporaryDirectory() as folder:
+    gate_root = Path(folder)
+    (gate_root / 'package.json').write_text('{"version":"0.1.67"}')
+    old_sha, source_sha, new_sha = 'a'*40, 'b'*40, 'c'*40
+    events = []
+    scenario = {'weekday':1,'marker':False,'changed':True,'tags':True,'dirty':False,'head':source_sha}
+    class FakeDateTime:
+        @staticmethod
+        def now(tz):
+            return SimpleNamespace(weekday=lambda:scenario['weekday'],date=lambda:dt.date(2026,12,1))
+    def fake_git(*args):
+        if args[0]=='log': return 'existing' if scenario['marker'] else ''
+        if args[0]=='rev-parse': return old_sha
+        if args[0]=='diff': return 'src/example.js' if scenario['changed'] else ''
+        raise AssertionError(args)
+    def fake_must(*args):
+        events.append(args)
+        if args[:2]==('git','commit'): scenario['head']=new_sha
+    def fake_test():
+        events.append(('FULL_TEST',))
+    gate_env={'dt':SimpleNamespace(datetime=FakeDateTime,timezone=dt.timezone,timedelta=dt.timedelta),
+        'json':json,'re':re,'REPO':gate_root,'EXT':'test/repo','git':fake_git,
+        'remote_tags':lambda root:{'v0.1.67':old_sha} if scenario['tags'] else {},
+        'must':fake_must,'capture':lambda *a,**kw:SimpleNamespace(returncode=0),
+        'fail':test_fail,'require_remote':lambda *a:None,'head':lambda:scenario['head'],
+        'clean':lambda:not scenario['dirty'],'log':lambda *a:None,
+        'release_details':lambda *a:{'isDraft':False,'isPrerelease':False,'assets':[{'name':name,'size':1} for name in ('atgv-aiatech-assist-0.1.67.vsix','ATGV-AIATECH-Assist-v0.1.67-Source.zip','vsix.sha256','source.sha256')]}}
+    exec(compile(ast.Module(body=[gate],type_ignores=[]),'<version-gate-tests>','exec'),gate_env)
+    advance=gate_env['advance_weekday']
+    def no_version_change():
+        assert not any(e[:2]==('node','scripts/set-version.js') for e in events)
+        assert not any(e[:2]==('git','push') for e in events)
+    for field,value in [('weekday',5),('marker',True),('changed',False),('tags',False)]:
+        events.clear();original=scenario[field];scenario[field]=value
+        assert advance(source_sha,fake_test)==source_sha
+        assert ('FULL_TEST',) not in events
+        no_version_change()
+        scenario[field]=original
+    events.clear()
+    def failed_tests():
+        fake_test()
+        raise RuntimeError('regression failure')
+    try:
+        advance(source_sha,failed_tests)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError('Failed tests permitted a version increase')
+    no_version_change()
+    events.clear();scenario['dirty']=True
+    try:
+        advance(source_sha,fake_test)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError('Dirty checkout permitted a version increase')
+    no_version_change();scenario['dirty']=False
+    events.clear()
+    assert advance(source_sha,fake_test)==new_sha
+    assert events.index(('FULL_TEST',)) < events.index(('node','scripts/set-version.js')) < events.index(('git','push','origin','main'))
+print("Weekday version gate mocked scenarios: PASS")
 CHECK_PY
     exit 0
 fi
@@ -746,13 +826,13 @@ def verify_vsix(p,pkg):
         if any(m.get(k)!=pkg.get(k) for k in ('version','name','publisher')): fail('VSIX identity mismatch')
 
 # Archive and verify the exact extension source revision.
-def build_extension_source(pkg, published):
+def build_extension_source(pkg, published, full_tests=True):
     # Archive the exact release-tag commit; omit generated binaries and source-only memory.
     if not re.fullmatch(r'[a-f0-9]{40}',published): fail('Invalid extension archive revision')
     prefix='ATGV-AIATECH-Assist-v'+pkg['version']+'-Source'
     archive=RUN/(prefix+'.zip')
     must('git','archive','--format=zip','--prefix='+prefix+'/', '-o',str(archive),published,'--','.',':(exclude)release',':(exclude)release/**')
-    extracted=RUN/'extension-extracted';extracted.mkdir()
+    extracted=Path(tempfile.mkdtemp(prefix='extension-extracted-',dir=RUN))
     with zipfile.ZipFile(archive) as z:
         names=set()
         for member in z.infolist():
@@ -769,18 +849,19 @@ def build_extension_source(pkg, published):
         for required in ('src/extension.js','test/v001-decision-memory.test.js','test/v002-release-memory-exclusion.test.js'):
             if prefix+'/'+required not in z.namelist(): fail('Incomplete extension source ZIP: '+required)
         z.extractall(extracted)
-    must('node','--test','test/v001-decision-memory.test.js','test/v002-release-memory-exclusion.test.js',cwd=extracted/prefix,timeout=TEST_TIMEOUT)
+    if full_tests:
+        must('node','--test','test/v001-decision-memory.test.js','test/v002-release-memory-exclusion.test.js',cwd=extracted/prefix,timeout=TEST_TIMEOUT)
     checksum=RUN/'source.sha256'
     checksum.write_text(sha(archive)+'  '+archive.name+'\n',encoding='ascii')
     log('Extension source ZIP verified: '+archive.name+' | '+published+' | '+sha(archive))
     return archive,checksum
 
 # Stage verified extension artifacts locally before publication.
-def save_verified_extension(pkg, source, output):
+def save_verified_extension(pkg, source, output, full_tests=False):
     paths = review_changes(pkg, source)
     if paths:
         fail('Unexpected source changes during successful build.')
-    archive, source_checksum = build_extension_source(pkg, source)
+    archive, source_checksum = build_extension_source(pkg, source, full_tests=full_tests)
     checksum = RUN / 'vsix.sha256'
     checksum.write_text(sha(output) + '  ' + output.name + '\n', encoding='ascii')
     require_remote(REPO, source)
@@ -795,7 +876,7 @@ def save_verified_extension(pkg, source, output):
 
 # Advance the base once per Malaysian weekday, only after a previously released
 # base has source changes. The marker is shared with the retired scheduled workflow.
-def advance_weekday(source):
+def advance_weekday(source, before_increment):
     now=dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
     if now.weekday()>=5: return source
     marker='release: advance scheduled version '+now.date().isoformat()+' [skip ci]'
@@ -818,6 +899,10 @@ def advance_weekday(source):
     if row.get('isDraft') or row.get('isPrerelease') or not {'atgv-aiatech-assist-'+version+'.vsix','ATGV-AIATECH-Assist-v'+version+'-Source.zip','vsix.sha256','source.sha256'} <= {x.get('name') for x in row.get('assets',[]) if x.get('size',0)>0}:
         fail('Previous base release is not complete; reconcile it before advancing.')
     require_remote(REPO,source)
+    # The callback must finish every required test before any version file is changed.
+    before_increment()
+    require_remote(REPO,source)
+    if head()!=source or not clean(): fail('Source changed during pre-version tests; version unchanged.')
     must('node','scripts/set-version.js')
     must('git','add','--','package.json','README.md','RELEASE.md','src/lib/webview/dashboard-html.js')
     must('git','diff','--cached','--check')
@@ -856,7 +941,7 @@ def next_release_tag(version,kind,tags,source,revision=''):
 
 # Publish only a complete, tested, exact-main artifact set. Never replace a
 # published release or a conflicting tag. Draft recovery checks downloaded bytes.
-def publish_verified_release(checkout,repository,kind,source,version,assets,revision=''):
+def publish_verified_release(checkout,repository,kind,source,version,assets,revision='',test_evidence='package-only'):
     require_remote(checkout,source)
     if checkout_git(checkout,'rev-parse','HEAD')!=source or checkout_git(checkout,'status','--porcelain','--untracked-files=all'): fail('Source changed before release publication.')
     tags=remote_tags(checkout)
@@ -887,7 +972,8 @@ def publish_verified_release(checkout,repository,kind,source,version,assets,revi
         if remote_tags(checkout).get(tag)!=source: fail('Remote release tag verification failed.')
         row=None
     if row is None:
-        must('gh','release','create',tag,'--repo',repository,'--verify-tag','--target',source,'--title',title,'--notes',marker+' Regression suite and package verification passed.','--draft',cwd=BASE)
+        notes = release_test_notes(test_evidence)
+        must('gh','release','create',tag,'--repo',repository,'--verify-tag','--target',source,'--title',title,'--notes',marker+' '+notes,'--draft',cwd=BASE)
         row=release_details(repository,tag)
     if not row.get('isDraft') or marker not in str(row.get('body','')): fail('Verified draft release required.')
     present={a.get('name') for a in row.get('assets',[])}
@@ -970,24 +1056,45 @@ def clean_generated():
     if STATE.is_file() and not STATE.is_symlink(): STATE.unlink()
     log('Old generated artifacts and logs removed; one current session log remains.')
 
-# Audit, test, package and verify the extension.
-def build_extension(pkg):
-    output=RUN/f'{pkg["name"]}-{pkg["version"]}.vsix'
-    if output.exists() or output.is_symlink(): fail('Expected new VSIX path is not empty: '+str(output))
+# Report actual test coverage in release notes; never claim skipped tests passed.
+def release_test_notes(mode):
+    if mode == 'pre-version':
+        return 'Full regression suite passed on the source immediately before the base version increment. Package verification passed.'
+    if mode == 'full':
+        return 'Regression suite and package verification passed.'
+    if mode == 'package-only':
+        return 'Package verification passed. Full regression suite was skipped for this packaging-only run.'
+    raise ValueError('Unknown release test evidence')
+
+# Install the build tooling and check the current source diff.
+def prepare_extension_build():
     build_cmd('npm', 'install', '--ignore-scripts', '--no-save', '--no-package-lock', '--no-audit', '--no-fund', '--prefer-offline')
     build_cmd('git', 'diff', '--check')
+
+# Run all extension tests, without changing version or packaging a new release.
+def full_extension_tests():
     build_cmd('npm', 'run', 'test:audit', timeout=TEST_TIMEOUT)
     build_cmd('node','scripts/verify-copilot-sdk.js',timeout=TEST_TIMEOUT)
     build_cmd('python3','-m','unittest','discover','-s','scripts','-p','test_aiamalaysia_sync.py',env=dict(ENV,PYTHONDONTWRITEBYTECODE='1'),timeout=TEST_TIMEOUT)
     build_cmd('node','--test','test/v398-reset-workspace-alias.test.js','test/v398-startup-layout.test.js',timeout=TEST_TIMEOUT)
     tmp=logfile('attempt-01.log')
-    log('Test mode: fail-fast on first failed group; all groups must pass for release.')
+    log('FULL_TEST: fail-fast on first failed group; all groups must pass before version advancement.')
     try:
         build_cmd('npm','run','test:all',timeout=TEST_TIMEOUT,env=dict(ENV,TMPDIR=str(RUN),ATGV_TEST_FAIL_FAST='1',ATGV_TEST_LOG_DIR=str(RUN),ATGV_TEST_LOG_PREFIX=tmp.stem))
     finally:
         merge_test_logs(tmp)
-        # Compatibility with older runner versions that write /tmp/atgv-test-*.
-        # Their summarized failures are already captured in the session log.
+
+# Package and validate the VSIX. Issue-repair callers retain the full test gate.
+def build_extension(pkg, full_tests=True, prepared=False):
+    output=RUN/f'{pkg["name"]}-{pkg["version"]}.vsix'
+    if output.exists() or output.is_symlink(): fail('Expected new VSIX path is not empty: '+str(output))
+    if not prepared:
+        prepare_extension_build()
+    if full_tests:
+        full_extension_tests()
+    else:
+        log('SKIP_TESTS: Extension regression, SDK smoke and unit suites skipped; package verification remains mandatory.')
+    tmp=logfile('attempt-01.log')
     try:
         build_cmd('npm','run','package',timeout=TEST_TIMEOUT,env=dict(ENV,ATGV_TEST_FAIL_FAST='1',TMPDIR=str(RUN),ATGV_VSIX_OUTPUT_DIR=str(RUN)))
     finally:
@@ -1001,7 +1108,7 @@ def build_extension(pkg):
     return output
 
 # Audit, test, build and archive the Library.
-def build_library(source):
+def build_library(source, full_tests=True):
     # Match the current Library release workflow: catalog, vendor, automation,
     # all three starter tests/builds, then archive the committed source and retest.
     c=LIB_REPO
@@ -1009,19 +1116,23 @@ def build_library(source):
     if not re.fullmatch(r'\d+\.\d+\.\d+',version): fail('Invalid Library version')
     build_cmd('node','scripts/validate-catalog.mjs',cwd=c,timeout=TEST_TIMEOUT)
     build_cmd('node','scripts/validate-webview-libraries.mjs',cwd=c,timeout=TEST_TIMEOUT)
-    build_cmd('python3','-m','unittest','discover','-s','scripts','-p','test_aiamalaysia_sync.py',cwd=c,env=dict(ENV,PYTHONDONTWRITEBYTECODE='1'),timeout=TEST_TIMEOUT)
+    if full_tests:
+        build_cmd('python3','-m','unittest','discover','-s','scripts','-p','test_aiamalaysia_sync.py',cwd=c,env=dict(ENV,PYTHONDONTWRITEBYTECODE='1'),timeout=TEST_TIMEOUT)
     # Run the required static Library regression tests.
     def static_tests(root):
         tests=sorted(root.glob('tests/*.test.mjs'))+sorted(root.glob('ai-harness/tests/*.test.mjs'))+[root/'tech-stacks/nestjs/scaffold/test/static.test.mjs']
         if not all(p.is_file() for p in tests) or not list(root.glob('tests/*.test.mjs')) or not list(root.glob('ai-harness/tests/*.test.mjs')): raise BuildFailure('Missing required Library tests')
         build_cmd('node','--test',*[str(p.relative_to(root)) for p in tests],cwd=root,timeout=TEST_TIMEOUT)
-    static_tests(c)
-    for stack in ('react','angular','nestjs'):
-        folder=c/'tech-stacks'/stack/'scaffold'
-        build_cmd('npm','ci','--ignore-scripts','--no-audit','--no-fund',cwd=folder)
-        build_cmd('npm','audit','--omit=dev','--audit-level=high',cwd=folder)
-        build_cmd('npm','test',cwd=folder,timeout=TEST_TIMEOUT)
-        build_cmd('npm','run','build',cwd=folder,timeout=TEST_TIMEOUT)
+    if full_tests:
+        static_tests(c)
+        for stack in ('react','angular','nestjs'):
+            folder=c/'tech-stacks'/stack/'scaffold'
+            build_cmd('npm','ci','--ignore-scripts','--no-audit','--no-fund',cwd=folder)
+            build_cmd('npm','audit','--omit=dev','--audit-level=high',cwd=folder)
+            build_cmd('npm','test',cwd=folder,timeout=TEST_TIMEOUT)
+            build_cmd('npm','run','build',cwd=folder,timeout=TEST_TIMEOUT)
+    else:
+        log('SKIP_TESTS: Library regression and starter test/build suites skipped; catalog and archive validation remain mandatory.')
     prefix='tech-stacks-skills-'+version
     archive=RUN/(prefix+'-source.zip')
     build_cmd('git','archive','--format=zip','--prefix='+prefix+'/', '-o',str(archive),source,'--','.',':(exclude)release',':(exclude)release/**',':(exclude)release-artifacts',':(exclude)release-artifacts/**',cwd=c)
@@ -1040,7 +1151,8 @@ def build_library(source):
                 if not any(n.startswith(prefix+'/'+folder+'/') and not n.endswith('/') for n in z.namelist()): fail('Missing Library '+folder)
             z.extractall(extracted)
     except Exception as e: raise BuildFailure(str(e)) from e
-    static_tests(extracted/prefix)
+    if full_tests:
+        static_tests(extracted/prefix)
     checksum=RUN/'library-source.sha256';checksum.write_text(sha(archive)+'  '+archive.name+'\n',encoding='ascii')
     log('Library ZIP built from exact main: '+source)
     return version,archive,checksum
@@ -1402,9 +1514,7 @@ try:
     ext_source=sync_checkout(REPO,EXT,allow_clone=True)
     lib_source=sync_checkout(LIB_REPO,LIB,allow_clone=True)
     pkg=preflight()
-    ext_source=advance_weekday(ext_source)
-    pkg=preflight()
-    log('PREFLIGHT_COMPLETE: both repositories ready for testing')
+    log('PREFLIGHT_COMPLETE: both repositories ready for building')
     clean_generated()
     if os.environ.get('ATGV_USER_ISSUES', '1') == '1':
         user_state = read_user_state()
@@ -1415,29 +1525,56 @@ try:
             key, group = selected
             log('USER_ISSUE_SELECTED: ' + key[:12] + ' | reports=' + str(len(group)))
             sys.exit(0 if repair_user_issue(key, group, user_state, pkg, ext_source, lib_source) else 1)
-    # No publication until both builds pass. Repair only the first failed build.
+    # No base version is changed until all existing full test gates have passed.
+    before_source=ext_source
+    lib_result=None
+    def before_version_increment():
+        global lib_result
+        log('FULL_TEST_REQUIRED: testing Extension and Library before base version increment.')
+        try:
+            prepare_extension_build()
+            full_extension_tests()
+            build_extension_source(pkg, ext_source, full_tests=True)
+        except BuildFailure as e:
+            log('PRE_VERSION_EXTENSION_TEST_FAILED: '+str(e))
+            repair_once(REPO,EXT,ext_source,pkg,failure=e)
+            sys.exit(1)
+        try:
+            lib_result=build_library(lib_source, full_tests=True)
+        except BuildFailure as e:
+            log('PRE_VERSION_LIBRARY_TEST_FAILED: '+str(e))
+            repair_once(LIB_REPO,LIB,lib_source,failure=e)
+            sys.exit(1)
+        require_remote(REPO,ext_source);require_remote(LIB_REPO,lib_source)
+        if checkout_git(LIB_REPO,'status','--porcelain','--untracked-files=all'): fail('Library changed during pre-version testing; version unchanged.')
+        log('FULL_TEST_PASSED: version increment permitted.')
+    ext_source=advance_weekday(ext_source,before_version_increment)
+    version_advanced=ext_source!=before_source
+    pkg=preflight()
+    # Routine builds skip regression suites, not artifact validation.
     try:
-        output=build_extension(pkg)
+        output=build_extension(pkg, full_tests=False, prepared=version_advanced)
     except BuildFailure as e:
         log('EXTENSION BUILD FAILED: '+str(e))
         repair_once(REPO,EXT,ext_source,pkg,failure=e)
         sys.exit(1)
-    try:
-        lib_result=build_library(lib_source)
-    except BuildFailure as e:
-        log('LIBRARY BUILD FAILED: '+str(e))
-        repair_once(LIB_REPO,LIB,lib_source,failure=e)
-        sys.exit(1)
+    if lib_result is None:
+        try:
+            lib_result=build_library(lib_source, full_tests=False)
+        except BuildFailure as e:
+            log('LIBRARY BUILD FAILED: '+str(e))
+            repair_once(LIB_REPO,LIB,lib_source,failure=e)
+            sys.exit(1)
     require_remote(REPO,ext_source);require_remote(LIB_REPO,lib_source)
     if checkout_git(LIB_REPO,'status','--porcelain','--untracked-files=all'): fail('Unexpected Library changes during successful build; no publication.')
     ext_assets,revision=save_verified_extension(pkg, ext_source, output)
     lib_assets=save_verified_library(lib_source, lib_result)
     reports=tuple(REPO/'dist'/name for name in ('vsix-size-report.json','vsix-size-report.md'))
     if not all(p.is_file() and p.stat().st_size>0 for p in reports): fail('Missing verified VSIX size reports.')
-    publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],ext_assets+reports,revision)
-    publish_verified_release(LIB_REPO,LIB,'library',lib_source,lib_result[0],lib_assets)
+    publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],ext_assets+reports,revision,test_evidence='pre-version' if version_advanced else 'package-only')
+    publish_verified_release(LIB_REPO,LIB,'library',lib_source,lib_result[0],lib_assets,test_evidence='full' if version_advanced else 'package-only')
     clean_legacy_packages()
-    log('SUCCESS: both builds verified and GitHub releases published by shell script.')
+    log('SUCCESS: both packages verified and GitHub releases published by shell script. Test mode: '+('full before version increment' if version_advanced else 'package-only; regression suites skipped'))
     if REPAIR_STATE.is_file() and not REPAIR_STATE.is_symlink(): REPAIR_STATE.unlink()
     # Retain the current successful audit log; the next run cleans old ATGV logs.
     sys.exit(0)

@@ -12,4 +12,8 @@ The repository-managed `scripts/build-atgv-release.sh` polls GitHub Issues in bo
 - The Ubuntu GitHub CLI credential needs issue read/write access in both repositories and the existing source push access. If one repo is inaccessible, the other is still polled.
 - Set `ATGV_USER_ISSUES=0` to disable this queue. Run `bash scripts/build-atgv-release.sh --check` for offline embedded Python syntax and queue self-tests; normal execution must be outside the checkout using the launcher.
 
-The GitHub Actions workflow remains the official release publisher. A fix on main is not a published fix until the release succeeds.
+The dedicated server shell script is the official release publisher. A fix on main is not a published fix until the release succeeds.
+
+## Scheduled build test policy
+
+Routine same-base builds skip the Extension and Library regression/unit suites, SDK smoke tests and starter test/build suites. They still validate package identity, VSIX activation, catalog and vendor integrity, archive CRCs and checksums. Release notes explicitly identify package-only builds. Before the script increments the base version on a Malaysian weekday, it runs the full Extension and Library test gates against the current source; a failure stops the increment. Automated issue fixes retain their independent red/green regression proof and full validation before source push. Run `bash scripts/build-atgv-release.sh --check` for offline syntax and mocked scheduling/gate checks.

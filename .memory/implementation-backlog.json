@@ -45,7 +45,8 @@
       "status": "verification_pending",
       "acceptance": [
         "Run the actual controlled Jira publisher test and complete current-main CI; only repair reproducible remaining failures. The fixture repair is already committed; do not repeat it.",
-        "Issue #176 is closed; reconcile still-open #165 against fresh build evidence. Do not weaken tests or numbering protection."
+        "Issue #176 is closed; reconcile still-open #165 against fresh build evidence. Do not weaken tests or numbering protection.",
+        "Verify server routine package-only runs, offline --check, weekday full regression before set-version.js, failure blocking version changes, and published release notes reflecting actual coverage. Preserve issue repair regression proof."
       ],
       "dependsOn": [],
       "sources": [
