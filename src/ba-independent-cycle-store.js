@@ -46,7 +46,7 @@ function status(s){
  if(!s.source)return 'Upload';
  if(!assess(s.answers).canReview)return 'Discovery';
  if(!s.review)return 'AI Review';
- if(!s.review.confirmed)return 'Confirm AI Review';
+ if(!s.review.confirmed)return 'Finalize AI draft review';
  if(!s.requirements.length)return 'Generate Requirements';
  if(s.publicationJournal)return 'Jira publication journal · '+s.publicationJournal.items.filter(i=>i.status==='confirmed').length+'/'+s.publicationJournal.items.length+' verified';
  if(s.publicationIntent)return 'Jira preflight saved · publication pending';
@@ -221,6 +221,9 @@ function change(s,actor,action,payload={}){
    if(!next.source||!assess(next.answers).canReview)throw Error('Complete all 12 discovery answers first.');
    if(typeof payload.text!=='string'||!payload.text.trim()||payload.text.length>60000)throw Error('Invalid AI review.');
    invalidate(next);next.review={text:payload.text,at:now(),confirmed:false};break;
+  case 'complete-ai-review':
+   if(!next.review||!decisionResolution.canDraft(next))throw Error('Current AI draft review and generalized decisions are required.');
+   clearJiraPlan(next);next.review.confirmed=true;next.review.confirmedAt=now();next.review.confirmationSource='automated-draft-review';break;
   case 'confirm-review':
    if(!next.review)throw Error('Generate and inspect the AI review first.');
    clearJiraPlan(next);next.review.confirmed=true;next.review.confirmedAt=now();break;

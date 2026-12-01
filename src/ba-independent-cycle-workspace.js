@@ -148,7 +148,9 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      verify();parts.push(importer.parseMappingResponse(result));
      progress.report({message:'Mapped section '+(i+1)+'/'+sections.length,percent:100*(i+1)/sections.length});
     }
-    const answers=importer.mergeMappingAnswers(parts);verify();
+    const answers=importer.mergeMappingAnswers(parts);
+    for(const [key] of discovery.QUESTIONS){if(String(row.state.answers[key]||'').trim())answers[key]=row.state.answers[key];if(!String(answers[key]||'').trim())answers[key]=key==='questions'?'Additional business decisions are not specified in the verified source.':'Not specified in the verified source; use conditional draft requirements without inventing policy.';}
+    verify();
     return store.save(row.pageId,row.revision,'discovery',{answers},actor);
    }finally{await fs.rm(folder,{recursive:true,force:true}).catch(()=>{});}
   },0);
@@ -228,7 +230,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   }
   if(personal&&!row.state.archivedAt){await remember(row.pageId);lastPage=row.pageId;}
   if(autoUpload&&personal&&!row.state.transfer&&!row.state.archivedAt&&!row.state.source)row=await upload(row);
-  const autoReviewAttempts=new Set(),autoGenerateAttempts=new Set(),autoDecisionAttempts=new Set(),decisionFeedback=new Map();
+  const autoReviewAttempts=new Set(),autoGenerateAttempts=new Set(),autoDecisionAttempts=new Set(),autoMapAttempts=new Set(),autoPreviewAttempts=new Set(),autoConfirmAttempts=new Set(),decisionFeedback=new Map();
   while(!ui.closed){
    await guard();row=await store.read(row.pageId);await guard();
    const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer&&!s.archivedAt&&!s.publicationJournal;
@@ -244,11 +246,11 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      if(!discovery.assess(s.answers).canReview)items.unshift({label:'Retry source preparation',action:'map'});
      if(discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!s.decisionDraft)items.unshift({label:'Resolve outstanding decisions with AI',action:'resolve-decisions'});
      if(!s.review&&discovery.assess(s.answers).canReview&&!autoReviewAttempts.has(row.pageId+':'+row.revision))items.unshift({label:'AI Review',action:'review'});
-     if(s.review&&!s.review.confirmed)items.unshift({label:'Confirm AI Review',action:'confirm'});
+     if(s.review&&!s.review.confirmed&&decisionResolution.canDraft(s)&&!autoConfirmAttempts.has(row.pageId+':'+row.revision))items.unshift({label:'Finalize AI draft review',action:'confirm'});
      if(s.review?.confirmed&&decisionResolution.canDraft(s))items.unshift({label:'Generate Requirements',action:'generate'});
      if(s.requirements.length){
-      items.unshift({label:'Prepare / view Jira work item preview',action:'jira-preview'});
-      if(s.jiraPlan&&!s.decisionDraft)items.unshift({label:'Review and approve Jira plan (no publication)',action:'jira-approve'});
+      if(!s.jiraPlan)items.unshift({label:'Prepare Jira work item preview',action:'jira-preview'});
+
       if(s.jiraPlanApproval)items.unshift({label:'Check live Jira publication readiness',action:'jira-preflight'});
       if(s.publicationIntent)items.unshift({label:'View saved Jira preparation evidence',action:'jira-preflight-saved'},{label:'Check shared BR numbering registry',action:'number-ledger-check'},{label:'Reserve shared BR numbers (no publication)',action:'number-ledger-reserve'});
      }
@@ -257,9 +259,9 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    }else if(own&&s.archivedAt)items.unshift({label:'Restore archived draft',action:'restore'});
    else if(s.transfer?.from===actor)items.unshift({label:'Cancel transfer',action:'cancel'});
    else if(s.transfer?.to===actor)items.unshift({label:'Accept transfer',action:'accept'},{label:'Reject transfer',action:'reject'});
-   const stage=!s.source?0:!s.requirements.length?1:!s.publicationIntent?2:3;
+   const stage=!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;
    const ownerName=await ownerDisplayName(s.ownerId);
-   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,
+   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan?jiraPreview.markdown(s,jiraPreview.prepare(s)):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
    if(!choice||choice.action==='back'){
@@ -290,7 +292,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      case 'replace-source':
       if(await confirm('Replace the source for this draft? The original attachment is preserved, but discovery, review and generated draft requirements will be reset for this BR only.','Replace source'))row=await upload(row,{replace:true});break;
      case 'map':
-      if(Object.values(s.answers).some(Boolean)&&!await confirm('Remap discovery from the verified source? Existing discovery answers, review and generated draft requirements will be replaced for this BR only.','Remap'))break;
+      autoMapAttempts.add(row.pageId+':'+row.revision);
       row=await mapAndReview(row);break;
      case 'edit':{
       const question=choice.key?discovery.QUESTIONS.map(([key,label])=>({key,label})).find(q=>q.key===choice.key):await pick(discovery.QUESTIONS.map(([key,label])=>({label,key,description:s.answers[key]?'Answered':'Not answered'})),'Select discovery question');
@@ -313,14 +315,13 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
        try{row=await review(row);}catch(error){await notify('AI Review did not complete. Reopen this BR to retry automatically: '+String(error.message||error),true);}
       }break;
      case 'confirm':
-      if(await confirm('Confirm the current AI Review after inspecting its findings? This is not Jira publication or final BR approval.','Confirm AI Review')){
-       row=await store.save(row.pageId,row.revision,'confirm-review',{},actor);
-       if(decisionResolution.canDraft(row.state)){autoGenerateAttempts.add(row.pageId+':'+row.revision);row=await generate(row);}
-      }break;
+      autoConfirmAttempts.add(row.pageId+':'+row.revision);
+      if(s.review&&!s.review.confirmed&&decisionResolution.canDraft(s))row=await store.save(row.pageId,row.revision,'complete-ai-review',{},actor);
+      break;
      case 'generate':autoGenerateAttempts.add(row.pageId+':'+row.revision);row=await generate(row);break;
      case 'jira-preview':{
+      autoPreviewAttempts.add(row.pageId+':'+row.revision);
       const plan=jiraPreview.prepare(s);
-      await view(jiraPreview.markdown(s,plan));
       if(plan.assessment.eligible&&s.jiraPlan?.binding!==plan.binding)
        row=await store.save(row.pageId,row.revision,'prepare-jira',{binding:plan.binding},actor);
       else if(!plan.assessment.eligible)await notify('Jira preview has '+plan.assessment.errors.length+' blocker(s). No approval or publication performed.',true);
@@ -381,7 +382,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       row=await store.save(row.pageId,row.revision,choice.action,{eligible},actor);break;
      }
     }
-   }catch(error){await notify(String(error.message||error),true);if(!ui.closed)await view(String(error.message||error).slice(0,500));}
+   }catch(error){await notify(String(error.message||error),true);}
   }
  }
  if(openPageId){

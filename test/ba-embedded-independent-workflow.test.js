@@ -36,7 +36,7 @@ test('BR operation progress and cancellation remain scoped to the exact webview 
 test('inline BR progress replaces the native notification and removes redundant workflow controls',()=>{
  const root=path.join(__dirname,'..'),host=fs.readFileSync(path.join(root,'src/ba-independent-cycle-workspace.js'),'utf8'),ui=fs.readFileSync(path.join(root,'media/start.js'),'utf8'),css=fs.readFileSync(path.join(root,'media/start.css'),'utf8');
  assert.doesNotMatch(host,/vscode\.window\.withProgress/);assert.doesNotMatch(host,/label:'Map source with AI'|label:'Archive draft'|label:'View BR details'/);
- assert.doesNotMatch(ui,/el\('option','Edit discovery answer/);assert.match(ui,/independentBRProgressPanel\(root\)/);assert.match(css,/\.atgv-independent-section-progress\{grid-column:2;grid-row:1/);assert.match(css,/\.atgv-independent-progress-panel\[hidden\]\{display:none!important\}/);assert.match(ui,/if\(panel\)panel.hidden=!working/);assert.match(ui,/if\(!atgvIndependentBRSession\?\.workflow\)box.append\(meter\)/);assert.match(css,/li\[data-state="manual"\]>span::before\{content:none;animation:none!important/);assert.match(ui,/if\(item&&key!=='map'&&key!=='upload'/);assert.match(ui,/if\(next==='map'&&questions.length\)/);assert.match(css,/@keyframes atgvIndependentSpin/);assert.match(css,/progress::-webkit-progress-value[^}]*background:#3fb950/);
+ assert.doesNotMatch(ui,/el\('option','Edit discovery answer/);assert.match(ui,/independentBRProgressPanel\(root\)/);assert.match(css,/\.atgv-independent-section-progress\{grid-column:2;grid-row:1/);assert.match(css,/\.atgv-independent-progress-panel\[hidden\]\{display:none!important\}/);assert.match(ui,/if\(panel\)panel.hidden=!working/);assert.match(ui,/if\(!atgvIndependentBRSession\?\.workflow\)box.append\(meter\)/);assert.match(css,/li\[data-state="manual"\]>span::before\{content:none;animation:none!important/);assert.match(ui,/w\.autoMap&&get\('map'\)/);assert.doesNotMatch(ui,/button\('Edit answer',item\.index,row\)/);assert.match(css,/@keyframes atgvIndependentSpin/);assert.match(css,/progress::-webkit-progress-value[^}]*background:#3fb950/);
 });
 
 test('independent BR review runs automatically without view or run review buttons',()=>{
@@ -44,8 +44,8 @@ test('independent BR review runs automatically without view or run review button
  assert.doesNotMatch(host,/label:'(?:View|Run) AI Review'/);
  assert.match(host,/autoReviewAttempts\.add\(row\.pageId\+':'\+row\.revision\)/);
  assert.match(ui,/if\(w\.writable&&!w\.review&&autoReview\)sendAnswer\(autoReview\.index\)/);
- assert.match(ui,/key!=='review'&&key!=='view-review'/);
- assert.match(ui,/AI Review findings/);
+ assert.match(ui,/w\.autoPreview&&get\('jira-preview'\)/);
+ assert.match(ui,/el\('h3','AI Review',discovery\)/);
 });
 
 test('independent draft ownership transfer stays disabled until verified publication exists',()=>{
@@ -71,7 +71,7 @@ test('BR distinguishes live host processing from waiting and resumes eligible ge
  assert.match(ui,/step\.dataset\.state=running\?'running':'manual'/);
  assert.match(ui,/w\.autoGenerate&&get\('generate'\)/);
  assert.match(host,/autoGenerateAttempts\.add/);
- assert.match(ui,/AI could not safely resolve every outstanding decision/);
+ assert.match(ui,/Automatic preparation encountered a blocker/);
 });
 
 test('AI decision resolution is automatically dispatched before review and bounded by revision',()=>{
@@ -87,4 +87,13 @@ test('generalized decisions allow draft generation but never approve publication
  assert.match(store,/if\(!decisionResolution\.canDraft\(next\)\)/);
  assert.match(store,/if\(next\.decisionDraft&&assess\(next\.answers\)\.needsDecision\)throw Error/);
  assert.match(host,/decisionResolution\.canDraft\(s\)/);
+});
+
+test('normal BR preparation does not prompt for intermediate human approval',()=>{
+ const root=path.join(__dirname,'..'),ui=fs.readFileSync(path.join(root,'media/start.js'),'utf8'),host=fs.readFileSync(path.join(root,'src/ba-independent-cycle-workspace.js'),'utf8'),store=fs.readFileSync(path.join(root,'src/ba-independent-cycle-store.js'),'utf8');
+ assert.match(host,/store\.save\(row\.pageId,row\.revision,'complete-ai-review'/);
+ assert.match(store,/confirmationSource='automated-draft-review'/);
+ assert.match(ui,/w\.autoPreview&&get\('jira-preview'\)/);
+ assert.doesNotMatch(ui,/button\('Review business policies'|button\('Edit remaining decisions'/);
+ assert.doesNotMatch(host,/confirm\('Confirm the current AI Review/);
 });

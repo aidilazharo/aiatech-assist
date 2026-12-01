@@ -10776,7 +10776,7 @@ function atgvIndependentBRNavigation({sessionProject,project,view,role,opened,wo
 }
 let atgvIndependentBRHeaderOriginal=null;
 function atgvIndependentBRSourceAction(workflow){return workflow?.source?'replace-source':'upload';}
-function atgvIndependentBRSectionsReady(workflow){return !!(workflow?.source&&workflow.reviewConfirmed&&workflow.requirements?.length&&workflow.planApproved&&workflow.preflightSaved);}
+function atgvIndependentBRSectionsReady(workflow){return !!(workflow?.source&&workflow.reviewConfirmed&&workflow.requirements?.length&&workflow.planPrepared);}
 function atgvIndependentBRHeader(workflow,items=[]){
  const b=$('baNewRequirement');
  if(!atgvIndependentBRHeaderOriginal)atgvIndependentBRHeaderOriginal={html:b.innerHTML,title:b.title,aria:b.getAttribute('aria-label')};
@@ -10908,28 +10908,16 @@ function atgvIndependentBRRender(message){
   const sourceActions=el('div',undefined,source,'atgv-independent-toolbar');action('upload',sourceActions,true);action('replace-source',sourceActions);
   const questions=entries.filter(i=>i.group==='question');
   const discovery=section('Discovery','12 questions',w.reviewConfirmed?'ready':w.source?'in-progress':'not-started',w.reviewConfirmed?100:Math.round(80*questions.filter(i=>String(i.answer||'').trim()).length/12)+(w.review?10:0));
-  const discoveryActions=el('div',undefined,discovery,'atgv-independent-toolbar');action('confirm',discoveryActions,true);
-  for(const item of questions){const row=el('div',undefined,discovery,'atgv-independent-question');el('strong',item.label,row);el('p',item.answer||'Not answered',row,'muted');button('Edit answer',item.index,row);used.add(item.index);}
+  for(const item of questions){const row=el('div',undefined,discovery,'atgv-independent-question');el('strong',item.label,row);el('p',item.answer||'Not specified in source',row,'muted');}
   if(w.review){el('h3','AI Review',discovery);el('pre',w.review,discovery);}
   const requirements=section('Generated Requirements',w.requirements.length?w.requirements.length+' individual BRs':'',w.requirements.length?'ready':'not-started',w.requirements.length?100:0);
-  action('generate',requirements,true);
   w.requirements.forEach(r=>{const d=el('details',undefined,requirements);el('summary',r.title,d);el('p',r.objective,d);el('p',r.scope,d);el('p',r.acceptanceCriteria,d);});
-  const jira=section('Jira Work Items','',w.preflightSaved?'ready':w.planPrepared?'in-progress':'not-started',w.preflightSaved?100:w.planApproved?75:w.planPrepared?50:0);
-  const jiraActions=el('div',undefined,jira,'atgv-independent-toolbar');action('jira-preview',jiraActions,!w.planPrepared);action('jira-approve',jiraActions,!w.planApproved);action('jira-preflight',jiraActions,w.planApproved&&!w.preflightSaved);action('jira-preflight-saved',jiraActions);action('number-ledger-check',jiraActions);action('number-ledger-reserve',jiraActions);action('journal-view',jiraActions);
+  const jira=section('Jira Work Items','',w.planPrepared?'ready':'not-started',w.planPrepared?100:0);
+  if(w.jiraDraftPreview)el('pre',w.jiraDraftPreview,jira);
+  const jiraActions=el('div',undefined,jira,'atgv-independent-toolbar');action('jira-preflight-saved',jiraActions);action('journal-view',jiraActions);
   const history=section('Completed requirements','','not-started',0);el('p','No completed requirements for this BR.',history,'muted');
   independentBRProgressPanel(root);
-  if(!sectionsReady){
-   // Keep required manual actions outside locked section bodies; never bypass review or Jira safeguards.
-   const nextActions=el('div',undefined,root,'atgv-independent-toolbar');
-   const next=w.source?(!w.reviewConfirmed?(w.review?'confirm':get('review')?'review':'map'):!w.requirements.length?'generate':!w.planPrepared?'jira-preview':!w.planApproved?'jira-approve':'jira-preflight'):'upload';
-   // Review starts automatically; the saved findings remain inspectable before confirmation.
-   if(w.review&&!w.reviewConfirmed){const findings=el('details',undefined,nextActions,'atgv-independent-missing');el('summary','AI Review findings',findings);el('pre',w.review,findings);}
-   for(const key of [next,'generate','jira-preview','jira-approve','jira-preflight']){const item=get(key);if(item&&key!=='map'&&key!=='upload'&&key!=='replace-source'&&key!=='review'&&key!=='view-review'&&!nextActions.querySelector('[data-action="'+key+'"]')){const b=button(item.label,item.index,nextActions,key===next);b.dataset.action=key;}}
-   // Missing answers remain individually accessible when automated preparation cannot proceed.
-   if(next==='map'&&questions.length){const missing=el('details',undefined,nextActions,'atgv-independent-missing');el('summary','Complete discovery information',missing);for(const q of questions){const row=el('div',undefined,missing,'atgv-independent-question');button(q.label,q.index,row);el('p',q.answer||'Not answered',row,'muted');}}
-   if(w.writable&&w.discoveryReadiness?.needsDecision){const decision=questions.find(q=>q.key==='questions');const resolve=get('resolve-decisions');const note=el('div',undefined,nextActions,'atgv-independent-missing');if(w.generalizedDraft){el('p','AI generalized outstanding decisions into configurable draft requirements. Confirm remaining business policies before Jira approval.',note,'muted');if(decision)button('Review business policies',decision.index,note);}
-   else if(!w.autoResolve){el('p','AI could not safely resolve every outstanding decision. Review the remaining business decisions.',note,'muted');for(const finding of w.decisionFeedback||[])el('p',finding,note);if(resolve)button('Retry with AI',resolve.index,note,true);if(decision)button('Edit remaining decisions',decision.index,note);}}
-  }
+  if(!sectionsReady&&w.writable&&w.source&&!w.autoMap&&!w.autoResolve&&!w.autoGenerate&&!w.autoPreview&&!get('review')&&!get('confirm'))el('p','Automatic preparation encountered a blocker. See the workflow notification or unified log.',root,'muted');
   const footer=el('div',undefined,root,'ba-auto-footer atgv-independent-toolbar');
   if(!sectionsReady)el('p','Sections unlock when all BR preparation steps are complete.',footer,'muted atgv-independent-lock-note');
   const actions=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-actions');
@@ -10938,9 +10926,12 @@ function atgvIndependentBRRender(message){
   const publish=el('button','Approved and Publish',actions);publish.type='button';publish.disabled=true;publish.title='Jira publication for this record is not enabled yet.';
   const autoReview=get('review');
   const autoResolve=get('resolve-decisions');
-  if(w.writable&&w.autoResolve&&autoResolve)sendAnswer(autoResolve.index);
+  if(w.writable&&w.autoMap&&get('map'))sendAnswer(get('map').index);
+  else if(w.writable&&w.autoResolve&&autoResolve)sendAnswer(autoResolve.index);
   else if(w.writable&&!w.review&&autoReview)sendAnswer(autoReview.index);
+  else if(w.writable&&!w.reviewConfirmed&&get('confirm'))sendAnswer(get('confirm').index);
   else if(w.writable&&w.autoGenerate&&get('generate'))sendAnswer(get('generate').index);
+  else if(w.writable&&w.autoPreview&&get('jira-preview'))sendAnswer(get('jira-preview').index);
  }else if(message.mode==='pick'){
   const list=el('div',undefined,root,'atgv-independent-list');
   if(!message.items.length)el('p','No matching Business Requirements.',list,'muted');
