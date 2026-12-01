@@ -37,6 +37,7 @@ test('v441: minified VSIX retains advisory size reporting, dependency check and 
  const pack=fs.readFileSync(path.join(root,'scripts','package-vsix.py'),'utf8');
  const build=fs.readFileSync(path.join(root,'scripts','build-vsix.js'),'utf8');
  const workflow=fs.readFileSync(path.join(root,'.github','workflows','build-release-vsix.yml'),'utf8');
+ const shell=fs.readFileSync(path.join(root,'scripts','build-atgv-release.sh'),'utf8');
  const config=JSON.parse(fs.readFileSync(path.join(root,'scripts','vsix-size-budget.json'),'utf8'));
  assert.equal(config.baselineVersion,'0.4.40');
  assert.equal(config.baselineBytes,1327153);
@@ -49,8 +50,9 @@ test('v441: minified VSIX retains advisory size reporting, dependency check and 
  assert.match(pack,/aboveAdvisoryTarget/);
  assert.doesNotMatch(pack,/raise SystemExit\([^\n]*size budget/);
  assert.match(build,/verify-vsix\.js/);
- assert.match(workflow,/vsix-size-report\.json/);
- assert.match(workflow,/Publish release for this main commit/);
+ assert.match(shell,/vsix-size-report\.json/);
+ assert.match(shell,/publish_verified_release/);
+ assert.doesNotMatch(workflow,/npm run|gh release create|schedule:|push:/);
 });
 
 test('v441: oversized valid VSIX is packaged, audited and still passes archive integrity',async t=>{

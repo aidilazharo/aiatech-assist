@@ -5,7 +5,7 @@
 # Dedicated checkouts ONLY: uncommitted tracked and untracked work is discarded.
 # Sync both main branches, clean transient build outputs/logs, build/test once.
 # Verified local packages live in each checkout's release/local/; official tracked release files stay untouched.
-# Success: save verified VSIX, source ZIP and checksums locally; GitHub Actions alone publishes official releases.
+# Success: save verified packages locally and publish immutable GitHub releases from this script only.
 # Failure: one Codex repair, push verified source only, then exit. Keep the script outside both checkouts.
 # Stop at the first failed test group; repair once, then exit.
 # A successful build still requires every test group to pass.
@@ -401,6 +401,8 @@ def sync_main(checkout):
         if not path.is_absolute(): path=checkout/path
         if path.exists(): fail('Git operation in progress ('+marker+') in '+str(checkout)+'; resolve it before building.')
     must('git','fetch','--no-tags','origin','+refs/heads/main:refs/remotes/origin/main',cwd=checkout)
+    if checkout_git(checkout,'rev-parse','--is-shallow-repository') == 'true':
+        must('git','fetch','--unshallow','origin',cwd=checkout)
     source=checkout_git(checkout,'rev-parse','--verify','refs/remotes/origin/main^{commit}')
     # Keep committed local-only history reachable without stashing uncommitted work.
     local_main=capture('git','rev-parse','--verify','refs/heads/main',cwd=checkout,check=False)
@@ -488,7 +490,7 @@ def preflight():
     if pkg.get('name')!='atgv-aiatech-assist' or pkg.get('publisher')!='aia-my': fail('Wrong package identity')
     if not re.fullmatch(r'\d+\.\d+\.\d+',pkg.get('version','')): fail('Invalid package version')
     if pkg.get('atgvDisplayVersion') != pkg['version']: fail('Manifest display version mismatch')
-    log('Version from GitHub main: v'+pkg['version']+'; weekday increment is managed by GitHub Actions.')
+    log('Version from GitHub main: v'+pkg['version']+'; weekday increment is managed by this script.')
     if not pkg.get('scripts',{}).get('test:all'): fail('Missing categorized test gate')
     return pkg
 
@@ -763,7 +765,7 @@ def build_extension_source(pkg, published):
     log('Extension source ZIP verified: '+archive.name+' | '+published+' | '+sha(archive))
     return archive,checksum
 
-# Save verified extension artifacts locally without publishing.
+# Stage verified extension artifacts locally before publication.
 def save_verified_extension(pkg, source, output):
     paths = review_changes(pkg, source)
     if paths:
@@ -778,8 +780,119 @@ def save_verified_extension(pkg, source, output):
     if revision and not re.fullmatch(r'[A-Z]{1,12}',revision): fail('Invalid extension revision suffix')
     publish_local_set(REPO, (output, checksum, archive, source_checksum))
     log('Local verified extension: v' + pkg['version'] + ('.'+revision if revision else '') + ' | ' + source)
-    log('Official publication is handled by GitHub Actions; no package commit or local tag created.')
+    return (output, checksum, archive, source_checksum), revision
 
+
+# Advance the base once per Malaysian weekday, only after a previously released
+# base has source changes. The marker is shared with the retired scheduled workflow.
+def advance_weekday(source):
+    now=dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+    if now.weekday()>=5: return source
+    marker='release: advance scheduled version '+now.date().isoformat()+' [skip ci]'
+    if git('log','-1','--format=%H','--fixed-strings','--grep='+marker): return source
+    version=json.loads((REPO/'package.json').read_text())['version']
+    tags=remote_tags(REPO)
+    base='v'+version
+    if base not in tags: return source
+    previous=tags[base]
+    must('git','fetch','--no-tags','origin','refs/tags/'+base)
+    if git('rev-parse','FETCH_HEAD^{commit}')!=previous: fail('Base release tag identity mismatch.')
+    if capture('git','merge-base','--is-ancestor',previous,source,check=False).returncode: fail('Base release is not an ancestor of main.')
+    if not git('diff','--name-only',previous,source,'--','.',':(exclude)release',':(exclude)release/**'): return source
+    # A tag alone is not a verified publication; require the full existing release.
+    row=release_details(EXT,base)
+    if row.get('isDraft') or row.get('isPrerelease') or not {'atgv-aiatech-assist-'+version+'.vsix','ATGV-AIATECH-Assist-v'+version+'-Source.zip','vsix.sha256','source.sha256'} <= {x.get('name') for x in row.get('assets',[]) if x.get('size',0)>0}:
+        fail('Previous base release is not complete; reconcile it before advancing.')
+    require_remote(REPO,source)
+    must('node','scripts/set-version.js')
+    must('git','add','--','package.json','README.md','RELEASE.md','src/lib/webview/dashboard-html.js')
+    must('git','diff','--cached','--check')
+    must('git','commit','-m',marker)
+    candidate=head()
+    if not clean(): fail('Unexpected changes after weekday version increment.')
+    must('git','push','origin','main')
+    require_remote(REPO,candidate)
+    log('Weekday base version advanced: '+candidate)
+    return candidate
+
+def remote_tags(checkout):
+    rows=checkout_git(checkout,'ls-remote','--tags','origin').splitlines()
+    tags={}
+    for row in rows:
+        oid,ref=row.split('\t',1)
+        if not re.fullmatch(r'[a-f0-9]{40}',oid) or not ref.startswith('refs/tags/'): fail('Invalid remote tag inventory.')
+        tag=ref[len('refs/tags/'):]
+        if tag.endswith('^{}'): tags[tag[:-3]]=oid
+        elif tag not in tags: tags[tag]=oid
+    return tags
+
+def release_details(repository,tag):
+    return json.loads(val('gh','release','view',tag,'--repo',repository,'--json','tagName,isDraft,isPrerelease,assets,body',cwd=BASE))
+
+def next_release_tag(version,kind,tags,source,revision=''):
+    prefix='v'+version
+    pattern=re.compile(re.escape(prefix)+(r'(?:-build\.(\d+))?' if kind=='extension' else r'-source-build\.(\d+)'))
+    matches=[(tag,pattern.fullmatch(tag)) for tag in tags]
+    matches=[(tag,m) for tag,m in matches if m]
+    exact=[tag for tag,m in matches if tags[tag]==source]
+    if exact: return sorted(exact)[0]
+    if kind=='extension' and not revision and prefix not in tags: return prefix
+    numbers=[int(m.group(1)) for tag,m in matches if m.group(1)]
+    return prefix+('-build.' if kind=='extension' else '-source-build.')+str(max(numbers+[0])+1)
+
+# Publish only a complete, tested, exact-main artifact set. Never replace a
+# published release or a conflicting tag. Draft recovery checks downloaded bytes.
+def publish_verified_release(checkout,repository,kind,source,version,assets,revision=''):
+    require_remote(checkout,source)
+    if checkout_git(checkout,'rev-parse','HEAD')!=source or checkout_git(checkout,'status','--porcelain','--untracked-files=all'): fail('Source changed before release publication.')
+    tags=remote_tags(checkout)
+    tag=next_release_tag(version,kind,tags,source,revision)
+    marker='ATGV shell verified source: '+source+'.'
+    names={p.name for p in assets}
+    if len(names)!=len(assets) or any(not p.is_file() or p.is_symlink() or not p.stat().st_size for p in assets): fail('Incomplete verified release assets.')
+    title=('ATGV v' if kind=='extension' else 'SDLC Library v')+version+('.'+revision if revision else '')
+    if tag in tags:
+        if tags[tag]!=source: fail('Release tag conflicts with tested source.')
+        # Existing legacy releases for the exact source need no replacement.
+        response=capture('gh','release','view',tag,'--repo',repository,'--json','tagName,isDraft,isPrerelease,assets,body',cwd=BASE,check=False)
+        if response.returncode==0:
+            row=json.loads(response.stdout)
+            present={a.get('name') for a in row.get('assets',[]) if a.get('size',0)>0}
+            if not row.get('isDraft'):
+                if names<=present and not row.get('isPrerelease'):
+                    log('Already published: '+repository+' '+tag);return tag
+                fail('Existing published release is incomplete; manual reconciliation required.')
+            if marker not in str(row.get('body','')) or not present<=names: fail('Existing draft release does not match this shell publication.')
+        else:
+            # A previous interrupted tag push can be recovered only if GitHub
+            # explicitly confirms there is no release (not a network/auth error).
+            if not re.search(r'(?:release not found|HTTP 404)',response.stderr,re.I): fail('Unable to verify existing release tag.')
+            row=None
+    else:
+        must('git','push','origin',source+':refs/tags/'+tag,cwd=checkout)
+        if remote_tags(checkout).get(tag)!=source: fail('Remote release tag verification failed.')
+        row=None
+    if row is None:
+        must('gh','release','create',tag,'--repo',repository,'--verify-tag','--target',source,'--title',title,'--notes',marker+' Regression suite and package verification passed.','--draft',cwd=BASE)
+        row=release_details(repository,tag)
+    if not row.get('isDraft') or marker not in str(row.get('body','')): fail('Verified draft release required.')
+    present={a.get('name') for a in row.get('assets',[])}
+    if not present<=names: fail('Unexpected draft assets.')
+    # A repeated build may have a different build timestamp; never overwrite
+    # assets left by a previous attempt without explicit reconciliation.
+    for asset in assets:
+        if asset.name not in present:
+            must('gh','release','upload',tag,str(asset),'--repo',repository,cwd=BASE)
+    with tempfile.TemporaryDirectory(prefix='atgv-release-verify-') as folder:
+        for asset in assets:
+            must('gh','release','download',tag,'--repo',repository,'--pattern',asset.name,'--dir',folder,cwd=BASE)
+            if sha(Path(folder)/asset.name)!=sha(asset): fail('Remote draft asset SHA-256 mismatch; manual reconciliation required: '+asset.name)
+    require_remote(checkout,source)
+    must('gh','release','edit',tag,'--repo',repository,'--draft=false','--prerelease=false','--latest',cwd=BASE)
+    final=release_details(repository,tag)
+    if final.get('isDraft') or final.get('isPrerelease') or marker not in str(final.get('body','')) or not names<={a.get('name') for a in final.get('assets',[]) if a.get('size',0)>0}: fail('Published release verification failed.')
+    log('Published verified release: https://github.com/'+repository+'/releases/tag/'+tag)
+    return tag
 
 # Check that the verified revision still matches remote main.
 def require_remote(checkout,source):
@@ -850,6 +963,9 @@ def build_extension(pkg):
     build_cmd('npm', 'install', '--ignore-scripts', '--no-save', '--no-package-lock', '--no-audit', '--no-fund', '--prefer-offline')
     build_cmd('git', 'diff', '--check')
     build_cmd('npm', 'run', 'test:audit', timeout=TEST_TIMEOUT)
+    build_cmd('node','scripts/verify-copilot-sdk.js',timeout=TEST_TIMEOUT)
+    build_cmd('python3','-m','unittest','discover','-s','scripts','-p','test_aiamalaysia_sync.py',env=dict(ENV,PYTHONDONTWRITEBYTECODE='1'),timeout=TEST_TIMEOUT)
+    build_cmd('node','--test','test/v398-reset-workspace-alias.test.js','test/v398-startup-layout.test.js',timeout=TEST_TIMEOUT)
     tmp=logfile('attempt-01.log')
     log('Test mode: fail-fast on first failed group; all groups must pass for release.')
     try:
@@ -915,12 +1031,13 @@ def build_library(source):
     log('Library ZIP built from exact main: '+source)
     return version,archive,checksum
 
-# Save verified Library artifacts locally without publishing.
+# Stage verified Library artifacts locally before publication.
 def save_verified_library(source, result):
     version, archive, checksum = result
     require_remote(LIB_REPO, source)
     publish_local_set(LIB_REPO, (archive, checksum))
     log('Local verified Library: v' + version + ' | ' + source)
+    return (archive, checksum)
 
 
 
@@ -1051,11 +1168,11 @@ def official_release():
         data = json.loads(val('gh', 'release', 'view', '--repo', EXT, '--json',
                               'tagName,isDraft,isPrerelease,assets,body', cwd=BASE))
         tag = data.get('tagName', '')
-        if not isinstance(tag, str) or not re.fullmatch(r'v\d+\.\d+\.\d+', tag):
+        if not isinstance(tag, str) or not re.fullmatch(r'v\d+\.\d+\.\d+(?:-build\.\d+)?', tag):
             return None
         if data.get('isDraft') is not False or data.get('isPrerelease') is not False:
             return None
-        version = tag[1:]
+        version = tag[1:].split('-')[0]
         assets = {a.get('name') for a in data.get('assets', []) if isinstance(a, dict) and type(a.get('size')) is int and a['size'] > 0}
         required = {'atgv-aiatech-assist-' + version + '.vsix', 'ATGV-AIATECH-Assist-v' + version + '-Source.zip', 'vsix.sha256', 'source.sha256'}
         if not required <= assets:
@@ -1064,7 +1181,7 @@ def official_release():
         revision = git('rev-parse', 'FETCH_HEAD^{commit}')
         if not re.fullmatch(r'[0-9a-f]{40}', revision):
             return None
-        if 'Scheduled verified release. Source commit: ' + revision + '.' not in str(data.get('body', '')):
+        if not any(marker + revision + '.' in str(data.get('body', '')) for marker in ('Scheduled verified release. Source commit: ', 'ATGV shell verified source: ')):
             return None
         manifest = json.loads(git('show', revision + ':package.json'))
         if manifest.get('version') != version or capture('git', 'merge-base', '--is-ancestor', revision, 'origin/main', check=False).returncode != 0:
@@ -1271,6 +1388,8 @@ try:
     ext_source=sync_checkout(REPO,EXT,allow_clone=True)
     lib_source=sync_checkout(LIB_REPO,LIB,allow_clone=True)
     pkg=preflight()
+    ext_source=advance_weekday(ext_source)
+    pkg=preflight()
     log('PREFLIGHT_COMPLETE: both repositories ready for testing')
     clean_generated()
     if os.environ.get('ATGV_USER_ISSUES', '1') == '1':
@@ -1297,10 +1416,14 @@ try:
         sys.exit(1)
     require_remote(REPO,ext_source);require_remote(LIB_REPO,lib_source)
     if checkout_git(LIB_REPO,'status','--porcelain','--untracked-files=all'): fail('Unexpected Library changes during successful build; no publication.')
-    save_verified_extension(pkg, ext_source, output)
-    save_verified_library(lib_source, lib_result)
+    ext_assets,revision=save_verified_extension(pkg, ext_source, output)
+    lib_assets=save_verified_library(lib_source, lib_result)
+    reports=tuple(REPO/'dist'/name for name in ('vsix-size-report.json','vsix-size-report.md'))
+    if not all(p.is_file() and p.stat().st_size>0 for p in reports): fail('Missing verified VSIX size reports.')
+    publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],ext_assets+reports,revision)
+    publish_verified_release(LIB_REPO,LIB,'library',lib_source,lib_result[0],lib_assets)
     clean_legacy_packages()
-    log('SUCCESS: both builds verified locally; session complete.')
+    log('SUCCESS: both builds verified and GitHub releases published by shell script.')
     if REPAIR_STATE.is_file() and not REPAIR_STATE.is_symlink(): REPAIR_STATE.unlink()
     # Retain the current successful audit log; the next run cleans old ATGV logs.
     sys.exit(0)

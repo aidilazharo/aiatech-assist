@@ -166,10 +166,17 @@ def summary(message):
 
 
 def ensure_verified_build(commit):
+    # The shell builder publishes only after both full build gates pass.
+    # Require the exact tested tag, complete assets and maintainer release marker;
+    # the existing mirror download path independently verifies artifact checksums.
+    row = release_for(commit)
+    if f"ATGV shell verified source: {commit}." in str(row.get("body", "")) and not row.get("prerelease"):
+        return
+    # Historical releases may still be backed by their original successful CI.
     data = api("source", f"repos/{SOURCE_REPO}/actions/workflows/build-release-vsix.yml/runs?branch=main&head_sha={commit}&status=success&per_page=30")
     if not any(run.get("head_sha") == commit and run.get("event") in ("push", "workflow_dispatch")
                and run.get("conclusion") == "success" for run in data.get("workflow_runs", [])):
-        raise RuntimeError("No successful source build for this revision")
+        raise RuntimeError("No verified shell release or historical successful source build for this revision")
 
 
 def overlay(commit, base):
