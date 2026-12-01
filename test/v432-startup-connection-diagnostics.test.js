@@ -76,3 +76,10 @@ test('five independent connection checks are logged and export uses host-only st
  assert.match(source,/startupDiagnostics\.connectionReport\(context\.globalStorageUri\.fsPath\)/);
  assert.match(source,/startupConnectionFailure\(error\)/);
 });
+
+test('unified export includes BA publication failure and stage with credentials redacted',()=>withDir(async dir=>{
+ await diagnostics.append(dir,{stage:'ba-publication',tool:'Reserve shared BR numbers',status:'failed',detail:'Shared BR number ledger not provisioned. token=example-secret'});
+ const txt=await diagnostics.report(dir);
+ assert.match(txt,/ba-publication/);assert.match(txt,/Reserve shared BR numbers/);assert.match(txt,/ledger not provisioned/);assert.doesNotMatch(txt,/example-secret/);
+ assert.match(source,/diagnostic:entry=>startupDiagnostics\.append/);
+}));

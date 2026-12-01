@@ -47,16 +47,17 @@ function append(base,event){
  return pending;
 }
 async function report(base){
+ await appendChain.catch(()=>{});
  let lines;
  try{lines=(await fs.readFile(filename(base),'utf8')).trim().split('\n').filter(Boolean).map(line=>{
   try{return JSON.parse(line);}catch{return {stage:'diagnostic',status:'corrupted',detail:'A diagnostic entry could not be parsed.'};}
  });}
  catch(e){if(e.code!=='ENOENT')throw e;lines=[];}
  const header=[
-  'ATGV AIATECH Assist — Unified Startup, Prerequisite and Project Opening Diagnostics',
+  'ATGV AIATECH Assist — Unified Startup, Prerequisite, Project Opening and BA Publication Diagnostics',
   'Exported: '+new Date().toISOString(),
   'Platform: '+process.platform+' / '+os.release(),
-  'Includes successful, cancelled and failed install attempts, post-install detection and project opening.',
+  'Includes install attempts, environment detection, project opening, connections and BA workflow/publication stages.',
   'Secrets are not collected. Review the report before sharing.',
   ''
  ];

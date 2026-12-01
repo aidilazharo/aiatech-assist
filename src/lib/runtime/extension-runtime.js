@@ -323,8 +323,8 @@ async function recordStartupDiagnostic(entry){
 async function exportStartupDiagnostics(){
  const content=await startupDiagnostics.report(context.globalStorageUri.fsPath);
  const uri=await vscode.window.showSaveDialog({
-  title:'Save ATGV Unified Startup and Prerequisite Error Log',
-  defaultUri:vscode.Uri.file(path.join(require('node:os').homedir(),'atgv-unified-startup-errors.log')),
+  title:'Save ATGV Unified Diagnostic Log',
+  defaultUri:vscode.Uri.file(path.join(require('node:os').homedir(),'atgv-unified-diagnostics.log')),
   filters:{'Text logs':['log','txt']},saveLabel:'Save Unified Log'
  });
  if(uri){await vscode.workspace.fs.writeFile(uri,Buffer.from(content,'utf8'));
@@ -7624,6 +7624,7 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
    lastPage:context.workspaceState.get(key,''),
    remember:pageId=>context.workspaceState.update(key,pageId),
    notify:notice,
+   diagnostic:entry=>startupDiagnostics.append(context.globalStorageUri.fsPath,entry),
    clients:{getConfluenceSpace,baseAtlassian,baseConfluence,requestJson,getConfluencePage,writeConfluence},
    eligibleBAs:async()=>{check();const found=await myWorkPresence.readRoster(config,token,validProjectKey(config.get('jira.projectKey')));return baBRTransfer.candidates(found.rows);},
    ai:async(prompt,maxChars,options)=>{check();const target=await activeAiTarget();check();return aiAnswer(target,prompt,maxChars,{...options,diagnosticRole:'business-analyst',diagnostics:false});}

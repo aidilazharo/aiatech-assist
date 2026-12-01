@@ -26,39 +26,48 @@ function completedRequirements(s){
  if(!j?.items?.length)return [];
  return j.assignments.filter(a=>j.items.some(i=>i.path===a.root)&&j.items.filter(i=>i.path===a.root||i.path.startsWith(a.root+'/')).every(i=>i.status==='confirmed')).map(a=>({id:a.brId,title:s.requirements.find(r=>r.id===a.root)?.title||a.brId,key:j.items.find(i=>i.path===a.root).key}));
 }
-async function publish({row,store,actor,config,token,site,auth,projectId,projectKey,reserve,verifyReservations,request,guard,check=()=>{},onProgress=()=>{},loadMetadata=remote.jiraIssueFieldMetadata,createIssue=remote.jiraCreateIssue,inspect=preflight.inspect,readMarkers=preflight.readMarkers}){
+async function publish({row,store,actor,config,token,site,auth,projectId,projectKey,reserve,verifyReservations,request,guard,check=()=>{},onProgress=()=>{},onPhase=async()=>{},loadMetadata=remote.jiraIssueFieldMetadata,createIssue=remote.jiraCreateIssue,inspect=preflight.inspect,readMarkers=preflight.readMarkers}){
  const verify=async()=>{check();await guard();check();};
+ await onPhase('Verify BR ownership');
  await verify();
  if(row.state.ownerId!==actor||row.state.archivedAt||row.state.transfer)throw Error('Only the current BR owner may publish.');
  if(complete(row.state))return row;
  if(!row.state.publicationJournal){
+  await onPhase('Prepare and approve Jira plan');
   const plan=preview.prepare(row.state);
   if(!plan.assessment.eligible)throw Error('Jira preview contains validation blockers.');
   if(row.state.jiraPlan?.binding!==plan.binding)row=await store.save(row.pageId,row.revision,'prepare-jira',{binding:plan.binding},actor);
   if(row.state.jiraPlanApproval?.binding!==plan.binding)row=await store.save(row.pageId,row.revision,'approve-jira-plan',{binding:plan.binding,warningsAccepted:true},actor);
   await verify();
+  await onPhase('Live Jira field and permission preflight');
   const report=await inspect({state:row.state,config,token,projectId,expectedActor:actor,request,check});
   if(!report.checksPassed)throw Error('Jira field mapping or publication blocked: '+report.errors.slice(0,5).map(x=>x.problem).join('; '));
   await verify();
+  await onPhase('Persist Jira preflight evidence');
   row=await store.save(row.pageId,row.revision,'record-jira-preflight',{report},actor);
+  await onPhase('Reserve shared BR numbers');
   const assignments=await reserve(row);await verify();
+  await onPhase('Initialize durable publication journal');
   row=await store.startPublicationJournal(row.pageId,row.revision,{expectedActor:actor,verifyReservations:async({roots})=>{
    await verify();const canonical=await verifyReservations(roots);
    if(JSON.stringify(canonical)!==JSON.stringify(assignments))throw Error('Shared BR reservations changed.');
    return canonical;
   }});
  }
+ await onPhase('Validate saved journal and reservations');
  const state=row.state,intent=intentModule.validate(state,state.publicationIntent),journal=journalModule.validate(intent,state.publicationJournal);
  if(intent.projectId!==projectId||intent.projectKey!==projectKey||intent.actor!==actor)throw Error('Publication target changed.');
  if(journal.items.some(i=>i.status==='in-flight'||i.status==='uncertain'))throw Error('A prior Jira write is uncertain. Reconcile its journal before retrying; no duplicate will be created.');
  const canonical=await verifyReservations(journal.assignments.map(a=>a.root));
  if(JSON.stringify(canonical)!==JSON.stringify(journal.assignments))throw Error('Shared BR reservations no longer match the journal.');
  await verify();
+ await onPhase('Recheck Jira identity and permissions');
  const [me,project,permissions]=await Promise.all([
   request(site+'/rest/api/3/myself',auth),request(site+'/rest/api/3/project/'+encodeURIComponent(projectKey),auth),
   request(site+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+'&permissions=BROWSE_PROJECTS%2CCREATE_ISSUES',auth)
  ]);
  if(me?.accountId!==actor||String(project?.id)!==projectId||project?.key!==projectKey||['BROWSE_PROJECTS','CREATE_ISSUES'].some(p=>permissions?.permissions?.[p]?.havePermission!==true))throw Error('Jira identity, project or permissions could not be verified.');
+ await onPhase('Validate Jira create-field mappings');
  const plan=preview.prepare(state),cache=new Map(),payloads=new Map();
  // Validate all mapped payloads before the first Jira create, including AC/DoD.
  for(let index=0;index<plan.items.length;index++){
@@ -87,11 +96,13 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
   return {verified:true,attemptId:entry.attemptId,projectId,reporterId:actor,issueTypeId:entry.issueTypeId,key,markers,parentKey};
  };
  onProgress(completedRequirements(row.state).length,row.state.requirements.length);
+ await onPhase('Check existing Jira markers');
  const pending=journal.items.filter(i=>i.status==='pending');
  if(pending.length){
   const matches=await readMarkers({request,site,auth,projectKey,projectId,markers:pending.map(i=>i.marker),check});
   if(pending.some(i=>matches.get(i.marker)?.length))throw Error('An existing marker requires reconciliation before publication.');
  }
+ await onPhase('Create and independently verify Jira issues');
  for(const initial of journal.items){
   await verify();
   const current=row.state.publicationJournal.items.find(i=>i.path===initial.path),parentKey=current.parent?row.state.publicationJournal.items.find(i=>i.path===current.parent)?.key:'';

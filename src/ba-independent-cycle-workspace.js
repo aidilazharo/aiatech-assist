@@ -42,7 +42,7 @@ async function removeOverviewRecord({store,actor,request,confirm,guard=async()=>
  if(saved.state.id!==row.state.id||saved.revision<=row.revision||!saved.state.archivedAt||saved.state.archivedBy!==actor)throw Error('Draft removal could not be verified. Refresh the overview.');
  return {archived:true,pageId:row.pageId};
 }
-async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,overviewOnly=false,openPageId='',deleteRecord=null,confirmDelete=async()=>false,remember=async()=>{},lastPage='',notify=async()=>{}}){
+async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,overviewOnly=false,openPageId='',deleteRecord=null,confirmDelete=async()=>false,remember=async()=>{},lastPage='',notify=async()=>{},diagnostic=async()=>{}}){
  let ui;
  const actor=verifyIdentity(await identity());
  const guard=async()=>{if(ui?.closed)throw Error('BR webview closed.');check();const live=await identity();if(verifyIdentity(live)!==actor)throw Error('Account changed while opening independent BRs.');return live;};
@@ -129,9 +129,12 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  const pick=ui.pick,confirm=ui.confirm,view=ui.view;
  try{
  // Keep progress and cancellation in the same verified ATGV session.
+ const logBA=async(stage,tool,status,detail,durationMs)=>{try{await diagnostic({stage,tool,status,detail,projectId,durationMs});}catch{}};
  const busy=(title,work,section)=>ui.runProgress(title,section,async({signal,progress})=>{
   const verify=()=>{signal.throwIfAborted();if(ui.closed)throw Error('BR webview closed.');check();};
-  verify();return work({signal,verify,progress});
+  const started=Date.now();await logBA('ba-workflow',title,'started','Operation started.');
+  try{verify();const result=await work({signal,verify,progress});await logBA('ba-workflow',title,'complete','Operation completed.',Date.now()-started);return result;}
+  catch(error){await logBA('ba-workflow',title,signal.aborted?'cancelled':'failed',String(error.message||error).slice(0,1500),Date.now()-started);throw error;}
  });
  async function map(row){
   return busy('Preparing source document',async({signal,verify,progress})=>{
@@ -231,6 +234,8 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   }
   if(personal&&!row.state.archivedAt){await remember(row.pageId);lastPage=row.pageId;}
   if(autoUpload&&personal&&!row.state.transfer&&!row.state.archivedAt&&!row.state.source)row=await upload(row);
+  let publicationPhase='Approved and Publish';
+  const logPublication=(status,detail)=>logBA('ba-publication',publicationPhase,status,detail);
   const autoReviewAttempts=new Set(),autoGenerateAttempts=new Set(),autoDecisionAttempts=new Set(),autoMapAttempts=new Set(),autoPreviewAttempts=new Set(),autoConfirmAttempts=new Set(),autoPublishAttempts=new Set(),publicationErrors=new Map(),decisionFeedback=new Map();
   while(!ui.closed){
    await guard();row=await store.read(row.pageId);await guard();
@@ -337,10 +342,15 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       if(!canPublish)break;
       autoPublishAttempts.add(row.pageId);
       publicationErrors.delete(row.pageId);
+      publicationPhase='Approved and Publish';
+      await logPublication('started','Automatic publication started.');
       row=await busy('Approved and Publish',async({verify,progress})=>publisher.retryPublication({check:verify,read:()=>store.read(row.pageId),run:async()=>publisher.publish({row:await store.read(row.pageId),store,actor,config,token,site:jiraSite,auth,projectId:String(remoteProject.id),projectKey:jiraKey,request:requestJson,guard,check:verify,
        reserve:current=>registrySetup.reserveIndependent({...ledgerOptions,store,pageId:current.pageId,revision:current.revision,expectedActor:actor,identity:guard,updatePage:storeOptions.updatePage,readFloor,projectId:String(remoteProject.id),projectKey:jiraKey,check:verify}),
        verifyReservations:async roots=>numberLedger.assignmentsFor((await numberLedger.inspect({...ledgerOptions,check:verify})).state,roots),
+       onPhase:async phase=>{publicationPhase=phase;await logPublication('started','Publication stage started.');},
        onProgress:(n,total)=>progress.report({message:'Verified '+n+'/'+total+' Business Requirements',percent:total?100*n/total:0})})}),4);
+      publicationPhase='Approved and Publish';
+      await logPublication('complete',publisher.completedRequirements(row.state).length+' BRs verified.');
       await notify('Approved and Publish completed: '+publisher.completedRequirements(row.state).length+' verified BRs.');break;
      }
      case 'journal-view':await view(['# Publication recovery journal','',...s.publicationJournal.items.map(i=>i.path+' · '+i.status+(i.key?' · '+i.key:'')),'','Publication is complete only when every journal item is independently verified.'].join('\n'));break;
@@ -398,7 +408,11 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       row=await store.save(row.pageId,row.revision,choice.action,{eligible},actor);break;
      }
     }
-   }catch(error){if(choice.action==='jira-publish')publicationErrors.set(row.pageId,String(error.message||error).slice(0,500));await notify(String(error.message||error),true);}
+   }catch(error){if(choice.action==='jira-publish'){
+    const reason=publicationPhase+': '+String(error.message||error);
+    publicationErrors.set(row.pageId,reason.slice(0,500));
+    await logPublication('failed',reason.slice(0,1500));
+   }await notify(String(error.message||error),true);}
   }
  }
  if(openPageId){
