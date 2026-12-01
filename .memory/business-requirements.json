@@ -37,6 +37,11 @@
       "id": "BR-EXECUTION-GATES-0001",
       "status": "accepted",
       "decision": "Generic Jira editor and role ticket actions must honor live completion-order gating; supported role starts claim exactly one eligible Jira task. Tracked content edits and advancing status are separate operations so gates see saved content. UI/UX, Developer and explicitly atgv-code-change tasks require verified Git integration before Jira completion, including deleted merged branch recovery by exact PR evidence. Local evidence verification is not Jira completion."
+    },
+    {
+      "id": "BR-AUTONOMOUS-PREPARATION-0001",
+      "status": "accepted",
+      "decision": "Standing user requirement: after source upload, BR preparation must be autonomous. Do not ask users for Discovery answers, clarification, AI review confirmation, decision resolution, requirement generation, Jira preview preparation or intermediate approval. AI must use verified source evidence first, automatically generalize ambiguities into configurable conditional draft rules, preserve all original decisions and mandatory controls, and mark unverified policies as proposals with fail-closed execution defaults. Continue processing across screen navigation, show a rotating ring only during real processing and animate the shared AI chat when AI is in use. Keep sections initially collapsed and use full-width green section progress bars on the title row. Report technical blockers without requesting business input. Approved and Publish is the sole normal manual approval action; never fabricate business authorization, silently approve Jira writes, or bypass permission and publication safeguards. Preserve source and draft data when unifying BR workflows. This supersedes any previous requirement for intermediate manual review, missing-question recovery or decision confirmation in the normal preparation flow."
     }
   ]
 }
