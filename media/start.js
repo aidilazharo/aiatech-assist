@@ -1189,6 +1189,7 @@ function updateState(msg){
   if(!aiProviderLoaded){aiProviderLoaded=true;send('getAiProviderState');}
   const previousActivityProject=activeId;
   projects=msg.projects||[];activeId=msg.activeId||null;
+  if(previousActivityProject!==activeId)renderBACompletionOrderProgress();
   if(previousActivityProject!==activeId)resetAtgvActivity();
   healthData=msg.health||null;usedRoleIds=new Set(msg.usedRoles||[]);designState=msg.designState||null;approvedDesignHash=msg.approvedDesignHash||'';blueprintRegistry=msg.blueprintRegister||null;blueprintAssessment=msg.blueprintAssessment||null;extensionSettings=msg.extensionSettings||{};updateHeaderUserName(extensionSettings.jira?.email||extensionSettings.atlassian?.email||msg.startupSetup?.saved?.email);techStacks=msg.techStacks||[];renderCatalog(msg.catalog);jiraBrowseBaseUrl=msg.jiraBrowseBaseUrl||'';
   recentIds=msg.recentProjects||[];projectReadiness=msg.projectReadiness||{};unmanagedFolders=msg.unmanagedFolders||[];
@@ -1629,6 +1630,23 @@ for(const [id,kind] of [['overviewJiraProjectKey','jira'],['overviewConfluenceSp
 // Both views share the same effective Jira project mapping and nextPageToken pagination.
 let jiraInventoryRequest=0,jiraInventoryProject='',jiraInventoryItems=[],jiraInventoryPage=0,jiraInventoryRunning=false,jiraInventoryLoaded=false,jiraInventoryKey='',jiraInventoryError='',jiraInventoryTruncated=false,jiraInventoryViewerId='',jiraInventoryLastChecked=0;
 let baJiraView='list';
+const baCompletionOrderProgressByProject=new Map();
+let baCompletionOrderRequest=0;
+function renderBACompletionOrderProgress(){
+ const panel=$('baCompletionOrderProgress'),button=$('baCompletionOrder'),meter=$('baCompletionOrderMeter');
+ if(!panel||!button||!meter)return;
+ const state=baCompletionOrderProgressByProject.get(activeId);
+ panel.hidden=!state;
+ panel.dataset.phase=state?.phase||'idle';
+ panel.dataset.busy=String(!!state?.busy);
+ button.dataset.reviewRunning=String(!!state?.busy);
+ button.disabled=!!state?.busy||!activeId||!projectConnectionsSnapshot.jira?.key||jiraInventoryRunning||!jiraInventoryLoaded||jiraInventoryTruncated;
+ button.setAttribute('aria-busy',String(!!state?.busy));
+ $('baCompletionOrderProgressText').textContent=state?.message||'';
+ if(state?.phase==='complete')meter.setAttribute('aria-valuenow','100');
+ else meter.removeAttribute('aria-valuenow');
+ meter.hidden=!state?.busy&&state?.phase!=='complete';
+}
 // An explicit BA Refresh requests review of stale saved Jira links after inventory completes.
 // Automatic initial scans never reconcile references.
 let jiraLinkReconcileAfterRefreshRequest=0;
@@ -1888,7 +1906,7 @@ function renderBAJiraInventory(){
  $('baJiraInventoryTitle').textContent='All Jira Project Items'+(key?' · '+key:'');
  $('baJiraInventoryRefresh').disabled=!activeId||!key||jiraInventoryRunning;
  const orderButton=$('baCompletionOrder');
- const missing=jiraInventoryItems.filter(row=>/^(br|business requirements?|epic|features?|(?:user )?stor(?:y|ies)|tasks?|sub[- ]?tasks?)$/i.test(row.type||'')&&(!(row.labels||[]).some(l=>/^BR-[0-9]{3,8}-[A-Z][1-9][0-9]{0,3}$/.test(l))||(row.labels||[]).some(l=>/^[A-Z][1-9][0-9]{0,3}$/.test(l))));orderButton.hidden=!jiraInventoryItems.some(row=>/^(br|business requirements?|epic|features?|(?:user )?stor(?:y|ies)|tasks?|sub[- ]?tasks?)$/i.test(row.type||''));orderButton.textContent=missing.length?'Create Order & Dependencies with AI':'Review Order & Dependencies with AI';orderButton.disabled=!activeId||!key||jiraInventoryRunning||!jiraInventoryLoaded||jiraInventoryTruncated;orderButton.title=missing.length?missing.length+' Jira items need a BR-prefixed completion-order label or migration':'Review independent BR execution, dependencies and sequential delivery phases';
+ const missing=jiraInventoryItems.filter(row=>/^(br|business requirements?|epic|features?|(?:user )?stor(?:y|ies)|tasks?|sub[- ]?tasks?)$/i.test(row.type||'')&&(!(row.labels||[]).some(l=>/^BR-[0-9]{3,8}-[A-Z][1-9][0-9]{0,3}$/.test(l))||(row.labels||[]).some(l=>/^[A-Z][1-9][0-9]{0,3}$/.test(l))));orderButton.hidden=!jiraInventoryItems.some(row=>/^(br|business requirements?|epic|features?|(?:user )?stor(?:y|ies)|tasks?|sub[- ]?tasks?)$/i.test(row.type||''));orderButton.textContent=missing.length?'Create Order & Dependencies with AI':'Review Order & Dependencies with AI';orderButton.disabled=orderButton.dataset?.reviewRunning==='true'||!activeId||!key||jiraInventoryRunning||!jiraInventoryLoaded||jiraInventoryTruncated;orderButton.title=missing.length?missing.length+' Jira items need a BR-prefixed completion-order label or migration':'Review independent BR execution, dependencies and sequential delivery phases';
  const hasDeleted=!!(brState?.deletedRequirements||[]).some(t=>t.remoteRecordsPreserved===true&&Array.isArray(t.jiraIssues)&&t.jiraIssues.some(i=>i.key));
  $('baReviewDeletedJira').classList.toggle('hidden',!hasDeleted);$('baReviewDeletedJira').disabled=!activeId||!key||jiraInventoryRunning;
  if(!activeId||!key){statusNode.textContent='Configure and test the Jira Project Key using the Jira card on Overview to list issues.';}
@@ -1970,7 +1988,7 @@ function renderBAJiraInventory(){
     if(epic?.reporterId)node.title='Current Jira Reporter account ID: '+epic.reporterId;
     return node;
    }},
-  {key:'creator',label:'Created by',render:item=>{const name=document.createElement('span');name.textContent=item.creator||'Unavailable';if(item.creatorId)name.title='Atlassian account ID: '+item.creatorId;return name;}},{key:'created',label:'Created',render:item=>{const stamp=document.createElement('time');const raw=String(item.created||'');const parsed=new Date(raw.replace(/([+-]\d{2})(\d{2})$/,'$1:$2'));stamp.title=raw;stamp.dateTime=Number.isNaN(parsed.getTime())?'':parsed.toISOString();stamp.textContent=Number.isNaN(parsed.getTime())?raw:(new Intl.DateTimeFormat(undefined,{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'})).format(parsed);return stamp;}}
+  {key:'created',label:'Created',render:item=>{const stamp=document.createElement('time');const raw=String(item.created||'');const parsed=new Date(raw.replace(/([+-]\d{2})(\d{2})$/,'$1:$2'));stamp.title=raw;stamp.dateTime=Number.isNaN(parsed.getTime())?'':parsed.toISOString();stamp.textContent=Number.isNaN(parsed.getTime())?raw:(new Intl.DateTimeFormat(undefined,{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'})).format(parsed);return stamp;}}
  ],{label:'All Jira items and Business Requirements for '+(key||'project'),pageSize:5,sortKey:'',onRowClick:item=>{if(item._isJiraIssue===false)openBARequirementModal(item._brRoots[0]);else openJiraIssueModal(item.key);}});
 }
 // Project Manager My Work shares the exact paginated, project-scoped Jira scan with BA and Overview.
@@ -2208,7 +2226,13 @@ $('baJiraInventoryRefresh').addEventListener('click',()=>{
  searchJiraInventory();
  if(jiraInventoryRunning)jiraLinkReconcileAfterRefreshRequest=jiraInventoryRequest;
 });
-$('baCompletionOrder').addEventListener('click',()=>send('baCompletionOrder'));
+$('baCompletionOrder').addEventListener('click',()=>{
+ if(!activeId||$('baCompletionOrder').disabled||baCompletionOrderProgressByProject.get(activeId)?.busy)return;
+ const requestId=++baCompletionOrderRequest;
+ baCompletionOrderProgressByProject.set(activeId,{requestId,phase:'loading',message:'Starting completion-order review',busy:true});
+ renderBACompletionOrderProgress();
+ send('baCompletionOrder',{projectId:activeId,requestId});
+});
 
 function resetBATransferPanel(){
  baTransferRequest++;
@@ -9626,6 +9650,13 @@ window.addEventListener('message',event=>{
  }
  if(msg.type==='roleJiraIssueDetails'&&(!msg.projectId||msg.projectId===activeId)&&msg.key===jiraModalKey&&msg.requestId===jiraModalRequest){renderJiraIssueModal(msg.value);}
  if(msg.type==='roleJiraIssueDetailsError'&&msg.key===jiraModalKey&&msg.requestId===jiraModalRequest){$('jiraIssueModalReload').disabled=false;$('jiraIssueModalBody').textContent='Unable to load Jira ticket: '+(msg.message||'Retry or check Jira permissions.');$('jiraIssueModalSubtitle').textContent='Request failed';}
+ if(msg.type==='completionOrderProgress'&&msg.projectId){
+   const previous=baCompletionOrderProgressByProject.get(msg.projectId);
+   if(!previous||previous.requestId===msg.requestId){
+    baCompletionOrderProgressByProject.set(msg.projectId,{requestId:msg.requestId,phase:msg.phase,message:msg.message,busy:!!msg.busy});
+    if(msg.projectId===activeId)renderBACompletionOrderProgress();
+   }
+ }
  if(msg.type==='completionOrderPublished'&&msg.projectId===activeId){$('baJiraInventoryRefresh')?.click();loadRoleJiraIssues(true);}
  if(msg.type==='roleJiraIssues'&&msg.projectId===activeId&&msg.requestId===roleJiraRequest){roleJiraLoading=false;roleJiraLoaded=true;if(msg.register){roleBrState=msg.register;developerBrSyncWarnings=msg.brSyncWarnings||[];}renderRoleJiraIssues(msg.items,msg.incomplete);if(msg.cached)$('roleJiraStatus').textContent='Cached SQLite data · '+Math.floor((Number(msg.cacheAge)||0)/1000)+'s since sync · '+$('roleJiraStatus').textContent;if(roleJiraRefreshAfterSave){roleJiraRefreshAfterSave=false;loadRoleJiraIssues(true);}}
  if(msg.type==='developerTaskDetail'&&msg.projectId===activeId)renderDeveloperTaskDetail(msg.value);
