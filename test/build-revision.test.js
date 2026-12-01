@@ -1,0 +1,33 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
+const {execFileSync}=require('node:child_process');
+const {revisionSuffix,displayVersion}=require('../src/version-policy');
+const {revisionFor}=require('../scripts/build-revision');
+test('alphabetic revisions preserve canonical SemVer and roll over after Z',()=>{
+ assert.deepEqual([0,1,2,26,27,52,53,702,703].map(revisionSuffix),['','A','B','Z','AA','AZ','BA','ZZ','AAA']);
+ assert.throws(()=>revisionSuffix(-1));
+ const manifest={version:'0.1.67',atgvDisplayVersion:'0.1.67',atgvBuild:{revision:'A'}};
+ assert.equal(displayVersion(manifest),'0.1.67.A');
+ assert.equal(displayVersion({...manifest,atgvBuild:{revision:'<bad>'}}),'0.1.67');
+ assert.equal(manifest.version,'0.1.67');
+});
+test('revision follows first-parent source changes, excludes artifacts, and resets at next base',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'atgv-revision-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const git=(...args)=>execFileSync('git',args,{cwd:root,stdio:'ignore'});
+ git('init');git('config','user.name','ATGV Test');git('config','user.email','atgv@example.invalid');git('config','commit.gpgsign','false');
+ const write=(name,value)=>{fs.mkdirSync(path.dirname(path.join(root,name)),{recursive:true});fs.writeFileSync(path.join(root,name),value)};
+ const commit=(name)=>{git('add','.');git('commit','-m',name)};
+ const version=v=>write('package.json',JSON.stringify({version:v}));
+ version('0.1.66');commit('previous version');version('0.1.67');commit('new version');
+ assert.equal(revisionFor(root,'0.1.67'),'');
+ write('source.js','first');commit('source change');assert.equal(revisionFor(root,'0.1.67'),'A');
+ write('release/artifact.txt','generated');commit('artifact only');assert.equal(revisionFor(root,'0.1.67'),'A');
+ write('source.js','second');commit('source change');assert.equal(revisionFor(root,'0.1.67'),'B');
+ version('0.1.68');commit('next version');assert.equal(revisionFor(root,'0.1.68'),'');
+ write('source.js','dirty');assert.equal(revisionFor(root,'0.1.68'),'');
+});

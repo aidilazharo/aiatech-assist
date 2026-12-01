@@ -671,7 +671,11 @@ def save_verified_extension(pkg, source, output):
     require_remote(REPO, source)
     for asset in (output, checksum, archive, source_checksum):
         copy(asset, BASE / asset.name)
-    log('Local verified extension: v' + pkg['version'] + ' | ' + source)
+    with zipfile.ZipFile(output) as z:
+        built=json.loads(z.read('extension/package.json'))
+    revision=built.get('atgvBuild',{}).get('revision','')
+    if revision and not re.fullmatch(r'[A-Z]{1,12}',revision): fail('Invalid extension revision suffix')
+    log('Local verified extension: v' + pkg['version'] + ('.'+revision if revision else '') + ' | ' + source)
     log('Official publication is handled by GitHub Actions; no package commit or local tag created.')
 
 

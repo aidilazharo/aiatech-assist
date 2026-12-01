@@ -109,6 +109,12 @@ with tempfile.TemporaryDirectory(prefix='atgv-vsix-stage-') as staging:
         fingerprint.update(name.encode('utf-8')+b'\0'+hashlib.sha256(data).digest())
     packaged_manifest=dict(pkg)
     packaged_manifest['atgvBuild']={'schema':1,'contentSha256':fingerprint.hexdigest(),'builtAt':datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00','Z')}
+    # Derive the display-only revision from committed first-parent source history.
+    revision=subprocess.check_output(['node',str(root/'scripts'/'build-revision.js')],cwd=root,text=True,timeout=180).strip()
+    if revision:
+        if not re.fullmatch(r'[A-Z]{1,12}',revision):
+            raise SystemExit('Invalid extension revision suffix')
+        packaged_manifest['atgvBuild']['revision']=revision
     # Optional provenance from the exact clean tracked source checkout.
     try:
         git_root=subprocess.check_output(['git','rev-parse','--show-toplevel'],cwd=root,stderr=subprocess.DEVNULL,text=True,timeout=10).strip()

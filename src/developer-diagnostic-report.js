@@ -103,7 +103,7 @@ async function createReport({record,live,projectId,brId,stackId='',serverLogs=''
  const report=[
   'ATGV AIATECH Assist — Developer TDD Troubleshooting Report',
   'Captured: '+new Date().toISOString(),
-  'Extension: '+require('../package.json').atgvDisplayVersion,
+  'Extension: '+require('./version-policy').displayVersion(require('../package.json')),
   'Generated on user request. No credentials, source contents or environment-variable values are intentionally exported.',
   section('SCOPE',[
    'Project: '+line(projectId,100),'Business Requirement: '+brId,'Stack: '+line(stackId,90),
