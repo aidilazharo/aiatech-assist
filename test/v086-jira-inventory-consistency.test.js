@@ -26,3 +26,17 @@ test('BA and PM share core columns and modal tooltip escapes the scrolling panel
  assert.match(ui,/document\.body\.append\(node\);brTooltipNode=node/);
  assert.match(css,/\.atgv-br-portal-tooltip\{position:fixed;z-index:2147483647/);
 });
+
+test('active Jira inventory hides missing published BR groups without deleting local history',()=>{
+ const {activeGroups,combine}=require('../media/ba-jira-epics');
+ const groups=[{id:'BR-012',title:'Person Name CRUD',snapshots:[{br:{id:'BR-012',jiraKey:'TC-712'},cycle:{}}]}];
+ const saved=JSON.stringify(groups);
+ assert.deepEqual(activeGroups(groups,[],'TC',{complete:true}),[]);
+ assert.deepEqual(activeGroups(groups,[],'TC',{complete:false}),groups);
+ const verification={'BR-012|TC-712':{brId:'BR-012',nodePath:'BR-012',key:'TC-712',projectKey:'TC',status:'verification-required'}};
+ assert.deepEqual(activeGroups(groups,[],'TC',{verification}),[]);
+ const visible=[{key:'TC-712',type:'Epic',summary:'BR-012: Person Name CRUD'}];
+ assert.deepEqual(activeGroups(groups,visible,'TC',{complete:true,verification}),groups);
+ assert.equal(JSON.stringify(groups),saved);
+ assert.equal(combine([],activeGroups(groups,[],'TC',{complete:true}),'TC').rows.length,0);
+});

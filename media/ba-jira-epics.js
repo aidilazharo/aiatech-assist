@@ -135,6 +135,21 @@
   const result=resolveIssueRole(item);
   return result.status==='conflict'?'Needs role review':roles[result.id]||'Not specified';
  }
+ // Active Jira inventory must never resurrect a missing Epic from a local
+ // completed snapshot. Retain the underlying approved BR and audit history.
+ // Absence is only meaningful after a complete, successful project scan.
+ function activeGroups(groups,items,projectKey,{complete=false,verification={}}={}){
+  const key=String(projectKey||'').trim().toUpperCase();
+  const visible=new Set((items||[]).map(row=>String(row.key||'').toUpperCase()));
+  const unavailable=new Set(Object.values(verification||{}).filter(row=>row.projectKey===key&&row.status==='verification-required'&&row.nodePath===row.brId).map(row=>String(row.key||'').toUpperCase()));
+  return (groups||[]).filter(group=>{
+   const latest=group.snapshots?.[0]?.br;
+   const root=String(latest?.jiraKey||(latest?.jiraIssues||[]).find(row=>row.path===group.id)?.key||'').toUpperCase();
+   if(!root||!root.startsWith(key+'-'))return true;
+   if(visible.has(root))return true;
+   return !unavailable.has(root)&&!complete;
+  });
+ }
  function projectRows(items,groups,projectKey){return combine(items,groups,projectKey).rows.filter(row=>row._isJiraIssue!==false).map(row=>({...row,roleName:roleName(row)}));}
- return {brFromSummary,unlinkedEpics,combine,roleFromType,resolveIssueRole,roleName,projectRows};
+ return {brFromSummary,unlinkedEpics,combine,roleFromType,resolveIssueRole,roleName,projectRows,activeGroups};
 });

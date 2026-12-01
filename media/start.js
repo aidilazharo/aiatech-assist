@@ -1888,9 +1888,15 @@ function renderBAJiraInventory(){
  else {statusNode.textContent='Loading Jira project '+key+'…';}
  const brPicker=$('baJiraBrFilter'),oldBr=brPicker.value;
  const inScope=jiraInventoryProject===activeId&&jiraInventoryKey===key;
- const groups=activeId?ATGVCompletedBRHistory.group(completedBARecords()):[];
- const combined=ATGVBAJiraEpics.combine(inScope?jiraInventoryItems:[],groups,key);
- renderBADocumentGroups(groups,combined.refs,inScope?jiraInventoryItems:[]);
+ const allGroups=activeId?ATGVCompletedBRHistory.group(completedBARecords()):[];
+ const liveItems=inScope?jiraInventoryItems:[];
+ const complete=inScope&&jiraInventoryLoaded&&!jiraInventoryRunning&&!jiraInventoryError&&!jiraInventoryTruncated;
+ const groups=ATGVBAJiraEpics.activeGroups(allGroups,liveItems,key,{complete,verification:inScope?brState?.startupJiraReconciliation?.verification:{}});
+ const combined=ATGVBAJiraEpics.combine(liveItems,groups,key);
+ // The Jira table contains only Jira records, never synthetic local approvals.
+ combined.rows=combined.rows.filter(row=>row._isJiraIssue!==false);
+ renderBADocumentGroups(groups,combined.refs,liveItems);
+ if(complete&&allGroups.length>groups.length)statusNode.textContent+=' · '+(allGroups.length-groups.length)+' unavailable BR(s) hidden; local history retained.';
  for(const item of combined.rows)item.roleName=ATGVBAJiraEpics.roleName(item);
  renderBAJiraBackedEpics(combined.unlinked);brPicker.replaceChildren();
  const allBr=document.createElement('option');allBr.value='';allBr.textContent='All BRs / project';brPicker.append(allBr);
