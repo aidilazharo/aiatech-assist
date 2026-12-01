@@ -51,3 +51,12 @@ test('BR overview renders separate metadata, accessible progress, and far-right 
  assert.match(css,/\.ba-overview-delete\{grid-area:delete/);
  assert.match(css,/@container \(max-width:660px\)/);
 });
+
+test('each saved BR has its own full border, rounded corners and separation from neighbouring sections',()=>{
+ const css=fs.readFileSync(path.join(__dirname,'../media/start.css'),'utf8');
+ const js=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ assert.match(css,/#baIndependentOverviewList\{[^}]*gap:10px/);
+ assert.match(css,/#baIndependentOverviewList>\.ba-overview-record\{[^}]*border:1px solid[^}]*border-radius:7px/);
+ assert.doesNotMatch(css,/#baIndependentOverviewList>\.ba-overview-record:(?:first|last|only)-of-type/);
+ assert.match(js,/card\.open=false/);
+});

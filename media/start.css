@@ -3574,11 +3574,8 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 /* Saved BR overview: a responsive, compact full-width register. */
 #baDocumentGroupsSection .ba-overview-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0 12px}
 #baDocumentGroupsSection .ba-overview-toolbar>button{margin:0;min-height:32px;padding:6px 10px}
-#baIndependentOverviewList{display:grid;grid-template-columns:minmax(0,1fr);gap:0;width:100%;max-width:none;box-sizing:border-box;container-type:inline-size}
-#baIndependentOverviewList>.ba-overview-record{width:100%;max-width:none;box-sizing:border-box;margin:0;border-radius:0;border-bottom:0;background:var(--vscode-editorWidget-background,var(--vscode-editor-background))}
-#baIndependentOverviewList>.ba-overview-record:first-of-type{border-radius:7px 7px 0 0}
-#baIndependentOverviewList>.ba-overview-record:last-of-type{border-radius:0 0 7px 7px;border-bottom:1px solid var(--atgv-line,var(--vscode-widget-border,transparent))}
-#baIndependentOverviewList>.ba-overview-record:only-of-type{border-radius:7px}
+#baIndependentOverviewList{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;width:100%;max-width:none;box-sizing:border-box;container-type:inline-size}
+#baIndependentOverviewList>.ba-overview-record{width:100%;max-width:none;box-sizing:border-box;margin:0;border:1px solid var(--atgv-line,var(--vscode-widget-border,#41454d));border-radius:7px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background))}
 #baIndependentOverviewList .ba-overview-record>.ba-document-group-heading{display:grid;grid-template-columns:12px minmax(0,1.3fr) minmax(0,1fr) 58px 90px 32px;grid-template-areas:"arrow title meta progress action delete";gap:8px 12px;align-items:center;min-height:48px;padding:7px 10px;box-sizing:border-box;width:100%;margin:0}
 #baIndependentOverviewList .ba-overview-record>.ba-document-group-heading::before{grid-area:arrow}
 #baIndependentOverviewList .ba-overview-record .ba-completed-br-title{grid-area:title;min-width:0;white-space:normal;overflow-wrap:anywhere;font-size:13px;font-weight:650}
