@@ -182,6 +182,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   }
   if(personal&&!row.state.archivedAt){await remember(row.pageId);lastPage=row.pageId;}
   if(autoUpload&&personal&&!row.state.transfer&&!row.state.archivedAt&&!row.state.source)row=await upload(row);
+  const autoReviewAttempts=new Set();
   while(!ui.closed){
    await guard();row=await store.read(row.pageId);await guard();
    const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer&&!s.archivedAt&&!s.publicationJournal;
@@ -195,8 +196,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     else{
      items.unshift(...discovery.QUESTIONS.map(([key,label])=>({label,action:'edit',key,group:'question',answer:s.answers[key]||''})),{label:'Replace source document',action:'replace-source'});
      if(!discovery.assess(s.answers).canReview)items.unshift({label:'Retry source preparation',action:'map'});
-     if(discovery.assess(s.answers).canReview)items.unshift({label:'Run AI Review',action:'review'});
-     if(s.review)items.unshift({label:'View AI Review',action:'view-review'});
+     if(!s.review&&discovery.assess(s.answers).canReview&&!autoReviewAttempts.has(row.pageId+':'+row.revision))items.unshift({label:'AI Review',action:'review'});
      if(s.review&&!s.review.confirmed)items.unshift({label:'Confirm AI Review',action:'confirm'});
      if(s.review?.confirmed&&discovery.assess(s.answers).canApprove)items.unshift({label:'Generate Requirements',action:'generate'});
      if(s.requirements.length){
@@ -251,7 +251,11 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       if(answer===undefined)break;
       row=await store.editAnswer(row.pageId,row.revision,{key:question.key,value:answer,previousValue:s.answers[question.key],sourceChecksum:s.source.checksum,sourceHistoryLength:(s.sourceHistory||[]).length,baseUnreviewed:!s.review&&!s.requirements.length},actor);break;
      }
-     case 'review':row=await review(row);break;
+     case 'review':
+      if(!s.review&&discovery.assess(s.answers).canReview){
+       autoReviewAttempts.add(row.pageId+':'+row.revision);
+       try{row=await review(row);}catch(error){await notify('AI Review did not complete. Reopen this BR to retry automatically: '+String(error.message||error),true);}
+      }break;
      case 'confirm':
       if(await confirm('Confirm the current AI Review after inspecting its findings? This is not Jira publication or final BR approval.','Confirm AI Review')){
        row=await store.save(row.pageId,row.revision,'confirm-review',{},actor);

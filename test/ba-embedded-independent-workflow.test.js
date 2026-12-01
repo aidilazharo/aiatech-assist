@@ -38,3 +38,12 @@ test('inline BR progress replaces the native notification and removes redundant 
  assert.doesNotMatch(host,/vscode\.window\.withProgress/);assert.doesNotMatch(host,/label:'Map source with AI'|label:'Archive draft'|label:'View BR details'/);
  assert.doesNotMatch(ui,/el\('option','Edit discovery answer/);assert.match(ui,/independentBRProgressPanel\(root\)/);assert.match(css,/\.atgv-independent-section-progress\{grid-column:2;grid-row:1/);assert.match(css,/\.atgv-independent-progress-panel\[hidden\]\{display:none!important\}/);assert.match(ui,/if\(panel\)panel.hidden=!working/);assert.match(ui,/if\(!atgvIndependentBRSession\?\.workflow\)box.append\(meter\)/);assert.match(css,/li\[data-state="manual"\]>span::before\{[^}]*animation:ba-stage-spin/);assert.match(ui,/if\(item&&key!=='map'&&key!=='upload'/);assert.match(ui,/if\(next==='map'&&questions.length\)/);assert.match(css,/@keyframes atgvIndependentSpin/);assert.match(css,/progress::-webkit-progress-value[^}]*background:#3fb950/);
 });
+
+test('independent BR review runs automatically without view or run review buttons',()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../src/ba-independent-cycle-workspace.js'),'utf8'),ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ assert.doesNotMatch(host,/label:'(?:View|Run) AI Review'/);
+ assert.match(host,/autoReviewAttempts\.add\(row\.pageId\+':'\+row\.revision\)/);
+ assert.match(ui,/if\(w\.writable&&!w\.review&&autoReview\)sendAnswer\(autoReview\.index\)/);
+ assert.match(ui,/key!=='review'&&key!=='view-review'/);
+ assert.match(ui,/AI Review findings/);
+});
