@@ -151,5 +151,8 @@
   });
  }
  function projectRows(items,groups,projectKey){return combine(items,groups,projectKey).rows.filter(row=>row._isJiraIssue!==false).map(row=>({...row,roleName:roleName(row)}));}
- return {brFromSummary,unlinkedEpics,combine,roleFromType,resolveIssueRole,roleName,projectRows,activeGroups};
+ function roleRows(rows,roleId){const keys=new Set(),byKey=new Map(rows.map(r=>[r.key,r]));for(const r of rows){if(r.taskRole===roleId||resolveIssueRole(r).id===roleId||r.roleScopes?.[roleId]?.count>0){keys.add(r.key);for(const key of r.roleScopes?.[roleId]?.keys||[])keys.add(key);}}
+const queue=[...keys];for(let i=0;i<queue.length;i++){const r=byKey.get(queue[i]);if(!r)continue;for(const key of [r.parentKey,r.sourceStoryKey,r.publishedRootKey,...(r._brRefs||[]).map(ref=>ref.rootKey)])if(byKey.has(key)&&!keys.has(key)){keys.add(key);queue.push(key);}}
+return rows.filter(r=>keys.has(r.key));}
+ return {brFromSummary,unlinkedEpics,combine,roleFromType,resolveIssueRole,roleName,projectRows,activeGroups,roleRows};
 });

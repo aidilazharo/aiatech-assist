@@ -1897,6 +1897,7 @@ function renderBAJiraInventory(){
  else if(jiraInventoryRunning){statusNode.textContent='Loading Jira '+key+' · '+jiraInventoryItems.length+' issues received; more pages may follow…';}
  else if(jiraInventoryLoaded){statusNode.textContent=jiraInventoryItems.length+' Jira items from '+key+(jiraInventoryTruncated?' · 20,000-item safety limit reached.':' · Search complete.');}
  else {statusNode.textContent='Loading Jira project '+key+'…';}
+ if(jiraInventoryLoaded&&missing.length&&!jiraInventoryTruncated)statusNode.textContent+=' · '+missing.length+' missing completion-order labels. Select Create Completion Order with AI.';
  const brPicker=$('baJiraBrFilter'),oldBr=brPicker.value;
  const inScope=jiraInventoryProject===activeId&&jiraInventoryKey===key;
  const allGroups=activeId?ATGVCompletedBRHistory.group(completedBARecords()):[];
@@ -1950,7 +1951,7 @@ function renderBAJiraInventory(){
   return cell;
  };
  baJiraTableInstance=ATGVDataTables.mount(root,rows,[
-  {key:'brLabel',label:'Business Requirement',render:brCell},{key:'key',label:'Jira key',render:keyLink},{key:'type',label:'Type'},
+  {key:'brLabel',label:'Business Requirement',render:brCell},{key:'key',label:'Jira key',render:keyLink},{key:'type',label:'Type'},{key:'completionOrder',label:'Order',render:item=>(item.labels||[]).filter(l=>/^[A-Z][1-9][0-9]{0,3}$/.test(l)).join(', ')||'—'},
   {key:'summary',label:'Summary'},{key:'roleName',label:'Role'},{key:'assignee',label:'Assignee',render:item=>item.assignee||'Unassigned'},{key:'priority',label:'Priority',render:item=>item.priority||'—'},{key:'status',label:'Status',render:item=>{
     const el=document.createElement('span');el.textContent=item.status||'Unknown';
     if(String(item.type||'').toLowerCase()==='epic'){
@@ -2143,7 +2144,7 @@ function renderPMDashboard(){
  if(typeof ATGVDataTables==='undefined'){grid.textContent='Jira DataTables are unavailable.';return;}
  if(pmJiraTableInstance){pmJiraTableInstance.setRows(matches);return;}
  pmJiraTableInstance=ATGVDataTables.mount(grid,matches,[
-  {key:'brLabel',label:'Business Requirement',render:renderBRLink},{key:'key',label:'Jira key',render:pmJiraLink},{key:'type',label:'Type'},
+  {key:'brLabel',label:'Business Requirement',render:renderBRLink},{key:'key',label:'Jira key',render:pmJiraLink},{key:'type',label:'Type'},{key:'completionOrder',label:'Order',render:item=>(item.labels||[]).filter(l=>/^[A-Z][1-9][0-9]{0,3}$/.test(l)).join(', ')||'—'},
   {key:'summary',label:'Summary'},{key:'roleName',label:'Role'},{key:'assignee',label:'Assignee',render:item=>item.assignee||'Unassigned'},
   {key:'priority',label:'Priority',render:item=>item.priority||'—'},{key:'status',label:'Status'},
   {key:'dueDate',label:'Due Date',render:item=>item.dueDate||'—'},
@@ -4497,13 +4498,14 @@ function renderRoleJiraIssues(items,incomplete=false){
  roleJiraItems=rows;roleJiraIncomplete=incomplete;
  if(selectedRole==='software-developer')showDeveloperAssignedTickets(rows);
  if(selectedRole==='ux-designer')renderUxTickets(rows);
- $('roleJiraStatus').textContent=`${rows.length} Jira project item(s)${incomplete?' · results truncated':''} · All issue types are visible. Assign or release tasks for your selected role; shared BR ownership stays unchanged.`+(developerBrSyncWarnings.length?' · '+developerBrSyncWarnings.join(' · '):'');
+ const visibleRows=ATGVBAJiraEpics.roleRows(rows,selectedRole);
+ $('roleJiraStatus').textContent=`${visibleRows.length} related Jira item(s)${incomplete?' · results truncated':''} · Take a ready task to assign it to your account. Shared BR ownership stays unchanged.`+(developerBrSyncWarnings.length?' · '+developerBrSyncWarnings.join(' · '):'');
  // Keep role selectors, ownership checks and refresh state above intact, but
  // do not mount a hidden duplicate project-wide table.
  if($('roleJiraWork').hidden){root.replaceChildren();return;}
  if(typeof ATGVDataTables==='undefined'){root.textContent='Jira DataTables component is unavailable.';return;}
  const project=projects.find(p=>p.id===activeId),jiraBase=project?.settings?.jira?.baseUrl||extensionSettings.jira?.baseUrl||'';
- ATGVDataTables.mount(root,rows,[
+ ATGVDataTables.mount(root,visibleRows,[
   {key:'key',label:'Jira ID',render:item=>{const btn=document.createElement('button');btn.type='button';btn.className='jira-issue-inline-link';btn.textContent=item.key;btn.title='View Jira '+item.key+' details';btn.addEventListener('click',()=>openJiraIssueModal(item.key));return btn;}},
   {key:'issueType',label:'Type'},
   {key:'completionOrder',label:'Order',render:item=>{const el=document.createElement('span');el.textContent=item.completionOrder||'—';el.title=(item.completionBlockers||[]).join('; ');return el;}},
@@ -4546,12 +4548,13 @@ function renderRoleJiraIssues(items,incomplete=false){
     btn.disabled=true;btn.textContent='Assigning…';$('roleJiraStatus').textContent='Assigning '+item.key+'…';
     send('roleJiraAssign',{key:item.key,brId:item.brId,expectedUpdated:item.updated,roleId:selectedRole});
    });cell.append(btn);
-   if(designer&&item.mine&&item.taskRole==='ux-designer'){
+   if(designer&&item.mine&&item.taskRole==='ux-designer'&&item.completionBlocked===false){
     const open=document.createElement('button');open.type='button';open.className='secondary';
     open.textContent='Open Design';open.title='Open or edit the UI/UX design for '+item.key;
     open.setAttribute('aria-label',`Open or edit design for Jira ${item.key}`);
     open.addEventListener('click',()=>openUxDesignForIssue(item.key));cell.append(open);
    }
+   if(individual&&item.mine&&item.completionBlocked===false&&!designer){const run=document.createElement('button');run.type='button';run.className='secondary';run.textContent='Open Task';run.addEventListener('click',()=>{if(developer){selectDeveloperTicket(item.key);return;}selectedRoleStepScope=item.key;roleStepScopedData=null;$('roleStepScope').value=item.key;send('roleStepLoadScope',{scopeId:item.key});$('roleStepFlow')?.scrollIntoView({behavior:'smooth',block:'start'});});cell.append(run);}
    return cell;
   }}
  ],{label:'Jira issues for '+visibleRoleLabel(roleData.roles.find(r=>r.id===selectedRole)||{label:'My Work'}),pageSize:5,sortKey:'key',pinFirst:selectedRole==='ux-designer'?(item=>item.mine):undefined,onRowClick:item=>openJiraIssueModal(item.key)});
@@ -4711,8 +4714,9 @@ function applyFocusedRoleLayout(roleId){
  const work=$('workView');
  const focused=roleId!=='business-analyst'&&roleId!=='software-developer';
  const jiraRole=!!roleId;
- // The shared inventory is data-only; never display its duplicate table on My Work.
- $('roleJiraWork').classList.add('hidden');
+ // BA/PM already have the full project register; other roles receive a focused related-work view.
+ const showRelated=!!roleId&&!['business-analyst','project-manager'].includes(roleId),roleWork=$('roleJiraWork');
+ roleWork.hidden=!showRelated;roleWork.inert=!showRelated;roleWork.setAttribute('aria-hidden',String(!showRelated));roleWork.classList.toggle('hidden',!showRelated);
  $('developerTaskDashboard').classList.toggle('hidden',roleId!=='software-developer');
  $('uxDesignWorkspace').classList.toggle('hidden',roleId!=='ux-designer');
  if(jiraRole){if(roleJiraLoaded&&roleJiraProject===activeId&&roleJiraRole===roleId)renderRoleJiraIssues(roleJiraItems,roleJiraIncomplete);else{loadRoleJiraIssues();if(roleId==='software-developer')showDeveloperAssignedTickets([]);if(roleId==='ux-designer')renderUxTickets([]);}}
