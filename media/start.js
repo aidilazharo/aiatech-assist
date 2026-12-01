@@ -10793,6 +10793,13 @@ function paintIndependentBRProgress(){
  const meter=root.querySelector('.atgv-independent-overall-progress');
  const label=root.querySelector('.atgv-independent-progress-label');
  const spinner=root.querySelector('.atgv-independent-spinner');
+ const footerNote=root.querySelector('.atgv-independent-lock-note');
+ if(footerNote){
+  const message=working?(running?[progress.title,progress.message,Number.isFinite(progress.percent)?Math.round(progress.percent)+'%':''].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join(' · '):'Waiting for workflow response…'):footerNote.dataset.idleText;
+  if(footerNote.textContent!==message)footerNote.textContent=message;
+  footerNote.hidden=!message;
+  footerNote.dataset.running=String(running);
+ }
  if(meter){
   meter.max=100;
   if(working&&progress?.running&&progress.percent===null)meter.removeAttribute('value');
@@ -10899,7 +10906,8 @@ function atgvIndependentBRRender(message){
   if(!w.completedCount)el('p','No verified published requirements for this BR.',history,'muted');
   independentBRProgressPanel(root);
   const footer=el('div',undefined,root,'ba-auto-footer atgv-independent-toolbar');
-  if(!sectionsReady)el('p','Sections unlock after Approved and Publish completes successfully.',footer,'muted atgv-independent-lock-note');
+  const idleNote=sectionsReady?'':'Sections unlock after Approved and Publish completes successfully.';
+  const footerNote=el('p',idleNote,footer,'muted atgv-independent-lock-note');footerNote.dataset.idleText=idleNote;footerNote.hidden=!idleNote;footerNote.setAttribute('role','status');footerNote.setAttribute('aria-live','polite');
   const ownership=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-ownership');
   if(get('transfer'))action('transfer',ownership);else if(w.writable){const transfer=el('button','Transfer ownership',ownership,'secondary');transfer.type='button';transfer.disabled=true;transfer.title='Available after Approved and Publish completes successfully.';}
   action('cancel',ownership);action('accept',ownership,true);action('reject',ownership);action('restore',ownership);

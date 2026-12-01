@@ -3622,7 +3622,9 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 @keyframes atgvIndependentSweep{0%{background-position:-55% 0,0 0}100%{background-position:155% 0,0 0}}
 #atgvIndependentBR .ba-auto-footer{display:grid;align-items:center;grid-template-columns:minmax(max-content,1fr) minmax(0,2fr) minmax(max-content,1fr);grid-template-areas:'ownership note actions';gap:12px;width:100%}
 #atgvIndependentBR .atgv-independent-footer-ownership{grid-area:ownership;justify-self:start;justify-content:flex-start;min-width:0;margin:0}
-#atgvIndependentBR .atgv-independent-lock-note{grid-area:note;min-width:0;margin:0;text-align:center;justify-self:center}
+#atgvIndependentBR .atgv-independent-lock-note{grid-area:note;min-width:0;max-width:100%;margin:0;text-align:center;justify-self:center;overflow-wrap:anywhere}
+#atgvIndependentBR .atgv-independent-lock-note[data-running="true"]{color:var(--vscode-foreground);font-variant-numeric:tabular-nums}
+#atgvIndependentBR .atgv-independent-lock-note[hidden]{display:none!important}
 #atgvIndependentBR .ba-auto-footer .atgv-independent-footer-actions{grid-area:actions;justify-self:end}
 @media(max-width:750px){#atgvIndependentBR .ba-auto-footer{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:'note note' 'ownership actions'}#atgvIndependentBR .atgv-independent-footer-ownership,#atgvIndependentBR .atgv-independent-footer-actions{flex-wrap:wrap;max-width:100%}}
 #atgvIndependentBR .ba-auto-badge[data-state="blocked"]{color:var(--vscode-errorForeground);border-color:var(--vscode-errorForeground)}
