@@ -200,7 +200,8 @@
       "title": "Validate live multi-user independent BR lifecycle",
       "status": "verification_pending",
       "acceptance": [
-        "Use separate authorized Atlassian accounts in a test project; verify multiple personal BRs, transfer accept/reject, archive, publication and cross-machine conflict/recovery."
+        "Use separate authorized Atlassian accounts in a test project; verify multiple personal BRs, transfer accept/reject, archive, publication and cross-machine conflict/recovery.",
+        "Verify the responsive saved BR list and far-right delete icon at narrow and wide webview widths; test live Confluence owner-only archive, restore, stale revision and cancellation across multiple accounts. No published Jira or source attachment deletion."
       ],
       "dependsOn": [
         "BR-004",

@@ -2,9 +2,52 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const src=fs.readFileSync(path.join(__dirname,'../src/ba-independent-cycle-workspace.js'),'utf8');
-const overviewRows=new Function(src.slice(src.indexOf('function overviewRows('),src.indexOf('async function openWorkspace('))+'return overviewRows;')();
-test('overview includes ongoing and prepared records, without exposing foreign resume or archived records',()=>{
- const row=(pageId,ownerId,extra={})=>({pageId,status:'Generate Requirements',progress:60,state:{id:'BR-'+pageId,title:'Source '+pageId,ownerId,...extra}});
- const result=overviewRows([row(1,'me'),row(2,'other',{publicationIntent:{}}),row(3,'me',{archivedAt:'date'}),row(4,'me',{transfer:{}})],'me');
- assert.deepEqual(result.map(r=>[r.pageId,r.canResume,r.prepared]),[['1',true,false],['2',false,true],['4',false,false]]);
+const {overviewRemovalBlocker,change}=require('../src/ba-independent-cycle-store');
+const {overviewRows,removeOverviewRecord}=new Function('overviewRemovalBlocker',src.slice(src.indexOf('function overviewRows('),src.indexOf('async function openWorkspace('))+'return {overviewRows,removeOverviewRecord};')(overviewRemovalBlocker);
+const row=(pageId,ownerId='me',extra={})=>({pageId:String(pageId),revision:3,status:'Discovery',progress:38,state:{id:'BR-'+pageId,title:'Source '+pageId,ownerId,source:{name:'Source '+pageId+'.pdf'},history:[],...extra}});
+test('overview exposes removal only on eligible owned drafts and never archived records',()=>{
+ const result=overviewRows([row(1),row(2,'other',{publicationIntent:{}}),row(3,'me',{archivedAt:'date'}),row(4,'me',{transfer:{}}),row(5,'me',{publicationIntent:{}}),row(6,'me',{publicationJournal:{}})],'me');
+ assert.deepEqual(result.map(r=>[r.pageId,r.canResume,r.prepared,r.canDelete,r.revision]),[['1',true,false,true,3],['2',false,true,false,3],['4',false,false,false,3],['5',true,true,false,3],['6',false,false,false,3]]);
+});
+function fixture(current=row(1)){
+ let writes=0,confirms=0;
+ const request={pageId:current.pageId,id:current.state.id,revision:current.revision};
+ const store={read:async()=>current,save:async(pageId,revision,action,payload,actor)=>{
+  assert.equal(pageId,current.pageId);assert.equal(revision,current.revision);assert.equal(action,'archive-overview');assert.equal(actor,'me');writes++;
+  current={...current,revision:revision+1,state:change(current.state,actor,action,payload)};return current;
+ }};
+ const options={store,actor:'me',request,confirm:async()=>{confirms++;return true;}};
+ return {options,writes:()=>writes,confirms:()=>confirms,current:()=>current};
+}
+test('delete confirms and archives only the exact owned revision, preserving source and requirements',async()=>{
+ const f=fixture(row(1,'me',{requirements:[{id:'R1'}],jiraPlan:{binding:'plan'}})),before=f.current().state;
+ assert.deepEqual(await removeOverviewRecord(f.options),{archived:true,pageId:'1'});
+ assert.equal(f.writes(),1);assert.equal(f.confirms(),1);
+ assert.equal(f.current().state.archivedBy,'me');assert.deepEqual(f.current().state.source,before.source);assert.deepEqual(f.current().state.requirements,before.requirements);assert.deepEqual(f.current().state.jiraPlan,before.jiraPlan);
+ assert.equal(overviewRows([f.current()],'me').length,0);
+ const restored=change(f.current().state,'me','restore');assert.equal(restored.archivedAt,undefined);
+});
+test('foreign owner, pending transfer, publication intent and journal are rejected before confirmation',async()=>{
+ for(const [r,pattern] of [[row(1,'other'),/Read-only/],[row(1,'me',{transfer:{}}),/transfer/],[row(1,'me',{publicationIntent:{}}),/publication/],[row(1,'me',{publicationJournal:{}}),/publication/]]){
+  const f=fixture(r);await assert.rejects(removeOverviewRecord(f.options),pattern);assert.equal(f.writes(),0);assert.equal(f.confirms(),0);assert.throws(()=>change(r.state,'me','archive-overview'),pattern);
+ }
+});
+test('stale revision, wrong cycle ID or active workspace prevents deletion',async()=>{
+ const f=fixture();await assert.rejects(removeOverviewRecord({...f.options,request:{...f.options.request,revision:2}}),/changed/);
+ await assert.rejects(removeOverviewRecord({...f.options,request:{...f.options.request,id:'BR-other'}}),/changed/);
+ await assert.rejects(removeOverviewRecord({...f.options,busy:()=>true}),/active BR/);assert.equal(f.writes(),0);assert.equal(f.confirms(),0);
+});
+test('cancelled or changed project during confirmation never saves',async()=>{
+ const f=fixture();assert.deepEqual(await removeOverviewRecord({...f.options,confirm:async()=>false}),{cancelled:true});
+ let checked=0;await assert.rejects(removeOverviewRecord({...f.options,guard:async()=>{if(++checked===2)throw Error('Project changed');}}),/Project changed/);assert.equal(f.writes(),0);
+});
+test('BR overview renders separate metadata, accessible progress, and far-right guarded trash action',()=>{
+ const js=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8'),css=fs.readFileSync(path.join(__dirname,'../media/start.css'),'utf8');
+ assert.match(js,/heading\.append\(title,meta,progress,button,remove\)/);
+ assert.match(js,/remove\.append\(sourceActionIcon\('delete'\)\)/);
+ assert.match(js,/button\.disabled=active\|\|button\.dataset\.canDelete!=='true'/);
+ assert.match(js,/revision:item\.revision,requestId/);
+ assert.match(css,/grid-template-areas:"arrow title meta progress action delete"/);
+ assert.match(css,/\.ba-overview-delete\{grid-area:delete/);
+ assert.match(css,/@container \(max-width:660px\)/);
 });

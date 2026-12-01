@@ -17,6 +17,11 @@
       "id": "BR-COMPLETION-ORDER-0001",
       "status": "accepted",
       "decision": "Completion-order labels use BR-001-A1 format: the project-wide chronological BR prefix identifies actual Jira root identity and creation sequence, NOT an execution prerequisite. Independent BRs can start and finish concurrently regardless of creation number. Within each BR, phases and items remain strictly sequential and aggregate parents finish after children. Honor explicit Jira is blocked by links and BA-approved root labels atgv-br-depends-on-<JIRA-KEY>; cross-BR root dependencies gate every task in the dependent BR, task dependencies gate the relevant work and its downstream sequence. Reopened prerequisites re-lock dependent work, and missing or circular dependencies fail closed. BA-reviewed AI proposals may add justified root dependencies only after confirmation, never silently infer or remove links; migrate legacy order labels while preserving unrelated and existing valid qualified labels. Do not renumber anchors. Cumulative reviewed Git integration and approved production-release gates remain separate from BR numbering."
+    },
+    {
+      "id": "BR-OVERVIEW-REMOVE-0001",
+      "status": "accepted",
+      "decision": "Independent Business Requirements overview uses full-width collapsed responsive rows with aligned title, ownership/stage, percentage ring, Resume/View BR and far-right trash icon. Removal from the active list is a confirmed, reversible archive of the exact owned draft and revision, preserving source attachments, discovery, requirements and prepared Jira plan. Foreign-owned, transferred, publication-prepared or journaled records cannot be removed using this action. Never delete published Jira items or another BA's source; restore via Archived drafts. Recheck project/account and optimistic Confluence revision before mutation."
     }
   ]
 }

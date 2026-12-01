@@ -7509,7 +7509,7 @@ function hasActiveProjectProcess(id){
 }
 const baNewRequests=new Set();
 const baIndependentWorkspaceRequests=new Set();
-async function openIndependentBACycles(projectId,{createImmediately=false,openUpload=false,overviewOnly=false,openPageId=''}={}){
+async function openIndependentBACycles(projectId,{createImmediately=false,openUpload=false,overviewOnly=false,openPageId='',deleteRecord=null}={}){
  requireOpened();
  if(activeProject?.id!==projectId)throw Error('Project changed. Reopen Business Analyst My Work.');
  if(!overviewOnly&&baIndependentWorkspaceRequests.has(projectId))throw Error('The independent BR workspace is already open.');
@@ -7545,7 +7545,8 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
   const key='atgvAssist.baIndependentLast.'+projectId+'.'+sha(account).slice(0,32);
   const sourceVault=new ConfluenceSourceVault({registry,projectId,config,token});
   return await require('../../ba-independent-cycle-workspace').openWorkspace({
-   vscode,dashboardPanel:dashboard,projectId,config,token,registry,identity,check,sourceVault,createImmediately,openUpload,overviewOnly,openPageId,
+   vscode,dashboardPanel:dashboard,projectId,config,token,registry,identity,check,sourceVault,createImmediately,openUpload,overviewOnly,openPageId,deleteRecord,
+   confirmDelete:async(message,label)=>(await uiWarning(message,{modal:true},label))===label,
    lastPage:context.workspaceState.get(key,''),
    remember:pageId=>context.workspaceState.update(key,pageId),
    notify:notice,
@@ -13003,6 +13004,16 @@ async function handleDashboardMessage(msg){
         }catch(error){
          await dashboard?.webview.postMessage({type:'baIndependentOverviewResult',projectId,requestId,error:String(error.message||error).slice(0,400)});
         }
+        break;
+      }
+      case 'baIndependentDeleteRecord':{
+        const projectId=String(msg.projectId||''),requestId=msg.requestId;
+        try{
+         requireOpened();
+         if(projectId!==activeProject?.id||msg.roleId!=='business-analyst')throw Error('Select the intended Business Analyst project.');
+         const result=await openIndependentBACycles(projectId,{deleteRecord:{pageId:String(msg.pageId||''),id:String(msg.id||''),revision:msg.revision}});
+         await dashboard?.webview.postMessage({type:'baIndependentDeleteResult',projectId,requestId,...result});
+        }catch(error){await dashboard?.webview.postMessage({type:'baIndependentDeleteResult',projectId,requestId,error:String(error.message||error).slice(0,400)});}
         break;
       }
       case 'baIndependentOpenRecord':{

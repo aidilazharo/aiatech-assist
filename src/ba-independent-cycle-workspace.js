@@ -1,7 +1,7 @@
 'use strict';
 // Host-side independent BR workspace. No legacy register or Jira mutation.
 const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
-const {CycleStore,status,progress:cycleProgress,sharedProjectId}=require('./ba-independent-cycle-store');
+const {CycleStore,status,progress:cycleProgress,sharedProjectId,overviewRemovalBlocker}=require('./ba-independent-cycle-store');
 const discovery=require('./ba-discovery');
 const importer=require('./discovery-import');
 const workflow=require('./br-workflow');
@@ -22,11 +22,25 @@ function personalLanding(rows,actor,errors=[]){
 function overviewRows(rows,actor){
  return rows.filter(r=>!r.state.archivedAt).map(r=>{
   const s=r.state,own=s.ownerId===actor,transfer=!!s.transfer,canResume=own&&!transfer&&!s.publicationJournal;
-  return {pageId:String(r.pageId),title:s.source?.name||s.title,id:s.id,ownerId:s.ownerId,mine:own,canResume,
+  const deleteBlocked=overviewRemovalBlocker(s,actor);
+  return {pageId:String(r.pageId),revision:r.revision,title:s.source?.name||s.title,id:s.id,ownerId:s.ownerId,mine:own,canResume,canDelete:!deleteBlocked,deleteBlocked,
    status:r.status,progress:r.progress,prepared:!!s.publicationIntent,transfer};
  });
 }
-async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,overviewOnly=false,openPageId='',remember=async()=>{},lastPage='',notify=async()=>{}}){
+// Only the exact owner, page and revision displayed in the overview may be removed.
+async function removeOverviewRecord({store,actor,request,confirm,guard=async()=>{},busy=()=>false}){
+ if(!request||!/^\d+$/.test(String(request.pageId||''))||!Number.isSafeInteger(request.revision)||request.revision<1||typeof request.id!=='string')throw Error('Refresh the BR overview before deleting a draft.');
+ await guard();if(busy())throw Error('Close or finish the active BR workspace before deleting a draft.');
+ const row=await store.read(String(request.pageId));
+ if(row.state.id!==request.id||row.revision!==request.revision)throw Error('This BR changed. Refresh the overview before deleting it.');
+ const blocker=overviewRemovalBlocker(row.state,actor);if(blocker)throw Error(blocker);
+ if(!await confirm('Remove "'+(row.state.source?.name||row.state.title)+'" from the active Business Requirements list? This archives only this draft. Its source and requirements are retained and can be restored from Archived drafts. No Jira work items are deleted.','Delete Draft'))return {cancelled:true};
+ await guard();if(busy())throw Error('Close or finish the active BR workspace before deleting a draft.');
+ const saved=await store.save(row.pageId,row.revision,'archive-overview',{},actor);
+ if(saved.state.id!==row.state.id||saved.revision<=row.revision||!saved.state.archivedAt||saved.state.archivedBy!==actor)throw Error('Draft removal could not be verified. Refresh the overview.');
+ return {archived:true,pageId:row.pageId};
+}
+async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,overviewOnly=false,openPageId='',deleteRecord=null,confirmDelete=async()=>false,remember=async()=>{},lastPage='',notify=async()=>{}}){
  let ui;
  const actor=verifyIdentity(await identity());
  const guard=async()=>{if(ui?.closed)throw Error('BR webview closed.');check();const live=await identity();if(verifyIdentity(live)!==actor)throw Error('Account changed while opening independent BRs.');return live;};
@@ -71,6 +85,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  };
  const store=new CycleStore({...storeOptions,projectId:sharedId});
  const legacyStore=new CycleStore({...storeOptions,projectId});
+ if(deleteRecord){const result=await removeOverviewRecord({store,actor,request:deleteRecord,confirm:confirmDelete,guard,busy:()=>activeDashboardSessions.has(dashboardPanel)});if(result.archived&&lastPage===result.pageId)await remember('');return result;}
  // On overview refresh, clear abandoned owned empty records, never the currently open upload.
  if(overviewOnly){
   const {rows,errors}=await store.list();await guard();
@@ -438,4 +453,4 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
  };
  activeDashboardSessions.set(panel,ui);return ui;
 }
-module.exports={openWorkspace,createBRWebview,personalLanding,closeDashboardWorkspace,overviewRows};
+module.exports={openWorkspace,createBRWebview,personalLanding,closeDashboardWorkspace,overviewRows,removeOverviewRecord};

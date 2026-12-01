@@ -3570,3 +3570,35 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #projectView #roleSettingsSection .role-skill-details p{white-space:pre-wrap;word-break:normal;overflow-wrap:anywhere}
 #projectView #roleSettingsSection .role-dependency-options{grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));min-width:0}
 #projectView #roleSettingsSection .role-dependency-options .check-row span{min-width:0;word-break:normal;overflow-wrap:break-word}
+
+/* Saved BR overview: a responsive, compact full-width register. */
+#baDocumentGroupsSection .ba-overview-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0 12px}
+#baDocumentGroupsSection .ba-overview-toolbar>button{margin:0;min-height:32px;padding:6px 10px}
+#baIndependentOverviewList{display:grid;grid-template-columns:minmax(0,1fr);gap:0;width:100%;max-width:none;box-sizing:border-box;container-type:inline-size}
+#baIndependentOverviewList>.ba-overview-record{width:100%;max-width:none;box-sizing:border-box;margin:0;border-radius:0;border-bottom:0;background:var(--vscode-editorWidget-background,var(--vscode-editor-background))}
+#baIndependentOverviewList>.ba-overview-record:first-of-type{border-radius:7px 7px 0 0}
+#baIndependentOverviewList>.ba-overview-record:last-of-type{border-radius:0 0 7px 7px;border-bottom:1px solid var(--atgv-line,var(--vscode-widget-border,transparent))}
+#baIndependentOverviewList>.ba-overview-record:only-of-type{border-radius:7px}
+#baIndependentOverviewList .ba-overview-record>.ba-document-group-heading{display:grid;grid-template-columns:12px minmax(0,1.3fr) minmax(0,1fr) 58px 90px 32px;grid-template-areas:"arrow title meta progress action delete";gap:8px 12px;align-items:center;min-height:48px;padding:7px 10px;box-sizing:border-box;width:100%;margin:0}
+#baIndependentOverviewList .ba-overview-record>.ba-document-group-heading::before{grid-area:arrow}
+#baIndependentOverviewList .ba-overview-record .ba-completed-br-title{grid-area:title;min-width:0;white-space:normal;overflow-wrap:anywhere;font-size:13px;font-weight:650}
+#baIndependentOverviewList .ba-overview-meta{grid-area:meta;display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;padding-inline-start:10px;border-inline-start:1px solid var(--atgv-line,var(--vscode-widget-border));color:var(--vscode-descriptionForeground);font-size:12px;min-width:0;overflow-wrap:anywhere}
+#baIndependentOverviewList .ba-overview-owner{white-space:nowrap}
+#baIndependentOverviewList .ba-overview-stage{min-width:0;overflow-wrap:anywhere}
+#baIndependentOverviewList .ba-overview-stage::before{content:'·';margin-right:8px}
+#baIndependentOverviewList .ba-overview-progress{grid-area:progress;display:flex;align-items:center;gap:6px;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:12px}
+#baIndependentOverviewList .ba-overview-progress::before{content:'';flex:0 0 17px;width:17px;height:17px;border-radius:50%;background:conic-gradient(var(--vscode-progressBar-background,var(--vscode-button-background)) var(--br-progress),var(--vscode-descriptionForeground) 0);mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 0)}
+#baIndependentOverviewList .ba-overview-record button[data-br-overview-open]{grid-area:action;box-sizing:border-box;width:100%;min-width:0;min-height:32px;justify-content:center;padding:5px 6px;margin:0}
+#baIndependentOverviewList .ba-overview-delete{grid-area:delete;display:inline-flex;align-items:center;justify-content:center;width:32px;min-width:32px;height:32px;min-height:32px;padding:6px;margin:0;box-sizing:border-box;color:var(--vscode-errorForeground,#e56b75);background:transparent;border:1px solid var(--atgv-line,var(--vscode-widget-border,transparent));border-radius:5px;justify-self:end}
+#baIndependentOverviewList .ba-overview-delete svg{width:17px;height:17px;flex:none}
+#baIndependentOverviewList .ba-overview-delete:disabled{opacity:.4;cursor:not-allowed}
+#baIndependentOverviewList .ba-overview-delete:not(:disabled):hover{background:var(--vscode-list-hoverBackground);border-color:var(--vscode-errorForeground,#e56b75)}
+#baIndependentOverviewList .ba-overview-delete:focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:2px}
+@container (max-width:660px){
+ #baIndependentOverviewList .ba-overview-record>.ba-document-group-heading{grid-template-columns:12px minmax(0,1fr) 65px 78px 32px;grid-template-areas:"arrow title title action delete" ". meta progress action delete";gap:4px 8px;padding:8px}
+ #baIndependentOverviewList .ba-overview-meta{padding:0;border:0}
+}
+@container (max-width:360px){
+ #baIndependentOverviewList .ba-overview-record>.ba-document-group-heading{grid-template-columns:10px minmax(0,1fr) 60px 32px;grid-template-areas:"arrow title title delete" ". meta progress delete" ". action action delete"}
+ #baIndependentOverviewList .ba-overview-record button[data-br-overview-open]{justify-self:start;width:auto;min-width:68px}
+}

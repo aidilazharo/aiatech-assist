@@ -121,6 +121,14 @@ function decode(page,projectId,spaceId){
  if(!Number.isSafeInteger(revision)||revision<1)throw Error('Unverified independent BR page revision.');
  return {pageId:String(page.id),revision,state};
 }
+// Overview removal is deliberately reversible and never touches Jira or attachments.
+function overviewRemovalBlocker(state,actor){
+ if(state.ownerId!==actor)return 'Read-only: this BR belongs to another account.';
+ if(state.archivedAt)return 'This BR is already archived.';
+ if(state.transfer)return 'This BR has a pending ownership transfer.';
+ if(state.publicationIntent||state.publicationJournal)return 'Jira publication preparation or recovery exists. Resolve it before removing this BR.';
+ return '';
+}
 function assertWritable(state,actor){
  if(state.ownerId!==actor)throw Error('Read-only: this BR belongs to another account.');
  if(state.transfer)throw Error('This BR has a pending ownership transfer.');
@@ -181,6 +189,11 @@ function change(s,actor,action,payload={}){
   case 'auto-archive-empty':
    if(!emptyDraft(next,actor))throw Error('BR is no longer an empty owned draft.');
    next.archivedAt=now();next.archivedBy=actor;break;
+  case 'archive-overview':{
+   const blocker=overviewRemovalBlocker(next,actor);if(blocker)throw Error(blocker);
+   // Preserve source, discovery and generated requirements, including the plan.
+   next.archivedAt=now();next.archivedBy=actor;break;
+  }
   case 'archive':
    clearJiraPlan(next);next.archivedAt=now();next.archivedBy=actor;break;
   case 'upload':
@@ -289,6 +302,7 @@ class CycleStore{
   if(await this.actor()!==actor)throw Error('Verified account changed before saving the BR.');
   await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
   const saved=await this.read(pageId);
+  if(action==='archive-overview'&&(saved.revision<=current.revision||saved.state.id!==current.state.id||saved.state.archivedBy!==actor||!saved.state.archivedAt))throw Error('Draft removal could not be verified. Refresh Business Requirements.');
   if(action==='record-jira-preflight'&&(saved.revision<=current.revision||saved.state.publicationIntent?.fingerprint!==next.publicationIntent.fingerprint))throw Error('Saved Jira preparation could not be verified. Reopen the BR before retrying.');
   return saved;
  }
@@ -404,4 +418,4 @@ class CycleStore{
   return bytes;
  }
 }
-module.exports={CycleStore,blank,body,decode,change,status,progress,assertWritable,answersOf,titleFor,prefix,sharedProjectId};
+module.exports={CycleStore,blank,body,decode,change,status,progress,assertWritable,overviewRemovalBlocker,answersOf,titleFor,prefix,sharedProjectId};
