@@ -10810,11 +10810,10 @@ function paintIndependentBRProgress(){
  const steps=$('baAutoSteps'),activeStage=atgvIndependentBRLastWorkflow?.stage;
  if(steps){steps.setAttribute('aria-busy',String(running));for(const [i,step] of [...steps.querySelectorAll('[data-ba-auto-stage]')].entries()){if(i===activeStage)step.dataset.state=running?'running':'manual';}}
  const panel=root.querySelector('.atgv-independent-progress-panel');
- if(panel)panel.hidden=!working||(!!atgvIndependentBRSession?.workflow&&!running);
+ if(panel)panel.hidden=!working;
  const meter=root.querySelector('.atgv-independent-overall-progress');
  const label=root.querySelector('.atgv-independent-progress-label');
  const spinner=root.querySelector('.atgv-independent-spinner');
- const cancel=root.querySelector('[data-br-progress-cancel]');
  if(meter){
   meter.max=100;
   if(working&&progress?.running&&progress.percent===null)meter.removeAttribute('value');
@@ -10824,26 +10823,22 @@ function paintIndependentBRProgress(){
  }
  if(label)label.textContent=working?(running?[progress.title,progress.message,Number.isFinite(progress.percent)?Math.round(progress.percent)+'%':''].filter(Boolean).join(' · '):'Waiting for workflow response…'):'';
  if(spinner)spinner.hidden=!running;
- if(cancel){cancel.hidden=!running;cancel.disabled=!running||!!progress?.cancelRequested;cancel.textContent=progress?.cancelRequested?'Cancelling…':'Cancel';}
  if(working&&progress?.running){
   const bar=root.querySelectorAll('.atgv-independent-section-progress')[progress.section];
   if(bar){const summary=bar.closest('summary'),percent=summary?.querySelector('.atgv-independent-section-percent'),badge=summary?.querySelector('.ba-auto-badge');if(badge){badge.dataset.state='in-progress';badge.textContent='Running';}if(Number.isFinite(progress.percent)){bar.value=progress.percent;if(percent)percent.textContent=Math.round(progress.percent)+'%';}else{bar.removeAttribute('value');if(percent)percent.textContent='…';}}
  }
 }
 function independentBRProgressPanel(root){
+ // The workflow already has inline progress; no duplicate panel or Cancel control.
+ if(atgvIndependentBRSession?.workflow){paintIndependentBRProgress();return null;}
  const box=document.createElement('div');box.className='atgv-independent-progress-panel';
  const line=document.createElement('div');line.className='atgv-independent-feedback';
  const spinner=document.createElement('span');spinner.className='atgv-independent-spinner';spinner.setAttribute('aria-hidden','true');spinner.hidden=true;
  const label=document.createElement('span');label.className='atgv-independent-progress-label';label.setAttribute('role','status');
- const cancel=document.createElement('button');cancel.className='secondary';cancel.type='button';cancel.textContent='Cancel';cancel.dataset.brProgressCancel='true';cancel.hidden=true;
- cancel.addEventListener('click',()=>{const p=atgvIndependentBRProgress,s=atgvIndependentBRSession;if(!p?.running||!s||p.cancelRequested)return;p.cancelRequested=true;paintIndependentBRProgress();vscode.postMessage({type:'atgvIndependentBRCancelProgress',session:s.session,projectId:s.projectId,operationId:p.operationId});});
- // The workflow already displays section progress and its running indicator.
- if(atgvIndependentBRSession?.workflow)line.append(cancel);
- else line.append(spinner,label,cancel);
+ line.append(spinner,label);
  const meter=document.createElement('progress');meter.className='atgv-independent-overall-progress';meter.max=100;meter.setAttribute('aria-label','Business Requirements progress');
  box.append(line);
- // Keep cancellation available without duplicating the workflow's progress indicators.
- if(!atgvIndependentBRSession?.workflow)box.append(meter);
+ box.append(meter);
  root.append(box);paintIndependentBRProgress();return box;
 }
 function atgvIndependentBRRender(message){
@@ -10923,7 +10918,6 @@ function atgvIndependentBRRender(message){
   for(const r of w.completedRequirements||[])el('p',r.id+' · '+r.title+' · '+r.key,history);
   if(!w.completedCount)el('p','No verified published requirements for this BR.',history,'muted');
   independentBRProgressPanel(root);
-  if(!sectionsReady&&w.writable&&w.source&&!w.autoMap&&!w.autoResolve&&!w.autoGenerate&&!w.autoPreview&&!w.autoPublish&&!w.publicationComplete&&!get('review')&&!get('confirm'))el('p','Automatic preparation encountered a blocker. See the workflow notification or unified log.',root,'muted');
   const footer=el('div',undefined,root,'ba-auto-footer atgv-independent-toolbar');
   if(!sectionsReady)el('p','Sections unlock after Approved and Publish completes successfully.',footer,'muted atgv-independent-lock-note');
   const actions=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-actions');
@@ -11019,8 +11013,9 @@ function renderBAIndependentOverview(m){
   const title=brElement('strong','ba-completed-br-title',name);title.title=name;
   const meta=brElement('span','ba-overview-meta');
   meta.append(brElement('span','ba-overview-owner',item.mine?'My BR':'Read-only'),brElement('span','ba-overview-stage',stage));
-  const progress=brElement('span','ba-overview-progress',percent+'%');progress.style.setProperty('--br-progress',percent+'%');
-  progress.setAttribute('role','progressbar');progress.setAttribute('aria-label',name+' saved progress');progress.setAttribute('aria-valuemin','0');progress.setAttribute('aria-valuemax','100');progress.setAttribute('aria-valuenow',String(percent));
+  const progress=brElement('span','ba-overview-progress');
+  const meter=brElement('progress','ba-overview-row-progress');meter.max=100;meter.value=percent;meter.setAttribute('aria-label',name+' saved progress');
+  progress.append(meter,brElement('span','ba-overview-percent',percent+'%'));
   const button=brElement('button','secondary',item.canResume?'Resume':'View BR');button.type='button';button.dataset.brOverviewOpen='true';
   button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();if(button.disabled||view!=='baOverview'||activeId!==m.projectId)return;send('baIndependentOpenRecord',{projectId:m.projectId,roleId:'business-analyst',pageId:item.pageId});});
   const remove=brElement('button','secondary ba-overview-delete');remove.type='button';remove.dataset.brOverviewDelete='true';remove.dataset.canDelete=String(item.canDelete===true);remove.dataset.noActionIcon='true';
@@ -11037,6 +11032,7 @@ function renderBAIndependentOverview(m){
  }
  syncBAIndependentOverviewActions();
 }
+for(const id of ['baDownloadUnifiedLog','baOverviewDownloadUnifiedLog'])$(id)?.addEventListener('click',()=>send('startupExportUnifiedLog'));
 $('baIndependentOverviewRefresh').addEventListener('click',refreshBAIndependentOverview);
 $('baIndependentOverviewNew').addEventListener('click',()=>{if(!atgvIndependentBRSession&&!baIndependentDeletePending&&view==='baOverview'&&activeId&&selectedRole==='business-analyst')beginNewBusinessRequirement();});
 window.addEventListener('atgv:viewchange',()=>{if(view==='baOverview')refreshBAIndependentOverview();else{baIndependentOverviewSequence++;$('baIndependentOverviewList')?.replaceChildren();}});

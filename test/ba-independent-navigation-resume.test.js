@@ -19,4 +19,6 @@ test('Resume is rendered separately from the asynchronous saved records list',()
  const html=fs.readFileSync(path.join(__dirname,'../src/lib/webview/dashboard-html.js'),'utf8');
  assert.match(html,/id="baIndependentResumePanel"[\s\S]*?id="baIndependentResumeButton"[\s\S]*?id="baIndependentOverviewList"/);
  assert.match(s,/\$\('baIndependentResumeButton'\)\.addEventListener\('click'/);
+ assert.match(html,/id="baDownloadUnifiedLog"/);assert.match(html,/id="baOverviewDownloadUnifiedLog"/);
+ assert.match(s,/\['baDownloadUnifiedLog','baOverviewDownloadUnifiedLog'\].*startupExportUnifiedLog/);
 });
