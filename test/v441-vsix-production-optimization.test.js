@@ -57,10 +57,12 @@ test('v441: oversized valid VSIX is packaged, audited and still passes archive i
  const dir=await fsp.mkdtemp(path.join(os.tmpdir(),'atgv-vsix-advisory-'));
  t.after(()=>fsp.rm(dir,{recursive:true,force:true}));
  const fixture=path.join(dir,'source');
- for(const name of ['scripts','assets','service'])await fsp.mkdir(path.join(fixture,name),{recursive:true});
+ for(const name of ['scripts','assets','service','src'])await fsp.mkdir(path.join(fixture,name),{recursive:true});
  const config=JSON.parse(await fsp.readFile(path.join(root,'scripts','vsix-size-budget.json'),'utf8'));
  await fsp.copyFile(path.join(root,'scripts','package-vsix.py'),path.join(fixture,'scripts','package-vsix.py'));
  await fsp.copyFile(path.join(root,'scripts','vsix-size-budget.json'),path.join(fixture,'scripts','vsix-size-budget.json'));
+ await fsp.copyFile(path.join(root,'scripts','build-revision.js'),path.join(fixture,'scripts','build-revision.js'));
+ await fsp.copyFile(path.join(root,'src','version-policy.js'),path.join(fixture,'src','version-policy.js'));
  // Exercise standard ZIP compression even on hosts with optional Zopfli installed.
  await fsp.writeFile(path.join(fixture,'scripts','zopfli.py'),"raise ImportError('optional optimizer disabled for fixture')\n");
  await fsp.writeFile(path.join(fixture,'scripts','optimize-vsix-assets.js'),"require('node:fs').writeFileSync(require('node:path').join(process.argv[2],'optimization-manifest.json'),JSON.stringify({files:[]}));\n");
