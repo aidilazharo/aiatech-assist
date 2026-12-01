@@ -7610,10 +7610,17 @@ async function runBACompletionOrder({projectId,requestId,automatic=false,publish
         const order=require('../../jira-completion-order'),projectKey=validProjectKey(config.get('jira.projectKey')),auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
         const [self,roster]=await Promise.all([requestJson(baseAtlassian(config)+'/rest/api/3/myself',auth),myWorkPresence.readRoster(config,token,projectKey)]);
         if(!self?.accountId||!pmJiraAssignment.rosterCandidates(roster.rows,require('../../my-work-role-prompts').ROLES['business-analyst'].name).some(u=>u.accountId===self.accountId))throw Error('Verified Business Analyst membership is required.');
-        const rows=await order.liveRows(config,token);check();
+        if(automatic&&(!publishedJournal?.items?.length||publishedJournal.projectKey!==projectKey||publishedJournal.items.some(item=>item.status!=='confirmed'||!item.key||!item.marker)))throw Error('A fully confirmed Jira publication journal is required for automatic order review.');
+        let rows=await order.liveRows(config,token);check();
         if(automatic){
-          const byKey=new Map(rows.map(row=>[row.key,row]));
-          if(!publishedJournal?.items?.length||publishedJournal.projectKey!==projectKey||publishedJournal.items.some(item=>item.status!=='confirmed'||!byKey.get(item.key)?.labels?.includes(item.marker)))throw Error('Newly published Jira items are not fully visible and verified. Review again after Jira synchronization.');
+          // Jira search can lag behind individually verified issue creation.
+          const visible=()=>{const byKey=new Map(rows.map(row=>[row.key,row]));return publishedJournal.items.every(item=>byKey.get(item.key)?.labels?.includes(item.marker));};
+          for(let attempt=0;!visible()&&attempt<3;attempt++){
+            await progress('loading','Waiting for verified Jira issues to become searchable');
+            await new Promise(resolve=>setTimeout(resolve,1000*(attempt+1)));check();
+            rows=await order.liveRows(config,token);check();
+          }
+          if(!visible())throw Error('Newly published Jira items are not fully visible and verified. Review again after Jira synchronization.');
         }
         const missing=rows.filter(order.needsLabel),orderContext=order.planContext(rows);
         if(!missing.length)order.validatePlan(rows,[]);
