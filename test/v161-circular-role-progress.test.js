@@ -36,3 +36,10 @@ test('shared rotating arc covers active role, BA, UX, architecture and developer
  assert.ok(client.includes('installAtgvStageOrbits()'));
  assert.match(shared,/atgv-independent-section-progress\{grid-column:2;grid-row:1;display:block;width:100%;max-width:none;min-width:0/);
 });
+
+test('BR section progress uses all remaining space rather than native intrinsic width',()=>{
+ const shared=fs.readFileSync(path.join(root,'media/atgv-consistency.css'),'utf8');
+ assert.match(shared,/grid-template-columns:minmax\(0,clamp\(150px,21%,240px\)\) minmax\(0,1fr\) 42px 88px!important/);
+ assert.match(shared,/summary>progress\.atgv-independent-section-progress\{[^}]*justify-self:stretch!important;[^}]*width:100%!important;inline-size:100%!important;max-width:none!important/);
+ assert.doesNotMatch(shared,/\.atgv-independent-section-progress\{[^}]*width:160px/);
+});

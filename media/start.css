@@ -3611,7 +3611,7 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #atgvIndependentBR [data-br-progress-cancel][hidden],.atgv-independent-spinner[hidden]{display:none!important}
 .atgv-independent-spinner{display:inline-block;flex:0 0 18px;width:18px;height:18px;box-sizing:border-box;border:2px solid #23863655;border-top-color:#3fb950;border-right-color:#3fb950;border-radius:50%;animation:atgvIndependentSpin .8s linear infinite}
 @keyframes atgvIndependentSpin{to{transform:rotate(360deg)}}
-#atgvIndependentBR .ba-auto-artifact>summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto auto;gap:6px 10px;padding:10px 12px;align-items:center}
+#atgvIndependentBR .ba-auto-artifact>summary{display:grid;grid-template-columns:minmax(0,clamp(150px,21%,240px)) minmax(0,1fr) 42px 88px;gap:6px 10px;padding:10px 12px;align-items:center;width:100%;box-sizing:border-box}
 #atgvIndependentBR .ba-auto-artifact>summary>strong{grid-column:1;grid-row:1;min-width:0;overflow-wrap:anywhere}
 #atgvIndependentBR .atgv-independent-section-percent{grid-column:3;grid-row:1}
 #atgvIndependentBR .ba-auto-artifact>summary>.ba-auto-badge{grid-column:4;grid-row:1}
