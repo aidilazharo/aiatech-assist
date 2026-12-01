@@ -1,5 +1,5 @@
 'use strict';
-const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');
+const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');const vm=require('node:vm');
 const root=path.join(__dirname,'..');const read=file=>fs.readFileSync(path.join(root,file),'utf8');
 const host=read('test/generated/extension-source.txt'),ui=read('media/start.js'),css=read('media/start.css');
 const git=require('../src/developer-git');
@@ -44,22 +44,38 @@ test('Business Analyst My Work contains requirements summary and Jira; editing r
  assert.match(ui,/navigate\('discovery'\)/);
 });
 
-test('All roles hide duplicate Jira inventory while Developer and UX retain scoped task data and protected assignment',()=>{
+test('My Work hides duplicate Jira inventory for BA and PM and keeps related rows and assignment role-scoped',()=>{
  assert.match(host,/id="roleJiraWork"/);
  assert.match(host,/<section id="roleJiraWork" hidden inert aria-hidden="true"/);
- assert.match(css,/#workView #roleJiraWork\{display:none!important\}/);
- assert.match(ui,/\$\('roleJiraWork'\)\.classList\.add\('hidden'\)/);
- assert.doesNotMatch(ui,/\$\('roleJiraWork'\)\.classList\.(?:toggle|remove)\('hidden'/);
+ assert.match(css,/#workView #roleJiraWork\[hidden\]\{display:none!important\}/);
+ assert.doesNotMatch(css,/#workView #roleJiraWork\{display:none!important\}/);
+ const classes=new Set(['hidden']);
+ const roleWork={hidden:true,inert:true,ariaHidden:'true',
+  setAttribute(name,value){assert.equal(name,'aria-hidden');this.ariaHidden=value;},
+  classList:{toggle(name,on){if(on)classes.add(name);else classes.delete(name);}}
+ };
+ const otherNode={classList:{toggle(){},add(){}},querySelector:()=>null};
+ const layout=ui.slice(ui.indexOf('function applyFocusedRoleLayout('),ui.indexOf('function catalogRoleAcronym('));
+ const context=vm.createContext({
+  $:id=>id==='roleJiraWork'?roleWork:otherNode,roleJiraLoaded:false,
+  loadRoleJiraIssues(){},showDeveloperAssignedTickets(){},renderUxTickets(){}
+ });
+ vm.runInContext(layout,context);
+ for(const [role,hidden] of [['',true],['business-analyst',true],['software-developer',false],['project-manager',true],['ux-designer',false],['qa-engineer',false],['',true]]){
+  context.applyFocusedRoleLayout(role);
+  assert.deepEqual([roleWork.hidden,roleWork.inert,roleWork.ariaHidden,classes.has('hidden')],[hidden,hidden,String(hidden),hidden],role||'no role');
+ }
  const refresh=ui.slice(ui.indexOf('function renderRoleJiraIssues('),ui.indexOf("$('roleJiraRefresh').addEventListener"));
- assert.ok(refresh.indexOf('showDeveloperAssignedTickets(rows)')<refresh.indexOf("if($('roleJiraWork').hidden)"));
- assert.ok(refresh.indexOf('renderUxTickets(rows)')<refresh.indexOf("if($('roleJiraWork').hidden)"));
- assert.ok(refresh.indexOf("if($('roleJiraWork').hidden)")<refresh.indexOf('ATGVDataTables.mount(root,rows'));
+ const hiddenGuard=refresh.indexOf("if($('roleJiraWork').hidden){root.replaceChildren();return;}");
+ assert.ok(refresh.indexOf('showDeveloperAssignedTickets(rows)')<hiddenGuard);
+ assert.ok(refresh.indexOf('renderUxTickets(rows)')<hiddenGuard);
+ assert.ok(hiddenGuard>=0&&hiddenGuard<refresh.indexOf('ATGVDataTables.mount(root,visibleRows'));
  assert.match(ui,/\$\('developerTaskDashboard'\)\.classList\.toggle\('hidden',roleId!=='software-developer'\)/);
  assert.match(ui,/\$\('uxDesignWorkspace'\)\.classList\.toggle\('hidden',roleId!=='ux-designer'\)/);
  assert.match(ui,/send\('roleJiraIssues',\{roleId:selectedRole,requestId:\+\+roleJiraRequest,force:!!force\}\)/);
  assert.match(ui,/if\(selectedRole==='software-developer'\)showDeveloperAssignedTickets\(rows\)/);
  assert.match(ui,/if\(selectedRole==='ux-designer'\)renderUxTickets\(rows\)/);
- assert.match(ui,/ATGVDataTables\.mount\(root,rows/);
+ assert.match(refresh,/const visibleRows=ATGVBAJiraEpics\.roleRows\(rows,selectedRole\)/);
  assert.match(ui,/roleJiraAssign',\{key:item.key,brId:item.brId,expectedUpdated:item.updated,roleId:selectedRole\}\)/);
  assert.match(host,/case 'roleJiraIssues':/);
  assert.match(fs.readFileSync(path.join(__dirname,'../src/role-jira-inventory.js'),'utf8'),/ownership\.tree\(register,br.id\)/);

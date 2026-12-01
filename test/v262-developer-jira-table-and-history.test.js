@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
+const ATGVBAJiraEpics=require('../media/ba-jira-epics');
 const root=path.join(__dirname,'..');
 const screen=fs.readFileSync(path.join(root,'test/generated/extension-source.txt'),'utf8');
 const ui=fs.readFileSync(path.join(root,'media/start.js'),'utf8');
@@ -31,27 +32,32 @@ test('Developer Jira table offers scoped assign/unassign and retains the confirm
  assert.match(screen,/developerBRCleanup\.removeLocalDevelopment/);
 
  const roleId='software-developer',brId='BR-007',updated='2026-12-01T05:20:00Z';
- const task={brId,updated,status:'To Do',taskRole:roleId,roleMappingVerified:true};
+ const epic={type:'Epic',updated,brRoot:true};
+ const task={type:'Task',brId,updated,parentKey:'TC-1',status:'To Do',taskRole:roleId,roleMappingVerified:true,completionBlocked:false};
  const cases=[
-  [{key:'TC-1',brId,updated,brRoot:true,roleScopes:{[roleId]:{available:true}}},'Assign My Role Tasks','developerBrAssignment',{action:'assign'}],
-  [{key:'TC-2',brId:'BR-008',updated,brRoot:true,roleScopes:{[roleId]:{mine:true,persistent:true}}},'Release My Role Tasks','developerBrAssignment',{action:'unassign'}],
-  [{key:'TC-3',brId:'BR-009',updated,brRoot:true,roleScopes:{[roleId]:{available:false}}},'Assigned to Other / unavailable'],
-  [{...task,key:'TC-4',unassigned:true},'Assign to Me','roleJiraAssign',{roleId}],
+  [{...epic,key:'TC-1',brId,roleScopes:{[roleId]:{count:6,available:true,keys:['TC-4','TC-5','TC-9','TC-10','TC-11','TC-12']}}},'Assign My Role Tasks','developerBrAssignment',{action:'assign'}],
+  [{...epic,key:'TC-2',brId:'BR-008',roleScopes:{[roleId]:{count:1,mine:true,persistent:true,keys:['TC-8']}}},'Release My Role Tasks','developerBrAssignment',{action:'unassign'}],
+  [{...epic,key:'TC-3',brId:'BR-009',roleScopes:{[roleId]:{count:1,available:false,keys:['TC-13']}}},'Assigned to Other / unavailable'],
+  [{...task,key:'TC-4',unassigned:true},'Take Task','roleJiraAssign',{roleId}],
   [{...task,key:'TC-5',mine:true},'Release Task','roleJiraUnassign',{roleId}],
   [{...task,key:'TC-6',unassigned:true,roleMappingVerified:false},'View Only'],
-  [{...task,key:'TC-7',unassigned:true,taskRole:'ux-designer'},'View Only'],
-  [{...task,key:'TC-8',brId:'BR-008',mine:true},'View Only'],
-  [{...task,key:'TC-9',status:'In Progress',mine:true},'Release Task'],
-  [{...task,key:'TC-10',status:'Done',unassigned:true},'Assign to Me']
+  [{...task,key:'TC-7',type:'Story',unassigned:true,taskRole:'ux-designer'},'View Only'],
+  [{...task,key:'TC-8',brId:'BR-008',parentKey:'TC-2',mine:true},'View Only'],
+  [{...task,key:'TC-9',parentKey:'TC-7',status:'In Progress',mine:true},'Release Task'],
+  [{...task,key:'TC-10',status:'Done',unassigned:true},'Take Task'],
+  [{...task,key:'TC-11',unassigned:true,completionBlocked:true},'Blocked'],
+  [{...task,key:'TC-12',unassigned:true,completionBlocked:undefined},'Take Task'],
+  [{...task,key:'TC-13',brId:'BR-009',parentKey:'TC-3',assignee:'Other user'},'View Only']
  ];
+ const unrelated={...task,key:'TC-14',taskRole:'ux-designer',unassigned:true};
  const elements={roleJiraTable:{classList:{add(){}}},roleJiraWork:{hidden:false},roleJiraStatus:{}};
  const messages=[];
  let buttons;
  const context={
-  $:id=>elements[id],selectedRole:roleId,activeId:'project',items:cases.map(([item])=>item),
+  $:id=>elements[id],selectedRole:roleId,activeId:'project',items:[...cases.map(([item])=>item),unrelated],
   roleJiraItems:[],roleJiraIncomplete:false,developerBrSyncWarnings:[],developerBrAssignmentBusy:false,developerBrBusy:false,
   projectConnectionsSnapshot:{jira:{key:'TC'}},projects:[],extensionSettings:{},roleData:{roles:[]},
-  ATGVBAJiraEpics:{projectRows:()=>[],roleName:()=>''},ATGVCompletedBRHistory:{group:()=>[]},completedBARecords:()=>[],
+  ATGVBAJiraEpics,ATGVCompletedBRHistory:{group:()=>[]},completedBARecords:()=>[],
   showDeveloperAssignedTickets(){},visibleRoleLabel:role=>role.label,renderBRLink(){},
   document:{createElement:()=>({
    children:[],
@@ -61,15 +67,16 @@ test('Developer Jira table offers scoped assign/unassign and retains the confirm
   })},
   ATGVDataTables:{mount(_root,rows,columns){
    const action=columns.find(column=>column.label==='Action');
-   buttons=rows.map(row=>action.render(row).children[0]);
+   buttons=new Map(rows.map(row=>[row.key,action.render(row).children[0]]));
   }},
   send:(command,payload)=>messages.push({command,...payload})
  };
  const render=ui.slice(ui.indexOf('function renderRoleJiraIssues('),ui.indexOf("$('roleJiraRefresh').addEventListener"));
  vm.runInNewContext(render+'\nrenderRoleJiraIssues(items);',context);
 
- for(const [index,[item,label,command,scope]] of cases.entries()){
-  const button=buttons[index];
+ assert.deepEqual([...buttons.keys()],cases.map(([item])=>item.key));
+ for(const [item,label,command,scope] of cases){
+  const button=buttons.get(item.key);
   assert.equal(button.textContent,label,item.key);
   assert.equal(button.disabled,!command,item.key);
   messages.length=0;
