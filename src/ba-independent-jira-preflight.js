@@ -4,6 +4,7 @@
 // must still be implemented. Never adopt an issue based only on a marker.
 const preview=require('./ba-independent-jira-preview');
 const details=require('./jira-preview-details');
+const routing=require('./jira-role-routing');
 const fields=require('./jira-field-preflight');
 const {canSet}=require('./jira-field-values');
 const {validProjectKey,jiraIssueTypes,jiraIssueFieldMetadata,resolveJiraIssueType}=require('./remote-actions');
@@ -94,7 +95,7 @@ async function inspect({state,config,token,projectId,expectedActor,check=()=>{},
    // Existing helper derives the BR reference from the first path segment,
    // which is a cycle UUID here. Never present that as a published numeric ID.
    for(const f of metadata)if(f.required&&/^(business requirement id|br id|br reference)$/i.test(String(f.name||'').trim()))row.blocking.push(f.name+' requires a verified published BR identifier.');
-   if(item.kind==='Task'&&!item.roleLabel)row.blocking.push('Responsible SDLC role is not verified.');
+   if(['Task','Role'].includes(item.kind)&&(!routing.normalizeRole(item.roleId)||routing.roleLabel(item.roleId)!==item.roleLabel))row.blocking.push('Responsible SDLC role is not verified.');
    if(row.existing.length>1)row.blocking.push('Multiple Jira issues have the same traceability marker.');
    else if(row.existing.length===1){
     const existing=row.existing[0];

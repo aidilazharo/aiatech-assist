@@ -4520,7 +4520,7 @@ function renderRoleJiraIssues(items,incomplete=false){
  roleJiraItems=rows;roleJiraIncomplete=incomplete;
  if(selectedRole==='software-developer')showDeveloperAssignedTickets(rows);
  if(selectedRole==='ux-designer')renderUxTickets(rows);
- const visibleRows=ATGVBAJiraEpics.roleRows(rows,selectedRole);
+ const visibleRows=ATGVBAJiraEpics.roleRows(ATGVBAJiraEpics.displayRoles(rows),selectedRole);
  $('roleJiraStatus').textContent=`${visibleRows.length} related Jira item(s)${incomplete?' · results truncated':''} · Take a ready task to assign it to your account. Shared BR ownership stays unchanged.`+(developerBrSyncWarnings.length?' · '+developerBrSyncWarnings.join(' · '):'');
  // Keep role selectors, ownership checks and refresh state above intact, but
  // do not mount a hidden duplicate project-wide table.

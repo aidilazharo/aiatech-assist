@@ -135,6 +135,12 @@
   const result=resolveIssueRole(item);
   return result.status==='conflict'?'Needs role review':roles[result.id]||'Not specified';
  }
+ // Canonical registry mappings can supply a display role for legacy unlabeled tasks.
+ // A conflicting live Jira label always wins over the display hint; never grant permissions here.
+ function displayRoleId(row){
+  const direct=resolveIssueRole(row);
+  return direct.status==='conflict'?'':direct.id||(row.roleMappingVerified===true&&Object.hasOwn(roles,row.taskRole)?row.taskRole:'');
+ }
  // Parent roles are display-only: derive them from actual linked descendants.
  function displayRoles(rows){
   const byKey=new Map(rows.map(row=>[row.key,row])),children=new Map();
@@ -143,17 +149,19 @@
   }
   return rows.map(row=>{
    const direct=resolveIssueRole(row);
-   if(direct.status==='conflict'||direct.id)return {...row,roleName:roleName(row),roleNames:[roleName(row)]};
-   if(!/^(epic|business requirements?|features?|(?:user )?stor(?:y|ies))$/i.test(row.type||row.issueType||''))return {...row,roleName:'Not specified',roleNames:['Not specified']};
-   const visited=new Set([row.key]),queue=[row.key],ids=new Set();
+   if(direct.status==='conflict')return {...row,roleName:'Needs role review',roleNames:['Needs role review']};
+   const id=displayRoleId(row),parent=/^(epic|business requirements?|features?|(?:user )?stor(?:y|ies))$/i.test(row.type||row.issueType||'');
+   if(!parent){const name=roles[id]||'Role repair required';return {...row,roleName:name,roleNames:[name]};}
+   const visited=new Set([row.key]),queue=[row.key],ids=new Set(id?[id]:[]);
+   for(const [role,scope] of Object.entries(row.roleScopes||{}))if(scope?.count>0&&Object.hasOwn(roles,role))ids.add(role);
    for(let i=0;i<queue.length;i++)for(const key of children.get(queue[i])||[]){
     if(visited.has(key))continue;visited.add(key);
     const child=byKey.get(key);if(/^(epic|business requirements?)$/i.test(child.type||child.issueType||''))continue;
-    const role=resolveIssueRole(child);if(role.id)ids.add(role.id);
+    const role=displayRoleId(child);if(role)ids.add(role);
     queue.push(key);
    }
    const names=[...ids].map(id=>roles[id]).sort();
-   return {...row,roleName:names.length?names.join(', '):'Shared / no role tasks',roleNames:names.length?names:['Shared / no role tasks']};
+   return {...row,roleName:names.length?names.join(', '):'Role repair required',roleNames:names.length?names:['Role repair required']};
   });
  }
  // Active Jira inventory must never resurrect a missing Epic from a local

@@ -20,7 +20,14 @@ const CUES=Object.freeze([
  ['security-engineer',/^(?:threat model|security review|penetration test|vulnerability assessment|security assessment)\b/i],
  ['data-engineer',/^(?:data pipeline|etl|data quality|data warehouse)\b/i],
  ['release-manager',/^(?:release plan|deployment plan|ci\/cd|devops|rollback plan|production rollout)\b/i],
- ['technical-writer',/^(?:technical documentation|user guide|api documentation|release notes|runbook documentation)\b/i]
+ ['technical-writer',/^(?:technical documentation|user guide|api documentation|release notes|runbook documentation)\b/i],
+ ['product-owner',/^(?:product backlog|product prioritization|product vision|product ownership|backlog prioritization)\b/i],
+ ['scrum-master',/^(?:scrum facilitation|sprint retrospective|scrum ceremony|sprint planning|remove impediments)\b/i],
+ ['operations-support',/^(?:operations support|incident response|incident triage|production monitoring|operational runbook|service desk)\b/i],
+ ['technical-lead',/^(?:technical leadership|code review|pull request review|engineering standards|technical mentoring)\b/i],
+ ['business-owner',/^(?:business approval|business owner approval|budget approval|business sign-off|investment approval)\b/i],
+ ['ai-ml-engineer',/^(?:ai\/ml|machine learning|model training|model evaluation|mlops|model monitoring)\b/i],
+ ['compliance-officer',/^(?:compliance review|regulatory assessment|control mapping|regulatory compliance|risk assessment|audit readiness)\b/i]
 ]);
 function inferTaskRole(item={}){const title=String(item.title||item.summary||'').trim(),found=CUES.filter(([,rule])=>rule.test(title)).map(([id])=>id);return found.length===1?found[0]:'';}
 function resolveRole(item={}){const explicit=item.jiraDetails?.roleId??item.roleId;if(explicit){const value=normalizeRole(explicit);if(!value)throw Error('Unknown SDLC role: '+String(explicit).slice(0,80));return value;}return roleFromType(item.issueType||item.type||item.jiraDetails?.issueType)|| (item.kind==='Task'?inferTaskRole(item):'');}

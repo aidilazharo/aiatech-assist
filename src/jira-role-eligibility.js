@@ -13,6 +13,7 @@ function requireRole(issue,roleId,projectKey){
  if(fields.project?.key!==projectKey)throw Error('Jira ticket is not in the selected project.');
  const known=resolveIssueRole({type:fields.issuetype?.name,labels:fields.labels});
  if(known.status==='conflict'||(known.id&&known.id!==roleId)||!roleMatches(fields.labels,roleId))throw Error('This Jira subtask belongs to another SDLC role and cannot be claimed in the selected role workspace.');
+ if(!known.id)throw Error('Jira task role is not verified. Repair the responsible SDLC role before starting work.');
  return roleLabel(roleId);
 }
 function storyKey(issue,description=''){

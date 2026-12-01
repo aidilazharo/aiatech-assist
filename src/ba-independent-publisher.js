@@ -93,6 +93,11 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
   const issue=await request(site+'/rest/api/3/issue/'+encodeURIComponent(key)+'?fields=project,issuetype,parent,labels,reporter',auth);
   await verify();const f=issue?.fields,markers=Array.isArray(f?.labels)?f.labels.filter(x=>/^atgv-[a-f0-9]{24}$/.test(x)):[];
   if(issue?.key!==key||String(f?.project?.id)!==projectId||f?.project?.key!==projectKey||String(f?.issuetype?.id)!==entry.issueTypeId||f?.reporter?.accountId!==actor||String(f?.parent?.key||'')!==parentKey||markers.length!==1||markers[0]!==entry.marker)throw Error('Jira issue identity could not be independently verified.');
+  const expectedRole=payloads.get(entry.path)?.extraLabels?.[0];
+  if(expectedRole){
+   const roleLabels=(f.labels||[]).filter(label=>typeof label==='string'&&/^atgv-role-/i.test(label));
+   if(roleLabels.length!==1||roleLabels[0]!==expectedRole)throw Error('Jira responsible role could not be independently verified for '+key+'.');
+  }
   return {verified:true,attemptId:entry.attemptId,projectId,reporterId:actor,issueTypeId:entry.issueTypeId,key,markers,parentKey};
  };
  onProgress(completedRequirements(row.state).length,row.state.requirements.length);
