@@ -841,3 +841,12 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
 
 /* A waiting BR stage is selected but not processing. */
 #discoveryView[data-independent-mode="workflow"] #baAutoSteps li[data-state="manual"]>span::before{content:none!important;animation:none!important}
+
+/* Keep distinct BR overview cards separated, including across list boundaries. */
+#baDocumentGroupsSection #baIndependentOverviewList,
+#baDocumentGroupsSection #baDocumentGroupsList{gap:12px}
+#baDocumentGroupsSection #baIndependentResumePanel:not([hidden]) + #baIndependentOverviewList:not(:empty),
+#baDocumentGroupsSection #baIndependentOverviewList:not(:empty) + #baDocumentGroupsList:not(:empty),
+#baDocumentGroupsSection #baIndependentResumePanel:not([hidden]) + #baIndependentOverviewList:empty + #baDocumentGroupsList:not(:empty){margin-top:12px}
+#baDocumentGroupsSection #baIndependentOverviewList:empty,
+#baDocumentGroupsSection #baDocumentGroupsList:empty{display:none}
