@@ -21,3 +21,20 @@ test('independent workflow has no separate panel and is embedded in the BA page'
  assert.doesNotMatch(host,/createWebviewPanel\(/);assert.match(runtime,/dashboardPanel:dashboard/);
  assert.match(ui,/page\.dataset\.independentBr='true'/);assert.match(ui,/section\('Discovery','12 questions'/);
 });
+
+test('BR operation progress and cancellation remain scoped to the exact webview session',async()=>{
+ const messages=[],listeners=new Set();const panel={webview:{postMessage:async m=>{messages.push(m);return true;},onDidReceiveMessage(fn){listeners.add(fn);return{dispose:()=>listeners.delete(fn)};}},onDidDispose(){return{dispose(){}};}};
+ const ui=createBRWebview(panel,'project-a',()=> 'session-a');let signal,release;
+ const work=ui.runProgress('Preparing source document',0,async ctx=>{signal=ctx.signal;ctx.progress.report({message:'Mapped section 1/3',percent:100/3});await new Promise(resolve=>release=resolve);signal.throwIfAborted();});
+ const m=messages.at(-1);assert.equal(m.type,'atgvIndependentBRProgress');assert.equal(m.percent,100/3);assert.equal(m.section,0);
+ const send=extra=>{for(const listener of listeners)listener({type:'atgvIndependentBRCancelProgress',projectId:m.projectId,session:m.session,operationId:m.operationId,...extra});};
+ send({projectId:'other'});send({session:'other'});send({operationId:99});assert.equal(signal.aborted,false);
+ send({});assert.equal(signal.aborted,true);release();await assert.rejects(work,{name:'AbortError'});assert.equal(messages.at(-1).running,false);
+ assert.equal(await ui.runProgress('Review',1,async({progress})=>{progress.report({percent:200});return 7;}),7);assert.equal(messages.at(-2).percent,100);
+ closeDashboardWorkspace(panel);assert.equal(ui.closed,true);assert.equal(listeners.size,0);
+});
+test('inline BR progress replaces the native notification and removes redundant workflow controls',()=>{
+ const root=path.join(__dirname,'..'),host=fs.readFileSync(path.join(root,'src/ba-independent-cycle-workspace.js'),'utf8'),ui=fs.readFileSync(path.join(root,'media/start.js'),'utf8'),css=fs.readFileSync(path.join(root,'media/start.css'),'utf8');
+ assert.doesNotMatch(host,/vscode\.window\.withProgress/);assert.doesNotMatch(host,/label:'Map source with AI'|label:'Archive draft'|label:'View BR details'/);
+ assert.doesNotMatch(ui,/el\('option','Edit discovery answer/);assert.match(ui,/independentBRProgressPanel\(root\)/);assert.match(css,/\.atgv-independent-section-progress\{grid-column:1\/-1/);assert.match(css,/@keyframes atgvIndependentSpin/);assert.match(css,/progress::-webkit-progress-value[^}]*background:#3fb950/);
+});

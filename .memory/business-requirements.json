@@ -27,6 +27,11 @@
       "id": "BR-OVERVIEW-SEPARATE-0001",
       "status": "accepted",
       "decision": "Each saved Business Requirement is an independent, full-width, initially collapsed section with a complete rounded border and 10px gap. Never combine adjoining BR sections into a single connected panel. Preserve existing aligned metadata, progress, Resume/View BR and owner-only delete action."
+    },
+    {
+      "id": "BR-INLINE-PROGRESS-0001",
+      "status": "accepted",
+      "decision": "Independent BR preparation uses only session-scoped in-webview operation progress, full-width green section and overall bars, an animated circular spinner and safe cancellation. Remove routine Archive draft, View BR details, Map source with AI and Edit discovery answer selector from the workflow. Preserve auto mapping, necessary retry and missing-question recovery, ownership, review and publication safeguards. Archive remains available through the authorized overview trash icon."
     }
   ]
 }

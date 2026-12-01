@@ -10760,7 +10760,7 @@ requestNetworkHealth();
  * Legacy controls remain mounted but are hidden and never receive independent
  * state. Only the host resolves the selected page, ownership and revision. */
 let atgvIndependentBRSession=null,atgvIndependentBRDispatch=null;
-let atgvIndependentBRDetached=false,atgvIndependentBRLastWorkflow=null,atgvIndependentBRLastTitle='';
+let atgvIndependentBRDetached=false,atgvIndependentBRLastWorkflow=null,atgvIndependentBRLastTitle='',atgvIndependentBRProgress=null;
 // A screen transition is not a cancellation. A pending operation or its next
 // manual interaction remains attached to the same verified project session.
 function atgvIndependentBRNavigation({sessionProject,project,view,role,opened,working,detached}){
@@ -10788,12 +10788,48 @@ function atgvIndependentBRHeaderAction(action){
 }
 function atgvIndependentBRClose(sendClose=false){
  const session=atgvIndependentBRSession;if(!session)return;
- atgvIndependentBRSession=null;atgvIndependentBRDispatch=null;atgvIndependentBRDetached=false;atgvIndependentBRLastWorkflow=null;atgvIndependentBRLastTitle='';
+ atgvIndependentBRSession=null;atgvIndependentBRDispatch=null;atgvIndependentBRDetached=false;atgvIndependentBRLastWorkflow=null;atgvIndependentBRLastTitle='';atgvIndependentBRProgress=null;
  if(sendClose)vscode.postMessage({type:'atgvIndependentBRAnswer',session:session.session,projectId:session.projectId,close:true});
  const page=$('discoveryView'),root=$('atgvIndependentBR');
  page?.removeAttribute('data-independent-br');page?.removeAttribute('data-independent-mode');if(root){root.replaceChildren();root.hidden=true;}
  atgvIndependentBRHeader(null);
  window.dispatchEvent(new Event('atgv:viewchange'));
+}
+// Progress is scoped to the current host session, never a different BR or project.
+function paintIndependentBRProgress(){
+ const root=$('atgvIndependentBR'),session=atgvIndependentBRSession;
+ if(!root||!session)return;
+ const progress=atgvIndependentBRProgress,working=!atgvIndependentBRDispatch;
+ const saved=Math.max(0,Math.min(100,Number(atgvIndependentBRLastWorkflow?.progress)||0));
+ const meter=root.querySelector('.atgv-independent-overall-progress');
+ const label=root.querySelector('.atgv-independent-progress-label');
+ const spinner=root.querySelector('.atgv-independent-spinner');
+ const cancel=root.querySelector('[data-br-progress-cancel]');
+ if(meter){
+  meter.max=100;
+  if(working&&progress?.running&&progress.percent===null)meter.removeAttribute('value');
+  else if(working&&progress?.running&&Number.isFinite(progress.percent))meter.value=progress.percent;
+  else if(working)meter.removeAttribute('value');
+  else meter.value=saved;
+ }
+ if(label)label.textContent=working?(progress?.running?[progress.title,progress.message,Number.isFinite(progress.percent)?Math.round(progress.percent)+'%':''].filter(Boolean).join(' · '):'Processing…'):(atgvIndependentBRLastWorkflow?.status||'Business Requirements')+' · '+saved+'%';
+ if(spinner)spinner.hidden=!working;
+ if(cancel){cancel.hidden=!progress?.running;cancel.disabled=!!progress?.cancelRequested;cancel.textContent=progress?.cancelRequested?'Cancelling…':'Cancel';}
+ if(working&&progress?.running){
+  const bar=root.querySelectorAll('.atgv-independent-section-progress')[progress.section];
+  if(bar){const percent=bar.closest('summary')?.querySelector('.atgv-independent-section-percent');if(Number.isFinite(progress.percent)){bar.value=progress.percent;if(percent)percent.textContent=Math.round(progress.percent)+'%';}else{bar.removeAttribute('value');if(percent)percent.textContent='…';}}
+ }
+}
+function independentBRProgressPanel(root){
+ const box=document.createElement('div');box.className='atgv-independent-progress-panel';
+ const line=document.createElement('div');line.className='atgv-independent-feedback';
+ const spinner=document.createElement('span');spinner.className='atgv-independent-spinner';spinner.setAttribute('aria-hidden','true');spinner.hidden=true;
+ const label=document.createElement('span');label.className='atgv-independent-progress-label';label.setAttribute('role','status');
+ const cancel=document.createElement('button');cancel.className='secondary';cancel.type='button';cancel.textContent='Cancel';cancel.dataset.brProgressCancel='true';cancel.hidden=true;
+ cancel.addEventListener('click',()=>{const p=atgvIndependentBRProgress,s=atgvIndependentBRSession;if(!p?.running||!s||p.cancelRequested)return;p.cancelRequested=true;paintIndependentBRProgress();vscode.postMessage({type:'atgvIndependentBRCancelProgress',session:s.session,projectId:s.projectId,operationId:p.operationId});});
+ line.append(spinner,label,cancel);
+ const meter=document.createElement('progress');meter.className='atgv-independent-overall-progress';meter.max=100;meter.setAttribute('aria-label','Business Requirements progress');
+ box.append(line,meter);root.append(box);paintIndependentBRProgress();return box;
 }
 function atgvIndependentBRRender(message){
  const sameSession=atgvIndependentBRSession?.session===message.session;
@@ -10807,7 +10843,7 @@ function atgvIndependentBRRender(message){
   atgvIndependentBRClose(true);return;
  }
  const root=$('atgvIndependentBR'),page=$('discoveryView');
- atgvIndependentBRSession=message;
+ atgvIndependentBRSession=message;atgvIndependentBRProgress=null;
  if(message.workflow){atgvIndependentBRLastWorkflow=message.workflow;atgvIndependentBRLastTitle=message.title;}
  page.dataset.independentBr='true';page.dataset.independentMode=message.workflow?'workflow':message.mode;root.hidden=false;
  // A detached manual review or confirmation is rendered but never steals
@@ -10822,10 +10858,10 @@ function atgvIndependentBRRender(message){
    root.setAttribute('aria-busy','true');$('baAutoSteps').setAttribute('aria-busy','true');
    for(const node of root.querySelectorAll('button,select,input,textarea'))node.disabled=true;
    for(const d of root.querySelectorAll('.ba-auto-artifact')){d.dataset.locked='true';d.open=false;d.querySelector('summary').setAttribute('aria-disabled','true');}
-   const feedback=root.querySelector('.atgv-independent-feedback');if(feedback){feedback.replaceChildren();el('span',undefined,feedback,'atgv-independent-spinner').setAttribute('aria-hidden','true');el('span','Processing Business Requirements…',feedback);}
+   paintIndependentBRProgress();
    const next=message.items?.[value]?.action,activeSection=next==='upload'||next==='replace-source'?0:['map','review','confirm','edit','generate'].includes(next)?next==='generate'?2:1:next?.startsWith('jira-')?3:-1;
    const bar=root.querySelectorAll('.atgv-independent-section-progress')[activeSection];if(bar)bar.removeAttribute('value');
-  }else{root.replaceChildren();const feedback=el('p',undefined,root,'atgv-independent-feedback muted');el('span',undefined,feedback,'atgv-independent-spinner').setAttribute('aria-hidden','true');el('span','Processing Business Requirements…',feedback);}
+  }else{root.replaceChildren();independentBRProgressPanel(root);}
   vscode.postMessage({type:'atgvIndependentBRAnswer',session:message.session,projectId:message.projectId,id:message.id,value});
  }
  function button(label,value,parent=root,primary=false){const b=el('button',label,parent,primary?'':'secondary');b.type='button';b.addEventListener('click',()=>sendAnswer(value));return b;}
@@ -10863,7 +10899,7 @@ function atgvIndependentBRRender(message){
   const sourceActions=el('div',undefined,source,'atgv-independent-toolbar');action('upload',sourceActions,true);action('replace-source',sourceActions);
   const questions=entries.filter(i=>i.group==='question');
   const discovery=section('Discovery','12 questions',w.reviewConfirmed?'ready':w.source?'in-progress':'not-started',w.reviewConfirmed?100:Math.round(80*questions.filter(i=>String(i.answer||'').trim()).length/12)+(w.review?10:0));
-  const discoveryActions=el('div',undefined,discovery,'atgv-independent-toolbar');action('map',discoveryActions,!w.review);action('review',discoveryActions,!w.reviewConfirmed&&!!w.review);action('confirm',discoveryActions,true);
+  const discoveryActions=el('div',undefined,discovery,'atgv-independent-toolbar');action('review',discoveryActions,!w.reviewConfirmed&&!!w.review);action('confirm',discoveryActions,true);
   for(const item of questions){const row=el('div',undefined,discovery,'atgv-independent-question');el('strong',item.label,row);el('p',item.answer||'Not answered',row,'muted');button('Edit answer',item.index,row);used.add(item.index);}
   if(w.review){el('h3','AI Review',discovery);el('pre',w.review,discovery);}
   const requirements=section('Generated Requirements',w.requirements.length?w.requirements.length+' individual BRs':'',w.requirements.length?'ready':w.reviewConfirmed?'in-progress':'not-started',w.requirements.length?100:0);
@@ -10872,16 +10908,18 @@ function atgvIndependentBRRender(message){
   const jira=section('Jira Work Items','',w.preflightSaved?'ready':w.planPrepared?'in-progress':'not-started',w.preflightSaved?100:w.planApproved?75:w.planPrepared?50:0);
   const jiraActions=el('div',undefined,jira,'atgv-independent-toolbar');action('jira-preview',jiraActions,!w.planPrepared);action('jira-approve',jiraActions,!w.planApproved);action('jira-preflight',jiraActions,w.planApproved&&!w.preflightSaved);action('jira-preflight-saved',jiraActions);action('number-ledger-check',jiraActions);action('number-ledger-reserve',jiraActions);action('journal-view',jiraActions);
   const history=section('Completed requirements','','not-started',0);el('p','No completed requirements for this BR.',history,'muted');
-  const footer=el('div',undefined,root,'ba-auto-footer atgv-independent-toolbar');const feedback=el('p',w.status+' · '+w.progress+'%',footer,'atgv-independent-feedback muted');
+  independentBRProgressPanel(root);
+  const footer=el('div',undefined,root,'ba-auto-footer atgv-independent-toolbar');
   if(!sectionsReady){
    el('p','Sections unlock when all BR preparation steps are complete.',root,'muted');
    // Keep required manual actions outside locked section bodies; never bypass review or Jira safeguards.
    const nextActions=el('div',undefined,root,'atgv-independent-toolbar');
    const next=w.source?(!w.reviewConfirmed?(w.review?'confirm':get('review')?'review':'map'):!w.requirements.length?'generate':!w.planPrepared?'jira-preview':!w.planApproved?'jira-approve':'jira-preflight'):'upload';
-   for(const key of [next,'view-review','map','review','generate','jira-preview','jira-approve','jira-preflight']){const item=get(key);if(item&&key!=='upload'&&key!=='replace-source'&&!nextActions.querySelector('[data-action="'+key+'"]')){const b=button(item.label,item.index,nextActions,key===next);b.dataset.action=key;}}
-   if(questions.length){const select=el('select',undefined,nextActions);select.setAttribute('aria-label','Select discovery question to edit');const placeholder=el('option','Edit discovery answer…',select);placeholder.value='';for(const q of questions){const option=el('option',q.label,select);option.value=String(q.index);}select.addEventListener('change',()=>{if(select.value!=='')sendAnswer(Number(select.value));});}
+   for(const key of [next,'view-review','review','generate','jira-preview','jira-approve','jira-preflight']){const item=get(key);if(item&&key!=='upload'&&key!=='replace-source'&&!nextActions.querySelector('[data-action="'+key+'"]')){const b=button(item.label,item.index,nextActions,key===next);b.dataset.action=key;}}
+   // Missing answers remain individually accessible when automated preparation cannot proceed.
+   if(next==='map'&&questions.length){const missing=el('details',undefined,nextActions,'atgv-independent-missing');el('summary','Complete discovery information',missing);for(const q of questions){const row=el('div',undefined,missing,'atgv-independent-question');button(q.label,q.index,row);el('p',q.answer||'Not answered',row,'muted');}}
   }
-  const actions=el('div',undefined,footer,'atgv-independent-toolbar');action('transfer',actions);action('cancel',actions);action('accept',actions,true);action('reject',actions);action('restore',actions);action('archive',actions);action('view',actions);
+  const actions=el('div',undefined,footer,'atgv-independent-toolbar');action('transfer',actions);action('cancel',actions);action('accept',actions,true);action('reject',actions);action('restore',actions);
   const publish=el('button','Approved and Publish',actions);publish.type='button';publish.disabled=true;publish.title='Jira publication for this record is not enabled yet.';
  }else if(message.mode==='pick'){
   const list=el('div',undefined,root,'atgv-independent-list');
@@ -10897,6 +10935,9 @@ function atgvIndependentBRRender(message){
 window.addEventListener('message',event=>{
  const m=event.data||{};
  if(m.type==='atgvIndependentBRState')atgvIndependentBRRender(m);
+ else if(m.type==='atgvIndependentBRProgress'&&atgvIndependentBRSession?.session===m.session&&atgvIndependentBRSession.projectId===m.projectId&&m.projectId===activeId&&Number.isSafeInteger(m.operationId)&&(!atgvIndependentBRProgress||m.operationId>=atgvIndependentBRProgress.operationId)){
+  const cancelRequested=atgvIndependentBRProgress?.operationId===m.operationId&&atgvIndependentBRProgress.cancelRequested;atgvIndependentBRProgress={...m,cancelRequested};paintIndependentBRProgress();renderBAIndependentResume();
+ }
  else if(m.type==='atgvSelectLegacyBR'&&atgvIndependentBRSession?.session===m.session){atgvIndependentBRClose();window.dispatchEvent(new Event('atgv:select-legacy-br'));}
  else if(m.type==='atgvIndependentBRClosed'&&atgvIndependentBRSession?.session===m.session)atgvIndependentBRClose();
 });
@@ -10925,9 +10966,10 @@ function renderBAIndependentResume(){
  if(!visible)return;
  const w=atgvIndependentBRLastWorkflow,working=!atgvIndependentBRDispatch;
  $('baIndependentResumeTitle').textContent=atgvIndependentBRLastTitle||'Business Requirement in progress';
- $('baIndependentResumeStatus').textContent=(working?'Processing continues · ':'Awaiting your input · ')+(w?.status||'Business Requirements')+(w?' · Last saved '+w.progress+'%':'');
+ const p=atgvIndependentBRProgress;
+ $('baIndependentResumeStatus').textContent=working&&p?.running?[p.title,p.message,Number.isFinite(p.percent)?Math.round(p.percent)+'%':''].filter(Boolean).join(' · '):(working?'Processing continues · ':'Awaiting your input · ')+(w?.status||'Business Requirements')+(w?' · Last saved '+w.progress+'%':'');
  $('baIndependentResumeSpinner').hidden=!working;
- $('baIndependentResumeProgress').value=Math.max(0,Math.min(100,Number(w?.progress)||0));
+ const resumeMeter=$('baIndependentResumeProgress');if(working&&p?.running&&Number.isFinite(p.percent))resumeMeter.value=p.percent;else if(working)resumeMeter.removeAttribute('value');else resumeMeter.value=Math.max(0,Math.min(100,Number(w?.progress)||0));
  $('baIndependentResumeButton').textContent='Resume';
  // While an operation is active, prevent opening or deleting a second draft.
 }

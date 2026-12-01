@@ -3599,3 +3599,28 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
  #baIndependentOverviewList .ba-overview-record>.ba-document-group-heading{grid-template-columns:10px minmax(0,1fr) 60px 32px;grid-template-areas:"arrow title title delete" ". meta progress delete" ". action action delete"}
  #baIndependentOverviewList .ba-overview-record button[data-br-overview-open]{justify-self:start;width:auto;min-width:68px}
 }
+
+/* BR preparation progress lives inside the ATGV webview, not native notifications. */
+#atgvIndependentBR .atgv-independent-progress-panel{display:grid;gap:8px;min-width:0;width:100%;box-sizing:border-box}
+#atgvIndependentBR .atgv-independent-feedback,#baIndependentResumePanel .atgv-independent-feedback{display:flex;align-items:center;gap:8px;min-width:0;color:var(--vscode-foreground)}
+#atgvIndependentBR .atgv-independent-progress-label{flex:1;min-width:0;overflow-wrap:anywhere}
+#atgvIndependentBR [data-br-progress-cancel]{margin-left:auto}
+#atgvIndependentBR [data-br-progress-cancel][hidden],.atgv-independent-spinner[hidden]{display:none!important}
+.atgv-independent-spinner{display:inline-block;flex:0 0 18px;width:18px;height:18px;box-sizing:border-box;border:2px solid #23863655;border-top-color:#3fb950;border-right-color:#3fb950;border-radius:50%;animation:atgvIndependentSpin .8s linear infinite}
+@keyframes atgvIndependentSpin{to{transform:rotate(360deg)}}
+#atgvIndependentBR .ba-auto-artifact>summary{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 10px;padding:10px 12px;align-items:center}
+#atgvIndependentBR .ba-auto-artifact>summary>strong{grid-column:1;grid-row:1;min-width:0;overflow-wrap:anywhere}
+#atgvIndependentBR .atgv-independent-section-percent{grid-column:2;grid-row:1}
+#atgvIndependentBR .ba-auto-artifact>summary>.ba-auto-badge{grid-column:3;grid-row:1}
+#atgvIndependentBR .atgv-independent-section-progress{grid-column:1/-1;grid-row:2}
+#atgvIndependentBR .atgv-independent-overall-progress,#atgvIndependentBR .atgv-independent-section-progress,#baIndependentResumeProgress{display:block;width:100%;max-width:none;min-width:0;height:6px;margin:0;border:0;border-radius:5px;overflow:hidden;appearance:none;accent-color:#3fb950;background:var(--vscode-widget-border,#30363d)}
+#atgvIndependentBR .atgv-independent-overall-progress{height:8px}
+#atgvIndependentBR progress::-webkit-progress-bar,#baIndependentResumeProgress::-webkit-progress-bar{background:var(--vscode-widget-border,#30363d);border-radius:5px}
+#atgvIndependentBR progress::-webkit-progress-value,#baIndependentResumeProgress::-webkit-progress-value{background:#3fb950;border-radius:5px}
+#atgvIndependentBR progress:indeterminate,#baIndependentResumeProgress:indeterminate{background:linear-gradient(90deg,transparent 0%,#3fb950 50%,transparent 100%),var(--vscode-widget-border,#30363d);background-size:35% 100%,100% 100%;background-repeat:no-repeat;animation:atgvIndependentSweep 1.2s ease-in-out infinite}
+#atgvIndependentBR progress:indeterminate::-webkit-progress-bar,#baIndependentResumeProgress:indeterminate::-webkit-progress-bar{background:transparent}
+@keyframes atgvIndependentSweep{0%{background-position:-55% 0,0 0}100%{background-position:155% 0,0 0}}
+#atgvIndependentBR .ba-auto-footer{justify-content:flex-end}
+#atgvIndependentBR .atgv-independent-missing{width:100%}
+#atgvIndependentBR .atgv-independent-missing button{margin:4px 6px 4px 0;white-space:normal;text-align:left}
+@media(prefers-reduced-motion:reduce){.atgv-independent-spinner{animation-duration:2s}#atgvIndependentBR progress:indeterminate,#baIndependentResumeProgress:indeterminate{animation-duration:3s}}
