@@ -1131,6 +1131,7 @@ function renderRoleCredentialBanner(){
  const access=roleConnectionAccessState?.projectId===activeId&&roleConnectionAccessState?.roleId===selectedRole?
   roleConnectionAccessState:null;
  if(access?.ready){bar.classList.add('hidden');return;}
+ $('roleCredentialReportIssue').classList.toggle('hidden',!access);
  const developer=selectedRole==='developer'||selectedRole==='software-developer';
  const missing=access?.missing||['Jira read/write','Confluence read/write',developer?'GitHub read/write':'GitHub read'];
  const current=visibleRoles().find(role=>role.id===selectedRole);
@@ -1159,6 +1160,14 @@ function requestRoleConnectionAccess(force=false){
 }
 $('roleCredentialSettings').addEventListener('click',()=>navigate('settings'));
 $('roleCredentialRecheck').addEventListener('click',()=>requestRoleConnectionAccess(true));
+$('roleCredentialReportIssue').addEventListener('click',()=>{
+ const access=roleConnectionAccessState;
+ if(!access||access.ready||access.projectId!==activeId||access.roleId!==selectedRole)return;
+ send('openIssueReport',{
+  screen:typeof view==='string'?view:'',
+  notification:{error:true,message:String($('roleCredentialMessage').textContent||'').slice(0,3000)}
+ });
+});
 window.addEventListener('message',event=>{
  const msg=event.data||{};
  if(msg.type!=='roleConnectionAccess'||!msg.access)return;

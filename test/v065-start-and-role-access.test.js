@@ -114,3 +114,14 @@ test('My Work retries live Jira and Confluence before rejecting a stale startup 
  assert.match(handler,/myWorkPresence\.addUser/);
  assert.doesNotMatch(handler,/Connect to Jira and Confluence before adding a user/);
 });
+
+test('persistent role connection warning opens the existing issue report modal with the active error',()=>{
+ const html=read('src/lib/webview/dashboard-html.js'),ui=read('media/start.js');
+ assert.match(html,/id="roleCredentialReportIssue"/);
+ const handler=ui.slice(ui.indexOf("$('roleCredentialReportIssue').addEventListener"),ui.indexOf("window.addEventListener('message'",ui.indexOf("$('roleCredentialReportIssue').addEventListener")));
+ assert.match(handler,/access\.projectId!==activeId/);
+ assert.match(handler,/access\.roleId!==selectedRole/);
+ assert.match(handler,/send\('openIssueReport'/);
+ assert.match(handler,/roleCredentialMessage/);
+ assert.match(ui,/roleCredentialReportIssue'\)\.classList\.toggle\('hidden',!access\)/);
+});
