@@ -1429,12 +1429,36 @@ async function sharedStackClient(project){
  const config=effectiveConfig(project),token=await getAtlassianToken(project);
  return {config,token,client:new ProjectActivitySync({config,token,project:validProjectKey(config.get('jira.projectKey'))})};
 }
+function scopedRemoteRead(config,token){
+ return projectReadCache.binding(config,validProjectKey(config.get('jira.projectKey')),token);
+}
+function saveRemoteView(projectId,config,token,scope,value){
+ try{return projectReadCache.save(registry,projectId,{scope,binding:scopedRemoteRead(config,token),value});}
+ catch(error){report('SQLite '+scope+' save: '+error.message);return null;}
+}
+function readRemoteView(projectId,config,token,scope){
+ try{return projectReadCache.read(registry,projectId,{scope,binding:scopedRemoteRead(config,token)});}
+ catch(error){report('SQLite '+scope+' read: '+error.message);return null;}
+}
+// Shared stack snapshots are informational; do not restore cached approvals into local gates.
+async function postCachedStack(projectId){
+ const epoch=activationEpoch;
+ try{
+  if(activeProject?.id!==projectId)return false;
+  const project=activeProject,config=effectiveConfig(project),token=await getAtlassianToken(project);
+  const cached=readRemoteView(projectId,config,token,'shared-stack-status');
+  if(!cached||activeProject?.id!==projectId||activationEpoch!==epoch)return false;
+  await dashboard?.webview.postMessage({type:'sharedStackStatus',projectId,value:cached.value,cached:true,cachedAt:cached.savedAt});
+  return true;
+ }catch(error){report('Shared stack cache: '+error.message);return false;}
+}
 async function syncSharedStackStatus(projectId,{before=null,explicit=false,seed=false}={}){
  if(openingOffline||activeProject?.id!==projectId)return;
  const project=await registry.read(projectId);
  const {client,config,token}=await sharedStackClient(project);
  const state=await client.snapshot();
  const remote=sharedStack.decode(state.state.records.STACK);
+ if(activeProject?.id===projectId)saveRemoteView(projectId,config,token,'shared-stack-status',remote);
  const local=sharedStack.snapshot(project);
  if((seed||explicit)&&sharedStack.mayPublish(before,remote,local,{explicit})){
   const actor=await client.identity();
@@ -1446,18 +1470,23 @@ async function syncSharedStackStatus(projectId,{before=null,explicit=false,seed=
    if(!sharedStack.same(sharedStack.snapshot(latest),local))throw Error('Local stack changed during synchronization.');
    await client.appendMany([sharedStack.event(local)],{expectedStackId:remote?.id||''});
    const verified=await client.snapshot();
-   if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'sharedStackStatus',projectId,value:sharedStack.decode(verified.state.records.STACK),local});
+   if(activeProject?.id===projectId){
+    const value=sharedStack.decode(verified.state.records.STACK);
+    saveRemoteView(projectId,config,token,'shared-stack-status',value);
+    await dashboard?.webview.postMessage({type:'sharedStackStatus',projectId,value,local});
+   }
    return;
   }
  }
  if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'sharedStackStatus',projectId,value:remote,local});
 }
 function refreshSharedStackStatus(projectId,{seed=false}={}){
- if(!projectId||openingOffline)return Promise.resolve();
+ if(!projectId)return Promise.resolve();
+ if(openingOffline)return postCachedStack(projectId);
  if(sharedStackReads.has(projectId))return sharedStackReads.get(projectId);
  const promise=syncSharedStackStatus(projectId,{seed}).catch(async error=>{
   report('Shared technology stack status: '+String(error.message||error).slice(0,220));
-  if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'sharedStackStatus',projectId,error:'Shared stack status unavailable. Local status is not shared verification.'});
+  if(activeProject?.id===projectId&&(!isConnectivityFailure(error)||!await postCachedStack(projectId)))await dashboard?.webview.postMessage({type:'sharedStackStatus',projectId,error:'Shared stack status unavailable. Local status is not shared verification.'});
  }).finally(()=>sharedStackReads.delete(projectId));
  sharedStackReads.set(projectId,promise);return promise;
 }
@@ -1467,7 +1496,9 @@ async function liveProjectActivity(projectId){
   const config=effectiveConfig(activeProject);
   if(!config.get('jira.projectKey'))return null;
   const token=await getAtlassianToken(activeProject);if(!token)return null;
-  return await new ProjectActivitySync({config,token,project:config.get('jira.projectKey')}).awareness();
+  const value=await new ProjectActivitySync({config,token,project:config.get('jira.projectKey')}).awareness();
+  if(activeProject?.id===projectId&&value.jiraAvailable&&value.confluenceAvailable)saveRemoteView(projectId,config,token,'project-activity',value);
+  return value;
  }catch(error){report('Project activity read unavailable: '+String(error.message||error).slice(0,160));return null;}
 }
 
@@ -1599,6 +1630,7 @@ async function activateProject(id){
     void refreshLiveRemoteData({reason:'project-open',force:true}).catch(e=>report('Live Jira/Confluence opening fetch: '+e.message));
    void reconcileStartupPublishedJira(project,epoch).catch(e=>report('Startup Jira reconciliation deferred: '+e.message));
   }
+  if(openingOffline)void refreshSharedStackStatus(project.id);
   return project;
 }
 
@@ -2587,6 +2619,7 @@ async function publishBlueprintState(){
   await dashboard.webview.postMessage({type:'blueprintState',register:blueprints,assessment:deliveryBlueprint.assess(brs,designs,blueprints)});
 }
 const rosterCache=require('../../my-work-roster-cache');
+const projectReadCache=require('../../project-read-cache');
 const roleReadFlights=new Map();
 let presenceQueue=Promise.resolve();
 function enqueueRosterOperation(operation){const pending=presenceQueue.catch(()=>{}).then(operation);presenceQueue=pending.catch(()=>{});return pending;}
@@ -2627,6 +2660,19 @@ function queueMyWorkPresence(roleId=''){
  }).catch(async error=>{
   report('My Work Confluence user register: '+error.message);
   if(activeProject?.id===projectId&&activationEpoch===epoch)await dashboard?.webview.postMessage({type:'myWorkRosterError',projectId,message:String(error.message||error).slice(0,280)});
+ });
+}
+// Periodic roster refresh is read-only and serialized with registration writes.
+async function refreshRosterProjection(target){
+ const {project,config}=target,projectId=project.id,epoch=activationEpoch;
+ return enqueueRosterOperation(async()=>{
+  if(!liveRefreshStillCurrent(target)||openingOffline)return;
+  const token=await getAtlassianToken(project),key=validProjectKey(config.get('jira.projectKey'));
+  const result=await myWorkPresence.snapshot(config,token,key);
+  if(!liveRefreshStillCurrent(target)||activationEpoch!==epoch)return;
+  saveMyWorkRoster(projectId,config,token,key,result);
+  if(result.registryWarning&&await postCachedMyWorkRoster(projectId,config,token,key,undefined,epoch))return;
+  await dashboard?.webview.postMessage({type:'myWorkRoster',projectId,...result});
  });
 }
 async function refreshDashboard(){if(dashboard){if(activeProject)await dashboard.webview.postMessage({type:'jiraMonitorState',enabled:context.workspaceState.get('atgvAssist.monitorJira.'+activeProject.id,false)});await dashboard.webview.postMessage(await dashboardState());if(activeProject)await atgvPostJobs(activeProject.id);}}
@@ -8507,11 +8553,21 @@ async function handleDashboardMessage(msg){
         break;
       }
       case 'roleJiraIssueDetails':{
-        requireOpened();requireOnline();
+        requireOpened();
+        const projectId=activeProject.id,epoch=activationEpoch;
         const key=developerGit.jiraKey(msg.key),config=effectiveConfig(activeProject);
         const token=await getAtlassianToken(activeProject);
         if(!token)throw Error('Connect Jira in Settings before viewing ticket details.');
+        const scope='jira-detail-'+key.toLowerCase();
+        const current=()=>activeProject?.id===projectId&&activationEpoch===epoch;
+        const cachedDetails=async()=>{
+         const cached=readRemoteView(projectId,config,token,scope);
+         if(!cached||!current())return false;
+         await dashboard?.webview.postMessage({type:'roleJiraIssueDetails',projectId,key,requestId:msg.requestId,value:projectReadCache.readOnlyIssue({...cached.value,cachedAt:cached.savedAt})});
+         return true;
+        };
         try{
+          if(openingOffline){if(await cachedDetails())break;throw Error('No synchronized issue details yet. Connect and open this ticket once.');}
           const [issue,editMeta]=await Promise.all([
            jiraReadIssueAllFields(config,token,key),
            jiraIssueFieldMetadata(config,token,{key}).then(fields=>({fields})).catch(error=>({message:String(error.message||error).slice(0,350)}))
@@ -8526,8 +8582,15 @@ async function handleDashboardMessage(msg){
           const matched=Object.entries(registered.synced||{}).find(([,row])=>row?.key===key);
           const linkedBrId=matched?matched[0].split('/')[0]:'';
           const value={key,linkedBrId,transitions,editors,coreEditable,editError:editMeta.message||'',summary:String(fields.summary||''),description:jiraFieldValues.richTextValue(fields.description),type:String(fields.issuetype?.name||''),status:String(fields.status?.name||''),priority:String(fields.priority?.name||'Unspecified'),assignee:String(fields.assignee?.displayName||'Unassigned'),assigneeId:String(fields.assignee?.accountId||''),reporter:String(fields.reporter?.displayName||'Unknown'),parent:fields.parent?{key:String(fields.parent.key||''),summary:String(fields.parent.fields?.summary||'')}:null,subtasks:(fields.subtasks||[]).slice(0,150).map(sub=>({key:String(sub.key||''),summary:String(sub.fields?.summary||''),status:String(sub.fields?.status?.name||'')})),labels:(fields.labels||[]).slice(0,35).filter(x=>typeof x==='string'),created:fields.created||'',updated:fields.updated||'',dueDate:fields.duedate||'',components:(fields.components||[]).map(x=>x.name).filter(Boolean).slice(0,30),fixVersions:(fields.fixVersions||[]).map(x=>x.name).filter(Boolean).slice(0,30),url:baseAtlassian(config)+'/browse/'+encodeURIComponent(key)};
-          await dashboard?.webview.postMessage({type:'roleJiraIssueDetails',key,requestId:msg.requestId,value});
-        }catch(error){await dashboard?.webview.postMessage({type:'roleJiraIssueDetailsError',key,requestId:msg.requestId,message:String(error.message||error).slice(0,500)});}
+          if(current()){
+           saveRemoteView(projectId,config,token,scope,projectReadCache.readOnlyIssue(value));
+           await dashboard?.webview.postMessage({type:'roleJiraIssueDetails',projectId,key,requestId:msg.requestId,value});
+          }
+        }catch(error){
+         if(!current())break;
+         if(isConnectivityFailure(error)&&await cachedDetails())break;
+         await dashboard?.webview.postMessage({type:'roleJiraIssueDetailsError',projectId,key,requestId:msg.requestId,message:String(error.message||error).slice(0,500)});
+        }
         break;
       }
       case 'roleJiraIssueSave':{
@@ -10185,9 +10248,21 @@ async function handleDashboardMessage(msg){
         await dashboard?.webview.postMessage({type:'developerLocalState',value:await developerGit.inspectScripts(folder)});break;
       }
       case 'devLoadJira':{
-        requireOpened();requireOnline();const key=developerGit.jiraKey(msg.key),token=await getAtlassianToken(activeProject);
+        requireOpened();const projectId=activeProject.id,epoch=activationEpoch,config=effectiveConfig(activeProject),key=developerGit.jiraKey(msg.key),token=await getAtlassianToken(activeProject);
         if(!token)throw Error('Jira credentials are required.');
-        const issue=await jiraReadIssue(effectiveConfig(activeProject),token,key);
+        const scope='developer-jira-'+key.toLowerCase();
+        const current=()=>activeProject?.id===projectId&&activationEpoch===epoch;
+        const cachedDetails=async()=>{
+         const cached=readRemoteView(projectId,config,token,scope);
+         if(!cached||!current())return false;
+         await dashboard?.webview.postMessage({type:'developerJira',projectId,value:{...cached.value,cached:true,cachedAt:cached.savedAt}});
+         return true;
+        };
+        if(openingOffline){if(await cachedDetails())break;throw Error('No synchronized Developer issue details yet. Connect and open this ticket once.');}
+        let issue;
+        try{issue=await jiraReadIssue(config,token,key);}
+        catch(error){if(isConnectivityFailure(error)&&await cachedDetails())break;throw error;}
+        if(!key.startsWith(validProjectKey(config.get('jira.projectKey'))+'-'))throw Error('This ticket belongs to a different Jira project.');
         let detail=issue;
         try{
           const config=effectiveConfig(activeProject),auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
@@ -10200,7 +10275,11 @@ async function handleDashboardMessage(msg){
           }
         }catch{}
         const value=developerCopilot.normalizeIssue({...detail,descriptionText:textFromAdf(detail.fields?.description||issue.fields?.description)});
-        await dashboard?.webview.postMessage({type:'developerJira',value:{...value,key,assignee:issue.fields?.assignee?.displayName||'Unassigned',updated:issue.fields?.updated||''}});break;
+        if(current()){
+         const result={...value,key,assignee:issue.fields?.assignee?.displayName||'Unassigned',updated:issue.fields?.updated||''};
+         saveRemoteView(projectId,config,token,scope,result);
+         await dashboard?.webview.postMessage({type:'developerJira',projectId,value:result});
+        }break;
       }
       case 'devCreateBranch':{
         requireOpened();require('../../architect-stack-approval').requireDeveloperApproval(activeProject);requireOnline();const key=developerGit.jiraKey(msg.key),folder=context.workspaceState.get('atgvAssist.localRepo.'+activeProject.id);
@@ -13718,6 +13797,7 @@ async function refreshLiveRemoteData({reason='scheduled',force=false}={}){
   liveRemoteState={...liveRemoteState,projectId,phase:'offline'};
   await dashboard?.webview.postMessage({type:'liveRemoteState',value:liveRemoteState});
   await postConnectedSyncState();
+  await refreshSharedStackStatus(projectId);
   return {skipped:'offline'};
  }
  const last=liveRemoteState.projectId===projectId?Date.parse(liveRemoteState.lastAttempt||0)||0:0;
@@ -13770,6 +13850,10 @@ async function refreshLiveRemoteData({reason='scheduled',force=false}={}){
   await dashboard?.webview.postMessage({type:'liveRemoteState',value:liveRemoteState});
   await postConnectedSyncState();
   void refreshSharedStackStatus(projectId,{seed:true});
+  if(sources.jira&&sources.confluence){
+   void refreshRosterProjection(target).catch(error=>report('Periodic My Work roster: '+error.message));
+   void liveProjectActivity(projectId);
+  }
   // Background synchronization must not automatically rerender the webview.
   // Manual Refresh still publishes a new dashboard snapshot.
   return {results,errors};

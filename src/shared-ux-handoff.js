@@ -33,7 +33,7 @@ function payload(record,register,brId,reviewerId,status=record.status){
   sourceTaskKeys:record.sourceTaskKeys||[],prototype:status==='approved'?record.prototype:null,flow:status==='approved'?record.flow:null,handoff:status==='approved'?record.handoff:null},scope);
 }
 class Store{
- constructor({registry,projectId,config,token}){this.config=config;this.token=token;this.vault=new ConfluenceSourceVault({registry,projectId,config,token});}
+ constructor({registry,projectId,config,token}){this.registry=registry;this.projectId=projectId;this.config=config;this.token=token;this.vault=new ConfluenceSourceVault({registry,projectId,config,token});}
  async location(scope,create){
   const space=await getConfluenceSpace(this.config,this.token),page=await this.vault.page(space,create);
   if(!page)return null;
@@ -44,10 +44,19 @@ class Store{
  }
  async read(scope){
   const loc=await this.location(scope,false);
-  if(!loc?.entry)return null;
-  const bytes=await this.vault.download(loc.pageId,loc.entry);
-  if(bytes.length>MAX)throw Error('Shared UI/UX handoff exceeds size limit.');
-  return validate(JSON.parse(bytes.toString('utf8')),scope);
+  let value=null;
+  if(loc?.entry){
+   const bytes=await this.vault.download(loc.pageId,loc.entry);
+   if(bytes.length>MAX)throw Error('Shared UI/UX handoff exceeds size limit.');
+   value=validate(JSON.parse(bytes.toString('utf8')),scope);
+  }
+  // Mirror verified handoff metadata and structured screens; never return a cached approval from read().
+  try{
+   const cache=require('./project-read-cache');
+   const key=String(this.config.get('jira.projectKey')||'').trim().toUpperCase();
+   cache.save(this.registry,this.projectId,{scope:'shared-ux-'+scope.key.toLowerCase()+'-'+scope.issueId,binding:cache.binding(this.config,key,this.token),value});
+  }catch{}
+  return value;
  }
  async write(scope,value,{onlyIfMissing=false,expectedReview=null}={}){
   const verified=validate(value,scope),loc=await this.location(scope,true);

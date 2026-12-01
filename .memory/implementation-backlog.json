@@ -1147,6 +1147,78 @@
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#40"
       ]
+    },
+    {
+      "id": "SQLITE-001",
+      "priority": "P0",
+      "area": "sqlite-sync",
+      "title": "Complete offline Jira inventory and synchronization of detailed fields, comments, history and attachment metadata",
+      "status": "pending",
+      "acceptance": [
+        "Use account-bound complete snapshots; do not permit cached assignment or transitions; handle rate limits and incremental paging."
+      ],
+      "dependsOn": [],
+      "sources": []
+    },
+    {
+      "id": "SQLITE-002",
+      "priority": "P0",
+      "area": "sqlite-sync",
+      "title": "Complete offline ownership and BR role ownership SQLite migration",
+      "status": "pending",
+      "acceptance": [
+        "Migrate JSON snapshots and outbox transactionally; preserve queued ownership requests and remote revision conflict checks."
+      ],
+      "dependsOn": [],
+      "sources": []
+    },
+    {
+      "id": "SQLITE-003",
+      "priority": "P0",
+      "area": "sqlite-sync",
+      "title": "Expose shared UI/UX cached handoffs and activity in read-only offline views",
+      "status": "pending",
+      "acceptance": [
+        "Cache writes implemented; add explicit stale read-only views and verify BR identity. Never let stale handoff authorize generation or publication."
+      ],
+      "dependsOn": [],
+      "sources": []
+    },
+    {
+      "id": "SQLITE-004",
+      "priority": "P1",
+      "area": "sqlite-sync",
+      "title": "Expand GitHub and Library metadata synchronization",
+      "status": "pending",
+      "acceptance": [
+        "Cache repo/branch/PR/issue/release/build catalog views with credential scoping and verified revisions; keep git source and large artifacts outside SQLite."
+      ],
+      "dependsOn": [],
+      "sources": []
+    },
+    {
+      "id": "SQLITE-005",
+      "priority": "P1",
+      "area": "sqlite-sync",
+      "title": "Migrate structured local registers and unified sync health UI",
+      "status": "pending",
+      "acceptance": [
+        "Inventory and migrate timelines, effort, document metadata, role progress and diagnostics without losing canonical files or records; expose last sync by service."
+      ],
+      "dependsOn": [],
+      "sources": []
+    },
+    {
+      "id": "SQLITE-006",
+      "priority": "P0",
+      "area": "sqlite-sync",
+      "title": "Verify expanded SQLite offline paths on all platforms",
+      "status": "pending",
+      "acceptance": [
+        "Run full CI, VSIX verification, offline/reconnect and account-switch regressions; validate stale-cache controls and incomplete response handling."
+      ],
+      "dependsOn": [],
+      "sources": []
     }
   ]
 }
