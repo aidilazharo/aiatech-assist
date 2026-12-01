@@ -10810,7 +10810,7 @@ function paintIndependentBRProgress(){
  const steps=$('baAutoSteps'),activeStage=atgvIndependentBRLastWorkflow?.stage;
  if(steps){steps.setAttribute('aria-busy',String(running));for(const [i,step] of [...steps.querySelectorAll('[data-ba-auto-stage]')].entries()){if(i===activeStage)step.dataset.state=running?'running':'manual';}}
  const panel=root.querySelector('.atgv-independent-progress-panel');
- if(panel)panel.hidden=!working;
+ if(panel)panel.hidden=!working||(!!atgvIndependentBRSession?.workflow&&!running);
  const meter=root.querySelector('.atgv-independent-overall-progress');
  const label=root.querySelector('.atgv-independent-progress-label');
  const spinner=root.querySelector('.atgv-independent-spinner');
@@ -10837,10 +10837,12 @@ function independentBRProgressPanel(root){
  const label=document.createElement('span');label.className='atgv-independent-progress-label';label.setAttribute('role','status');
  const cancel=document.createElement('button');cancel.className='secondary';cancel.type='button';cancel.textContent='Cancel';cancel.dataset.brProgressCancel='true';cancel.hidden=true;
  cancel.addEventListener('click',()=>{const p=atgvIndependentBRProgress,s=atgvIndependentBRSession;if(!p?.running||!s||p.cancelRequested)return;p.cancelRequested=true;paintIndependentBRProgress();vscode.postMessage({type:'atgvIndependentBRCancelProgress',session:s.session,projectId:s.projectId,operationId:p.operationId});});
- line.append(spinner,label,cancel);
+ // The workflow already displays section progress and its running indicator.
+ if(atgvIndependentBRSession?.workflow)line.append(cancel);
+ else line.append(spinner,label,cancel);
  const meter=document.createElement('progress');meter.className='atgv-independent-overall-progress';meter.max=100;meter.setAttribute('aria-label','Business Requirements progress');
  box.append(line);
- // Workflow sections already display progress; show only live feedback and cancellation here.
+ // Keep cancellation available without duplicating the workflow's progress indicators.
  if(!atgvIndependentBRSession?.workflow)box.append(meter);
  root.append(box);paintIndependentBRProgress();return box;
 }
