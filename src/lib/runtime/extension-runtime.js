@@ -620,7 +620,8 @@ function scheduleCatalogChecks(){
   if(catalogWatch){clearInterval(catalogWatch);catalogWatch=null;}
   const config=catalogConfig();
   if(!config.repositoryUrl||!config.autoCheck)return;
-  catalogWatch=setInterval(()=>{catalogCheck().catch(e=>report('Library background check: '+e.message));},60*60*1000);
+  // Combined release checks also resolve Library main; avoid a duplicate source check in flight.
+  catalogWatch=setInterval(()=>{if(!softwareCheckBusy)catalogCheck().catch(e=>report('Library background check: '+e.message));},60*60*1000);
   catalogWatch.unref?.();
 }
 
@@ -939,7 +940,11 @@ function scheduleSoftwareUpdates(){
  const prefs=updatePreferences();
  if(!prefs.autoCheckExtension&&!prefs.autoCheckLibrary)return;
  // Start and Restart request an immediate check after the webview handshake.
- softwareUpdateTimer=setInterval(()=>{void checkSoftwareUpdates({prompt:true}).catch(e=>report('Scheduled update check: '+e.message));},60*60*1000);
+ // Both release checks run every ten minutes while the extension host is active.
+ softwareUpdateTimer=setInterval(()=>{
+  if(softwareCheckBusy)return;
+  void checkSoftwareUpdates({prompt:true}).catch(e=>report('Scheduled update check: '+e.message));
+ },10*60*1000);
  softwareUpdateTimer.unref?.();
 }
 const aiRuntimeRoot=()=>path.join(context.globalStorageUri.fsPath,'ai-runtimes');
