@@ -10800,7 +10800,8 @@ function paintIndependentBRProgress(){
  const root=$('atgvIndependentBR'),session=atgvIndependentBRSession;
  if(!root||!session)return;
  const progress=atgvIndependentBRProgress,working=!atgvIndependentBRDispatch;
- const saved=Math.max(0,Math.min(100,Number(atgvIndependentBRLastWorkflow?.progress)||0));
+ const panel=root.querySelector('.atgv-independent-progress-panel');
+ if(panel)panel.hidden=!working;
  const meter=root.querySelector('.atgv-independent-overall-progress');
  const label=root.querySelector('.atgv-independent-progress-label');
  const spinner=root.querySelector('.atgv-independent-spinner');
@@ -10810,9 +10811,9 @@ function paintIndependentBRProgress(){
   if(working&&progress?.running&&progress.percent===null)meter.removeAttribute('value');
   else if(working&&progress?.running&&Number.isFinite(progress.percent))meter.value=progress.percent;
   else if(working)meter.removeAttribute('value');
-  else meter.value=saved;
+  else meter.removeAttribute('value');
  }
- if(label)label.textContent=working?(progress?.running?[progress.title,progress.message,Number.isFinite(progress.percent)?Math.round(progress.percent)+'%':''].filter(Boolean).join(' · '):'Processing…'):(atgvIndependentBRLastWorkflow?.status||'Business Requirements')+' · '+saved+'%';
+ if(label)label.textContent=working?(progress?.running?[progress.title,progress.message,Number.isFinite(progress.percent)?Math.round(progress.percent)+'%':''].filter(Boolean).join(' · '):'Processing…'):'';
  if(spinner)spinner.hidden=!working;
  if(cancel){cancel.hidden=!progress?.running;cancel.disabled=!!progress?.cancelRequested;cancel.textContent=progress?.cancelRequested?'Cancelling…':'Cancel';}
  if(working&&progress?.running){
@@ -10829,7 +10830,10 @@ function independentBRProgressPanel(root){
  cancel.addEventListener('click',()=>{const p=atgvIndependentBRProgress,s=atgvIndependentBRSession;if(!p?.running||!s||p.cancelRequested)return;p.cancelRequested=true;paintIndependentBRProgress();vscode.postMessage({type:'atgvIndependentBRCancelProgress',session:s.session,projectId:s.projectId,operationId:p.operationId});});
  line.append(spinner,label,cancel);
  const meter=document.createElement('progress');meter.className='atgv-independent-overall-progress';meter.max=100;meter.setAttribute('aria-label','Business Requirements progress');
- box.append(line,meter);root.append(box);paintIndependentBRProgress();return box;
+ box.append(line);
+ // Workflow sections already display progress; show only live feedback and cancellation here.
+ if(!atgvIndependentBRSession?.workflow)box.append(meter);
+ root.append(box);paintIndependentBRProgress();return box;
 }
 function atgvIndependentBRRender(message){
  const sameSession=atgvIndependentBRSession?.session===message.session;
