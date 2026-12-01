@@ -47,9 +47,10 @@ test('source, discovery, confirmed review and generated requirements are isolate
  assert.equal(files.has(y.pageId),false);
  x=await a.save(x.pageId,x.revision,'discovery',{answers});
  x=await a.save(x.pageId,x.revision,'review',{text:'Reviewed source-backed requirements.'});
- assert.equal(status(x.state),'Confirm AI Review');
+ assert.equal(status(x.state),'Finalize AI draft review');
  await assert.rejects(a.save(x.pageId,x.revision,'generate',{requirements:[requirement]}),/Confirm/);
- x=await a.save(x.pageId,x.revision,'confirm-review');
+ x=await a.save(x.pageId,x.revision,'complete-ai-review');
+ assert.equal(x.state.review.confirmationSource,'automated-draft-review');
  x=await a.save(x.pageId,x.revision,'generate',{requirements:[requirement]});
  assert.equal(progress(x.state),75);
  assert.equal(x.state.requirements[0].id,x.state.id+'/R-001');

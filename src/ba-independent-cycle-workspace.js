@@ -237,6 +237,13 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    if((!own||s.archivedAt)&&lastPage===row.pageId){await remember('');lastPage='';}
    if((personal||personalOnly)&&!own&&s.transfer?.to!==actor&&s.transfer?.from!==actor)return;
    if(own&&!s.archivedAt&&lastPage!==row.pageId){await remember(row.pageId);lastPage=row.pageId;}
+   // Finalize AI preparation in the host, even when the BA page is detached.
+   const reviewKey=row.pageId+':'+row.revision;
+   if(writable&&s.review&&!s.review.confirmed&&decisionResolution.canDraft(s)&&!autoConfirmAttempts.has(reviewKey)){
+    autoConfirmAttempts.add(reviewKey);
+    try{row=await store.save(row.pageId,row.revision,'complete-ai-review',{},actor);continue;}
+    catch(error){await notify('Automatic AI review finalization failed: '+String(error.message||error),true);}
+   }
    const items=[{label:'Select BR',action:'back'},{label:'New Business Requirements',action:'new'}];
    if(own&&s.publicationJournal)items.unshift({label:'View publication recovery journal',action:'journal-view'});
    if(writable){
@@ -246,7 +253,6 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      if(!discovery.assess(s.answers).canReview)items.unshift({label:'Retry source preparation',action:'map'});
      if(discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!s.decisionDraft)items.unshift({label:'Resolve outstanding decisions with AI',action:'resolve-decisions'});
      if(!s.review&&discovery.assess(s.answers).canReview&&!autoReviewAttempts.has(row.pageId+':'+row.revision))items.unshift({label:'AI Review',action:'review'});
-     if(s.review&&!s.review.confirmed&&decisionResolution.canDraft(s)&&!autoConfirmAttempts.has(row.pageId+':'+row.revision))items.unshift({label:'Finalize AI draft review',action:'confirm'});
      if(s.review?.confirmed&&decisionResolution.canDraft(s))items.unshift({label:'Generate Requirements',action:'generate'});
      if(s.requirements.length){
       if(!s.jiraPlan)items.unshift({label:'Prepare Jira work item preview',action:'jira-preview'});
@@ -314,10 +320,6 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
        autoReviewAttempts.add(row.pageId+':'+row.revision);
        try{row=await review(row);}catch(error){await notify('AI Review did not complete. Reopen this BR to retry automatically: '+String(error.message||error),true);}
       }break;
-     case 'confirm':
-      autoConfirmAttempts.add(row.pageId+':'+row.revision);
-      if(s.review&&!s.review.confirmed&&decisionResolution.canDraft(s))row=await store.save(row.pageId,row.revision,'complete-ai-review',{},actor);
-      break;
      case 'generate':autoGenerateAttempts.add(row.pageId+':'+row.revision);row=await generate(row);break;
      case 'jira-preview':{
       autoPreviewAttempts.add(row.pageId+':'+row.revision);

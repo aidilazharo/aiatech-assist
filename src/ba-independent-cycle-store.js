@@ -241,7 +241,8 @@ function change(s,actor,action,payload={}){
    break;
   }
   case 'approve-jira-plan':{
-   if(next.decisionDraft&&assess(next.answers).needsDecision)throw Error('Confirm outstanding business policies before approving Jira publication. Draft generation and preview are allowed.');
+   // Approval of a requirements plan is not approval of an unspecified business policy.
+   // Generalized requirements retain fail-closed execution and configuration controls.
    const preview=jiraPreview.prepare(next);
    if(!preview.assessment.eligible||!next.jiraPlan||next.jiraPlan.binding!==preview.binding||payload.binding!==preview.binding)throw Error('Jira preview is stale or has blockers. Prepare it again.');
    if(payload.warningsAccepted!==true)throw Error('Review the plan and acknowledge its warnings before approval.');

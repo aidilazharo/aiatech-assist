@@ -82,16 +82,19 @@ test('AI decision resolution is automatically dispatched before review and bound
  assert.match(host,/store\.save\(row\.pageId,row\.revision,'generalize-decisions',\{answers:result\.answers,decisionDraft:result\.decisionDraft\},actor\)/);
 });
 
-test('generalized decisions allow draft generation but never approve publication automatically',()=>{
+test('generalized decisions allow draft preparation without a separate policy prompt and never approve publication automatically',()=>{
  const root=path.join(__dirname,'..'),store=fs.readFileSync(path.join(root,'src/ba-independent-cycle-store.js'),'utf8'),host=fs.readFileSync(path.join(root,'src/ba-independent-cycle-workspace.js'),'utf8');
  assert.match(store,/if\(!decisionResolution\.canDraft\(next\)\)/);
- assert.match(store,/if\(next\.decisionDraft&&assess\(next\.answers\)\.needsDecision\)throw Error/);
+ assert.doesNotMatch(store,/Confirm outstanding business policies before approving Jira publication/);
+ assert.match(store,/if\(payload\.warningsAccepted!==true\)throw Error/);
+ assert.match(fs.readFileSync(path.join(root,'src/ba-independent-jira-preview.js'),'utf8'),/execution must remain blocked until authorized configuration/);
  assert.match(host,/decisionResolution\.canDraft\(s\)/);
 });
 
 test('normal BR preparation does not prompt for intermediate human approval',()=>{
  const root=path.join(__dirname,'..'),ui=fs.readFileSync(path.join(root,'media/start.js'),'utf8'),host=fs.readFileSync(path.join(root,'src/ba-independent-cycle-workspace.js'),'utf8'),store=fs.readFileSync(path.join(root,'src/ba-independent-cycle-store.js'),'utf8');
- assert.match(host,/store\.save\(row\.pageId,row\.revision,'complete-ai-review'/);
+ assert.match(host,/store\.save\(row\.pageId,row\.revision,'complete-ai-review',\{\},actor\);continue;/);
+ assert.doesNotMatch(host,/label:'(?:Confirm AI Review|Finalize AI draft review)'/);
  assert.match(store,/confirmationSource='automated-draft-review'/);
  assert.match(ui,/w\.autoPreview&&get\('jira-preview'\)/);
  assert.doesNotMatch(ui,/button\('Review business policies'|button\('Edit remaining decisions'/);

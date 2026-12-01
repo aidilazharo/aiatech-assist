@@ -8,7 +8,7 @@ const quality=require('./jira-preview-quality');
 const details=require('./jira-preview-details');
 const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 function prepare(state){
- if(!state.source||!state.review?.confirmed||!state.requirements?.length)throw Error('Complete discovery, confirm AI Review and generate requirements first.');
+ if(!state.source||!state.review?.confirmed||!state.requirements?.length)throw Error('Automatic discovery, AI review and requirement generation must complete first.');
  if(state.archivedAt||state.transfer)throw Error('Restore the draft or finish its transfer before preparing Jira work.');
  const rows=state.requirements.map(r=>({id:r.id,status:'approved',approvedContent:r,jiraHierarchyVersion:2}));
  // The approved flag is used ONLY in this temporary projection to reuse
@@ -20,7 +20,7 @@ function prepare(state){
   return {...item,action:'create',jiraDetails,marker:'atgv-'+hash([state.projectId,item.path]).slice(0,24)};
  });
  const assessment=quality.assess(items,{});
- if(state.decisionDraft)assessment.warnings.push({path:state.id,problem:'Generalized draft: outstanding business policies require authorized confirmation before Jira approval; affected execution must remain blocked until configured.'});
+ if(state.decisionDraft)assessment.warnings.push({path:state.id,problem:'Configurable draft requirements: unresolved policies are not approved facts. Affected business execution must remain blocked until authorized configuration is available.'});
  const seen=new Set(),markers=new Set();
  for(const item of items){
   const root=[...roots.keys()].find(id=>item.path===id||item.path.startsWith(id+'/'));
