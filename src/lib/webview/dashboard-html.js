@@ -637,12 +637,16 @@ function html(webview,{resumeLibrary=false}={}){
     </section>
     <section id="baDocumentGroupsSection" class="ba-jira-inventory-panel ba-document-groups" aria-labelledby="baDocumentGroupsTitle"><div class="ba-jira-inventory-heading"><h2 id="baDocumentGroupsTitle">Business Requirements</h2><button id="baOverviewDownloadUnifiedLog" type="button" class="secondary ba-heading-icon ba-unified-log" title="Download unified log" aria-label="Download unified log"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-4-4 4 4 4-4M5 17v4h14v-4"/></svg></button></div><div class="stack ba-overview-toolbar"><button id="baIndependentOverviewRefresh" class="secondary" type="button">Refresh Business Requirements</button><button id="baIndependentOverviewNew" type="button">New Business Requirements</button></div><div id="baIndependentResumePanel" class="ba-completed-br-section" hidden><div class="ba-completed-br-heading ba-document-group-heading"><div class="ba-document-group-copy"><strong id="baIndependentResumeTitle" class="ba-completed-br-title">Business Requirement in progress</strong><span class="atgv-independent-feedback"><span id="baIndependentResumeSpinner" class="atgv-independent-spinner" aria-hidden="true" hidden></span><span id="baIndependentResumeStatus" class="muted" role="status">Processing continues</span></span><progress id="baIndependentResumeProgress" max="100" value="0" aria-label="Last saved Business Requirement progress"></progress></div><button id="baIndependentResumeButton" type="button">Resume</button></div></div><div id="baIndependentOverviewList" aria-live="polite"></div><div id="baDocumentGroupsList"></div></section>
     <section id="baJiraInventorySection" class="ba-jira-inventory-panel" aria-labelledby="baJiraInventoryTitle">
-      <div class="ba-jira-inventory-heading"><div><h2 id="baJiraInventoryTitle">All Jira Project Items</h2><p class="muted">Current BR owner (Jira Reporter), original creator and latest status.</p></div>
+      <div class="ba-jira-inventory-heading"><div><h2 id="baJiraInventoryTitle">All Jira Project Items</h2><p class="muted">Current BR owner (Jira Reporter) and latest status.</p></div>
         <div class="stack">
           <button id="baReviewDeletedJira" class="secondary hidden" type="button" title="Review ATGV-owned Jira issues left by previously local-only deleted Business Requirements">Review Deleted Jira</button>
           <button id="baJiraInventoryRefresh" class="secondary" type="button">Refresh Jira Items</button>
           <button id="baCompletionOrder" class="secondary" type="button" hidden disabled>Create Order &amp; Dependencies with AI</button>
         </div>
+      </div>
+      <div id="baCompletionOrderProgress" class="ba-completion-order-progress" hidden data-phase="idle">
+        <div class="ba-completion-order-feedback"><span class="ba-completion-order-spinner" aria-hidden="true"></span><span id="baCompletionOrderProgressText" role="status" aria-live="polite"></span></div>
+        <div id="baCompletionOrderMeter" class="ba-completion-order-meter" role="progressbar" aria-label="Completion order and dependency review" aria-valuemin="0" aria-valuemax="100"></div>
       </div>
       <div class="ba-jira-inventory-filters">
         <label for="baJiraBrFilter">Business Requirement <select id="baJiraBrFilter"><option value="">All BRs / project</option></select></label>
@@ -652,7 +656,7 @@ function html(webview,{resumeLibrary=false}={}){
         <div class="ba-jira-view-switch" role="group" aria-label="Jira display mode"><button type="button" class="secondary" id="baJiraListView" aria-pressed="true">List</button><button type="button" class="secondary" id="baJiraTreeView" aria-pressed="false">Hierarchy</button></div>
       </div>
       <p id="baJiraInventoryStatus" class="muted" role="status" aria-live="polite">Open Business Analyst My Work to load Jira project items.</p>
-      <div id="baJiraInventoryTable" aria-label="All Jira project issues with creator"></div><div id="baJiraHierarchy" class="ba-jira-hierarchy hidden" aria-label="Jira issue hierarchy"></div>
+      <div id="baJiraInventoryTable" aria-label="All Jira project issues"></div><div id="baJiraHierarchy" class="ba-jira-hierarchy hidden" aria-label="Jira issue hierarchy"></div>
       <p class="ba-jira-inventory-note muted">BRs appear first. Other Jira issues created by your connected account follow, then remaining issues. Local BRs without a visible Jira Epic are labelled separately.</p>
     </section>
     </section>
