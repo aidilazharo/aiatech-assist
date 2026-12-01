@@ -868,3 +868,18 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
 #workView #baDocumentGroupsSection #baDocumentGroupsList .ba-document-group-transfer{
  flex:0 0 32px;width:32px;min-width:32px;height:32px;min-height:32px;padding:0;
 }
+
+/* Actual host review stages; indeterminate during AI/network work, complete only on success. */
+#workView #baCompletionOrderProgress{display:grid;gap:8px;margin:0 0 14px;width:100%;min-width:0}
+#workView #baCompletionOrderProgress[hidden]{display:none!important}
+#workView .ba-completion-order-feedback{display:flex;align-items:center;gap:8px;font-size:12px;min-width:0}
+#workView .ba-completion-order-spinner{display:none;width:16px;height:16px;flex:none;border:2px solid transparent;border-top-color:#3fb950;border-right-color:#3fb950;border-radius:50%;animation:atgvStageOrbit .9s linear infinite}
+#workView #baCompletionOrderProgress[data-busy="true"] .ba-completion-order-spinner{display:inline-block}
+#workView .ba-completion-order-meter{height:6px;width:100%;overflow:hidden;position:relative;background:var(--atgv-line,#41454d);border-radius:3px}
+#workView .ba-completion-order-meter::after{content:'';position:absolute;inset:0 auto 0 0;width:32%;background:#3fb950;border-radius:3px}
+#workView #baCompletionOrderProgress[data-busy="true"] .ba-completion-order-meter::after{animation:baOrderReviewSweep 1.4s ease-in-out infinite}
+#workView #baCompletionOrderProgress[data-phase="complete"] .ba-completion-order-meter::after{width:100%}
+#workView #baCompletionOrderProgress:not([data-busy="true"]):not([data-phase="complete"]) .ba-completion-order-meter{display:none}
+#workView #baCompletionOrderProgress[data-phase="error"] .ba-completion-order-feedback{color:var(--vscode-errorForeground)}
+@keyframes baOrderReviewSweep{from{transform:translateX(-100%)}to{transform:translateX(313%)}}
+@media(prefers-reduced-motion:reduce){#workView .ba-completion-order-spinner,#workView #baCompletionOrderProgress[data-busy="true"] .ba-completion-order-meter::after{animation:none!important}}
