@@ -10868,3 +10868,32 @@ window.addEventListener('message',event=>{
  else if(m.type==='atgvIndependentBRClosed'&&atgvIndependentBRSession?.session===m.session)atgvIndependentBRClose();
 });
 window.addEventListener('atgv:viewchange',()=>{if(atgvIndependentBRSession&&(view!=='discovery'||activeId!==atgvIndependentBRSession.projectId||selectedRole!=='business-analyst'))atgvIndependentBRClose(true);});
+let baIndependentOverviewSequence=0;
+function refreshBAIndependentOverview(){
+ if(view!=='baOverview'||selectedRole!=='business-analyst'||!activeId)return;
+ const root=$('baIndependentOverviewList');if(!root)return;
+ root.replaceChildren(brElement('p','muted','Loading saved Business Requirements…'));
+ send('baIndependentOverview',{projectId:activeId,roleId:'business-analyst',requestId:++baIndependentOverviewSequence});
+}
+function renderBAIndependentOverview(m){
+ if(m.projectId!==activeId||m.requestId!==baIndependentOverviewSequence||view!=='baOverview'||selectedRole!=='business-analyst')return;
+ const root=$('baIndependentOverviewList');root.replaceChildren();
+ if(m.error){root.append(brElement('p','muted','Saved Business Requirements unavailable: '+m.error));return;}
+ const rows=Array.isArray(m.rows)?m.rows:[];
+ if(m.incomplete)root.append(brElement('p','muted','Some saved records could not be read. Refresh to retry.'));
+ if(!rows.length){root.append(brElement('p','muted','No active saved BR records found.'));return;}
+ for(const item of rows){
+  const card=document.createElement('details');card.className='ba-completed-br-section ba-document-group';card.open=false;
+  const heading=brElement('summary','ba-completed-br-heading ba-document-group-heading');
+  const title=brElement('span','ba-document-group-copy');title.append(brElement('strong','ba-completed-br-title',item.title),brElement('span','ba-document-group-owner',(item.mine?'My BR':'Read-only')+' · '+(item.prepared?'Preparation complete · publication pending':item.status)+' · '+item.progress+'%'));
+  const button=brElement('button','secondary',item.canResume?'Resume':'View BR');button.type='button';
+  button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();if(view!=='baOverview'||activeId!==m.projectId)return;send('baIndependentOpenRecord',{projectId:m.projectId,roleId:'business-analyst',pageId:item.pageId});});
+  heading.append(title,button);card.append(heading);
+  const body=brElement('div','ba-completed-br-body');body.append(brElement('p','muted',item.id+' · '+(item.transfer?'Ownership transfer pending':item.status)));card.append(body);root.append(card);
+ }
+}
+$('baIndependentOverviewRefresh').addEventListener('click',refreshBAIndependentOverview);
+$('baIndependentOverviewNew').addEventListener('click',()=>{if(view==='baOverview'&&activeId&&selectedRole==='business-analyst')beginNewBusinessRequirement();});
+window.addEventListener('atgv:viewchange',()=>{if(view==='baOverview')refreshBAIndependentOverview();else{baIndependentOverviewSequence++;$('baIndependentOverviewList')?.replaceChildren();}});
+window.addEventListener('message',event=>{if(event.data?.type==='baIndependentOverviewResult')renderBAIndependentOverview(event.data);});
+

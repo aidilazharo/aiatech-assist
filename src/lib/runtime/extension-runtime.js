@@ -7430,11 +7430,11 @@ function hasActiveProjectProcess(id){
 }
 const baNewRequests=new Set();
 const baIndependentWorkspaceRequests=new Set();
-async function openIndependentBACycles(projectId,{createImmediately=false,openUpload=false}={}){
+async function openIndependentBACycles(projectId,{createImmediately=false,openUpload=false,overviewOnly=false,openPageId=''}={}){
  requireOpened();
  if(activeProject?.id!==projectId)throw Error('Project changed. Reopen Business Analyst My Work.');
- if(baIndependentWorkspaceRequests.has(projectId))throw Error('The independent BR workspace is already open.');
- baIndependentWorkspaceRequests.add(projectId);
+ if(!overviewOnly&&baIndependentWorkspaceRequests.has(projectId))throw Error('The independent BR workspace is already open.');
+ if(!overviewOnly)baIndependentWorkspaceRequests.add(projectId);
  const epoch=activationEpoch;
  const check=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed during independent BR work.');};
  try{
@@ -7465,8 +7465,8 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
   const account=require('../../ba-independent-intake').verifyIdentity(await identity());
   const key='atgvAssist.baIndependentLast.'+projectId+'.'+sha(account).slice(0,32);
   const sourceVault=new ConfluenceSourceVault({registry,projectId,config,token});
-  await require('../../ba-independent-cycle-workspace').openWorkspace({
-   vscode,dashboardPanel:dashboard,projectId,config,token,registry,identity,check,sourceVault,createImmediately,openUpload,
+  return await require('../../ba-independent-cycle-workspace').openWorkspace({
+   vscode,dashboardPanel:dashboard,projectId,config,token,registry,identity,check,sourceVault,createImmediately,openUpload,overviewOnly,openPageId,
    lastPage:context.workspaceState.get(key,''),
    remember:pageId=>context.workspaceState.update(key,pageId),
    notify:notice,
@@ -7474,7 +7474,7 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
    eligibleBAs:async()=>{check();const found=await myWorkPresence.readRoster(config,token,validProjectKey(config.get('jira.projectKey')));return baBRTransfer.candidates(found.rows);},
    ai:async(prompt,maxChars,options)=>{check();const target=await activeAiTarget();check();return aiAnswer(target,prompt,maxChars,{...options,diagnosticRole:'business-analyst',diagnostics:false});}
   });
- }finally{baIndependentWorkspaceRequests.delete(projectId);}
+ }finally{if(!overviewOnly)baIndependentWorkspaceRequests.delete(projectId);}
 }
 
 async function handleDashboardMessage(msg){
@@ -12871,6 +12871,23 @@ async function handleDashboardMessage(msg){
           run.controller.abort();
           await dashboard?.webview.postMessage({type:'discoveryImportProgress',phase:'stopping',message:'Stopping AI mapping. No partial results will be saved…'});
         }
+        break;
+      }
+      case 'baIndependentOverview':{
+        const projectId=String(msg.projectId||''),requestId=msg.requestId;
+        if(projectId!==activeProject?.id||msg.roleId!=='business-analyst')break;
+        try{
+         const result=await openIndependentBACycles(projectId,{overviewOnly:true});
+         await dashboard?.webview.postMessage({type:'baIndependentOverviewResult',projectId,requestId,...result});
+        }catch(error){
+         await dashboard?.webview.postMessage({type:'baIndependentOverviewResult',projectId,requestId,error:String(error.message||error).slice(0,400)});
+        }
+        break;
+      }
+      case 'baIndependentOpenRecord':{
+        requireOpened();
+        if(msg.projectId!==activeProject.id||msg.roleId!=='business-analyst')throw Error('Select the intended Business Analyst project.');
+        await openIndependentBACycles(activeProject.id,{openPageId:String(msg.pageId||'')});
         break;
       }
       case 'baIndependentWorkspace':{

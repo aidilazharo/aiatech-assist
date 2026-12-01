@@ -19,7 +19,14 @@ function personalLanding(rows,actor,errors=[]){
  const ready=active.filter(row=>!row.state.transfer);
  return {active,incoming,auto:!errors.length&&!incoming.length&&active.length===1&&ready.length===1?ready[0]:null};
 }
-async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,remember=async()=>{},lastPage='',notify=async()=>{}}){
+function overviewRows(rows,actor){
+ return rows.filter(r=>!r.state.archivedAt).map(r=>{
+  const s=r.state,own=s.ownerId===actor,transfer=!!s.transfer,canResume=own&&!transfer&&!s.publicationJournal;
+  return {pageId:String(r.pageId),title:s.source?.name||s.title,id:s.id,ownerId:s.ownerId,mine:own,canResume,
+   status:r.status,progress:r.progress,prepared:!!s.publicationIntent,transfer};
+ });
+}
+async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,overviewOnly=false,openPageId='',remember=async()=>{},lastPage='',notify=async()=>{}}){
  let ui;
  const actor=verifyIdentity(await identity());
  const guard=async()=>{if(ui?.closed)throw Error('BR webview closed.');check();const live=await identity();if(verifyIdentity(live)!==actor)throw Error('Account changed while opening independent BRs.');return live;};
@@ -64,6 +71,10 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  };
  const store=new CycleStore({...storeOptions,projectId:sharedId});
  const legacyStore=new CycleStore({...storeOptions,projectId});
+ if(overviewOnly){
+  const {rows,errors}=await store.list();await guard();
+  return {rows:overviewRows(rows,actor),incomplete:errors.length>0};
+ }
  ui=createBRWebview(dashboardPanel,projectId);
  const pick=ui.pick,confirm=ui.confirm,view=ui.view;
  try{
@@ -281,6 +292,13 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    }catch(error){await notify(String(error.message||error),true);if(!ui.closed)await view(String(error.message||error).slice(0,500));}
   }
  }
+ if(openPageId){
+  if(!/^\d+$/.test(String(openPageId)))throw Error('Invalid Business Requirement page.');
+  await guard();const row=await store.read(String(openPageId));await guard();
+  if(row.state.archivedAt)throw Error('This Business Requirement is archived. Refresh the overview.');
+  await workspace(row);
+  return;
+ }
  if(createImmediately){
   const row=await createBlankRecord();await notify('Business Requirement created: '+row.state.id);
   await workspace(row,false,true);
@@ -399,4 +417,4 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
  };
  activeDashboardSessions.set(panel,ui);return ui;
 }
-module.exports={openWorkspace,createBRWebview,personalLanding,closeDashboardWorkspace};
+module.exports={openWorkspace,createBRWebview,personalLanding,closeDashboardWorkspace,overviewRows};
