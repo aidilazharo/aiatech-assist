@@ -336,7 +336,7 @@ async function jiraUnassignCurrentUser(config,token,key,expectedUpdated){
 async function jiraAvailableTransitions(config, token, key) {
     validIssueKey(key);
     const res = await requestJson(`${baseAtlassian(config)}/rest/api/3/issue/${encodeURIComponent(key)}/transitions`, jiraAuth(config, token));
-    return (res.transitions || []).filter(x => /^[0-9]{1,12}$/.test(String(x.id))).map(t => ({ id: String(t.id), name: String(t.name || ''), to: String(t.to?.name || '') }));
+    return (res.transitions || []).filter(x => /^[0-9]{1,12}$/.test(String(x.id))).map(t => ({ id: String(t.id), name: String(t.name || ''), to: String(t.to?.name || ''), statusCategory: String(t.to?.statusCategory?.key || '') }));
 }
 async function jiraMove(config, token, key, transitionId, expectedUpdated) {
     validIssueKey(key);
@@ -346,6 +346,8 @@ async function jiraMove(config, token, key, transitionId, expectedUpdated) {
     const options = await jiraAvailableTransitions(config, token, key), selected = options.find(x => x.id === String(transitionId));
     if (!selected)
         throw Error('Selected Jira workflow transition is no longer available.');
+    const order=require('./jira-completion-order');
+    if (order.tracked(current) && (/^(done|indeterminate)$/i.test(selected.statusCategory)||/^(done|completed|closed|resolved|in progress|in development|testing|in review)$/i.test(selected.to))) await order.assertReady(config,token,key);
     await requestJson(`${baseAtlassian(config)}/rest/api/3/issue/${encodeURIComponent(key)}/transitions`, { ...jiraAuth(config, token), method: 'POST', data: { transition: { id: selected.id } } });
     return { key, transition: selected.name, status: selected.to };
 }

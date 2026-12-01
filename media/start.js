@@ -1887,6 +1887,8 @@ function renderBAJiraInventory(){
  root.classList.add('ba-jira-project-table','atgv-jira-common-table');
  $('baJiraInventoryTitle').textContent='All Jira Project Items'+(key?' · '+key:'');
  $('baJiraInventoryRefresh').disabled=!activeId||!key||jiraInventoryRunning;
+ let orderButton=$('baCompletionOrder');if(!orderButton){orderButton=document.createElement('button');orderButton.id='baCompletionOrder';orderButton.type='button';orderButton.className='secondary';orderButton.textContent='Create Completion Order with AI';$('baJiraInventoryRefresh').after(orderButton);orderButton.addEventListener('click',()=>send('baCompletionOrder'));}
+ const missing=jiraInventoryItems.filter(row=>/^(br|business requirements?|epic|features?|(?:user )?stor(?:y|ies)|tasks?|sub[- ]?tasks?)$/i.test(row.type||'')&&!(row.labels||[]).some(l=>/^[A-Z][1-9][0-9]{0,3}$/.test(l)));orderButton.hidden=!missing.length;orderButton.disabled=!activeId||!key||jiraInventoryRunning||!jiraInventoryLoaded||jiraInventoryTruncated;orderButton.title=missing.length+' Jira items need a completion-order label';
  const hasDeleted=!!(brState?.deletedRequirements||[]).some(t=>t.remoteRecordsPreserved===true&&Array.isArray(t.jiraIssues)&&t.jiraIssues.some(i=>i.key));
  $('baReviewDeletedJira').classList.toggle('hidden',!hasDeleted);$('baReviewDeletedJira').disabled=!activeId||!key||jiraInventoryRunning;
  if(!activeId||!key){statusNode.textContent='Configure and test the Jira Project Key using the Jira card on Overview to list issues.';}
@@ -3804,7 +3806,7 @@ function syncBrDeliveryGate(){
 function matchingDeveloperBrTickets(){
  if(!developerBrSelected)return [];
  const br=developerBrSelected.toUpperCase();
- return developerAssignedMine.filter(item=>item.taskRole==='software-developer'&&item.brId===br);
+ return developerAssignedMine.filter(item=>item.taskRole==='software-developer'&&item.brId===br&&item.completionBlocked===false);
 }
 function syncDeveloperBrJira(){
  const linked=matchingDeveloperBrTickets();const select=$('developerBrJiraSelect');
@@ -4283,10 +4285,11 @@ function showDeveloperAssignedTickets(items){
  $('developerTaskStatus').textContent=mine.length?`${mine.length} Developer task(s) assigned to you.`:'No BR assigned to you. Use Assign My Role Tasks in the Jira register after stack approval.';
  for(const item of mine){
   const option=document.createElement('option');option.value=item.key;
-  option.textContent=`${item.key} · ${item.summary||'Untitled Jira issue'} · ${item.status||'Unknown'}`;
+  option.textContent=`${item.completionOrder||'Missing order'} · ${item.key} · ${item.summary||'Untitled Jira issue'} · ${item.status||'Unknown'}${item.completionBlocked?' · Blocked':''}`;
+  option.disabled=item.completionBlocked!==false;option.title=(item.completionBlockers||[]).join('; ');
   root.append(option);
  }
- const keep=mine.some(item=>item.key===developerSelectedTicket);
+ const keep=mine.some(item=>item.key===developerSelectedTicket&&item.completionBlocked===false);
  if(!keep){
   developerSelectedTicket='';developerTaskInfo=null;developerArtifactInfo=null;developerArtifactDirty=false;
   developerAiBusy=false;$('developerTaskRefresh').disabled=false;$('developerAiDraftPanel').classList.add('hidden');
@@ -4303,6 +4306,7 @@ $('developerAssignedTickets').addEventListener('change',()=>{
  else{root.value=developerSelectedTicket||'';}
 });
 function selectDeveloperTicket(key){
+ if(roleJiraItems.find(row=>row.key===key)?.completionBlocked!==false)return;
  if(!/^([A-Z][A-Z0-9]{1,19}-[1-9][0-9]*)$/.test(String(key||'')))return;
  if(developerArtifactDirty){$('developerArtifactMessage').textContent='Save or close the current artifact before switching tickets.';return;}
  developerSelectedTicket=key;developerTaskInfo=null;developerArtifactInfo=null;developerTaskLoading=true;
@@ -4502,6 +4506,7 @@ function renderRoleJiraIssues(items,incomplete=false){
  ATGVDataTables.mount(root,rows,[
   {key:'key',label:'Jira ID',render:item=>{const btn=document.createElement('button');btn.type='button';btn.className='jira-issue-inline-link';btn.textContent=item.key;btn.title='View Jira '+item.key+' details';btn.addEventListener('click',()=>openJiraIssueModal(item.key));return btn;}},
   {key:'issueType',label:'Type'},
+  {key:'completionOrder',label:'Order',render:item=>{const el=document.createElement('span');el.textContent=item.completionOrder||'—';el.title=(item.completionBlockers||[]).join('; ');return el;}},
   {key:'brLabel',label:'Business Requirement',render:renderBRLink},
   {key:'brStatus',label:'BR Approval',render:item=>item.publishedApproval?'Approved & Published':item.brStatus||'—'},
   {key:'roleName',label:'Role'},
@@ -4520,10 +4525,11 @@ function renderRoleJiraIssues(items,incomplete=false){
    const parentScope=raw.find(row=>row.brRoot&&row.brId===item.brId)?.roleScopes?.[selectedRole];
    const individual=!item.brRoot&&item.roleMappingVerified&&item.taskRole===selectedRole&&!!item.brId&&!parentScope?.persistent;
    const releaseAllowed=/^(open|to do|todo|backlog|new|ready)$/i.test(String(item.status||''));
-   const claimAllowed=!/^(done|closed|resolved|cancelled|canceled|completed)$/i.test(String(item.status||''));
-   btn.textContent=!item.brRoot?(individual&&item.mine?'Release Task':individual&&item.unassigned?'Assign to Me':'View Only'):item.mine?'Release My Role Tasks':item.unassigned?'Assign My Role Tasks':'Assigned to Other / unavailable';
+   const claimAllowed=item.completionBlocked===false&&!/^(done|closed|resolved|cancelled|canceled|completed)$/i.test(String(item.status||''));
+   btn.textContent=!item.brRoot?(individual&&item.mine?'Release Task':individual&&item.unassigned?'Take Task':'View Only'):item.mine?'Release My Role Tasks':item.unassigned?'Assign My Role Tasks':'Assigned to Other / unavailable';
    btn.disabled=developerBrAssignmentBusy||developerBrBusy||(item.brRoot?(!item.mine&&!item.unassigned):!individual||!(item.mine&&releaseAllowed||item.unassigned&&claimAllowed));
-   btn.title=item.brRoot?'This action covers '+(roleScope?.count||0)+' mapped tasks for the selected role in '+item.brId+'; BR ownership remains even without tasks. Shared parents and other roles are unchanged.':'Use the BR row to assign tasks for the selected role.';
+   if(!item.brRoot&&item.completionBlocked&&item.unassigned)btn.textContent='Blocked';
+   btn.title=!item.brRoot&&item.completionBlocked?(item.completionBlockers||[]).join('; '):item.brRoot?'This action covers '+(roleScope?.count||0)+' mapped tasks for the selected role in '+item.brId+'; BR ownership remains even without tasks. Shared parents and other roles are unchanged.':'Use the BR row to assign tasks for the selected role.';
    btn.setAttribute('aria-label',!item.brRoot?`View ${item.key}`:item.mine?`Release my role tasks for ${item.key}`:`Assign my role tasks for ${item.key}`);
    btn.addEventListener('click',()=>{
     if(developerBrAssignmentBusy||developerBrBusy||btn.disabled)return;
@@ -9632,6 +9638,7 @@ window.addEventListener('message',event=>{
  }
  if(msg.type==='roleJiraIssueDetails'&&(!msg.projectId||msg.projectId===activeId)&&msg.key===jiraModalKey&&msg.requestId===jiraModalRequest){renderJiraIssueModal(msg.value);}
  if(msg.type==='roleJiraIssueDetailsError'&&msg.key===jiraModalKey&&msg.requestId===jiraModalRequest){$('jiraIssueModalReload').disabled=false;$('jiraIssueModalBody').textContent='Unable to load Jira ticket: '+(msg.message||'Retry or check Jira permissions.');$('jiraIssueModalSubtitle').textContent='Request failed';}
+ if(msg.type==='completionOrderPublished'&&msg.projectId===activeId){$('baJiraInventoryRefresh')?.click();loadRoleJiraIssues(true);}
  if(msg.type==='roleJiraIssues'&&msg.projectId===activeId&&msg.requestId===roleJiraRequest){roleJiraLoading=false;roleJiraLoaded=true;if(msg.register){roleBrState=msg.register;developerBrSyncWarnings=msg.brSyncWarnings||[];}renderRoleJiraIssues(msg.items,msg.incomplete);if(msg.cached)$('roleJiraStatus').textContent='Cached SQLite data · '+Math.floor((Number(msg.cacheAge)||0)/1000)+'s since sync · '+$('roleJiraStatus').textContent;if(roleJiraRefreshAfterSave){roleJiraRefreshAfterSave=false;loadRoleJiraIssues(true);}}
  if(msg.type==='developerTaskDetail'&&msg.projectId===activeId)renderDeveloperTaskDetail(msg.value);
  if(msg.type==='developerArtifactLoaded'&&msg.projectId===activeId)renderDeveloperArtifact(msg.value);
