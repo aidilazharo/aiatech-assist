@@ -284,7 +284,7 @@ button:focus-visible{outline:2px solid var(--vscode-focusBorder,#649ed2);outline
 #workView .architect-simple-fields label.architect-stack-picker{flex:0 1 410px;max-width:410px;min-width:180px;margin:0}
 #workView .architect-simple-fields select,#workView .architect-simple-fields button{height:33px;min-height:33px;padding:6px 10px;font-size:11px}
 #workView .architect-gated-progress{gap:6px}
-#workView .architect-stepper{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:start;gap:0;margin:2px 0 5px}
+#workView .architect-stepper{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:0;margin:2px 0 5px}
 #workView .architect-stepper>span{display:flex;position:relative;align-items:center;justify-content:center;flex-direction:column;gap:5px;text-align:center;min-width:0;font-size:10px;font-weight:650;color:#a7abb1;isolation:isolate}
 #workView .architect-stepper>span::before{content:attr(data-number);display:flex;align-items:center;justify-content:center;width:27px;height:27px;border:1px solid #636871;border-radius:50%;background:#3a3e45;color:#d0d4da;font-size:12px;font-weight:750;z-index:1}
 #workView .architect-stepper>span:not(:last-child)::after{content:"";position:absolute;top:13px;left:calc(50% + 14px);width:calc(100% - 28px);height:3px;background:#666b72;z-index:0}
@@ -3492,3 +3492,12 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #issueReportModal{width:min(480px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;padding:20px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background));color:var(--vscode-foreground);border:1px solid var(--vscode-panel-border);border-radius:8px;}
 #issueReportModal::backdrop{background:rgba(0,0,0,.55);}
 #issueReportModal label{display:block;margin:12px 0 5px;font-weight:600;}#issueReportModal select,#issueReportModal textarea{width:100%;}#issueReportModal textarea{min-height:90px;resize:vertical;}#issueReportModal .actions{display:flex;justify-content:flex-end;gap:8px;}#issueReportStatus[data-error="true"]{color:var(--vscode-errorForeground);}
+
+/* Three stack milestones occupy the entire progress area; rotate the active ring. */
+#workView #architectBootstrap .architect-gated-progress{width:100%;max-width:none;min-width:0;align-self:stretch;justify-self:stretch;grid-template-columns:minmax(0,1fr)}
+#workView #architectBootstrap .architect-stepper{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;max-width:none;gap:0}
+#workView #architectBootstrap #architectStackProgress{width:100%;max-width:none;min-width:0;justify-self:stretch}
+#workView #architectBootstrap .architect-stepper>span.current::before{animation:atgvStackRingRotate .95s linear infinite;box-shadow:none;border-color:#297fc8;border-top-color:#a5d8ff;border-right-color:#a5d8ff}
+/* Rotate the highlight, not the milestone number. */
+@keyframes atgvStackRingRotate{0%,100%{border-top-color:#a5d8ff;border-right-color:#297fc8;border-bottom-color:#297fc8;border-left-color:#297fc8}25%{border-top-color:#297fc8;border-right-color:#a5d8ff;border-bottom-color:#297fc8;border-left-color:#297fc8}50%{border-top-color:#297fc8;border-right-color:#297fc8;border-bottom-color:#a5d8ff;border-left-color:#297fc8}75%{border-top-color:#297fc8;border-right-color:#297fc8;border-bottom-color:#297fc8;border-left-color:#a5d8ff}}
+@media(prefers-reduced-motion:reduce){#workView #architectBootstrap .architect-stepper>span.current::before{animation:none!important}}
