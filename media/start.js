@@ -10934,10 +10934,17 @@ function renderBAIndependentOverview(m){
  for(const item of rows){
   const card=document.createElement('details');card.className='ba-completed-br-section ba-document-group';card.open=false;
   const heading=brElement('summary','ba-completed-br-heading ba-document-group-heading');
-  const title=brElement('span','ba-document-group-copy');title.append(brElement('strong','ba-completed-br-title',item.title),brElement('span','ba-document-group-owner',(item.mine?'My BR':'Read-only')+' · '+(item.prepared?'Preparation complete · publication pending':item.status)+' · '+item.progress+'%'));
+  const percent=Math.max(0,Math.min(100,Number(item.progress)||0));
+  const title=brElement('span','ba-document-group-copy');
+  const name=String(item.title||'New Business Requirements');
+  title.title=name;
+  const reference=String(item.id||item.pageId||'');
+  const suffix=reference?' · '+reference.slice(-8):'';
+  title.append(brElement('strong','ba-completed-br-title',name),brElement('span','ba-document-group-owner',(item.mine?'My BR':'Read-only')+' · '+(item.prepared?'Preparation complete · publication pending':item.status||'Upload')+' · '+percent+'%'+suffix));
+  const progress=document.createElement('progress');progress.className='ba-overview-row-progress';progress.max=100;progress.value=percent;progress.setAttribute('aria-label',name+' saved progress');
   const button=brElement('button','secondary',item.canResume?'Resume':'View BR');button.type='button';button.dataset.brOverviewOpen='true';button.disabled=!!atgvIndependentBRSession;
   button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();if(button.disabled||view!=='baOverview'||activeId!==m.projectId)return;send('baIndependentOpenRecord',{projectId:m.projectId,roleId:'business-analyst',pageId:item.pageId});});
-  heading.append(title,button);card.append(heading);
+  heading.append(title,button,progress);card.append(heading);
   const body=brElement('div','ba-completed-br-body');body.append(brElement('p','muted',item.id+' · '+(item.transfer?'Ownership transfer pending':item.status)));card.append(body);root.append(card);
  }
 }
