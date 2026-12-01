@@ -842,11 +842,29 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
 /* A waiting BR stage is selected but not processing. */
 #discoveryView[data-independent-mode="workflow"] #baAutoSteps li[data-state="manual"]>span::before{content:none!important;animation:none!important}
 
-/* Keep distinct BR overview cards separated, including across list boundaries. */
-#baDocumentGroupsSection #baIndependentOverviewList,
-#baDocumentGroupsSection #baDocumentGroupsList{gap:12px}
-#baDocumentGroupsSection #baIndependentResumePanel:not([hidden]) + #baIndependentOverviewList:not(:empty),
-#baDocumentGroupsSection #baIndependentOverviewList:not(:empty) + #baDocumentGroupsList:not(:empty),
-#baDocumentGroupsSection #baIndependentResumePanel:not([hidden]) + #baIndependentOverviewList:empty + #baDocumentGroupsList:not(:empty){margin-top:12px}
-#baDocumentGroupsSection #baIndependentOverviewList:empty,
-#baDocumentGroupsSection #baDocumentGroupsList:empty{display:none}
+/* BR overview: one layout owns spacing across the resume, draft and published lists.
+   Keep both accordion styles aligned without constraining expanded content. */
+#workView #baDocumentGroupsSection:not(.hidden):not([hidden]){
+ display:grid;grid-template-columns:minmax(0,1fr);row-gap:12px;align-items:start;
+}
+#workView #baDocumentGroupsSection>.ba-jira-inventory-heading,
+#workView #baDocumentGroupsSection>.ba-overview-toolbar,
+#workView #baDocumentGroupsSection>#baIndependentResumePanel,
+#workView #baDocumentGroupsSection>#baIndependentOverviewList,
+#workView #baDocumentGroupsSection>#baDocumentGroupsList{margin:0;min-width:0}
+#workView #baDocumentGroupsSection>:is(#baIndependentOverviewList,#baDocumentGroupsList){
+ display:grid;grid-template-columns:minmax(0,1fr);gap:12px;width:100%;max-width:none;
+}
+#workView #baDocumentGroupsSection>:is(#baIndependentOverviewList,#baDocumentGroupsList):empty,
+#workView #baDocumentGroupsSection>[hidden]{display:none!important}
+#workView #baDocumentGroupsSection :is(#baIndependentOverviewList,#baDocumentGroupsList)>.ba-document-group,
+#workView #baDocumentGroupsSection>#baIndependentResumePanel{
+ box-sizing:border-box;width:100%;max-width:none;margin:0;padding:0;border-radius:8px;
+}
+#workView #baDocumentGroupsSection :is(#baIndependentOverviewList,#baDocumentGroupsList)>.ba-document-group>.ba-document-group-heading,
+#workView #baDocumentGroupsSection>#baIndependentResumePanel>.ba-document-group-heading{
+ box-sizing:border-box;width:100%;min-height:64px;margin:0;padding:8px 12px;align-items:center;
+}
+#workView #baDocumentGroupsSection #baDocumentGroupsList .ba-document-group-transfer{
+ flex:0 0 32px;width:32px;min-width:32px;height:32px;min-height:32px;padding:0;
+}
