@@ -729,11 +729,8 @@ function html(webview,{resumeLibrary=false}={}){
         <div id="architectStackProgress" class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Technology stack requirements progress"><div id="architectStackProgressFill" class="progress-fill" style="width:0%"></div></div>
         <div class="architect-progress-description"><p id="architectStackProgressText" class="muted">Choose a stack to begin · 0%</p><p id="architectStackSummary" class="muted"></p></div>
       </div>
-      <div class="architect-simple-fields"><label for="architectStackSelect" class="architect-stack-picker"><span class="sr-only">Technology stack</span><select id="architectStackSelect" aria-label="Project technology stack"><option value="">Choose a technology stack</option></select></label><button id="architectSaveStack" type="button">Save Stack</button><button id="architectPublishLocalStack" type="button" class="secondary hidden" disabled>Publish to GitHub</button><button id="architectStopInstall" type="button" class="secondary" disabled>Stop Install</button><details class="atgv-stack-more"><summary>More actions</summary><div class="atgv-stack-more-items"><button id="architectResetStack" type="button" class="secondary">Reset Tech Stack</button><button id="architectReviewGitChanges" type="button" class="secondary">Review Git Changes</button><button type="button" id="architectDownloadUnifiedLog" class="secondary atgv-icon-only" disabled aria-label="Download unified technology stack diagnostic log" title="Download full Technology Stack activity from Save Stack onward"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-4-4 4 4 4-4M5 17v4h14v-4"/></svg></button><button type="button" id="architectDownloadDependencyHistory" class="secondary">Download Dependency History</button><button id="architectCheckStackUpdates" type="button" class="secondary">Check Updates</button><button id="architectPullStackUpdates" type="button" class="secondary" disabled>Pull &amp; Update</button><button id="architectScanProjectFolders" type="button" class="secondary" title="Scan project repository folders and select a checkout">Scan Folder</button></div></details></div>
-      <div id="architectCustomPanel" class="architect-custom-panel hidden" aria-label="Custom Stack existing application">
-        <!-- Retain status and branch elements for existing runtime handlers, but remove them from the visible workflow. -->
-        <div hidden class="hidden atgv-custom-internal" aria-hidden="true">
-        <div class="architect-custom-heading"><strong>Custom Stack · Existing Repository</strong><span class="muted">One-click scan, local fix branch, dependencies and mock preview</span></div>
+      <div class="architect-simple-fields"><label for="architectStackSelect" class="architect-stack-picker"><span class="sr-only">Technology stack</span><select id="architectStackSelect" aria-label="Project technology stack"><option value="">Choose a technology stack</option></select></label><button id="architectSaveStack" type="button">Save Stack</button><button id="architectPublishLocalStack" type="button" class="secondary hidden" disabled>Publish to GitHub</button><button id="architectStopInstall" type="button" class="secondary" disabled>Stop Install</button><details class="atgv-stack-more"><summary>More actions</summary><div class="atgv-stack-more-items"><button id="architectResetStack" type="button" class="secondary">Reset Tech Stack</button><button id="architectReviewGitChanges" type="button" class="secondary">Review Git Changes</button><button type="button" id="architectDownloadDependencyHistory" class="secondary">Download Dependency History</button><button id="architectCheckStackUpdates" type="button" class="secondary">Check Updates</button><button id="architectPullStackUpdates" type="button" class="secondary" disabled>Pull &amp; Update</button><button id="architectScanProjectFolders" type="button" class="secondary" title="Scan project repository folders and select a checkout">Scan Folder</button></div></details><button type="button" id="architectDownloadUnifiedLog" class="secondary atgv-icon-only" disabled aria-label="Download unified technology stack diagnostic log" title="Download full Technology Stack activity from Save Stack onward"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-4-4 4 4 4-4M5 17v4h14v-4"/></svg></button></div>
+      <div hidden class="hidden" aria-hidden="true">
         <p id="architectCustomStatus" class="muted" role="status" aria-live="polite">Install &amp; Run scans the repository, commits isolated local mock fixes, installs dependencies and starts the synthetic preview.</p>
         <div id="architectCustomRuntime" class="atgv-custom-runtime" data-state="unknown" role="status" aria-live="polite" aria-label="Custom Stack application runtime status">
           <span class="atgv-custom-runtime-indicator" aria-hidden="true"></span>
@@ -744,31 +741,16 @@ function html(webview,{resumeLibrary=false}={}){
           <button id="architectCustomOpenBackend" class="secondary" type="button" disabled>Open Backend</button>
         </div>
         <div class="atgv-custom-branch-row"><label for="architectCustomBranch">Local Git branch<select id="architectCustomBranch" aria-label="Custom Stack local Git branch"></select></label><button id="architectCustomSwitchBranch" class="secondary" type="button" disabled>Switch Branch</button><span id="architectCustomBranchStatus" class="muted" role="status"></span></div>
-        </div>
-        <div class="architect-custom-controls">
-          <div hidden class="hidden atgv-custom-internal" aria-hidden="true">
+
           <label for="architectCustomTarget">Detected application<select id="architectCustomTarget" aria-label="Detected custom application"></select></label>
           <label for="architectCustomMode">Run mode<select id="architectCustomMode"><option value="auto" selected>Automatic</option><option value="live">Real frontend + backend</option><option value="preview">Frontend + mock API</option></select></label>
           <label for="architectCustomPreviewUrl">Frontend URL<input id="architectCustomPreviewUrl" type="url" spellcheck="false" value="http://127.0.0.1:5173/" placeholder="http://127.0.0.1:5173/"></label>
           <button id="architectCustomScan" class="secondary" type="button">Scan Repository</button>
-          </div>
+
           <button id="architectCustomPull" class="secondary hidden" type="button" disabled>Pull Repository</button>
-          <button id="architectCustomRun" type="button" disabled>Install &amp; Run</button>
           <button id="architectCustomMockRun" class="secondary hidden" type="button" disabled title="Launch a local Vite UI with simulated login and read-only API responses">Run Mock Preview</button>
           <button id="architectCustomStop" class="secondary hidden" type="button" disabled>Stop</button>
-        </div>
-        <div id="architectCustomAiWave" class="atgv-custom-ai-low-wave hidden" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
-        <ol id="architectCustomSteps" class="atgv-custom-steps" aria-label="Install and Run stages">
-          <li data-step="1">Scan repository</li>
-          <li data-step="2">Create local branch</li>
-          <li data-step="3">Update code &amp; commit</li>
-          <li data-step="4">Install dependencies</li>
-          <li data-step="5">Start frontend &amp; backend</li>
-          <li data-step="6">Verify preview</li>
-        </ol>
-        <div id="architectCustomActions" class="atgv-custom-actions hidden" role="group" aria-label="Recommended Custom Stack actions"></div>
-        <div id="architectCustomFindings" class="atgv-custom-findings" aria-label="Repository analysis findings" role="status"></div>
-        <p id="architectCustomDetails" class="muted">Select Custom Stack and press Install &amp; Run to scan, prepare and start a local synthetic preview.</p>
+        <div id="architectCustomActions"></div><div id="architectCustomFindings"></div>
       </div>
       <div id="architectRequiredComponents" class="architect-required-components hidden" aria-label="Required technology stack components">
         <div class="architect-requirement-heading">

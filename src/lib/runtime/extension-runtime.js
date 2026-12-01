@@ -9609,6 +9609,10 @@ async function handleDashboardMessage(msg){
             if(!/^http:\/\/(?:127\.0\.0\.1|localhost):[0-9]+\/$/.test(frontend))
               throw Error('Refusing to open an API endpoint; a verified frontend URL is required.');
             await vscode.env.openExternal(vscode.Uri.parse(frontend)).catch(error=>report('Custom Stack frontend browser: '+error.message));
+            if(result.apiUrl&&activeProject?.id===projectId){
+              try{const backend=stack.loopbackPreview(result.apiUrl);const response=await fetch(backend,{redirect:'manual',signal:AbortSignal.timeout(2500)});if(!response.ok)throw Error('HTTP '+response.status);await vscode.env.openExternal(vscode.Uri.parse(backend));}
+              catch(error){report('Custom Stack backend browser: '+error.message);}
+            }
             await dashboard?.webview.postMessage({type:'architectCustomRunResult',projectId,value:result});
           }
           await recordStackActivity(projectId,'Install & Run / complete','Verified frontend: '+result.frontendUrl+'; local branch '+result.branch+'.');

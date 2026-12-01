@@ -3647,3 +3647,6 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 
 /* Embed PM's shared circular workflow directly under the cockpit title without a second panel. */
 #workView.role-pm-dashboard #pmDailyCockpit > .role-overview{display:block!important;width:100%;min-width:0;box-sizing:border-box;margin:14px 0 16px;padding:0;border:0;border-radius:0;background:transparent}
+
+/* Stack diagnostics stay accessible at the far right, outside More actions. */
+#workView .architect-simple-fields #architectDownloadUnifiedLog{margin-left:auto;flex:0 0 34px;align-self:flex-start;display:inline-flex;align-items:center;justify-content:center}

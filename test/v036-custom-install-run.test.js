@@ -116,20 +116,20 @@ test('Dirty checkout and an unsupported target fail before any branch modificati
   assert.equal(workflow.isPending(root),false);
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
-test('Consolidated UI keeps only one visible Install & Run execution control',async()=>{
+test('Save Stack is the single visible Custom Stack execution control',async()=>{
  const html=await fs.readFile(path.join(__dirname,'../src/lib/webview/dashboard-html.js'),'utf8');
  const ui=await fs.readFile(path.join(__dirname,'../media/start.js'),'utf8');
  const host=await fs.readFile(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
- assert.match(html,/id="architectCustomSteps"/);
- assert.match(html,/id="architectCustomAiWave"/);
+ assert.doesNotMatch(html,/id="architectCustomSteps"|id="architectCustomAiWave"|id="architectCustomPanel"/);
  // Scan is discovery-only; keep it visible while execution stays consolidated.
  assert.match(html,/id="architectCustomScan" class="secondary" type="button">Scan Repository<\/button>/);
- assert.equal((html.match(/id="architectCustomRun"/g)||[]).length,1);
- assert.match(html,/id="architectCustomRun" type="button" disabled>Install &amp; Run<\/button>/);
+ assert.doesNotMatch(html,/id="architectCustomRun"/);
+ assert.match(html,/id="architectSaveStack"/);
  assert.match(ui,/send\('architectCustomScan',\{projectId:activeId,scanId:\+\+architectCustomScanSequence\}\)/);
  for(const id of ['architectCustomPull','architectCustomMockRun','architectCustomStop'])
   assert.match(html,new RegExp('id="'+id+'" class="secondary hidden"'));
- assert.match(ui,/singleRun\.textContent=stopMode\?'Stop':'Install & Run'/);
+ assert.match(ui,/architectRunAfterSaveProject===m\.projectId/);
+ assert.match(ui,/function startSavedCustomStack\(\)/);
  assert.match(ui,/send\('architectCustomInstallRun'/);
  assert.match(host,/case 'architectCustomInstallRun':\{/);
  assert.match(host,/workflow\.cancel\(root\)/);
