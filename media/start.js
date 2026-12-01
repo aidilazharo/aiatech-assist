@@ -1888,7 +1888,7 @@ function renderBAJiraInventory(){
  $('baJiraInventoryTitle').textContent='All Jira Project Items'+(key?' · '+key:'');
  $('baJiraInventoryRefresh').disabled=!activeId||!key||jiraInventoryRunning;
  let orderButton=$('baCompletionOrder');if(!orderButton){orderButton=document.createElement('button');orderButton.id='baCompletionOrder';orderButton.type='button';orderButton.className='secondary';orderButton.textContent='Create Completion Order with AI';$('baJiraInventoryRefresh').after(orderButton);orderButton.addEventListener('click',()=>send('baCompletionOrder'));}
- const missing=jiraInventoryItems.filter(row=>/^(br|business requirements?|epic|features?|(?:user )?stor(?:y|ies)|tasks?|sub[- ]?tasks?)$/i.test(row.type||'')&&!(row.labels||[]).some(l=>/^[A-Z][1-9][0-9]{0,3}$/.test(l)));orderButton.hidden=!jiraInventoryItems.some(row=>/^(br|business requirements?|epic|features?|(?:user )?stor(?:y|ies)|tasks?|sub[- ]?tasks?)$/i.test(row.type||''));orderButton.textContent=missing.length?'Create Completion Order with AI':'Review Completion Order';orderButton.disabled=!activeId||!key||jiraInventoryRunning||!jiraInventoryLoaded||jiraInventoryTruncated;orderButton.title=missing.length?missing.length+' Jira items need a completion-order label':'Validate existing sequential delivery phases';
+ const missing=jiraInventoryItems.filter(row=>/^(br|business requirements?|epic|features?|(?:user )?stor(?:y|ies)|tasks?|sub[- ]?tasks?)$/i.test(row.type||'')&&(!(row.labels||[]).some(l=>/^BR-[0-9]{3,8}-[A-Z][1-9][0-9]{0,3}$/.test(l))||(row.labels||[]).some(l=>/^[A-Z][1-9][0-9]{0,3}$/.test(l))));orderButton.hidden=!jiraInventoryItems.some(row=>/^(br|business requirements?|epic|features?|(?:user )?stor(?:y|ies)|tasks?|sub[- ]?tasks?)$/i.test(row.type||''));orderButton.textContent=missing.length?'Create Completion Order with AI':'Review Completion Order';orderButton.disabled=!activeId||!key||jiraInventoryRunning||!jiraInventoryLoaded||jiraInventoryTruncated;orderButton.title=missing.length?missing.length+' Jira items need a BR-prefixed completion-order label or migration':'Validate chronological BR sequence and delivery phases';
  const hasDeleted=!!(brState?.deletedRequirements||[]).some(t=>t.remoteRecordsPreserved===true&&Array.isArray(t.jiraIssues)&&t.jiraIssues.some(i=>i.key));
  $('baReviewDeletedJira').classList.toggle('hidden',!hasDeleted);$('baReviewDeletedJira').disabled=!activeId||!key||jiraInventoryRunning;
  if(!activeId||!key){statusNode.textContent='Configure and test the Jira Project Key using the Jira card on Overview to list issues.';}
@@ -1897,7 +1897,7 @@ function renderBAJiraInventory(){
  else if(jiraInventoryRunning){statusNode.textContent='Loading Jira '+key+' · '+jiraInventoryItems.length+' issues received; more pages may follow…';}
  else if(jiraInventoryLoaded){statusNode.textContent=jiraInventoryItems.length+' Jira items from '+key+(jiraInventoryTruncated?' · 20,000-item safety limit reached.':' · Search complete.');}
  else {statusNode.textContent='Loading Jira project '+key+'…';}
- if(jiraInventoryLoaded&&missing.length&&!jiraInventoryTruncated)statusNode.textContent+=' · '+missing.length+' missing completion-order labels. Select Create Completion Order with AI.';
+ if(jiraInventoryLoaded&&missing.length&&!jiraInventoryTruncated)statusNode.textContent+=' · '+missing.length+' missing or legacy completion-order labels. Select Create Completion Order with AI.';
  const brPicker=$('baJiraBrFilter'),oldBr=brPicker.value;
  const inScope=jiraInventoryProject===activeId&&jiraInventoryKey===key;
  const allGroups=activeId?ATGVCompletedBRHistory.group(completedBARecords()):[];
@@ -1951,7 +1951,7 @@ function renderBAJiraInventory(){
   return cell;
  };
  baJiraTableInstance=ATGVDataTables.mount(root,rows,[
-  {key:'brLabel',label:'Business Requirement',render:brCell},{key:'key',label:'Jira key',render:keyLink},{key:'type',label:'Type'},{key:'completionOrder',label:'Order',render:item=>(item.labels||[]).filter(l=>/^[A-Z][1-9][0-9]{0,3}$/.test(l)).join(', ')||'—'},
+  {key:'brLabel',label:'Business Requirement',render:brCell},{key:'key',label:'Jira key',render:keyLink},{key:'type',label:'Type'},{key:'completionOrder',label:'Order',render:item=>(item.labels||[]).filter(l=>/^BR-[0-9]{3,8}-[A-Z][1-9][0-9]{0,3}$/.test(l)).join(', ')||'—'},
   {key:'summary',label:'Summary'},{key:'roleName',label:'Role'},{key:'assignee',label:'Assignee',render:item=>item.assignee||'Unassigned'},{key:'priority',label:'Priority',render:item=>item.priority||'—'},{key:'status',label:'Status',render:item=>{
     const el=document.createElement('span');el.textContent=item.status||'Unknown';
     if(String(item.type||'').toLowerCase()==='epic'){
@@ -2144,7 +2144,7 @@ function renderPMDashboard(){
  if(typeof ATGVDataTables==='undefined'){grid.textContent='Jira DataTables are unavailable.';return;}
  if(pmJiraTableInstance){pmJiraTableInstance.setRows(matches);return;}
  pmJiraTableInstance=ATGVDataTables.mount(grid,matches,[
-  {key:'brLabel',label:'Business Requirement',render:renderBRLink},{key:'key',label:'Jira key',render:pmJiraLink},{key:'type',label:'Type'},{key:'completionOrder',label:'Order',render:item=>(item.labels||[]).filter(l=>/^[A-Z][1-9][0-9]{0,3}$/.test(l)).join(', ')||'—'},
+  {key:'brLabel',label:'Business Requirement',render:renderBRLink},{key:'key',label:'Jira key',render:pmJiraLink},{key:'type',label:'Type'},{key:'completionOrder',label:'Order',render:item=>(item.labels||[]).filter(l=>/^BR-[0-9]{3,8}-[A-Z][1-9][0-9]{0,3}$/.test(l)).join(', ')||'—'},
   {key:'summary',label:'Summary'},{key:'roleName',label:'Role'},{key:'assignee',label:'Assignee',render:item=>item.assignee||'Unassigned'},
   {key:'priority',label:'Priority',render:item=>item.priority||'—'},{key:'status',label:'Status'},
   {key:'dueDate',label:'Due Date',render:item=>item.dueDate||'—'},

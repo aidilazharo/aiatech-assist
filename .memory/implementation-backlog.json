@@ -826,6 +826,21 @@
       ]
     },
     {
+      "id": "BR-ORDER-001",
+      "priority": "P1",
+      "area": "Jira cross-role BR sequencing",
+      "title": "Verify BR-prefixed chronological completion order across real Jira projects",
+      "status": "verification_pending",
+      "acceptance": [
+        "Verify live BA-approved migration and remote label readback across independent documents, Jira hierarchy variants and concurrent users; test role selection/start/completion and aggregate root closure.",
+        "Verify remaining legacy whole-BR paths and external Jira workflow validators, orphan reconciliation, and full regression/VSIX build; maintain chronological anchors when BRs are retired or removed."
+      ],
+      "dependsOn": [],
+      "sources": [
+        "2026-12-01 user request: BR-001-A1 labels and first-created BR completed before later BRs"
+      ]
+    },
+    {
       "id": "ARCH-001",
       "priority": "P2",
       "area": "engineering",

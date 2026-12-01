@@ -12,6 +12,11 @@
       "id": "BR-DOCUMENT-TRANSFER-0001",
       "status": "accepted",
       "decision": "Transfer BR on a document title panel means transfer every published BR created under the same verified original document to one registered BA, never individual BR selection. Verify complete membership and ownership before writes; preserve creators, child assignees and unrelated documents. Reject incomplete or unverified scopes."
+    },
+    {
+      "id": "BR-COMPLETION-ORDER-0001",
+      "status": "accepted",
+      "decision": "Completion-order labels use BR-001-A1 format: project-wide chronological BR sequence anchored to actual Jira root identity and creation timestamp, followed by independent sequential phase and item order. All earlier BR items, including aggregate root, must be Done before subsequent BR work starts or completes; reopening earlier work blocks later work. Aggregate parents finish after children. BA-approved AI migration replaces legacy bare order labels only, retaining unrelated Jira labels and existing valid qualified labels. Do not infer ambiguous BR links or renumber existing anchors."
     }
   ]
 }
