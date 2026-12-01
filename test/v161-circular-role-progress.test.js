@@ -28,3 +28,11 @@ test('each standard and optional SDLC role has configured step plan',()=>{
  const expected=['business-analyst','product-owner','project-manager','solution-architect','ux-designer','software-developer','qa-engineer','uat-tester','release-manager','operations-support','security-engineer','data-engineer','scrum-master','technical-writer','technical-lead','business-owner','ai-ml-engineer','compliance-officer'];
  for(const id of expected){const plan=plans.getPlan({id,tasks:[]});assert.ok(plan.length>=3&&plan.length<=4,id);for(const step of plan)assert.ok(step.title&&step.requiredCount>0,id);}
 });
+
+test('shared rotating arc covers active role, BA, UX, architecture and developer stages without rotating labels',()=>{
+ const shared=fs.readFileSync(path.join(root,'media/atgv-consistency.css'),'utf8');
+ for(const token of ['@keyframes atgvStageOrbit','@keyframes atgvStageCenteredOrbit','role-circle-step[data-active="true"]','ux-workflow-step:is(.running,.current,.review)','architect-stepper>span.current','developer-workflow-step.current','developer-br-stage.preview-current','design-milestone[data-running="true"]','data-progress-state="running"','prefers-reduced-motion:reduce'])assert.ok(shared.includes(token),token);
+ assert.ok(client.includes("button.dataset.active=String(step.id===data.nextStep&&step.status!=='completed'&&step.status!=='blocked')"));
+ assert.ok(client.includes('installAtgvStageOrbits()'));
+ assert.match(shared,/atgv-independent-section-progress\{grid-column:2;grid-row:1;display:block;width:100%;max-width:none;min-width:0/);
+});

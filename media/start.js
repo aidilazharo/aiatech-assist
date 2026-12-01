@@ -4620,6 +4620,7 @@ function renderRoleStepFlow(role){
   const button=document.createElement('button');button.type='button';
   button.className='role-circle-step'+(isCurrent?' selected':'');
   button.dataset.status=step.status;
+  button.dataset.active=String(step.id===data.nextStep&&step.status!=='completed'&&step.status!=='blocked');
   button.setAttribute('aria-pressed',String(isCurrent));
   button.setAttribute('aria-label','Step '+(index+1)+': '+step.title+', '+step.completed+' of '+step.requiredCount+' outputs verified, '+step.status);
   button.title=step.title+' — '+step.status+' · '+step.completed+'/'+step.requiredCount+' verified';
@@ -5346,7 +5347,7 @@ function renderDesignMilestones(processes){
  for(const [[kind,label],process] of designKinds.map((item,i)=>[item,processes[i]])){
   const button=document.createElement('button');button.type='button';button.className='atgv-milestone design-milestone';
   const state=process.state==='success'?'success':process.state==='error'?'failure':process.state==='warning'?'warning':process.state==='draft'?'warning':'pending';
-  button.dataset.status=state;button.title=label+' · '+process.message;
+  button.dataset.status=state;button.dataset.running=String(process.state==='running');button.title=label+' · '+process.message;
   button.setAttribute('aria-label',label+': '+process.message+' · show design');
   button.disabled=designDirty||designBusy;
   const circle=document.createElement('span');circle.className='milestone-circle';circle.setAttribute('aria-hidden','true');
@@ -11037,3 +11038,12 @@ window.addEventListener('message',event=>{
  }
 });
 
+
+// Pseudo-element numbered milestones need a separate orbit so their labels never rotate.
+function installAtgvStageOrbits(){
+ for(const stage of document.querySelectorAll('#workView .architect-stepper > span,#workView .developer-workflow-step')){
+  if(stage.querySelector(':scope > .atgv-stage-orbit'))continue;
+  const ring=document.createElement('span');ring.className='atgv-stage-orbit';ring.setAttribute('aria-hidden','true');stage.append(ring);
+ }
+}
+installAtgvStageOrbits();

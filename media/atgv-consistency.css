@@ -728,10 +728,10 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
 /* BR record: visible section progress, locked summaries, and active operation spinner. */
 #atgvIndependentBR .ba-auto-artifact[data-locked="true"]>summary{cursor:not-allowed}
 #atgvIndependentBR .ba-auto-artifact>summary>strong{flex:1 1 auto;min-width:0}
-#atgvIndependentBR .atgv-independent-section-progress{flex:0 1 160px;width:160px;min-width:48px;height:6px;accent-color:var(--vscode-progressBar-background)}
+#atgvIndependentBR .atgv-independent-section-progress{grid-column:2;grid-row:1;display:block;width:100%;max-width:none;min-width:0;height:6px;accent-color:#3fb950}
 #atgvIndependentBR .atgv-independent-section-percent{min-width:38px;text-align:right;font-size:11px;font-variant-numeric:tabular-nums;color:var(--vscode-descriptionForeground)}
 #atgvIndependentBR .atgv-independent-feedback{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-#atgvIndependentBR .atgv-independent-spinner{display:inline-block;width:18px;height:18px;flex:none;border:2px solid var(--vscode-widget-border,#555);border-top-color:var(--vscode-progressBar-background,#1689df);border-radius:50%;animation:atgvIndependentSpin .8s linear infinite}
+#atgvIndependentBR .atgv-independent-spinner{display:inline-block;width:18px;height:18px;flex:none;border:2px solid transparent;border-top-color:#3fb950;border-right-color:#3fb950;border-radius:50%;animation:atgvStageOrbit .9s linear infinite}
 @keyframes atgvIndependentSpin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){#atgvIndependentBR .atgv-independent-spinner{animation-duration:2s}}
 
@@ -766,6 +766,55 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
 #baIndependentResumePanel .ba-completed-br-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px}
 #baIndependentResumePanel .ba-document-group-copy{display:grid;gap:4px;flex:1;min-width:0}
 #baIndependentResumePanel .atgv-independent-feedback{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-#baIndependentResumePanel .atgv-independent-spinner{display:inline-block;width:16px;height:16px;flex:none;border:2px solid var(--vscode-widget-border,#555);border-top-color:var(--vscode-progressBar-background,#1689df);border-radius:50%;animation:atgvIndependentSpin .8s linear infinite}
+#baIndependentResumePanel .atgv-independent-spinner{display:inline-block;width:16px;height:16px;flex:none;border:2px solid transparent;border-top-color:#3fb950;border-right-color:#3fb950;border-radius:50%;animation:atgvStageOrbit .9s linear infinite}
 #baIndependentResumeProgress{width:100%;height:5px;accent-color:var(--vscode-progressBar-background)}
 @media(prefers-reduced-motion:reduce){#baIndependentResumePanel .atgv-independent-spinner{animation:none}}
+
+/* ATGV shared workflow progress contract: stationary number, one rotating outer arc.
+   Completion and pending states remain static; navigation selection is not execution. */
+@keyframes atgvStageOrbit{to{transform:rotate(360deg)}}
+@keyframes atgvStageCenteredOrbit{from{transform:translate(-50%,-50%) rotate(0deg)}to{transform:translate(-50%,-50%) rotate(360deg)}}
+:is(.ba-auto-steps li:is([data-state="running"],[data-state="manual"])>span)::before,
+#workView .ux-workflow-step:is(.running,.current,.review):not(.complete):not(.skipped) .ux-workflow-number::after,
+#roleStepButtons .role-circle-step[data-active="true"] .role-circle-step-marker::after,
+#planningView .design-milestone[data-running="true"] .milestone-circle::after,
+:is(.atgv-startup-stack,.atgv-permission-step)[data-progress-state="running"] .atgv-stack-ring::after{
+ content:"";position:absolute;inset:-6px;box-sizing:border-box;border:3px solid transparent;
+ border-top-color:var(--vscode-textLink-foreground,#82bdfa);border-right-color:var(--vscode-textLink-foreground,#82bdfa);
+ border-radius:50%;pointer-events:none;animation:atgvStageOrbit .9s linear infinite;
+}
+#discoveryView[data-independent-mode="workflow"] #baAutoSteps li[data-state="manual"]>span::before,
+#discoveryView .discovery-workflow .workflow-step.current:not([data-status="success"]):not([data-status="failure"]) .milestone-circle::after,
+#discoveryView .workflow-step.ba-processing .milestone-circle::after{
+ content:"";position:absolute;inset:-6px;box-sizing:border-box;border:3px solid transparent;
+ border-top-color:var(--vscode-textLink-foreground,#82bdfa);border-right-color:var(--vscode-textLink-foreground,#82bdfa);
+ border-radius:50%;pointer-events:none;animation:atgvStageOrbit .9s linear infinite!important;
+}
+.ba-auto-steps li[data-state="running"]>span::after{content:none;animation:none}
+#workView .ux-workflow-step.running .ux-workflow-number{box-shadow:none}
+#workView .atgv-stage-orbit{display:none;position:absolute;left:50%;z-index:4;box-sizing:border-box;border:3px solid transparent;border-top-color:var(--vscode-textLink-foreground,#82bdfa);border-right-color:var(--vscode-textLink-foreground,#82bdfa);border-radius:50%;pointer-events:none;transform:translate(-50%,-50%)}
+#workView .architect-stepper>span.current:not(.complete)>.atgv-stage-orbit{display:block;top:13.5px;width:39px;height:39px;animation:atgvStageCenteredOrbit .9s linear infinite}
+#workView .developer-workflow-step.current:not(.complete)>.atgv-stage-orbit,
+#workView .developer-br-stage.preview-current>.atgv-stage-orbit{display:block;top:19px;width:50px;height:50px;animation:atgvStageCenteredOrbit .9s linear infinite}
+#workView .developer-br-steps .developer-br-stage:is(.current,.preview-current)>.atgv-stage-orbit{top:calc(var(--atgv-tdd-circle,38px) / 2);width:calc(var(--atgv-tdd-circle,38px) + 12px);height:calc(var(--atgv-tdd-circle,38px) + 12px)}
+#workView #architectBootstrap .architect-stepper>span.current::before,
+#workView .architect-stepper>span.current::before,
+#workView .developer-workflow-step.current::before,
+#workView .developer-br-stage.preview-current::before{animation:none!important;box-shadow:none}
+#workView .architect-stepper>span.complete::before,
+#workView .developer-br-stage.complete::before{content:"✓";animation:none}
+#workView #architectCustomSteps li[data-state="active"]{position:relative}
+#workView #architectCustomSteps li[data-state="active"]::after{content:"";position:absolute;left:6px;top:50%;width:24px;height:24px;box-sizing:border-box;border:2px solid transparent;border-top-color:var(--vscode-textLink-foreground,#82bdfa);border-right-color:var(--vscode-textLink-foreground,#82bdfa);border-radius:50%;pointer-events:none;animation:atgvStageOrbit .9s linear infinite;translate:0 -50%}
+:is(.atgv-startup-stack,.atgv-permission-step)[data-progress-state="running"] .atgv-stack-ring{animation:none}
+@media(max-width:600px){
+ #workView .architect-stepper>span.current:not(.complete)>.atgv-stage-orbit{top:12px;width:36px;height:36px}
+ #workView .developer-workflow-step.current:not(.developer-br-stage)>.atgv-stage-orbit{top:16px;width:44px;height:44px}
+}
+@media(prefers-reduced-motion:reduce){
+ .ba-auto-steps li>span::before,#discoveryView #baAutoSteps li>span::before,
+ #discoveryView .workflow-step .milestone-circle::after,
+ #workView .ux-workflow-number::after,#roleStepButtons .role-circle-step-marker::after,
+ #planningView .milestone-circle::after,.atgv-stack-ring::after,
+ #workView .atgv-stage-orbit,#workView #architectCustomSteps li::after,
+ #atgvIndependentBR .atgv-independent-spinner,#baIndependentResumePanel .atgv-independent-spinner{animation:none!important}
+}
