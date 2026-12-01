@@ -64,6 +64,13 @@ function progress(s){
  if(s.jiraPlan)return 85;
  return 75; // Jira publication is not implemented.
 }
+// Only genuinely empty owned drafts may be automatically removed from the active worklist.
+function emptyDraft(s,actor){
+ return s.ownerId===actor&&!s.archivedAt&&!s.transfer&&!s.source&&!s.sourceHistory?.length&&
+  !s.review&&!s.requirements?.length&&!s.requirementIdentities?.length&&
+  !Object.values(s.answers||{}).some(value=>String(value||'').trim())&&
+  !s.jiraPlan&&!s.jiraPlanApproval&&!s.publicationIntent&&!s.publicationJournal;
+}
 function validate(s,projectId,id){
  if(!s||s.schema!==1||s.projectId!==projectId||s.id!==id||!PROJECT.test(projectId)||!ID.test(id)||
   typeof s.ownerId!=='string'||!s.ownerId||typeof s.createdBy!=='string'||!s.createdBy||
@@ -171,6 +178,9 @@ function change(s,actor,action,payload={}){
  }
  assertWritable(next,actor);
  switch(action){
+  case 'auto-archive-empty':
+   if(!emptyDraft(next,actor))throw Error('BR is no longer an empty owned draft.');
+   next.archivedAt=now();next.archivedBy=actor;break;
   case 'archive':
    clearJiraPlan(next);next.archivedAt=now();next.archivedBy=actor;break;
   case 'upload':
@@ -256,11 +266,24 @@ class CycleStore{
   rows.sort((a,b)=>Number(b.mine)-Number(a.mine)||b.state.updatedAt.localeCompare(a.state.updatedAt));
   return {rows,errors};
  }
+ // Archive abandoned 0% placeholders with the same optimistic revision and account safeguards as other edits.
+ async archiveEmpty(row,expectedActor='',{minAgeMs=0}={}){
+  const actor=await this.actor();
+  if(expectedActor&&actor!==expectedActor)throw Error('Verified account changed during empty BR cleanup.');
+  if(!emptyDraft(row.state,actor))return null;
+  const updated=Date.parse(row.state.updatedAt);
+  if(minAgeMs>0&&(!Number.isFinite(updated)||Date.now()-updated<minAgeMs))return null;
+  const current=await this.read(row.pageId);
+  if(current.revision!==row.revision||!emptyDraft(current.state,actor))return null;
+  if((await this.attachments(row.pageId)).length)return null;
+  return this.save(row.pageId,row.revision,'auto-archive-empty',{},actor);
+ }
  async save(pageId,revision,action,payload={},expectedActor=''){
   const actor=await this.actor();
   if(expectedActor&&actor!==expectedActor)throw Error('Verified account changed during the BR operation.');
   const current=await this.read(pageId);
   if(current.revision!==revision)throw Error('This BR changed. Reopen its latest revision; other BRs are unaffected.');
+  if(action==='auto-archive-empty'&&(await this.attachments(pageId)).length)throw Error('Source attachments exist; empty BR cleanup skipped.');
   const next=change(current.state,actor,action,payload);
   validate(next,this.projectId,current.state.id);
   if(await this.actor()!==actor)throw Error('Verified account changed before saving the BR.');

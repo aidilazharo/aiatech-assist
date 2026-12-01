@@ -71,9 +71,21 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  };
  const store=new CycleStore({...storeOptions,projectId:sharedId});
  const legacyStore=new CycleStore({...storeOptions,projectId});
+ // On overview refresh, clear abandoned owned empty records, never the currently open upload.
  if(overviewOnly){
   const {rows,errors}=await store.list();await guard();
-  return {rows:overviewRows(rows,actor),incomplete:errors.length>0};
+  const retained=[];
+  for(const row of rows){
+   if(!activeDashboardSessions.has(dashboardPanel)&&row.mine&&row.progress===0&&!row.state.archivedAt){
+    try{
+     const archived=await store.archiveEmpty(row,actor,{minAgeMs:120000});
+     if(archived){if(lastPage===row.pageId)await remember('');continue;}
+    }catch(error){errors.push({pageId:row.pageId,message:String(error.message||error).slice(0,240)});}
+   }
+   retained.push(row);
+  }
+  await guard();
+  return {rows:overviewRows(retained,actor),incomplete:errors.length>0};
  }
  ui=createBRWebview(dashboardPanel,projectId);
  const pick=ui.pick,confirm=ui.confirm,view=ui.view;
@@ -184,11 +196,20 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,reviewConfirmed:!!s.review?.confirmed,planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
-   if(!choice||choice.action==='back')return;
+   if(!choice||choice.action==='back'){
+    // Explicitly leaving an untouched record cleans it up immediately; a closed UI
+    // cannot safely perform writes, so the next overview refresh handles that case.
+    if(!ui.closed&&own&&cycleProgress(s)===0){
+     try{if(await store.archiveEmpty(row,actor)&&lastPage===row.pageId){await remember('');lastPage='';}}
+     catch(error){await notify('Empty BR cleanup will be retried: '+String(error.message||error),true);}
+    }
+    return;
+   }
    try{
     await guard();
     switch(choice.action){
      case 'new':{
+      if(own&&cycleProgress(s)===0)await store.archiveEmpty(row,actor);
       row=await createBlankRecord();personal=true;await remember(row.pageId);lastPage=row.pageId;break;
      }
      case 'archive':

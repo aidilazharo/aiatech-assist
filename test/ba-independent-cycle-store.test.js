@@ -279,3 +279,22 @@ test('durable journal persists exact transitions and blocks edits or stale write
  x=await a.advancePublicationJournal(x.pageId,x.revision,{expectedActor:'a',action:'confirm',path:root,attemptId,verifyIssue:async()=>({verified:true,attemptId,projectId:'101',reporterId:'a',issueTypeId:'1',key:'DEMO-21',markers:[plan.items[0].marker],parentKey:''})});
  assert.equal((await a.read(x.pageId)).state.publicationJournal.items[0].key,'DEMO-21');
 });
+
+test('automatic empty BR cleanup archives only untouched owned records and preserves attached or started drafts',async()=>{
+ const {store,io}=fixture(),a=store('a'),b=store('b');
+ const empty=await a.create(),foreign=await b.create(),uploading=await a.create(),started=await a.create(),transfer=await a.create();
+ await io.upload(uploading.pageId,'source-pending.pdf',bytes);
+ await a.attach(started.pageId,started.revision,'source.pdf',bytes);
+ await a.save(transfer.pageId,transfer.revision,'transfer',{to:'b',eligible:true});
+ assert.equal(await a.archiveEmpty(empty,'a',{minAgeMs:120000}),null);
+ assert.equal(await a.archiveEmpty(foreign,'a'),null);
+ assert.equal(await a.archiveEmpty(uploading,'a'),null);
+ assert.equal(await a.archiveEmpty(started,'a'),null);
+ assert.equal(await a.archiveEmpty(transfer,'a'),null);
+ const archived=await a.archiveEmpty(empty,'a');
+ assert.ok(archived.state.archivedAt);
+ assert.equal(archived.state.history.at(-1).action,'auto-archive-empty');
+ assert.equal((await a.read(foreign.pageId)).state.archivedAt,undefined);
+ assert.equal((await a.read(started.pageId)).state.archivedAt,undefined);
+ assert.equal((await a.read(uploading.pageId)).state.archivedAt,undefined);
+});
