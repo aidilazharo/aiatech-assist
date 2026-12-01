@@ -10927,7 +10927,7 @@ function atgvIndependentBRRender(message){
    for(const key of [next,'generate','jira-preview','jira-approve','jira-preflight']){const item=get(key);if(item&&key!=='map'&&key!=='upload'&&key!=='replace-source'&&key!=='review'&&key!=='view-review'&&!nextActions.querySelector('[data-action="'+key+'"]')){const b=button(item.label,item.index,nextActions,key===next);b.dataset.action=key;}}
    // Missing answers remain individually accessible when automated preparation cannot proceed.
    if(next==='map'&&questions.length){const missing=el('details',undefined,nextActions,'atgv-independent-missing');el('summary','Complete discovery information',missing);for(const q of questions){const row=el('div',undefined,missing,'atgv-independent-question');button(q.label,q.index,row);el('p',q.answer||'Not answered',row,'muted');}}
-   if(w.writable&&w.discoveryReadiness?.needsDecision){const decision=questions.find(q=>q.key==='questions');const note=el('div',undefined,nextActions,'atgv-independent-missing');el('p','Waiting for action: resolve outstanding discovery decisions before generating requirements.',note,'muted');if(decision)button('Resolve outstanding decisions',decision.index,note,true);}
+   if(w.writable&&w.discoveryReadiness?.needsDecision){const decision=questions.find(q=>q.key==='questions');const resolve=get('resolve-decisions');const note=el('div',undefined,nextActions,'atgv-independent-missing');if(!w.autoResolve){el('p','AI could not safely resolve every outstanding decision. Review the remaining business decisions.',note,'muted');for(const finding of w.decisionFeedback||[])el('p',finding,note);if(resolve)button('Retry with AI',resolve.index,note,true);if(decision)button('Edit remaining decisions',decision.index,note);}}
   }
   const footer=el('div',undefined,root,'ba-auto-footer atgv-independent-toolbar');
   if(!sectionsReady)el('p','Sections unlock when all BR preparation steps are complete.',footer,'muted atgv-independent-lock-note');
@@ -10936,7 +10936,9 @@ function atgvIndependentBRRender(message){
   action('cancel',actions);action('accept',actions,true);action('reject',actions);action('restore',actions);
   const publish=el('button','Approved and Publish',actions);publish.type='button';publish.disabled=true;publish.title='Jira publication for this record is not enabled yet.';
   const autoReview=get('review');
-  if(w.writable&&!w.review&&autoReview)sendAnswer(autoReview.index);
+  const autoResolve=get('resolve-decisions');
+  if(w.writable&&w.autoResolve&&autoResolve)sendAnswer(autoResolve.index);
+  else if(w.writable&&!w.review&&autoReview)sendAnswer(autoReview.index);
   else if(w.writable&&w.autoGenerate&&get('generate'))sendAnswer(get('generate').index);
  }else if(message.mode==='pick'){
   const list=el('div',undefined,root,'atgv-independent-list');

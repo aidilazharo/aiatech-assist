@@ -71,5 +71,13 @@ test('BR distinguishes live host processing from waiting and resumes eligible ge
  assert.match(ui,/step\.dataset\.state=running\?'running':'manual'/);
  assert.match(ui,/w\.autoGenerate&&get\('generate'\)/);
  assert.match(host,/autoGenerateAttempts\.add/);
- assert.match(ui,/Waiting for action: resolve outstanding discovery decisions/);
+ assert.match(ui,/AI could not safely resolve every outstanding decision/);
+});
+
+test('AI decision resolution is automatically dispatched before review and bounded by revision',()=>{
+ const root=path.join(__dirname,'..'),ui=fs.readFileSync(path.join(root,'media/start.js'),'utf8'),host=fs.readFileSync(path.join(root,'src/ba-independent-cycle-workspace.js'),'utf8');
+ assert.match(ui,/if\(w\.writable&&w\.autoResolve&&autoResolve\)sendAnswer\(autoResolve\.index\)/);
+ assert.match(host,/autoDecisionAttempts\.add\(row\.pageId\+':'\+row\.revision\)/);
+ assert.match(host,/decisionResolution\.apply\(raw,row\.state\.answers,source\)/);
+ assert.match(host,/store\.save\(row\.pageId,row\.revision,'discovery',\{answers:result\.answers\},actor\)/);
 });

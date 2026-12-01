@@ -3,6 +3,7 @@
 const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
 const {CycleStore,status,progress:cycleProgress,sharedProjectId,overviewRemovalBlocker}=require('./ba-independent-cycle-store');
 const discovery=require('./ba-discovery');
+const decisionResolution=require('./ba-discovery-decision-resolution');
 const importer=require('./discovery-import');
 const workflow=require('./br-workflow');
 const jiraPreview=require('./ba-independent-jira-preview');
@@ -158,6 +159,29 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    verify();return store.save(row.pageId,row.revision,'review',{text},actor);
   },1);
  }
+ async function resolveDecisions(row){
+  return busy('Resolving outstanding decisions with AI',async({signal,verify,progress})=>{
+   const bytes=await store.original(row);verify();
+   const folder=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-br-decisions-'));
+   try{
+    const file=path.join(folder,'source'+path.extname(row.state.source.attachment));
+    await fs.writeFile(file,bytes,{flag:'wx',mode:0o600});
+    const doc=await importer.importDocumentText(file);verify();
+    if(doc.truncated)throw Error('The source exceeds the safe extraction limit.');
+    // Bound the prompt; saved Discovery includes evidence mapped across the whole document.
+    const source=doc.text.slice(0,100000);
+    progress.report({message:'Checking source evidence and proposing draft rules'});
+    const raw=await ai(decisionResolution.prompt(row.state.answers,source),120000,{json:true,signal});verify();
+    const result=decisionResolution.apply(raw,row.state.answers,source);
+    if(result.changed){
+     await guard();verify();
+     const saved=await store.save(row.pageId,row.revision,'discovery',{answers:result.answers},actor);
+     return {row:saved,feedback:result.feedback};
+    }
+    return {row,feedback:result.feedback};
+   }finally{await fs.rm(folder,{recursive:true,force:true}).catch(()=>{});}
+  },1);
+ }
  async function generate(row){
   return busy('Generating requirements',async({signal,verify})=>{
    const raw=await ai(workflow.promptForGeneration(row.state.answers,[]),600000,{json:true,signal});verify();
@@ -203,7 +227,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   }
   if(personal&&!row.state.archivedAt){await remember(row.pageId);lastPage=row.pageId;}
   if(autoUpload&&personal&&!row.state.transfer&&!row.state.archivedAt&&!row.state.source)row=await upload(row);
-  const autoReviewAttempts=new Set(),autoGenerateAttempts=new Set();
+  const autoReviewAttempts=new Set(),autoGenerateAttempts=new Set(),autoDecisionAttempts=new Set(),decisionFeedback=new Map();
   while(!ui.closed){
    await guard();row=await store.read(row.pageId);await guard();
    const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer&&!s.archivedAt&&!s.publicationJournal;
@@ -217,6 +241,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     else{
      items.unshift(...discovery.QUESTIONS.map(([key,label])=>({label,action:'edit',key,group:'question',answer:s.answers[key]||''})),{label:'Replace source document',action:'replace-source'});
      if(!discovery.assess(s.answers).canReview)items.unshift({label:'Retry source preparation',action:'map'});
+     if(discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision)items.unshift({label:'Resolve outstanding decisions with AI',action:'resolve-decisions'});
      if(!s.review&&discovery.assess(s.answers).canReview&&!autoReviewAttempts.has(row.pageId+':'+row.revision))items.unshift({label:'AI Review',action:'review'});
      if(s.review&&!s.review.confirmed)items.unshift({label:'Confirm AI Review',action:'confirm'});
      if(s.review?.confirmed&&discovery.assess(s.answers).canApprove)items.unshift({label:'Generate Requirements',action:'generate'});
@@ -233,7 +258,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    else if(s.transfer?.to===actor)items.unshift({label:'Accept transfer',action:'accept'},{label:'Reject transfer',action:'reject'});
    const stage=!s.source?0:!s.requirements.length?1:!s.publicationIntent?2:3;
    const ownerName=await ownerDisplayName(s.ownerId);
-   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&discovery.assess(s.answers).canApprove&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,
+   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),autoResolve:writable&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&discovery.assess(s.answers).canApprove&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
    if(!choice||choice.action==='back'){
@@ -272,6 +297,14 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       const answer=await ui.input(question.label,s.answers[question.key],discovery.MAX_ANSWER_LENGTH);
       if(answer===undefined)break;
       row=await store.editAnswer(row.pageId,row.revision,{key:question.key,value:answer,previousValue:s.answers[question.key],sourceChecksum:s.source.checksum,sourceHistoryLength:(s.sourceHistory||[]).length,baseUnreviewed:!s.review&&!s.requirements.length},actor);break;
+     }
+     case 'resolve-decisions':{
+      if(!writable||!discovery.assess(s.answers).canReview||!discovery.assess(s.answers).needsDecision)break;
+      autoDecisionAttempts.add(row.pageId+':'+row.revision);
+      const result=await resolveDecisions(row);row=result.row;
+      autoDecisionAttempts.add(row.pageId+':'+row.revision);
+      decisionFeedback.set(row.pageId+':'+row.revision,result.feedback);
+      break;
      }
      case 'review':
       if(!s.review&&discovery.assess(s.answers).canReview){
