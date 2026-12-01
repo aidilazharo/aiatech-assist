@@ -10772,7 +10772,7 @@ let atgvIndependentBRDetached=false,atgvIndependentBRLastWorkflow=null,atgvIndep
 function atgvIndependentBRNavigation({sessionProject,project,view,role,opened,working,detached}){
  if(!opened||sessionProject!==project)return 'close';
  if(view==='discovery'&&role==='business-analyst')return 'attach';
- return working||detached?'detach':'close';
+ return 'detach';
 }
 let atgvIndependentBRHeaderOriginal=null;
 function atgvIndependentBRSourceAction(workflow){return workflow?.source?'replace-source':'upload';}
@@ -10806,6 +10806,9 @@ function paintIndependentBRProgress(){
  const root=$('atgvIndependentBR'),session=atgvIndependentBRSession;
  if(!root||!session)return;
  const progress=atgvIndependentBRProgress,working=!atgvIndependentBRDispatch;
+ const running=working&&progress?.running===true;
+ const steps=$('baAutoSteps'),activeStage=atgvIndependentBRLastWorkflow?.stage;
+ if(steps){steps.setAttribute('aria-busy',String(running));for(const [i,step] of [...steps.querySelectorAll('[data-ba-auto-stage]')].entries()){if(i===activeStage)step.dataset.state=running?'running':'manual';}}
  const panel=root.querySelector('.atgv-independent-progress-panel');
  if(panel)panel.hidden=!working;
  const meter=root.querySelector('.atgv-independent-overall-progress');
@@ -10819,12 +10822,12 @@ function paintIndependentBRProgress(){
   else if(working)meter.removeAttribute('value');
   else meter.removeAttribute('value');
  }
- if(label)label.textContent=working?(progress?.running?[progress.title,progress.message,Number.isFinite(progress.percent)?Math.round(progress.percent)+'%':''].filter(Boolean).join(' · '):'Processing…'):'';
- if(spinner)spinner.hidden=!working;
- if(cancel){cancel.hidden=!progress?.running;cancel.disabled=!!progress?.cancelRequested;cancel.textContent=progress?.cancelRequested?'Cancelling…':'Cancel';}
+ if(label)label.textContent=working?(running?[progress.title,progress.message,Number.isFinite(progress.percent)?Math.round(progress.percent)+'%':''].filter(Boolean).join(' · '):'Waiting for workflow response…'):'';
+ if(spinner)spinner.hidden=!running;
+ if(cancel){cancel.hidden=!running;cancel.disabled=!running||!!progress?.cancelRequested;cancel.textContent=progress?.cancelRequested?'Cancelling…':'Cancel';}
  if(working&&progress?.running){
   const bar=root.querySelectorAll('.atgv-independent-section-progress')[progress.section];
-  if(bar){const percent=bar.closest('summary')?.querySelector('.atgv-independent-section-percent');if(Number.isFinite(progress.percent)){bar.value=progress.percent;if(percent)percent.textContent=Math.round(progress.percent)+'%';}else{bar.removeAttribute('value');if(percent)percent.textContent='…';}}
+  if(bar){const summary=bar.closest('summary'),percent=summary?.querySelector('.atgv-independent-section-percent'),badge=summary?.querySelector('.ba-auto-badge');if(badge){badge.dataset.state='in-progress';badge.textContent='Running';}if(Number.isFinite(progress.percent)){bar.value=progress.percent;if(percent)percent.textContent=Math.round(progress.percent)+'%';}else{bar.removeAttribute('value');if(percent)percent.textContent='…';}}
  }
 }
 function independentBRProgressPanel(root){
@@ -10847,11 +10850,8 @@ function atgvIndependentBRRender(message){
   vscode.postMessage({type:'atgvIndependentBRAnswer',session:message.session,projectId:message.projectId,close:true});return;
  }
  if(atgvIndependentBRSession&&!sameSession)atgvIndependentBRClose(true);
- // A workflow snapshot is emitted only after the host has reread the saved
- // record. Release a detached session at that safe boundary, not mid-save.
- if(sameSession&&atgvIndependentBRDetached&&message.workflow){
-  atgvIndependentBRClose(true);return;
- }
+ // Keep saved snapshots and subsequent automatic actions in the same session,
+ // even while the user is viewing another screen in the verified project.
  const root=$('atgvIndependentBR'),page=$('discoveryView');
  atgvIndependentBRSession=message;atgvIndependentBRProgress=null;
  if(message.workflow){atgvIndependentBRLastWorkflow=message.workflow;atgvIndependentBRLastTitle=message.title;}
@@ -10869,8 +10869,7 @@ function atgvIndependentBRRender(message){
    for(const node of root.querySelectorAll('button,select,input,textarea'))node.disabled=true;
    for(const d of root.querySelectorAll('.ba-auto-artifact')){d.dataset.locked='true';d.open=false;d.querySelector('summary').setAttribute('aria-disabled','true');}
    paintIndependentBRProgress();
-   const next=message.items?.[value]?.action,activeSection=next==='upload'||next==='replace-source'?0:['map','review','confirm','edit','generate'].includes(next)?next==='generate'?2:1:next?.startsWith('jira-')?3:-1;
-   const bar=root.querySelectorAll('.atgv-independent-section-progress')[activeSection];if(bar)bar.removeAttribute('value');
+   // Wait for verified host progress before animating a section.
   }else{root.replaceChildren();independentBRProgressPanel(root);}
   vscode.postMessage({type:'atgvIndependentBRAnswer',session:message.session,projectId:message.projectId,id:message.id,value});
  }
@@ -10879,7 +10878,7 @@ function atgvIndependentBRRender(message){
  renderBAIndependentResume();
  atgvIndependentBRHeader(message.workflow,message.items);
  if(!message.workflow)$('baNewRequirement').disabled=!message.items?.some(i=>i.action==='new');
- $('baAutoTitle').textContent=message.workflow?message.title:'';
+ $('baAutoTitle').textContent=message.workflow?String(message.title||'').replace(/\.(?:pdf|docx?|xlsx?|txt|md|rtf|odt|csv)$/i,''):'';
  const owner=$('baAutoOwnership');owner.textContent=message.workflow?'BR owner: '+(message.workflow.ownerName||'Name unavailable')+(message.workflow.writable?'':' · Read-only'):'';owner.hidden=!message.workflow;
  if(!message.workflow)el('h3',message.title,root);
  if(message.mode==='pick'&&message.workflow){
@@ -10912,7 +10911,7 @@ function atgvIndependentBRRender(message){
   const discoveryActions=el('div',undefined,discovery,'atgv-independent-toolbar');action('confirm',discoveryActions,true);
   for(const item of questions){const row=el('div',undefined,discovery,'atgv-independent-question');el('strong',item.label,row);el('p',item.answer||'Not answered',row,'muted');button('Edit answer',item.index,row);used.add(item.index);}
   if(w.review){el('h3','AI Review',discovery);el('pre',w.review,discovery);}
-  const requirements=section('Generated Requirements',w.requirements.length?w.requirements.length+' individual BRs':'',w.requirements.length?'ready':w.reviewConfirmed?'in-progress':'not-started',w.requirements.length?100:0);
+  const requirements=section('Generated Requirements',w.requirements.length?w.requirements.length+' individual BRs':'',w.requirements.length?'ready':'not-started',w.requirements.length?100:0);
   action('generate',requirements,true);
   w.requirements.forEach(r=>{const d=el('details',undefined,requirements);el('summary',r.title,d);el('p',r.objective,d);el('p',r.scope,d);el('p',r.acceptanceCriteria,d);});
   const jira=section('Jira Work Items','',w.preflightSaved?'ready':w.planPrepared?'in-progress':'not-started',w.preflightSaved?100:w.planApproved?75:w.planPrepared?50:0);
@@ -10928,6 +10927,7 @@ function atgvIndependentBRRender(message){
    for(const key of [next,'generate','jira-preview','jira-approve','jira-preflight']){const item=get(key);if(item&&key!=='map'&&key!=='upload'&&key!=='replace-source'&&key!=='review'&&key!=='view-review'&&!nextActions.querySelector('[data-action="'+key+'"]')){const b=button(item.label,item.index,nextActions,key===next);b.dataset.action=key;}}
    // Missing answers remain individually accessible when automated preparation cannot proceed.
    if(next==='map'&&questions.length){const missing=el('details',undefined,nextActions,'atgv-independent-missing');el('summary','Complete discovery information',missing);for(const q of questions){const row=el('div',undefined,missing,'atgv-independent-question');button(q.label,q.index,row);el('p',q.answer||'Not answered',row,'muted');}}
+   if(w.writable&&w.discoveryReadiness?.needsDecision){const decision=questions.find(q=>q.key==='questions');const note=el('div',undefined,nextActions,'atgv-independent-missing');el('p','Waiting for action: resolve outstanding discovery decisions before generating requirements.',note,'muted');if(decision)button('Resolve outstanding decisions',decision.index,note,true);}
   }
   const footer=el('div',undefined,root,'ba-auto-footer atgv-independent-toolbar');
   if(!sectionsReady)el('p','Sections unlock when all BR preparation steps are complete.',footer,'muted atgv-independent-lock-note');
@@ -10937,6 +10937,7 @@ function atgvIndependentBRRender(message){
   const publish=el('button','Approved and Publish',actions);publish.type='button';publish.disabled=true;publish.title='Jira publication for this record is not enabled yet.';
   const autoReview=get('review');
   if(w.writable&&!w.review&&autoReview)sendAnswer(autoReview.index);
+  else if(w.writable&&w.autoGenerate&&get('generate'))sendAnswer(get('generate').index);
  }else if(message.mode==='pick'){
   const list=el('div',undefined,root,'atgv-independent-list');
   if(!message.items.length)el('p','No matching Business Requirements.',list,'muted');
@@ -10983,8 +10984,8 @@ function renderBAIndependentResume(){
  const w=atgvIndependentBRLastWorkflow,working=!atgvIndependentBRDispatch;
  $('baIndependentResumeTitle').textContent=atgvIndependentBRLastTitle||'Business Requirement in progress';
  const p=atgvIndependentBRProgress;
- $('baIndependentResumeStatus').textContent=working&&p?.running?[p.title,p.message,Number.isFinite(p.percent)?Math.round(p.percent)+'%':''].filter(Boolean).join(' · '):(working?'Processing continues · ':'Awaiting your input · ')+(w?.status||'Business Requirements')+(w?' · Last saved '+w.progress+'%':'');
- $('baIndependentResumeSpinner').hidden=!working;
+ $('baIndependentResumeStatus').textContent=working&&p?.running?[p.title,p.message,Number.isFinite(p.percent)?Math.round(p.percent)+'%':''].filter(Boolean).join(' · '):(working?'Waiting for workflow response · ':'Awaiting your input · ')+(w?.status||'Business Requirements')+(w?' · Last saved '+w.progress+'%':'');
+ $('baIndependentResumeSpinner').hidden=!(working&&p?.running);
  const resumeMeter=$('baIndependentResumeProgress');if(working&&p?.running&&Number.isFinite(p.percent))resumeMeter.value=p.percent;else if(working)resumeMeter.removeAttribute('value');else resumeMeter.value=Math.max(0,Math.min(100,Number(w?.progress)||0));
  $('baIndependentResumeButton').textContent='Resume';
  // While an operation is active, prevent opening or deleting a second draft.

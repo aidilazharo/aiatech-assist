@@ -11,8 +11,8 @@ test('leaving the BR screen preserves active work and pending manual input',()=>
  assert.equal(nav({...x,view:'discovery'}),'attach');
  assert.equal(nav({...x,project:'other'}),'close');
  assert.equal(nav({...x,opened:false}),'close');
- assert.equal(nav({...x,working:false}),'close');
- assert.match(s,/sameSession&&atgvIndependentBRDetached&&message\.workflow/);
+ assert.equal(nav({...x,working:false}),'detach');
+ assert.doesNotMatch(s,/sameSession&&atgvIndependentBRDetached&&message\.workflow/);
  assert.match(s,/!atgvIndependentBRDetached&&view!=='discovery'/);
 });
 test('Resume is rendered separately from the asynchronous saved records list',()=>{

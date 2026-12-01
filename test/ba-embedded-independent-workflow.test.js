@@ -36,7 +36,7 @@ test('BR operation progress and cancellation remain scoped to the exact webview 
 test('inline BR progress replaces the native notification and removes redundant workflow controls',()=>{
  const root=path.join(__dirname,'..'),host=fs.readFileSync(path.join(root,'src/ba-independent-cycle-workspace.js'),'utf8'),ui=fs.readFileSync(path.join(root,'media/start.js'),'utf8'),css=fs.readFileSync(path.join(root,'media/start.css'),'utf8');
  assert.doesNotMatch(host,/vscode\.window\.withProgress/);assert.doesNotMatch(host,/label:'Map source with AI'|label:'Archive draft'|label:'View BR details'/);
- assert.doesNotMatch(ui,/el\('option','Edit discovery answer/);assert.match(ui,/independentBRProgressPanel\(root\)/);assert.match(css,/\.atgv-independent-section-progress\{grid-column:2;grid-row:1/);assert.match(css,/\.atgv-independent-progress-panel\[hidden\]\{display:none!important\}/);assert.match(ui,/if\(panel\)panel.hidden=!working/);assert.match(ui,/if\(!atgvIndependentBRSession\?\.workflow\)box.append\(meter\)/);assert.match(css,/li\[data-state="manual"\]>span::before\{[^}]*animation:ba-stage-spin/);assert.match(ui,/if\(item&&key!=='map'&&key!=='upload'/);assert.match(ui,/if\(next==='map'&&questions.length\)/);assert.match(css,/@keyframes atgvIndependentSpin/);assert.match(css,/progress::-webkit-progress-value[^}]*background:#3fb950/);
+ assert.doesNotMatch(ui,/el\('option','Edit discovery answer/);assert.match(ui,/independentBRProgressPanel\(root\)/);assert.match(css,/\.atgv-independent-section-progress\{grid-column:2;grid-row:1/);assert.match(css,/\.atgv-independent-progress-panel\[hidden\]\{display:none!important\}/);assert.match(ui,/if\(panel\)panel.hidden=!working/);assert.match(ui,/if\(!atgvIndependentBRSession\?\.workflow\)box.append\(meter\)/);assert.match(css,/li\[data-state="manual"\]>span::before\{content:none;animation:none!important/);assert.match(ui,/if\(item&&key!=='map'&&key!=='upload'/);assert.match(ui,/if\(next==='map'&&questions.length\)/);assert.match(css,/@keyframes atgvIndependentSpin/);assert.match(css,/progress::-webkit-progress-value[^}]*background:#3fb950/);
 });
 
 test('independent BR review runs automatically without view or run review buttons',()=>{
@@ -63,4 +63,13 @@ test('BR footer aligns the lock hint and actions, and shows verified owner names
  assert.match(ui,/message\.workflow\.ownerName\|\|'Name unavailable'/);
  assert.match(host,/user\?\.accountId===accountId&&typeof user\.displayName==='string'/);
  assert.match(host,/ownerId:s\.ownerId,ownerName,reviewConfirmed/);
+});
+
+test('BR distinguishes live host processing from waiting and resumes eligible generation',()=>{
+ const root=path.join(__dirname,'..'),ui=fs.readFileSync(path.join(root,'media/start.js'),'utf8'),host=fs.readFileSync(path.join(root,'src/ba-independent-cycle-workspace.js'),'utf8');
+ assert.match(ui,/const running=working&&progress\?\.running===true/);
+ assert.match(ui,/step\.dataset\.state=running\?'running':'manual'/);
+ assert.match(ui,/w\.autoGenerate&&get\('generate'\)/);
+ assert.match(host,/autoGenerateAttempts\.add/);
+ assert.match(ui,/Waiting for action: resolve outstanding discovery decisions/);
 });

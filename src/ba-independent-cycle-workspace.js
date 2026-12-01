@@ -203,7 +203,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   }
   if(personal&&!row.state.archivedAt){await remember(row.pageId);lastPage=row.pageId;}
   if(autoUpload&&personal&&!row.state.transfer&&!row.state.archivedAt&&!row.state.source)row=await upload(row);
-  const autoReviewAttempts=new Set();
+  const autoReviewAttempts=new Set(),autoGenerateAttempts=new Set();
   while(!ui.closed){
    await guard();row=await store.read(row.pageId);await guard();
    const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer&&!s.archivedAt&&!s.publicationJournal;
@@ -233,7 +233,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    else if(s.transfer?.to===actor)items.unshift({label:'Accept transfer',action:'accept'},{label:'Reject transfer',action:'reject'});
    const stage=!s.source?0:!s.requirements.length?1:!s.publicationIntent?2:3;
    const ownerName=await ownerDisplayName(s.ownerId);
-   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,
+   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&discovery.assess(s.answers).canApprove&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
    if(!choice||choice.action==='back'){
@@ -281,9 +281,9 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      case 'confirm':
       if(await confirm('Confirm the current AI Review after inspecting its findings? This is not Jira publication or final BR approval.','Confirm AI Review')){
        row=await store.save(row.pageId,row.revision,'confirm-review',{},actor);
-       if(discovery.assess(row.state.answers).canApprove)row=await generate(row);
+       if(discovery.assess(row.state.answers).canApprove){autoGenerateAttempts.add(row.pageId+':'+row.revision);row=await generate(row);}
       }break;
-     case 'generate':row=await generate(row);break;
+     case 'generate':autoGenerateAttempts.add(row.pageId+':'+row.revision);row=await generate(row);break;
      case 'jira-preview':{
       const plan=jiraPreview.prepare(s);
       await view(jiraPreview.markdown(s,plan));
@@ -477,7 +477,7 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
    send({running:true,percent:null});
    try{return await work({signal:current.controller.signal,progress});}finally{send({running:false});if(operation===current)operation=null;}
   },
-  async pick(items,title,extra={}){const i=await ask('pick',title,{items:items.map(({label,description,detail,action,group,answer})=>({label,description,detail,action,group,answer})),...extra});return Number.isInteger(i)?items[i]:undefined;},
+  async pick(items,title,extra={}){const i=await ask('pick',title,{items:items.map(({label,description,detail,action,group,answer,key})=>({label,description,detail,action,group,answer,key})),...extra});return Number.isInteger(i)?items[i]:undefined;},
   input(title,value,maxLength){return ask('input',title,{value,maxLength});},
   async confirm(title,label){return (await ask('confirm',title,{label}))===true;},
   async view(content){await ask('view','BR details',{content:String(content)});},

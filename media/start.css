@@ -3602,8 +3602,7 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 /* BR preparation progress lives inside the ATGV webview, not native notifications. */
 #atgvIndependentBR .atgv-independent-progress-panel{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:8px;min-width:0;width:100%;box-sizing:border-box}
 #atgvIndependentBR .atgv-independent-progress-panel[hidden]{display:none!important}
-#discoveryView[data-independent-mode="workflow"] #baAutoSteps li[data-state="manual"]>span::before{content:'';position:absolute;inset:-6px;border:3px solid transparent;border-top-color:currentColor;border-right-color:currentColor;border-radius:50%;animation:ba-stage-spin .9s linear infinite;pointer-events:none}
-@media(prefers-reduced-motion:reduce){#discoveryView[data-independent-mode="workflow"] #baAutoSteps li[data-state="manual"]>span::before{animation:none}}
+#discoveryView[data-independent-mode="workflow"] #baAutoSteps li[data-state="manual"]>span::before{content:none;animation:none!important}
 #atgvIndependentBR .atgv-independent-feedback,#baIndependentResumePanel .atgv-independent-feedback{display:flex;align-items:center;gap:8px;min-width:0;color:var(--vscode-foreground)}
 #atgvIndependentBR .atgv-independent-progress-label{flex:1;min-width:0;overflow-wrap:anywhere}
 #atgvIndependentBR [data-br-progress-cancel]{margin-left:auto}
