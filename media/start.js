@@ -9280,7 +9280,8 @@ function renderArchitectCustomPanel(){
  singleRun.textContent=stopMode?'Stop':'Install & Run';
  singleRun.classList.toggle('atgv-custom-stop-mode',stopMode);
  singleRun.setAttribute('aria-pressed',String(stopMode));
- singleRun.disabled=!activeId||architectActionBusy||(!stopMode&&(!current?.ready||!selected?.runnable))||
+ // Install & Run performs its own fresh repository scan and target selection.
+ singleRun.disabled=!activeId||architectActionBusy||
   projects.find(p=>p.id===activeId)?.techStackId!=='custom';
  singleRun.title=!stopMode&&current&&!current.sha?'Review and confirm the initial local Git commit, then Install & Run.':singleRun.textContent; 
  const stages=$('architectCustomSteps');
@@ -9440,7 +9441,7 @@ $('architectCustomRun').addEventListener('click',()=>{
  architectCustomNotify('Checking the configured Git checkout and application target. ATGV will request explicit confirmation before running scripts; download the diagnostic log to troubleshoot.');
  renderArchitectCustomPanel();
  send('architectCustomInstallRun',{projectId:activeId,expectedSha:current?.sha||'',
-  relative:selected?.relative,previewUrl:selected?$('architectCustomPreviewUrl').value.trim():'',fullStackMode:$('architectCustomMode').value});
+  relative:selected?.relative,previewUrl:selected?$('architectCustomPreviewUrl').value.trim():'',fullStackMode:'auto'});
 });
 $('architectCustomMockRun').addEventListener('click',()=>{
  if(!activeId||architectCustomBusy||!architectCustomInfo?.ready)return;
