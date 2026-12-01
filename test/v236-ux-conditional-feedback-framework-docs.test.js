@@ -24,16 +24,13 @@ test('review field starts hidden, appears below the decision buttons only on dis
  assert.match(css,/#uxReviewActions\.hidden\{display:none\}/);
 });
 
-test('framework docs icon sits immediately to right of dropdown, opens pinned repo catalogue for AIA Qi',()=>{
- assert.match(workspace,/class="ux-framework-picker"><select id="uxDesignFramework"[\s\S]*?<\/select><button id="uxFrameworkDocs"/);
- assert.match(workspace,/aria-label="Show selected design framework style guide in right pane"/);
- assert.match(ui,/\$\('uxFrameworkDocs'\)\.addEventListener\('click',/);assert.match(ui,/send\('uxFrameworkOpenDocs',\{framework:\$\('uxDesignFramework'\)\.value\}\)/);
- assert.match(ui,/function updateUxFrameworkDocs\(\)/);
- assert.match(ui,/updateUxFrameworkDocs\(\);\s*renderUxProgress\(\);/);
- assert.match(host,/case 'uxFrameworkOpenDocs':\{/);
- assert.match(host,/sdlcCatalog\.designComponentCatalog\(workspace,framework\)/);
- assert.match(host,/uxFrameworkCatalogueLoaded/);assert.match(workspace,/id="uxFrameworkRightPane"/);
+test('reference upload icon replaces framework link and keeps the catalog refresh',()=>{
+ assert.match(workspace,/class="ux-framework-picker"><select id="uxDesignFramework"[\s\S]*?<\/select><button[^>]*id="uxUploadReference"/);
+ assert.match(workspace,/id="uxUploadReference"[^>]*aria-label="Upload design reference"[^>]*title="[^"]*10 images/);
+ assert.doesNotMatch(workspace,/id="uxFrameworkDocs"|id="uxRoleJiraRefresh"|UI\/UX DESIGNER · MY WORK/);
+ assert.match(workspace,/id="uxFrameworkSync"/);
+ assert.match(ui,/\$\('uxUploadReference'\)\.addEventListener\('click',/);
+ assert.match(ui,/send\('uxDesignReferenceUpload',\{key:uxSelectedKey\}\)/);
  assert.match(host,/sdlcCatalog\.designFrameworks\(workspace\)/);
- assert.doesNotMatch(host,/design\.aia\.com\/components/);
- assert.match(css,/#uxFrameworkDocs\{display:inline-flex/);
+ assert.match(css,/#uxUploadReference,#uxDesignWorkspace #uxDownloadUnifiedLog\{display:inline-flex/);
 });

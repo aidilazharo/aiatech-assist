@@ -3252,6 +3252,7 @@ function uxGuideDraw(){
 function updateUxFrameworkDocs(){
  const selected=uxFrameworks.find(item=>item.id===$('uxDesignFramework').value);
  const button=$('uxFrameworkDocs');
+ if(!button)return;
  button.disabled=!selected;
  button.setAttribute('aria-label','Open '+(selected?.label||'selected framework')+' components from SDLC Catalog');
  button.title=selected?'Show '+selected.label+' visual style guide in the right pane':'Pull and activate the SDLC Catalog to view frameworks';
@@ -3563,9 +3564,9 @@ $('uxFrameworkSync').addEventListener('click',()=>{
  $('uxFrameworkSource').textContent='Refreshing design systems from GitHub main…';
  send('uxFrameworkSync',{key:uxSelectedKey||''});
 });
-$('uxFrameworkDocs').addEventListener('click',()=>{if(!$('uxDesignFramework').value)return;send('uxFrameworkOpenDocs',{framework:$('uxDesignFramework').value});});
+$('uxFrameworkDocs')?.addEventListener('click',()=>{if(!$('uxDesignFramework').value)return;send('uxFrameworkOpenDocs',{framework:$('uxDesignFramework').value});});
 $('uxFrameworkReactivate').addEventListener('click',()=>{send('uxFrameworkReactivate',{key:uxSelectedKey||''});});
-$('uxGuideClose').addEventListener('click',()=>{$('uxDesignWorkspace').classList.remove('ux-guide-open');$('uxFrameworkRightPane').classList.add('hidden');$('uxFrameworkDocs').disabled=false;$('uxFrameworkDocs').focus();});
+$('uxGuideClose').addEventListener('click',()=>{$('uxDesignWorkspace').classList.remove('ux-guide-open');$('uxFrameworkRightPane').classList.add('hidden');$('uxDesignFramework').focus();});
 $('uxGuideSearch').addEventListener('input',()=>{uxGuideFilter=$('uxGuideSearch').value.toLowerCase().trim().slice(0,80);uxGuideDraw();});
 $('uxGuideCategory').addEventListener('change',()=>{uxGuideSection=$('uxGuideCategory').value;uxGuideDraw();});
 $('uxUploadReference').addEventListener('click',()=>{if(!uxSelectedKey||uxPipelineBusy)return;send('uxDesignReferenceUpload',{key:uxSelectedKey});});
@@ -4550,7 +4551,7 @@ function renderRoleJiraIssues(items,incomplete=false){
  ],{label:'Jira issues for '+visibleRoleLabel(roleData.roles.find(r=>r.id===selectedRole)||{label:'My Work'}),pageSize:5,sortKey:'key',pinFirst:selectedRole==='ux-designer'?(item=>item.mine):undefined,onRowClick:item=>openJiraIssueModal(item.key)});
 }
 $('roleJiraRefresh').addEventListener('click',()=>loadRoleJiraIssues(true));
-for(const id of ['uxRoleJiraRefresh','developerRoleJiraRefresh'])$(id).addEventListener('click',()=>loadRoleJiraIssues(true));
+$('developerRoleJiraRefresh').addEventListener('click',()=>loadRoleJiraIssues(true));
 let assignedJiraProject='',assignedJiraLoaded=false,assignedJiraLoading=false;
 function loadAssignedJiraTasks(force=false){
  if(!activeId||assignedJiraLoading||!$('devAssignedJiraList'))return;

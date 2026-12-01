@@ -40,7 +40,7 @@ test('UI/UX layout uses global design tokens for circle size, color, type and ac
  assert.match(css,/@media\(prefers-reduced-motion:reduce\)/);
 });
 test('UI/UX framework, approval and reference actions are preserved',()=>{
- for(const id of ['uxFrameworkSync','uxFrameworkDocs','uxUploadReference','uxDownloadUnifiedLog','uxApproveDesign','uxRejectDesign','uxReferencePreview'])assert.ok(host.includes('id="'+id+'"'),id);
+ for(const id of ['uxFrameworkSync','uxUploadReference','uxDownloadUnifiedLog','uxApproveDesign','uxRejectDesign','uxReferencePreview'])assert.ok(host.includes('id="'+id+'"'),id);
  for(const name of ['renderUxProgress','renderUxVersionInfo','renderUxFrameworkAvailability','renderUxActions'])assert.match(js,new RegExp('function '+name+'\\('));
  assert.match(require('../package.json').version,/^\d+\.\d+\.\d+$/);
 });
@@ -51,7 +51,8 @@ test('Design Workspace replaces destructive footer control with unified diagnost
  assert.ok(start>=0&&end>start);
  const body=host.slice(start,end);
  assert.doesNotMatch(body,/id="uxDeleteEntireDesign"|Delete Entire Design/);
- assert.match(body,/id="uxDownloadUnifiedLog"[^>]*>Download Unified Log<\/button>/);
+ assert.match(body,/id="uxDownloadUnifiedLog"[^>]*class="secondary icon-only"[^>]*aria-label="Download unified log"[^>]*><svg/);
+ assert.match(css,/#uxDesignWorkspace #uxDownloadUnifiedLog\{margin-left:auto\}/);
  assert.match(js,/\$\('uxDownloadUnifiedLog'\)\?\.addEventListener\('click',\(\)=>send\('startupExportUnifiedLog'\)\)/);
  assert.match(host,/case 'startupExportUnifiedLog':/);
 });

@@ -3545,3 +3545,11 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #architectCustomPanel .atgv-custom-internal,#architectCustomPanel .atgv-custom-internal[hidden]{display:none!important}
 #architectCustomPanel .architect-custom-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:flex-start}
 #architectCustomPanel .architect-custom-controls>button.hidden{display:none!important}
+
+/* Compact UI/UX workspace actions: reference upload, catalogue refresh and diagnostic download. */
+#workView .ux-design-reference-row #uxUploadReference,#uxDesignWorkspace #uxDownloadUnifiedLog{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:36px;min-width:36px;height:36px;min-height:36px;padding:7px;border-radius:6px}
+#uxDesignWorkspace #uxDownloadUnifiedLog{margin-left:auto}
+#uxDesignWorkspace .ux-reference-info{display:block;font-size:11px;margin-top:6px}
+#uxDesignWorkspace .ux-reference-info:empty{display:none}
+#uxDesignWorkspace :is(#uxUploadReference,#uxDownloadUnifiedLog) svg{display:block;flex:none}
+#uxDesignWorkspace :is(#uxUploadReference,#uxDownloadUnifiedLog):focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:2px}
