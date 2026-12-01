@@ -170,6 +170,7 @@ function html(webview,{resumeLibrary=false}={}){
       <button type="button" class="nav-item" data-nav="flow"><span class="nav-icon">↻</span>SDLC Workspace</button>
       <button type="button" class="nav-item" data-nav="library" id="navLibraryStudio" hidden aria-hidden="true" tabindex="-1"><span class="nav-icon">▤</span>Library Studio</button>
       <button id="headerModel" type="button" class="header-model-status sidebar-model-status inactive" aria-haspopup="dialog" aria-controls="modelPicker" title="Choose AI model"><span class="model-dot" aria-hidden="true"></span><span id="headerModelName">LLM</span><span id="headerModelState">Not active</span><span aria-hidden="true">⌄</span></button>
+      <div id="workSkill" class="atgv-work-skill sidebar-skill" aria-label="SDLC Catalog role variant"><select id="workSkillSelect" class="atgv-work-skill-select" aria-label="Active role skill" disabled><option value="">Not loaded</option></select></div>
     </div>
     <div class="sidebar-footer"><div class="sidebar-role-picker"><div class="role-select-wrap"><button type="button" id="sidebarRoleTrigger" class="role-picker-trigger" aria-haspopup="listbox" aria-expanded="false"><span id="sidebarRoleCurrent">Choose role</span><span aria-hidden="true">▾</span></button><div id="sidebarRoleMenu" class="role-picker-menu hidden" role="listbox" aria-label="Active SDLC role"></div><select id="sidebarRole" class="role-native-hidden" aria-label="Active SDLC role"></select></div><select id="sidebarSwitchProject" class="sidebar-project-switch" aria-label="Switch project" title="Switch project"><option value="">Choose project</option></select></div><button type="button" class="nav-item settings-shortcut" data-nav="settings" id="navSettings"><span class="nav-icon">⚙</span>Settings</button></div>
    </aside>
@@ -422,14 +423,13 @@ function html(webview,{resumeLibrary=false}={}){
   </main>
   <main id="workView" class="hidden work-container">
     <div class="page-kicker">SDLC DELIVERY / ROLE WORKSPACE</div>
-    <div class="view-heading work-head"><h1 id="workTitle">Business Analyst</h1><span id="workStage" class="pill hidden" aria-hidden="true">Discover & Define</span><div id="workSkill" class="atgv-work-skill" aria-label="SDLC Catalog role variant"><span id="workSkillRole" class="atgv-work-skill-role">BA</span><select id="workSkillSelect" class="atgv-work-skill-select" aria-label="BA catalog role variant" disabled><option value="">Not loaded</option></select></div></div>
+    <div class="view-heading work-head"><h1 id="workTitle">Business Analyst</h1><span id="workStage" class="pill hidden" aria-hidden="true">Discover & Define</span></div>
 
     <div id="baMyWorkDashboard" hidden aria-hidden="true"><button type="button" id="baMyWorkOpen" hidden>Project Items</button><div id="baMyWorkMetrics"></div></div>
   <section id="discoveryView" class="hidden work-container ba-embedded-requirements ba-automatic-view">
     <div class="ba-auto-heading">
       <div><h2 class="ba-single-heading">Business Requirements <span id="baAutoTitle"></span></h2><div id="baAutoOwnership" class="muted" role="status" hidden></div></div>
       <div class="ba-auto-heading-actions">
-        <div id="baAutoSkillSlot"></div>
         <button id="baAutoBack" type="button" class="secondary ba-heading-icon" title="Project Items" aria-label="Project Items"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"/></svg></button>
         <button id="baNewRequirement" type="button" title="New Business Requirements" aria-label="New Business Requirement"><svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg> New Business Requirements</button>
       </div>

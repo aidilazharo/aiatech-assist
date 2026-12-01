@@ -270,7 +270,7 @@ test('build renders four steps and puts collapsible artifacts and skill on the B
  assert.equal((host.match(/data-ba-auto-stage="/g)||[]).length,4);
  for(const id of ['baAutoSource','baAutoDiscovery','baAutoRequirements','baAutoJira'])assert.match(host,new RegExp('<details id="'+id+'"'));
  assert.match(host,/Refresh Affected Artifacts/);
- assert.match(host,/baAutoSkillSlot/);
+ assert.doesNotMatch(host,/baAutoSkillSlot/);
  assert.doesNotMatch(host,/AI verifies and generalizes the uploaded source|<span>READINESS<\/span>/);
  assert.match(ui,/ATGVDataTables\.mount/);
  assert.match(ui,/setBusinessRequirementsActivity/);

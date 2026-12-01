@@ -4749,10 +4749,9 @@ function catalogRoleAcronym(roleId){
  return known[roleId]||String(roleId||'').split('-').map(part=>part[0]||'').join('').toUpperCase().slice(0,5);
 }
 function renderRoleSkillHeader(roleId=selectedRole){
- const host=$('workSkill'),role=$('workSkillRole'),select=$('workSkillSelect');
- if(!host||!role||!select)return;
+ const host=$('workSkill'),select=$('workSkillSelect');
+ if(!host||!select)return;
  const acronym=catalogRoleAcronym(roleId);
- role.textContent=acronym;
  select.setAttribute('aria-label',acronym+' catalog role variant');
  const entries=Array.isArray(catalogState?.roleSkillOptions?.[roleId])?catalogState.roleSkillOptions[roleId]:[];
  const choices=entries.filter(item=>typeof item?.id==='string'&&item.id.length<=128&&typeof item?.source==='string'&&item.source.startsWith('roles/'+roleId+'/'));

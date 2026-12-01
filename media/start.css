@@ -2518,8 +2518,7 @@ body:not(.gate-mode) #sdlcWorkspaceShell.atgv-sdlc-workspace-shell{
 .ba-auto-heading h2 span{font-weight:400;color:var(--vscode-descriptionForeground);font-size:.86em}
 .ba-auto-heading h2 span:not(:empty)::before{content:' · ';margin-right:3px}
 .ba-auto-heading-actions{margin-left:auto;flex-wrap:wrap}
-#baAutoSkillSlot:not(:empty){display:flex;align-items:center}
-#baAutoSkillSlot #workSkill{display:inline-flex;position:static;margin:0}
+
 .ba-auto-progress,.ba-auto-artifact{border:1px solid var(--vscode-panel-border,#4b5460);border-radius:8px;background:var(--vscode-sideBar-background,#181c23)}
 .ba-auto-progress{padding:12px 15px;margin-bottom:14px}
 .ba-auto-progress-head{margin-bottom:9px}
@@ -3627,3 +3626,9 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #atgvIndependentBR .atgv-independent-missing{width:100%}
 #atgvIndependentBR .atgv-independent-missing button{margin:4px 6px 4px 0;white-space:normal;text-align:left}
 @media(prefers-reduced-motion:reduce){.atgv-independent-spinner{animation-duration:2s}#atgvIndependentBR progress:indeterminate,#baIndependentResumeProgress:indeterminate{animation-duration:3s}}
+
+/* Keep role skills in navigation below the AI model, never in the BR heading. */
+.sidebar-scroll #workSkill.sidebar-skill{display:block;width:100%;max-width:100%;min-width:0;margin-top:6px;padding:0;box-sizing:border-box}
+.sidebar-scroll #workSkillSelect{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;min-height:34px;padding:6px 10px;color:var(--vscode-dropdown-foreground,var(--vscode-foreground));background:var(--vscode-dropdown-background,var(--vscode-input-background));border:1px solid var(--vscode-dropdown-border,var(--vscode-panel-border));border-radius:6px;font:inherit;cursor:pointer}
+.sidebar-scroll #workSkillSelect:disabled{opacity:.7;cursor:default}
+.sidebar-scroll #workSkillSelect:focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:1px}

@@ -4,7 +4,6 @@
  const get=id=>document.getElementById(id);
  const root=get('discoveryView');
  if(!root?.classList.contains('ba-automatic-view'))return;
- const header=get('workSkill').parentElement;
  const stages=['source','requirements','jira','publish'];
  const stageNames=['Prepare Source','Develop Requirements','Prepare Jira Preview','Approved and Publish'];
  const kindNames={iso:'Structured ISO BRD',source:'Editable source',original:'Original source text',preflight:'Pre-flight Analyst','jira-fields':'Jira work item types and fields'};
@@ -122,8 +121,8 @@
  }
 
  function placeSkill(){
-  const target=active()?get('baAutoSkillSlot'):header;
-  if(skill.parentElement!==target)target.append(skill);
+  const model=get('headerModel');
+  if(model&&skill.parentElement!==model.parentElement)model.after(skill);
  }
 
  function button(label,onClick){

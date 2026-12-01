@@ -21,7 +21,7 @@ test('catalog explicitly naming ba.standard displays its ID without changing its
  assert.equal(roleSkill.describe('business-analyst','---\nid: ../../private-key\n---\n# BA').explicit,false);
  assert.throws(()=>roleSkill.describe('../../bad','# BA'),/Invalid/);
 });
-test('My Work shows a catalog driven acronym dropdown, not a static Skill badge',()=>{
+test('Sidebar shows the active catalog variant without a visible acronym badge',()=>{
  const start=ui.indexOf('function catalogRoleAcronym('),end=ui.indexOf('\nfunction renderRoleWork(){',start);
  assert.ok(start>0&&end>start);
  const element=()=>({textContent:'',value:'',disabled:false,children:[],dataset:{},title:'',attrs:{},
@@ -34,26 +34,27 @@ test('My Work shows a catalog driven acronym dropdown, not a static Skill badge'
  const ctx={selectedRole:'business-analyst',activeId:'test-project',catalogState,$:(id)=>({workSkill:host,workSkillRole:role,workSkillSelect:select})[id],document:{createElement:element},send:()=>{}};
  vm.runInNewContext(ui.slice(start,end),ctx);
  vm.runInNewContext('renderRoleSkillHeader()',ctx);
- assert.equal(role.textContent,'BA');assert.equal(select.value,'ba.agile');assert.equal(select.children.length,2);assert.equal(select.disabled,false);
+ assert.equal(role.textContent,'');assert.equal(select.value,'ba.agile');assert.equal(select.children.length,2);assert.equal(select.disabled,false);
  assert.equal(select.children[0].textContent,'ba.standard');assert.equal(select.children[1].textContent,'ba.agile');
  ctx.selectedRole='software-developer';vm.runInNewContext('renderRoleSkillHeader()',ctx);
- assert.equal(role.textContent,'DEV');assert.equal(select.children.length,1);assert.equal(select.children[0].textContent,'standard');
+ assert.equal(role.textContent,'');assert.equal(select.children.length,1);assert.equal(select.children[0].textContent,'standard');
  ctx.selectedRole='solution-architect';vm.runInNewContext('renderRoleSkillHeader()',ctx);
- assert.equal(role.textContent,'SA');assert.equal(select.disabled,true);assert.equal(select.children[0].textContent,'Not loaded');
+ assert.equal(role.textContent,'');assert.equal(select.disabled,true);assert.equal(select.children[0].textContent,'Not loaded');
  ctx.catalogState.roleSkillOptions['solution-architect']=[{id:'sa.standard',source:'roles/solution-architect/SKILL.md',label:'sa.standard',default:true}];
  vm.runInNewContext('renderRoleSkillHeader()',ctx);assert.equal(select.value,'sa.standard');assert.equal(select.disabled,false);
  assert.equal(vm.runInNewContext("catalogRoleAcronym('ux-designer')",ctx),'UX');
  assert.match(ui,/catalogState=state;\s*if\(typeof syncRequiredLibraryGate==='function'\)queueMicrotask\(syncRequiredLibraryGate\);\s*renderRoleSkillHeader\(\)/);
  assert.match(ui,/send\('selectRoleSkill',\{roleId:selectedRole,skillId:select.value\}\)/);
 });
-test('My Work has acronym and select at the far right without the visible word Skill',()=>{
- assert.match(host,/id="workSkillRole"[^>]*>BA<\/span>/);
- assert.match(host,/id="workSkillSelect"[^>]*aria-label="BA catalog role variant"/);
+test('Skill selector is below the AI model in the sidebar without role acronym',()=>{
+ assert.doesNotMatch(host,/id="workSkillRole"/);
+ assert.match(host,/id="workSkillSelect"[^>]*aria-label="Active role skill"/);
+ assert.match(host,/<aside class="sidebar"[\s\S]*?id="headerModel"[\s\S]*?id="workSkillSelect"[\s\S]*?<\/aside>/);
  assert.doesNotMatch(host,/class="atgv-work-skill-label">Skill<\/span>/);
  assert.match(host,/case 'selectRoleSkill':/);
  assert.match(host,/roleSkillSelections/);
  assert.match(host,/workspaceState.update\(roleSkillSelectionKey\(activeProject.id,roleId\),skillId\)/);
  assert.match(css,/#workView\.role-software-developer > \.work-head\{display:flex!important;/);
- assert.match(css,/#workView > \.work-head \.atgv-work-skill\{margin-left:auto;/);
- assert.match(css,/#workView \.atgv-work-skill-select/);
+ assert.match(css,/\.sidebar-scroll #workSkill\.sidebar-skill\{display:block;width:100%/);
+ assert.match(css,/\.sidebar-scroll #workSkillSelect\{display:block;width:100%/);
 });
