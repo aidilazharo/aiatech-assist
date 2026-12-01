@@ -26,7 +26,7 @@ function overviewRows(rows,actor){
   const s=r.state,own=s.ownerId===actor,transfer=!!s.transfer,canResume=own&&!transfer&&(!s.publicationJournal||Array.isArray(s.publicationJournal.items));
   const deleteBlocked=overviewRemovalBlocker(s,actor);
   return {pageId:String(r.pageId),revision:r.revision,title:s.source?.name||s.title,id:s.id,ownerId:s.ownerId,mine:own,canResume,canDelete:!deleteBlocked,deleteBlocked,
-   status:r.status,progress:r.progress,prepared:!!s.publicationIntent,transfer};
+   status:r.status,progress:r.progress,prepared:!!s.publicationIntent,publicationComplete:publisher.complete(s),completedRequirements:publisher.complete(s)?publisher.completedRequirements(s):[],transfer};
  });
 }
 // Only the exact owner, page and revision displayed in the overview may be removed.
