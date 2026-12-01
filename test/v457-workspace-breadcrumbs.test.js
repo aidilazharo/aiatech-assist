@@ -9,7 +9,7 @@ const labels=(state)=>breadcrumbs.trail(state).map(x=>x.label);
 test('every workspace main page has a breadcrumb route and a nonempty final label',()=>{
  const html=read('src/lib/webview/dashboard-html.js');
  const actual=[...html.matchAll(/<main id="([^"]+)"/g)].map(x=>x[1]);
- const expected=['gateView','landingView','settingsView','projectView','myWorkView','workView','uxPreviewView',
+ const expected=['gateView','landingView','settingsView','issueLogsView','projectView','myWorkView','workView','uxPreviewView',
   'libraryView','documentsView','documentEditorView','planningView','flowView','operationsView','knowledgeView'];
  assert.deepEqual(actual,expected);
  for(const id of expected){
@@ -49,6 +49,11 @@ test('document, project and design preview paths show meaningful parents and sup
   ['My Work','Role Workspace','UI/UX Designer','TC-715','Design Preview']);
  assert.deepEqual(labels({view:'library'}),['Library Studio']);
  assert.equal(labels({view:'documentEditor',documentTitle:'X'.repeat(500)})[1].length,160);
+});
+test('Reported Issue Logs has Settings as its breadcrumb parent',()=>{
+ assert.deepEqual(breadcrumbs.trail({view:'issueLogs'}),[
+  {label:'Settings',action:'settings'},{label:'Reported Issue Logs',action:null}
+ ]);
 });
 test('right pane removes breadcrumbs without damaging page headings or active workflow',()=>{
  const html=read('src/lib/webview/dashboard-html.js'),ui=read('media/start.js'),css=read('media/start.css');

@@ -10,6 +10,7 @@
   landing:[['Overview',null]],
   myWork:[['My Work',null]],
   settings:[['Settings',null]],
+  issueLogs:[['Settings','settings'],['Reported Issue Logs',null]],
   project:[['Settings','settings'],['Project Settings',null]],
   library:[['Library Studio',null]],
   documents:[['Documents',null]],
