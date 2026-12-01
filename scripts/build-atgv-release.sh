@@ -126,6 +126,16 @@ with tempfile.TemporaryDirectory() as directory:
     local_env['clean_legacy_packages']()
     assert not legacy.exists() and unrelated.exists()
 print("Local release isolation, replacement, failure preservation and legacy cleanup tests: PASS")
+# Check tag allocation without contacting GitHub.
+for node in tree.body:
+    if isinstance(node, ast.FunctionDef) and node.name == 'next_release_tag':
+        exec(compile(ast.Module(body=[node], type_ignores=[]), '<release-tag-tests>', 'exec'), local_env)
+tag_for = local_env['next_release_tag']
+assert tag_for('0.1.67','extension',{},'a'*40) == 'v0.1.67'
+assert tag_for('0.1.67','extension',{'v0.1.67':'a'*40},'b'*40,'A') == 'v0.1.67-build.1'
+assert tag_for('0.1.67','extension',{'v0.1.67-build.7':'b'*40},'b'*40,'A') == 'v0.1.67-build.7'
+assert tag_for('1.2.3','library',{'v1.2.3-source-build.10':'a'*40},'b'*40) == 'v1.2.3-source-build.11'
+print("Immutable release tag allocation tests: PASS")
 CHECK_PY
     exit 0
 fi
@@ -793,7 +803,11 @@ def advance_weekday(source):
     version=json.loads((REPO/'package.json').read_text())['version']
     tags=remote_tags(REPO)
     base='v'+version
-    if base not in tags: return source
+    # The first shell publication may already have an alphabetic revision.
+    # A revision tag is also a valid released baseline for daily rollover.
+    candidates=[tag for tag in tags if re.fullmatch(re.escape(base)+r'(?:-build\.\d+)?',tag)]
+    if not candidates: return source
+    base=max(candidates,key=lambda tag:int(tag.rsplit('.',1)[1]) if '-build.' in tag else 0)
     previous=tags[base]
     must('git','fetch','--no-tags','origin','refs/tags/'+base)
     if git('rev-parse','FETCH_HEAD^{commit}')!=previous: fail('Base release tag identity mismatch.')
