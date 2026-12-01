@@ -20,7 +20,9 @@ test('BA and PM share core columns and modal tooltip escapes the scrolling panel
  const ui=read('media/start.js'),css=read('media/start.css'),html=read('src/lib/webview/dashboard-html.js');
  const ba=ui.slice(ui.indexOf('baJiraTableInstance=ATGVDataTables.mount'),ui.indexOf('// Project Manager My Work shares'));
  const pm=ui.slice(ui.indexOf('pmJiraTableInstance=ATGVDataTables.mount'),ui.indexOf('function ensurePMJiraInventory'));
- for(const key of ['brLabel','key','type','summary','roleName','assignee','priority','status','dueDate','updated','brOwner','creator','created']){assert.ok(ba.includes("key:'"+key+"'"),key);assert.ok(pm.includes("key:'"+key+"'"),key);}
+ for(const key of ['brLabel','key','type','summary','roleName','assignee','priority','status','dueDate','updated','brOwner','created']){assert.ok(ba.includes("key:'"+key+"'"),key);assert.ok(pm.includes("key:'"+key+"'"),key);}
+ assert.doesNotMatch(ba,/\{key:'creator'|label:'Created by'/);
+ assert.match(pm,/\{key:'creator',label:'Created by'/);
  for(const id of ['baJiraRoleFilter','pmRoleFilter','pmBrFilter'])assert.ok(html.includes('id="'+id+'"'));
  assert.match(css,/\.ba-modal-card-heading > \.ba-completed-br-title\{display:none\}/);
  assert.match(ui,/document\.body\.append\(node\);brTooltipNode=node/);

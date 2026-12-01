@@ -14,8 +14,11 @@ test('Business Analyst overview displays the project Jira DataTable beside resum
  const ids=['baJiraInventorySection','baJiraInventoryTable','baJiraInventoryRefresh','baJiraTypeFilter','baJiraStatusFilter','baJiraInventoryStatus'];
  for(const id of ids)assert.ok(host.includes('id="'+id+'"'),id);
  assert.match(host,/id="baMyWorkDashboard"/);assert.match(host,/id="baMyWorkMetrics"/);assert.doesNotMatch(host,/id="baMyWorkItems"/);
- assert.match(host,/All Jira Project Items/);
- assert.match(host,/original creator and latest status/);
+ const inventory=host.match(/<section id="baJiraInventorySection"[^>]*>[\s\S]*?<\/section>/)?.[0];
+ assert.ok(inventory,'BA Jira inventory section');
+ assert.match(inventory,/<h2 id="baJiraInventoryTitle">All Jira Project Items<\/h2>/);
+ assert.match(inventory,/Current BR owner \(Jira Reporter\) and latest status\./);
+ assert.match(inventory,/id="baJiraInventoryTable" aria-label="All Jira project issues"/);
  assert.match(ui,/\$\('baRequirementsOverview'\)\?\.classList\.toggle\('hidden',next!=='baOverview'\)/);
  assert.match(css,/\.ba-jira-inventory-panel/);
 });
@@ -26,7 +29,8 @@ test('BA DataTable reuses project-scoped paginated Jira inventory and opens exis
  assert.match(ui,/send\('searchProjectJiraInventory',\{projectId:activeId,requestId:jiraInventoryRequest\}\)/);
  assert.match(host,/jiraProjectInventory\.scanProject/);
  assert.match(ui,/baJiraTableInstance=ATGVDataTables\.mount\(root,rows/);
- for(const label of ['Jira key','Type','Summary','Status','Created by','Created'])assert.ok(ui.includes(`label:'${label}'`),label);
+ const table=ui.slice(ui.indexOf('baJiraTableInstance=ATGVDataTables.mount(root,rows'),ui.indexOf('// Project Manager My Work shares'));
+ for(const label of ['Jira key','Type','Summary','Status','BR owner','Created'])assert.ok(table.includes(`label:'${label}'`),label);
  assert.match(ui,/pageSize:5,sortKey:''/);
  assert.match(ui,/onRowClick:item=>openJiraIssueModal\(item\.key\)/);
  assert.match(ui,/jiraInventoryItems\.push\(\.\.\.\(msg\.issues\|\|\[\]\)\)/);
