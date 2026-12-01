@@ -58,7 +58,7 @@ function enrich(issues,register,accountId,options={}){
    if(!complete)continue;
    const mine=tasks.every(({issue})=>!!accountId&&issue.assigneeId===accountId);
    const available=tasks.every(({issue})=>!issue.assigneeId||issue.assigneeId===accountId);
-   roleScopes[roleId]={count:tasks.length,mine,available,keys:tasks.map(({entry})=>entry.key)};
+   roleScopes[roleId]={count:tasks.length,mine,available,ownedCount:tasks.filter(({issue})=>!!accountId&&issue.assigneeId===accountId).length,unassignedCount:tasks.filter(({issue})=>!issue.assigneeId).length,keys:tasks.map(({entry})=>entry.key)};
   }
   roots.set(scope.rootKey,{brId:br.id,descendantCount:scope.entries.length-1,roleScopes});
   for(const entry of scope.entries)mapped.set(entry.key,br.id);

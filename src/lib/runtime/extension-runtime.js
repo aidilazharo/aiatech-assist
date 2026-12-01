@@ -8414,9 +8414,10 @@ async function handleDashboardMessage(msg){
         await vscode.env.openExternal(vscode.Uri.parse(requested));break;
       }
       case 'pmJiraAssignableUsers':
+      case 'pmJiraAutoAssign':
       case 'pmJiraSetAssignee':{
         const projectId=activeProject?.id||'',issueKey=String(msg.key||'').toUpperCase(),requestId=msg.requestId;
-        const writing=msg.command==='pmJiraSetAssignee';
+        const auto=msg.command==='pmJiraAutoAssign',writing=auto||msg.command==='pmJiraSetAssignee';
         try{
           requireOpened();requireOnline();
           if(!projectId||msg.projectId!==projectId)throw Error('Project changed. Reopen the Jira issue.');
@@ -8474,7 +8475,7 @@ async function handleDashboardMessage(msg){
              const targets=verified?brRoleOwnership.scopeTargets({items:snapshot.items,register,epic:key,brId:plans.rootId,roleId:r.id,projectKey}):(group.targets||[]);
              return {...group,targets,count:targets.length};
             });
-            if(writing){
+            if(writing&&!auto){
               scope=groups.find(row=>row.roleId===msg.roleId);
               if(!scope)throw Error('Select an enabled SDLC role for this BR.');
               role=scope.role;
@@ -8498,6 +8499,42 @@ async function handleDashboardMessage(msg){
             }
             return eligible;
           };
+          if(auto){
+            if(!isRoot)throw Error('Select a published BR Epic for Auto Assign.');
+            if(String(issue.fields?.updated||'')!==String(msg.expectedUpdated||''))throw Error('BR Epic changed. Refresh Jira before assigning.');
+            const snapshot=pmLatestSnapshot,eligibleByKey=new Map(),targets=[],blocked=[];
+            const itemsByKey=new Map(snapshot.items.map(row=>[row.key,row]));
+            for(const group of groups){
+             const saved=brRoleOwnership.recordFor(roleState.documents,key,group.roleId,rootIssueId);
+             for(const target of group.targets){
+              if(target.owner)continue;
+              const item=itemsByKey.get(target.key);
+              if(!item||/^(done|closed|resolved|cancelled|canceled|rejected|completed)$/i.test(String(item.status||'')))continue;
+              if(saved?.ownerId){blocked.push(target.key);continue;}
+              targets.push({...target,status:item.status});
+             }
+            }
+            if(targets.length>500)throw Error('Auto Assign exceeds 500 tasks.');
+            for(let i=0;i<targets.length;i+=6)await Promise.all(targets.slice(i,i+6).map(async target=>{const group=groups.find(g=>g.roleId===target.roleId);eligibleByKey.set(target.key,await eligibleFor(group.role,[target]));}));
+            const plan=pmJiraAssignment.autoPlan({targets,items:snapshot.items,eligibleByKey});
+            if(!plan.targets.length)throw Error('No eligible unassigned tasks. Existing assignments and whole-role ownership are unchanged.');
+            const counts=new Map();for(const target of plan.targets)counts.set(target.accountId,{name:target.ownerName,count:(counts.get(target.accountId)?.count||0)+1});
+            const summary=[...counts.values()].map(x=>x.name+': '+x.count).join('\n');
+            const skipped=blocked.length+plan.skipped.length;
+            const decision=await uiWarning('Auto Assign '+plan.targets.length+' unassigned tasks under '+key+'?\n\n'+summary+'\n\n'+skipped+' tasks skipped (no eligible user or existing whole-role owner). Existing assignments and statuses remain unchanged.',{modal:true},'Confirm Assignment');
+            if(decision!=='Confirm Assignment'){await dashboard?.webview.postMessage({type:'pmJiraAssigned',projectId,key,requestId,cancelled:true});break;}
+            if(activeProject?.id!==projectId)throw Error('Project changed before Auto Assign.');
+            const freshRoleState=await roleStore.read();
+            for(const target of plan.targets){
+             if(brRoleOwnership.recordFor(freshRoleState.documents,key,target.roleId,rootIssueId)?.ownerId)throw Error('Whole-role ownership changed. Refresh before assigning.');
+             const group=groups.find(g=>g.roleId===target.roleId);
+             if(!(await eligibleFor(group.role,[target])).some(user=>user.accountId===target.accountId))throw Error(target.key+' assignee eligibility changed. Refresh and retry.');
+            }
+            const result=await pmJiraAssignment.change({targets:plan.targets,projectKey,auto:true,expectedUpdated:msg.expectedUpdated,rootKey:key,readIssue:k=>jiraReadIssue(config,token,k),setAssignee:(k,accountId)=>requestJson(base+'/rest/api/3/issue/'+encodeURIComponent(k)+'/assignee',{...auth,method:'PUT',data:{accountId}})});
+            pmLatestSnapshot=null;
+            await recordStartupDiagnostic({stage:'pm-jira-assignment',projectId,status:'complete',tool:'Jira',detail:'Auto Assign verified '+result.changed+' of '+result.count+' tasks for '+key+'.'});
+            await dashboard?.webview.postMessage({type:'pmJiraAssigned',projectId,key,requestId,success:true,...result,auto:true,excludedCount:skipped});break;
+          }
           if(!writing&&isRoot){
             const roleGroups=[];
             for(const group of groups){
@@ -8756,7 +8793,30 @@ async function handleDashboardMessage(msg){
           if(!token)throw Error('Jira credentials required.');
           const register=await currentPublishedRoleRegister(activeProject.id),ownership=require('../../br-ownership');
           const brId=String(msg.brId||'').toUpperCase(),scope=ownership.roleTree(register,brId,roleId);
-          if(scope.rootKey!==developerGit.jiraKey(msg.key))throw Error('Subtask/Feature assignment is disabled. Select the BR Epic.');
+          const requestedKey=developerGit.jiraKey(msg.key);
+          if(scope.rootKey!==requestedKey){
+           const projectId=activeProject.id,projectKey=validProjectKey(config.get('jira.projectKey')),auth={token,basicEmail:String(config.get('jira.email')||'').trim()},base=baseAtlassian(config);
+           const [self,issue,root,roster,permissions]=await Promise.all([requestJson(base+'/rest/api/3/myself',auth),jiraReadIssue(config,token,requestedKey),jiraReadIssue(config,token,scope.rootKey),myWorkPresence.readRoster(config,token,projectKey),requestJson(base+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+'&permissions=ASSIGN_ISSUES',auth)]);
+           const roleName=require('../../my-work-role-prompts').ROLES[roleId].name;
+           if(!self?.accountId||!pmJiraAssignment.canAssign(permissions)||!pmJiraAssignment.rosterCandidates(roster.rows,roleName).some(u=>u.accountId===self.accountId))throw Error('Verified role membership and Jira Assign Issues permission required.');
+           const entry=ownership.requireTask(register,issue,roleId),rootId=brRoleOwnership.rootIdentity(root,projectKey,scope.rootKey);
+           const store=new brRoleOwnership.Store(config,token,projectKey);
+           const assertIndividual=async()=>{const saved=brRoleOwnership.recordFor((await store.read()).documents,scope.rootKey,roleId,rootId);if(saved?.ownerId)throw Error('This role has a whole-BR owner. Ask the PM to change the role assignment first.');};
+           await assertIndividual();
+           const fields=issue.fields||{},owner=String(fields.assignee?.accountId||''),status=String(fields.status?.name||'');
+           if(fields.project?.key!==projectKey||String(fields.updated||'')!==String(msg.expectedUpdated||''))throw Error('Jira task changed. Refresh before assigning.');
+           if(/^(done|closed|resolved|cancelled|canceled|completed)$/i.test(status)||mode==='unassign'&&!/^(open|to do|todo|backlog|new|ready)$/i.test(status))throw Error('Completed tasks or active releases are not allowed.');
+           if(mode==='assign'&&owner||mode==='unassign'&&owner!==self.accountId)throw Error('Task is already assigned or does not belong to you.');
+           if(mode==='assign'){
+            const users=await requestJson(base+'/rest/api/3/user/assignable/search?issueKey='+encodeURIComponent(requestedKey)+'&maxResults=1000',auth);
+            if(!Array.isArray(users)||!users.some(u=>u.active!==false&&u.accountId===self.accountId))throw Error('Your account is not assignable to this Jira task.');
+           }
+           if(activeProject?.id!==projectId)throw Error('Project changed. Refresh before assigning.');
+           const readTask=async k=>{const live=await jiraReadIssue(config,token,k);if(!ownership.matchesRoleTask(entry,live)||String(live.fields?.parent?.key||'')!==String(fields.parent?.key||''))throw Error('Jira task role or parent changed.');return live;};
+           const result=await pmJiraAssignment.change({targets:[{key:requestedKey,updated:fields.updated,owner,type:fields.issuetype?.name}],projectKey,accountId:mode==='assign'?self.accountId:null,expectedUpdated:msg.expectedUpdated,readIssue:readTask,setAssignee:(k,accountId)=>requestJson(base+'/rest/api/3/issue/'+encodeURIComponent(k)+'/assignee',{...auth,method:'PUT',data:{accountId}})});
+           pmLatestSnapshot=null;
+           await dashboard?.webview.postMessage({type:mode==='assign'?'roleJiraAssigned':'roleJiraUnassigned',key:requestedKey,roleId,value:{key:requestedKey,...result}});break;
+          }
           const projectKey=validProjectKey(config.get('jira.projectKey'));
           const current=await jiraReadIssue(config,token,scope.rootKey);
           if(String(current.fields?.updated||'')!==String(msg.expectedUpdated||''))throw Error('BR Epic changed. Refresh and try again.');

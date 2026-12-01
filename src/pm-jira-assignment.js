@@ -197,9 +197,10 @@ function verifyTarget(target,issue){
     !target.markers.every(marker=>live.labels.includes(marker)))
   throw Error(target.key+' role, parent, type or mapping changed. Refresh Jira before assigning.');
 }
-async function change({targets,projectKey,accountId,expectedUpdated,readIssue,setAssignee,rootKey=null}){
+async function change({targets,projectKey,accountId,expectedUpdated,readIssue,setAssignee,rootKey=null,auto=false}){
  if(!Array.isArray(targets)||!targets.length||targets.length>500)throw Error('Invalid Jira assignment scope.');
- if(accountId!==null&&(!ACCOUNT.test(String(accountId||''))||String(accountId).length>240))throw Error('Invalid Jira assignee.');
+ if(auto){if(targets.some(t=>t.owner||!t.roleId||!ACCOUNT.test(String(t.accountId||''))))throw Error('Auto Assign requires unassigned, role-verified targets and valid assignees.');}
+ else if(accountId!==null&&(!ACCOUNT.test(String(accountId||''))||String(accountId).length>240))throw Error('Invalid Jira assignee.');
  if(typeof readIssue!=='function'||typeof setAssignee!=='function')throw Error('Jira read/write callbacks are required.');
  const validProject=String(projectKey||'').toUpperCase();
  if(rootKey){const root=await readIssue(issueKey(rootKey));if(root?.key!==rootKey||root.fields?.project?.key!==validProject||String(root.fields?.updated||'')!==String(expectedUpdated||''))throw Error('BR Epic changed. Refresh Jira before assigning.');}
@@ -217,18 +218,18 @@ async function change({targets,projectKey,accountId,expectedUpdated,readIssue,se
   if(before!==String(target.owner||''))throw Error(key+' assignee changed. Refresh Jira before assigning.');
   original.push({...target,key,updated:String(fields.updated||''),owner:before});
  }
- const desired=String(accountId||'');
  const applied=[];
  try{
   for(const prior of original){
+   const targetAccount=auto?prior.accountId:accountId,desired=String(targetAccount||'');
    if(prior.owner===desired)continue;
    const latest=await readIssue(prior.key);
    verifyTarget(prior,latest);
    await verifyJiraOnlyAncestry(prior,latest,readIssue,validProject);
    if(latest?.key!==prior.key||latest?.fields?.project?.key!==validProject||String(latest.fields?.updated||'')!==prior.updated||String(latest.fields?.assignee?.accountId||'')!==prior.owner)
     throw Error(prior.key+' changed during assignment.');
-   await setAssignee(prior.key,accountId);
-   applied.push(prior);
+   await setAssignee(prior.key,targetAccount);
+   applied.push({...prior,desired});
    const verified=await readIssue(prior.key);
    verifyTarget(prior,verified);
    if(verified?.key!==prior.key||verified?.fields?.project?.key!==validProject||String(verified?.fields?.assignee?.accountId||'')!==desired)throw Error(prior.key+' assignment could not be verified.');
@@ -238,12 +239,26 @@ async function change({targets,projectKey,accountId,expectedUpdated,readIssue,se
   for(const item of [...applied].reverse())try{
    const current=await readIssue(item.key);
    verifyTarget(item,current);
-   if(current?.key===item.key&&current?.fields?.project?.key===validProject&&String(current?.fields?.assignee?.accountId||'')===desired)await setAssignee(item.key,item.owner||null);
+   if(current?.key===item.key&&current?.fields?.project?.key===validProject&&String(current?.fields?.assignee?.accountId||'')===item.desired)await setAssignee(item.key,item.owner||null);
    else rollbackErrors.push(item.key+' changed concurrently');
   }catch(rollback){rollbackErrors.push(item.key+': '+String(rollback.message||rollback));}
   throw Error('Jira assignment failed: '+String(error.message||error)+'. '+(rollbackErrors.length?'Rollback incomplete: '+rollbackErrors.join('; ')+'. Refresh Jira and reconcile.':'Completed updates rolled back.'));
  }
  return {count:original.length,changed:applied.length,accountId:accountId||null};
 }
+// Balance unassigned tasks using live eligible candidates and known open workload.
+function autoPlan({targets,items=[],eligibleByKey}){
+ const loads=new Map(),result=[],skipped=[],seen=new Set();
+ const finished=row=>/^(done|closed|resolved|cancelled|canceled|rejected|completed)$/i.test(String(row.status||''));
+ for(const item of items)if(item.assigneeId&&!finished(item))loads.set(item.assigneeId,(loads.get(item.assigneeId)||0)+1);
+ for(const target of [...targets].sort((a,b)=>a.key.localeCompare(b.key))){
+  if(seen.has(target.key))throw Error('Duplicate Auto Assign target: '+target.key);seen.add(target.key);
+  if(target.owner||!target.roleId||finished(target))continue;
+  const eligible=(eligibleByKey.get(target.key)||[]).filter(u=>ACCOUNT.test(String(u.accountId||''))).sort((a,b)=>(loads.get(a.accountId)||0)-(loads.get(b.accountId)||0)||a.accountId.localeCompare(b.accountId));
+  if(!eligible.length){skipped.push(target.key);continue;}
+  const u=eligible[0];result.push({...target,accountId:u.accountId,ownerName:u.name||u.accountId});loads.set(u.accountId,(loads.get(u.accountId)||0)+1);
+ }
+ return {targets:result,skipped};
+}
 function canAssign(permissionResponse){return permissionResponse?.permissions?.ASSIGN_ISSUES?.havePermission===true;}
-module.exports={jiraOnlyRolePlans,group,roleForIssue,rosterCandidates,excludedRole,developable,linkedDevelopmentKeys,plan,rolePlans,change,canAssign};
+module.exports={autoPlan,jiraOnlyRolePlans,group,roleForIssue,rosterCandidates,excludedRole,developable,linkedDevelopmentKeys,plan,rolePlans,change,canAssign};

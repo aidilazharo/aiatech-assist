@@ -3000,6 +3000,8 @@ function applyJiraAssigneeUsers(msg){
  const list=document.getElementById('jiraIssueRoleAssignments');
  if(list&&Array.isArray(msg.roleGroups)){
   jiraModalAssigneeData=msg;list.replaceChildren();note.textContent=msg.message||'Assign each SDLC role separately.';
+  const auto=document.createElement('button');auto.type='button';auto.textContent='Auto Assign';auto.className='primary';auto.title='Distribute unassigned BR tasks by eligible role and active workload; existing assignments are preserved.';
+  auto.addEventListener('click',()=>{if(jiraModalAssigneeBusy||jiraModalKey!==msg.key||!jiraModalDetail)return;jiraModalAssigneeBusy=true;for(const control of list.querySelectorAll('select,button'))control.disabled=true;note.textContent='Planning role-matched task assignments…';jiraAssignmentLoading(true);send('pmJiraAutoAssign',{projectId:activeId,key:msg.key,expectedUpdated:jiraModalDetail.updated,requestId:++jiraModalAssigneeRequest});});list.append(auto);
   for(const group of msg.roleGroups){
    const row=document.createElement('div');row.className='jira-role-assignment-row';
    const label=pmText('strong',group.role+' · '+group.count+' Jira items');
@@ -4499,12 +4501,17 @@ function renderRoleJiraIssues(items,incomplete=false){
    if(item.brRoot)item={...item,mine:!!roleScope?.mine,unassigned:!!roleScope?.available&&!roleScope?.mine};
    const cell=document.createElement('div');cell.className='jira-row-actions';
    const btn=document.createElement('button');btn.type='button';btn.className='secondary';
-   btn.textContent=!item.brRoot?'View Only':item.mine?'Release My Role Tasks':item.unassigned?'Assign My Role Tasks':'Assigned to Other / unavailable';
-   btn.disabled=developerBrAssignmentBusy||developerBrBusy||!item.brRoot||(!item.mine&&!item.unassigned);
+   const parentScope=raw.find(row=>row.brRoot&&row.brId===item.brId)?.roleScopes?.[selectedRole];
+   const individual=!item.brRoot&&item.roleMappingVerified&&item.taskRole===selectedRole&&!!item.brId&&!parentScope?.persistent;
+   const releaseAllowed=/^(open|to do|todo|backlog|new|ready)$/i.test(String(item.status||''));
+   const claimAllowed=!/^(done|closed|resolved|cancelled|canceled|completed)$/i.test(String(item.status||''));
+   btn.textContent=!item.brRoot?(individual&&item.mine?'Release Task':individual&&item.unassigned?'Assign to Me':'View Only'):item.mine?'Release My Role Tasks':item.unassigned?'Assign My Role Tasks':'Assigned to Other / unavailable';
+   btn.disabled=developerBrAssignmentBusy||developerBrBusy||(item.brRoot?(!item.mine&&!item.unassigned):!individual||!(item.mine&&releaseAllowed||item.unassigned&&claimAllowed));
    btn.title=item.brRoot?'This action covers '+(roleScope?.count||0)+' mapped tasks for the selected role in '+item.brId+'; BR ownership remains even without tasks. Shared parents and other roles are unchanged.':'Use the BR row to assign tasks for the selected role.';
    btn.setAttribute('aria-label',!item.brRoot?`View ${item.key}`:item.mine?`Release my role tasks for ${item.key}`:`Assign my role tasks for ${item.key}`);
    btn.addEventListener('click',()=>{
-    if(developerBrAssignmentBusy||developerBrBusy)return;
+    if(developerBrAssignmentBusy||developerBrBusy||btn.disabled)return;
+    if(individual){btn.disabled=true;btn.textContent=item.mine?'Releasing…':'Assigning…';$('roleJiraStatus').textContent='Updating '+item.key+' in Jira…';send(item.mine?'roleJiraUnassign':'roleJiraAssign',{key:item.key,brId:item.brId,expectedUpdated:item.updated,roleId:selectedRole});return;}
     if(!developer&&item.mine){
      btn.disabled=true;btn.textContent='Releasing BR…';$('roleJiraStatus').textContent='Releasing '+item.brId+'…';
      send('roleJiraUnassign',{key:item.key,brId:item.brId,expectedUpdated:item.updated,roleId:selectedRole});return;
@@ -9578,6 +9585,7 @@ window.addEventListener('message',event=>{
  if(msg.type==='pmJiraAssigned'&&msg.projectId===activeId&&msg.key===jiraModalKey&&msg.requestId===jiraModalAssigneeRequest){
    jiraModalAssigneeBusy=false;
    if(msg.cancelled){refreshJiraIssueModal();return;}
+   if(msg.auto){status(msg.changed+' Jira task(s) auto-assigned; '+(msg.excludedCount||0)+' skipped.');roleJiraRefreshAfterSave=true;if(!roleJiraLoading){roleJiraRefreshAfterSave=false;loadRoleJiraIssues(true);}refreshJiraIssueModal();searchJiraInventory();return;}
    status(msg.changed+' of '+msg.count+' Jira work item(s) assigned and verified'+(msg.excludedCount?' · '+msg.excludedCount+' specialist-role item(s) unchanged':'')+'.');
    if(document.getElementById('jiraIssueRoleAssignments')){const row=[...document.querySelectorAll('#jiraIssueRoleAssignments .jira-role-assignment-row')].find(node=>node.dataset.roleId===msg.roleId);if(row){const button=row.querySelector('button');if(button){button.textContent=msg.accountId?'Edit':'Assign';button.disabled=true;}const current=row.querySelector('span');if(current)current.textContent='Current: '+(msg.ownerName||'Unassigned');}jiraAssignmentLoading(true);searchJiraInventory();jiraRoleAssignmentRefresh={projectId:activeId,key:jiraModalKey,requestId:jiraInventoryRequest};const note=document.getElementById('jiraIssueAssigneeStatus');if(note)note.textContent='Assignment saved. Refreshing Jira role assignments…';}
    else{refreshJiraIssueModal();searchJiraInventory();}
@@ -9585,7 +9593,7 @@ window.addEventListener('message',event=>{
  if(msg.type==='pmJiraAssignmentError'&&msg.projectId===activeId&&msg.key===jiraModalKey&&msg.requestId===jiraModalAssigneeRequest){
    jiraModalAssigneeBusy=false;jiraAssignmentLoading(false);const note=document.getElementById('jiraIssueAssigneeStatus');
    if(note)note.textContent='Jira assignment failed: '+(msg.message||'Refresh and retry.');
-   const list=document.getElementById('jiraIssueRoleAssignments');if(list){for(const picker of list.querySelectorAll('select')){picker.disabled=false;picker.dispatchEvent(new Event('change'));}}
+   const list=document.getElementById('jiraIssueRoleAssignments');if(list){for(const picker of list.querySelectorAll('select')){picker.disabled=false;picker.dispatchEvent(new Event('change'));}for(const button of list.querySelectorAll('button'))if(button.textContent==='Auto Assign')button.disabled=false;}
    const select=document.getElementById('jiraIssueAssigneeSelect');if(select)select.disabled=false;
    const apply=document.getElementById('jiraIssueAssigneeApply');if(apply)apply.disabled=false;
  }
