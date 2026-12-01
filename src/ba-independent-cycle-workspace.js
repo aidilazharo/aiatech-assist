@@ -175,7 +175,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     const result=decisionResolution.apply(raw,row.state.answers,source);
     if(result.changed){
      await guard();verify();
-     const saved=await store.save(row.pageId,row.revision,'discovery',{answers:result.answers},actor);
+     const saved=await store.save(row.pageId,row.revision,'generalize-decisions',{answers:result.answers,decisionDraft:result.decisionDraft},actor);
      return {row:saved,feedback:result.feedback};
     }
     return {row,feedback:result.feedback};
@@ -184,7 +184,8 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  }
  async function generate(row){
   return busy('Generating requirements',async({signal,verify})=>{
-   const raw=await ai(workflow.promptForGeneration(row.state.answers,[]),600000,{json:true,signal});verify();
+   const prompt=workflow.promptForGeneration(row.state.answers,[])+(row.state.decisionDraft?'\nGeneralized decision draft: implement conditional/configurable requirements and explicit fail-closed exceptions; do not treat proposed rules as approved facts. Include acceptance criteria for missing configuration and outstanding business authorization.':'');
+   const raw=await ai(prompt,600000,{json:true,signal});verify();
    return store.save(row.pageId,row.revision,'generate',{requirements:workflow.parseGenerated(raw)},actor);
   },2);
  }
@@ -241,13 +242,13 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     else{
      items.unshift(...discovery.QUESTIONS.map(([key,label])=>({label,action:'edit',key,group:'question',answer:s.answers[key]||''})),{label:'Replace source document',action:'replace-source'});
      if(!discovery.assess(s.answers).canReview)items.unshift({label:'Retry source preparation',action:'map'});
-     if(discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision)items.unshift({label:'Resolve outstanding decisions with AI',action:'resolve-decisions'});
+     if(discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!s.decisionDraft)items.unshift({label:'Resolve outstanding decisions with AI',action:'resolve-decisions'});
      if(!s.review&&discovery.assess(s.answers).canReview&&!autoReviewAttempts.has(row.pageId+':'+row.revision))items.unshift({label:'AI Review',action:'review'});
      if(s.review&&!s.review.confirmed)items.unshift({label:'Confirm AI Review',action:'confirm'});
-     if(s.review?.confirmed&&discovery.assess(s.answers).canApprove)items.unshift({label:'Generate Requirements',action:'generate'});
+     if(s.review?.confirmed&&decisionResolution.canDraft(s))items.unshift({label:'Generate Requirements',action:'generate'});
      if(s.requirements.length){
       items.unshift({label:'Prepare / view Jira work item preview',action:'jira-preview'});
-      if(s.jiraPlan)items.unshift({label:'Review and approve Jira plan (no publication)',action:'jira-approve'});
+      if(s.jiraPlan&&!s.decisionDraft)items.unshift({label:'Review and approve Jira plan (no publication)',action:'jira-approve'});
       if(s.jiraPlanApproval)items.unshift({label:'Check live Jira publication readiness',action:'jira-preflight'});
       if(s.publicationIntent)items.unshift({label:'View saved Jira preparation evidence',action:'jira-preflight-saved'},{label:'Check shared BR numbering registry',action:'number-ledger-check'},{label:'Reserve shared BR numbers (no publication)',action:'number-ledger-reserve'});
      }
@@ -258,7 +259,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    else if(s.transfer?.to===actor)items.unshift({label:'Accept transfer',action:'accept'},{label:'Reject transfer',action:'reject'});
    const stage=!s.source?0:!s.requirements.length?1:!s.publicationIntent?2:3;
    const ownerName=await ownerDisplayName(s.ownerId);
-   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),autoResolve:writable&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&discovery.assess(s.answers).canApprove&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,
+   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
    if(!choice||choice.action==='back'){
@@ -314,7 +315,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      case 'confirm':
       if(await confirm('Confirm the current AI Review after inspecting its findings? This is not Jira publication or final BR approval.','Confirm AI Review')){
        row=await store.save(row.pageId,row.revision,'confirm-review',{},actor);
-       if(discovery.assess(row.state.answers).canApprove){autoGenerateAttempts.add(row.pageId+':'+row.revision);row=await generate(row);}
+       if(decisionResolution.canDraft(row.state)){autoGenerateAttempts.add(row.pageId+':'+row.revision);row=await generate(row);}
       }break;
      case 'generate':autoGenerateAttempts.add(row.pageId+':'+row.revision);row=await generate(row);break;
      case 'jira-preview':{

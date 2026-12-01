@@ -79,5 +79,12 @@ test('AI decision resolution is automatically dispatched before review and bound
  assert.match(ui,/if\(w\.writable&&w\.autoResolve&&autoResolve\)sendAnswer\(autoResolve\.index\)/);
  assert.match(host,/autoDecisionAttempts\.add\(row\.pageId\+':'\+row\.revision\)/);
  assert.match(host,/decisionResolution\.apply\(raw,row\.state\.answers,source\)/);
- assert.match(host,/store\.save\(row\.pageId,row\.revision,'discovery',\{answers:result\.answers\},actor\)/);
+ assert.match(host,/store\.save\(row\.pageId,row\.revision,'generalize-decisions',\{answers:result\.answers,decisionDraft:result\.decisionDraft\},actor\)/);
+});
+
+test('generalized decisions allow draft generation but never approve publication automatically',()=>{
+ const root=path.join(__dirname,'..'),store=fs.readFileSync(path.join(root,'src/ba-independent-cycle-store.js'),'utf8'),host=fs.readFileSync(path.join(root,'src/ba-independent-cycle-workspace.js'),'utf8');
+ assert.match(store,/if\(!decisionResolution\.canDraft\(next\)\)/);
+ assert.match(store,/if\(next\.decisionDraft&&assess\(next\.answers\)\.needsDecision\)throw Error/);
+ assert.match(host,/decisionResolution\.canDraft\(s\)/);
 });

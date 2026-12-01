@@ -20,6 +20,7 @@ function prepare(state){
   return {...item,action:'create',jiraDetails,marker:'atgv-'+hash([state.projectId,item.path]).slice(0,24)};
  });
  const assessment=quality.assess(items,{});
+ if(state.decisionDraft)assessment.warnings.push({path:state.id,problem:'Generalized draft: outstanding business policies require authorized confirmation before Jira approval; affected execution must remain blocked until configured.'});
  const seen=new Set(),markers=new Set();
  for(const item of items){
   const root=[...roots.keys()].find(id=>item.path===id||item.path.startsWith(id+'/'));

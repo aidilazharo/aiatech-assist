@@ -5,6 +5,7 @@ const crypto=require('node:crypto');
 const path=require('node:path');
 const {verifyIdentity}=require('./ba-independent-intake');
 const {QUESTIONS,MAX_ANSWER_LENGTH,assess}=require('./ba-discovery');
+const decisionResolution=require('./ba-discovery-decision-resolution');
 const {validateProposal}=require('./br-workflow');
 const jiraPreview=require('./ba-independent-jira-preview');
 const publicationIntent=require('./ba-independent-publication-intent');
@@ -77,13 +78,14 @@ function validate(s,projectId,id){
   typeof s.title!=='string'||s.title.length>220||!Array.isArray(s.requirements)||!Array.isArray(s.history))
   throw Error('Independent BR state is invalid or belongs to another project.');
  answersOf(s.answers);
+ if(s.decisionDraft!==undefined&&(!s.source||!assess(s.answers).needsDecision||s.decisionDraft?.binding!==decisionResolution.binding(s.answers)))throw Error('Stale generalized decision draft.');
  if(s.source&&(!SHA.test(s.source.checksum)||!/^source-[a-f0-9]{64}\.(pdf|docx|xlsx)$/.test(s.source.attachment)||
   !s.source.attachment.startsWith('source-'+s.source.checksum+'.')||typeof s.source.name!=='string'))throw Error('Invalid source identity.');
  if(s.sourceHistory!==undefined&&(!Array.isArray(s.sourceHistory)||s.sourceHistory.length>50||s.sourceHistory.some(x=>!x||!SHA.test(x.checksum)||!/^source-[a-f0-9]{64}\.(pdf|docx|xlsx)$/.test(x.attachment)||!x.attachment.startsWith('source-'+x.checksum+'.')||typeof x.name!=='string')))throw Error('Invalid prior source identity.');
  if(s.transfer&&(s.transfer.from!==s.ownerId||typeof s.transfer.to!=='string'||!s.transfer.to||s.transfer.to===s.ownerId))throw Error('Invalid transfer state.');
  if(s.review&&(typeof s.review.text!=='string'||!s.review.text.trim()||s.review.text.length>60000||typeof s.review.confirmed!=='boolean'))throw Error('Invalid review.');
  if(s.requirements.length){
-  if(!s.review?.confirmed||!assess(s.answers).canApprove)throw Error('Generated requirements are not bound to confirmed discovery.');
+  if(!s.review?.confirmed||!decisionResolution.canDraft(s))throw Error('Generated requirements are not bound to confirmed discovery.');
   validateProposal(s.requirements);
   const ids=s.requirements.map(r=>r.id);
   if(new Set(ids).size!==ids.length||ids.some(id=>!Number.isSafeInteger(requirementNumber(s,id))))throw Error('Invalid cycle-scoped requirement identity.');
@@ -198,17 +200,23 @@ function change(s,actor,action,payload={}){
    clearJiraPlan(next);next.archivedAt=now();next.archivedBy=actor;break;
   case 'upload':
    if(next.source)throw Error('This BR already has a source. Use Replace source document.');
-   next.source=payload.source;next.title=payload.source.name.slice(0,220);next.answers=answersOf();invalidate(next);break;
+   next.source=payload.source;next.title=payload.source.name.slice(0,220);next.answers=answersOf();delete next.decisionDraft;invalidate(next);break;
   case 'replace-source':
    if(!next.source)throw Error('Upload a source first.');
    if(next.source.checksum===payload.source.checksum)throw Error('The replacement has identical bytes; existing BR is unchanged.');
    if((next.sourceHistory||[]).length>=50)throw Error('Source history limit reached; existing history preserved.');
    next.sourceHistory=[...(next.sourceHistory||[]),{...next.source,replacedAt:now(),replacedBy:actor}];
    next.source=payload.source;next.title=payload.source.name.slice(0,220);
-   next.answers=answersOf();invalidate(next);break;
+   next.answers=answersOf();delete next.decisionDraft;invalidate(next);break;
   case 'discovery':
    if(!next.source)throw Error('Upload a verified source first.');
-   next.answers=answersOf(payload.answers);invalidate(next);break;
+   next.answers=answersOf(payload.answers);delete next.decisionDraft;invalidate(next);break;
+  case 'generalize-decisions':{
+   if(!next.source||!assess(next.answers).needsDecision)throw Error('No outstanding discovery decisions to generalize.');
+   next.answers=answersOf(payload.answers);invalidate(next);delete next.decisionDraft;
+   if(assess(next.answers).needsDecision){if(payload.decisionDraft?.binding!==decisionResolution.binding(next.answers))throw Error('Generalized draft binding mismatch.');next.decisionDraft={binding:payload.decisionDraft.binding};}
+   break;
+  }
   case 'review':
    if(!next.source||!assess(next.answers).canReview)throw Error('Complete all 12 discovery answers first.');
    if(typeof payload.text!=='string'||!payload.text.trim()||payload.text.length>60000)throw Error('Invalid AI review.');
@@ -218,7 +226,7 @@ function change(s,actor,action,payload={}){
    clearJiraPlan(next);next.review.confirmed=true;next.review.confirmedAt=now();break;
   case 'generate':
    if(!next.review?.confirmed)throw Error('Confirm the current AI review first.');
-   if(!assess(next.answers).canApprove)throw Error('Resolve outstanding discovery decisions before generating requirements.');
+   if(!decisionResolution.canDraft(next))throw Error('Resolve or generalize outstanding discovery decisions before generating requirements.');
    next.requirements=assignRequirements(next,payload.requirements);clearJiraPlan(next);
    break;
   case 'prepare-jira':{
@@ -230,6 +238,7 @@ function change(s,actor,action,payload={}){
    break;
   }
   case 'approve-jira-plan':{
+   if(next.decisionDraft&&assess(next.answers).needsDecision)throw Error('Confirm outstanding business policies before approving Jira publication. Draft generation and preview are allowed.');
    const preview=jiraPreview.prepare(next);
    if(!preview.assessment.eligible||!next.jiraPlan||next.jiraPlan.binding!==preview.binding||payload.binding!==preview.binding)throw Error('Jira preview is stale or has blockers. Prepare it again.');
    if(payload.warningsAccepted!==true)throw Error('Review the plan and acknowledge its warnings before approval.');

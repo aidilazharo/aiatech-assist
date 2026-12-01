@@ -21,7 +21,10 @@ test('unverified evidence and sensitive proposals remain open',()=>{
   {index:0,basis:'proposal',answer:'A manager.',rationale:'Guess.',evidence:''},
   {index:1,basis:'source',answer:'Queue A.',rationale:'Guess.',evidence:'Fabricated quotation from source.'}
  ]),input,'No matching evidence.');
- assert.equal(result.changed,false);assert.equal(result.feedback.length,2);assert.equal(assess(result.answers).needsDecision,true);
+ assert.equal(result.changed,true);assert.equal(result.feedback.length,2);assert.equal(assess(result.answers).needsDecision,true);
+ assert.equal(resolve.canDraft({answers:result.answers,decisionDraft:result.decisionDraft}),true);
+ assert.equal(resolve.canDraft({answers:result.answers}),false);
+ assert.match(result.answers.businessRules,/hold the affected business execution/);
 });
 test('partial resolution preserves remaining decisions and rejects omitted entries',()=>{
  const input=answers('Which queue is used?\nWhat is the budget?');
@@ -33,4 +36,12 @@ test('partial resolution preserves remaining decisions and rejects omitted entri
  assert.equal(result.answers.questions,'What is the budget?');
  assert.equal(assess(result.answers).needsDecision,true);
  assert.throws(()=>resolve.apply(reply(rows.slice(0,1)),input,''),/every outstanding decision/);
+});
+
+test('generalized draft binding cannot authorize changed decisions',()=>{
+ const input=answers('Who has approval authority?');
+ const result=resolve.apply(reply([{index:0,basis:'unresolved',answer:'Configure an approver matrix.',rationale:'Missing authorized policy.',evidence:''}]),input,'');
+ assert.equal(resolve.canDraft({answers:result.answers,decisionDraft:result.decisionDraft}),true);
+ assert.equal(assess(result.answers).canApprove,false);
+ assert.equal(resolve.canDraft({answers:{...result.answers,questions:'Different decision'},decisionDraft:result.decisionDraft}),false);
 });
