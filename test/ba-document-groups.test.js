@@ -25,7 +25,9 @@ test('separate document panels appear above Jira items, start collapsed and reta
  assert.ok(html.indexOf('id="baDocumentGroupsSection"')<html.indexOf('id="baJiraInventorySection"'));
  assert.doesNotMatch(html,/>Select BR<\/button>/);
  assert.match(html,/<h2 id="baDocumentGroupsTitle">Business Requirements<\/h2>/);
- assert.match(ui,/renderBADocumentGroups\(groups,combined.refs,inScope\?jiraInventoryItems:\[\]\)/);
+ const inventory=ui.slice(ui.indexOf('function renderBAJiraInventory()'),ui.indexOf('// Project Manager My Work'));
+ assert.match(inventory,/const liveItems=inScope\?jiraInventoryItems:\[\];/);
+ assert.match(inventory,/renderBADocumentGroups\(groups,combined\.refs,liveItems\)/);
  const renderer=ui.slice(ui.indexOf('function renderBADocumentGroups('),ui.indexOf('function renderBAJiraInventory()'));
  const makeNode=tag=>({tag,children:[],dataset:{},append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[]},setAttribute(){},addEventListener(type,fn){this[type]=fn}});
  const rootNode=makeNode('div'),opened=[],scopes=[];let transfers=0;

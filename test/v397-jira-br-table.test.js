@@ -54,11 +54,14 @@ test('combined table keeps BR links and filters without redundant row-action but
  const ids=['baDocumentGroupsList','baJiraInventorySection','baJiraInventoryStatus','baJiraInventoryTable','baJiraInventoryTitle','baJiraInventoryRefresh','baReviewDeletedJira','baJiraBrFilter','baJiraTypeFilter','baJiraStatusFilter','baJiraRoleFilter','baJiraListView','baJiraTreeView','baJiraHierarchy'];
  const nodes=Object.fromEntries(ids.map(id=>[id,element()]));
  const data=[{key:'TC-1',type:'Epic',summary:'BR-001: Example',status:'To Do',reporter:'BR Owner'},{key:'TC-2',type:'Story',parentKey:'TC-1',summary:'Story'},
+  {key:'TC-4',type:'Epic',summary:'BR-002: Example',status:'To Do'},
   {key:'TC-9',type:'Epic',summary:'BR-003: Jira only',status:'To Do'}];
  const records=[{id:'cycle-1',sources:[{name:'GATE.pdf',digest:'a',uploadedBy:'Uploader'}],discoveryAnswers:{q1:'answer'},requirements:[
   {id:'BR-001',title:'Example',jiraKey:'TC-1',sourceName:'GATE.pdf'},
-  {id:'BR-002',title:'Example',jiraKey:'TC-404',sourceName:'GATE.pdf'}
+  {id:'BR-002',title:'Example',jiraKey:'TC-4',sourceName:'GATE.pdf'},
+  {id:'BR-004',title:'Unavailable Epic',jiraKey:'TC-404',sourceName:'GATE.pdf'}
  ]}],opened=[],filters=[],jira=[],capture={};
+ const savedRecords=structuredClone(records);
  const tables={mount(_root,rows,columns,options){Object.assign(capture,{rows,columns,options});return {setRows(next){capture.rows=next;}};}};
  const prelude=[
   "const projectConnectionsSnapshot={jira:{key:'TC'}};let activeId='P',jiraInventoryProject='P',jiraInventoryKey='TC',jiraInventoryRunning=false,jiraInventoryError='',jiraInventoryLoaded=true,jiraInventoryTruncated=false,jiraInventoryViewerId='',baJiraView='list',baJiraTableInstance=null;",
@@ -69,7 +72,11 @@ test('combined table keeps BR links and filters without redundant row-action but
  const make=new Function('document','$','ATGVBAJiraEpics','ATGVCompletedBRHistory','ATGVDataTables','data','records','openBARequirementModal','openBRJiraInventory','openJiraIssueModal',
   [prelude,ui.slice(helpersFrom,helpersTo),ui.slice(from,to),'return renderBAJiraInventory;'].join('\n'));
  const render=make({createElement:element},id=>nodes[id],model,history,tables,data,records,(ref,answers)=>opened.push([ref.scopeId,!!answers]),id=>filters.push(id),id=>jira.push(id));
- render();assert.equal(capture.rows.length,4);assert.equal(capture.rows.filter(row=>row.key==='TC-1').length,1);
+ render();
+ assert.deepEqual(capture.rows.map(row=>row.key).sort(),['TC-1','TC-2','TC-4','TC-9']);
+ assert.deepEqual(nodes.baJiraBrFilter.options.map(option=>option.value),['','BR-001','BR-002','jira:TC-9']);
+ assert.match(nodes.baJiraInventoryStatus.textContent,/1 unavailable BR\(s\) hidden; local history retained/);
+ assert.deepEqual(records,savedRecords);
  assert.ok(capture.columns.some(column=>column.key==='roleName'));assert.ok(capture.columns.some(column=>column.key==='assignee'));
  const brColumn=capture.columns.find(column=>column.key==='brLabel');assert.ok(brColumn);
  const all=node=>[node,...node.children.flatMap(all)],linked=brColumn.render(capture.rows.find(row=>row.key==='TC-1'));
@@ -87,11 +94,11 @@ test('combined table keeps BR links and filters without redundant row-action but
  assert.deepEqual(opened,[]);assert.deepEqual(filters,[]);
  ownerGroup.open=true;
  ownerButtons[0].click();assert.deepEqual(opened,[['BR-001',false]]);
+ ownerButtons[1].click();assert.deepEqual(opened.at(-1),['BR-002',false]);
  const unlinked=brColumn.render(capture.rows.find(row=>row.key==='TC-9'));
  assert.equal(all(unlinked).find(node=>node.textContent==='View 12 Answers'),undefined);
  assert.ok(all(unlinked).some(node=>node.textContent==='Jira only · no local BR evidence'));
  all(unlinked).find(node=>node.textContent==='BR-003').click();assert.deepEqual(opened.at(-1),['jira:TC-9',false]);
- capture.options.onRowClick(capture.rows.find(row=>row.key==='TC-404'));assert.deepEqual(opened.at(-1),['BR-002',false]);
  capture.options.onRowClick(capture.rows.find(row=>row.key==='TC-2'));assert.deepEqual(jira,['TC-2']);
  nodes.baJiraBrFilter.value='BR-001';render();assert.deepEqual(capture.rows.map(row=>row.key),['TC-1','TC-2']);
  nodes.baJiraBrFilter.value='jira:TC-9';render();assert.deepEqual(capture.rows.map(row=>row.key),['TC-9']);
