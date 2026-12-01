@@ -45,3 +45,34 @@ test('issue-report icons sit beside the guide and send the relevant screen',()=>
  handlers.reportIssue();handlers.gateReportIssue();
  assert.deepEqual(sent,[{command:'openIssueReport',screen:'overview'},{command:'openIssueReport',screen:'start'}]);
 });
+
+test('notification issue action and safe GitHub repository fallback are wired',async()=>{
+ const markup=read('src/lib/webview/dashboard-html.js'),ui=read('media/start.js'),host=read('src/lib/runtime/extension-runtime.js'),view=read('src/self-improvement-view.js');
+ assert.match(markup,/id="topNotificationReportIssue"/);
+ assert.match(ui,/topNotificationReportIssue.*addEventListener/);
+ assert.match(host,/openIssueReport\(String\(msg\.screen\|\|''\),msg\.notification\)/);
+ assert.match(view,/id="submitGithub"/);
+ const reporter=require('../src/github-user-issue-reporter');
+ const [primary,mirror]=reporter.REPOSITORIES;
+ const response=(repository,ok=true,has_issues=true)=>({ok,json:async()=>({full_name:repository,has_issues})});
+ let calls=[],credentialCalls=0;
+ const request=async(url,options)=>{calls.push([url,options.headers.Authorization]);return response(primary);};
+ assert.equal(await reporter.selectRepository({request,getToken:async()=>{credentialCalls++;return 'test-token';}}),primary);
+ assert.equal(credentialCalls,0);
+ calls=[];
+ const fallback=async(url,options)=>{
+  const repository=url.split('/repos/')[1];calls.push([repository,options.headers.Authorization]);
+  return response(repository,repository===mirror&&options.headers.Authorization==='Bearer test-token');
+ };
+ assert.equal(await reporter.selectRepository({request:fallback,getToken:async()=> 'test-token'}),mirror);
+ assert.deepEqual(calls.map(x=>x[0]),[primary,primary,mirror,mirror]);
+ const issue={category:'error',screen:'discovery',target:'extension',extensionVersion:'0.1.67',platform:'win32',count:3,title:'SECRET_TITLE',observed:'invalid JSON SECRET_OBSERVED',expected:'SECRET_EXPECTED',files:['SECRET_PATH'],id:'SECRET_ID'};
+ const report=await reporter.prepare(issue,{request});
+ const url=new URL(report.url);
+ assert.equal(url.hostname,'github.com');
+ assert.equal(url.pathname,'/'+primary+'/issues/new');
+ assert.match(url.searchParams.get('title'),/ATGV user-reported/);
+ assert.match(url.searchParams.get('body'),/INVALID_AI_MANIFEST/);
+ assert.doesNotMatch(url.searchParams.get('body'),/SECRET_/);
+ await assert.rejects(()=>reporter.selectRepository({request:async()=>response(primary,false)}),/Neither ATGV/);
+});

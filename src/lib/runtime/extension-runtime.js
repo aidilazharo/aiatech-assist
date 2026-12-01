@@ -1203,9 +1203,10 @@ function captureLocalIssue(command,error,category='error'){
  const workspace=getWorkspace()?.uri.fsPath;
  if(workspace&&fsSync.existsSync(path.join(workspace,'.atgv')))void idleImprovement.writeLog(workspace,item).catch(e=>report('Error-log capture: '+e.message));
 }
-function openIssueReport(screen=''){
+// Open the existing issue review panel with optional local notification context.
+function openIssueReport(screen='',notification=null){
  if(!selfImprovementManager)throw Error('Issue reporting is not ready yet.');
- return selfImprovementView.open(vscode,{manager:selfImprovementManager,storage:context.globalStorageUri.fsPath,version:require('../../../package.json').version,screen,
+ return selfImprovementView.open(vscode,{manager:selfImprovementManager,storage:context.globalStorageUri.fsPath,version:require('../../../package.json').version,screen,notification,
   getRepository:async target=>{if(target==='extension')return extensionSourceRepository;const url=catalogConfig().repositoryUrl;if(!url)throw Error('Configure the GitHub SDLC Library in Settings first.');return url;},
   getToken:async(target,write)=>{const token=await githubIssueAccessToken({interactive:true});if(token)return token;return target==='library'?catalogToken(catalogConfig(),{interactive:true}):'';},
   onSdkInstalled:()=>invalidateModelStatus()
@@ -7527,7 +7528,7 @@ async function handleDashboardMessage(msg){
         }
         break;
       }
-      case 'openIssueReport':openIssueReport(String(msg.screen||''));break;
+      case 'openIssueReport':openIssueReport(String(msg.screen||''),msg.notification);break;
       case 'architectStopInstall':{
         if(architectInstallAbort){architectInstallAbort.abort();await dashboard?.webview.postMessage({type:'architectStackProgress',projectId:activeProject?.id,message:'Stopping the current dependency installation. Previous failed versions remain recorded.'});}
         break;

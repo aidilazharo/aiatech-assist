@@ -487,6 +487,8 @@ function showTopNotification(item){
  const button=$('topNotificationAction');
  button.classList.toggle('hidden',!item.route);
  button.textContent=item.route?.label||'';
+ // Offer reporting for warnings and errors without replacing the existing action.
+ $('topNotificationReportIssue')?.classList.toggle('hidden',!!item.success);
  // Never replace/hide the app header: doing so makes the permanent
  // credential reminder jump up and down whenever notifications rotate.
  clearTimeout(topNoticeTimer);
@@ -524,6 +526,15 @@ function notifyTop(message,{error=false,success=false,route=null,persistent=fals
  else {topNoticeQueue.push(item);if(topNoticeQueue.length>5){const removable=topNoticeQueue.findIndex(notice=>!notice.persistent&&!notice.consentRequestId);if(removable>=0)topNoticeQueue.splice(removable,1);}}
 }
 $('topNotificationDismiss').addEventListener('click',closeTopNotification);
+// Open the local review form for the current notification.
+$('topNotificationReportIssue')?.addEventListener('click',()=>{
+ const item=topNoticeCurrent;
+ if(!item||item.success)return;
+ send('openIssueReport',{
+  screen:typeof view==='string'?view:'',
+  notification:{error:!!item.error,message:String(item.message||'').slice(0,3000)}
+ });
+});
 $('topNotificationAction').addEventListener('click',()=>{const route=topNoticeCurrent?.route;if(topNoticeCurrent?.consentRequestId)topNoticeCurrent.consentRequestId=null;closeTopNotification();if(route)route.action();});
 // Restart advice applies only while the workflow is on Upload. It must not
 // remain on top after mapping, review, or generation has advanced.
