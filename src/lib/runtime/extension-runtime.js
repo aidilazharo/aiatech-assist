@@ -3563,7 +3563,7 @@ async function processSelectedDiscoverySources(msg){
     check();run.phase='preflight';
     const section={...source,name:preparedUnits[part].filename,text:sections[part]};
     const label=sections.length>1?' (section '+(part+1)+'/'+sections.length+')':'';
-    await dashboard?.webview.postMessage({type:'discoveryImportProgress',phase:'preflight',message:'AI document preflight '+(i+1)+'/'+readable.length+label+': checking acceptance criteria and contradictions in '+source.name+'…'});
+    await dashboard?.webview.postMessage({type:'discoveryImportProgress',phase:'preflight',percent:Math.floor(part/sections.length*100),message:'AI document preflight '+(i+1)+'/'+readable.length+' · section '+(part+1)+'/'+sections.length+': checking acceptance criteria and contradictions in '+source.name+'…'});
     let result,previous='',retrySmaller=false;
     for(let attempt=1;attempt<=2;attempt++){
      check();result=null;
@@ -3643,7 +3643,7 @@ async function processSelectedDiscoverySources(msg){
     const singleWorking=baWorkingBr.prepare({...source,text:sections[part]},[sections[part]],[result]);
     check();run.phase='mapping';
     const doc={...source,name:preparedUnits[part].filename,text:singleWorking.sections[0].text};
-    await dashboard?.webview.postMessage({type:'discoveryImportProgress',phase:'mapping',message:'Mapping AI-updated working BR '+(i+1)+'/'+readable.length+': '+doc.name+label+'… (Stop Mapping is available)'});
+    await dashboard?.webview.postMessage({type:'discoveryImportProgress',phase:'mapping',percent:Math.floor(part/sections.length*100),message:'Mapping AI-updated working BR '+(i+1)+'/'+readable.length+' · section '+(part+1)+'/'+sections.length+': '+doc.name+'… (Stop Mapping is available)'});
     const mappingPrompt=discoveryImport.createMappingPrompt(doc)+singleWorking.sections[0].guidance+'\n\nThe document above is the AI-updated working BR, with verified spelling corrections. Preflight preserved the original business rules; label recommendations as provisional. Do not invent TDD test inputs, expected outputs, approvals or policy.'+await roleSkillPrompt('business-analyst');
     check();
     // A retry may obtain different preflight corrections or guidance. Never
@@ -3711,7 +3711,7 @@ async function processSelectedDiscoverySources(msg){
     await recordBAProcess({stage:'mapping',action:'section-'+(part+1)+'-of-'+sections.length,
      status:sourceOnlyMappingPart?'source-only-review-required':'mapped',
      details:sourceOnlyMappingPart?'AI mapping unavailable; literal source extraction used.':'AI mapping completed.'});
-    await dashboard?.webview.postMessage({type:'discoveryImportProgress',phase:'mapping',message:'Mapped '+(i+1)+'/'+readable.length+' document(s), section '+(part+1)+'/'+sections.length+'. Validating results…'});
+    await dashboard?.webview.postMessage({type:'discoveryImportProgress',phase:'mapping',percent:Math.round((part+1)/sections.length*100),message:'Mapped document '+(i+1)+'/'+readable.length+', section '+(part+1)+'/'+sections.length+'. Validating results…'});
    }
    // Finalize source-preserving working copy after each TXT unit completed preflight and mapping.
    check();run.phase='preflight';
@@ -4526,7 +4526,7 @@ async function generateBusinessRequirements(options={}){
     (historic.length?'\nHistorical requirements are READ ONLY: '+JSON.stringify(historic.slice(0,100))+'.':'');
    let current;
    await dashboard?.webview.postMessage({type:'baProgress',task:progressTask,
-    message:'Generating BR '+(index+1)+'/'+mappedGroups.length+' from verified Markdown files; completed BR drafts are accumulated until final save…'});
+    percent:Math.floor(index/mappedGroups.length*100),message:'Generating BR '+(index+1)+'/'+mappedGroups.length+' from verified Markdown files; completed BR drafts are accumulated until final save…'});
    for(let attempt=1;attempt<=2;attempt++){
     const prompt=scopedPrompt+(attempt>1?'\nRETRY: Return ONLY a valid JSON object with one requirement and the expected feature/story/task structure.':'');
     const result=await generationInput(prompt);

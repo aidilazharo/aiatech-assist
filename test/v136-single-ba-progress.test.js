@@ -25,3 +25,12 @@ test('Change Source Documents is absent; source stages and header Restart remain
  assert.match(ui,/const showSources=displayed==='upload'/);
  assert.match(ui,/\$\('discoveryImport'\)\.disabled=sourceLocked/);
 });
+
+test('BA live progress remains visible and distinguishes section progress from navigation',()=>{
+ const ui=read('media/start.js'),css=read('media/start.css'),host=read('src/lib/runtime/extension-runtime.js');
+ assert.doesNotMatch(ui,/if\(task==='jiraSync'\|\|task==='generate'\)\$\('baRunning'\)\.classList\.add\('hidden'\)/);
+ assert.match(ui,/setDiscoveryImportBusy\(true,m\.message\|\|'Processing…',m\.percent\)/);
+ assert.match(ui,/classList\.toggle\('ba-processing',!!baBusyTask&&step\.key===runningStep\)/);
+ assert.match(css,/\.workflow-step\.ba-processing \.milestone-circle::after/);
+ assert.match(host,/percent:Math\.round\(\(part\+1\)\/sections\.length\*100\)/);
+});

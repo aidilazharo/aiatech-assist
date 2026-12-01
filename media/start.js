@@ -6341,12 +6341,19 @@ function renderJiraApprovalSummary(){
  const message=jiraPreflightBlocked?`Jira Preflight blocked: ${brJiraPlanConflicts} issue(s) need resolution before preview. No Jira Preview has been created.`:!brPlanRevision?'Generate and inspect a Jira preview before approval.':`${actions.length} changes in the current approved Business Requirements cycle · ${counts.create} CREATE · ${counts.update} UPDATE · ${counts.retire} RETIRE. ${brJiraPlanConflicts?'Resolve '+brJiraPlanConflicts+' conflict(s) before approval.':'No blocking conflicts in preview.'}`;
  root.textContent=message+` · ${skipped} existing issue(s) unchanged (SKIP).`+(storyMissing?` ${storyMissing} Story item(s) need AC/DoD review; use View details → Suggest AC & DoD.`:'')+(brJiraPreviewApproved?' Preview approved; proceed to Step 10 to publish.':'');
 }
+// Display the actual active task and section progress in the shared BA header.
 function baBusy(task,message,percent){
  if(task)stageProgress(task,message,percent);
  else $('brGenerationProgress')?.classList.add('hidden');
  baBusyTask=task||'';
  $('baRunning').classList.toggle('hidden',!baBusyTask);
- if(task==='jiraSync'||task==='generate')$('baRunning').classList.add('hidden');
+ const measured=Number.isFinite(percent);
+ const meter=$('baRunning').querySelector('[role=progressbar]');
+ const fill=meter?.querySelector('.ba-running-indeterminate');
+ const value=measured?Math.max(0,Math.min(100,Math.round(percent))):null;
+ if(fill){fill.classList.toggle('ba-running-measured',measured);fill.style.width=measured?value+'%':'';}
+ if(measured)meter?.setAttribute('aria-valuenow',String(value));else meter?.removeAttribute('aria-valuenow');
+ $('baRunningPercent').textContent=measured?value+'%':'Processing…';
  $('baRunning').setAttribute('aria-busy',baBusyTask?'true':'false');
  $('baRunningText').textContent=message||'Processing…';
  $('baRunning').setAttribute('aria-label',`${message||'Processing…'}${Number.isFinite(percent)?' '+Math.round(percent)+'%':''}`);
@@ -7171,8 +7178,12 @@ function renderDiscoverySummary(){
   const milestoneLine=idleMilestones?0:completedPrefix>1?((completedPrefix-1)/progress.length)*100:0;
   document.querySelector('#discoveryView .discovery-workflow').style.setProperty('--milestone-width',milestoneLine+'%');
   document.querySelector('#discoveryView .discovery-workflow').classList.toggle('ba-milestones-idle',idleMilestones);
+  // The running milestone is independent of the previously selected review step.
+  const runningStep=baBusyTask==='import'?(mappingRunPhase==='mapping'?'mapping':'upload'):
+   ({saveDiscovery:'mapping',stopReview:'review',skipReview:'review',applyReview:'review',stopApplyReview:'review',jiraSync:'publish',jiraRetire:'jiraPreview',preparation:'upload'}[baBusyTask]||baBusyTask);
   for(const step of progress){
    const node=$(step.id);node.classList.remove('hidden');
+   node.classList.toggle('ba-processing',!!baBusyTask&&step.key===runningStep);
    node.classList.toggle('done',!idleMilestones&&step.complete);
    node.classList.toggle('current',!idleMilestones&&step.key===displayed);
    node.classList.toggle('active-milestone',!idleMilestones&&step.current);
@@ -8252,8 +8263,8 @@ function renderMappingRecovery(){
  $('baMappingRetry').disabled=!retry||!brState||!sourceSelectedDigests.size||selectedRole!=='business-analyst'||!activeId;
  $('baMappingRecoveryMessage').textContent=mappingFailureMessage||'Mapping was stopped. No discovery changes were saved.';
 }
-function setDiscoveryImportBusy(busy,message){
- discoveryImportBusy=busy;if(busy)baBusy('import',message);else baBusy('',message);
+function setDiscoveryImportBusy(busy,message,percent){
+ discoveryImportBusy=busy;if(busy)baBusy('import',message,percent);else baBusy('',message);
  $('discoveryImportStatus').textContent=message;renderBAButtons();renderMappingRecovery();
 }
 function retryDiscoveryMapping(){
@@ -8548,7 +8559,7 @@ window.addEventListener('message',event=>{
    if(m.phase)mappingRunPhase=m.phase;
    if(['mapping','preparing','preflight','repair'].includes(m.phase))dismissObsoleteBARestartNotice();
    if(['preflight','repair'].includes(m.phase)){baPreflightInfo={...(baPreflightInfo||{}),phase:m.phase,summary:m.message||'Checking document…'};renderSourcePreflight();}
-   setDiscoveryImportBusy(true,m.message||'Processing…');
+   setDiscoveryImportBusy(true,m.message||'Processing…',m.percent);
   }
   if(m.type==='discoveryMappingCheckpoint'&&m.projectId===activeId){
    mappingResumeAvailable=m.resumeAvailable===true;
