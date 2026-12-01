@@ -42,7 +42,7 @@ async function removeOverviewRecord({store,actor,request,confirm,guard=async()=>
  if(saved.state.id!==row.state.id||saved.revision<=row.revision||!saved.state.archivedAt||saved.state.archivedBy!==actor)throw Error('Draft removal could not be verified. Refresh the overview.');
  return {archived:true,pageId:row.pageId};
 }
-async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,overviewOnly=false,openPageId='',deleteRecord=null,confirmDelete=async()=>false,remember=async()=>{},lastPage='',notify=async()=>{},diagnostic=async()=>{}}){
+async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,openPageId='',deleteRecord=null,confirmDelete=async()=>false,remember=async()=>{},lastPage='',notify=async()=>{},diagnostic=async()=>{}}){
  let ui;
  const actor=verifyIdentity(await identity());
  const guard=async()=>{if(ui?.closed)throw Error('BR webview closed.');check();const live=await identity();if(verifyIdentity(live)!==actor)throw Error('Account changed while opening independent BRs.');return live;};
@@ -108,6 +108,23 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  };
  const store=new CycleStore({...storeOptions,projectId:sharedId});
  const legacyStore=new CycleStore({...storeOptions,projectId});
+ // Read-only role discovery uses the same shared journal namespace as publication.
+ // No BA role, draft ownership, attachment read, UI session or write is required.
+ if(publishedRootsOnly){
+  const {rows,errors}=await store.list();await guard();
+  const roots=[];
+  for(const {state} of rows){
+   const journal=state.publicationJournal;
+   if(!publisher.complete(state)||journal.projectId!==String(remoteProject.id)||journal.projectKey!==jiraKey)continue;
+   for(const assignment of journal.assignments){
+    const root=journal.items.find(item=>item.path===assignment.root&&item.parent===null);
+    if(root?.status==='confirmed')roots.push({id:assignment.brId,key:root.key,marker:root.marker});
+   }
+  }
+  const unique=roots.filter(root=>roots.filter(r=>r.id===root.id||r.key===root.key||r.marker===root.marker).length===1);
+  return {roots:unique,warnings:[...(errors.length?['Some independent BR journal pages could not be read.']:[]),...(unique.length!==roots.length?['Conflicting independent BR publication identities excluded.']:[])]};
+ }
+
  if(deleteRecord){const result=await removeOverviewRecord({store,actor,request:deleteRecord,confirm:confirmDelete,guard,busy:()=>activeDashboardSessions.has(dashboardPanel)});if(result.archived&&lastPage===result.pageId)await remember('');return result;}
  // On overview refresh, clear abandoned owned empty records, never the currently open upload.
  if(overviewOnly){
