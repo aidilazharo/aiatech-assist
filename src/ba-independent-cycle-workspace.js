@@ -16,8 +16,8 @@ const {verifyIdentity}=require('./ba-independent-intake');
 // Only an unambiguous, active personal draft may be opened automatically.
 // A pending incoming transfer must be offered before automatic resume.
 function personalLanding(rows,actor,errors=[]){
- const active=rows.filter(row=>row.state.ownerId===actor&&!row.state.archivedAt&&canViewCycle(row.state,actor));
- const incoming=rows.filter(row=>!row.state.archivedAt&&row.state.transfer?.to===actor&&canViewCycle(row.state,actor));
+ const active=rows.filter(row=>row.state.ownerId===actor&&!row.state.archivedAt);
+ const incoming=rows.filter(row=>!row.state.archivedAt&&row.state.transfer?.to===actor);
  const ready=active.filter(row=>!row.state.transfer);
  return {active,incoming,auto:!errors.length&&!incoming.length&&active.length===1&&ready.length===1?ready[0]:null};
 }
@@ -481,7 +481,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    firstVisit=false;
    try{
     const {rows,errors}=await store.list();await guard();
-    const landing=personalLanding(rows,actor,errors);
+    const landing=personalLanding(rows.filter(row=>canViewCycle(row.state,actor)),actor,errors);
     if(lastPage&&!errors.length&&!landing.active.some(row=>row.pageId===lastPage)){await remember('');lastPage='';}
     // Selection is project-wide; never automatically open a specific draft here.
     if(landing.incoming.length){
