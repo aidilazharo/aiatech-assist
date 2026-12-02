@@ -3368,26 +3368,106 @@ function renderUxActions(){
  $('uxPreviewDeleteEntireDesign').disabled=!uxSelectedKey||uxPipelineBusy||!uxPipeline?.exists;
  $('uxUploadReference').disabled=!uxSelectedKey||uxPipelineBusy;
  $('uxSelectedTicket').disabled=uxPipelineBusy;
+ const selectedTicket=Array.from($('uxSelectedTicket').options).find(o=>o.value===uxSelectedKey);
+ if(selectedTicket?.dataset?.state==='Completed'&&!uxReadyForPreview()&&!uxPipelineBusy)button.disabled=true;
+ if(selectedTicket?.disabled&&!uxPipelineBusy)button.disabled=true;
+ renderUxTicketMenu();
  // Framework availability is workspace-wide, not gated by Jira assignment.
  $('uxDesignFramework').disabled=!uxFrameworks.length||uxPipelineBusy;
  renderUxProgress();
 }
+// Jira category, not the existence of a local design, determines completion.
+function uxTicketState(row){
+ const name=String(row?.status||''),category=String(row?.statusCategory||'').toLowerCase();
+ if(/^(cancelled|canceled|rejected|won't do|duplicate)$/i.test(name)||/^(cancelled|canceled|rejected|won't do|duplicate)$/i.test(String(row?.resolution||'')))return 'Cancelled';
+ if(category==='done'||(!category&&/^(done|completed|closed|resolved)$/i.test(name)))return 'Completed';
+ if(category==='indeterminate'||/^(in progress|in development|in review|testing)$/i.test(name))return 'In Progress';
+ return 'Ready';
+}
+function uxPrerequisiteText(tasks,rows){
+ const byKey=new Map(rows.map(row=>[row.key,row])),found=new Map();
+ for(const task of tasks){
+  if(task.completionBlocked===false||uxTicketState(task)==='Completed')continue;
+  for(const key of task.completionDependencies||[]){
+   const row=byKey.get(key);
+   if(row&&uxTicketState(row)==='Completed'&&row.completionBlocked===false)continue;
+   const role=row?.roleName&&row.roleName!=='Not specified'?row.roleName:row?.taskRole==='ux-designer'?'UI/UX Designer':row?.roleName||'Role not specified';
+   const owner=row?.assigneeId&&row.assignee? ' - '+row.assignee:'';
+   found.set(key,'prerequisite : '+(row?.completionOrder||key)+' ('+(row?uxTicketState(row):'Not available')+') '+role+owner);
+  }
+  if(!found.size)for(const reason of task.completionBlockers||[])found.set(reason,reason);
+ }
+ return [...found.values()];
+}
+// Keep the native select as the canonical value; provide a keyboard-operable
+// dropdown with a right-aligned status and readable disabled prerequisite rows.
+function renderUxTicketMenu(){
+ const picker=$('uxSelectedTicket');
+ if(!picker?.parentElement?.insertBefore||!picker.style)return;
+ let host=document.getElementById('uxTicketStatusPicker');
+ if(!host){
+  host=document.createElement('div');host.id='uxTicketStatusPicker';
+  Object.assign(host.style,{position:'relative',width:'100%',minWidth:'0'});
+  const trigger=document.createElement('button');trigger.type='button';trigger.className='secondary';trigger.setAttribute('aria-label','Select Business Requirement');trigger.setAttribute('aria-expanded','false');
+  Object.assign(trigger.style,{width:'100%',display:'flex',alignItems:'center',justifyContent:'space-between',gap:'8px',textAlign:'left',minHeight:'36px'});
+  const list=document.createElement('div');list.id='uxTicketStatusOptions';list.hidden=true;
+  Object.assign(list.style,{position:'absolute',top:'100%',left:'0',right:'0',zIndex:'30',maxHeight:'320px',overflowY:'auto',background:'var(--vscode-dropdown-background, #252526)',border:'1px solid var(--vscode-dropdown-border, #555)',borderRadius:'6px',padding:'4px',boxShadow:'0 4px 14px #0005'});
+  trigger.setAttribute('aria-controls',list.id);host.append(trigger,list);picker.parentElement.insertBefore(host,picker.nextSibling);
+  const close=()=>{list.hidden=true;trigger.setAttribute('aria-expanded','false');};
+  trigger.addEventListener('click',()=>{if(trigger.disabled)return;list.hidden=!list.hidden;trigger.setAttribute('aria-expanded',String(!list.hidden));if(!list.hidden)list.querySelector('button:not(:disabled)')?.focus();});
+  host.addEventListener('keydown',event=>{if(event.key==='Escape'){close();trigger.focus();event.preventDefault();}else if(event.key==='ArrowDown'||event.key==='ArrowUp'){const buttons=Array.from(list.querySelectorAll('button:not(:disabled)'));if(!buttons.length)return;list.hidden=false;trigger.setAttribute('aria-expanded','true');const index=buttons.indexOf(document.activeElement),next=index<0?0:(index+(event.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length;buttons[next].focus();event.preventDefault();}});
+  host.addEventListener('focusout',event=>{if(!host.contains(event.relatedTarget))close();});
+  picker.hidden=true;picker.style.display='none';
+ }
+ const trigger=host.firstElementChild,list=host.lastElementChild,selected=Array.from(picker.options).find(o=>o.value===picker.value);
+ const statusColor=state=>({'Ready':'#3794ff','In Progress':'#e5a642','Completed':'#3fb950','Blocked':'var(--vscode-descriptionForeground, #aaa)'})[state]||'var(--vscode-descriptionForeground, #aaa)';
+ const content=(element,option,arrow=false)=>{
+  const label=document.createElement('span');label.textContent=option?.dataset?.label||option?.textContent||'Select a Business Requirement';
+  Object.assign(label.style,{flex:'1',minWidth:'0',overflowWrap:'anywhere',textAlign:'left'});
+  element.append(label);
+  const state=option?.dataset?.state;
+  if(state){const mark=document.createElement('span');mark.textContent=state;Object.assign(mark.style,{color:statusColor(state),fontSize:'11px',fontWeight:'600',whiteSpace:'nowrap',marginLeft:'auto'});element.append(mark);}
+  if(arrow){const chevron=document.createElement('span');chevron.textContent='⌄';chevron.setAttribute('aria-hidden','true');element.append(chevron);}
+ };
+ trigger.replaceChildren();content(trigger,selected,true);trigger.disabled=picker.disabled;
+ list.replaceChildren();
+ for(const option of Array.from(picker.options)){
+  if(!option.value)continue;
+  const item=document.createElement('div'),button=document.createElement('button');button.type='button';button.className='secondary';button.disabled=option.disabled;button.title=option.title||'';
+  Object.assign(button.style,{width:'100%',display:'flex',alignItems:'center',gap:'8px',textAlign:'left',padding:'7px 8px',margin:'0',border:'0',background:'transparent'});
+  content(button,option);
+  button.addEventListener('click',()=>{if(option.disabled||picker.disabled)return;picker.value=option.value;list.hidden=true;trigger.setAttribute('aria-expanded','false');trigger.focus();picker.dispatchEvent(new Event('change'));});
+  item.append(button);
+  if(option.title){const note=document.createElement('div');note.textContent=option.title;Object.assign(note.style,{fontSize:'11px',padding:'0 8px 7px',color:'var(--vscode-descriptionForeground, #aaa)',whiteSpace:'pre-line',overflowWrap:'anywhere'});item.append(note);}
+  list.append(item);
+ }
+ if(picker.disabled){list.hidden=true;trigger.setAttribute('aria-expanded','false');}
+}
 function renderUxTickets(rows){
  const picker=$('uxSelectedTicket'),previous=uxSelectedKey,mine=rows.filter(item=>item.mine&&item.taskRole==='ux-designer'),available=rows.filter(item=>item.unassigned&&item.taskRole==='ux-designer');
- picker.replaceChildren();const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Select an assigned Business Requirement';picker.append(placeholder);
+ picker.replaceChildren();const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Select a Business Requirement';picker.append(placeholder);
  const ready=[];
  for(const br of (roleBrState?.brs||[])){
   const root=rows.find(item=>item.brRoot&&item.brId===br.id);
   const tasks=mine.filter(item=>item.brId===br.id);
   const scope=root?.roleScopes?.['ux-designer'];
   if(!root||(!tasks.length&&!scope?.mine&&!available.some(item=>item.brId===br.id)))continue;
-  const candidates=tasks.concat(available.filter(item=>item.brId===br.id&&item.completionBlocked===false));
-  const verified=!!scope?.count&&(scope.mine||scope.available)&&candidates.length===scope.count&&candidates.every(item=>item.roleMappingVerified!==false&&item.publishedSnapshotReady!==false);
-  const option=document.createElement('option');option.value=root.key;option.textContent=root.key+' · '+br.id+' · '+String(br.approvedContent?.title||br.title||'Untitled requirement')+(verified?'':' · '+(scope?.available?'Available UI/UX tasks — waiting for prerequisites':scope?.count?'UI/UX assignment incomplete':'Waiting for UI/UX tasks'));
-  option.disabled=!verified;picker.append(option);if(verified)ready.push(root);
+  const candidates=tasks.concat(available.filter(item=>item.brId===br.id));
+  const scoped=Array.isArray(scope?.keys)?scope.keys.map(key=>rows.find(item=>item.key===key)).filter(Boolean):candidates;
+  const verified=!!scope?.count&&(scope.mine||scope.available)&&scoped.length===scope.count&&scoped.every(item=>item.roleMappingVerified!==false&&item.publishedSnapshotReady!==false&&(item.mine||item.unassigned));
+  const completed=verified&&scoped.every(item=>uxTicketState(item)==='Completed');
+  const blocked=!verified||scoped.some(item=>uxTicketState(item)!=='Completed'&&(item.completionBlocked!==false||uxTicketState(item)==='Cancelled'));
+  const state=completed?'Completed':blocked?'Blocked':scoped.some(item=>uxTicketState(item)==='In Progress')||uxPipelineBusy&&previous===root.key?'In Progress':'Ready';
+  const option=document.createElement('option');option.value=root.key;
+  const label=root.key+' · '+br.id+' · '+String(br.approvedContent?.title||br.title||'Untitled requirement');
+  option.textContent=label+' · '+state;option.dataset.label=label;option.dataset.state=state;
+  const prerequisites=uxPrerequisiteText(scoped,rows);
+  option.title=prerequisites.join('\n')||(!verified?'UI/UX assignment or published BR mapping incomplete':'');
+  if(option.title)option.textContent+=' · '+option.title.replace(/\n/g,'; ');
+  option.disabled=blocked&&!completed;picker.append(option);if(!option.disabled)ready.push(root);
  }
- uxSelectedKey=ready.some(item=>item.key===previous)?previous:ready[0]?.key||'';picker.value=uxSelectedKey;
- if(!uxSelectedKey){uxPipeline=null;uxDrafts={wireframe:null,mockup:null};setUxStatus(developerBrSyncWarnings.length?developerBrSyncWarnings.join(' · '):mine.length?'Assigned UI/UX tasks found. Refresh Jira to verify the latest published BR.':available.length?'Available UI/UX tasks will be assigned when generation starts, once prerequisites are ready.':'No eligible UI/UX tasks found in this project.');$('uxDesignVersionInfo').replaceChildren();$('uxReferenceInfo').textContent='';$('uxReferencePreview').replaceChildren();$('uxReferencePreview').classList.add('hidden');$('uxDesignFramework').value=uxFramework||'';showUxBuilder();renderUxActions();send('uxFrameworkRead',{key:''});return;}
+ uxSelectedKey=ready.some(item=>item.key===previous)?previous:(ready.find(item=>picker.options&&Array.from(picker.options).some(o=>o.value===item.key&&o.dataset.state!=='Completed'))||ready[0])?.key||'';picker.value=uxSelectedKey;
+ if(!uxSelectedKey){uxPipeline=null;uxDrafts={wireframe:null,mockup:null};setUxStatus(developerBrSyncWarnings.length?developerBrSyncWarnings.join(' · '):mine.length?'Assigned UI/UX tasks found. Review prerequisites or refresh Jira.':available.length?'Available UI/UX tasks will be assigned when generation starts, once prerequisites are ready.':'No eligible UI/UX tasks found in this project.');$('uxDesignVersionInfo').replaceChildren();$('uxReferenceInfo').textContent='';$('uxReferencePreview').replaceChildren();$('uxReferencePreview').classList.add('hidden');$('uxDesignFramework').value=uxFramework||'';showUxBuilder();renderUxActions();send('uxFrameworkRead',{key:''});return;}
  if(previous!==uxSelectedKey){uxPipeline=null;uxReferenceAvailable=false;uxDrafts={wireframe:null,mockup:null};uxFramework='';$('uxDesignFramework').value=uxFramework;showUxBuilder();}
  renderUxActions();loadUxDrafts();
 }
