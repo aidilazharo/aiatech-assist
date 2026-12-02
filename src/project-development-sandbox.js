@@ -104,6 +104,9 @@ async function releaseIfComplete({root,repository,approval,requirements,owner,na
   await onProgress('Creating local release branch from the approved stack.');
   await git(repo.root,'worktree','add','--quiet','-b',branch,target,approval.sha);
   await copyRelease(root,app,target);check();
+  const excluded=(await git(target,'ls-files','-z')).split('\0').filter(name=>name&&!releaseSource(name));
+  // Baseline tracked runtime and credential paths must not be included in release output.
+  for(let i=0;i<excluded.length;i+=100)await git(target,'rm','-f','--ignore-unmatch','--',...excluded.slice(i,i+100));
   await git(target,'-c','user.name=ATGV','-c','user.email=atgv-local@localhost','commit','--allow-empty','-m','ATGV completed application release');
   const sha=await git(target,'rev-parse','HEAD');
   state={...state,sha,status:'verifying'};await write(root,file,state);

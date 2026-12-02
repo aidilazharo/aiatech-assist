@@ -6740,7 +6740,7 @@ async function assignedUatScope(projectId,scope,{claim=false}={}){
  const brId=ownership.fromKey(register,key),br=developerBR.approvedBr(register,brId);
  return {key,issue,self,brId,br};
 }
-async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false}={}){
+async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false,rerun=false}={}){
  requireOpened();
  if(developerBrRun)throw Error('A development run is already active. Stop it before starting an untested preview.');
  const projectId=activeProject.id,project=await registry.read(projectId);
@@ -6772,6 +6772,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   let handoff=await loadCurrentDeveloperHandoff(projectId,register,brId,br.approvedRevision,config,token);
   const design=draft.requireApprovedHandoff(handoff);
   output=await preOutput.begin(outputRoot,brId,br.approvedRevision,handoff);handoff=output.handoff;run.preDevelopment=preDevelopment;run.outputDir=output.dir;run.sharedOutput=true;
+  if(preDevelopment)await context.workspaceState.update('developer.preAttempt.'+projectId+'.'+brId,{revision:br.approvedRevision,approvalSha:approval.sha,at:new Date().toISOString()});
   const approvedHandoffDigest=atgvJobHash(handoff);
   const revalidatePublication=async()=>{
    check();
@@ -6783,9 +6784,11 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   };
   await progress('analyze','Preparing persistent project artifacts/output/application from the approved technology stack.');
   const workspace=await sandbox.prepare(outputRoot,repoRoot,approval);
-  await sandbox.recordCompletion(outputRoot,br,{approvalSha:approval.sha},'in-progress');
   run.worktree=workspace.worktree;run.branch=workspace.branch;run.originalBaseSha=previewBase;
   const old=developerGit.localLogs();if(old.running&&developerBRServer.insideWorktree(run.worktree,old.cwd))await developerGit.stopLocal();
+  if(initial)await context.workspaceState.update('developer.initial.'+projectId+'.'+brId,undefined);
+  await sandbox.recordCompletion(outputRoot,br,{approvalSha:approval.sha},'in-progress');
+  if(preDevelopment&&rerun)await progress('analyze','Rerun: using the latest application source in output, without resetting or creating a branch.');
   await progress('analyze','Using shared local output; existing source is preserved and no development branch is created.',{worktree:run.worktree,branch:run.branch});
   const target=await activeAiTarget();
   const previewModelRecovery=require('../../developer-model-recovery');
@@ -6950,12 +6953,13 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   run.previewSourceReady=true;
   await launchUntestedDraftServer(run,project,progress,check);
   await preOutput.markRunning(outputRoot,output,run);
+  if(preDevelopment)await sandbox.recordCompletion(outputRoot,br,{approvalSha:approval.sha,mockRuntime:!!run.mockRuntime},'untested-preview');
   try{if(run.previewUrl)await vscode.env.openExternal(vscode.Uri.parse(run.previewUrl));if(preDevelopment&&run.apiUrl&&developerBRServer.localhostUrl(run.apiUrl))await vscode.env.openExternal(vscode.Uri.parse(run.apiUrl));}catch(error){report('Draft preview browser: '+error.message);}
  }catch(error){
   run.status=abort.signal.aborted?'stopped':'failed';run.failureMessage=String(error.message||error);developerBrLast={...run,abort:null};
   const logs=developerGit.localLogs();
   if(logs.running&&developerBRServer.insideWorktree(run.worktree,logs.cwd))await developerGit.stopLocal();
-  await dashboard?.webview.postMessage({type:'developerBrFailed',projectId,brId,stage:run.status,previewOnly:true,message:'Untested local preview: '+String(error.message||error).slice(0,980),worktree:run.worktree,branch:run.branch,files:run.files,evidence:[],serverLogs:logs.logs.slice(-6500),canRetry:run.previewSourceReady===true&&!abort.signal.aborted});
+  await dashboard?.webview.postMessage({type:'developerBrFailed',projectId,brId,stage:run.status,previewOnly:true,preDevelopment,message:'Untested local preview: '+String(error.message||error).slice(0,980),worktree:run.worktree,branch:run.branch,files:run.files,evidence:[],serverLogs:logs.logs.slice(-6500),canRetry:run.previewSourceReady===true&&!abort.signal.aborted});
   return {status:run.status,error:abort.signal.aborted?Object.assign(Error('Draft preview cancelled.'),{name:'AbortError'}):error};
  }finally{if(developerBrRun===run)developerBrRun=null;}
 }
@@ -10954,6 +10958,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const remote=prior?.remoteVerified===true&&prior.sha===proof.sha&&prior.remoteSha===proof.sha&&prior.root===root&&prior.stackId===proof.stackId?
           {remoteVerified:true,remoteSha:prior.remoteSha,remoteBranch:prior.remoteBranch}:{};
         const updated=await registry.update(projectId,{...latest,techStackApproval:{...proof,...remote}});activeProject=updated;
+        if(proof.serverStatus==='verified')try{await require('../../project-development-sandbox').prepare(aiRoot(),root,proof);}catch(error){report('Approved stack output preparation: '+error.message);}
         architectErrorLogs.clear(updated.id,'approval');
         await dashboard?.webview.postMessage({type:'architectStackState',value:{message:'Approved '+proof.stackId+' locally @ '+proof.sha.slice(0,12)+'. GitHub publication optional.'}});
         await refreshDashboard();break;
@@ -11036,7 +11041,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         await dashboard?.webview.postMessage({type:'developerBrRecoveryInfo',projectId:activeProject.id,brId,value:{available:!!failed&&validRevision&&!!record?.checkpoint,criterion:failed?.id||record?.lastFailedCriterion||'',jiraKey:recoveryJiraKeys.has(failed?.jiraKey)?failed.jiraKey:'',epicJiraKey:recoveryEpic,retryCount:Number(record?.retryCount)||0,issueStats:developerTdd.summarizeIssueLedger(Array.isArray(record?.issueLedger)?record.issueLedger:developerTdd.mergeIssueLedger([],record?.repairHistory)),model:record?.model||'',modelHistory:(record?.modelHistory||[]).slice(-15),canRestart:!!failed,events,lastError:String(record?.lastError||'').slice(0,1600),requiresNewRevision:!!failed&&!validRevision}});
         break;
       }
-      case 'developerBrPreviewDraft':{const outcome=await runDeveloperDraftPreview(String(msg.brId||''),{initial:msg.initial===true||msg.preDevelopment===true,preDevelopment:msg.preDevelopment===true});if(outcome?.error)atgvJobError=outcome.error;break;}
+      case 'developerBrPreviewDraft':{const outcome=await runDeveloperDraftPreview(String(msg.brId||''),{initial:msg.initial===true||msg.preDevelopment===true,preDevelopment:msg.preDevelopment===true,rerun:msg.rerun===true});if(outcome?.error)atgvJobError=outcome.error;break;}
       case 'developerBrRun':{
         const restartFresh=msg.restartFresh===true;
         if(restartFresh){
@@ -11143,11 +11148,12 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const live=developerBrRun||developerBrLast;
         let prior=live?.projectId===activeProject.id&&live?.brId===selectedBr?live:context.workspaceState.get('developer.initial.'+activeProject.id+'.'+selectedBr);
         if(prior?.initial){const project=await registry.read(activeProject.id);let approved;try{approved=developerBR.approvedBr(await currentPublishedRoleRegister(activeProject.id),selectedBr);}catch{}if(!approved||approved.approvedRevision!==prior.revision||project.techStackPrepared?.sha!==prior.approvalSha)prior=null;}
+        const attempted=context.workspaceState.get('developer.preAttempt.'+activeProject.id+'.'+selectedBr);
         const state=developerGit.localLogs();
         const matching=prior&&prior.projectId===activeProject.id&&prior.brId===String(msg.brId||'');
         const owned=matching&&developerBRServer.insideWorktree(prior.worktree,state.cwd);
         const verified=!!(owned&&state.running&&['verified','untested-preview'].includes(prior.status)&&developerBR.allowedPreviewUrl(prior.previewUrl));
-        await dashboard?.webview.postMessage({type:'developerBrLogState',projectId:activeProject.id,brId:String(msg.brId||''),running:verified,previewUrl:verified?prior.previewUrl:'',worktree:matching?prior.worktree:'',branch:matching?prior.branch:'',files:matching?prior.files:[],evidence:matching?prior.evidence:[],summary:matching?prior.summary||'':'',architecture:matching&&prior.worktree?await developerBRArchitecture.inspect(prior.worktree,prior.files):null,canRetry:!!(matching&&prior.checksPassed),previewOnly:!!(matching&&prior.previewOnly),preDevelopment:!!(matching&&prior.preDevelopment),initial:!!(matching&&prior.initial),initialReady:!!(matching&&prior.initial&&prior.checkpoint),serverLogs:owned?state.logs.slice(-6500):'No running server belongs to the selected generated BR worktree.'});break;
+        await dashboard?.webview.postMessage({type:'developerBrLogState',projectId:activeProject.id,brId:String(msg.brId||''),running:verified,previewUrl:verified?prior.previewUrl:'',worktree:matching?prior.worktree:'',branch:matching?prior.branch:'',files:matching?prior.files:[],evidence:matching?prior.evidence:[],summary:matching?prior.summary||'':'',architecture:matching&&prior.worktree?await developerBRArchitecture.inspect(prior.worktree,prior.files):null,canRetry:!!(matching&&prior.checksPassed),previewOnly:!!(matching&&prior.previewOnly),preDevelopment:!!(matching&&prior.preDevelopment),preDevelopmentAttempted:!!attempted,initial:!!(matching&&prior.initial),initialReady:!!(matching&&prior.initial&&prior.checkpoint),serverLogs:owned?state.logs.slice(-6500):'No running server belongs to the selected generated BR worktree.'});break;
       }
       case 'developerBrStop':{
         if(developerBrRun&&developerBrRun.projectId===activeProject.id)developerBrRun.abort.abort();
@@ -15034,7 +15040,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       await dashboard?.webview.postMessage({type:'brDeletionProgress',projectId,phase:'failed',message:'Deletion stopped: '+String(e.message||e).slice(0,450),deleted:0,total:0});
       await recordStartupDiagnostic({stage:'ba-group-deletion',tool:'BR deletion',projectId,status:'failed',detail:String(e.message||e).slice(0,350)}).catch(()=>{});
     }
-    if(['developerBrRun','developerBrPreviewDraft'].includes(msg.command))await dashboard?.webview.postMessage({type:'developerBrFailed',projectId:activeProject?.id,brId:msg.brId,stage:'failed',message:e.message});
+    if(['developerBrRun','developerBrPreviewDraft'].includes(msg.command))await dashboard?.webview.postMessage({type:'developerBrFailed',projectId:activeProject?.id,brId:msg.brId,stage:'failed',previewOnly:msg.command==='developerBrPreviewDraft',preDevelopment:msg.preDevelopment===true,message:e.message});
     if(['developerBrRetryLocal','developerBrStartServer','developerBrStop','developerBrOpenPreview'].includes(msg.command))await dashboard?.webview.postMessage({type:'developerBrActionError',projectId:activeProject?.id,brId:msg.brId||developerBrLast?.brId||'',message:e.message});
     if(msg.command==='devCopilotStart')await dashboard?.webview.postMessage({type:'devCopilotStartError',projectId:activeProject?.id,key:msg.key,message:e.message});
     if(['developerTaskDetail','developerArtifactRead','developerArtifactSave','developerDeliveryPreview','developerDeliveryRunChecks','developerDeliveryComplete'].includes(msg.command))await dashboard?.webview.postMessage({type:'developerTaskError',command:msg.command,message:e.message});
