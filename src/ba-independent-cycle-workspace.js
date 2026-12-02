@@ -429,7 +429,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       }
       break;
      }
-     case 'journal-view':await view(['# Publication recovery journal','',...s.publicationJournal.items.map(i=>i.path+' · '+i.status+(i.key?' · '+i.key:'')),'','Publication is complete only when every journal item is independently verified.'].join('\n'));break;
+     case 'journal-view':await view(['# Publication recovery journal','',...s.publicationJournal.items.map(i=>i.path+' · '+i.status+(i.key?' · '+i.key:i.observedKey?' · response '+i.observedKey:'')),'','Publication is complete only when every journal item is independently verified.'].join('\n'));break;
      case 'number-ledger-reserve':{
       if(!await confirm('Reserve permanent BR numbers for this approved plan? This does not publish Jira issues. Only use this after the project administrator has completed the shared numbering cutover.','Reserve BR numbers'))break;
       const assignments=await busy('Reserving shared BR numbers',async({verify})=>{

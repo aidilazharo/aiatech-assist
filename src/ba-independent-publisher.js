@@ -32,7 +32,34 @@ function blockedByCheckpoint(item,items,blocked){
 // Only an explicit rejection of the create endpoint (not a verification GET,
 // transport failure or server error) proves the current request failed.
 function rejectedCreate(error){return [400,401,403,404,422,429].includes(error?.status)&&/^HTTP \d{3} from [^ ]+ POST \/rest\/api\/3\/issue(?=[:\s]|$)/.test(String(error.message||''));}
-async function publish({row,store,actor,config,token,site,auth,projectId,projectKey,reserve,verifyReservations,request,guard,check=()=>{},onProgress=()=>{},onPhase=async()=>{},loadMetadata=remote.jiraIssueFieldMetadata,createIssue=remote.jiraCreateIssue,inspect=preflight.inspect,readMarkers=preflight.readMarkers}){
+// Merge a single checkpoint transition onto a fresh revision only when the
+// immutable publication intent, reservation and prior row are unchanged.
+async function persistCheckpoint({store,row,actor,transition,verify=async()=>{}}){
+ const initial=row.state.publicationJournal,prior=initial.items.find(i=>i.path===transition.path);
+ const unchanged=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ const sameScope=j=>j&&['actor','projectId','projectKey','binding','fingerprint','assignments'].every(k=>unchanged(j[k],initial[k]));
+ const already=current=>{
+  if(!current)return false;
+  if(transition.action==='begin')return current.status==='in-flight'&&current.attemptId===transition.attemptId&&!current.observedKey;
+  if(transition.action==='record-response')return current.attemptId===transition.attemptId&&(current.observedKey===transition.observedKey||current.status==='confirmed'&&current.key===transition.observedKey);
+  if(transition.action==='confirm')return current.status==='confirmed'&&current.attemptId===transition.attemptId;
+  if(transition.action==='uncertain')return current.status==='uncertain'&&current.attemptId===transition.attemptId;
+  return false;
+ };
+ for(let n=0;n<3;n++){
+  try{return await store.advancePublicationJournal(row.pageId,row.revision,{expectedActor:actor,...transition});}
+  catch(error){
+   if(n===2||!(/version conflict|revision changed|journal write could not be verified|HTTP (409|412|502|503|504)\b|timeout|timed out|ECONNRESET|ETIMEDOUT|fetch failed/i.test(String(error.message||error))))throw error;
+   await verify();const fresh=await store.read(row.pageId);
+   const j=fresh.state.publicationJournal,current=j?.items?.find(i=>i.path===transition.path);
+   if(fresh.state.ownerId!==actor||fresh.state.transfer||fresh.state.archivedAt||!sameScope(j))throw error;
+   if(already(current))return fresh;
+   if(!unchanged(current,prior))throw error;
+   row=fresh;
+  }
+ }
+}
+async function publish({row,store,actor,config,token,site,auth,projectId,projectKey,reserve,verifyReservations,request,guard,check=()=>{},onProgress=()=>{},onPhase=async()=>{},loadMetadata=remote.jiraIssueFieldMetadata,createIssue=remote.jiraCreateIssue,inspect=preflight.inspect,readMarkers=preflight.readMarkers,readReservedRootCandidates=preflight.readReservedRootCandidates}){
  const verify=async()=>{check();await guard();check();};
  await onPhase('Verify BR ownership');
  await verify();
@@ -61,6 +88,7 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
   }});
  }
  await onPhase('Validate saved journal and reservations');
+ const checkpoint=async transition=>{row=await persistCheckpoint({store,row,actor,transition,verify});return row;};
  const state=row.state,intent=intentModule.validate(state,state.publicationIntent),journal=journalModule.validate(intent,state.publicationJournal);
  if(intent.projectId!==projectId||intent.projectKey!==projectKey||intent.actor!==actor)throw Error('Publication target changed.');
  // An attempted create is reconciled by independently verified marker identity below; never blindly retry.
@@ -114,12 +142,20 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
   const found=await readMarkers({request,site,auth,projectKey,projectId,markers:unresolved.map(i=>i.marker),check});
   for(const entry of unresolved){
    await verify();const matches=found.get(entry.marker)||[];
-   const candidate=matches.length===1?matches[0].key:matches.length===0?entry.observedKey:'';
-   if(!candidate||(entry.observedKey&&candidate!==entry.observedKey)){blocked.set(entry.path,matches.length>1?'multiple marker matches':'no verified Jira identity');continue;}
+   let candidate=matches.length===1?matches[0].key:matches.length===0?entry.observedKey:'';
+   if(!candidate&&matches.length===0&&!entry.observedKey&&!entry.parent){
+    const assigned=journal.assignments.find(a=>a.root===entry.path),logical=plan.items.find(i=>i.path===entry.path);
+    if(assigned&&logical){
+     const alternatives=await readReservedRootCandidates({request,site,auth,projectKey,projectId,brId:assigned.brId,summary:logical.title.replaceAll(entry.path,assigned.brId),check});
+     if(alternatives.length===1)candidate=alternatives[0].key;
+     if(alternatives.length>1){blocked.set(entry.path,'multiple reserved BR summary matches');continue;}
+    }
+   }
+   if(!candidate||(entry.observedKey&&candidate!==entry.observedKey)){blocked.set(entry.path,matches.length>1?'multiple marker matches':'no verified Jira identity; no safe replay evidence');continue;}
    const parentKey=entry.parent?row.state.publicationJournal.items.find(i=>i.path===entry.parent)?.key:'';
    let evidence;
    try{evidence=await verifyIssue(candidate,entry,parentKey);}catch(error){check();if(error?.status===404||/could not be independently verified/.test(String(error.message||error))){blocked.set(entry.path,'Jira identity unavailable or changed');continue;}throw error;}
-   row=await store.advancePublicationJournal(row.pageId,row.revision,{expectedActor:actor,action:'confirm',path:entry.path,attemptId:entry.attemptId,verifyIssue:()=>evidence});
+   await checkpoint({action:'confirm',path:entry.path,attemptId:entry.attemptId,verifyIssue:()=>evidence});
    onProgress(completedRequirements(row.state).length,row.state.requirements.length);
   }
  }
@@ -135,25 +171,33 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
   if(current.status==='confirmed')continue;
   if(blockedByCheckpoint(current,row.state.publicationJournal.items,blocked))continue;
   const attemptId=crypto.randomUUID(),path=current.path;
-  row=await store.advancePublicationJournal(row.pageId,row.revision,{expectedActor:actor,action:'begin',path,attemptId});
+  // Verify before reserving the write slot as well as after; a failure
+  // in the post-reservation guard is provably pre-send in this invocation.
+  await verify();
+  await checkpoint({action:'begin',path,attemptId});
   let result;
+  try{await verify();}catch(error){
+   // If the guard itself lost ownership, CAS may reject the reset; leaving
+   // the checkpoint uncertain is safer than overwriting the new owner.
+   await checkpoint({action:'not-sent',path,attemptId});
+   throw error;
+  }
   try{
-   await verify();
    result=await createIssue(config,token,{...payloads.get(path),parentKey:parentKey||undefined});
   }catch(error){
    const rejected=rejectedCreate(error);
-   row=await store.advancePublicationJournal(row.pageId,row.revision,{expectedActor:actor,action:rejected?'rejected':'uncertain',path,attemptId,observedStatus:rejected?error.status:undefined});
+   await checkpoint({action:rejected?'rejected':'uncertain',path,attemptId,observedStatus:rejected?error.status:undefined});
    check();
    if(!rejected||[401,403,429].includes(error.status))throw Error('Jira publication checkpoint saved: '+String(error.message||error));
    blocked.set(path,'Jira rejected create: '+String(error.message||error).slice(0,300));continue;
   }
   // Persist the response key before the independent GET; a search-index lag
   // must not lose the only durable handle on an acknowledged create.
-  row=await store.advancePublicationJournal(row.pageId,row.revision,{expectedActor:actor,action:'record-response',path,attemptId,observedKey:result.key});
+  await checkpoint({action:'record-response',path,attemptId,observedKey:result.key});
   try{
-   row=await store.advancePublicationJournal(row.pageId,row.revision,{expectedActor:actor,action:'confirm',path,attemptId,verifyIssue:({journal})=>verifyIssue(result.key,journal.items.find(i=>i.path===path),parentKey)});
+   await checkpoint({action:'confirm',path,attemptId,verifyIssue:({journal})=>verifyIssue(result.key,journal.items.find(i=>i.path===path),parentKey)});
   }catch(error){
-   row=await store.advancePublicationJournal(row.pageId,row.revision,{expectedActor:actor,action:'uncertain',path,attemptId});check();
+   await checkpoint({action:'uncertain',path,attemptId});check();
    if(error?.status===404||/could not be independently verified/.test(String(error.message||error))){blocked.set(path,'created Jira key awaits verification');continue;}
    throw Error('Jira response key checkpoint saved: '+String(error.message||error));
   }
@@ -162,4 +206,4 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
  if(!complete(row.state)){const outstanding=row.state.publicationJournal.items.filter(i=>i.status!=='confirmed');throw Error('Publication checkpoint saved: '+completedRequirements(row.state).length+'/'+row.state.requirements.length+' BRs verified; '+outstanding.length+' items remaining; '+[...blocked].slice(0,3).map(([path,reason])=>path.split('/').slice(1).join('/')+': '+reason).join('; ')+'. Uncertain items and their descendants were not recreated.');}
  return row;
 }
-module.exports={publish,complete,completedRequirements,retryable,retryPublication,blockedByCheckpoint,rejectedCreate};
+module.exports={publish,persistCheckpoint,complete,completedRequirements,retryable,retryPublication,blockedByCheckpoint,rejectedCreate};

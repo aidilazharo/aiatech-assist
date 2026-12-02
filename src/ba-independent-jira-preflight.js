@@ -48,6 +48,32 @@ async function readMarkers({request,site,auth,projectKey,projectId,markers,check
  }
  return found;
 }
+// An alternate search by reserved BR number can find a root whose marker is
+// not visible in the label index. The caller must independently GET and
+// verify the original marker; a summary match alone is never write evidence.
+async function readReservedRootCandidates({request,site,auth,projectKey,projectId,brId,summary,check=()=>{}}){
+ const key=validProjectKey(projectKey);
+ if(!ID.test(String(projectId))||!/^BR-\d{3,}$/.test(brId)||typeof summary!=='string'||!summary.startsWith(brId+': '))throw Error('Invalid reserved BR recovery scope.');
+ const candidates=[],seen=new Set(),tokens=new Set();
+ let token='';
+ for(let page=0;page<100;page++){
+  check();const data={jql:'project = "'+key+'" AND summary ~ "\\"'+brId+'\\""',maxResults:100,fields:['project','summary','issuetype','parent','labels','reporter']};
+  if(token)data.nextPageToken=token;
+  const result=await request(site+'/rest/api/3/search/jql',{...auth,method:'POST',data});check();
+  if(!Array.isArray(result?.issues)||result.issues.length>100)throw Error('Invalid reserved BR recovery search response.');
+  for(const issue of result.issues){
+   const f=issue?.fields,k=String(issue?.key||'');
+   if(!issueKey.test(k)||!k.startsWith(key+'-')||String(f?.project?.id)!==String(projectId)||f?.project?.key!==key||seen.has(k))throw Error('Invalid reserved BR search identity.');
+   seen.add(k);
+   if(String(f.summary||'')===summary)candidates.push({key:k});
+  }
+  if(result.isLast===true){if(result.nextPageToken)throw Error('Contradictory Jira recovery pagination.');return candidates;}
+  if(!result.nextPageToken){if(result.isLast===false||result.issues.length===100)throw Error('Incomplete reserved BR recovery search.');return candidates;}
+  if(typeof result.nextPageToken!=='string'||tokens.has(result.nextPageToken))throw Error('Invalid Jira recovery pagination token.');
+  token=result.nextPageToken;tokens.add(token);
+ }
+ throw Error('Reserved BR recovery search exceeded safe page limit.');
+}
 async function inspect({state,config,token,projectId,expectedActor,check=()=>{},request=requestJson,loadTypes=jiraIssueTypes,loadMetadata=jiraIssueFieldMetadata,onProgress=()=>{}}){
  const plan=preview.prepare(state);
  if(!plan.assessment.eligible||state.jiraPlan?.binding!==plan.binding||state.jiraPlanApproval?.binding!==plan.binding||state.jiraPlanApproval.actor!==expectedActor||state.ownerId!==expectedActor)throw Error('An approved current logical Jira plan owned by the signed-in BA is required.');
@@ -122,4 +148,4 @@ function markdown(report){
  }
  return out.join('\n');
 }
-module.exports={inspect,readMarkers,markdown};
+module.exports={inspect,readMarkers,readReservedRootCandidates,markdown};

@@ -41,6 +41,10 @@ function transition(journal,{action,path,actor,attemptId,evidence,observedKey,ob
   if(row.status!=='in-flight'||!KEY.test(String(observedKey||''))||!observedKey.startsWith(next.projectKey+'-')||row.observedKey&&row.observedKey!==observedKey||next.items.some(i=>i.path!==path&&(i.key===observedKey||i.observedKey===observedKey)))throw Error('Invalid Jira response key.');
   row.observedKey=observedKey;return next;
  }
+ if(action==='not-sent'){
+  if(row.status!=='in-flight'||row.observedKey)throw Error('Only a known pre-send failure may release the write slot.');
+  row.status='pending';delete row.attemptId;return next;
+ }
  if(action==='rejected'){
   if(row.status!=='in-flight'||row.observedKey||![400,401,403,404,422,429].includes(observedStatus))throw Error('Only an explicit create rejection may reset an attempted write.');
   row.status='pending';delete row.attemptId;return next;

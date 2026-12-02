@@ -41,3 +41,25 @@ test('BA omits empty publication notice and generated requirement count',()=>{
 
  test('unresolved checkpoint blocks only its own descendants',()=>{const {blockedByCheckpoint}=require('../src/ba-independent-publisher');const items=[{path:'a',status:'uncertain',parent:null},{path:'a/child',status:'pending',parent:'a'},{path:'b',status:'pending',parent:null}];assert.equal(blockedByCheckpoint(items[0],items,new Map()),true);assert.equal(blockedByCheckpoint(items[1],items,new Map()),true);assert.equal(blockedByCheckpoint(items[2],items,new Map()),false);});
  test('only a direct Jira create rejection permits replay',()=>{const {rejectedCreate}=require('../src/ba-independent-publisher');const err=(status,route)=>Object.assign(Error('HTTP '+status+' from example.atlassian.net '+route+': failure'),{status});assert.equal(rejectedCreate(err(400,'POST /rest/api/3/issue')),true);assert.equal(rejectedCreate(err(404,'GET /rest/api/3/issue/TC-1201')),false);assert.equal(rejectedCreate(err(503,'POST /rest/api/3/issue')),false);});
+
+test('checkpoint CAS conflict retries only the same immutable row and keeps other progress',async()=>{
+ const {persistCheckpoint}=require('../src/ba-independent-publisher');
+ const journal={actor:'me',projectId:'1',projectKey:'TC',binding:'b',fingerprint:'f',assignments:[],items:[{path:'r',status:'in-flight',attemptId:'attempt-1234567890'},{path:'other',status:'pending'}]};
+ const row={pageId:'1',revision:1,state:{ownerId:'me',publicationJournal:journal}};
+ const fresh=structuredClone(row);fresh.revision=2;fresh.state.publicationJournal.items[1].status='confirmed';
+ let calls=0;
+ const store={read:async()=>fresh,advancePublicationJournal:async(_id,revision,t)=>{calls++;if(revision===1)throw Error('Confluence version conflict');assert.equal(revision,2);const next=structuredClone(fresh);next.state.publicationJournal.items[0].observedKey=t.observedKey;return next;}};
+ const result=await persistCheckpoint({store,row,actor:'me',transition:{action:'record-response',path:'r',attemptId:'attempt-1234567890',observedKey:'TC-1'}});
+ assert.equal(calls,2);assert.equal(result.state.publicationJournal.items[0].observedKey,'TC-1');assert.equal(result.state.publicationJournal.items[1].status,'confirmed');
+ fresh.state.publicationJournal.items[0].attemptId='another-attempt-123';
+ await assert.rejects(persistCheckpoint({store,row,actor:'me',transition:{action:'record-response',path:'r',attemptId:'attempt-1234567890',observedKey:'TC-1'}}),/version conflict/);
+});
+test('reserved BR search returns exact summary candidates only, not proof of a write',async()=>{
+ const {readReservedRootCandidates}=require('../src/ba-independent-jira-preflight');
+ const issue=(key,summary)=>({key,fields:{project:{key:'TC',id:'1'},summary}});
+ const result=await readReservedRootCandidates({site:'https://example.atlassian.net',auth:{},projectKey:'TC',projectId:'1',brId:'BR-005',summary:'BR-005: Login',request:async(_url,opts)=>{
+  assert.match(opts.data.jql,/summary ~/);assert.match(opts.data.jql,/BR-005/);
+  return {isLast:true,issues:[issue('TC-1','BR-005: Login'),issue('TC-2','BR-005: Other')]};
+ }});
+ assert.deepEqual(result,[{key:'TC-1'}]);
+});
