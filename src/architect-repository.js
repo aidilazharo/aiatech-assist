@@ -138,20 +138,38 @@ async function discoverCustomFolders(options={}){
  return folders.sort((a,b)=>a.label.localeCompare(b.label));
 }
 async function chooseCustomFolder(state,projectId,options={}){
- const missing=await clearMissingSelections(state,projectId);
+ await clearMissingSelections(state,projectId);
  const folders=await discoverCustomFolders(options);
  if(!folders.length)return '';
  const key='atgvAssist.selectedRepositoryFolder.'+projectId;
- // Recover a unique configured origin rather than reusing a deleted folder or
- // asking the user to choose among unrelated repositories.
- if(!options.forceChoose&&(missing.length||!state.get(key)&&!state.get('atgvAssist.localRepo.'+projectId))&&options.developerGit){
+ // Automatic preparation is bound to the configured repository. A previously
+ // selected unrelated folder can be scanned explicitly, but never used as an
+ // automatic clone or preparation destination for a different GitHub project.
+ if(!options.forceChoose&&options.developerGit&&options.githubOwner&&options.githubRepo){
+  const canonical=folders.find(f=>f.label.toLowerCase()===String(options.githubRepo).toLowerCase());
   const matches=await matchingCustomFolders(options,options.developerGit);
-  if(matches.length===1){
-   if(typeof state.update==='function')await state.update(key,matches[0]);
-   return matches[0];
+  const previous=state.get(key)||state.get('atgvAssist.localRepo.'+projectId);
+  const chosen=matches.includes(canonical?.root)?canonical.root:matches.includes(previous)?previous:matches.length===1?matches[0]:'';
+  if(chosen){
+   if(typeof state.update==='function')await state.update(key,chosen);
+   return chosen;
   }
-  if(!matches.length&&options.githubRepo&&!folders.some(f=>f.label===options.githubRepo)&&(missing.length||folders.every(f=>f.kind==='Git repository')))
-   return ''; // Save Stack may clone the configured repository into a new folder.
+  if(matches.length>1){
+   if(typeof options.chooseFolder!=='function')throw Error('Multiple matching GitHub checkouts. Select the intended repository.');
+   const allowed=folders.filter(f=>matches.includes(f.root));
+   const selected=await options.chooseFolder(allowed,previous);
+   if(!matches.includes(selected))throw Error('Repository folder selection cancelled. No files were changed.');
+   if(typeof state.update==='function')await state.update(key,selected);
+   return selected;
+  }
+  if(canonical){
+   const checked=await options.developerGit.repository(canonical.root).catch(()=>null);
+   if(checked?.remote&&!options.developerGit.matchesGithubRepo(checked.remote,options.githubOwner,options.githubRepo))
+    throw Error('Configured repository folder contains a different GitHub origin. Existing files preserved; move that checkout aside before cloning.');
+   return canonical.root;
+  }
+  // The canonical destination is absent; clone there, not into unrelated source.
+  return '';
  }
  const previous=state.get(key)||state.get('atgvAssist.localRepo.'+projectId);
  let selected;
