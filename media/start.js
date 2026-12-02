@@ -797,7 +797,7 @@ function gateOpeningPercent(percent,message){
  $('gateProgressText').textContent=message||'Opening project…';
 }
 function launchFromGate(selection={}){
-  if(gateBusy)return;
+  if(gateBusy||gateDeletePending)return;
   gateError='';gateOfflineAvailable=false;gateBusy=true;
   $('gateProgress').classList.remove('hidden');
   gateOpeningPercent(5,'Selecting project…');
@@ -822,14 +822,15 @@ function renderGate(){
   $('gateOpeningError').classList.toggle('hidden',!gateError);
   $('gateRecovery').classList.toggle('hidden',!gateOfflineAvailable);
   $('gateOffline').disabled=gateBusy;
-  $('gateSearchPrevious').disabled=gateBusy;
+  $('gateSearchPrevious').disabled=gateBusy||!!gateDeletePending;
   const skipAllowed=!startupAtlassianAccessVerified();
   $('gateSkip').hidden=!skipAllowed;
   $('gateSkip').classList.toggle('hidden',!skipAllowed);
-  $('gateSkip').disabled=!skipAllowed||gateBusy||!workspaceFolderAvailable;
+  $('gateSkip').disabled=!skipAllowed||gateBusy||!!gateDeletePending||!workspaceFolderAvailable;
   renderGateResults();
   if(typeof syncRequiredLibraryGate==='function')queueMicrotask(syncRequiredLibraryGate);
 }
+let gateDeletePending='';
 function gateProjectRow(root,project,{recent=false}={}){
   const row=document.createElement('div');row.className='gate-result gate-project-card';
   const text=document.createElement('div');text.className='gate-result-title';
@@ -837,8 +838,16 @@ function gateProjectRow(root,project,{recent=false}={}){
   const meta=document.createElement('small');meta.textContent=[project.settings?.confluence?.spaceKey||'Local project',projectReadiness[project.id]?'Ready':'Setup required'].join('  ·  ');
   text.append(title,meta);
   const action=document.createElement('button');action.type='button';action.textContent=projectReadiness[project.id]?'Open Project':'Set Up & Open';
-  action.disabled=gateBusy;action.setAttribute('aria-busy',String(gateBusy));action.addEventListener('click',()=>launchFromGate({projectId:project.id}));
-  row.append(text,action);root.append(row);
+  action.disabled=gateBusy||!!gateDeletePending;action.setAttribute('aria-busy',String(gateBusy));action.addEventListener('click',()=>launchFromGate({projectId:project.id}));
+  const remove=document.createElement('button');remove.type='button';remove.className='secondary icon-only gate-project-delete';
+  remove.title='Delete local project '+project.name;remove.setAttribute('aria-label',remove.title);
+  remove.disabled=gateBusy||!!gateDeletePending;remove.setAttribute('aria-busy',String(gateDeletePending===project.id));
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  for(const [key,value] of Object.entries({viewBox:'0 0 24 24',width:'20',height:'20',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))svg.setAttribute(key,value);
+  const icon=document.createElementNS('http://www.w3.org/2000/svg','path');icon.setAttribute('d',BA_ICONS.trash);svg.append(icon);remove.append(svg);
+  remove.addEventListener('click',()=>{if(gateBusy||gateDeletePending)return;gateDeletePending=project.id;gateError='';renderGate();send('deleteLocalProject',{projectId:project.id});});
+  const actions=document.createElement('div');actions.className='gate-project-actions';actions.append(action,remove);
+  row.append(text,actions);root.append(row);
 }
 function renderGateResults(){
   const all=projects;
@@ -861,7 +870,7 @@ function renderGateResults(){
     const detail=document.createElement('small');detail.textContent=item.blocked?item.reason:item.hasManifest?'Existing ATGV configuration':'Unregistered folder';
     info.append(title,detail);
     const action=document.createElement('button');action.type='button';action.textContent=item.blocked?'Conflict':'Import Folder';
-    action.className=item.blocked?'secondary':'';action.disabled=gateBusy||item.blocked;
+    action.className=item.blocked?'secondary':'';action.disabled=gateBusy||!!gateDeletePending||item.blocked;
     action.addEventListener('click',()=>send('importProjectFolder',{folder:item.folder}));
     row.append(info,action);unregistered.append(row);
   }
@@ -8945,6 +8954,12 @@ window.addEventListener('message',event=>{
   if(m.type==='startupScan')renderWorkspaceSearch(m);
   if(m.type==='openingStart'){gateError='';gateOfflineAvailable=false;spaces=[];jiraProjects=[];settingsSearchId=null;$('gateSearchMessage').textContent='';showGate();status('');}
   if(m.type==='openingProgress'){gateOpeningPercent(m.percent,m.message);$('gateProgress').classList.toggle('hidden',m.stage==='done');}
+  if(m.type==='localProjectDeleteResult'){
+    if(gateDeletePending===m.projectId)gateDeletePending='';
+    if(m.deleted){projects=projects.filter(p=>p.id!==m.projectId);recentIds=recentIds.filter(id=>id!==m.projectId);}
+    gateError=m.failed?String(m.message||'Could not delete local project.'):'';
+    renderGate();if(m.message&&!m.failed)status(m.message);
+  }
   if(m.type==='openingError'){gateBusy=false;gateError=m.message||'Could not open project.';gateOfflineAvailable=!!m.canOffline;gateOpeningPercent(0,'Project opening failed: '+gateError);renderGate();}
   if(m.type==='navigationRefreshState'&&m.projectId===activeId&&m.requestId===navigationRefreshRequestId){
     if(m.mapping?.running){
