@@ -2864,7 +2864,7 @@ async function restart(){
 // Bootstrap the selected workspace before startup readiness checks. No PAT is
 // sent to the approved public repository, and a valid local Library is reused.
 const startupWorkspaceBootstraps=new Map();
-async function bootstrapStartupWorkspace(){
+async function bootstrapStartupWorkspace({onProgress=()=>{}}={}){
  const folder=getWorkspace(),workspace=folder?.uri.fsPath,projectRegistry=registry;
  if(!workspace||!projectRegistry||vscode.workspace.isTrusted!==true)return {initialized:false,library:'skipped'};
  if(startupWorkspaceBootstraps.has(workspace))return startupWorkspaceBootstraps.get(workspace);
@@ -2873,13 +2873,18 @@ async function bootstrapStartupWorkspace(){
   const result=await prepareStartupWorkspace(workspace,projectRegistry,{
    trusted:vscode.workspace.isTrusted,writable,verified:verifiedActiveLibrary,
    pull:async root=>{
-    if(catalogBusy)throw Error('Another Library operation is running. Refresh prerequisites to retry.');
+    // Wait briefly for an in-flight catalog check rather than racing it.
+    for(let attempt=0;catalogBusy&&attempt<40;attempt++)await new Promise(resolve=>setTimeout(resolve,250));
+    if(catalogBusy)throw Error('Another Library operation is running. Select Next to retry.');
     catalogBusy=true;
     try{
      const publicConfig=sdlcCatalog.normalizeConfig({...catalogConfig(),repositoryUrl:librarySourceFallback.FALLBACK,authentication:'public',ref:'main'});
-     const resolved=await resolveLibrarySource(publicConfig,{interactive:false,retryBoth:true,accept:async ({config,token,remote,fallback})=>{
+     await onProgress(25,'Verifying the approved Library source…');
+     const resolved=await resolveLibrarySource(publicConfig,{interactive:false,retryBoth:true,onFallback:()=>onProgress(35,'Checking the alternative Library source…'),accept:async ({config,token,remote,fallback})=>{
       if(getWorkspace()?.uri.fsPath!==root)throw Error('Workspace changed during Library initialization.');
+      await onProgress(55,'Downloading and activating the verified SDLC Library…');
       await sdlcCatalog.syncGitWorkspace(config,token,root,context.globalStorageUri.fsPath,{expectedSha:remote.sha,allowApprovedFallback:fallback});
+      await onProgress(85,'Checking the installed commit and manifest…');
       const active=await sdlcCatalog.activeRoot(root);
       if(active.sha!==remote.sha||active.version!==remote.version||!await verifiedActiveLibrary(root,active))throw Error('Library activation did not match the verified commit.');
       return active;
@@ -2899,6 +2904,32 @@ async function bootstrapStartupWorkspace(){
  })();
  startupWorkspaceBootstraps.set(workspace,task);
  try{return await task;}finally{if(startupWorkspaceBootstraps.get(workspace)===task)startupWorkspaceBootstraps.delete(workspace);}
+}
+// Verify the workspace Library after credentials are saved and before project selection.
+async function ensureStartupLibrary({onProgress=()=>{}}={}){
+ const workspace=getWorkspace()?.uri.fsPath;
+ const began=Date.now();
+ await onProgress(10,'Checking the installed SDLC Library…');
+ try{
+  if(!workspace)throw Error('Open a writable ATGV workspace before installing the SDLC Library.');
+  if(vscode.workspace.isTrusted!==true)throw Error('Trust the ATGV workspace before installing the SDLC Library.');
+  const pending=startupWorkspaceBootstraps.has(workspace);
+  let result=await bootstrapStartupWorkspace({onProgress});
+  // A pre-authentication bootstrap may have used stale credentials.
+  if(pending&&result.library==='unavailable')result=await bootstrapStartupWorkspace({onProgress});
+  if(!result.initialized||result.library==='skipped')throw Error('The ATGV workspace is not writable.');
+  if(result.library==='unavailable')throw result.error||Error('Library installation failed.');
+  if(getWorkspace()?.uri.fsPath!==workspace||!await verifiedActiveLibrary(workspace))throw Error('The active SDLC Library could not be verified.');
+  await prepareVendorAssets({syncIfMissing:false});
+  await onProgress(100,'Verified SDLC Library is ready.');
+  await recordStartupDiagnostic({stage:'library-install',tool:'SDLC Library',status:'verified',durationMs:Date.now()-began,detail:'Verified workspace Library is ready ('+result.library+').'});
+  return {ready:true,message:'SDLC Library verified and ready.'};
+ }catch(error){
+  const message=librarySourceFallback.safeMessage(error);
+  catalogLastError=message;
+  await recordStartupDiagnostic({stage:'library-install',tool:'SDLC Library',status:'failed',durationMs:Date.now()-began,detail:message});
+  return {ready:false,message:'SDLC Library installation failed: '+message+' Select Next to retry.'};
+ }
 }
 async function start(options={}){
   await ready;
@@ -8126,6 +8157,14 @@ async function handleDashboardMessage(msg){
         await recordStartupDiagnostic({stage:'connection-result',tool:'Jira, Confluence & GitHub',status:'started',detail:'Test & Save Connections requested.'});
         try{
           let result=await testAndSaveStartupConnections(msg,{onProgress:check=>dashboard?.webview.postMessage({type:'startupConnectionCheck',requestId:msg.requestId,check})});
+          if(result.success){
+           // The credential is persisted; keep Test & Save busy until the mandatory Library is ready.
+           const check={id:'library-install',label:'SDLC Library installation',required:true};
+           const library=await ensureStartupLibrary({onProgress:(percent,message)=>dashboard?.webview.postMessage({type:'startupConnectionCheck',requestId:msg.requestId,check:{...check,state:'pending',percent,message}})});
+           const finalCheck={...check,state:library.ready?'ok':'error',percent:library.ready?100:0,message:library.message};
+           result={...result,connectionsSaved:true,libraryReady:library.ready,checks:[...result.checks,finalCheck],message:result.message+' '+library.message};
+           await dashboard?.webview.postMessage({type:'startupConnectionCheck',requestId:msg.requestId,check:finalCheck});
+          }
           if(result.success&&msg.projectMappings){
            try{result={...result,savedMappings:await saveStartupProjectMappings(msg.projectMappings)};}
            catch(error){result={...result,success:false,connectionsSaved:true,message:'Account connections saved; project keys not saved. '+startupConnectionFailure(error)};await recordStartupConnectionError(error,'save');}
@@ -8161,6 +8200,9 @@ async function handleDashboardMessage(msg){
          // Manual access is always available. This does not grant remote
          // permissions or falsely record a successful connection check.
          if(msg.autoResume===true)throw Error('Automatic sign-in is disabled. Click Next on the Start screen.');
+         // Recover missing installations with saved credentials or public-only access.
+         const library=await ensureStartupLibrary({onProgress:(percent,message)=>dashboard?.webview.postMessage({type:'startupProjectDiscovery',status:'running',message:'SDLC Library · '+percent+'% · '+message})});
+         if(!library.ready){await refreshDashboard();throw Error(library.message);}
          let discoveryMessage='';
          if(verified){
           await dashboard?.webview.postMessage({type:'startupProjectDiscovery',status:'running',message:'Searching for the configured Jira project and Confluence space…'});
