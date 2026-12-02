@@ -11631,6 +11631,25 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       case 'deleteJiraOnlyBROwned':{
          const projectId=activeProject?.id||'';
          if(remoteBRDeletionBusy)throw Error('A remote Jira deletion or recovery is in progress.');
+         // Jira inventory may be stale after local recovery or publication.
+         // Route a single, exactly mapped local BR to the existing owner-checked
+         // Delete Everywhere workflow before acquiring the Jira-only lock.
+         if(msg.command==='deleteJiraOnlyBROwned'&&!verifiedIndependentDeletion){
+           requireOpened();
+           if(!projectId||msg.projectId!==projectId)throw Error('Project changed. Reopen the Business Requirement.');
+           const brId=String(msg.brId||''),epicKey=String(msg.jiraKey||'');
+           if(!/^BR-[0-9]{1,8}$/.test(brId)||!/^([A-Z][A-Z0-9_]*)-[0-9]+$/.test(epicKey))throw Error('Invalid BR or Jira Epic identifier.');
+           const current=await brWorkflow.load(registry,projectId);
+           if(activeProject?.id!==projectId)throw Error('Project changed during deletion review.');
+           if((current.brs||[]).some(br=>br.id===brId)){
+             const rootKey=current.synced?.[brId]?.key;
+             // A BR number alone is not proof of identity: different documents
+             // or recovered cycles may reuse it. Never delete a different BR.
+             if(rootKey!==epicKey)throw Error('The selected Jira Epic does not match the local BR publication mapping. Reconcile the Jira links before deletion.');
+             await deleteBREverywhere({command:'deleteBREverywhere',projectId,target:'br',brId,revision:current.revision});
+             break;
+           }
+         }
          remoteBRDeletionBusy=true;
          const grouped=msg.command==='deleteJiraOnlyBRGroup';
          const groupProgress=async(phase,message,deleted=0,total=0)=>{await dashboard?.webview.postMessage({type:'brDeletionProgress',projectId,target:grouped?'br-group':'br',phase,message,deleted,total});};
