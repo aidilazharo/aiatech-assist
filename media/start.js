@@ -11469,12 +11469,12 @@ function renderBAIndependentOverview(m){
   if(resumeDraft){button.dataset.noActionIcon='true';button.append(sourceActionIcon('resume'));button.title='Resume draft';button.setAttribute('aria-label','Resume draft — '+name);}
   button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();if(button.disabled||view!=='baOverview'||activeId!==m.projectId)return;send('baIndependentOpenRecord',{projectId:m.projectId,roleId:'business-analyst',pageId:item.pageId});});
   const remove=brElement('button','secondary ba-overview-delete');remove.type='button';remove.dataset.brOverviewDelete='true';remove.dataset.brRecordId=item.id;remove.dataset.canDelete=String(item.canDelete===true);remove.dataset.noActionIcon='true';
-  remove.title=item.canDelete?'Delete draft (archive and retain source)':item.deleteBlocked||'This BR cannot be deleted.';remove.setAttribute('aria-label',remove.title+' — '+name);remove.append(sourceActionIcon('delete'));
+  remove.title=item.canDelete?(completed?'Delete published BRs and their verified Jira items':'Delete draft (archive and retain source)'):item.deleteBlocked||'This BR cannot be deleted.';remove.setAttribute('aria-label',remove.title+' — '+name);remove.append(sourceActionIcon('delete'));
   remove.addEventListener('click',event=>{
    event.preventDefault();event.stopPropagation();
    if(remove.disabled||brDeletionBusy||baIndependentDeletePending||view!=='baOverview'||selectedRole!=='business-analyst'||activeId!==m.projectId)return;
    const requestId=++baIndependentDeleteSequence;baIndependentDeletePending={projectId:m.projectId,requestId};
-   showBRDeletionProgress('preparing','Verifying draft ownership and archiving the saved BR…');
+   showBRDeletionProgress('preparing',completed?'Verifying published BR ownership and Jira hierarchy…':'Verifying draft ownership and archiving the saved BR…');
    syncBAIndependentOverviewActions();
    send('baIndependentDeleteRecord',{projectId:m.projectId,roleId:'business-analyst',pageId:item.pageId,id:item.id,revision:item.revision,requestId});
   });
@@ -11499,10 +11499,11 @@ window.addEventListener('message',event=>{
  if(m?.type==='baIndependentOverviewResult')renderBAIndependentOverview(m);
  if(m?.type==='baIndependentDeleteResult'&&baIndependentDeletePending?.projectId===m.projectId&&baIndependentDeletePending.requestId===m.requestId){
   baIndependentDeletePending=null;
-  if(activeId===m.projectId)showBRDeletionProgress(m.error?'failed':m.cancelled?'cancelled':'completed',m.error?'Draft deletion stopped: '+m.error:m.cancelled?'Draft deletion cancelled.':'Draft archived successfully.',m.archived?1:0,1);
+  if(activeId===m.projectId)showBRDeletionProgress(m.error?'failed':m.cancelled?'cancelled':'completed',m.error?'Draft deletion stopped: '+m.error:m.cancelled?'BR deletion cancelled.':m.publishedDeleted?'Published BRs deleted; source retained in archive.':'Draft archived successfully.',m.archived?1:0,1);
   syncBAIndependentOverviewActions();
   if(activeId!==m.projectId||view!=='baOverview'||selectedRole!=='business-analyst')return;
   if(m.error)status('Draft deletion stopped: '+m.error,true,{persistent:true});
+  else if(m.publishedDeleted)status('Published BRs deleted from Jira; original source and audit retained.');
   else if(m.archived)status('Draft removed from active Business Requirements. Source and requirements retained in Archived drafts.');
   if(!m.cancelled)refreshBAIndependentOverview();
  }

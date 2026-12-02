@@ -106,6 +106,7 @@ function validate(s,projectId,id){
  if(s.jiraPlanApproval!==undefined&&(!s.jiraPlan||s.jiraPlanApproval?.binding!==s.jiraPlan.binding||s.jiraPlanApproval.actor!==s.ownerId||typeof s.jiraPlanApproval.at!=='string'||s.jiraPlanApproval.warningsAccepted!==true))throw Error('Invalid independent Jira plan approval.');
  if(s.publicationIntent!==undefined)publicationIntent.validate(s,s.publicationIntent);
  if(s.publicationJournal!==undefined)writeJournal.validate(s.publicationIntent,s.publicationJournal);
+ if(s.publishedDeletion!==undefined&&(!s.archivedAt||!publicationComplete(s)||s.publishedDeletion.fingerprint!==s.publicationJournal.fingerprint||s.publishedDeletion.actor!==s.archivedBy||s.publishedDeletion.at!==s.archivedAt))throw Error('Invalid published BR deletion audit.');
  if(s.archivedAt!==undefined&&(typeof s.archivedAt!=='string'||!s.archivedAt||typeof s.archivedBy!=='string'||!s.archivedBy||s.transfer))throw Error('Invalid archived draft state.');
  if(s.migratedFrom!==undefined&&(!PROJECT.test(s.migratedFrom)||s.migratedFrom===projectId))throw Error('Invalid migration source scope.');
  return s;
@@ -134,7 +135,7 @@ function overviewRemovalBlocker(state,actor){
  if(state.ownerId!==actor)return 'Read-only: this BR belongs to another account.';
  if(state.archivedAt)return 'This BR is already archived.';
  if(state.transfer)return 'This BR has a pending ownership transfer.';
- if(publicationComplete(state))return 'Published BRs must use the verified Jira deletion workflow.';
+
  if(state.publicationJournal&&(!Array.isArray(state.publicationJournal.items)||!state.publicationJournal.items.length))return 'Invalid publication journal; refresh before removing this BR.';
  return '';
 }
@@ -183,9 +184,16 @@ function change(s,actor,action,payload={}){
  // reservation, source and write attempt, including unknown Jira outcomes.
  if(action==='archive-overview'){
   const blocker=overviewRemovalBlocker(next,actor);if(blocker)throw Error(blocker);
+  if(publicationComplete(next))throw Error('Published BRs require verified Jira deletion first.');
   next.archivedAt=now();next.archivedBy=actor;
   event(next,actor,action,{publicationRetained:!!next.publicationJournal});
   return next;
+ }
+ if(action==='archive-published-deleted'){
+  const blocker=overviewRemovalBlocker(next,actor);if(blocker)throw Error(blocker);
+  if(!publicationComplete(next)||payload.fingerprint!==next.publicationJournal.fingerprint||payload.verifiedUnavailable!==true)throw Error('Verified published Jira deletion evidence required.');
+  next.archivedAt=now();next.archivedBy=actor;next.publishedDeletion={fingerprint:payload.fingerprint,at:next.archivedAt,actor};
+  event(next,actor,action,{fingerprint:payload.fingerprint});return next;
  }
  if(next.publicationJournal&&action!=='restore')throw Error('Publication journal exists. Recover the publication before editing this BR.');
  if(action==='accept'||action==='reject'||action==='cancel'){
@@ -198,6 +206,7 @@ function change(s,actor,action,payload={}){
   next.transfer=null;event(next,actor,action+'-transfer',{from:transfer.from,to:transfer.to});return next;
  }
  if(action==='restore'){
+  if(next.publishedDeletion)throw Error('Published Jira items were deleted; start a new BR instead.');
   if(next.ownerId!==actor||!next.archivedAt||next.transfer)throw Error('Only the owner can restore this archived draft.');
   delete next.archivedAt;delete next.archivedBy;event(next,actor,'restore');return next;
  }
@@ -339,7 +348,7 @@ class CycleStore{
   if(await this.actor()!==actor)throw Error('Verified account changed before saving the BR.');
   await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
   const saved=await this.read(pageId);
-  if(action==='archive-overview'&&(saved.revision<=current.revision||saved.state.id!==current.state.id||saved.state.archivedBy!==actor||!saved.state.archivedAt))throw Error('Draft removal could not be verified. Refresh Business Requirements.');
+  if(['archive-overview','archive-published-deleted'].includes(action)&&(saved.revision<=current.revision||saved.state.id!==current.state.id||saved.state.archivedBy!==actor||!saved.state.archivedAt))throw Error('Draft removal could not be verified. Refresh Business Requirements.');
   if(action==='record-jira-preflight'&&(saved.revision<=current.revision||saved.state.publicationIntent?.fingerprint!==next.publicationIntent.fingerprint))throw Error('Saved Jira preparation could not be verified. Reopen the BR before retrying.');
   return saved;
  }

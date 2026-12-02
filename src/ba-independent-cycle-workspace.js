@@ -33,12 +33,22 @@ function overviewRows(rows,actor){
  });
 }
 // Only the exact owner, page and revision displayed in the overview may be removed.
-async function removeOverviewRecord({store,actor,request,confirm,guard=async()=>{},busy=()=>false}){
+async function removeOverviewRecord({store,actor,request,confirm,deletePublished,guard=async()=>{},busy=()=>false}){
  if(!request||!/^\d+$/.test(String(request.pageId||''))||!Number.isSafeInteger(request.revision)||request.revision<1||typeof request.id!=='string')throw Error('Refresh the BR overview before deleting a draft.');
  await guard();if(busy())throw Error('Close or finish the active BR workspace before deleting a draft.');
  const row=await store.read(String(request.pageId));
  if(row.state.id!==request.id||row.revision!==request.revision)throw Error('This BR changed. Refresh the overview before deleting it.');
  const blocker=overviewRemovalBlocker(row.state,actor);if(blocker)throw Error(blocker);
+ if(publisher.complete(row.state)){
+  if(typeof deletePublished!=='function')throw Error('Verified published BR deletion service required.');
+  const journal=structuredClone(row.state.publicationJournal);
+  const result=await deletePublished({row,journal,actor,guard});
+  if(!result?.verifiedUnavailable)return {cancelled:true};
+  await guard();if(busy())throw Error('Close the active BR workspace before finalizing deletion.');
+  const saved=await store.save(row.pageId,row.revision,'archive-published-deleted',{fingerprint:journal.fingerprint,verifiedUnavailable:true},actor);
+  if(saved.state.id!==row.state.id||saved.revision<=row.revision||!saved.state.publishedDeletion||saved.state.archivedBy!==actor)throw Error('Published BR deletion audit could not be verified.');
+  return {archived:true,publishedDeleted:true,pageId:row.pageId};
+ }
  const partial=!!row.state.publicationJournal;
  const warning=partial?' Stop publication on all other ATGV clients before deleting this draft. Saved Jira checkpoints, reserved numbers and existing Jira issues are retained; a request already sent to Jira cannot be cancelled.':'';
  if(!await confirm('Remove "'+(row.state.source?.name||row.state.title)+'" from the active Business Requirements list? This archives only this incomplete draft. Its source and requirements are retained and can be restored from Archived drafts. No Jira work items are deleted.'+warning,'Delete Draft'))return {cancelled:true};
@@ -47,7 +57,7 @@ async function removeOverviewRecord({store,actor,request,confirm,guard=async()=>
  if(saved.state.id!==row.state.id||saved.revision<=row.revision||!saved.state.archivedAt||saved.state.archivedBy!==actor)throw Error('Draft removal could not be verified. Refresh the overview.');
  return {archived:true,pageId:row.pageId};
 }
-async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,openPageId='',deleteRecord=null,confirmDelete=async()=>false,remember=async()=>{},lastPage='',notify=async()=>{},diagnostic=async()=>{},onPublished=null}){
+async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,openPageId='',deleteRecord=null,confirmDelete=async()=>false,deletePublished,remember=async()=>{},lastPage='',notify=async()=>{},diagnostic=async()=>{},onPublished=null}){
  let ui;
  const actor=verifyIdentity(await identity());
  const guard=async()=>{if(ui?.closed)throw Error('BR webview closed.');check();const live=await identity();if(verifyIdentity(live)!==actor)throw Error('Account changed while opening independent BRs.');return live;};
@@ -120,7 +130,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   const roots=[];
   for(const {state} of rows){
    const journal=state.publicationJournal;
-   if(!journal||journal.projectId!==String(remoteProject.id)||journal.projectKey!==jiraKey)continue;
+   if(state.publishedDeletion||!journal||journal.projectId!==String(remoteProject.id)||journal.projectKey!==jiraKey)continue;
    const completedIds=new Set(publisher.completedRequirements(state).map(r=>r.id));
    for(const assignment of journal.assignments){
     if(!completedIds.has(assignment.brId))continue;
@@ -132,7 +142,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   return {roots:unique,warnings:[...(errors.length?['Some independent BR journal pages could not be read.']:[]),...(unique.length!==roots.length?['Conflicting independent BR publication identities excluded.']:[])]};
  }
 
- if(deleteRecord){const result=await removeOverviewRecord({store,actor,request:deleteRecord,confirm:confirmDelete,guard,busy:()=>{const session=activeDashboardSessions.get(dashboardPanel);return !!session&&(!session.activePageId||session.activePageId===String(deleteRecord.pageId));}});if(result.archived&&lastPage===result.pageId)await remember('');return result;}
+ if(deleteRecord){const result=await removeOverviewRecord({store,actor,request:deleteRecord,confirm:confirmDelete,deletePublished,guard,busy:()=>{const session=activeDashboardSessions.get(dashboardPanel);return !!session&&(!session.activePageId||session.activePageId===String(deleteRecord.pageId));}});if(result.archived&&lastPage===result.pageId)await remember('');return result;}
  // On overview refresh, clear abandoned owned empty records, never the currently open upload.
  if(overviewOnly){
   const {rows,errors}=await store.list();await guard();
@@ -303,7 +313,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const canPublish=own&&!s.archivedAt&&!s.transfer&&!publicationComplete&&!!s.jiraPlan;
    const items=[{label:'Select BR',action:'back'},{label:'New Business Requirements',action:'new'}];
    const deleteBlocked=overviewRemovalBlocker(s,actor);
-   if(!deleteBlocked)items.push({label:'Delete draft',action:'delete-overview'});
+   if(!deleteBlocked&&!publicationComplete)items.push({label:'Delete draft',action:'delete-overview'});
    if(canPublish)items.unshift({label:'Approved and Publish',action:'jira-publish'});
    if(own&&s.publicationJournal){items.unshift({label:'View publication recovery journal',action:'journal-view'});if(canPublish)items.unshift({label:'Resume BR',action:'resume-preparation'});if(canPublish&&publicationErrors.has(row.pageId)&&s.publicationJournal.items.some(i=>i.parent===null&&['in-flight','uncertain'].includes(i.status)&&!i.observedKey))items.push({label:'Recover unresolved Jira write',action:'legacy-recovery'});}
    if(writable){
@@ -323,7 +333,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      }
     }
     // Keep source and draft mutations separate from the publication journal.
-   }else if(own&&s.archivedAt)items.unshift({label:'Restore archived draft',action:'restore'});
+   }else if(own&&s.archivedAt&&!s.publishedDeletion)items.unshift({label:'Restore archived draft',action:'restore'});
    else if(s.transfer?.from===actor)items.unshift({label:'Cancel transfer',action:'cancel'});
    else if(s.transfer?.to===actor)items.unshift({label:'Accept transfer',action:'accept'},{label:'Reject transfer',action:'reject'});
    const stage=publicationComplete?4:!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;

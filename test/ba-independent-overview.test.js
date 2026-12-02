@@ -95,8 +95,23 @@ test('owned incomplete publication can be removed and restored with all Jira che
  assert.deepEqual(f.current().state.publicationJournal,publicationJournal);
  assert.deepEqual(change(f.current().state,'me','restore').publicationJournal,publicationJournal);
  const finished=row(2,'me',{publicationJournal:{items:[{status:'confirmed'}],assignments:[]},requirements:[]});
- assert.equal(overviewRows([finished],'me')[0].canDelete,false);
+ assert.equal(overviewRows([finished],'me')[0].canDelete,true);
+ assert.throws(()=>change(finished.state,'me','archive-overview'),/verified Jira deletion/);
  const prepared=fixture(row(3,'me',{publicationIntent:{binding:'prepared'}}));
  assert.equal((await removeOverviewRecord(prepared.options)).archived,true);
  assert.deepEqual(prepared.current().state.publicationIntent,{binding:'prepared'});
+});
+
+test('completed document routes to verified Jira deletion, never draft-only archive',async()=>{
+ const journal={fingerprint:'a'.repeat(64),items:[{path:'a',status:'confirmed',key:'TC-1'}],assignments:[{root:'a',brId:'BR-001'}]};
+ let current=row(1,'me',{requirements:[],publicationJournal:journal});
+ let writes=0;
+ const store={read:async()=>current,save:async(pageId,revision,action,payload,actor)=>{assert.equal(action,'archive-published-deleted');writes++;current={...current,revision:revision+1,state:change(current.state,actor,action,payload)};return current;}};
+ const opts={store,actor:'me',request:{pageId:current.pageId,id:current.state.id,revision:current.revision},confirm:async()=>{throw Error('Draft confirmation must not be used');}};
+ assert.equal(overviewRows([current],'me')[0].canDelete,true);
+ assert.deepEqual(await removeOverviewRecord({...opts,deletePublished:async()=>({verifiedUnavailable:false})}),{cancelled:true});
+ assert.equal(writes,0);
+ assert.equal((await removeOverviewRecord({...opts,deletePublished:async()=>({verifiedUnavailable:true})})).publishedDeleted,true);
+ assert.equal(writes,1);assert.ok(current.state.publishedDeletion);
+ assert.throws(()=>change(current.state,'me','restore'),/start a new BR/);
 });

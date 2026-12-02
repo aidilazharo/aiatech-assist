@@ -8031,6 +8031,40 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
   return await require('../../ba-independent-cycle-workspace').openWorkspace({
    vscode,dashboardPanel:dashboard,projectId,config,token,registry,identity,check,sourceVault,createImmediately,openUpload,overviewOnly,publishedRootsOnly,openPageId,deleteRecord,
    confirmDelete:async(message,label)=>(await uiWarning(message,{modal:true},label))===label,
+   deletePublished:async({row,journal,actor,guard})=>{
+    await guard();check();requireOnline();
+    const projectKey=validProjectKey(config.get('jira.projectKey'));
+    const identity=await jiraOwnerBRDeletion.getIdentity(config,token);
+    if(identity.accountId!==actor||identity.project!==projectKey||journal.actor!==actor||journal.projectKey!==projectKey)throw Error('Published BR ownership or Jira project changed.');
+    const liveProject=await requestJson(identity.site+'/rest/api/3/project/'+encodeURIComponent(projectKey),{token,basicEmail:String(config.get('jira.email')||'').trim()});
+    if(String(liveProject.id)!==journal.projectId)throw Error('Published BR project identity changed.');
+    const {readOrAbsent}=require('../../jira-deletion-404');
+    const read=key=>readOrAbsent(()=>jiraOwnerBRDeletion.readIssue(config,token,key),key);
+    const entries=journal.assignments.map(a=>{const root=journal.items.find(i=>i.path===a.root&&i.parent===null&&i.status==='confirmed');if(!root?.key||!root.marker)throw Error('Missing verified published root.');return {brId:a.brId,jiraKey:root.key,marker:root.marker,rootPath:a.root};});
+    const allowed=new Map();
+    for(const entry of entries){
+     await guard();const root=await read(entry.jiraKey);
+     if(root){jiraOwnerBRDeletion.assertEpic(root,entry.jiraKey,projectKey,entry.brId,actor);if(!root.fields.labels?.includes(entry.marker))throw Error('Published Epic identity marker changed: '+entry.jiraKey);}
+     const keys=new Set(journal.items.filter(i=>i.path===entry.rootPath||i.path.startsWith(entry.rootPath+'/')).map(i=>i.key));
+     // A live known child must still belong to its original verified root.
+     const members=new Map(journal.items.filter(i=>keys.has(i.key)).map(i=>[i.key,i]));
+     for(const [key,item] of members){
+      if(key===entry.jiraKey)continue;
+      const issue=await read(key);if(!issue)continue;
+      const parent=journal.items.find(i=>i.path===item.parent);
+      if(!root||!issue.fields.labels?.includes(item.marker)||issue.fields.project?.key!==projectKey||issue.fields.parent?.key!==parent?.key)throw Error('Published child identity or hierarchy changed: '+key);
+     }
+     allowed.set(entry.jiraKey,keys);
+    }
+    await guard();
+    // Invoke the existing journaled, typed-confirmation deletion flow with
+    // trusted host-only scope. It must not delete an unrelated Epic.
+    const outcome={confirmed:false,completed:false};
+    await handleDashboardMessage({command:'deleteJiraOnlyBRGroup',projectId,entries:entries.map(({brId,jiraKey})=>({brId,jiraKey}))},{allowed,actor,outcome});
+    if(!outcome.completed)return {verifiedUnavailable:false};
+    for(const item of journal.items){await guard();if(await read(item.key))throw Error('Published Jira issue remains visible: '+item.key+'. Retry deletion before archiving.');}
+    return {verifiedUnavailable:true};
+   },
    lastPage:context.workspaceState.get(key,''),
    remember:pageId=>context.workspaceState.update(key,pageId),
    notify:notice,
@@ -8043,7 +8077,7 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
  }finally{if(opensSession)baIndependentWorkspaceRequests.delete(projectId);}
 }
 
-async function handleDashboardMessage(msg){
+async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
   if(!msg||typeof msg.command!=='string')return;
   if(workspaceResetInProgress&&msg.command!=='hostDialogResponse'){await notice('ATGV Reset is in progress. Retry after workspace replacement completes.',true);return;}
   const hostJob=activeProject?.id&&isLongRunningHostProcess(msg.command)?Symbol(msg.command):null;
@@ -11637,10 +11671,14 @@ async function handleDashboardMessage(msg){
                }
                job=jiraOwnerBRDeletion.createJob(plan);
              }
+             if(verifiedIndependentDeletion){
+              const allowed=verifiedIndependentDeletion.allowed.get(epicKey);
+              if(!allowed||job.plan.actorId!==verifiedIndependentDeletion.actor||job.plan.rows.some(row=>!allowed.has(row.key)))throw Error('Jira hierarchy contains issues outside the verified publication journal. Reconcile before deleting.');
+             }
              for(const row of job.plan.rows){if(allKeys.has(row.key))throw Error('Selected BR hierarchies overlap. No deletion started.');allKeys.add(row.key);}
              pending.push({job,existing:!!candidates.length});
            }
-           if(!pending.length){groupFinished=true;await groupProgress('completed','Unavailable Jira BR references removed.');await refreshDashboard();break;}
+           if(!pending.length){groupFinished=true;if(verifiedIndependentDeletion)verifiedIndependentDeletion.outcome.completed=true;await groupProgress('completed','Unavailable Jira BR references removed.');await refreshDashboard();break;}
            const reviews=pending.map(({job})=>jiraOwnerBRDeletion.preview(job.plan,job));
            const total=allKeys.size,ids=pending.map(({job})=>job.plan.brId);
            const phrase='DELETE';
@@ -11652,6 +11690,7 @@ async function handleDashboardMessage(msg){
            const typed=await uiInput({prompt:'Permanently delete the reviewed Jira issues. Type exactly: '+phrase,placeHolder:phrase,ignoreFocusOut:true});
            if(typed!==phrase){await notice('Jira BR deletion cancelled. No issues were deleted.');break;}
            if(activeProject?.id!==projectId)throw Error('Project changed during deletion approval.');
+           if(verifiedIndependentDeletion)verifiedIndependentDeletion.outcome.confirmed=true;
            let expectedRevision=original.revision,completed=0,deletedBefore=0;
            await groupProgress('running','Deleting reviewed BR group…',0,total);
            for(const entry of pending){
@@ -11710,7 +11749,7 @@ async function handleDashboardMessage(msg){
            await dashboard?.webview.postMessage({type:'jiraOnlyBRDeletionCompleted',projectId,brId,epicKey,deleted:plan.rows.length});
            completed++;deletedBefore+=plan.rows.length;
            }
-           groupFinished=true;await groupProgress('completed','All selected Jira BRs deleted.',total,total);
+           groupFinished=true;if(verifiedIndependentDeletion)verifiedIndependentDeletion.outcome.completed=true;await groupProgress('completed','All selected Jira BRs deleted.',total,total);
            if(grouped)await recordStartupDiagnostic({stage:'ba-group-deletion',tool:'Jira',projectId,status:'complete',detail:completed+' BR(s) deleted; '+total+' Jira item(s).'}).catch(()=>{});
            await notice(completed+' Jira BR(s) deleted: '+total+' verified Epic/descendant issues. Confluence and unrelated Jira items were preserved.');
            if(activeProject?.id===projectId)await refreshDashboard();
