@@ -45,13 +45,14 @@ function simulate({key='',detail=null,flags={},busy=false,aiBusy=false}={}){
  const nodes={};
  for(const id of ['developerStepSelect','developerStepAi','developerStepTests','developerStepComplete']){
   const small={textContent:''};
-  nodes[id]={className:'',attributes:{},querySelector(q){assert.equal(q,'small');return small;},setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];},small};
+  const classes=new Set();
+  nodes[id]={className:'',classList:{toggle(name,value){if(value)classes.add(name);else classes.delete(name);},contains:name=>classes.has(name)},attributes:{},querySelector(q){assert.equal(q,'small');return small;},setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];},small};
  }
  nodes.developerWorkflowStatus={textContent:''};
  nodes.developerDeliveryRunChecks={disabled:busy};
  const context={developerSelectedTicket:key,developerTaskInfo:detail,developerStageEvidence:{key,...flags},developerDeliveryBusy:busy,developerAiBusy:aiBusy,$:id=>nodes[id]};
  vm.runInNewContext(functionSource+'\nrenderDeveloperWorkflowSteps();',context);
- for(const [id,node] of Object.entries(nodes))result[id]={className:node.className,message:node.small?.textContent||node.textContent,attrs:node.attributes||{}};
+ for(const [id,node] of Object.entries(nodes))result[id]={className:node.className,running:node.classList?.contains('running'),message:node.small?.textContent||node.textContent,attrs:node.attributes||{}};
  return result;
 }
 test('step states distinguish no task, AI proposal, tests, verification and actual Jira completion',()=>{
@@ -69,6 +70,7 @@ test('step states distinguish no task, AI proposal, tests, verification and actu
  const testing=simulate({key:'TC-401',detail,busy:true});
  assert.match(testing.developerStepAi.className,/skipped/);
  assert.match(testing.developerStepTests.className,/current/);
+ assert.equal(testing.developerStepTests.running,true);
  const failed=simulate({key:'TC-401',detail,flags:{checksFailed:true}});
  assert.match(failed.developerStepTests.className,/failed/);
  const passed=simulate({key:'TC-401',detail,flags:{checksPassed:true}});

@@ -8,11 +8,12 @@ const root=path.join(__dirname,'..');
 const entry=fs.readFileSync(path.join(root,'src/extension.js'),'utf8');
 const runtime=fs.readFileSync(path.join(root,'src/lib/runtime/extension-runtime.js'),'utf8');
 const renderer=fs.readFileSync(path.join(root,'src/lib/webview/dashboard-html.js'),'utf8');
+const dashboardHandler=/async function handleDashboardMessage\(msg(?:,[^\n)]*)?\)\{/;
 test('0.3.55 entry point delegates to packaged internal runtime instead of containing monolithic SDLC implementation',()=>{
  assert.ok(entry.split('\n').length<10);
  assert.match(entry,/module\.exports=require\('\.\/lib\/runtime\/extension-runtime'\)/);
  assert.match(runtime,/function activate\(ctx\)/);
- assert.match(runtime,/async function handleDashboardMessage\(msg\)/);
+ assert.match(runtime,dashboardHandler);
  assert.match(runtime,/const html=createDashboardHtml\(\(\)=>context,\(\)=>installedVendorAssets\)/);
  assert.doesNotMatch(runtime,/function html\(webview/);
  assert.match(renderer,/function html\(webview/);
@@ -41,6 +42,6 @@ test('dashboard renderer obtains current extension context, vendor asset availab
 test('source-based regression index is generated from active modules and preserves the original HTML position',()=>{
  const legacy=fs.readFileSync(path.join(root,'test/generated/extension-source.txt'),'utf8');
  assert.ok(legacy.indexOf('function html(webview')<legacy.indexOf('async function loadRemoteLinks'));
- assert.ok(legacy.includes('async function handleDashboardMessage(msg)'));
+ assert.match(legacy,dashboardHandler);
  assert.ok(legacy.includes('id="appHeader"'));
 });

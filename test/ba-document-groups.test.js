@@ -37,9 +37,9 @@ test('separate document panels appear above Jira items, start collapsed and reta
  {key:'digest:'+JSON.stringify(['b'.repeat(64)]),title:'TCT.pdf',uploaders:['Uploader A'],owners:['Owner A'],entries:[{owner:'Owner A',title:'Three',ref:refs[2]}]}];
  const dialogBody=makeNode('body');
  const createElement=tag=>Object.assign(makeNode(tag),tag==='dialog'?{addEventListener(type,fn){this[type+'Handler']=fn},showModal(){this.open=true},close(){this.open=false;this.closeHandler?.()},remove(){}}:{});
- const render=new Function('$','activeId','baOwnerState','ATGVCompletedBRHistory','document','brElement','openBARequirementModal','baIconAction',
+ const render=new Function('$','activeId','baOwnerState','ATGVCompletedBRHistory','document','brElement','openBARequirementModal','baIconAction','brDeletionBusy',
   [ui.slice(iconFrom,iconTo),renderer,'return renderBADocumentGroups;'].join('\n'))(
-  id=>id==='baTransferOpen'?{click(){transfers++}}:rootNode,'project',null,{byDocument:()=>docs},{createElement,createElementNS:(_namespace,tag)=>makeNode(tag),body:dialogBody},(tag,cls,text)=>Object.assign(makeNode(tag),{className:cls,text}),(ref,_answers,scope)=>{opened.push(ref);if(scope)scopes.push(scope);},(node,icon,tooltip)=>Object.assign(node,{text:icon,title:tooltip}));
+  id=>id==='baTransferOpen'?{click(){transfers++}}:rootNode,'project',null,{byDocument:()=>docs},{createElement,createElementNS:(_namespace,tag)=>makeNode(tag),body:dialogBody},(tag,cls,text)=>Object.assign(makeNode(tag),{className:cls,text}),(ref,_answers,scope)=>{opened.push(ref);if(scope)scopes.push(scope);},(node,icon,tooltip)=>Object.assign(node,{text:icon,title:tooltip}),false);
  render([],[],[]);
  assert.equal(rootNode.children.length,2);
  const [first,second]=rootNode.children;

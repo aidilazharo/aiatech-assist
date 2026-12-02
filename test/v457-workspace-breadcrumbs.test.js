@@ -10,7 +10,7 @@ test('every workspace main page has a breadcrumb route and a nonempty final labe
  const html=read('src/lib/webview/dashboard-html.js');
  const actual=[...html.matchAll(/<main id="([^"]+)"/g)].map(x=>x[1]);
  const expected=['gateView','landingView','settingsView','issueLogsView','projectView','myWorkView','workView','uxPreviewView',
-  'libraryView','documentsView','documentEditorView','planningView','flowView','operationsView','knowledgeView'];
+  'artifactsView','libraryView','documentsView','documentEditorView','planningView','flowView','operationsView','knowledgeView'];
  assert.deepEqual(actual,expected);
  for(const id of expected){
   const route=id==='landingView'?'landing':id==='workView'?'work':id.slice(0,-4);
@@ -48,6 +48,7 @@ test('document, project and design preview paths show meaningful parents and sup
  assert.deepEqual(labels({view:'uxPreview',brId:'TC-715'}),
   ['My Work','Role Workspace','UI/UX Designer','TC-715','Design Preview']);
  assert.deepEqual(labels({view:'library'}),['Library Studio']);
+ assert.deepEqual(breadcrumbs.trail({view:'artifacts'}),[{label:'Artifacts',action:null}]);
  assert.equal(labels({view:'documentEditor',documentTitle:'X'.repeat(500)})[1].length,160);
 });
 test('Reported Issue Logs has Settings as its breadcrumb parent',()=>{

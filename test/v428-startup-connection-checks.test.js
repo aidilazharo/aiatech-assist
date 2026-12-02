@@ -146,7 +146,7 @@ function hostFixture(failures={}){
  const secrets=new Map();
  const normalized=require('../src/projects').normalizeExtensionSettings;
  const context={
-  startupSessionVerified:true,startupVerifiedSignature:'old',startupSetup:setup,extensionSettings:{},
+  startupSessionVerified:true,startupVerifiedSignature:'old',startupSetup:setup,extensionSettings:{},activeProject:null,pendingStartupGithubBinding:null,
   cfg:()=>({get:()=>undefined}),normalizeExtensionSettings:normalized,
   projectConfig:(_p,settings)=>({get:key=>key==='github.apiUrl'?'https://api.github.com':settings[key.split('.')[0]]?.[key.split('.')[1]]||''}),
   validateUrl:s=>s,globalSecretKey:k=>k,readToken:async k=>k==='atlassian'?'saved-atl':'saved-git',
@@ -213,6 +213,7 @@ test('GitHub read-only PAT is sufficient to save all required connections',async
  const result=await h.run();
  assert.equal(result.success,true,result.message);
  assert.ok(h.writes.includes('setting'),'a read-only PAT must not block saving settings');
+ assert.equal(h.context.pendingStartupGithubBinding?.fields.repo,setup.DEFAULTS.projectRepository);
  for(const key of ['extension','library']){
   const row=result.checks.find(check=>check.id===key);
   assert.equal(row.state,'ok');

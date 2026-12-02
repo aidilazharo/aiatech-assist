@@ -148,13 +148,17 @@ test('requirement identity survives regeneration and reordering without recyclin
  const second={...requirement,title:'Search names'};
  x=await a.save(x.pageId,x.revision,'generate',{requirements:[requirement,second]});
  const [firstId,secondId]=x.state.requirements.map(r=>r.id);
+ await assert.rejects(a.save(x.pageId,x.revision,'generate',{requirements:[second,requirement]}),/already checkpointed/);
+ assert.deepEqual((await a.read(x.pageId)).state.requirements.map(r=>r.id),[firstId,secondId]);
+ x=await a.save(x.pageId,x.revision,'review',{text:'Reviewed for regeneration'});
+ x=await a.save(x.pageId,x.revision,'confirm-review');
  x=await a.save(x.pageId,x.revision,'generate',{requirements:[second,requirement]});
  assert.deepEqual(x.state.requirements.map(r=>r.id),[secondId,firstId]);
  x=await a.save(x.pageId,x.revision,'discovery',{answers:{...answers,scope:'Updated scope'}});
  x=await a.save(x.pageId,x.revision,'review',{text:'Reviewed changes'});x=await a.save(x.pageId,x.revision,'confirm-review');
+ await assert.rejects(a.save(x.pageId,x.revision,'generate',{requirements:[second,second]}),/Duplicate identical/);
  x=await a.save(x.pageId,x.revision,'generate',{requirements:[second,{...requirement,scope:'Changed scope'}]});
  assert.deepEqual(x.state.requirements.map(r=>r.id),[secondId,x.state.id+'/R-003']);
- await assert.rejects(a.save(x.pageId,x.revision,'generate',{requirements:[second,second]}),/Duplicate identical/);
 });
 test('owner may archive and restore a draft without deleting evidence or affecting another cycle',async()=>{
  const {store}=fixture(),a=store('a'),b=store('b');

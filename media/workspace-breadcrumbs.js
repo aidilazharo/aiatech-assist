@@ -13,6 +13,7 @@
   issueLogs:[['Settings','settings'],['Reported Issue Logs',null]],
   project:[['Settings','settings'],['Project Settings',null]],
   library:[['Library Studio',null]],
+  artifacts:[['Artifacts',null]],
   documents:[['Documents',null]],
   planning:[['Solution Designs',null]],
   flow:[['SDLC','flow'],['Readiness',null]],

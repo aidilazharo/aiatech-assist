@@ -31,14 +31,18 @@ test('Complete Delivery is outside hidden legacy panel, with only BR-correlated 
  assert.match(region,/id="developerManualTickets" class="hidden" aria-hidden="true"/);
  assert.match(ui,/function matchingDeveloperBrTickets\(\)/);
  assert.match(ui,/developerAssignedMine\.filter/);
- assert.match(ui,/linked\.length>1&&!selected/);
+ const sync=ui.slice(ui.indexOf('function syncDeveloperBrJira()'),ui.indexOf("$('developerBrJiraSelect').addEventListener('change'"));
+ assert.match(sync,/const keep=linked\.some\(item=>item\.key===developerSelectedTicket\)\?developerSelectedTicket:'';/);
+ assert.match(sync,/const selected=keep\|\|linked\[0\]\?\.key\|\|'';/);
+ assert.match(sync,/select\.value=selected;select\.disabled=!linked\.length\|\|developerBrBusy/);
  assert.match(ui,/const ready=linked&&developerBrDone&&!developerBrPreviewOnly&&!developerBrBusy/);
  assert.match(ui,/if\(!developerBrDone\|\|!developerSelectedTicket\|\|developerDeliveryBusy\|\|developerArtifactDirty\)return;/);
  assert.match(host,/case 'developerDeliveryComplete'/);
 });
 test('BR matching requires the exact BR, Developer role and verified completion order',()=>{
  const start=ui.indexOf('function matchingDeveloperBrTickets(){'),end=ui.indexOf('function syncDeveloperBrJira()',start);
- const snippet=ui.slice(start,end);
+ const status=ui.indexOf('function uxTicketState(');
+ const snippet=ui.slice(status,ui.indexOf('\n}',status)+2)+'\n'+ui.slice(start,end);
  const ctx={developerBrSelected:'BR-007',developerAssignedMine:[
   {key:'TC-1',brRoot:false,taskRole:'software-developer',brId:'BR-007',completionBlocked:false},
   {key:'TC-2',brRoot:false,taskRole:'software-developer',brId:'BR-0071',completionBlocked:false},
@@ -47,9 +51,11 @@ test('BR matching requires the exact BR, Developer role and verified completion 
   {key:'TC-5',brRoot:false,taskRole:'ux-designer',brId:'BR-007',completionBlocked:false},
   {key:'TC-6',brRoot:false,taskRole:'uat-tester',brId:'BR-007',completionBlocked:false},
   {key:'TC-7',brRoot:false,brId:'BR-007',completionBlocked:false},
-  {key:'TC-8',brRoot:false,taskRole:'software-developer',brId:'BR-007',completionBlocked:false},
+  {key:'TC-8',brRoot:false,taskRole:'software-developer',brId:'BR-007',completionBlocked:false,completionOrder:'BR-007-A3'},
   {key:'TC-9',brRoot:false,taskRole:'software-developer',brId:'BR-007',completionBlocked:true},
-  {key:'TC-10',brRoot:false,taskRole:'software-developer',brId:'BR-007'}
+  {key:'TC-10',brRoot:false,taskRole:'software-developer',brId:'BR-007'},
+  {key:'TC-11',taskRole:'software-developer',brId:'BR-007',completionBlocked:false,statusCategory:'done'},
+  {key:'TC-12',taskRole:'software-developer',brId:'BR-007',completionBlocked:false,status:'Cancelled'}
  ]};
  vm.runInNewContext(snippet+'\nthis.matches=matchingDeveloperBrTickets()',ctx);
  assert.deepEqual([...ctx.matches.map(x=>x.key)],['TC-1','TC-8']);

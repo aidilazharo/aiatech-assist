@@ -108,7 +108,7 @@ test('all Delete controls route to the verified remote path',async()=>{
  assert.doesNotMatch(start,/forceDeletePublishedBR/);
  assert.doesNotMatch(start,/deleteUploadedDiscoverySource/);
  assert.match(extension,/case 'deleteBREverywhere'/);
- assert.match(extension,/DELETE EVERYWHERE/);
+ assert.match(extension,/const action='Confirm Delete Everywhere';\s*const answer=await uiWarning\([\s\S]*?if\(answer!==action\)return;\s*const phrase='DELETE';\s*const typed=await uiInput\([\s\S]*?if\(typed!==phrase\)[\s\S]*?return;\}/);
  assert.match(extension,/remoteBRDeletion\.execute/);
 });
 

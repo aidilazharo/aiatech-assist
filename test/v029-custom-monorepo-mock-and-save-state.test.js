@@ -110,7 +110,7 @@ test('Custom Stack offers launch after save and locks only with a reachable runt
  const elements={
   architectStackSelect:{value:'custom'},
   architectSaveStack:{disabled:false,textContent:'',title:'',setAttribute(){},classList:{saved:false,toggle(_name,value){this.saved=value}}},
-  architectResetStack:{},architectTestStack:{},architectApproveStack:{}
+  architectApproveStack:{}
  };
  const instance=new Function('$','architectServerRequirementReady',`
   let activeId='demo',architectActionBusy=false,architectCustomBusy=false,architectCustomRunning=false,
@@ -131,10 +131,9 @@ test('Custom Stack offers launch after save and locks only with a reachable runt
  instance.render(catalog);
  assert.equal(elements.architectSaveStack.textContent,'Switch & Save Stack');
  assert.equal(elements.architectSaveStack.disabled,false);
- assert.equal(elements.architectResetStack.disabled,false);
  instance.busy(true);
  instance.render(catalog);
- assert.equal(elements.architectResetStack.disabled,true);
+ assert.equal(elements.architectSaveStack.disabled,true);
  instance.busy(false);
  instance.render(saved);
  assert.equal(elements.architectSaveStack.disabled,false);

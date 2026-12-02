@@ -76,7 +76,8 @@ test('Delete always routes to Delete Everywhere: no local-only button or live lo
   assert.doesNotMatch(ui,new RegExp('send\\(\\\''+cmd+'\\\''));
   assert.match(host,new RegExp("case '"+cmd+"':throw Error\\('Delete now means Delete Everywhere"));
  }
- assert.match(host,/DELETE EVERYWHERE/);
+ assert.match(host,/const action='Confirm Delete Everywhere';\s*const answer=await uiWarning\(/);
+ assert.match(host,/const phrase='DELETE';\s*const typed=await uiInput\(\{prompt:`To delete the listed Jira issues permanently and trash the linked Confluence pages, type exactly: \$\{phrase\}`,placeHolder:phrase\}\);\s*if\(typed!==phrase\)/);
  assert.match(host,/remoteBRDeletion\.execute/);
 });
 

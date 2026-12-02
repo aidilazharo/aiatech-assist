@@ -21,5 +21,5 @@ test('saved credentials do not auto-advance Start; Next requires explicit click'
  assert.doesNotMatch(ui,/requestStartupProceed\(true\)|launchFromGate\(\{projectId,autoResume:true\}\)/);
  assert.match(ui,/\$\('startupProceed'\)\.addEventListener\('click'/);
  assert.match(ui,/startupProceedMode='manual'/);
- assert.match(ui,/\$\('gateSearchPrevious'\)\.disabled=gateBusy;/);
+ assert.match(ui,/\$\('gateSearchPrevious'\)\.disabled=gateBusy\|\|!!gateDeletePending;/);
 });

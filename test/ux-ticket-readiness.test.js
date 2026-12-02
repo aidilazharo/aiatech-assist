@@ -2,9 +2,12 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const root=path.join(__dirname,'..');
 const source=fs.readFileSync(path.join(root,'media/start.js'),'utf8');
-const start=source.indexOf('function uxTicketState('),end=source.indexOf('function renderUxTicketMenu(',start);
-assert.ok(start>=0&&end>start);
-const api=vm.runInNewContext(source.slice(start,end)+'\n({uxTicketState,uxPrerequisiteText})');
+const functions=['uxTicketState','uxPrerequisiteText'].map(name=>{
+ const start=source.indexOf('function '+name+'('),end=source.indexOf('\n}',start);
+ assert.ok(start>=0&&end>start,name);
+ return source.slice(start,end+2);
+});
+const api=vm.runInNewContext(functions.join('\n')+'\n({uxTicketState,uxPrerequisiteText})');
 test('UI/UX status follows real Jira categories, excluding cancelled work',()=>{
  assert.equal(api.uxTicketState({statusCategory:'new',status:'To Do'}),'Ready');
  assert.equal(api.uxTicketState({statusCategory:'indeterminate',status:'In Progress'}),'In Progress');

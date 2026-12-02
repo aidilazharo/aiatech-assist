@@ -42,10 +42,14 @@ test('dirty stack plan names changed tracked and untracked files but leaves both
 test('clean stack worktree inspection has no false positives',()=>withRepo(async root=>{
  assert.deepEqual((await stack.inspectWorkingTree(root)).entries,[]);
 }));
-test('Tech Stack exposes read-only review button and host side review action',()=>{
- assert.match(host,/id="architectReviewGitChanges"/);
- assert.match(ui,/send\('architectReviewGitChanges'\)/);
- assert.match(host,/case 'architectReviewGitChanges':/);
- assert.match(host,/showQuickPick\(rows/);
- assert.match(host,/workbench\.view\.scm/);
+test('Legacy Tech Stack review remains read-only after removal of the review button',()=>{
+ assert.doesNotMatch(host,/id="architectReviewGitChanges"/);
+ assert.doesNotMatch(ui,/send\('architectReviewGitChanges'\)/);
+ const review=host.slice(host.indexOf("case 'architectReviewGitChanges':"),host.indexOf("case 'architectResetStack':"));
+ assert.match(review,/requireOpened\(\)/);
+ assert.match(review,/inspectWorkingTree\(root\)/);
+ assert.match(review,/showQuickPick\(rows/);
+ assert.match(review,/if\(!relative\|\|relative\.startsWith\('\.\.'\)\|\|path\.isAbsolute\(relative\)\)throw Error/);
+ assert.match(review,/stat\?\.isFile\(\)&&!stat\.isSymbolicLink\(\)/);
+ assert.match(review,/workbench\.view\.scm/);
 });

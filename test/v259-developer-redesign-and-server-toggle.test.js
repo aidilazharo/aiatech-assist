@@ -46,7 +46,12 @@ test('server control launches only matching tested, checkpointed initial or perm
 
 const start=client.indexOf('function renderDeveloperBrStages(){');
 const end=client.indexOf('let developerBrFailedAt=',start);
-const renderCode=client.slice(start,end);
+const helpers=[
+ ['function uxTicketState(','// Render actual unfinished Jira prerequisites'],
+ ['function roleTaskScope(','function renderSharedBrProgress('],
+ ['function roleBrReady(','let developerPartialKey=']
+].map(([from,to])=>client.slice(client.indexOf(from),client.indexOf(to,client.indexOf(from))));
+const renderCode=[...helpers,client.slice(start,end)].join('\n');
 function simulate({selected='',stage='idle',done=false,busy=false,serverRunning=false,serverBusy=false,canRetry=false,worktree='',url='',owns=true,loaded=true,inventoryProject='p',inventoryRole='software-developer',taskCount=1}={}){
  const nodes={};
  function fake(){const flags=new Set();return {
@@ -60,7 +65,12 @@ function simulate({selected='',stage='idle',done=false,busy=false,serverRunning=
   developerBrStages:['analyze','plan','red','green','refactor','tests','build','local','verify'],
   developerBrNodes:['developerBrStepAnalyze','developerBrStepPlan','developerBrStepRed','developerBrStepGreen','developerBrStepRefactor','developerBrStepTest','developerBrStepBuild','developerBrStepLocal','developerBrStepVerify'],
   developerBrStage:stage,developerBrDone:done,developerBrBusy:busy,developerBrServerRunning:serverRunning,developerBrServerBusy:serverBusy,developerBrPreviewOnly:false,projectDraftPreviewEnabled:()=>false,
-  roleJiraLoaded:loaded,roleJiraProject:inventoryProject,roleJiraRole:inventoryRole,activeId:'p',roleJiraItems:selected?[{brRoot:true,brId:selected,roleScopes:{'software-developer':{mine:owns,count:taskCount}}}]:[],
+  roleJiraLoaded:loaded,roleJiraIncomplete:false,roleJiraProject:inventoryProject,roleJiraRole:inventoryRole,activeId:'p',
+  roleJiraItems:selected?[
+   {brRoot:true,brId:selected,roleScopes:{'software-developer':{mine:owns,count:taskCount,keys:['TC-2']}}},
+   {key:'TC-2',brRoot:false,brId:selected,taskRole:'software-developer',mine:owns,roleMappingVerified:true,completionBlocked:false}
+  ]:[],
+  developerPartialPending:false,developerAiBusy:false,
   developerBrSelected:selected,developerBrWorktree:worktree,developerBrCanRetry:canRetry,developerBrUrl:url,developerBrStopping:false,developerBrAssignmentBusy:false,renderDeveloperBrAssignment:()=>{},
   matchingDeveloperBrTickets:()=>[],syncBrDeliveryGate:()=>{},windowDeveloperBrFailedAt:()=>stage,renderDeveloperCriterionProgress:()=>{},
   $:id=>{assert.ok(nodes[id],id);return nodes[id];}
