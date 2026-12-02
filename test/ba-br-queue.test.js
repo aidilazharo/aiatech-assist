@@ -76,3 +76,24 @@ test('stop preserves completed output and interrupted attempt budget and model o
  assert.deepEqual(resumed[0],calls[1]);
  assert.deepEqual(resumed.map(x=>x[0]),['BR-002','BR-003']);
 });
+
+test('independent BR queues cannot reuse another owner or cycle checkpoint',async t=>{
+ const root=await rootFor(t),calls=[];
+ const options={root,stage:'independent-generation',identity:'same-source',tasks:tasks.slice(0,1)};
+ const a=['private','owner-a','business-requirements','cycle-a'];
+ const b=['private','owner-b','business-requirements','cycle-a'];
+ await run({...options,scope:a,work:async task=>{calls.push('a');return task.id;}});
+ await run({...options,scope:a,work:async()=>assert.fail('Completed BR must not regenerate')});
+ await run({...options,scope:b,work:async task=>{calls.push('b');return task.id;}});
+ assert.deepEqual(calls,['a','b']);
+ await assert.rejects(run({...options,scope:['..'],work:async()=>assert.fail('Unsafe scope')}),/Invalid BR artifact scope/);
+});
+test('independent workspace uses the adaptive queue for discovery and generation, not the 600000-character batch request',async()=>{
+ const source=await fs.readFile(path.join(__dirname,'../src/ba-independent-cycle-workspace.js'),'utf8');
+ assert.match(source,/stage:'independent-discovery'/);
+ assert.match(source,/stage:'independent-generation'/);
+ assert.match(source,/brQueue\.sourceFiles\(queueRoot,row\.state\.source\.checksum,units,queueScope\(row\)\)/);
+ assert.match(source,/scoped&&result\.length!==1/);
+ assert.doesNotMatch(source,/maxChars:600000/);
+ assert.match(source,/workflow\.validateProposal\(outputs\.flat\(\)\)/);
+});
