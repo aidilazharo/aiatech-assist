@@ -32,7 +32,7 @@ function html(webview,{resumeLibrary=false}={}){
     subtask:"<path d=\"M5 5v7h4m-3-3 3 3-3 3M12 8h7v8h-7zM14 12l1 1 2-2\"/>"
   };
   const baHeaderIcon=(name,variant='')=>`<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"${variant}>${baHeaderIcons[name]}</svg>`;
-  const baseExtensionVersion=typeof require==='function'?require('../../../package.json').atgvDisplayVersion :'0.1.68';
+  const baseExtensionVersion=typeof require==='function'?require('../../../package.json').atgvDisplayVersion :'0.1.69';
   const extensionVersion=typeof require==='function'?require('../../version-policy').displayVersion(require('../../../package.json')):baseExtensionVersion;
   const css=webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri,'media','start.css'));
   const uiThemeCss=webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri,'media','atgv-ui-theme.css'));
