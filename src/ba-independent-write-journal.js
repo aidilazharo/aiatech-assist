@@ -25,7 +25,7 @@ function start(intent,assignments){
  return {schema:1,actor:intent.actor,projectId:intent.projectId,projectKey:intent.projectKey,
   binding:intent.binding,fingerprint:intent.fingerprint,assignments:structuredClone(assignments),items};
 }
-function transition(journal,{action,path,actor,attemptId,evidence}){
+function transition(journal,{action,path,actor,attemptId,evidence,observedKey,observedStatus}){
  if(journal?.schema!==1||journal.actor!==actor||!Array.isArray(journal.items))throw Error('Journal actor or state is invalid.');
  const next=structuredClone(journal),row=next.items.find(i=>i.path===path);
  if(!row)throw Error('Unknown journal work item.');
@@ -37,15 +37,23 @@ function transition(journal,{action,path,actor,attemptId,evidence}){
   row.status='in-flight';row.attemptId=attemptId;return next;
  }
  if(row.attemptId!==attemptId||!['in-flight','uncertain'].includes(row.status))throw Error('Unknown or already resolved write attempt.');
+ if(action==='record-response'){
+  if(row.status!=='in-flight'||!KEY.test(String(observedKey||''))||!observedKey.startsWith(next.projectKey+'-')||row.observedKey&&row.observedKey!==observedKey||next.items.some(i=>i.path!==path&&(i.key===observedKey||i.observedKey===observedKey)))throw Error('Invalid Jira response key.');
+  row.observedKey=observedKey;return next;
+ }
+ if(action==='rejected'){
+  if(row.status!=='in-flight'||row.observedKey||![400,401,403,404,422,429].includes(observedStatus))throw Error('Only an explicit create rejection may reset an attempted write.');
+  row.status='pending';delete row.attemptId;return next;
+ }
  if(action==='uncertain'){row.status='uncertain';return next;}
  if(action!=='confirm')throw Error('Unknown write journal transition; uncertain writes cannot be reset.');
  if(!evidence||evidence.verified!==true||evidence.attemptId!==attemptId||evidence.projectId!==next.projectId||
   evidence.reporterId!==actor||evidence.issueTypeId!==row.issueTypeId||!KEY.test(evidence.key)||
-  !evidence.key.startsWith(next.projectKey+'-')||!Array.isArray(evidence.markers)||
+  !evidence.key.startsWith(next.projectKey+'-')||row.observedKey&&row.observedKey!==evidence.key||!Array.isArray(evidence.markers)||
   evidence.markers.length!==1||evidence.markers[0]!==row.marker||
   evidence.parentKey!==(parent?.key||'')||next.items.some(i=>i.path!==path&&i.key===evidence.key))
   throw Error('Jira write identity has not been independently verified.');
- row.status='confirmed';row.key=evidence.key;return next;
+ row.status='confirmed';row.key=evidence.key;delete row.observedKey;return next;
 }
 function validate(intent,journal){
  const expected=start(intent,journal?.assignments);
@@ -59,7 +67,7 @@ function validate(intent,journal){
   if(!row||['path','marker','parent','issueTypeId'].some(key=>row[key]!==item[key])||
    !['pending','in-flight','uncertain','confirmed'].includes(row.status))throw Error('Invalid journal work item.');
   if(row.status==='pending'){
-   if(row.attemptId!==undefined||row.key!==undefined)throw Error('Pending journal item contains write evidence.');
+   if(row.attemptId!==undefined||row.key!==undefined||row.observedKey!==undefined)throw Error('Pending journal item contains write evidence.');
   }else{
    if(typeof row.attemptId!=='string'||!/^[a-zA-Z0-9-]{16,100}$/.test(row.attemptId)||attempts.has(row.attemptId)||
     row.parent!==null&&seen.get(row.parent)?.status!=='confirmed')throw Error('Invalid journal attempt or parent.');
@@ -68,6 +76,7 @@ function validate(intent,journal){
     if(!KEY.test(row.key)||!row.key.startsWith(journal.projectKey+'-')||keys.has(row.key))throw Error('Invalid confirmed Jira identity.');
     keys.add(row.key);
    }else if(row.key!==undefined)throw Error('Unconfirmed journal item contains a Jira key.');
+   if(row.observedKey!==undefined&&(!['in-flight','uncertain'].includes(row.status)||!KEY.test(row.observedKey)||!row.observedKey.startsWith(journal.projectKey+'-')||journal.items.some(other=>other.path!==row.path&&(other.key===row.observedKey||other.observedKey===row.observedKey))))throw Error('Invalid saved Jira response key.');
   }
   seen.set(row.path,row);
  }

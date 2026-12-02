@@ -38,3 +38,6 @@ test('BA omits empty publication notice and generated requirement count',()=>{
  assert.match(ui,/section\('Generated Requirements','',/);
  assert.match(ui,/w\.publicationBlocked\?'blocked'/);
 });
+
+ test('unresolved checkpoint blocks only its own descendants',()=>{const {blockedByCheckpoint}=require('../src/ba-independent-publisher');const items=[{path:'a',status:'uncertain',parent:null},{path:'a/child',status:'pending',parent:'a'},{path:'b',status:'pending',parent:null}];assert.equal(blockedByCheckpoint(items[0],items,new Map()),true);assert.equal(blockedByCheckpoint(items[1],items,new Map()),true);assert.equal(blockedByCheckpoint(items[2],items,new Map()),false);});
+ test('only a direct Jira create rejection permits replay',()=>{const {rejectedCreate}=require('../src/ba-independent-publisher');const err=(status,route)=>Object.assign(Error('HTTP '+status+' from example.atlassian.net '+route+': failure'),{status});assert.equal(rejectedCreate(err(400,'POST /rest/api/3/issue')),true);assert.equal(rejectedCreate(err(404,'GET /rest/api/3/issue/TC-1201')),false);assert.equal(rejectedCreate(err(503,'POST /rest/api/3/issue')),false);});

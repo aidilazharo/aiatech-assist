@@ -28,3 +28,6 @@ test('wrong account, project, reporter, marker or type cannot confirm a write',(
  assert.throws(()=>change(begun,'confirm',root,undefined,{actor:'b',evidence}),/actor/);
  assert.throws(()=>journal.start(intent,[]),/reservations/);
 });
+
+ test('acknowledged create key survives verification interruption and rejects mismatched recovery',()=>{const begun=change(initial(),'begin');const recorded=change(begun,'record-response',root,undefined,{observedKey:'DEMO-1'});const uncertain=change(recorded,'uncertain');assert.equal(journal.validate(intent,uncertain).items[0].observedKey,'DEMO-1');assert.throws(()=>change(uncertain,'confirm',root,undefined,{evidence:{...evidence,key:'DEMO-2'}}),/independently verified/);assert.equal(change(uncertain,'confirm',root,undefined,{evidence}).items[0].key,'DEMO-1');assert.throws(()=>change(uncertain,'rejected',root,undefined,{observedStatus:400}),/explicit create rejection/);});
+ test('definite create rejection is retryable while an uncertain write cannot be reset',()=>{const begun=change(initial(),'begin');const pending=change(begun,'rejected',root,undefined,{observedStatus:400});assert.equal(journal.validate(intent,pending).items[0].status,'pending');assert.throws(()=>change(begun,'rejected',root,undefined,{observedStatus:503}),/explicit create rejection/);});

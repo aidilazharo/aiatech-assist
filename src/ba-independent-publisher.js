@@ -1,5 +1,5 @@
 'use strict';
-// Journal every remote create before sending it. Never retry an ambiguous write.
+// Journal each create and its returned key before verification. Isolate ambiguous writes from independent BRs.
 const crypto=require('node:crypto');
 const preview=require('./ba-independent-jira-preview');
 const preflight=require('./ba-independent-jira-preflight');
@@ -26,6 +26,12 @@ function completedRequirements(s){
  if(!j?.items?.length)return [];
  return j.assignments.filter(a=>j.items.some(i=>i.path===a.root)&&j.items.filter(i=>i.path===a.root||i.path.startsWith(a.root+'/')).every(i=>i.status==='confirmed')).map(a=>({id:a.brId,title:s.requirements.find(r=>r.id===a.root)?.title||a.brId,key:j.items.find(i=>i.path===a.root).key}));
 }
+function blockedByCheckpoint(item,items,blocked){
+ return item.status==='in-flight'||item.status==='uncertain'||blocked.has(item.path)||!!(item.parent&&items.find(i=>i.path===item.parent)?.status!=='confirmed');
+}
+// Only an explicit rejection of the create endpoint (not a verification GET,
+// transport failure or server error) proves the current request failed.
+function rejectedCreate(error){return [400,401,403,404,422,429].includes(error?.status)&&/^HTTP \d{3} from [^ ]+ POST \/rest\/api\/3\/issue(?=[:\s]|$)/.test(String(error.message||''));}
 async function publish({row,store,actor,config,token,site,auth,projectId,projectKey,reserve,verifyReservations,request,guard,check=()=>{},onProgress=()=>{},onPhase=async()=>{},loadMetadata=remote.jiraIssueFieldMetadata,createIssue=remote.jiraCreateIssue,inspect=preflight.inspect,readMarkers=preflight.readMarkers}){
  const verify=async()=>{check();await guard();check();};
  await onPhase('Verify BR ownership');
@@ -68,11 +74,11 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
  ]);
  if(me?.accountId!==actor||String(project?.id)!==projectId||project?.key!==projectKey||['BROWSE_PROJECTS','CREATE_ISSUES'].some(p=>permissions?.permissions?.[p]?.havePermission!==true))throw Error('Jira identity, project or permissions could not be verified.');
  await onPhase('Validate Jira create-field mappings');
- const plan=preview.prepare(state),cache=new Map(),payloads=new Map();
+ const plan=preview.prepare(state),cache=new Map(),payloads=new Map(),blocked=new Map();
  // Validate all mapped payloads before the first Jira create, including AC/DoD.
  for(let index=0;index<plan.items.length;index++){
   await verify();const item=plan.items[index],prepared=intent.items[index];
-  if(journal.items[index].status==='confirmed')continue;
+  if(journal.items[index].status!=='pending')continue;
   if(!cache.has(prepared.issueTypeId))cache.set(prepared.issueTypeId,await loadMetadata(config,token,{issueTypeId:prepared.issueTypeId}));
   const metadata=cache.get(prepared.issueTypeId),root=state.requirements.find(r=>item.path===r.id||item.path.startsWith(r.id+'/'));
   const assigned=journal.assignments.find(a=>a.root===root?.id);
@@ -108,35 +114,52 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
   const found=await readMarkers({request,site,auth,projectKey,projectId,markers:unresolved.map(i=>i.marker),check});
   for(const entry of unresolved){
    await verify();const matches=found.get(entry.marker)||[];
-   if(matches.length!==1)throw Error('Uncertain Jira write '+entry.path+' has no unique verified marker; no duplicate will be created.');
+   const candidate=matches.length===1?matches[0].key:matches.length===0?entry.observedKey:'';
+   if(!candidate||(entry.observedKey&&candidate!==entry.observedKey)){blocked.set(entry.path,matches.length>1?'multiple marker matches':'no verified Jira identity');continue;}
    const parentKey=entry.parent?row.state.publicationJournal.items.find(i=>i.path===entry.parent)?.key:'';
-   row=await store.advancePublicationJournal(row.pageId,row.revision,{expectedActor:actor,action:'confirm',path:entry.path,attemptId:entry.attemptId,verifyIssue:()=>verifyIssue(matches[0].key,entry,parentKey)});
+   let evidence;
+   try{evidence=await verifyIssue(candidate,entry,parentKey);}catch(error){check();if(error?.status===404||/could not be independently verified/.test(String(error.message||error))){blocked.set(entry.path,'Jira identity unavailable or changed');continue;}throw error;}
+   row=await store.advancePublicationJournal(row.pageId,row.revision,{expectedActor:actor,action:'confirm',path:entry.path,attemptId:entry.attemptId,verifyIssue:()=>evidence});
+   onProgress(completedRequirements(row.state).length,row.state.requirements.length);
   }
  }
  const pending=row.state.publicationJournal.items.filter(i=>i.status==='pending');
  if(pending.length){
   const matches=await readMarkers({request,site,auth,projectKey,projectId,markers:pending.map(i=>i.marker),check});
-  if(pending.some(i=>matches.get(i.marker)?.length))throw Error('An existing marker requires reconciliation before publication.');
+  for(const i of pending)if(matches.get(i.marker)?.length)blocked.set(i.path,'existing Jira marker requires reconciliation');
  }
  await onPhase('Create and independently verify Jira issues');
  for(const initial of journal.items){
   await verify();
   const current=row.state.publicationJournal.items.find(i=>i.path===initial.path),parentKey=current.parent?row.state.publicationJournal.items.find(i=>i.path===current.parent)?.key:'';
-  if(current.parent&&!parentKey)throw Error('Parent Jira issue not verified.');
   if(current.status==='confirmed')continue;
+  if(blockedByCheckpoint(current,row.state.publicationJournal.items,blocked))continue;
   const attemptId=crypto.randomUUID(),path=current.path;
   row=await store.advancePublicationJournal(row.pageId,row.revision,{expectedActor:actor,action:'begin',path,attemptId});
+  let result;
   try{
    await verify();
-   const result=await createIssue(config,token,{...payloads.get(path),parentKey:parentKey||undefined});
+   result=await createIssue(config,token,{...payloads.get(path),parentKey:parentKey||undefined});
+  }catch(error){
+   const rejected=rejectedCreate(error);
+   row=await store.advancePublicationJournal(row.pageId,row.revision,{expectedActor:actor,action:rejected?'rejected':'uncertain',path,attemptId,observedStatus:rejected?error.status:undefined});
+   check();
+   if(!rejected||[401,403,429].includes(error.status))throw Error('Jira publication checkpoint saved: '+String(error.message||error));
+   blocked.set(path,'Jira rejected create: '+String(error.message||error).slice(0,300));continue;
+  }
+  // Persist the response key before the independent GET; a search-index lag
+  // must not lose the only durable handle on an acknowledged create.
+  row=await store.advancePublicationJournal(row.pageId,row.revision,{expectedActor:actor,action:'record-response',path,attemptId,observedKey:result.key});
+  try{
    row=await store.advancePublicationJournal(row.pageId,row.revision,{expectedActor:actor,action:'confirm',path,attemptId,verifyIssue:({journal})=>verifyIssue(result.key,journal.items.find(i=>i.path===path),parentKey)});
   }catch(error){
-   try{await store.advancePublicationJournal(row.pageId,row.revision,{expectedActor:actor,action:'uncertain',path,attemptId});}catch{}
-   throw Error('Jira publication stopped; inspect the durable journal before retrying: '+String(error.message||error));
+   row=await store.advancePublicationJournal(row.pageId,row.revision,{expectedActor:actor,action:'uncertain',path,attemptId});check();
+   if(error?.status===404||/could not be independently verified/.test(String(error.message||error))){blocked.set(path,'created Jira key awaits verification');continue;}
+   throw Error('Jira response key checkpoint saved: '+String(error.message||error));
   }
   onProgress(completedRequirements(row.state).length,row.state.requirements.length);
  }
- if(!complete(row.state))throw Error('Publication is not fully verified.');
+ if(!complete(row.state)){const outstanding=row.state.publicationJournal.items.filter(i=>i.status!=='confirmed');throw Error('Publication checkpoint saved: '+completedRequirements(row.state).length+'/'+row.state.requirements.length+' BRs verified; '+outstanding.length+' items remaining; '+[...blocked].slice(0,3).map(([path,reason])=>path.split('/').slice(1).join('/')+': '+reason).join('; ')+'. Uncertain items and their descendants were not recreated.');}
  return row;
 }
-module.exports={publish,complete,completedRequirements,retryable,retryPublication};
+module.exports={publish,complete,completedRequirements,retryable,retryPublication,blockedByCheckpoint,rejectedCreate};

@@ -487,6 +487,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    }catch(error){if(choice.action==='jira-publish'){
     const reason=publicationPhase+': '+String(error.message||error);
     publicationErrors.set(row.pageId,reason.slice(0,500));
+    row=await store.read(row.pageId).catch(()=>row);
     await logPublication('failed',reason.slice(0,1500));
    }await notify(String(error.message||error),true);}
   }

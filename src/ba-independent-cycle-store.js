@@ -357,7 +357,7 @@ class CycleStore{
   event(next,actor,'initialize-publication-journal');
   return this.persistPublicationJournal(current,next,actor);
  }
- async advancePublicationJournal(pageId,revision,{expectedActor,action,path,attemptId,verifyIssue}={}){
+ async advancePublicationJournal(pageId,revision,{expectedActor,action,path,attemptId,verifyIssue,observedKey,observedStatus}={}){
   const actor=await this.actor();
   if(!expectedActor||actor!==expectedActor)throw Error('Verified publication host required.');
   const current=await this.read(pageId);
@@ -369,7 +369,7 @@ class CycleStore{
    evidence=await verifyIssue({journal:structuredClone(journal),path,attemptId});
   }
   const next=structuredClone(current.state);
-  next.publicationJournal=writeJournal.transition(journal,{action,path,actor,attemptId,evidence});
+  next.publicationJournal=writeJournal.transition(journal,{action,path,actor,attemptId,evidence,observedKey,observedStatus});
   event(next,actor,'publication-journal-'+action,{path});
   return this.persistPublicationJournal(current,next,actor);
  }
