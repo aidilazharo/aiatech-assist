@@ -9,7 +9,7 @@ const {withLock}=require('./file-lock');
 const artifacts=require('./project-artifacts');
 const sourceArtifacts=require('./project-source-artifacts');
 const MAX_FILE=40*1024*1024,MAX_TOTAL=500*1024*1024,MAX_FILES=2500;
-const allowed=new Set(['.pdf','.docx','.doc','.pptx','.ppt','.xlsx','.xls','.csv','.txt','.md','.rst','.mdx','.json','.jsonl','.html','.htm','.css','.js','.jsx','.ts','.tsx','.svg','.png','.jpg','.jpeg','.webp','.drawio','.mmd','.puml','.xml','.yaml','.yml','.sql','.odt','.ods','.odp','.gif','.bmp','.tif','.tiff','.emf','.wmf','.log','.mermaid','.plantuml','.mjs','.cjs','.py','.java','.cs','.kt','.swift','.vue']);
+const allowed=new Set(['.pdf','.docx','.doc','.pptx','.ppt','.xlsx','.xls','.csv','.txt','.md','.rst','.mdx','.json','.jsonl','.html','.htm','.css','.js','.jsx','.ts','.tsx','.svg','.png','.jpg','.jpeg','.webp','.drawio','.mmd','.puml','.xml','.yaml','.yml','.sql','.odt','.ods','.odp','.gif','.bmp','.tif','.tiff','.emf','.wmf','.mermaid','.plantuml','.mjs','.cjs','.py','.java','.cs','.kt','.swift','.vue']);
 const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
 const st=p=>fs.lstat(p).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
 function safePart(s){return typeof s==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,179}$/.test(s)&&!/\.(?:env|pem|key|p12|pfx)$/i.test(s)&&!/^(?:credentials?|secrets?|tokens?|passwords?|auth(?:entication)?)(?:[._-]|$)/i.test(s);}
@@ -31,6 +31,7 @@ async function atomic(file,bytes){
 // owning store, not the contents of an AI-generated or uploaded document.
 function classify(rel){
  if(/^unified-artifacts\/development\//.test(rel))return {kind:'generated',role:'software-developer'};
+ if(/^unified-artifacts\/current\/roles\/business-analyst\/source-documents\/[^/]+\.(?:pdf|docx|xlsx)$/i.test(rel))return {kind:'reference',role:'business-analyst'};
  if(/^unified-artifacts\/current\/roles\/([a-z-]+)\//.test(rel))return {kind:'generated',role:artifacts.roleId(rel.split('/')[3])};
  if(/^unified-artifacts\/current\//.test(rel))return {kind:'generated',role:'shared'};
  if(/^documents\/requirements\/sources\//.test(rel))return {kind:'reference',role:'business-analyst'};
