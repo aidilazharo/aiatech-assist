@@ -295,6 +295,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    if(writable){
     if(!s.source)items.unshift({label:'Upload business document',action:'upload'});
     else{
+     items.unshift({label:'Resume BR',action:'resume-preparation'});
      items.unshift(...discovery.QUESTIONS.map(([key,label])=>({label,action:'discovery-evidence',key,group:'question',answer:s.answers[key]||''})),{label:'Replace source document',action:'replace-source'});
      if(!discovery.assess(s.answers).canReview)items.unshift({label:'Retry source preparation',action:'map'});
      if(discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!s.decisionDraft)items.unshift({label:'Resolve outstanding decisions with AI',action:'resolve-decisions'});
@@ -353,6 +354,11 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      case 'map':
       autoMapAttempts.add(row.pageId+':'+row.revision);
       row=await mapAndReview(row);break;
+     case 'resume-preparation':{
+      if(!writable||!s.source)break;
+      for(const attempts of [autoReviewAttempts,autoGenerateAttempts,autoDecisionAttempts,autoMapAttempts,autoPreviewAttempts,autoConfirmAttempts])attempts.clear();
+      break;
+     }
      case 'discovery-evidence':break; // Read-only evidence; never prompt for a BA answer.
      case 'resolve-decisions':{
       if(!writable||!discovery.assess(s.answers).canReview||!discovery.assess(s.answers).needsDecision)break;
