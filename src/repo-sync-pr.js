@@ -626,7 +626,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
  const remote=await githubApi.getRepository(destination,destPat);
  if(remote.nameWithOwner?.toLowerCase()!==destination.name.toLowerCase())throw Error('Repo B GitHub identity differs from local origin.');
  const prBase=baseName(baseBranch||remote.defaultBranch);
- if(fixedDevelopment&&prBase==='development')throw Error('Choose a base other than development for initial branch creation and optional pull requests.');
+ if(fixedDevelopment&&!previewOnly&&!branchOnly&&prBase==='development')throw Error('Cannot create a PR from development to itself. Use Push to development, or choose another PR target and Pull & Study Again.');
  const developmentRef='refs/heads/development';
  const readDevelopment=async()=>{
   const refs=await runner('git',['ls-remote','--heads','--',destination.url,developmentRef],{cwd:destRoot,timeout:120000,env:destinationEnv});
