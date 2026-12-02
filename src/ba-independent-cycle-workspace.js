@@ -39,7 +39,9 @@ async function removeOverviewRecord({store,actor,request,confirm,guard=async()=>
  const row=await store.read(String(request.pageId));
  if(row.state.id!==request.id||row.revision!==request.revision)throw Error('This BR changed. Refresh the overview before deleting it.');
  const blocker=overviewRemovalBlocker(row.state,actor);if(blocker)throw Error(blocker);
- if(!await confirm('Remove "'+(row.state.source?.name||row.state.title)+'" from the active Business Requirements list? This archives only this draft. Its source and requirements are retained and can be restored from Archived drafts. No Jira work items are deleted.','Delete Draft'))return {cancelled:true};
+ const partial=!!row.state.publicationJournal;
+ const warning=partial?' Stop publication on all other ATGV clients before deleting this draft. Saved Jira checkpoints, reserved numbers and existing Jira issues are retained; a request already sent to Jira cannot be cancelled.':'';
+ if(!await confirm('Remove "'+(row.state.source?.name||row.state.title)+'" from the active Business Requirements list? This archives only this incomplete draft. Its source and requirements are retained and can be restored from Archived drafts. No Jira work items are deleted.'+warning,'Delete Draft'))return {cancelled:true};
  await guard();if(busy())throw Error('Close or finish the active BR workspace before deleting a draft.');
  const saved=await store.save(row.pageId,row.revision,'archive-overview',{},actor);
  if(saved.state.id!==row.state.id||saved.revision<=row.revision||!saved.state.archivedAt||saved.state.archivedBy!==actor)throw Error('Draft removal could not be verified. Refresh the overview.');
@@ -118,8 +120,10 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   const roots=[];
   for(const {state} of rows){
    const journal=state.publicationJournal;
-   if(!publisher.complete(state)||journal.projectId!==String(remoteProject.id)||journal.projectKey!==jiraKey)continue;
+   if(!journal||journal.projectId!==String(remoteProject.id)||journal.projectKey!==jiraKey)continue;
+   const completedIds=new Set(publisher.completedRequirements(state).map(r=>r.id));
    for(const assignment of journal.assignments){
+    if(!completedIds.has(assignment.brId))continue;
     const root=journal.items.find(item=>item.path===assignment.root&&item.parent===null);
     if(root?.status==='confirmed')roots.push({id:assignment.brId,key:root.key,marker:root.marker,members:journal.items.filter(item=>item.status==='confirmed'&&item.key&&item.marker&&item.path.startsWith(assignment.root+'/')).map(item=>({key:item.key,marker:item.marker,rootKey:root.key,rootMarker:root.marker}))});
    }

@@ -6,7 +6,7 @@ const {overviewRows,removeOverviewRecord}=require('../src/ba-independent-cycle-w
 const row=(pageId,ownerId='me',extra={})=>({pageId:String(pageId),revision:3,status:'Discovery',progress:38,state:{id:'BR-'+pageId,title:'Source '+pageId,ownerId,createdBy:ownerId,source:{name:'Source '+pageId+'.pdf'},history:[],...extra}});
 test('overview exposes removal only on eligible owned drafts and never archived records',()=>{
  const result=overviewRows([row(1),row(2,'other',{publicationIntent:{}}),row(3,'me',{archivedAt:'date'}),row(4,'me',{transfer:{}}),row(5,'me',{publicationIntent:{}}),row(6,'me',{publicationJournal:{}})],'me');
- assert.deepEqual(result.map(r=>[r.pageId,r.canResume,r.prepared,r.canDelete,r.revision]),[['1',true,false,true,3],['4',false,false,false,3],['5',true,true,false,3],['6',false,false,false,3]]);
+ assert.deepEqual(result.map(r=>[r.pageId,r.canResume,r.prepared,r.canDelete,r.revision]),[['1',true,false,true,3],['4',false,false,false,3],['5',true,true,true,3],['6',false,false,false,3]]);
 });
 function fixture(current=row(1)){
  let writes=0,confirms=0;
@@ -26,8 +26,8 @@ test('delete confirms and archives only the exact owned revision, preserving sou
  assert.equal(overviewRows([f.current()],'me').length,0);
  const restored=change(f.current().state,'me','restore');assert.equal(restored.archivedAt,undefined);
 });
-test('foreign owner, pending transfer, publication intent and journal are rejected before confirmation',async()=>{
- for(const [r,pattern] of [[row(1,'other'),/Read-only/],[row(1,'me',{transfer:{}}),/transfer/],[row(1,'me',{publicationIntent:{}}),/publication/],[row(1,'me',{publicationJournal:{}}),/publication/]]){
+test('foreign owner, pending transfer, and invalid journal are rejected before confirmation',async()=>{
+ for(const [r,pattern] of [[row(1,'other'),/Read-only/],[row(1,'me',{transfer:{}}),/transfer/],[row(1,'me',{publicationJournal:{}}),/publication/]]){
   const f=fixture(r);await assert.rejects(removeOverviewRecord(f.options),pattern);assert.equal(f.writes(),0);assert.equal(f.confirms(),0);assert.throws(()=>change(r.state,'me','archive-overview'),pattern);
  }
 });
@@ -85,4 +85,18 @@ test('batch delete always returns a terminal progress state and saved drafts use
  assert.match(workspace,/session.activePageId===String\(deleteRecord.pageId\)/);
  assert.match(workspace,/ui.setActivePage\(row.pageId\)/);
  assert.match(js,/button.dataset.brRecordId===currentDraft/);
+});
+
+test('owned incomplete publication can be removed and restored with all Jira checkpoints intact',async()=>{
+ const publicationJournal={items:[{path:'a',status:'confirmed',key:'TC-1'},{path:'b',status:'uncertain',attemptId:'attempt-1234567890'}],assignments:[]};
+ const f=fixture(row(1,'me',{publicationIntent:{},publicationJournal}));
+ assert.equal(overviewRows([f.current()],'me')[0].canDelete,true);
+ assert.equal((await removeOverviewRecord(f.options)).archived,true);
+ assert.deepEqual(f.current().state.publicationJournal,publicationJournal);
+ assert.deepEqual(change(f.current().state,'me','restore').publicationJournal,publicationJournal);
+ const finished=row(2,'me',{publicationJournal:{items:[{status:'confirmed'}],assignments:[]},requirements:[]});
+ assert.equal(overviewRows([finished],'me')[0].canDelete,false);
+ const prepared=fixture(row(3,'me',{publicationIntent:{binding:'prepared'}}));
+ assert.equal((await removeOverviewRecord(prepared.options)).archived,true);
+ assert.deepEqual(prepared.current().state.publicationIntent,{binding:'prepared'});
 });

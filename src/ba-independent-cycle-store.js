@@ -134,7 +134,8 @@ function overviewRemovalBlocker(state,actor){
  if(state.ownerId!==actor)return 'Read-only: this BR belongs to another account.';
  if(state.archivedAt)return 'This BR is already archived.';
  if(state.transfer)return 'This BR has a pending ownership transfer.';
- if(state.publicationIntent||state.publicationJournal)return 'Jira publication preparation or recovery exists. Resolve it before removing this BR.';
+ if(publicationComplete(state))return 'Published BRs must use the verified Jira deletion workflow.';
+ if(state.publicationJournal&&(!Array.isArray(state.publicationJournal.items)||!state.publicationJournal.items.length))return 'Invalid publication journal; refresh before removing this BR.';
  return '';
 }
 function assertWritable(state,actor){
@@ -178,7 +179,15 @@ function clearJiraPlan(s){delete s.jiraPlan;delete s.jiraPlanApproval;delete s.p
 function invalidate(s){identityLedger(s);s.review=null;s.requirements=[];clearJiraPlan(s);}
 function change(s,actor,action,payload={}){
  const next=structuredClone(s);
- if(next.publicationJournal)throw Error('Publication journal exists. Recover the publication before editing this BR.');
+ // Archiving an incomplete publication is reversible and preserves every
+ // reservation, source and write attempt, including unknown Jira outcomes.
+ if(action==='archive-overview'){
+  const blocker=overviewRemovalBlocker(next,actor);if(blocker)throw Error(blocker);
+  next.archivedAt=now();next.archivedBy=actor;
+  event(next,actor,action,{publicationRetained:!!next.publicationJournal});
+  return next;
+ }
+ if(next.publicationJournal&&action!=='restore')throw Error('Publication journal exists. Recover the publication before editing this BR.');
  if(action==='accept'||action==='reject'||action==='cancel'){
   const transfer=next.transfer;
   if(!transfer||(action==='cancel'?actor!==transfer.from:actor!==transfer.to))throw Error('This account cannot respond to this transfer.');
@@ -197,11 +206,6 @@ function change(s,actor,action,payload={}){
   case 'auto-archive-empty':
    if(!emptyDraft(next,actor))throw Error('BR is no longer an empty owned draft.');
    next.archivedAt=now();next.archivedBy=actor;break;
-  case 'archive-overview':{
-   const blocker=overviewRemovalBlocker(next,actor);if(blocker)throw Error(blocker);
-   // Preserve source, discovery and generated requirements, including the plan.
-   next.archivedAt=now();next.archivedBy=actor;break;
-  }
   case 'archive':
    clearJiraPlan(next);next.archivedAt=now();next.archivedBy=actor;break;
   case 'upload':
