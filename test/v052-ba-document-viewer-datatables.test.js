@@ -74,20 +74,10 @@ test('contextual action delegates to unchanged upload/download/save handlers',()
  assert.match(ui,/send\('replaceDiscoverySource'/);
  assert.match(ui,/requestBRDeletion\(\{target:'active-source',digest:doc\.digest,revision:brState\.revision\}\)/);
 });
-test('Jira DataTable distributes widths across all 8 columns and contains horizontal overflow',()=>{
- const section=css.slice(css.indexOf('/* v0.0.52 — 8-column Jira project DataTable'));
- assert.ok(section.length>400,'Expected v0.0.52 DataTable fix');
- const widths=[];
- for(let i=1;i<=8;i++){
-  const re=new RegExp('th:nth-child\\('+i+'\\)\\{width:(\\d+)%\\}');
-  const match=section.match(re);
-  assert.ok(match,'Missing column '+i);
-  widths.push(Number(match[1]));
- }
- assert.equal(widths.reduce((a,b)=>a+b,0),100);
- assert.match(section,/min-width:1350px;table-layout:fixed/);
- assert.match(section,/overflow-x:auto;overflow-y:hidden/);
- assert.match(section,/td\{[\s\S]*?white-space:normal/);
+test('Jira DataTable sizes columns automatically and contains horizontal overflow',()=>{
+ assert.match(css,/\.atgv-datatable-table\{table-layout:auto;width:100%;min-width:0\}/);
+ assert.doesNotMatch(css,/\.atgv-datatable-table[^{}]*nth-child[^{}]*\{[^{}]*\bwidth\s*:/);
+ assert.match(css,/\.atgv-datatable-scroll\{max-width:100%;min-width:0;overflow-x:auto\}/);
  assert.match(ui,/const epicOwners=new Map\(jiraInventoryItems/);
  assert.match(ui,/item\.brOwner=rootKey\?epicOwners\.get\(rootKey\)/);
  assert.match(ui,/\{key:'brOwner',label:'BR owner'/);

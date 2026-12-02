@@ -51,11 +51,10 @@ test('v286 refuses feature recovery without verified recorded bootstrap checkout
  await assert.rejects(reset.plan({root:folder,project:bad,force:true,allowFeatureRecovery:true}),/not the checkout that prepared/);
  assert.equal(git(folder,'branch','--show-current'),'feature/unrelated');
 }));
-test('v286 Jira inventory has stable column widths and compact human-readable time',()=>{
+test('Jira inventory has automatic column widths and compact human-readable time',()=>{
  assert.match(ui,/root\.classList\.add\('ba-jira-project-table','atgv-jira-common-table'\)/);
- assert.match(css,/atgv-jira-common-table \.atgv-datatable-table\{min-width:1850px;table-layout:fixed/);
- assert.match(css,/atgv-jira-common-table \.atgv-datatable-table th:nth-child\(2\)\{width:5%\}/);
- assert.match(css,/atgv-jira-common-table \.atgv-datatable-table th:nth-child\(4\)\{width:22%\}/);
+ assert.match(css,/\.atgv-datatable-table\{table-layout:auto;width:100%;min-width:0\}/);
+ assert.doesNotMatch(css,/\.atgv-datatable-table[^{}]*nth-child[^{}]*\{[^{}]*\bwidth\s*:/);
  assert.match(ui,/new Intl\.DateTimeFormat\(undefined,\{day:'numeric',month:'short'/);
 });
 test('v286 deletion shows animated progress and refreshes all role caches only on completed deletion',()=>{

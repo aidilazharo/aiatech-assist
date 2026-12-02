@@ -23,11 +23,10 @@ test('Next Step turns primary blue only once the current milestone is completed'
  assert.match(css,/#baNextStep\[data-milestone-state="ready"\]:not\(:disabled\)/);
  assert.match(css,/#baNextStep\[data-milestone-state="blocked"\]:disabled/);
 });
-test('Jira preview, approval, and publication keep type/action labels intact and reserve a wide summary',()=>{
+test('Jira preview, approval and publication share content-driven column sizing',()=>{
  assert.match(css,/#brJiraChanges,#brJiraApprovalTable,#brJiraPublishedTable/);
- assert.match(css,/\.atgv-datatable-table th:nth-child\(4\)\{width:38%\}/);
- assert.match(css,/\.atgv-datatable-table :is\(th,td\):nth-child\(1\),/);
- assert.match(css,/\.atgv-datatable-table td:nth-child\(3\)\{overflow-wrap:anywhere\}/);
+ assert.match(css,/table-layout:auto;width:100%;min-width:0/);
+ assert.doesNotMatch(css,/\.atgv-datatable-table[^{}]*nth-child[^{}]*\{[^{}]*\bwidth\s*:/);
 });
 test('Server evidence is guarded against stale status responses and wrong commit',()=>{
  assert.match(host,/let architectServerOperationSerial=0/);

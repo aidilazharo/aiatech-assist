@@ -26,7 +26,7 @@
   const overflow=doc.createElement('div');overflow.className='atgv-datatable-scroll';
   const table=doc.createElement('table');table.className='atgv-datatable-table';table.setAttribute('aria-label',options.label||'Records');
   const thead=doc.createElement('thead'),tr=doc.createElement('tr');
-  for(const column of columns){const th=doc.createElement('th');th.scope='col';if(column.sortable===false)th.textContent=column.label;else{const sort=doc.createElement('button');sort.type='button';sort.className='atgv-datatable-sort';sort.textContent=column.label;sort.addEventListener('click',()=>{state.descending=state.sortKey===column.key?!state.descending:false;state.sortKey=column.key;state.page=1;render();});th.append(sort);}tr.append(th);}thead.append(tr);
+  for(const column of columns){const th=doc.createElement('th');th.scope='col';th.setAttribute('data-column-key',column.key);if(column.sortable===false)th.textContent=column.label;else{const sort=doc.createElement('button');sort.type='button';sort.className='atgv-datatable-sort';sort.textContent=column.label;sort.addEventListener('click',()=>{state.descending=state.sortKey===column.key?!state.descending:false;state.sortKey=column.key;state.page=1;render();});th.append(sort);}tr.append(th);}thead.append(tr);
   const tbody=doc.createElement('tbody');table.append(thead,tbody);overflow.append(table);
   const pager=doc.createElement('div');pager.className='atgv-datatable-pager';
   const prev=doc.createElement('button');prev.type='button';prev.className='secondary';prev.textContent='Previous';
@@ -41,7 +41,7 @@
       row.addEventListener('click',event=>{if(event.target.closest?.('button,a,input,select,textarea'))return;options.onRowClick(item);});
       row.addEventListener('keydown',event=>{if(event.target!==row)return;if(event.key==='Enter'||event.key===' '){event.preventDefault();options.onRowClick(item);}});
     }
-    for(const col of columns){const cell=doc.createElement('td');const rendered=typeof col.render==='function'?col.render(item,doc):text(item[col.key]);if(rendered&&typeof rendered==='object'&&typeof rendered.nodeType==='number')cell.append(rendered);else cell.textContent=text(rendered);row.append(cell);}tbody.append(row);}
+    for(const col of columns){const cell=doc.createElement('td');cell.setAttribute('data-column-key',col.key);const rendered=typeof col.render==='function'?col.render(item,doc):text(item[col.key]);if(rendered&&typeof rendered==='object'&&typeof rendered.nodeType==='number')cell.append(rendered);else cell.textContent=text(rendered);row.append(cell);}tbody.append(row);}
    if(!result.rows.length){const row=doc.createElement('tr'),cell=doc.createElement('td');cell.colSpan=columns.length;cell.className='muted';cell.textContent='No matching records.';row.append(cell);tbody.append(row);}
    for(const [idx,col] of columns.entries())thead.children[0].children[idx].setAttribute('aria-sort',!options.preserveOrder&&state.sortKey===col.key?(state.descending?'descending':'ascending'):'none');
    count.textContent=result.filtered+' of '+result.total+' records';number.textContent='Page '+result.page+' of '+result.pages;prev.disabled=result.page<=1;next.disabled=result.page>=result.pages;
