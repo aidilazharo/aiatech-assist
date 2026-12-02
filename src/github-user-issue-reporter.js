@@ -96,11 +96,12 @@ async function prepare(issue, options = {}) {
 }
 
 // Submit directly using the configured user's credential; only retry definite access denials.
-async function submit(issue, {request = globalThis.fetch, getToken = async () => ''} = {}) {
+async function submit(issue, {request = globalThis.fetch, getToken = async () => '', repositories = REPOSITORIES} = {}) {
     const token = await getToken();
     if (!token) throw Error('GitHub credential unavailable. Update GitHub access in ATGV Settings and retry.');
     const report = payload(issue);
-    for (const repository of REPOSITORIES) {
+    if (!Array.isArray(repositories) || !repositories.length || repositories.some(repository => !REPOSITORIES.includes(repository))) throw Error('Invalid ATGV issue repository.');
+    for (const repository of repositories) {
         if (!await accessible(repository, token, request)) continue;
         let response;
         try {
@@ -133,7 +134,7 @@ async function submit(issue, {request = globalThis.fetch, getToken = async () =>
         if (response.status>=500||!response.status) throw Object.assign(Error('Submission unconfirmed. Contact support before resubmitting.'),{uncertain:true});
         throw Error('GitHub rejected the report (HTTP '+response.status+').');
     }
-    throw Error('Neither ATGV repository accepts reports using this credential. Ask your administrator for Issues write permission; source-code write is not needed.');
+    throw Error('The selected ATGV issue repository does not accept reports using this credential. Ask your administrator for Issues write permission; source-code write is not needed.');
 }
 
 module.exports = { REPOSITORIES, metadata, selectRepository, prepare, payload, submit };
