@@ -135,16 +135,19 @@ function inspectGroup(group,index){
 }
 // Jira links and BA-approved dependency labels are authoritative, never BR number.
 const DEP_PREFIX='atgv-br-depends-on-';
+const TASK_DEP_PREFIX='atgv-task-depends-on-';
 const ISSUE_KEY=/^[A-Z][A-Z0-9_]{0,29}-[1-9][0-9]*$/;
-function dependencyLabels(row){return rawLabels(row).filter(l=>typeof l==='string'&&l.startsWith(DEP_PREFIX));}
-function directDependencies(row){return [...new Set([...(Array.isArray(row.dependsOn)?row.dependsOn:[]),...dependencyLabels(row).map(l=>l.slice(DEP_PREFIX.length))])];}
+function dependencyLabels(row){return rawLabels(row).filter(l=>typeof l==='string'&&(l.startsWith(DEP_PREFIX)||l.startsWith(TASK_DEP_PREFIX)));}
+function dependencyKey(label){return label.slice(label.startsWith(TASK_DEP_PREFIX)?TASK_DEP_PREFIX.length:DEP_PREFIX.length);}
+function directDependencies(row){return [...new Set([...(Array.isArray(row.dependsOn)?row.dependsOn:[]),...dependencyLabels(row).map(dependencyKey)])];}
 function dependencyGraph(index,states){
  const graph=new Map(index.all.map(r=>[r.key,new Set(directDependencies(r))])),errors=new Map();
  for(const row of index.all){
   const own=index.membership.get(row.key);
   for(const l of dependencyLabels(row)){
-   const key=l.slice(DEP_PREFIX.length);
-   if(!ISSUE_KEY.test(key)||!index.groups.has(row.key)||!index.groups.has(key)||key===row.key)errors.set(row.key,'Invalid approved BR dependency '+l+'; BA must reconcile.');
+   const key=dependencyKey(l),task=l.startsWith(TASK_DEP_PREFIX);
+   const valid=task?own&&index.membership.get(key)===own&&!index.groups.has(row.key)&&!index.groups.has(key):index.groups.has(row.key)&&index.groups.has(key);
+   if(!ISSUE_KEY.test(key)||!valid||key===row.key)errors.set(row.key,'Invalid approved BR dependency '+l+'; BA must reconcile.');
   }
   const group=index.groups.get(own),state=states.get(own);
   if(!group||!state)continue;
@@ -157,7 +160,15 @@ function dependencyGraph(index,states){
  // order in linear space, without introducing any cross-BR chronological edges.
  for(const state of states.values()){
   const sorted=[...state.byLabel].sort(([a],[b])=>compare(a,b));
-  for(let n=1;n<sorted.length;n++)for(const row of sorted[n][1])for(const before of sorted[n-1][1])graph.get(row.key).add(before.key);
+  const explicit=sorted.some(([,members])=>members.some(row=>dependencyLabels(row).some(l=>l.startsWith(TASK_DEP_PREFIX))));
+  for(let n=1;n<sorted.length;n++)for(const row of sorted[n][1]){
+   // An AI-reviewed task dependency replaces only this task's implicit predecessor.
+   // Unreviewed tasks retain conservative sequencing; in a split BR they wait
+   // for all earlier work so integration cannot silently skip a parallel branch.
+   if(dependencyLabels(row).some(l=>l.startsWith(TASK_DEP_PREFIX)))continue;
+   const earlier=explicit?sorted.slice(0,n):sorted.slice(n-1,n);
+   for(const [,members] of earlier)for(const before of members)graph.get(row.key).add(before.key);
+  }
  }
  const degree=new Map(),reverse=new Map();
  for(const [key,deps] of graph){
@@ -200,16 +211,18 @@ function project(rows,{complete=true}={}){
   return {...row,completionOrder:label,completionBr:group?.prefix||'',completionBrRoot:group?.root.key||'',completionDependencies:deps,completionWaitingDependencies:waiting,completionBrDependencies:rootDependencies,completionBlocked:blockers.length>0,completionBlockers:blockers};
  });
 }
-// Only new root-to-root dependencies may be proposed by AI. Existing approved
-// labels and native Jira links are preserved; manual task links remain valid.
+// AI may propose root-to-root or exact same-BR task dependencies. Existing
+// approved labels and native Jira links are preserved; manual task links remain valid.
 function validateDependencies(rows,proposal=[]){
  const index=scopeIndex(rows),out=[],seen=new Set();
  if(!Array.isArray(proposal)||proposal.length>12)throw Error('Review at most 12 new BR dependencies at once.');
  for(const p of proposal){
   const blocked=String(p?.blockedKey||''),prerequisite=String(p?.prerequisiteKey||''),reason=String(p?.reason||'').trim();
   const id=blocked+'>'+prerequisite;
-  if(!ISSUE_KEY.test(blocked)||!ISSUE_KEY.test(prerequisite)||!index.groups.has(blocked)||!index.groups.has(prerequisite)||blocked===prerequisite||seen.has(id)||!reason||reason.length>240||directDependencies(index.byKey.get(blocked)).includes(prerequisite))throw Error('Invalid, existing or duplicate proposed BR dependency: '+id);
-  seen.add(id);out.push({blockedKey:blocked,prerequisiteKey:prerequisite,reason,label:DEP_PREFIX+prerequisite});
+  const roots=index.groups.has(blocked)&&index.groups.has(prerequisite),same=index.membership.get(blocked)&&index.membership.get(blocked)===index.membership.get(prerequisite)&&!index.groups.has(blocked)&&!index.groups.has(prerequisite);
+  const label=(roots?DEP_PREFIX:TASK_DEP_PREFIX)+prerequisite;
+  if(!ISSUE_KEY.test(blocked)||!ISSUE_KEY.test(prerequisite)||(!roots&&!same)||blocked===prerequisite||seen.has(id)||!reason||reason.length>240||dependencyLabels(index.byKey.get(blocked)||{}).includes(label)||(roots&&directDependencies(index.byKey.get(blocked)).includes(prerequisite)))throw Error('Invalid, existing or duplicate proposed BR dependency: '+id);
+  seen.add(id);out.push({blockedKey:blocked,prerequisiteKey:prerequisite,reason,label});
  }
  return out;
 }
