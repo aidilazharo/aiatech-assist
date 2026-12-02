@@ -5635,10 +5635,14 @@ async function runBRPreparation(from,{repairReport}={}){
     const register=await current();
     const mapped=register.mappingCompleted?.proposals?.[0]?.answers||{};
     const inputs=baAutomatic.mappedAnswers(mapped,register.baDiscoveryEdits);
-    if(!register.discoveryRevision||!register.reviewRevision)
+    if(!register.discoveryRevision)
      await saveAutomaticDiscovery(projectId,inputs);
-    await current();
-    const review=await aiDiscoverySuggestion(signal,'Fix source-supported issues automatically. Keep missing business decisions visible and distinguish optional gaps from material contradictions.',{automatic:true});
+    const reviewedRegister=await current();
+    let review=null;
+    if(reviewedRegister.reviewRevision&&reviewedRegister.reviewRevision===reviewedRegister.discoveryRevision){
+     try{const cached=JSON.parse(reviewedRegister.reviewText||'null');if(cached?.sourceRevision===reviewedRegister.discoveryRevision&&Array.isArray(cached.suggestions))review=cached;}catch{}
+    }
+    if(!review)review=await aiDiscoverySuggestion(signal,'Fix source-supported issues automatically. Keep missing business decisions visible and distinguish optional gaps from material contradictions.',{automatic:true});
     const snapshot=await current();
     const corrected=baAutomatic.applyGroundedReview(snapshot.discoveryAnswers,review,snapshot.baDiscoveryEdits);
     // Recheck a grounded wording correction against the persisted Discovery revision.
