@@ -462,7 +462,8 @@ async function createViteMockOverlay(repoRoot,cwd,port,mockDatabase=false){
       profile='tech-cockpit';
  }
  const file='vite.config.atgv-mock-runtime-'+crypto.randomUUID()+'.mts',location=path.join(cwd,file);
- const config=require('./stack-mock-preview').render({source:configFile,port,mockDatabase,profile});
+ const contractStudy=await require('./mock-contract-study').study(repoRoot);
+ const config=require('./stack-mock-preview').render({source:configFile,port,mockDatabase,profile,contractResponses:contractStudy.responses});
  await fs.writeFile(location,config,{flag:'wx',mode:0o600});
  return {file,location,kind:'mock'};
 }
