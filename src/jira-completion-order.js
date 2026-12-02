@@ -197,7 +197,7 @@ function project(rows,{complete=true}={}){
   const deps=[...(graph.get(row.key)||[])],waiting=deps.filter(key=>satisfied.get(key)!==true);
   if(waiting.length)blockers.push('Prerequisites must be completed: '+waiting.slice(0,8).map(key=>{const p=index.byKey.get(key);return (p&&labels(p)[0]?labels(p)[0]+' ':'')+'('+key+')';}).join(', ')+(waiting.length>8?' and '+(waiting.length-8)+' more':''));
   const rootDependencies=group?directDependencies(group.root).filter(key=>index.membership.get(key)!==group.root.key):[];
-  return {...row,completionOrder:label,completionBr:group?.prefix||'',completionBrRoot:group?.root.key||'',completionDependencies:deps,completionBrDependencies:rootDependencies,completionBlocked:blockers.length>0,completionBlockers:blockers};
+  return {...row,completionOrder:label,completionBr:group?.prefix||'',completionBrRoot:group?.root.key||'',completionDependencies:deps,completionWaitingDependencies:waiting,completionBrDependencies:rootDependencies,completionBlocked:blockers.length>0,completionBlockers:blockers};
  });
 }
 // Only new root-to-root dependencies may be proposed by AI. Existing approved
