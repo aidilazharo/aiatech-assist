@@ -29,12 +29,18 @@ test('each standard and optional SDLC role has configured step plan',()=>{
  for(const id of expected){const plan=plans.getPlan({id,tasks:[]});assert.ok(plan.length>=3&&plan.length<=4,id);for(const step of plan)assert.ok(step.title&&step.requiredCount>0,id);}
 });
 
-test('shared rotating arc covers active role, BA, UX, architecture and developer stages without rotating labels',()=>{
+test('shared rotating arc covers actual execution without rotating numbers',()=>{
  const shared=fs.readFileSync(path.join(root,'media/atgv-consistency.css'),'utf8');
- for(const token of ['@keyframes atgvStageOrbit','@keyframes atgvStageCenteredOrbit','role-circle-step[data-active="true"]','ux-workflow-step:is(.running,.current,.review)','architect-stepper>span.current','developer-workflow-step.current','developer-br-stage.preview-current','design-milestone[data-running="true"]','data-progress-state="running"','prefers-reduced-motion:reduce'])assert.ok(shared.includes(token),token);
- assert.ok(client.includes("button.dataset.active=String(step.id===data.nextStep&&step.status!=='completed'&&step.status!=='blocked')"));
+ for(const token of ['@keyframes atgvStageOrbit','@keyframes atgvStageCenteredOrbit','role-circle-step[data-active="true"]','ux-workflow-step.running:not(.complete):not(.skipped)','architect-stepper>span.running','developer-workflow-step.running','developer-br-stage:is(.complete,.preview-complete)','design-milestone[data-running="true"]','data-progress-state="running"','prefers-reduced-motion:reduce'])assert.ok(shared.includes(token),token);
+ assert.ok(client.includes("button.dataset.active=String(step.status==='running'||step.status==='in-progress')"));
+ assert.ok(client.includes("step.classList.toggle('running',running)"));
  assert.ok(client.includes('installAtgvStageOrbits()'));
- assert.match(shared,/atgv-independent-section-progress\{grid-column:2;grid-row:1;display:block;width:100%;max-width:none;min-width:0/);
+ assert.match(shared,/--atgv-step-diameter:46px;--atgv-step-border:2px;--atgv-step-ring:58px/);
+ assert.match(shared,/--atgv-step-duration:\.9s;--atgv-step-number:17px/);
+ assert.match(shared,/--atgv-step-diameter:34px;--atgv-step-ring:46px/);
+ assert.match(shared,/--atgv-tdd-circle:var\(--atgv-step-diameter\)/);
+ assert.match(shared,/--atgv-step-duration:0s/);
+ assert.doesNotMatch(shared,/ux-workflow-step:is\(\.running,\.current,\.review\)/);
 });
 
 test('BR section progress uses all remaining space rather than native intrinsic width',()=>{
