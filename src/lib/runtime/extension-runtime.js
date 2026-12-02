@@ -6501,6 +6501,7 @@ async function launchGeneratedBrServer(run,project,progress,check){
 }
 async function launchUntestedDraftServer(run,project,progress,check){
  if(project.techStackId==='custom'&&project.techStackCustomPreview?.mockOnly){
+  await progress('verify','Preparing local frontend and synthetic API readiness checks only.');
   const proof=await launchOutputCustomMock(run,project,progress,check);run.status='untested-preview';run.previewOnly=true;run.checksPassed=false;developerBrLast={...run,abort:null};
   if(run.initial)await context.workspaceState.update('developer.initial.'+run.projectId+'.'+run.brId,developerBrLast);
   await progress('complete','UNTESTED PREVIEW: frontend and mock API running from output. Real backend, tests and build are unverified.',{previewOnly:true,initial:!!run.initial,files:run.files,evidence:[],worktree:run.worktree,branch:run.branch,previewUrl:proof.url,serverLogs:proof.serverLogs,summary:run.summary});return;
@@ -6766,7 +6767,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
  const run={projectId,brId,revision:br.approvedRevision,approvalSha:approval.sha,repositorySource:roleRepository.identity(repositoryReference),abort,worktree:'',branch:'',files:[],evidence:[],previewUrl:'',checksPassed:false,previewOnly:true,initial,baseSha:previewBase,status:'running',summary:''};
  developerBrRun=run;
  const check=()=>{if(abort.signal.aborted||activeProject?.id!==projectId)throw Error('Draft preview stopped or project changed.');};
- const progress=async(stage,message,extra={})=>{check();await dashboard?.webview.postMessage({type:'developerBrProgress',projectId,brId,stage,message,previewOnly:true,initial,...extra});};
+ const progress=async(stage,message,extra={})=>{check();await dashboard?.webview.postMessage({type:'developerBrProgress',projectId,brId,stage,message,previewOnly:true,initial,preDevelopment,...extra});};
  try{
   let handoff=await loadCurrentDeveloperHandoff(projectId,register,brId,br.approvedRevision,config,token);
   const design=draft.requireApprovedHandoff(handoff);
@@ -6904,12 +6905,18 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
    let review;
    try{
     const written=await developerBR.writeGenerated(run.worktree,manifest.files);
-    review=await draft.inspectRealPreview(run.worktree,handoff); // static source gate ONLY; no TDD or build
-    if(!review.passed||review.skipped)throw Error(review.issues?.join('; ')||review.reason||'Approved UI/UX application inspection was skipped.');
+    if(preDevelopment){
+     // Design parity is advisory for the untested sandbox; formal TDD/delivery still enforces it.
+     try{review=await draft.inspectRealPreview(run.worktree,handoff);}catch(error){review={passed:false,issues:[String(error.message||error)]};}
+     if(!review.passed||review.skipped){run.previewWarnings=[...(run.previewWarnings||[]),String(review.issues?.join('; ')||review.reason||'Design inspection not verified.').slice(0,900)];await progress('code','Pre-development design review warning (not a gate): '+run.previewWarnings.at(-1).slice(0,350));}
+    }else{
+     review=await draft.inspectRealPreview(run.worktree,handoff);
+     if(!review.passed||review.skipped)throw Error(review.issues?.join('; ')||review.reason||'Approved UI/UX application inspection was skipped.');
+    }
     run.files=[...new Set([...approvedUiFiles,...written])];run.summary=String(manifest.summary||'Draft generated from approved UI/UX design.').slice(0,900);
     run.designHandoff=design.revisions;run.designFramework=design.framework;
     designVerified=true;
-    await progress('code',`Approved UI/UX structure inspected in the runnable application (${review.filesChecked} source files). Preview remains untested.`,{designHandoff:design.revisions,designFramework:design.framework,previewOnly:true});
+    await progress('code',preDevelopment?'Application source generated. Design review is advisory; preview remains untested.':`Approved UI/UX structure inspected in the runnable application (${review.filesChecked} source files). Preview remains untested.`,{designHandoff:design.revisions,designFramework:design.framework,previewOnly:true});
     break;
    }catch(error){
     await developerTdd.restoreChanges(before); // rejected design cannot become a runnable preview
@@ -6922,9 +6929,16 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
    }
   }
   if(!designVerified)throw Error('Preview Draft could not generate a valid implementation of the linked approved UI/UX design after three guarded attempts; no generic preview was opened. '+designFailure.slice(0,600));
+  // Display the normal TDD sequence without executing its validation stages.
+  if(preDevelopment){
+   for(const [stage,label] of [['red','RED test creation'],['green','GREEN test execution'],['refactor','Refactor validation'],['tests','Unit and regression tests'],['build','Production build']]){
+    await progress(stage,label+' skipped — pre-development only (not executed).',{skipped:true,files:run.files,worktree:run.worktree,branch:run.branch});
+    await new Promise(resolve=>setTimeout(resolve,160));check();
+   }
+  }
   // Only prepare dependencies; never execute test or production build scripts.
-  await progress('local','Preparing approved dependencies for local preview (skipping test and production build commands).',{files:run.files,worktree:run.worktree,branch:run.branch});
-  await developerBR.attachDependencies(run.worktree,repoRoot,{onProgress:message=>progress('local',message)});check();
+  await progress('local','Preparing dependencies and local runtime (no tests or production build).',{files:run.files,worktree:run.worktree,branch:run.branch});
+  if(!(preDevelopment&&project.techStackId==='custom'&&project.techStackCustomPreview?.mockOnly))await developerBR.attachDependencies(run.worktree,repoRoot,{onProgress:message=>progress('local',message)});check();
   await revalidatePublication();
   if(initial){
    run.checkpoint=await developerTdd.captureCheckpoint(run.worktree,run.files);
@@ -11049,7 +11063,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const abort=new AbortController(),run={...prior,abort,status:'running',previewUrl:''};
         developerBrRun=run;
         const check=()=>{if(abort.signal.aborted||activeProject?.id!==projectId)throw Error('Stopped: the BR project changed or the user requested stop.');};
-        const progress=async(stage,message,extra={})=>{check();await dashboard?.webview.postMessage({type:'developerBrProgress',projectId,brId:run.brId,stage,message,previewOnly:!!run.previewOnly,initial:!!run.initial,...extra});};
+        const progress=async(stage,message,extra={})=>{check();await dashboard?.webview.postMessage({type:'developerBrProgress',projectId,brId:run.brId,stage,message,previewOnly:!!run.previewOnly,initial:!!run.initial,preDevelopment:!!run.preDevelopment,...extra});};
         try{
           await progress('local','Retrying the generated BR server without regenerating code or rerunning completed tests…',{worktree:run.worktree,branch:run.branch,evidence:run.evidence});
           if(run.previewOnly)await launchUntestedDraftServer(run,project,progress,check);
@@ -11133,7 +11147,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const matching=prior&&prior.projectId===activeProject.id&&prior.brId===String(msg.brId||'');
         const owned=matching&&developerBRServer.insideWorktree(prior.worktree,state.cwd);
         const verified=!!(owned&&state.running&&['verified','untested-preview'].includes(prior.status)&&developerBR.allowedPreviewUrl(prior.previewUrl));
-        await dashboard?.webview.postMessage({type:'developerBrLogState',projectId:activeProject.id,brId:String(msg.brId||''),running:verified,previewUrl:verified?prior.previewUrl:'',worktree:matching?prior.worktree:'',branch:matching?prior.branch:'',files:matching?prior.files:[],evidence:matching?prior.evidence:[],summary:matching?prior.summary||'':'',architecture:matching&&prior.worktree?await developerBRArchitecture.inspect(prior.worktree,prior.files):null,canRetry:!!(matching&&prior.checksPassed),previewOnly:!!(matching&&prior.previewOnly),initial:!!(matching&&prior.initial),initialReady:!!(matching&&prior.initial&&prior.checkpoint),serverLogs:owned?state.logs.slice(-6500):'No running server belongs to the selected generated BR worktree.'});break;
+        await dashboard?.webview.postMessage({type:'developerBrLogState',projectId:activeProject.id,brId:String(msg.brId||''),running:verified,previewUrl:verified?prior.previewUrl:'',worktree:matching?prior.worktree:'',branch:matching?prior.branch:'',files:matching?prior.files:[],evidence:matching?prior.evidence:[],summary:matching?prior.summary||'':'',architecture:matching&&prior.worktree?await developerBRArchitecture.inspect(prior.worktree,prior.files):null,canRetry:!!(matching&&prior.checksPassed),previewOnly:!!(matching&&prior.previewOnly),preDevelopment:!!(matching&&prior.preDevelopment),initial:!!(matching&&prior.initial),initialReady:!!(matching&&prior.initial&&prior.checkpoint),serverLogs:owned?state.logs.slice(-6500):'No running server belongs to the selected generated BR worktree.'});break;
       }
       case 'developerBrStop':{
         if(developerBrRun&&developerBrRun.projectId===activeProject.id)developerBrRun.abort.abort();

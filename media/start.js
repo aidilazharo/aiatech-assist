@@ -4042,7 +4042,7 @@ const developerRecoveryController=window.ATGVRecoveryController?.create({maxStag
 let developerRecoveryJob=null,developerRecoveryTimer=null;
 // A draft uses only its actual preview phases. TDD, unit-test and build circles must never be reported as passed.
 const developerBrDraftPhases=['analyze','plan','local','verify'];
-let developerBrDraftPhase='analyze',developerBrDraftReady=false,developerBrInitial=false,developerBrInitialReady=false;
+let developerBrDraftPhase='analyze',developerBrDraftReady=false,developerBrInitial=false,developerBrInitialReady=false,developerBrPreMode=false;
 function projectDraftPreviewEnabled(){return projects.some(project=>project.id===activeId&&project.settings?.development?.previewWithoutTests===true);}
 let developerBrSyncWarnings=[];
 let developerAssignedMine=[],developerBrArchitecture={tables:[],endpoints:[],files:[]},developerBrAssignmentBusy=false;
@@ -4196,16 +4196,17 @@ $('developerBrCurrentJira').addEventListener('click',()=>{if(developerBrJiraKey)
 function resetDeveloperBr(stage='idle'){
  finishDeveloperRecovery(true,'Development context reset.');
  developerBrJiraKey='';developerBrJiraCriterion='';developerBrEpicKey='';setCurrentDeveloperJira();
- developerBrRecovery=null;developerBrPreviewOnly=false;$('developerBrRecoveryHistory').textContent='No repair attempts recorded.';developerBrDraftPhase='analyze';developerBrDraftReady=false;developerBrInitial=false;developerBrInitialReady=false;
+ developerBrRecovery=null;developerBrPreviewOnly=false;$('developerBrRecoveryHistory').textContent='No repair attempts recorded.';developerBrDraftPhase='analyze';developerBrDraftReady=false;developerBrInitial=false;developerBrInitialReady=false;developerBrPreMode=false;
  updateDeveloperIssueStats(null);
  developerBrStopping=false;developerBrCycleIndex=0;developerBrCycleTotal=0;developerBrBusy=false;developerBrDone=false;developerBrStage=stage;developerBrFiles=[];developerBrEvidence=[];developerBrActivity=[];developerBrBranch='';developerBrWorktree='';developerBrUrl='';developerBrSummary='';developerBrServerLogs='';developerBrCanRetry=false;developerBrServerRunning=false;developerBrServerBusy=false;developerBrArchitecture={tables:[],endpoints:[],files:[]};developerBrTab='logs';
  $('developerBrStatus').textContent='Choose an approved Business Requirement to generate code in an isolated worktree.';
  renderDeveloperBrStages();renderDeveloperBrOutput();
 }
-function developerStageRingModel({stage,initial,preview,ready,running,done,completed,cycleIndex,cycleTotal,failedAt}){
+function developerStageRingModel({stage,initial,preview,preDevelopment=false,ready,running,done,completed,cycleIndex,cycleTotal,failedAt}){
  const blocked=['failed','stopped','needs-attention'].includes(stage);
  const active=blocked?failedAt:stage;
  const model=(title,n,total,color)=>({title,percent:total>0?Math.floor(Math.max(0,Math.min(n,total))*100/total):0,detail:total>0?Math.max(0,Math.min(n,total))+' of '+total:'Not started',color:blocked?'#dc2626':color});
+ if(preDevelopment&&preview)return model('Pre-development · untested',completed,9,'#2563eb');
  if(done)return model('Development verification',9,9,'#16a34a');
  if(preview){
   if(running)return model('Application Readiness',1,1,'#16a34a');
@@ -4218,7 +4219,7 @@ function developerStageRingModel({stage,initial,preview,ready,running,done,compl
  return model('Initial Development',Math.min(completed,2),2,'#64748b');
 }
 function renderDeveloperStageRing(completed){
- const result=developerStageRingModel({stage:developerBrStage,initial:developerBrInitial,preview:developerBrPreviewOnly,ready:developerBrInitialReady,running:developerBrServerRunning,done:developerBrDone,completed,cycleIndex:developerBrCycleIndex,cycleTotal:developerBrCycleTotal,failedAt:windowDeveloperBrFailedAt()});
+ const result=developerStageRingModel({stage:developerBrStage,initial:developerBrInitial,preview:developerBrPreviewOnly,preDevelopment:developerBrPreMode,ready:developerBrInitialReady,running:developerBrServerRunning,done:developerBrDone,completed,cycleIndex:developerBrCycleIndex,cycleTotal:developerBrCycleTotal,failedAt:windowDeveloperBrFailedAt()});
  $('developerBrRingPercent').style.color=result.color;
  $('developerBrRingPercent').textContent=result.percent+'%';
  $('developerBrRingTitle').textContent=result.title;
@@ -4227,10 +4228,16 @@ function renderDeveloperStageRing(completed){
 function renderDeveloperBrStages(){
  const current=developerBrStages.indexOf(developerBrStage);
  let completed=0;
+ const preMode=developerBrPreviewOnly&&typeof developerBrPreMode!=='undefined'&&developerBrPreMode;
  developerBrNodes.forEach((id,i)=>{
   const el=$(id);if(!el)return;
   let state;
-  if(developerBrPreviewOnly){
+  if(preMode){
+   const step=developerBrStages[i],skip=['red','green','refactor','tests','build'].includes(step);
+   const at=Math.max(0,developerBrStages.indexOf(developerBrDraftPhase));
+   const blocked=['failed','stopped','needs-attention','server-stopped','idle'].includes(developerBrStage);
+   state=developerBrDraftReady||i<at?(skip?'preview-skipped':'preview-complete'):i===at?(blocked?(['failed','stopped','needs-attention'].includes(developerBrStage)?'failed':'pending'):'preview-current'):'pending';
+  }else if(developerBrPreviewOnly){
    const phase=developerBrStages[i];
    const draftStep=developerBrDraftPhases.indexOf(phase);
    const activeStep=Math.max(0,developerBrDraftPhases.indexOf(developerBrDraftPhase));
@@ -4241,11 +4248,11 @@ function renderDeveloperBrStages(){
    state=developerBrDone?'complete':developerBrStage==='server-stopped'?(i<7?'complete':'pending'):['failed','stopped','needs-attention'].includes(developerBrStage)?(i<developerBrStages.indexOf(windowDeveloperBrFailedAt())?'complete':i===developerBrStages.indexOf(windowDeveloperBrFailedAt())?'failed':'pending'):
     current<0?'pending':i<current?'complete':i===current?'current':'pending';
   }
-  if(state==='complete'||state==='preview-complete')completed++;
+  if(state==='complete'||state==='preview-complete'||preMode&&state==='preview-skipped')completed++;
   el.className='developer-workflow-step developer-br-stage '+state;
   el.classList.toggle('running',!!(developerBrSelected&&(developerBrBusy||developerBrServerBusy)&&!developerBrStopping&&(state==='current'||state==='preview-current')));
   if(state==='current'||state==='preview-current')el.setAttribute('aria-current','step');else el.removeAttribute('aria-current');
-  const small=el.querySelector('small');if(small)small.textContent=state==='complete'?'Completed':state==='preview-complete'?'Draft step done':state==='preview-current'?'Draft in progress…':state==='preview-skipped'?'Skipped (draft)':state==='current'?'In progress…':state==='failed'?'Needs attention':'Pending';
+  const small=el.querySelector('small');if(small)small.textContent=state==='complete'?'Completed':state==='preview-complete'?'Draft step done':state==='preview-current'?(preMode&&['red','green','refactor','tests','build'].includes(developerBrStages[i])?'Skipping (not executed)…':preMode?'Pre-development…':'Draft in progress…'):state==='preview-skipped'?(preMode?'Skipped (not run)':'Skipped (draft)'):state==='current'?'In progress…':state==='failed'?'Needs attention':'Pending';
  });
  const hasSelectedBr=!!developerBrSelected;
  // Only hide the BR-specific tabbed workspace and delivery controls. Keep the progress steps visible.
@@ -4255,7 +4262,7 @@ function renderDeveloperBrStages(){
  // before selection. Only the tabbed work area and delivery actions are gated.
  $('developerBrProgressCount').classList.remove('hidden');
  $('developerBrStart').parentElement?.classList.remove('hidden');
- const counter=$('developerBrProgressCount');counter.textContent=developerBrPreviewOnly?`Draft preview · ${completed} of 4 phases · tests/build skipped`:completed+' of 9 steps'+(typeof developerBrCycleTotal!=='undefined'&&developerBrCycleTotal?` · AC ${developerBrCycleIndex}/${developerBrCycleTotal}`:'');
+ const counter=$('developerBrProgressCount');counter.textContent=preMode?`Pre-development · ${completed} of 9 steps · untested`:developerBrPreviewOnly?`Draft preview · ${completed} of 4 phases · tests/build skipped`:completed+' of 9 steps'+(typeof developerBrCycleTotal!=='undefined'&&developerBrCycleTotal?` · AC ${developerBrCycleIndex}/${developerBrCycleTotal}`:'');
  renderDeveloperCriterionProgress();
  if(typeof renderDeveloperStageRing==='function')renderDeveloperStageRing(completed);
  const indicator=$('developerBrServerIndicator');indicator.classList.toggle('running',developerBrServerRunning);indicator.classList.toggle('busy',developerBrBusy||developerBrServerBusy);
@@ -4438,8 +4445,8 @@ $('developerBrStart').addEventListener('click',()=>{
 });
 $('developerBrPreDevelopment').addEventListener('click',()=>{
  if($('developerBrPreDevelopment').disabled||!developerBrSelected)return;
- resetDeveloperBr('analyze');developerBrBusy=true;developerBrStage='analyze';developerBrInitial=true;developerBrPreviewOnly=true;
- $('developerBrStatus').textContent='Generating frontend and backend from approved UI/UX output; tests and build skipped.';
+ resetDeveloperBr('analyze');developerBrBusy=true;developerBrStage='analyze';developerBrInitial=true;developerBrPreviewOnly=true;developerBrPreMode=true;
+ $('developerBrStatus').textContent='Generating frontend and backend from approved UI/UX output; TDD stages will be skipped.';
  renderDeveloperBrStages();send('developerBrPreviewDraft',{brId:developerBrSelected,initial:true,preDevelopment:true});
 });
 $('developerBrStop').addEventListener('click',stopDeveloperBr);
@@ -4522,14 +4529,16 @@ ${row.message||''}`).join('\n\n')||info.lastError||'No repair attempts recorded.
   else if(msg.epicJiraKey&&!developerBrJiraCriterion)setCurrentDeveloperJira({epicJiraKey:msg.epicJiraKey});
   if(Number.isInteger(msg.cycleTotal)&&msg.cycleTotal>0){developerBrCycleIndex=Number(msg.cycleIndex)||0;developerBrCycleTotal=msg.cycleTotal;}
   if(msg.previewOnly===true)developerBrPreviewOnly=true;
+  if(msg.preDevelopment===true)developerBrPreMode=true;
   if(msg.initial===true)developerBrInitial=true;
   if(msg.stage==='initial-ready'||msg.stage==='complete'&&msg.initial===true)developerBrInitialReady=true;
  if(developerBrPreviewOnly){
    // Backend preview events track real work without pretending TDD gates ran.
    const phase=msg.stage==='code'?'plan':msg.stage==='complete'?'verify':msg.stage;
-   if(developerBrDraftPhases.includes(phase))developerBrDraftPhase=phase;
+   if(developerBrPreMode){if(developerBrStages.includes(phase)&&developerBrStages.indexOf(phase)>=developerBrStages.indexOf(developerBrDraftPhase))developerBrDraftPhase=phase;}
+   else if(developerBrDraftPhases.includes(phase))developerBrDraftPhase=phase;
    developerBrDraftReady=msg.stage==='complete';
-   developerBrStage=phase;
+   developerBrStage=developerBrPreMode?developerBrDraftPhase:phase;
   }else developerBrStage=msg.stage==='test'?'tests':['code','repair'].includes(msg.stage)?'green':msg.stage==='complete'?'verify':msg.stage;
   developerBrDone=msg.stage==='complete'&&!developerBrPreviewOnly;
   if(msg.stage==='complete'){finishDeveloperRecovery();developerBrStopping=false;developerBrServerRunning=true;developerBrServerBusy=false;}
@@ -4591,6 +4600,7 @@ ${row.message||''}`).join('\n\n')||info.lastError||'No repair attempts recorded.
    if(msg.summary)developerBrSummary=msg.summary;
    developerBrCanRetry=msg.canRetry===true||developerBrCanRetry;
    if(msg.previewOnly===true)developerBrPreviewOnly=true;
+   if(msg.preDevelopment===true)developerBrPreMode=true;
    if(msg.initial===true){developerBrInitial=true;developerBrInitialReady=!!msg.initialReady;}
    if(!developerBrBusy){
     developerBrServerRunning=!!msg.running&&!!msg.previewUrl;

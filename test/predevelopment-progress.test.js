@@ -1,0 +1,22 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+test('Pre-development ring accounts for all nine stages without marking formal delivery passed',()=>{
+ const source=ui.slice(ui.indexOf('function developerStageRingModel('),ui.indexOf('function renderDeveloperStageRing('));
+ const model=vm.runInNewContext(source+';developerStageRingModel');
+ assert.equal(model({stage:'red',preview:true,preDevelopment:true,completed:2}).percent,22);
+ assert.equal(model({stage:'verify',preview:true,preDevelopment:true,completed:9}).percent,100);
+ assert.match(model({stage:'verify',preview:true,preDevelopment:true,completed:9}).title,/untested/);
+});
+test('pre-development explicitly skips five TDD stages and retains real runtime verification',()=>{
+ const flow=host.slice(host.indexOf('async function runDeveloperDraftPreview('),host.indexOf('async function runDeveloperBrAutomation('));
+ assert.match(flow,/\['red','RED test creation'\].*\['green','GREEN test execution'\].*\['refactor','Refactor validation'\].*\['tests','Unit and regression tests'\].*\['build','Production build'\]/);
+ assert.match(flow,/skipped:true/);
+ assert.match(flow,/await launchUntestedDraftServer/);
+ assert.doesNotMatch(flow,/await developerTdd\.runTests|await developerBR\.runChecks/);
+});
