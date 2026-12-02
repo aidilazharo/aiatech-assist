@@ -31,8 +31,11 @@ test('only tabs and delivery actions are selection gated; progress remains visib
 test('status appears as colored text inside the select without a second badge or colored dot',()=>{
  assert.match(html,/class="developer-br-picker-row"><select id="developerBrSelect"[\s\S]*?<span id="developerBrChangeBadge"/);
  assert.match(css,/\.developer-br-picker-row\{position:relative;display:block/);
- assert.match(css,/\.developer-br-picker-row \.developer-br-change-badge\{position:absolute;right:35px/);
- assert.match(css,/\.developer-br-picker-row select\{[^}]*padding-right:114px!important/);
+ assert.match(css,/\.developer-br-picker-row \.developer-br-change-badge\{position:static;flex:0 0 auto/);
+ assert.match(css,/\.developer-br-selected-label\{[^}]*gap:6px/);
+ assert.match(css,/#developerBrSelectedName\{overflow:hidden;text-overflow:ellipsis/);
+ assert.match(html,/id="developerBrSelectedName"><\/span><span id="developerBrChangeBadge"/);
+ assert.match(css,/\.developer-br-picker-row select\{width:100%!important;padding-right:28px!important/);
  assert.match(script,/const label=\{new:'New',updated:'Updated',cancelled:'Cancelled','in-progress':'In Progress'\}/);
  assert.doesNotMatch(script,/🟢 New|🟠 Updated|🔴 Cancelled|● New/);
 });
