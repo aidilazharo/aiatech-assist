@@ -80,4 +80,23 @@ async function mirrorCycle(root,row,actor,{loadOriginal,canView}={}){
   return true;
  });
 }
-module.exports={saveSource,mirrorCycle};
+// Remove a source mirror when the canonical source is explicitly deleted.
+async function removeSource(root,digest){
+ if(!/^[a-f0-9]{64}$/.test(digest))return false;
+ const base=await artifacts.ensure(root),parent=await directory(base,['references','business-analyst']),dir=path.join(parent,digest);
+ const entry=await stat(dir);
+ if(!entry)return false;
+ if(!entry.isDirectory()||entry.isSymbolicLink())throw Error('Unsafe source artifact directory.');
+ await withLock(path.join(dir,'manifest.json'),async()=>{
+  for(const name of await fs.readdir(dir)){
+   if(name==='manifest.json.lock')continue;
+   if(!validPart(name))throw Error('Unsafe source artifact filename.');
+   const file=path.join(dir,name),s=await stat(file);
+   if(!s?.isFile()||s.isSymbolicLink()||s.nlink!==1)throw Error('Unsafe source artifact file.');
+   await fs.unlink(file);
+  }
+ });
+ await fs.rmdir(dir).catch(e=>{if(e.code!=='ENOENT'&&e.code!=='ENOTEMPTY')throw e;});
+ return true;
+}
+module.exports={saveSource,mirrorCycle,removeSource};
