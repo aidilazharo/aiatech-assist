@@ -579,7 +579,8 @@ async function prepareSourceCheckout({root,source,branch,runner=run,env,previewO
  await restoreManagedSourceRelease(root,runner);
  return fastForwardCleanCheckout({root,remote,label:'Folder A',runner,env});
 }
-async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder='',approveSourceDeletions=async()=>false,copyScope='.',sourceBranch='',sourcePrNumber='',baseBranch='',sourcePat,destPat,workspaceRoot='',onProgress=()=>{},runner=run,githubApi=githubApiDefault,describePr=async()=>'',planSync=async()=>null,previewOnly=false,approvedReview=null,branchOnly=false}){
+async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder='',approveSourceDeletions=async()=>false,copyScope='.',sourceBranch='',sourcePrNumber='',baseBranch='',sourcePat,destPat,workspaceRoot='',onProgress=()=>{},runner=run,githubApi=githubApiDefault,describePr=async()=>'',planSync=async()=>null,previewOnly=false,approvedReview=null,branchOnly=false,fixedDevelopment=false}){
+ if(fixedDevelopment&&!previewOnly&&!approvedReview)throw Error('Pull & Study Source before pushing development.');
  if(branchOnly&&!approvedReview)throw Error('Review the source before pushing a branch.');
  const source=githubUrl(sourceUrl),scope=scopeName(copyScope);
  let chosenBranch=sourceBranch?baseName(sourceBranch):'';
@@ -624,7 +625,20 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
  if(source.name.toLowerCase()===destination.name.toLowerCase())throw Error('Repo A and Repo B must be different repositories.');
  const remote=await githubApi.getRepository(destination,destPat);
  if(remote.nameWithOwner?.toLowerCase()!==destination.name.toLowerCase())throw Error('Repo B GitHub identity differs from local origin.');
- const base=baseName(baseBranch||remote.defaultBranch);
+ const prBase=baseName(baseBranch||remote.defaultBranch);
+ if(fixedDevelopment&&prBase==='development')throw Error('Choose a base other than development for initial branch creation and optional pull requests.');
+ const developmentRef='refs/heads/development';
+ const readDevelopment=async()=>{
+  const refs=await runner('git',['ls-remote','--heads','--',destination.url,developmentRef],{cwd:destRoot,timeout:120000,env:destinationEnv});
+  const line=String(refs||'').split(/\r?\n/).find(x=>x.endsWith('\t'+developmentRef));
+  const value=line?.split('\t')[0]||'';
+  if(value&&!/^[a-f0-9]{40}$/.test(value))throw Error('Invalid destination development revision.');
+  return value;
+ };
+ const developmentSha=fixedDevelopment?await readDevelopment():'';
+ const base=fixedDevelopment&&developmentSha?'development':prBase;
+ if(fixedDevelopment&&approvedReview&&(approvedReview.developmentSha!==developmentSha||approvedReview.prBase!==prBase))
+  throw Error('Destination development changed after review. Pull & Study Again.');
  // An explicit PR number selects its actual head branch and original PR metadata.
  let sourcePr=null;
  if(sourcePrNumber!==''&&sourcePrNumber!==null&&sourcePrNumber!==undefined){
@@ -726,7 +740,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
      throw Error('Unsupported or missing tracked source entry: '+rel+'. Mirror aborted.');
    }
   }
-  if(distribution&&(chosenBranch!=='main'||base!=='main'||scope!=='.'))
+  if(distribution&&(chosenBranch!=='main'||prBase!=='main'||scope!=='.'))
    throw Error('ATGV distribution requires full main-to-main source sync.');
   const commitPaths=await runner('git',['show','--format=','--name-only','HEAD'],{cwd:cloned}).catch(()=> '');
   const eligible=new Set(files);
@@ -747,6 +761,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   const cleanedSourceBranch=stripCommitHashSuffix(chosenBranch,sha);
   branch=chosenBranch===base||!cleanedSourceBranch||cleanedSourceBranch===base||cleanedSourceBranch.endsWith('/')||releaseBasedName(cleanedSourceBranch,{...namingMetadata,branch:true})
    ?fallbackBranch:baseName(cleanedSourceBranch);
+  if(fixedDevelopment)branch='development';
   let requiredAssets=[];
   if(distribution&&!release)releaseBlocked=releaseBlocked||'No published source release available.';
   if(distribution&&release){
@@ -823,8 +838,8 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
    }
    const proposedBranch=chosenBranch!==base?branch:(aiPlan.branch&&!releaseBasedName(aiPlan.branch,{...namingMetadata,branch:true})?aiPlan.branch:branch);
    const initialBranch=baseName(proposedBranch===base?fallbackBranch:proposedBranch);
-   let availableBranch='';
-   for(let index=1;index<=100;index++){
+   let availableBranch=fixedDevelopment?'development':'';
+   for(let index=1;!fixedDevelopment&&index<=100;index++){
     const suffix=index===1?'':'-'+index;
     const candidate=baseName(initialBranch.slice(0,110-suffix.length).replace(/-$/,'')+suffix);
     const refs=await runner('git',['ls-remote','--heads','--',destination.url,'refs/heads/'+candidate],{
@@ -845,7 +860,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
    };
    return {preview:true,review:{
     ...proposed,sourceSha:sha,baseSha,sourceBranch:chosenBranch,sourceRepo:source.name,
-    destinationRepo:destination.name,base,copyScope:scope,
+    destinationRepo:destination.name,base,prBase,developmentSha,copyScope:scope,
     sourcePrUrl:sourcePr?.url||'',fileCount:files.length,sourceCode:facts.codeOverview,
     codeVersion:facts.project.version||'',release,releaseNotice,sourceReleasePaths,
     sourceCommitFiles,excludedSourceCommitFiles,deletedSourceFiles,mirrorDeletes,mirrorMode:mirror,sourceFolder:sourceRoot,destinationFolder:destRoot,
@@ -865,7 +880,8 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
     throw Error('Source or destination changed since review. Pull and study Repo A again before publishing.');
    const value=String(approvedReview.branch||'').trim();
    branch=baseName(value);
-   if(branch===base)throw Error('Destination branch must differ from base '+base+'.');
+   if(fixedDevelopment&&branch!=='development')throw Error('ATGV: Workspace must push to development. Pull & Study Again.');
+   if(!fixedDevelopment&&branch===base)throw Error('Destination branch must differ from base '+base+'.');
    if(!String(approvedReview.commitMessage||'').trim()||String(approvedReview.commitMessage).length>12000)throw Error('Enter a commit message up to 12000 characters.');
    if(!branchOnly){
     if(!String(approvedReview.prTitle||'').trim()||String(approvedReview.prTitle).length>110)throw Error('Enter a PR title up to 110 characters.');
@@ -906,7 +922,20 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
    if(deletions.length&&!await approveSourceDeletions(deletions))throw Error('Mirror deletions were not approved. No changes published.');
   }
   const remoteBranch=(await runner('git',['ls-remote','--heads','origin','refs/heads/'+branch],{cwd:destRoot,env:destinationEnv})).trim();
-  if(remoteBranch){
+  if(fixedDevelopment){
+   const actualDevelopment=String(remoteBranch||'').split(/\r?\n/).find(line=>line.endsWith('\t'+developmentRef))?.split('\t')[0]||'';
+   if(actualDevelopment!==developmentSha)throw Error('Destination development changed after review. Pull & Study Again.');
+   const local=await runner('git',['branch','--list','development'],{cwd:destRoot});
+   if(local){
+    if(!developmentSha)throw Error('Repo B has an unpublished development branch. Reconcile it before publishing; no local commits were overwritten.');
+    if(oldBranch!=='development')await runner('git',['switch','development'],{cwd:destRoot});
+    switched=true;
+    await fastForwardCleanCheckout({root:destRoot,remote:developmentSha,label:'Folder B development',runner,env:destinationEnv});
+   }else{
+    await runner('git',['switch','-c','development','refs/remotes/origin/'+base],{cwd:destRoot});
+    switched=true;
+   }
+  }else if(remoteBranch){
    throw Error('Repo B branch '+branch+' already exists. Pull & Study Again to select an unused branch; no branch was overwritten.');
   }else{
    const local=await runner('git',['branch','--list',branch],{cwd:destRoot});
@@ -1041,6 +1070,16 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   if(changedFiles.some(file=>!allowed.has(file)))
    throw Error('Unexpected files staged outside the approved copy scope. No commit or push was made.');
   if(!changedFiles.length){
+   if(fixedDevelopment){
+    if(await readDevelopment()!==developmentSha)throw Error('Destination development changed after review. Pull & Study Again.');
+    if(!developmentSha){
+     await runner('git',['push','--force-with-lease='+developmentRef+':','--set-upstream','origin','HEAD:'+developmentRef],{cwd:destRoot,timeout:180000,env:destinationEnv});
+     pushed=true;
+     if(await readDevelopment()!==await runner('git',['rev-parse','HEAD'],{cwd:destRoot}))throw Error('Cannot verify created development branch.');
+    }
+    const existingPr=!branchOnly&&developmentSha?await githubApi.findOpenPr(destination,destPat,{branch,base:prBase}):'';
+    return {unchanged:true,prUrl:existingPr,message:'Destination development already contains the reviewed files.'+(!developmentSha?' Development branch created.':''),sourceSha:sha,sourceBranch:chosenBranch,branch,base:prBase,fileCount:0};
+   }
    if(!remoteBranch){
     await runner('git',['switch',oldBranch],{cwd:destRoot});
     await runner('git',['branch','-D',branch],{cwd:destRoot});
@@ -1065,21 +1104,27 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   await notify('push','Pushing '+branch+' using the destination PAT…');
   // An empty expected ref means the remote branch must still not exist at push
   // time, even if another actor creates it after the earlier preflight check.
-  await runner('git',['push','--force-with-lease=refs/heads/'+branch+':','--set-upstream','origin',branch],{cwd:destRoot,timeout:180000,env:destinationEnv});
+  if(fixedDevelopment){
+   const reviewedBase=await runner('git',['rev-parse','refs/remotes/origin/'+base],{cwd:destRoot});
+   if(reviewedBase!==approvedReview.baseSha||await runner('git',['rev-parse','HEAD^'],{cwd:destRoot})!==reviewedBase)throw Error('Development commit is not based on the reviewed destination revision. No push made.');
+   // Exact lease protects concurrent writers; verified parent ensures this is
+   // strictly a fast-forward (or initial creation), never a history rewrite.
+   await runner('git',['push','--force-with-lease='+developmentRef+':'+developmentSha,'--set-upstream','origin','HEAD:'+developmentRef],{cwd:destRoot,timeout:180000,env:destinationEnv});
+  }else await runner('git',['push','--force-with-lease=refs/heads/'+branch+':','--set-upstream','origin',branch],{cwd:destRoot,timeout:180000,env:destinationEnv});
   pushed=true;
-  if(releaseBlobs.size){
+  if(releaseBlobs.size||fixedDevelopment){
    const local=await runner('git',['rev-parse','HEAD'],{cwd:destRoot});
    const refs=await runner('git',['ls-remote','--heads','origin','refs/heads/'+branch],{cwd:destRoot,env:destinationEnv});
    const remote=String(refs||'').split(/\r?\n/).find(line=>line.endsWith('\trefs/heads/'+branch))?.split('\t')[0];
    if(remote!==local)throw Error('Cannot verify pushed release commit. PR not published; inspect Folder B.');
-   await notify('release','Verified '+releaseBlobs.size+' release files in pushed destination commit.');
+   if(releaseBlobs.size)await notify('release','Verified '+releaseBlobs.size+' release files in pushed destination commit.');
   }
   const result={branch,sourceBranch:chosenBranch,sourceSha:sha,sourceRepo:source.name,destinationRepo:destination.name,
-   base,fileCount:changedFiles.length,codeVersion:facts.project.version||'',releaseTag:release?.tag||'',
+   base:prBase,fileCount:changedFiles.length,codeVersion:facts.project.version||'',releaseTag:release?.tag||'',
    releaseAssetCount:release?.assets?.length||0,releaseArtifactPaths:releaseFiles,removedReleaseFiles,releaseNotice,commitMessage,
    sourcePrUrl:sourcePr?.url||'',excludedSourceCommitFiles,deletedSourceFiles,mirrorDeletes,newerSourceHead};
   if(branchOnly)return result;
-  const details=prDetails({source,destination,sha,scope,base,branch,count:changedFiles.length,changedFiles,sourceBranch:chosenBranch,sourceMessage,sourceCommitFiles});
+  const details=prDetails({source,destination,sha,scope,base:prBase,branch,count:changedFiles.length,changedFiles,sourceBranch:chosenBranch,sourceMessage,sourceCommitFiles});
   let body=details.body;
   if(approvedReview){
    body=String(approvedReview.prDescription).trim();
@@ -1092,7 +1137,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   }else{
    await notify('pr','No matching source PR; preparing a factual destination description…');
    let summary='';
-   try{summary=String(await describePr({sourceRepo:source.name,sourceBranch:chosenBranch,sourceSha:sha,destinationRepo:destination.name,base,branch,sourceMessage,sourceCommitFiles,changedFiles:changedFiles.slice(0,80)})||'').trim().slice(0,550);}
+   try{summary=String(await describePr({sourceRepo:source.name,sourceBranch:chosenBranch,sourceSha:sha,destinationRepo:destination.name,base:prBase,branch,sourceMessage,sourceCommitFiles,changedFiles:changedFiles.slice(0,80)})||'').trim().slice(0,550);}
    catch{await notify('pr','AI PR summary unavailable; using verified source metadata.');}
    if(!summary)summary=String(aiPlan.prDescription||'').trim().slice(0,550);
    if(summary)body=summary+'\n'+details.body;
@@ -1101,8 +1146,8 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   }
   await notify('pr','Creating or reusing the review PR via GitHub HTTPS API for '+branch+'…');
   const prTitle=approvedReview?String(approvedReview.prTitle).trim():formatSubject(sourcePr?sourcePr.title:commitSubject(sourceMessage));
-  const prUrl=await githubApi.findOpenPr(destination,destPat,{branch,base})||
-   await githubApi.createPr(destination,destPat,{branch,base,title:prTitle,body});
+  const prUrl=await githubApi.findOpenPr(destination,destPat,{branch,base:prBase})||
+   await githubApi.createPr(destination,destPat,{branch,base:prBase,title:prTitle,body});
   return {...result,prUrl};
  }catch(e){
   const suffix=switched?' Repo B remains on branch '+branch+(pushed?' (already pushed)':'')+' for review.':'';
