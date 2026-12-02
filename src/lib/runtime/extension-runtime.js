@@ -8913,8 +8913,8 @@ async function handleDashboardMessage(msg){
         const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
         const [issue,self]=await Promise.all([jiraReadIssue(config,token,key),requestJson(`${baseAtlassian(config)}/rest/api/3/myself`,auth)]);
         const roleRegister=await currentPublishedRoleRegister(projectId);
-        if(record.sourceBrId)await assignedUxBrScope({register:roleRegister,key,issue,self,config,token});
-        else {
+        const uxScope=record.sourceBrId?await assignedUxBrScope({register:roleRegister,key,issue,self,config,token}):null;
+        if(!uxScope){
          if(issue.fields?.project?.key!==validProjectKey(config.get('jira.projectKey'))||!self?.accountId||issue.fields?.assignee?.accountId!==self.accountId)throw Error('Only the Jira-assigned UI/UX Designer may publish the approved design.');
          require('../../br-ownership').requireTask(roleRegister,issue,'ux-designer');
         }
@@ -8923,7 +8923,9 @@ async function handleDashboardMessage(msg){
         const reference=require('../../design-source-policy').optionalReference(await uxDesignReferences.readBundle(aiRoot(),key));
         if(reference.sha256!==record.designReferenceHash)throw Error('Design reference changed. Regenerate and approve before publishing.');
         if(!record.repositorySource?.sha||record.repositorySource.repository==='local-project')throw Error('Design approval is local. Connect the configured GitHub project repository and regenerate against its committed revision before publishing frontend code.');
-        await require('../../jira-completion-order').assertReady(config,token,key);
+        const order=require('../../jira-completion-order');
+        const verifyReady=()=>uxScope?order.assertRoleContribution(config,token,key,uxScope.scope.entries.map(entry=>entry.key)):order.assertReady(config,token,key);
+        await verifyReady();
         const output=require('../../ux-frontend-code').generate(record,record.sourceStoryKey);
         const root=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{projectRoot:aiRoot(),githubOwner:config.get('github.owner'),githubRepo:config.get('github.repo')});
         const repo=await developerGit.repository(root);
@@ -8934,6 +8936,8 @@ async function handleDashboardMessage(msg){
         if(!existingTaskSha){const latest=await uxDesignRepository(projectId);if(latest.sha!==record.repositorySource.sha||latest.repository!==record.repositorySource.repository)throw Error('Design source changed. Regenerate and approve against the latest integrated release.');}
         const confirmation=await uiWarning(`Generate and publish ${output.files?Object.keys(output.files).length:0} frontend scaffold files for Jira ${record.sourceBrId?'BR Epic':'Story'} ${output.storyKey} to a remote Git feature branch?\n\nATGV installs locked project dependencies into an isolated task worktree, compiles the component, and runs the stack build and tests before pushing. The generated code contains mock UI only and must be completed by Developers.`,{modal:true},'Generate & Publish UI/UX Code');
         if(confirmation!=='Generate & Publish UI/UX Code'){await dashboard?.webview.postMessage({type:'uxFrontendPublishCancelled',projectId,key});break;}
+        if(activeProject?.id!==projectId)throw Error('Project changed before frontend publication.');
+        await verifyReady();
         await dashboard?.webview.postMessage({type:'uxFrontendPublishProgress',projectId,key,message:'Installing dependencies, compiling and testing the frontend before publication…'});
         const validation=async(worktree)=>{
           const {execFile}=require('node:child_process'),{promisify}=require('node:util');
