@@ -1229,6 +1229,27 @@ const workspaceHash=()=>sha(getWorkspace().uri.toString()).slice(0,16);
 const secretKey=(project,kind)=>`atgvAssist.project.${workspaceHash()}.${project.id}.${kind}Token`;
 const globalSecretKey=(kind)=>`atgvAssist.extension.${kind}Token`;
 const effectiveConfig=(project)=>projectConfig(project,extensionSettings,cfg());
+// A successful explicit startup repo test applies to the next selected project,
+// not to every existing project that happens to share this workspace.
+let pendingStartupGithubBinding=null;
+async function applyVerifiedProjectGithub(project,fields,previousDefaults=extensionSettings){
+ const {projectGithubRebind}=require('../../projects');
+ const latest=await registry.read(project.id);
+ if(latest.updatedAt!==project.updatedAt)throw Error('Project settings changed. Test the repository again.');
+ const result=projectGithubRebind(latest,previousDefaults,fields.owner,fields.repo);
+ if(!result.changed&&latest.settings?.github?.owner===fields.owner&&latest.settings?.github?.repo===fields.repo)return latest;
+ if(result.changed&&(architectInstallAbort||developerBrRun||developerGit.localLogs()?.running))
+  throw Error('Stop the current project application and running operations before changing its GitHub repository.');
+ const updated=await registry.update(latest.id,result.patch);
+ if(result.changed){
+  for(const key of ['localRepo','bootstrapRepo','selectedRepositoryFolder'])
+   await context.workspaceState.update('atgvAssist.'+key+'.'+latest.id,undefined);
+  verifiedConnections.delete(latest.id);
+  report('Project GitHub binding updated: '+latest.id+' → '+fields.owner+'/'+fields.repo+'. Previous checkouts preserved.');
+ }
+ if(activeProject?.id===updated.id)activeProject=updated;
+ return updated;
+}
 function credentialEndpoint(project,kind){
   const config=effectiveConfig(project);
   const url=kind==='atlassian'?config.get('jira.baseUrl'):config.get('github.apiUrl');
@@ -2362,7 +2383,8 @@ function startupConnectionFailure(error){
  return 'Could not verify the response. Check the service URL and account access.';
 }
 async function testAndSaveStartupConnections(message,{save=true,onProgress=()=>{}}={}){
- if(save){startupSessionVerified=false;startupVerifiedSignature='';}
+ const previousGithubDefaults=extensionSettings;
+ if(save){startupSessionVerified=false;startupVerifiedSignature='';pendingStartupGithubBinding=null;}
  const data=startupSetup.validate(message.settings);
  const enteredAtlassian=String(message.atlassianToken||'').trim();
  const enteredGithub=String(message.githubToken||'').trim();
@@ -2544,6 +2566,11 @@ async function testAndSaveStartupConnections(message,{save=true,onProgress=()=>{
  await context.secrets.store(STARTUP_VERIFIED_SECRET,JSON.stringify({
   signature:persistedSignature,tokenDigest:sha(atlassian+'\\0'+(persistedGithub||''))
  }));
+ if(projectCheck?.state==='ok'){
+  const fields={owner:data.owner,repo:data.projectRepository};
+  if(activeProject)await applyVerifiedProjectGithub(activeProject,fields,previousGithubDefaults);
+  else pendingStartupGithubBinding={fields,previousDefaults:previousGithubDefaults,signature:persistedSignature,target:message.projectMappings?.projectId||''};
+ }
  return {success:true,checks,librarySha:library?.sha?.slice(0,12)||'',
   message:connectionMessage};
 }
@@ -3313,7 +3340,17 @@ async function openingProgress(stage,message,percent){
 }
 async function launchProject(msg){
   if(msg.projectId||msg.spaceId){
-    const candidate=await resolveOpeningProject(msg);
+    let candidate=await resolveOpeningProject(msg);
+    const binding=pendingStartupGithubBinding;
+    if(binding&&(!binding.target||binding.target===candidate.id)){
+     const verified=await storedStartupVerification();
+     if(verified?.signature===binding.signature){
+      const existing=await registry.read(candidate.id).catch(error=>{if(error.code==='ENOENT')return null;throw error;});
+      if(existing)candidate=await applyVerifiedProjectGithub(existing,binding.fields,binding.previousDefaults);
+      // A newly discovered project inherits the verified default already.
+     }
+     pendingStartupGithubBinding=null;
+    }
     openingFlow.select(candidate);
   }
   if(openingFlow.phase!=='selected'&&openingFlow.candidate)openingFlow.select(openingFlow.candidate);
@@ -11577,6 +11614,8 @@ async function handleDashboardMessage(msg){
           const account=await githubCredentials.account(verified.identity.endpoint,session?.accessToken,requestJson);
           if(account.login!==verified.identity.login)throw Error('GitHub sign-in account changed. Test the connection again.');
         }
+        const previousDefaults=extensionSettings;
+        if(activeProject&&verified.repoConfigured&&(architectInstallAbort||developerBrRun||developerGit.localLogs()?.running))throw Error('Stop the current project application before saving a different GitHub repository.');
         await persistConnectionSettings({extension:next,setupComplete:false});
         
         if(verified.disabled){
@@ -11589,6 +11628,8 @@ async function handleDashboardMessage(msg){
           await storeToken(globalSecretKey('github'),verified.identity,verified.token);
           if(libraryToken&&(libraryToken===old||libraryToken===verified.token))await context.secrets.delete('atgvAssist.sdlcCatalogToken');
         }
+        if(activeProject&&verified.repoConfigured)await applyVerifiedProjectGithub(activeProject,fields,previousDefaults);
+        pendingStartupGithubBinding=null;
         verifiedConnections.clear();
         pendingTests.github=null;
         if(openingFlow.candidate&&openingFlow.phase!=='open')openingFlow.select(openingFlow.candidate);
@@ -11607,6 +11648,7 @@ async function handleDashboardMessage(msg){
             if(!insideFolder(checkout.root,resolvedProject))throw Error('Checkout resolves outside project.');
             await context.workspaceState.update('atgvAssist.localRepo.'+activeProject.id,checkout.root);
             await context.workspaceState.update('atgvAssist.bootstrapRepo.'+activeProject.id,checkout.root);
+            await context.workspaceState.update('atgvAssist.selectedRepositoryFolder.'+activeProject.id,checkout.root);
             await dashboard?.webview.postMessage({type:'developerLocalState',value:await developerGit.inspectScripts(checkout.root)});
             cloneStatus=fields.branch&&checkout.branch!==fields.branch
               ?' · Configured branch: '+fields.branch+'; existing checkout is on '+(checkout.branch||'detached HEAD')+'. Switch branches manually after saving your work before running stack operations.'
