@@ -6368,9 +6368,9 @@ async function loadCurrentDeveloperHandoff(projectId,register,brId,revision,conf
  if(sharedRecord&&!adapter.matchesSnapshot(sharedRecord,register,brId))throw Error('The shared UI/UX handoff belongs to an older BR snapshot. Ask the Designer to review the current requirements.');
  return adapter.loadForBr(registry,projectId,brId,revision,{root:aiRoot(),brRegister:register,approvedHash:designProposals.approvedInputs(register).hash,sharedRecord});
 }
-async function developerDesignSource(projectId,root,repositoryReference,register,brId,handoff,target,signal){
+async function developerDesignSource(projectId,root,repositoryReference,register,brId,handoff,target,signal,scopeKeys=null){
  const policy=require('../../design-source-policy');
- const linked=require('../../developer-design-handoff').linkedJiraKeys(register,brId);
+ const linked=scopeKeys?new Set(scopeKeys):require('../../developer-design-handoff').linkedJiraKeys(register,brId);
  for(const row of handoff||[])if(row.kind==='ux-ticket'&&row.sourceTicketKey)linked.add(row.sourceTicketKey);
  const references=[];
  for(const key of [...linked].sort()){
@@ -8616,6 +8616,9 @@ async function handleDashboardMessage(msg){
             shouldContinue:()=>!run.controller.signal.aborted&&activeProject?.id===projectId&&!baCompletionOrderFlights.has(projectId),report,ask:automaticOrderProposal})).rows;
           const liveOrder=order.project(orderRows),liveByKey=new Map(liveOrder.map(row=>[row.key,row]));
           assertRoleScopeAssignable(selectedScope,liveOrder,order);
+          // The current design generator emits a whole-BR artifact; do not feed it an externally blocked scope.
+          const designTaskKeys=new Set(selectedScope.entries.map(e=>e.key));
+          if(liveOrder.some(row=>designTaskKeys.has(row.key)&&!order.done(row)&&row.completionBlocked&&(row.completionWaitingDependencies||[]).some(dep=>!designTaskKeys.has(dep))))throw Error('Part of this UI/UX BR is waiting for external prerequisites. Whole-BR design generation cannot include blocked work.');
           checkStop();if(activeProject?.id!==projectId)throw Error('Project changed before UI/UX assignment.');
           const brScope=await assignedUxBrScope({register:roleRegister,key,issue,self,config,token,claim:true});
           // A ready task is claimed by the active designer, then advanced only
@@ -10719,16 +10722,17 @@ async function handleDashboardMessage(msg){
         const designBrId=require('../../br-ownership').fromKey(designRegister,key);
         if(!designBrId)throw Error('Link this development task to its approved BR before drafting.');
         const service=await cumulativeReleaseService(activeProject.id,config,true),integration=await service.ensureRelease(folder,project.techStackApproval.sha);
-        if(roleTask)await require('../../jira-task-handoff').ensureDeveloperReady({config,token,issue,project,root:folder,aiRoot:aiRoot(),integrationBranch:integration.branch});
+        const taskHandoff=roleTask?await require('../../jira-task-handoff').ensureDeveloperReady({config,token,issue,project,root:folder,aiRoot:aiRoot(),integrationBranch:integration.branch}):null;
         const result=await service.prepareTask(folder,key,project.techStackApproval.sha);
         const designRepo=await roleRepository.capture(result.root,{owner:config.get('github.owner'),name:config.get('github.repo'),role:'software-developer',driver:developerGit});
-        const designSource=await developerDesignSource(activeProject.id,aiRoot(),designRepo,designRegister,designBrId,[],target);
+        const designScopeKeys=[key,taskHandoff?.storyKey,taskHandoff?.designKey].filter(Boolean);
+        const designSource=await developerDesignSource(activeProject.id,aiRoot(),designRepo,designRegister,designBrId,[],target,undefined,designScopeKeys);
         const local=context.workspaceState.get('atgvAssist.developerStories.'+activeProject.id,{})||{};
         local[key]={branch:result.branch,root:result.root,releaseBranch:result.base,baseSha:result.baseSha||'',createdAt:new Date().toISOString()};
         await context.workspaceState.update('atgvAssist.developerStories.'+activeProject.id,local);
         await dashboard?.webview.postMessage({type:'developerBranch',value:{...result,key,summary}});
         queueProjectActivity([{type:'development_started',subject:key,status:'started',title:summary,revision:result.branch,role:'software-developer'}]);
-        const prompt=`Act as a senior developer. Start implementing Jira ${key} for technology stack ${stackId}. Produce a practical development proposal with exact file paths, code examples for key changes and unit tests, plus a sequence of small commits. The draft must be suitable for developer review, never claim files were written or tests passed. Summarize security and integration implications. Jira summary: ${summary}. Jira requirement: ${textFromAdf(issue.fields?.description||'').slice(0,14000)}. Repository branch: ${result.branch}. Use the committed source evidence below. Do not invent file contents or design details.\n${designSource.guide}`;
+        const prompt=`Act as a senior developer. Start implementing ONLY Jira ${key} for technology stack ${stackId}. Do not implement other BR tasks, including related but unfinished designs. Use only the verified integrated source, this issue and its own design handoff. Produce a practical development proposal with exact file paths, code examples for key changes and unit tests, plus a sequence of small commits. The draft must be suitable for developer review, never claim files were written or tests passed. Summarize security and integration implications. Jira summary: ${summary}. Jira requirement: ${textFromAdf(issue.fields?.description||'').slice(0,14000)}. Repository branch: ${result.branch}. Use the committed source evidence below. Do not invent file contents or design details.\n${designSource.guide}`;
         const answer=await aiAnswer(target,prompt,28000);
         await dashboard?.webview.postMessage({type:'devCopilotAI',value:{key,action:'start',text:String(answer).slice(0,28000),model:target.label,branch:result.branch}});
         await dashboard?.webview.postMessage({type:'devCopilotStartResult',value:{key,branch:result.branch,base:result.base,stackId,readyTest:readiness.readyTest}});
