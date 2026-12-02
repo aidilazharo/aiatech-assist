@@ -302,6 +302,20 @@ function change(s,actor,action,payload={}){
  }
  event(next,actor,action);return next;
 }
+// Reuse the existing validated transitions; offline data cannot grant ownership,
+// approve publication, change source, transfer records or create a Jira issue.
+const preparationOrder=['discovery','generalize-decisions','review','complete-ai-review','generate','enable-automatic-generalization'];
+function applyPreparation(state,actor,actions){
+ assertWritable(state,actor);
+ if(!Array.isArray(actions)||actions.length>preparationOrder.length)throw Error('Invalid local BR preparation batch.');
+ let next=state,previous=-1;
+ for(const entry of actions){
+  const index=preparationOrder.indexOf(entry?.action);
+  if(index<=previous||index<0)throw Error('Invalid local BR preparation action order.');
+  next=change(next,actor,entry.action,entry.payload||{});previous=index;
+ }
+ return next;
+}
 class CycleStore{
  constructor({projectId,spaceId,identity,createPage,readPage,updatePage,listPages,upload,download,attachments,uuid}){
   if(!PROJECT.test(projectId)||!PAGE.test(String(spaceId)))throw Error('Invalid project or Confluence space.');
@@ -342,6 +356,23 @@ class CycleStore{
   if(current.revision!==row.revision||!emptyDraft(current.state,actor))return null;
   if((await this.attachments(row.pageId)).length)return null;
   return this.save(row.pageId,row.revision,'auto-archive-empty',{},actor);
+ }
+ async syncPreparation(pageId,revision,{actions,sourceChecksum,preparePlan=true}={},expectedActor=''){
+  const actor=await this.actor();
+  if(!expectedActor||actor!==expectedActor)throw Error('Verified BR owner required for synchronization.');
+  const current=await this.read(pageId);
+  if(current.revision!==revision||current.state.source?.checksum!==sourceChecksum)throw Error('Remote BR changed. Local preparation retained; reopen the current revision before synchronization.');
+  let next=applyPreparation(current.state,actor,actions);
+  if(preparePlan&&next.requirements.length&&!next.jiraPlan){
+   const plan=jiraPreview.prepare(next);
+   if(plan.assessment.eligible)next=change(next,actor,'prepare-jira',{binding:plan.binding});
+  }
+  validate(next,this.projectId,current.state.id);
+  if(await this.actor()!==actor)throw Error('Verified account changed before BR synchronization.');
+  await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
+  const saved=await this.read(current.pageId);
+  if(saved.revision!==current.revision+1||JSON.stringify(saved.state)!==JSON.stringify(next))throw Error('Local BR synchronization could not be verified. Checkpoint retained.');
+  return saved;
  }
  async save(pageId,revision,action,payload={},expectedActor=''){
   const actor=await this.actor();
@@ -470,4 +501,4 @@ class CycleStore{
   return bytes;
  }
 }
-module.exports={CycleStore,blank,body,decode,change,status,progress,assertWritable,overviewRemovalBlocker,answersOf,titleFor,prefix,sharedProjectId};
+module.exports={CycleStore,applyPreparation,blank,body,decode,change,status,progress,assertWritable,overviewRemovalBlocker,answersOf,titleFor,prefix,sharedProjectId};
