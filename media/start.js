@@ -10238,15 +10238,16 @@ function renderStartupConnectionProgress(){
   const head=document.createElement('div');head.className='atgv-connection-progress-head';
   const name=document.createElement('strong');name.textContent=current.label;
   const status=document.createElement('span');
-  status.textContent=current.state==='ok'?'Successful':current.state==='error'?'Failed':current.state==='pending'?'Checking…':'Waiting';
+  status.textContent=current.state==='ok'?'Successful':current.state==='error'?'Failed':current.state==='pending'?(current.id==='library-install'?String(current.percent||0)+'%':'Checking…'):'Waiting';
   head.append(name,status);
   const track=document.createElement('div');track.className='atgv-connection-progress-track';
   track.setAttribute('role','progressbar');track.setAttribute('aria-label',current.label);
   track.setAttribute('aria-valuemin','0');track.setAttribute('aria-valuemax','100');
   if(current.state!=='pending')track.setAttribute('aria-valuenow',current.state==='idle'?'0':'100');
   const fill=document.createElement('div');fill.className='atgv-connection-progress-fill';
+  if(current.id==='library-install'&&current.state==='pending'){const value=Math.max(0,Math.min(100,Number(current.percent)||0));track.setAttribute('aria-valuenow',String(value));Object.assign(fill.style,{width:value+'%',background:'#22a06b',animation:'none',transform:'none'});}
   track.append(fill);
-  const details=document.createElement('small');details.textContent=current.state==='ok'||current.state==='error'?current.message||'':current.url||'';
+  const details=document.createElement('small');details.textContent=current.id==='library-install'||current.state==='ok'||current.state==='error'?current.message||'':current.url||'';
   row.append(head,track,details);el.append(row);
  }
 }
@@ -10261,7 +10262,7 @@ function renderStartupConnectionChecks(){
   const label=document.createElement('strong');label.className='atgv-permission-label';label.textContent=check.label;summary.append(label);
   startupRing(summary);
   const status=check.state==='ok'?'Ready':check.state==='pending'?'Checking':check.state==='offline'?'Offline':check.state==='error'?'Needs attention':'Not checked';
-  paintStartupStack(summary,{name:check.label,status:check.state==='ok'?'complete':check.state==='error'||check.state==='offline'?'error':check.state==='idle'?'idle':'running',percent:check.state==='ok'?100:0,message:check.message});
+  paintStartupStack(summary,{name:check.label,status:check.state==='ok'?'complete':check.state==='error'||check.state==='offline'?'error':check.state==='idle'?'idle':'running',percent:check.state==='ok'?100:check.id==='library-install'?check.percent||0:0,message:check.message});
   const badge=document.createElement('span');badge.className='atgv-permission-status';badge.textContent=status;summary.append(badge);
   const detail=document.createElement('p');detail.className='atgv-permission-detail';detail.textContent=check.message+(check.url?' '+check.url:'');
   item.append(summary,detail);list.append(item);
@@ -10365,7 +10366,8 @@ function renderStartupPage(){
  $('startupProceedInfo').textContent=startupProceedMode?'Loading projects…':
   startupPage===0?(startupScanComplete?'Review available modules, then select Next.':'Checking computer prerequisites…'):
   startupConnectionCheckPending?'Testing saved connections…':
-  startupConnectionHealthError&&startupConnectionVerified?'GitHub checks need attention (optional). Select Next to continue.':
+  startupConnectionCheckResults.get('library-install')?.state==='error'?'SDLC Library installation failed. Select Next to retry.':
+   startupConnectionHealthError&&startupConnectionVerified?'GitHub checks need attention (optional). Select Next to continue.':
   startupConnectionVerified?'Connections verified. Select Next to view projects.':'Verify connections or select Next to continue with restricted remote actions.';
 }
 function showStartupStep(required){
@@ -10710,10 +10712,10 @@ window.addEventListener('message',event=>{
   $('startupConnectionLogMessage').textContent=message.message||'Connection log is unavailable.';
  }
  if(message.type==='startupConnectionCheck'&&message.requestId===startupConnectionCheckSequence&&message.check?.id){
-  if(startupConnectionCheckResults.has(message.check.id)){
+  if(startupConnectionCheckResults.has(message.check.id)||message.check.id==='library-install'){
    startupConnectionCheckResults.set(message.check.id,message.check);
    renderStartupConnectionChecks();
-   if(message.check.state==='pending')$('startupConnectionMessage').textContent='Checking '+message.check.label+'…';
+   if(message.check.state==='pending')$('startupConnectionMessage').textContent=message.check.id==='library-install'?message.check.message:'Checking '+message.check.label+'…';
   }
  }
  if(message.type==='startupConnectionHealthResult'&&message.requestId===startupConnectionCheckSequence){
