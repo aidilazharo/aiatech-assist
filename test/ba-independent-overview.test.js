@@ -118,19 +118,16 @@ test('completed document routes to verified Jira deletion, never draft-only arch
 });
 
 
-test('BR overview defaults to Hide and only Show reveals other users’ published records',()=>{
+test('shared visibility is hidden by default, owner may change published set only',()=>{
+ const {canViewCycle}=require('../src/ba-independent-cycle-workspace');
  const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
- const js=read('media/start.js'),html=read('src/lib/webview/dashboard-html.js');
- const vm=require('node:vm');
- const start=js.indexOf('function baOverviewVisibleRows('),end=js.indexOf('\n',start);
- const filter=vm.runInNewContext(js.slice(start,end)+'\n baOverviewVisibleRows');
- const items=[{id:1,mine:true},{id:2,mine:false},{id:3}];
- assert.deepEqual(Array.from(filter(items,false),r=>r.id),[1]);
- assert.deepEqual(Array.from(filter(items,true),r=>r.id),[1,2,3]);
- assert.match(html,/id="baOverviewHideOthers"[^>]*type="radio"[^>]*checked/);
- assert.match(html,/id="baOverviewShowOthers"[^>]*type="radio"/);
- assert.match(js,/baOverviewVisibleRows\(allRows,baOverviewShowsOthers\(\)\)/);
- assert.ok(js.indexOf('independentKeys=new Set(allRows.filter')<js.indexOf('const rows=baOverviewVisibleRows(allRows'));
- assert.match(js,/String\(ownerId\)===viewer/);
- assert.match(js,/brDeletionBusy\|\|group.filtered/);
+ const state={ownerId:'me',createdBy:'me',requirements:[],publicationJournal:{items:[{status:'confirmed'}],assignments:[]}};
+ assert.equal(canViewCycle(state,'me'),true);
+ assert.equal(canViewCycle(state,'other'),false);
+ assert.throws(()=>change(state,'other','set-visibility',{visibility:'show'}),/owner/);
+ const shown=change(state,'me','set-visibility',{visibility:'show'});
+ assert.equal(canViewCycle(shown,'other'),true);
+ assert.equal(change(shown,'me','set-visibility',{visibility:'hide'}).visibility,'hide');
+ assert.match(read('media/start.js'),/radio.name='br-visibility-'\+item.pageId/);
+ assert.match(read('src/jira-completion-order.js'),/Business Requirement is hidden by its owner/);
 });

@@ -192,11 +192,25 @@ function dependencyGraph(index,states){
  return {graph,errors,unresolved,satisfied};
 }
 function inspectAll(index){return new Map(index.ordered.map(g=>[g.root.key,inspectGroup(g,index)]));}
+let visibilityReader=null;
+function setVisibilityReader(reader){visibilityReader=reader;}
+async function applySharedVisibility(config,token,rows){
+ if(!visibilityReader)return rows;
+ const hidden=await visibilityReader(config,token),keys=new Set(hidden.map(item=>item.key));
+ const index=scopeIndex(rows);
+ return rows.map(row=>({...row,brHidden:keys.has(row.key)||keys.has(index.membership.get(row.key))}));
+}
+async function assertVisible(config,token,key){
+ const row=(await liveRows(config,token)).find(item=>item.key===key);
+ if(!row||row.brHidden)throw Error('Business Requirement is hidden by its owner or unavailable.');
+ return row;
+}
 function project(rows,{complete=true}={}){
  const index=scopeIndex(rows),states=inspectAll(index),{graph,errors,unresolved,satisfied}=dependencyGraph(index,states);
  return rows.map(row=>{
   if(!tracked(row))return row;
   const group=index.groups.get(index.membership.get(row.key)),state=group&&states.get(group.root.key),ls=labels(row),label=ls.length===1?ls[0]:'',blockers=[];
+  if(row.brHidden||group?.root.brHidden)blockers.push('Business Requirement is hidden by its owner');
   if(!complete)blockers.push('Refresh complete Jira inventory');
   if(!group)blockers.push(index.errors.get(row.key)||'BA must link a Jira BR root.');
   else{
@@ -460,11 +474,12 @@ async function repairMissingOrder(config,token,rows,{shouldContinue=()=>true,rep
  try{return await pending;}finally{if(repairFlights.get(flightKey)===pending)repairFlights.delete(flightKey);}
 }
 
-async function liveRows(config,token){const rows=[];const {scanProject}=require('./jira-project-inventory');const result=await scanProject({config,token,projectKey:config.get('jira.projectKey'),repairRoleLabels:false,onPage:p=>rows.push(...p.issues)});if(result.cancelled||result.truncated)throw Error('Complete Jira inventory required before changing work.');return rows;}
+async function liveRows(config,token){const rows=[];const {scanProject}=require('./jira-project-inventory');const result=await scanProject({config,token,projectKey:config.get('jira.projectKey'),repairRoleLabels:false,onPage:p=>rows.push(...p.issues)});if(result.cancelled||result.truncated)throw Error('Complete Jira inventory required before changing work.');return applySharedVisibility(config,token,rows);}
 // Reopening/backlog transitions remain available so blockers can be repaired.
 function executionTransition(transition){return /^(done|indeterminate)$/i.test(transition?.statusCategory||'')||/^(done|completed|closed|resolved|in progress|in development|testing|in review)$/i.test(transition?.to||'');}
 function completionTransition(transition){return /^done$/i.test(transition?.statusCategory||'')||/^(done|completed|closed|resolved)$/i.test(transition?.to||'');}
 async function assertTransitionReady(config,token,issue,transition,ready=assertReady){
+ if(tracked(issue)&&visibilityReader)await assertVisible(config,token,issue.key);
  if(tracked(issue)&&executionTransition(transition))return ready(config,token,issue.key);
 }
 // A BR Epic is a closure aggregate, not an executable role task. Validate the
@@ -520,4 +535,4 @@ async function publish(config,token,rows,proposal,shouldContinue=()=>true,depend
  if(updates.some(u=>labels(observed.get(u.key)||{}).join()!==u.label)||approved.some(d=>!rawLabels(observed.get(d.blockedKey)||{}).includes(d.label)))throw Error('Jira publication needs reconciliation. Refresh Jira.');
  validatePlan(after,[]);return updates.length;
 }
-module.exports={scopedRepairContexts,validateScopedRepair,repairOrderPlan,repairMissingOrder,normalizeProposal,reviewWithRetry,rootRepairPlan,repairMissingRoots,tracked,labels,legacyLabels,needsLabel,done,parse,compare,scopeIndex,planContext,lifecycleRank,lifecycleConflicts,directDependencies,validateDependencies,project,validatePlan,liveRows,assertReady,assertRoleContributionReady,assertRoleContribution,executionTransition,completionTransition,assertTransitionReady,publish};
+module.exports={setVisibilityReader,applySharedVisibility,assertVisible,scopedRepairContexts,validateScopedRepair,repairOrderPlan,repairMissingOrder,normalizeProposal,reviewWithRetry,rootRepairPlan,repairMissingRoots,tracked,labels,legacyLabels,needsLabel,done,parse,compare,scopeIndex,planContext,lifecycleRank,lifecycleConflicts,directDependencies,validateDependencies,project,validatePlan,liveRows,assertReady,assertRoleContributionReady,assertRoleContribution,executionTransition,completionTransition,assertTransitionReady,publish};

@@ -81,6 +81,7 @@ function validate(s,projectId,id){
   typeof s.ownerId!=='string'||!s.ownerId||typeof s.createdBy!=='string'||!s.createdBy||
   typeof s.title!=='string'||s.title.length>220||!Array.isArray(s.requirements)||!Array.isArray(s.history))
   throw Error('Independent BR state is invalid or belongs to another project.');
+ if(s.visibility!==undefined&&!['hide','show'].includes(s.visibility))throw Error('Invalid shared BR visibility.');
  answersOf(s.answers);
  if(s.mappingCheckpoint!==undefined){const cp=s.mappingCheckpoint;if(!s.source||cp.sourceChecksum!==s.source.checksum||!Number.isSafeInteger(cp.total)||cp.total<1||cp.total>500||!Array.isArray(cp.parts)||cp.parts.length>cp.total||cp.parts.some(part=>!SHA.test(part.sectionHash)||Object.values(answersOf(part.answers)).some(value=>value.length>5000)))throw Error('Invalid source mapping checkpoint.');}
  if(s.automaticGeneralization!==undefined&&s.automaticGeneralization!==true)throw Error('Invalid automatic generalization mode.');
@@ -180,6 +181,11 @@ function clearJiraPlan(s){delete s.jiraPlan;delete s.jiraPlanApproval;delete s.p
 function invalidate(s){identityLedger(s);s.review=null;s.requirements=[];clearJiraPlan(s);}
 function change(s,actor,action,payload={}){
  const next=structuredClone(s);
+ if(action==='set-visibility'){
+  if(!actor||next.ownerId!==actor||next.archivedAt||next.transfer||!publicationComplete(next))throw Error('Only the owner of a published BR set may change shared visibility.');
+  if(!['hide','show'].includes(payload.visibility))throw Error('Invalid shared BR visibility.');
+  next.visibility=payload.visibility;event(next,actor,action,{visibility:next.visibility});return next;
+ }
  // Archiving an incomplete publication is reversible and preserves every
  // reservation, source and write attempt, including unknown Jira outcomes.
  if(action==='archive-overview'){

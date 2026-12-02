@@ -23,13 +23,13 @@ function personalLanding(rows,actor,errors=[]){
  return {active,incoming,auto:!errors.length&&!incoming.length&&active.length===1&&ready.length===1?ready[0]:null};
 }
 // Unpublished documents are private to their verified creator; published BRs remain shared.
-function canViewCycle(state,actor){return publisher.complete(state)||!!actor&&state.createdBy===actor&&state.ownerId===actor;}
+function canViewCycle(state,actor){return publisher.complete(state)?state.visibility==='show'||!!actor&&state.ownerId===actor:!!actor&&state.createdBy===actor&&state.ownerId===actor;}
 function overviewRows(rows,actor){
  return rows.filter(r=>!r.state.archivedAt&&canViewCycle(r.state,actor)).map(r=>{
   const s=r.state,own=s.ownerId===actor,transfer=!!s.transfer,canResume=own&&!transfer&&(!s.publicationJournal||Array.isArray(s.publicationJournal.items));
   const deleteBlocked=overviewRemovalBlocker(s,actor);
   return {pageId:String(r.pageId),revision:r.revision,title:s.source?.name||s.title,id:s.id,ownerId:s.ownerId,mine:own,canResume,canDelete:!deleteBlocked,deleteBlocked,
-   status:r.status,progress:r.progress,prepared:!!s.publicationIntent,publicationComplete:publisher.complete(s),completedRequirements:publisher.complete(s)?publisher.completedRequirements(s):[],transfer};
+   visibility:s.visibility==='show'?'show':'hide',status:r.status,progress:r.progress,prepared:!!s.publicationIntent,publicationComplete:publisher.complete(s),completedRequirements:publisher.complete(s)?publisher.completedRequirements(s):[],transfer};
  });
 }
 // Only the exact owner, page and revision displayed in the overview may be removed.
@@ -57,7 +57,7 @@ async function removeOverviewRecord({store,actor,request,confirm,deletePublished
  if(saved.state.id!==row.state.id||saved.revision<=row.revision||!saved.state.archivedAt||saved.state.archivedBy!==actor)throw Error('Draft removal could not be verified. Refresh the overview.');
  return {archived:true,pageId:row.pageId};
 }
-async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,openPageId='',deleteRecord=null,confirmDelete=async()=>false,deletePublished,remember=async()=>{},lastPage='',notify=async()=>{},diagnostic=async()=>{},onPublished=null}){
+async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,openPageId='',deleteRecord=null,visibilityRecord=null,confirmDelete=async()=>false,deletePublished,remember=async()=>{},lastPage='',notify=async()=>{},diagnostic=async()=>{},onPublished=null}){
  let ui;
  const actor=verifyIdentity(await identity());
  const guard=async()=>{if(ui?.closed)throw Error('BR webview closed.');check();const live=await identity();if(verifyIdentity(live)!==actor)throw Error('Account changed while opening independent BRs.');return live;};
@@ -127,10 +127,11 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  // No BA role, draft ownership, attachment read, UI session or write is required.
  if(publishedRootsOnly){
   const {rows,errors}=await store.list();await guard();
-  const roots=[];
+  const roots=[],hidden=[];
   for(const {state} of rows){
    const journal=state.publicationJournal;
    if(state.publishedDeletion||!journal||journal.projectId!==String(remoteProject.id)||journal.projectKey!==jiraKey)continue;
+   if(state.visibility!=='show')for(const item of journal.items||[])if(item.key&&item.status==='confirmed')hidden.push({key:item.key,ownerId:state.ownerId});
    const completedIds=new Set(publisher.completedRequirements(state).map(r=>r.id));
    for(const assignment of journal.assignments){
     if(!completedIds.has(assignment.brId))continue;
@@ -139,9 +140,18 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    }
   }
   const unique=roots.filter(root=>roots.filter(r=>r.id===root.id||r.key===root.key||r.marker===root.marker).length===1);
-  return {roots:unique,warnings:[...(errors.length?['Some independent BR journal pages could not be read.']:[]),...(unique.length!==roots.length?['Conflicting independent BR publication identities excluded.']:[])]};
+  return {roots:unique,hidden,incomplete:errors.length>0||unique.length!==roots.length,warnings:[...(errors.length?['Some independent BR journal pages could not be read.']:[]),...(unique.length!==roots.length?['Conflicting independent BR publication identities excluded.']:[])]};
  }
 
+ if(visibilityRecord){
+  const req=visibilityRecord;await guard();
+  if(!/^\d+$/.test(String(req.pageId||''))||!Number.isSafeInteger(req.revision)||!['hide','show'].includes(req.visibility))throw Error('Refresh the BR overview before changing visibility.');
+  const row=await store.read(String(req.pageId));
+  if(row.state.id!==req.id||row.revision!==req.revision)throw Error('BR set changed. Refresh before changing visibility.');
+  const saved=await store.save(row.pageId,row.revision,'set-visibility',{visibility:req.visibility},actor);
+  if(saved.state.id!==row.state.id||saved.state.visibility!==req.visibility||saved.revision<=row.revision)throw Error('Shared BR visibility could not be verified.');
+  return {visibility:saved.state.visibility};
+ }
  if(deleteRecord){const result=await removeOverviewRecord({store,actor,request:deleteRecord,confirm:confirmDelete,deletePublished,guard,busy:()=>{const session=activeDashboardSessions.get(dashboardPanel);return !!session&&(!session.activePageId||session.activePageId===String(deleteRecord.pageId));}});if(result.archived&&lastPage===result.pageId)await remember('');return result;}
  // On overview refresh, clear abandoned owned empty records, never the currently open upload.
  if(overviewOnly){
@@ -157,7 +167,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    retained.push(row);
   }
   await guard();
-  return {rows:overviewRows(retained,actor),incomplete:errors.length>0};
+  return {rows:overviewRows(retained,actor),hiddenKeys:retained.filter(r=>r.state.visibility!=='show').flatMap(r=>(r.state.publicationJournal?.items||[]).filter(i=>i.status==='confirmed'&&i.key).map(i=>i.key)),incomplete:errors.length>0};
  }
  ui=createBRWebview(dashboardPanel,projectId);
  const pick=ui.pick,confirm=ui.confirm,view=ui.view;

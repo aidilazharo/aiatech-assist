@@ -65,6 +65,15 @@ const brRoleOwnership=require('../../br-role-ownership');
 
 const livePublishedBR=require('../../live-published-br');
 const publishedMemory=new Map();
+async function sharedBRVisibility(config,token){
+ if(!activeProject?.id||openingOffline)throw Error('Live shared BR visibility is required.');
+ const current=effectiveConfig(activeProject);
+ if(baseAtlassian(current)!==baseAtlassian(config)||current.get('jira.projectKey')!==config.get('jira.projectKey')||current.get('jira.email')!==config.get('jira.email')||token!==await getAtlassianToken(activeProject))throw Error('BR visibility project changed.');
+ const result=await openIndependentBACycles(activeProject.id,{publishedRootsOnly:true});
+ if(result.incomplete)throw Error('Shared BR visibility inventory incomplete; refresh before processing.');
+ return result.hidden||[];
+}
+require('../../jira-completion-order').setVisibilityReader(sharedBRVisibility);
 async function refreshPublishedRoleRegister(projectId,{config,token,register,items,complete=true,accountId='',targetEpic='',repairRoles=false,repairRoleLimit=80}={}){
  if(activeProject?.id!==projectId||openingOffline)throw Error('Open the connected project before reading published BRs.');
  config=config||effectiveConfig(activeProject);token=token||await getAtlassianToken(activeProject);
@@ -79,11 +88,12 @@ async function refreshPublishedRoleRegister(projectId,{config,token,register,ite
  let previous=publishedMemory.get(memoryKey)||{};
  try{previous={...previous,...jiraLocalStore.publishedSnapshots(registry,projectId,{site,projectKey})};}catch(error){report('Published BR SQLite history unavailable: '+error.message);}
  const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
- let independentRoots=[],independentWarnings=[];
+ let independentRoots=[],independentWarnings=[],hiddenKeys=new Set();
  try{
   const independent=await openIndependentBACycles(projectId,{publishedRootsOnly:true});
-  independentRoots=independent.roots||[];independentWarnings=independent.warnings||[];
- }catch(error){independentWarnings.push('Independent BR publication journal: '+String(error.message||error).slice(0,240));}
+  if(independent.incomplete)throw Error('Shared BR visibility inventory incomplete.');
+  independentRoots=independent.roots||[];independentWarnings=independent.warnings||[];hiddenKeys=new Set((independent.hidden||[]).map(item=>item.key));
+ }catch(error){throw Error('Cannot verify shared BR visibility: '+String(error.message||error).slice(0,240));}
  if(activeProject?.id!==projectId)throw Error('Project changed during independent BR verification.');
  const independentById=new Map(independentRoots.map(row=>[row.id,row]));
  const verifyMarker=(id,issue)=>{
@@ -143,7 +153,7 @@ async function refreshPublishedRoleRegister(projectId,{config,token,register,ite
  if(activeProject?.id!==projectId)throw Error('Project changed during published BR verification.');
  publishedMemory.set(memoryKey,{...previous,...Object.fromEntries(result.snapshots.map(s=>[s.epic,s]))});
  try{jiraLocalStore.publishedSnapshots(registry,projectId,{site,projectKey,snapshots:result.snapshots});}catch(error){report('Published BR SQLite save unavailable: '+error.message);}
- return {register:livePublishedBR.project(register,result.snapshots),warnings:[...repairWarnings,...independentWarnings,...result.warnings],independentRoots};
+ return {register:livePublishedBR.project(register,result.snapshots.filter(s=>!hiddenKeys.has(s.epic))),warnings:[...repairWarnings,...independentWarnings,...result.warnings],independentRoots};
 }
 async function currentPublishedRoleRegister(projectId){
  return (await refreshPublishedRoleRegister(projectId)).register;
@@ -8116,17 +8126,17 @@ async function runBACompletionOrder({projectId,requestId,automatic=false,publish
 }
 
 const baIndependentWorkspaceRequests=new Set();
-async function openIndependentBACycles(projectId,{createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,openPageId='',deleteRecord=null}={}){
+async function openIndependentBACycles(projectId,{createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,openPageId='',deleteRecord=null,visibilityRecord=null}={}){
  requireOpened();
  if(activeProject?.id!==projectId)throw Error('Project changed. Reopen Business Analyst My Work.');
- const opensSession=!overviewOnly&&!publishedRootsOnly&&!deleteRecord;
+ const opensSession=!overviewOnly&&!publishedRootsOnly&&!deleteRecord&&!visibilityRecord;
  if(opensSession&&baIndependentWorkspaceRequests.has(projectId))throw Error('The independent BR workspace is already open.');
  if(opensSession)baIndependentWorkspaceRequests.add(projectId);
  const epoch=activationEpoch;
  const check=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed during independent BR work.');};
  try{
   const settings=await getRoleSettings(registry,projectId);
-  if(!settings.enabled.includes('business-analyst'))throw Error('Business Analyst is disabled for this project.');
+  if(!publishedRootsOnly&&!settings.enabled.includes('business-analyst'))throw Error('Business Analyst is disabled for this project.');
   if(coordinationProvider()!=='jira-confluence')throw Error('Connect Jira and Confluence to use independent Business Requirements.');
   check();
   const project=await registry.read(projectId),config=effectiveConfig(project),token=await getAtlassianToken(project);
@@ -8154,7 +8164,7 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
   const sourceVault=new ConfluenceSourceVault({registry,projectId,config,token});
   let roleStudy;
   return await require('../../ba-independent-cycle-workspace').openWorkspace({
-   vscode,dashboardPanel:dashboard,projectId,config,token,registry,identity,check,sourceVault,createImmediately,openUpload,overviewOnly,publishedRootsOnly,openPageId,deleteRecord,
+   vscode,dashboardPanel:dashboard,projectId,config,token,registry,identity,check,sourceVault,createImmediately,openUpload,overviewOnly,publishedRootsOnly,openPageId,deleteRecord,visibilityRecord,
    confirmDelete:async(message,label)=>(await uiWarning(message,{modal:true},label))===label,
    deletePublished:async({row,journal,actor,guard})=>{
     await guard();check();requireOnline();
@@ -9241,6 +9251,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           if(!projectId||msg.projectId!==projectId)throw Error('Project changed. Reopen the Jira issue.');
           const key=developerGit.jiraKey(issueKey),config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
           if(!token)throw Error('Jira credentials are not connected.');
+          await require('../../jira-completion-order').assertVisible(config,token,key);
           const projectKey=validProjectKey(config.get('jira.projectKey'));
           const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
           const base=baseAtlassian(config);
@@ -9498,8 +9509,11 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         try{cached=connectedSync.readProjection(registry,projectId,{scope,binding});}
         catch(error){report('Role SQLite cache unavailable: '+String(error.message||error));}
         const postRole=async(value,cache=null)=>{
-         if(sameRoleProject())await dashboard?.webview.postMessage({type:'roleJiraIssues',projectId,requestId,...value,items:require('../../jira-completion-order').project(value.items||[],{complete:!value.incomplete}),...(cache?{cached:true,cacheAge:cache.age}: {})});
+         const order=require('../../jira-completion-order');
+         const rows=await order.applySharedVisibility(config,token,value.items||[]);
+         if(sameRoleProject())await dashboard?.webview.postMessage({type:'roleJiraIssues',projectId,requestId,...value,items:order.project(rows,{complete:!value.incomplete}).filter(row=>!row.brHidden),...(cache?{cached:true,cacheAge:cache.age}: {})});
         };
+        if(openingOffline)throw Error('Connect online to verify shared BR visibility.');
         if(cached&&(!msg.force||openingOffline)){
          // Do not short-circuit automatic repair with a fresh but structurally blocked cache.
          const repairNeeded=cached.value.incomplete||(cached.value.items||[]).some(row=>(row.completionBlockers||[]).some(reason=>!/^(Prerequisites must be completed: )/.test(reason)))||(cached.value.brSyncWarnings||[]).some(w=>/snapshot read|completion.order|traceability/i.test(w));
@@ -11637,12 +11651,13 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           if(activeProject?.id===projectId&&jiraInventoryCurrentRequest===requestId)
             await dashboard?.webview.postMessage({type:'jiraInventoryViewer',projectId,requestId,accountId:String(viewer?.accountId||'')});
           const completeItems=[],jiraSite=baseAtlassian(config);
+          const hiddenKeys=new Set((await sharedBRVisibility(config,token)).filter(item=>msg.roleId!=='business-analyst'||item.ownerId!==viewer?.accountId).map(item=>item.key));
           try{jiraLocalStore.saveMappings(registry,projectId,{site:jiraSite,register:await brWorkflow.load(registry,projectId)});}
           catch(error){report('Jira SQLite mapping index unavailable: '+String(error.message||error));}
           const result=await jiraProjectInventory.scanProject({config,token,projectKey:key,
             shouldContinue:()=>activeProject?.id===projectId&&jiraInventoryCurrentRequest===requestId,
             onPage:async batch=>{if(activeProject?.id===projectId&&jiraInventoryCurrentRequest===requestId){
-              completeItems.push(...batch.issues);
+              const visibleIssues=batch.issues.filter(issue=>!hiddenKeys.has(issue.key));completeItems.push(...visibleIssues);
               try{
                 jiraLocalStore.saveIssuePage(registry,projectId,{site:jiraSite,projectKey:key,issues:batch.issues});
                 connectedSync.observeMany(registry,projectId,{provider:'jira',origin:jiraSite,
@@ -11650,7 +11665,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
                   id:issue.id,revision:issue.updated||'',value:{key:issue.key,status:issue.status,updated:issue.updated},
                   metadata:{key:issue.key,status:issue.status,kind:'issue'}}))});
                }catch(error){report('Jira SQLite cache unavailable: '+String(error.message||error));}
-              await dashboard?.webview.postMessage({type:'jiraInventoryBatch',projectId,requestId,...batch});}}
+              await dashboard?.webview.postMessage({type:'jiraInventoryBatch',projectId,requestId,...batch,issues:visibleIssues});}}
           });
           if(!result.cancelled)try{
             jiraLocalStore.finishScan(registry,projectId,{site:jiraSite,projectKey:key,count:result.count,completed:!result.truncated});
@@ -12050,6 +12065,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
            const target=String(msg.status||'').trim().slice(0,80);
            if(!target||!msg.expectedUpdated)throw Error('Refresh Jira before moving the issue.');
            const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
+           await require('../../jira-completion-order').assertVisible(config,token,key);
            const issue=await jiraReadIssue(config,token,key);
            if(String(issue.fields?.project?.key||'').toUpperCase()!==validProjectKey(config.get('jira.projectKey')))
              throw Error('Jira issue belongs to another project.');
@@ -13940,6 +13956,17 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         }catch(error){
          await dashboard?.webview.postMessage({type:'baIndependentOverviewResult',projectId,requestId,error:String(error.message||error).slice(0,400)});
         }
+        break;
+      }
+      case 'baIndependentVisibility':{
+        const projectId=String(msg.projectId||'');
+        try{
+         requireOpened();requireOnline();
+         if(projectId!==activeProject?.id||msg.roleId!=='business-analyst')throw Error('Select the intended Business Analyst project.');
+         const result=await openIndependentBACycles(projectId,{visibilityRecord:{pageId:String(msg.pageId||''),id:String(msg.id||''),revision:msg.revision,visibility:msg.visibility}});
+         pmLatestSnapshot=null;
+         await dashboard?.webview.postMessage({type:'baIndependentVisibilityResult',projectId,...result});
+        }catch(error){await dashboard?.webview.postMessage({type:'baIndependentVisibilityResult',projectId,error:String(error.message||error).slice(0,400)});}
         break;
       }
       case 'baIndependentDeleteRecord':{
