@@ -34,12 +34,13 @@
  function renderBRQueue(m){
   if(!m||m.projectId!==activeId||!Array.isArray(m.items)||!active()||root.dataset.baPersonalBlocked==='true')return;
   queueProject=m.projectId;queueSource=source()?.digest||'';
-  queueTitle.textContent=(m.stage==='generation'?'Generated Requirements':'Business Documents & Discovery')+' · '+m.completed.length+'/'+m.total+' completed';
+  const stageLabel=({'generation':'Generated Requirements','source-discovery':'Business Documents & Discovery','quality-review':'Requirement quality review','jira-publication':'Jira publication operations'}[m.stage]||'BR processing');
+  queueTitle.textContent=stageLabel+' · '+m.completed.length+'/'+m.total+(m.stage==='jira-publication'?' BR operation groups recorded':' completed');
   queueList.replaceChildren();
   for(const item of m.items){
    const row=document.createElement('li');
    const last=item.history?.at(-1);
-   row.textContent=item.label+' — '+({completed:'Completed',running:'Running',deferred:'Deferred to next round',failed:'Needs attention',pending:'Pending'}[item.status]||item.status)+(item.attempts?' · attempt '+item.attempts+'/4':'')+(last?' · '+Math.round(last.ms/1000)+'s':'');
+   row.textContent=item.label+' — '+({completed:m.stage==='jira-publication'?'Jira operations recorded':m.stage==='quality-review'?'Review completed':'Completed',running:'Running',deferred:'Deferred to next round',failed:'Needs attention',pending:'Pending'}[item.status]||item.status)+(item.attempts?' · attempt '+item.attempts+'/4':'')+(last?' · '+Math.round(last.ms/1000)+'s':'');
    queueList.append(row);
   }
   queuePanel.hidden=false;
