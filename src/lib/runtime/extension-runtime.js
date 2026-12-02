@@ -157,7 +157,15 @@ async function claimTaskForRun({projectId,config,token,key,roleId,register,issue
  pmLatestSnapshot=null;
  return verified;
 }
-// BR-wide starts retain the existing whole-role scope gate. Preflight every unowned task before any write.
+// BR-wide assignment reserves all role tasks without bypassing execution or completion gates.
+function assertRoleScopeAssignable(scope,rows,order){
+ const keys=new Set(scope.entries.map(entry=>entry.key)),byKey=new Map(rows.map(row=>[row.key,row]));
+ for(const key of keys){const row=byKey.get(key);if(!row||row.completionBrRoot!==scope.rootKey)throw Error(key+' has no verified BR order mapping.');if(order.done(row))continue;
+  const waiting=row.completionWaitingDependencies||[],reasons=row.completionBlockers||[];
+  if(row.completionBlocked&&(reasons.some(reason=>!reason.startsWith('Prerequisites must be completed: '))||!waiting.length||waiting.some(dep=>!keys.has(dep))))throw Error(key+' is blocked: '+reasons.join('; '));
+ }
+ return byKey;
+}
 async function claimBrRoleForRun({projectId,config,token,register,brId,roleId}){
  if(activeProject?.id!==projectId||!token)throw Error('Connect Jira for the active project.');
  const role=require('../../my-work-role-prompts').ROLES[roleId],ownership=require('../../br-ownership'),order=require('../../jira-completion-order');
@@ -170,6 +178,8 @@ async function claimBrRoleForRun({projectId,config,token,register,brId,roleId}){
  const store=new brRoleOwnership.Store(config,token,projectKey),rootId=brRoleOwnership.rootIdentity(root,projectKey,scope.rootKey);
  const verifyOwner=async()=>{const saved=brRoleOwnership.recordFor((await store.read()).documents,scope.rootKey,roleId,rootId);if(saved?.ownerId&&saved.ownerId!==self.accountId)throw Error('A different user owns this BR role.');};
  await verifyOwner();
+ const readAssignmentOrder=async()=>{let rows=await order.liveRows(config,token);if(order.repairOrderPlan(rows).length)rows=(await order.repairMissingOrder(config,token,rows)).rows;return assertRoleScopeAssignable(scope,order.project(rows),order);};
+ const initialOrder=await readAssignmentOrder();
  const targets=[],entries=new Map(scope.entries.map(e=>[e.key,e])),parents=new Map();
  const readIssue=async key=>{const issue=await jiraReadIssue(config,token,key),f=issue?.fields||{};
   if(activeProject?.id!==projectId||issue?.key!==key||f.project?.key!==projectKey)throw Error('Project or Jira identity changed.');
@@ -179,7 +189,7 @@ async function claimBrRoleForRun({projectId,config,token,register,brId,roleId}){
  for(const entry of scope.entries){
   const issue=await readIssue(entry.key),f=issue.fields,owner=String(f.assignee?.accountId||'');
   if(owner&&owner!==self.accountId)throw Error(entry.key+' is assigned to another user.');
-  if(!owner){const ready=await order.assertReady(config,token,entry.key);if(order.done(ready)||ready.assigneeId)throw Error(entry.key+' is completed or no longer unassigned.');
+  if(!owner){const ready=initialOrder.get(entry.key);if(order.done(ready)||ready.assigneeId)throw Error(entry.key+' is completed or no longer unassigned.');
    targets.push({key:entry.key,owner:'',updated:String(f.updated||''),type:f.issuetype?.name});}
  }
  if(targets.length){
@@ -187,7 +197,8 @@ async function claimBrRoleForRun({projectId,config,token,register,brId,roleId}){
   if(!pmJiraAssignment.canAssign(permissions))throw Error('Jira Assign Issues permission required.');
   for(const task of targets){const users=await requestJson(site+'/rest/api/3/user/assignable/search?issueKey='+encodeURIComponent(task.key)+'&maxResults=1000',auth);if(!Array.isArray(users)||!users.some(u=>u.active!==false&&u.accountId===self.accountId))throw Error('Current user is not assignable to '+task.key);}
   await verifyOwner();
-  for(const task of targets){const current=await order.assertReady(config,token,task.key);if(order.done(current)||current.assigneeId)throw Error(task.key+' is no longer available.');}
+  const freshOrder=await readAssignmentOrder();
+  for(const task of targets){const current=freshOrder.get(task.key);if(order.done(current)||current.assigneeId)throw Error(task.key+' is no longer available.');}
   if(activeProject?.id!==projectId)throw Error('Project changed before assigning.');
   await pmJiraAssignment.change({targets,projectKey,accountId:self.accountId,expectedUpdated:root.fields.updated,rootKey:scope.rootKey,readIssue,setAssignee:(key,accountId)=>requestJson(site+'/rest/api/3/issue/'+encodeURIComponent(key)+'/assignee',{...auth,method:'PUT',data:{accountId}})});
   pmLatestSnapshot=null;
@@ -8592,11 +8603,7 @@ async function handleDashboardMessage(msg){
           if(!baCompletionOrderFlights.has(projectId))orderRows=(await order.repairMissingOrder(config,token,orderRows,{
             shouldContinue:()=>!run.controller.signal.aborted&&activeProject?.id===projectId&&!baCompletionOrderFlights.has(projectId),report,ask:automaticOrderProposal})).rows;
           const liveOrder=order.project(orderRows),liveByKey=new Map(liveOrder.map(row=>[row.key,row]));
-          for(const entry of selectedScope.entries){
-           const row=liveByKey.get(entry.key);
-           if(!row)throw Error(entry.key+' is not visible in the complete Jira inventory.');
-           if(!order.done(row)&&row.completionBlocked)throw Error(entry.key+' is blocked: '+row.completionBlockers.join('; '));
-          }
+          assertRoleScopeAssignable(selectedScope,liveOrder,order);
           checkStop();if(activeProject?.id!==projectId)throw Error('Project changed before UI/UX assignment.');
           const brScope=await assignedUxBrScope({register:roleRegister,key,issue,self,config,token,claim:true});
           // A ready task is claimed by the active designer, then advanced only
@@ -8605,7 +8612,7 @@ async function handleDashboardMessage(msg){
            checkStop();if(activeProject?.id!==projectId)throw Error('Project changed before UI/UX status update.');
            const row=await jiraReadIssue(config,token,entry.key);
            if(row.fields?.project?.key!==validProjectKey(config.get('jira.projectKey'))||row.fields?.assignee?.accountId!==self.accountId)throw Error('Jira assignment changed for '+entry.key);
-           if(order.done(row)||row.fields?.status?.statusCategory?.key==='indeterminate')continue;
+           if(order.done(row)||row.fields?.status?.statusCategory?.key==='indeterminate'||liveByKey.get(entry.key)?.completionBlocked)continue;
            const transitions=await jiraAvailableTransitions(config,token,entry.key);
            const exact=transitions.filter(t=>/^in progress$/i.test(t.to)&&t.statusCategory!=='done');
            if(exact.length===1)await jiraMove(config,token,entry.key,exact[0].id,row.fields?.updated);
@@ -14133,6 +14140,19 @@ async function handleDashboardMessage(msg){
         }
         if(activeProject?.id===projectId)
           await dashboard?.webview.postMessage({type:'roleAiSuggestion',projectId,roleId,requestId,message,actionLabel,actionKind:baRecommendation?.kind||'',error});
+        break;
+      }
+      case 'roleBrStart':{
+        requireOpened();requireOnline();
+        const projectId=activeProject.id,brId=String(msg.brId||''),roleId=String(msg.roleId||'');
+        try{
+          if(!/^BR-[0-9]+$/.test(brId))throw Error('Select a published Business Requirement.');
+          const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject),register=await currentPublishedRoleRegister(projectId);
+          const scope=await claimBrRoleForRun({projectId,config,token,register,brId,roleId});
+          const order=require('../../jira-completion-order'),rows=order.project(await order.liveRows(config,token)),keys=new Set(scope.entries.map(e=>e.key));
+          const next=rows.filter(row=>keys.has(row.key)&&!order.done(row)&&row.completionBlocked===false&&order.parse(row.completionOrder)).sort((a,b)=>order.compare(a.completionOrder,b.completionOrder))[0];
+          await dashboard?.webview.postMessage({type:'roleBrStarted',projectId,roleId,brId,key:next?.key||'',count:scope.entries.length});
+        }catch(error){await dashboard?.webview.postMessage({type:'roleBrStarted',projectId,roleId,brId,error:String(error.message||error).slice(0,1200)});}
         break;
       }
       case 'roleStepLoadScope':{
