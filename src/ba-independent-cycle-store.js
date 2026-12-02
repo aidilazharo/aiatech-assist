@@ -82,6 +82,8 @@ function validate(s,projectId,id){
   typeof s.title!=='string'||s.title.length>220||!Array.isArray(s.requirements)||!Array.isArray(s.history))
   throw Error('Independent BR state is invalid or belongs to another project.');
  answersOf(s.answers);
+ if(s.mappingCheckpoint!==undefined){const cp=s.mappingCheckpoint;if(!s.source||cp.sourceChecksum!==s.source.checksum||!Number.isSafeInteger(cp.total)||cp.total<1||cp.total>500||!Array.isArray(cp.parts)||cp.parts.length>cp.total||cp.parts.some(part=>!SHA.test(part.sectionHash)||Object.values(answersOf(part.answers)).some(value=>value.length>5000)))throw Error('Invalid source mapping checkpoint.');}
+ if(s.automaticGeneralization!==undefined&&s.automaticGeneralization!==true)throw Error('Invalid automatic generalization mode.');
  if(s.decisionDraft!==undefined&&(!s.source||!assess(s.answers).needsDecision||s.decisionDraft?.binding!==decisionResolution.binding(s.answers)))throw Error('Stale generalized decision draft.');
  if(s.source&&(!SHA.test(s.source.checksum)||!/^source-[a-f0-9]{64}\.(pdf|docx|xlsx)$/.test(s.source.attachment)||
   !s.source.attachment.startsWith('source-'+s.source.checksum+'.')||typeof s.source.name!=='string'))throw Error('Invalid source identity.');
@@ -204,17 +206,26 @@ function change(s,actor,action,payload={}){
    clearJiraPlan(next);next.archivedAt=now();next.archivedBy=actor;break;
   case 'upload':
    if(next.source)throw Error('This BR already has a source. Use Replace source document.');
-   next.source=payload.source;next.title=payload.source.name.slice(0,220);next.answers=answersOf();delete next.decisionDraft;invalidate(next);break;
+   next.source=payload.source;next.title=payload.source.name.slice(0,220);next.answers=answersOf();delete next.decisionDraft;delete next.mappingCheckpoint;invalidate(next);break;
   case 'replace-source':
    if(!next.source)throw Error('Upload a source first.');
    if(next.source.checksum===payload.source.checksum)throw Error('The replacement has identical bytes; existing BR is unchanged.');
    if((next.sourceHistory||[]).length>=50)throw Error('Source history limit reached; existing history preserved.');
    next.sourceHistory=[...(next.sourceHistory||[]),{...next.source,replacedAt:now(),replacedBy:actor}];
    next.source=payload.source;next.title=payload.source.name.slice(0,220);
-   next.answers=answersOf();delete next.decisionDraft;invalidate(next);break;
+   next.answers=answersOf();delete next.decisionDraft;delete next.mappingCheckpoint;invalidate(next);break;
+  case 'mapping-checkpoint':{
+   if(!next.source||next.review||next.requirements.length)throw Error('Source mapping is not editable.');
+   const {sourceChecksum,sectionHash,index,total,answers}=payload;
+   if(sourceChecksum!==next.source.checksum||!SHA.test(sectionHash)||!Number.isSafeInteger(total)||total<1||total>500||!Number.isSafeInteger(index)||index<0||index>=total)throw Error('Invalid source mapping checkpoint.');
+   const prior=next.mappingCheckpoint||{sourceChecksum,total,parts:[]};
+   if(prior.sourceChecksum!==sourceChecksum||prior.total!==total||prior.parts.length!==index)throw Error('Source mapping checkpoint changed; reopen the BR.');
+   const clean=answersOf(answers);if(Object.values(clean).some(value=>value.length>5000))throw Error('Invalid mapping section answer.');
+   next.mappingCheckpoint={sourceChecksum,total,parts:[...prior.parts,{sectionHash,answers:clean}]};break;
+  }
   case 'discovery':
    if(!next.source)throw Error('Upload a verified source first.');
-   next.answers=answersOf(payload.answers);delete next.decisionDraft;invalidate(next);break;
+   next.answers=answersOf(payload.answers);delete next.decisionDraft;delete next.mappingCheckpoint;invalidate(next);break;
   case 'generalize-decisions':{
    if(!next.source||!assess(next.answers).needsDecision)throw Error('No outstanding discovery decisions to generalize.');
    next.answers=answersOf(payload.answers);invalidate(next);delete next.decisionDraft;
@@ -234,7 +245,8 @@ function change(s,actor,action,payload={}){
   case 'generate':
    if(!next.review?.confirmed)throw Error('Confirm the current AI review first.');
    if(!decisionResolution.canDraft(next))throw Error('Resolve or generalize outstanding discovery decisions before generating requirements.');
-   next.requirements=assignRequirements(next,payload.requirements);clearJiraPlan(next);
+   if(next.requirements.length)throw Error('Generated requirements are already checkpointed.');
+   next.requirements=assignRequirements(next,payload.requirements);next.automaticGeneralization=true;clearJiraPlan(next);
    break;
   case 'prepare-jira':{
    const preview=jiraPreview.prepare(next);

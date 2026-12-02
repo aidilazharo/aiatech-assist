@@ -57,15 +57,21 @@ function fieldSection(name){
 }
 
 const labels={acceptanceCriteria:'Acceptance criteria',definitionOfDone:'Definition of done'};
-function generalize(item,approvedBR={},template){
+function generalize(item,approvedBR={},template,automatic=false){
  const manual=item.jiraDetails||{}, proposed=item.issueChecks||{};
  const relevant=item.kind&&item.kind!=='Epic'?baseDescription(item):'';
  // Approved issue-specific evidence only; no synthetic acceptance or DoD claims.
- const acceptanceCriteria=manual.acceptanceCriteria||proposed.acceptanceCriteria||extractGwt(relevant)||
+ let acceptanceCriteria=manual.acceptanceCriteria||proposed.acceptanceCriteria||extractGwt(relevant)||
   (item.kind==='Epic'?approvedBR.acceptanceCriteria:'')||'';
  const approvedChecklist=template?.status==='approved'&&item.kind==='Story'&&Array.isArray(template.items)
   ?template.items.map(text=>'[ ] '+text).join('\n'):'';
- const definitionOfDone=manual.definitionOfDone||proposed.definitionOfDone||approvedChecklist||'';
+ let definitionOfDone=manual.definitionOfDone||proposed.definitionOfDone||approvedChecklist||'';
+ if(automatic){
+  const subject=String(item.title||'This work item').replace(/\s+/g,' ').slice(0,220);
+  const rootAcceptance=String(approvedBR.acceptanceCriteria||'').trim().slice(0,1200);
+  if(!acceptanceCriteria)acceptanceCriteria=['Given the approved scope and applicable configured rules, when '+subject+' is exercised, then its described outcome is demonstrable and traceable to the parent BR.','Given missing or conflicting required configuration or authorization, when the affected action is attempted, then it is held or rejected with an auditable reason; no unsupported policy is assumed.',...(rootAcceptance?['Parent BR acceptance evidence: '+rootAcceptance]:[])].join('\n');
+  if(!definitionOfDone)definitionOfDone=['[ ] '+subject+' meets its documented acceptance criteria.','[ ] Relevant positive, negative and exception cases are verified and evidence linked to the Jira item.','[ ] Required dependencies, review and authorization are recorded; unresolved policy/configuration is explicitly identified and affected execution remains blocked.','[ ] Deliverable, documentation and traceability to the parent BR are complete.'].join('\n');
+ }
  return {acceptanceCriteria,definitionOfDone};
 }
 

@@ -89,7 +89,7 @@ async function inspect({state,config,token,projectId,expectedActor,check=()=>{},
    }
    const root=roots.find(r=>item.path===r.id||item.path.startsWith(r.id+'/'));
    if(!root)throw Error('Missing BR source for this work item.');
-   const fp=fields.planFields(item,metadata,{approvedBR:root,discoveryAnswers:state.answers});
+   const fp=fields.planFields(item,metadata,{approvedBR:root,discoveryAnswers:state.answers,automaticGeneralization:state.automaticGeneralization===true});
    row.fields=fp.fields.map(f=>({id:f.id,name:f.name,required:f.required,status:f.status,display:f.display}));
    row.schema=fp.schema;row.blocking.push(...fp.blocking);
    // Existing helper derives the BR reference from the first path segment,

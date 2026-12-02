@@ -16,7 +16,7 @@ function prepare(state){
  const roots=new Map(state.requirements.map(r=>[r.id,r]));
  const items=workflow.flattenApproved(rows).map(item=>{
   const root=[...roots.keys()].find(id=>item.path===id||item.path.startsWith(id+'/'));
-  const jiraDetails=details.generalize(item,roots.get(root)||{});
+  const jiraDetails=details.generalize(item,roots.get(root)||{},undefined,state.automaticGeneralization===true);
   return {...item,action:'create',jiraDetails,marker:'atgv-'+hash([state.projectId,item.path]).slice(0,24)};
  });
  const assessment=quality.assess(items,{});

@@ -57,7 +57,7 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
  await onPhase('Validate saved journal and reservations');
  const state=row.state,intent=intentModule.validate(state,state.publicationIntent),journal=journalModule.validate(intent,state.publicationJournal);
  if(intent.projectId!==projectId||intent.projectKey!==projectKey||intent.actor!==actor)throw Error('Publication target changed.');
- if(journal.items.some(i=>i.status==='in-flight'||i.status==='uncertain'))throw Error('A prior Jira write is uncertain. Reconcile its journal before retrying; no duplicate will be created.');
+ // An attempted create is reconciled by independently verified marker identity below; never blindly retry.
  const canonical=await verifyReservations(journal.assignments.map(a=>a.root));
  if(JSON.stringify(canonical)!==JSON.stringify(journal.assignments))throw Error('Shared BR reservations no longer match the journal.');
  await verify();
@@ -72,15 +72,16 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
  // Validate all mapped payloads before the first Jira create, including AC/DoD.
  for(let index=0;index<plan.items.length;index++){
   await verify();const item=plan.items[index],prepared=intent.items[index];
+  if(journal.items[index].status==='confirmed')continue;
   if(!cache.has(prepared.issueTypeId))cache.set(prepared.issueTypeId,await loadMetadata(config,token,{issueTypeId:prepared.issueTypeId}));
   const metadata=cache.get(prepared.issueTypeId),root=state.requirements.find(r=>item.path===r.id||item.path.startsWith(r.id+'/'));
   const assigned=journal.assignments.find(a=>a.root===root?.id);
   if(!root||!assigned)throw Error('Missing canonical BR number.');
-  const fp=fieldPlanner.planFields(item,metadata,{approvedBR:root,discoveryAnswers:state.answers});
+  const fp=fieldPlanner.planFields(item,metadata,{approvedBR:root,discoveryAnswers:state.answers,automaticGeneralization:state.automaticGeneralization===true});
   const fields=fp.fields.map(f=>({id:f.id,name:f.name,required:f.required,status:f.status,display:f.display}));
   if(fp.blocking.length||hash([fp.schema,fields])!==prepared.fieldSchemaHash)throw Error('Jira field metadata or values changed since preflight.');
   const translated={...item,path:item.path.replace(root.id,assigned.brId),title:item.title.replaceAll(root.id,assigned.brId),description:item.description.replaceAll(root.id,assigned.brId)};
-  const mapped=fieldPlanner.planFields(translated,metadata,{approvedBR:root,discoveryAnswers:state.answers});
+  const mapped=fieldPlanner.planFields(translated,metadata,{approvedBR:root,discoveryAnswers:state.answers,automaticGeneralization:state.automaticGeneralization===true});
   if(mapped.blocking.length||translated.title.length>254)throw Error('Published BR number or fields could not be mapped.');
   remote.safeExtraFields(mapped.extraFields,metadata);
   payloads.set(item.path,{summary:translated.title,description:mapped.description,issueType:prepared.issueType,
@@ -93,7 +94,7 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
   const issue=await request(site+'/rest/api/3/issue/'+encodeURIComponent(key)+'?fields=project,issuetype,parent,labels,reporter',auth);
   await verify();const f=issue?.fields,markers=Array.isArray(f?.labels)?f.labels.filter(x=>/^atgv-[a-f0-9]{24}$/.test(x)):[];
   if(issue?.key!==key||String(f?.project?.id)!==projectId||f?.project?.key!==projectKey||String(f?.issuetype?.id)!==entry.issueTypeId||f?.reporter?.accountId!==actor||String(f?.parent?.key||'')!==parentKey||markers.length!==1||markers[0]!==entry.marker)throw Error('Jira issue identity could not be independently verified.');
-  const expectedRole=payloads.get(entry.path)?.extraLabels?.[0];
+  const expectedRole=plan.items.find(item=>item.path===entry.path)?.roleLabel;
   if(expectedRole){
    const roleLabels=(f.labels||[]).filter(label=>typeof label==='string'&&/^atgv-role-/i.test(label));
    if(roleLabels.length!==1||roleLabels[0]!==expectedRole)throw Error('Jira responsible role could not be independently verified for '+key+'.');
@@ -102,7 +103,17 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
  };
  onProgress(completedRequirements(row.state).length,row.state.requirements.length);
  await onPhase('Check existing Jira markers');
- const pending=journal.items.filter(i=>i.status==='pending');
+ const unresolved=journal.items.filter(i=>['in-flight','uncertain'].includes(i.status));
+ if(unresolved.length){
+  const found=await readMarkers({request,site,auth,projectKey,projectId,markers:unresolved.map(i=>i.marker),check});
+  for(const entry of unresolved){
+   await verify();const matches=found.get(entry.marker)||[];
+   if(matches.length!==1)throw Error('Uncertain Jira write '+entry.path+' has no unique verified marker; no duplicate will be created.');
+   const parentKey=entry.parent?row.state.publicationJournal.items.find(i=>i.path===entry.parent)?.key:'';
+   row=await store.advancePublicationJournal(row.pageId,row.revision,{expectedActor:actor,action:'confirm',path:entry.path,attemptId:entry.attemptId,verifyIssue:()=>verifyIssue(matches[0].key,entry,parentKey)});
+  }
+ }
+ const pending=row.state.publicationJournal.items.filter(i=>i.status==='pending');
  if(pending.length){
   const matches=await readMarkers({request,site,auth,projectKey,projectId,markers:pending.map(i=>i.marker),check});
   if(pending.some(i=>matches.get(i.marker)?.length))throw Error('An existing marker requires reconciliation before publication.');
@@ -112,7 +123,7 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
   await verify();
   const current=row.state.publicationJournal.items.find(i=>i.path===initial.path),parentKey=current.parent?row.state.publicationJournal.items.find(i=>i.path===current.parent)?.key:'';
   if(current.parent&&!parentKey)throw Error('Parent Jira issue not verified.');
-  if(current.status==='confirmed'){await verifyIssue(current.key,current,parentKey);continue;}
+  if(current.status==='confirmed')continue;
   const attemptId=crypto.randomUUID(),path=current.path;
   row=await store.advancePublicationJournal(row.pageId,row.revision,{expectedActor:actor,action:'begin',path,attemptId});
   try{

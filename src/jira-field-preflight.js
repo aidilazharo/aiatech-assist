@@ -56,7 +56,7 @@ function planFields(item, metadata, context={}){
  if(!Array.isArray(metadata))throw Error('Jira did not return valid issue field metadata.');
  const fields=[],extraFields={},blocking=[],seen=new Set(),mappedSections=new Set();
  const existing=context.existing?.fields||{};
- const details=jiraDetails.generalize(item,context.approvedBR,context.template);
+ const details=jiraDetails.generalize(item,context.approvedBR,context.template,context.automaticGeneralization===true);
  const overrides=item.jiraDetails?.fieldValues||{};
  for(const raw of metadata){
   const id=String(raw?.id||''),name=String(raw?.name||id).slice(0,160);
@@ -100,6 +100,10 @@ function planFields(item, metadata, context={}){
       blocking.push(name+' ('+id+'): '+error.message);
      }else source=mapped.source+' needs a compatible Jira value';
     }
+   }
+   if(context.automaticGeneralization===true&&status==='not-available'&&!hasOld&&!hasDefault&&type==='string'&&!raw.allowedValues?.length){
+    const text='Provisional: '+name+' is not established by source evidence; apply verified project rules and hold affected execution until authorized configuration is available.';
+    try{value=fieldValues.encode(raw,text.slice(0,250));display=valueText(raw,value);source='Explicit conditional draft; not a verified business fact';status='planned';}catch{}
    }
    if(status==='not-available'&&!hasOld&&!hasDefault&&source==='Missing Jira value'){
     status='missing-evidence';

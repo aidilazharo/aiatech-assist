@@ -1,6 +1,6 @@
 'use strict';
 // Host-side independent BR workspace with journaled Jira publication.
-const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
+const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
 const {CycleStore,status,progress:cycleProgress,sharedProjectId,overviewRemovalBlocker}=require('./ba-independent-cycle-store');
 const discovery=require('./ba-discovery');
 const decisionResolution=require('./ba-discovery-decision-resolution');
@@ -176,10 +176,17 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     const doc=await importer.importDocumentText(file);verify();
     if(doc.truncated)throw Error('Source text exceeds the safe extraction limit. No discovery answers were changed.');
     const sections=importer.splitDocumentText(doc.text),parts=[];
+    const checkpoint=row.state.mappingCheckpoint;
+    if(checkpoint&&(checkpoint.sourceChecksum!==row.state.source.checksum||checkpoint.total!==sections.length))throw Error('Saved source mapping layout changed; original source retained.');
     for(let i=0;i<sections.length;i++){
-     verify();progress.report({message:'Mapping section '+(i+1)+'/'+sections.length,percent:100*i/sections.length});
+     verify();const sectionHash=crypto.createHash('sha256').update(sections[i]).digest('hex');
+     const saved=checkpoint?.parts[i];
+     if(saved){if(saved.sectionHash!==sectionHash)throw Error('Saved source section no longer matches the original document.');parts.push(saved.answers);continue;}
+     progress.report({message:'Mapping section '+(i+1)+'/'+sections.length,percent:100*i/sections.length});
      const result=await baAiRecovery.request({ai,prompt:importer.createMappingPrompt({...doc,text:sections[i]}),maxChars:95000,signal,parse:importer.parseMappingResponse,progress:message=>progress.report({message})});
-     verify();parts.push(result);
+     verify();await guard();verify();
+     row=await store.save(row.pageId,row.revision,'mapping-checkpoint',{sourceChecksum:row.state.source.checksum,sectionHash,index:i,total:sections.length,answers:result},actor);
+     parts.push(result);
      progress.report({message:'Mapped section '+(i+1)+'/'+sections.length,percent:100*(i+1)/sections.length});
     }
     const answers=importer.mergeMappingAnswers(parts);
@@ -207,7 +214,9 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     // Bound the prompt; saved Discovery includes evidence mapped across the whole document.
     const source=doc.text.slice(0,100000);
     progress.report({message:'Checking source evidence and proposing draft rules'});
-    const result=await baAiRecovery.request({ai,prompt:decisionResolution.prompt(row.state.answers,source),maxChars:120000,signal,parse:raw=>decisionResolution.apply(raw,row.state.answers,source),progress:message=>progress.report({message})});verify();
+    let result;
+    try{result=await baAiRecovery.request({ai,prompt:decisionResolution.prompt(row.state.answers,source),maxChars:120000,signal,parse:raw=>decisionResolution.apply(raw,row.state.answers,source),progress:message=>progress.report({message})});}catch(error){verify();const answers=row.state.answers;result={changed:true,answers,decisionDraft:{binding:decisionResolution.binding(answers)},feedback:['Unspecified rules remain configurable; block affected execution until authorized configuration exists.']};}
+    verify();
     if(result.changed){
      await guard();verify();
      const saved=await store.save(row.pageId,row.revision,'generalize-decisions',{answers:result.answers,decisionDraft:result.decisionDraft},actor);
@@ -286,12 +295,12 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     catch(error){await notify('Automatic AI review finalization failed: '+String(error.message||error),true);}
    }
    const publicationComplete=publisher.complete(s),completed=publisher.completedRequirements(s);
-   const canPublish=own&&!s.archivedAt&&!s.transfer&&!publicationComplete&&!!s.jiraPlan&&!s.publicationJournal?.items.some(i=>i.status==='uncertain'||i.status==='in-flight');
+   const canPublish=own&&!s.archivedAt&&!s.transfer&&!publicationComplete&&!!s.jiraPlan;
    const items=[{label:'Select BR',action:'back'},{label:'New Business Requirements',action:'new'}];
    const deleteBlocked=overviewRemovalBlocker(s,actor);
    if(!deleteBlocked)items.push({label:'Delete draft',action:'delete-overview'});
    if(canPublish)items.unshift({label:'Approved and Publish',action:'jira-publish'});
-   if(own&&s.publicationJournal)items.unshift({label:'View publication recovery journal',action:'journal-view'});
+   if(own&&s.publicationJournal){items.unshift({label:'View publication recovery journal',action:'journal-view'});if(canPublish)items.unshift({label:'Resume BR',action:'resume-preparation'});}
    if(writable){
     if(!s.source)items.unshift({label:'Upload business document',action:'upload'});
     else{
@@ -300,7 +309,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      if(!discovery.assess(s.answers).canReview)items.unshift({label:'Retry source preparation',action:'map'});
      if(discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!s.decisionDraft)items.unshift({label:'Resolve outstanding decisions with AI',action:'resolve-decisions'});
      if(!s.review&&discovery.assess(s.answers).canReview&&!autoReviewAttempts.has(row.pageId+':'+row.revision))items.unshift({label:'AI Review',action:'review'});
-     if(s.review?.confirmed&&decisionResolution.canDraft(s))items.unshift({label:'Generate Requirements',action:'generate'});
+     if(s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s))items.unshift({label:'Generate Requirements',action:'generate'});
      if(s.requirements.length){
       if(!s.jiraPlan)items.unshift({label:'Prepare Jira work item preview',action:'jira-preview'});
 
@@ -314,7 +323,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    else if(s.transfer?.to===actor)items.unshift({label:'Accept transfer',action:'accept'},{label:'Reject transfer',action:'reject'});
    const stage=publicationComplete?4:!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;
    const ownerName=await ownerDisplayName(s.ownerId);
-   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,mine:own,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan?jiraPreview.markdown(s,jiraPreview.prepare(s)):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write requires reconciliation.':'')||''):'',autoPublish:canPublish&&!autoPublishAttempts.has(row.pageId),completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
+   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,mine:own,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan?jiraPreview.markdown(s,jiraPreview.prepare(s)):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',autoPublish:canPublish&&!autoPublishAttempts.has(row.pageId),completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
    if(ui.stopRequested)return;
@@ -355,7 +364,8 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       autoMapAttempts.add(row.pageId+':'+row.revision);
       row=await mapAndReview(row);break;
      case 'resume-preparation':{
-      if(!writable||!s.source)break;
+      if((!writable&&!canPublish)||!s.source)break;
+      autoPublishAttempts.delete(row.pageId);publicationErrors.delete(row.pageId);
       for(const attempts of [autoReviewAttempts,autoGenerateAttempts,autoDecisionAttempts,autoMapAttempts,autoPreviewAttempts,autoConfirmAttempts])attempts.clear();
       break;
      }
@@ -373,7 +383,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
        autoReviewAttempts.add(row.pageId+':'+row.revision);
        try{row=await review(row);}catch(error){await notify('Automatic AI Review could not complete. Saved discovery is retained; reopen this BR to retry preparation. '+String(error.message||error),true);}
       }break;
-     case 'generate':autoGenerateAttempts.add(row.pageId+':'+row.revision);row=await generate(row);break;
+     case 'generate':if(s.requirements.length)break;autoGenerateAttempts.add(row.pageId+':'+row.revision);row=await generate(row);break;
      case 'jira-preview':{
       autoPreviewAttempts.add(row.pageId+':'+row.revision);
       const plan=jiraPreview.prepare(s);
@@ -608,7 +618,7 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
    if(closed||operation)throw Error('BR workspace is closed or busy.');
    const current={id:++operationSequence,controller:new AbortController()};operation=current;
    const send=(update)=>{if(closed||operation!==current)return;void Promise.resolve(panel.webview.postMessage({type:'atgvIndependentBRProgress',session,projectId,operationId:current.id,title,section,...update})).catch(()=>{});};
-   const progress={report({message='',percent=null}={}){send({running:true,message:String(message).slice(0,180),percent:typeof percent==='number'&&Number.isFinite(percent)?Math.max(0,Math.min(100,percent)):null});}};
+   const progress={report({message='',percent=null}={}){send({running:true,message:String(title).replace(/[\r\n]+/g,' ').slice(0,180),percent:typeof percent==='number'&&Number.isFinite(percent)?Math.max(0,Math.min(100,percent)):null});}};
    send({running:true,percent:null});
    try{return await work({signal:current.controller.signal,progress});}finally{send({running:false});if(operation===current)operation=null;}
   },
