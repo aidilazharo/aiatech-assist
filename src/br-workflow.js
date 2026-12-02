@@ -555,15 +555,19 @@ function exclusiveBRSourceEntries(register,ids){
  return found;
 }
 async function forceDeleteBusinessRequirement(registry,id,revision,{brId,actor='Business Analyst',expectedJiraKeys,remoteDeletionJobId=''}={}){
- if(!/^BR-[0-9]+$/.test(String(brId||'')))throw Error('Invalid BR identifier.');
+ return forceDeleteBusinessRequirements(registry,id,revision,{brIds:[brId],actor,expectedJiraKeys,remoteDeletionJobId});
+}
+// Delete an explicitly reviewed set in one register transaction.
+async function forceDeleteBusinessRequirements(registry,id,revision,{brIds,actor='Business Analyst',expectedJiraKeys,remoteDeletionJobId=''}={}){
+ const ids=[...new Set(Array.isArray(brIds)?brIds:[])].sort();
+ if(!ids.length||ids.length>100||ids.some(brId=>!/^BR-[0-9]+$/.test(String(brId||''))))throw Error('Invalid BR identifiers.');
  if(!Array.isArray(expectedJiraKeys))throw Error('Confirm the linked Jira issue list before deleting this BR.');
  return write(registry,id,revision,next=>{
-  const br=next.brs.find(item=>item.id===brId);
-  if(!br)throw Error('Business Requirement no longer exists. Refresh and retry.');
-  const actual=[...new Set([...Object.entries(next.synced||{}),...Object.entries(next.roleTaskMappings||{})].filter(([key,item])=>(key===brId||key.startsWith(brId+'/'))&&item?.key).map(([,item])=>item.key))].sort();
+  if(ids.some(brId=>!next.brs.some(item=>item.id===brId)))throw Error('Business Requirement no longer exists. Refresh and retry.');
+  const actual=[...new Set([...Object.entries(next.synced||{}),...Object.entries(next.roleTaskMappings||{})].filter(([key,item])=>ids.some(brId=>key===brId||key.startsWith(brId+'/'))&&item?.key).map(([,item])=>item.key))].sort();
   if(JSON.stringify(actual)!==JSON.stringify([...new Set(expectedJiraKeys)].sort()))throw Error('Linked Jira issues changed. Refresh and confirm deletion again.');
-  const exclusive=exclusiveBRSourceEntries(next,[brId]);
-  deleteBRRecords(next,[brId],{actor,reason:'Published BR force-deleted explicitly',remoteDeletionJobId});
+  const exclusive=exclusiveBRSourceEntries(next,ids);
+  deleteBRRecords(next,ids,{actor,reason:'Published BR force-deleted explicitly',remoteDeletionJobId});
   if(!next.sourceDocuments.length&&!next.brs.some(br=>!br.archivedFromRestart&&br.status!=='retired'))next.restartPending=false;
   if(exclusive.length){
     const digests=new Set(exclusive.map(item=>item.digest));
@@ -577,7 +581,7 @@ async function forceDeleteBusinessRequirement(registry,id,revision,{brId,actor='
       next.importName='';next.importDigest='';next.discoveryRevision='';next.reviewRevision='';next.reviewText='';
       if(!next.brs.some(br=>!br.archivedFromRestart&&br.status!=='retired'))next.restartPending=false;
     }
-    event(next,'exclusive-br-sources-deleted',{brId,digests:[...digests],actor:String(actor).slice(0,120)});
+    event(next,'exclusive-br-sources-deleted',{brId:ids.length===1?ids[0]:'',brIds:ids,digests:[...digests],actor:String(actor).slice(0,120)});
   }
  });
 }
@@ -1903,4 +1907,4 @@ async function finishChangeRequest(registry,id,revision,{paths,actor}){
   }
  });
 }
-module.exports={projectPreparedJira,renumberDrafts,changedPublishedBRs,approvePreparedJira,saveSourceArtifact,sourceReviewFindings,discoveryTargetScope,reconcileDiscoveryTargets,startOrRestart,repairRestart,linkJiraChangeRequest,recordAIChangeImpact,recordJiraWorkHistory,createChangeRequest,decideChangeRequest,finishChangeRequest,write,sourceLifecycle,archiveSource,restoreSource,forceDeleteArchivedSource,forceDeleteActiveSource,forceDeleteBusinessRequirement,exclusiveBRSourceEntries,discardEmptyIncompleteCycle,inProgressDeletionImpact,forceDeleteInProgressCycle,sourceDeletionImpact,activeSourceDeletionImpact,removeBRExports,sourceRemovalImpact,reviewSourceConflict,resolveDiscoveryProposal,recordRoleDocumentImpact,decideRoleDocumentImpact,endorse,clearDependencyImpact,changeEngine,propose,decideProposal,rejectConflictingProposals,proposalConflicts,recordLinkedJiraStatus,recordInboundJira,reviewInboundJira,reconcileRevertedJira,reconcileApprovedJira,load,imported,addSources,removeSource,selectSources,completeSourceMapping,commitSourceMapping,repairPendingExports,discoverySaved,reviewed,skipReview,confirmReview,generated,repairRequirementText,beginRevision,edit,approve,retire,keep,plan,saveJiraIssueDetails,approveRetirements,beginOperation,markAttempt,recorded,reconcileExistingJira,parseGenerated,promptForGeneration,validateProposal,flattenApproved,asMarkdown,normalizedContent,matchScore};
+module.exports={projectPreparedJira,renumberDrafts,changedPublishedBRs,approvePreparedJira,saveSourceArtifact,sourceReviewFindings,discoveryTargetScope,reconcileDiscoveryTargets,startOrRestart,repairRestart,linkJiraChangeRequest,recordAIChangeImpact,recordJiraWorkHistory,createChangeRequest,decideChangeRequest,finishChangeRequest,write,sourceLifecycle,archiveSource,restoreSource,forceDeleteArchivedSource,forceDeleteActiveSource,forceDeleteBusinessRequirement,forceDeleteBusinessRequirements,exclusiveBRSourceEntries,discardEmptyIncompleteCycle,inProgressDeletionImpact,forceDeleteInProgressCycle,sourceDeletionImpact,activeSourceDeletionImpact,removeBRExports,sourceRemovalImpact,reviewSourceConflict,resolveDiscoveryProposal,recordRoleDocumentImpact,decideRoleDocumentImpact,endorse,clearDependencyImpact,changeEngine,propose,decideProposal,rejectConflictingProposals,proposalConflicts,recordLinkedJiraStatus,recordInboundJira,reviewInboundJira,reconcileRevertedJira,reconcileApprovedJira,load,imported,addSources,removeSource,selectSources,completeSourceMapping,commitSourceMapping,repairPendingExports,discoverySaved,reviewed,skipReview,confirmReview,generated,repairRequirementText,beginRevision,edit,approve,retire,keep,plan,saveJiraIssueDetails,approveRetirements,beginOperation,markAttempt,recorded,reconcileExistingJira,parseGenerated,promptForGeneration,validateProposal,flattenApproved,asMarkdown,normalizedContent,matchScore};
