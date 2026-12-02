@@ -9954,7 +9954,7 @@ window.addEventListener('message',event=>{
    if(msg.projectId===activeId&&msg.roleId==='software-developer'&&developerPartialPending&&msg.brId===developerPartialBr){
      developerPartialPending=false;
      if(msg.error||!msg.key){$('developerPartialStatus').textContent=msg.error||'No ready task. Waiting for prerequisites.';renderDeveloperBrStages();}
-     else if(selectedRole==='software-developer'&&developerBrSelected===msg.brId){developerPartialKey=msg.key;developerSelectedTicket=msg.key;developerAiBusy=true;$('developerPartialStatus').textContent='Preparing AI development for ready task '+msg.key+' only. Blocked tasks are excluded.';renderDeveloperBrStages();send('devCopilotStart',{key:msg.key});}
+     else if(selectedRole==='software-developer'&&developerBrSelected===msg.brId){developerPartialKey=msg.key;developerSelectedTicket=msg.key;developerAiBusy=true;$('developerPartialStatus').textContent='Preparing AI development for ready task '+msg.key+' only. Blocked tasks are excluded.';renderDeveloperBrStages();send('devCopilotStart',{key:msg.key,partialBr:true});}
      return;
    }
    if(msg.projectId===activeId&&msg.roleId===selectedRole){
@@ -10013,6 +10013,12 @@ window.addEventListener('message',event=>{
   if(msg.operation==='test')devSetStep('devStepTestStatus',value.passed===true?'Unit tests passed':value.passed===false?'Unit tests failed':'Test result requires review');
  }
  onDeveloperBrMessage(msg);
+ if(msg.type==='devCopilotPartialProgress'&&msg.projectId===activeId&&msg.value?.key===developerPartialKey&&developerPartialBr===developerBrSelected){$('developerPartialStatus').textContent=msg.value.message;}
+ if(msg.type==='devCopilotPartialResult'&&msg.projectId===activeId&&msg.value?.key===developerPartialKey&&developerPartialBr===developerBrSelected){
+   developerAiBusy=false;$('developerPartialStatus').textContent=msg.value.message;
+   $('developerPartialOutput').textContent=[msg.value.branch,msg.value.root,...(msg.value.files||[]),...(msg.value.evidence||[]).map(row=>(row.passed?'PASS ':'FAIL ')+row.operation+' '+(row.target||'')+(row.passed?'':'\n'+row.logs))].filter(Boolean).join('\n');
+   $('developerPartialOutput').classList.remove('hidden');renderDeveloperBrStages();loadRoleJiraIssues(true);
+ }
  if(msg.type==='devCopilotAI'&&msg.value?.key===developerPartialKey&&developerPartialBr===developerBrSelected){$('developerPartialOutput').textContent=String(msg.value?.text||'');$('developerPartialOutput').classList.remove('hidden');$('developerPartialStatus').textContent='Ready task '+developerPartialKey+' · AI implementation proposal (not completed in Jira).';}
  if(msg.type==='devCopilotAI'&&msg.value?.key===developerSelectedTicket){
    const proposal=msg.value;
