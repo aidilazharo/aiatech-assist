@@ -4834,8 +4834,10 @@ function applyFocusedRoleLayout(roleId){
  const work=$('workView');
  const focused=roleId!=='business-analyst'&&roleId!=='software-developer';
  const jiraRole=!!roleId;
- // BA/PM already have the full project register; other roles receive a focused related-work view.
- const showRelated=!!roleId&&!['business-analyst','project-manager'].includes(roleId),roleWork=$('roleJiraWork');
+ // Retire the generic Jira Issues · My Work table for every role. The
+ // hidden compatibility container is never mounted during role navigation;
+ // live inventory remains available to role-specific selectors and workflows.
+ const showRelated=false,roleWork=$('roleJiraWork');
  roleWork.hidden=!showRelated;roleWork.inert=!showRelated;roleWork.setAttribute('aria-hidden',String(!showRelated));roleWork.classList.toggle('hidden',!showRelated);
  $('developerTaskDashboard').classList.toggle('hidden',roleId!=='software-developer');
  $('uxDesignWorkspace').classList.toggle('hidden',roleId!=='ux-designer');
