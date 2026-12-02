@@ -838,8 +838,9 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
 #roleStepButtons .role-circle-step::after{top:calc(2px + (var(--atgv-step-diameter) - var(--atgv-step-connector))/2)!important;left:calc(50% + var(--atgv-step-diameter)/2)!important;right:calc(-50% + var(--atgv-step-diameter)/2)!important;height:var(--atgv-step-connector)!important}
 .ba-auto-steps{--atgv-step-gap:10px;gap:var(--atgv-step-gap)!important}
 .ba-auto-steps li:not(:last-child)::after{top:calc((var(--atgv-step-diameter) - var(--atgv-step-connector))/2)!important;left:calc(50% + var(--atgv-step-diameter)/2)!important;width:calc(100% + var(--atgv-step-gap) - var(--atgv-step-diameter))!important;height:var(--atgv-step-connector)!important}
-#discoveryView .discovery-workflow::before,#discoveryView .discovery-workflow::after,#planningView .design-milestone-list::before,#planningView .design-milestone-list::after{height:var(--atgv-step-connector)!important}
-#workView .ux-design-workflow::before{top:calc(var(--atgv-step-diameter)/2 - 1px)!important;height:var(--atgv-step-connector)!important}
+#discoveryView .discovery-workflow::before,#discoveryView .discovery-workflow::after,#planningView .design-milestone-list::before,#planningView .design-milestone-list::after{height:var(--atgv-step-connector)!important;top:calc(10px + (var(--atgv-step-diameter) - var(--atgv-step-connector))/2)!important}
+#discoveryView .ba-detailed-steps .discovery-workflow::before,#discoveryView .ba-detailed-steps .discovery-workflow::after{top:calc(14px + (var(--atgv-step-diameter) - var(--atgv-step-connector))/2)!important}
+#workView .ux-design-workflow::before,#workView.role-ux-designer .ux-design-workflow::before{display:block;top:calc(var(--atgv-step-diameter)/2 - 1px)!important;height:var(--atgv-step-connector)!important;left:calc(100% / 12);right:calc(100% / 12)}
 #workView .developer-br-steps{--atgv-tdd-circle:var(--atgv-step-diameter);grid-template-columns:repeat(9,minmax(calc(var(--atgv-step-ring) + 8px),1fr))!important;overflow-x:auto!important;padding-block:8px 5px;scrollbar-width:thin}
 #workView .developer-br-stage .developer-br-orbit{display:none!important;animation:none!important}
 /* Remove legacy ready/manual/review animations; the only moving object is an
@@ -872,6 +873,7 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
 .atgv-stack-ring strong,.atgv-scan-ring strong{font-size:var(--atgv-step-label)}
 :is(.atgv-startup-stack,.atgv-permission-step)[data-progress-state="running"] .atgv-stack-ring::after{inset:calc((var(--atgv-step-diameter) - var(--atgv-step-ring))/2)}
 @media(prefers-reduced-motion:reduce){
+ :root{--atgv-step-duration:0s}
  .ba-auto-steps li>span::before,#discoveryView .workflow-step .milestone-circle::after,
  #workView .ux-workflow-number::after,#roleStepButtons .role-circle-step-marker::after,
  #planningView .milestone-circle::after,.atgv-stack-ring::after,
