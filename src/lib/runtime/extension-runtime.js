@@ -64,7 +64,7 @@ const brRoleOwnership=require('../../br-role-ownership');
 
 const livePublishedBR=require('../../live-published-br');
 const publishedMemory=new Map();
-async function refreshPublishedRoleRegister(projectId,{config,token,register,items,complete=true,accountId='',targetEpic='',repairRoles=false}={}){
+async function refreshPublishedRoleRegister(projectId,{config,token,register,items,complete=true,accountId='',targetEpic='',repairRoles=false,repairRoleLimit=80}={}){
  if(activeProject?.id!==projectId||openingOffline)throw Error('Open the connected project before reading published BRs.');
  config=config||effectiveConfig(activeProject);token=token||await getAtlassianToken(activeProject);
  if(!token)throw Error('Connect Jira to read current published Business Requirements.');
@@ -93,7 +93,7 @@ async function refreshPublishedRoleRegister(projectId,{config,token,register,ite
  if(repairRoles&&!historicalRoleRepairFlights.has(memoryKey)){
   historicalRoleRepairFlights.add(memoryKey);
   try{
-   const repaired=await historicalRoleRepair.repair({items,register,projectKey,verifyMarker,offset:historicalRoleRepairOffsets.get(memoryKey)||0,shouldContinue:()=>activeProject?.id===projectId&&!openingOffline,
+   const repaired=await historicalRoleRepair.repair({items,register,projectKey,verifyMarker,limit:repairRoleLimit,offset:repairRoleLimit>80?0:historicalRoleRepairOffsets.get(memoryKey)||0,shouldContinue:()=>activeProject?.id===projectId&&!openingOffline,
     canEdit:async()=>{const p=await requestJson(site+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+'&permissions=EDIT_ISSUES',auth);return p?.permissions?.EDIT_ISSUES?.havePermission===true;},
     readIssue:key=>requestJson(site+'/rest/api/3/issue/'+encodeURIComponent(key)+'?fields=project,issuetype,parent,labels,updated,summary,description,assignee,status',auth),
     updateLabels:(key,ops)=>requestJson(site+'/rest/api/3/issue/'+encodeURIComponent(key),{...auth,method:'PUT',data:{update:{labels:ops}}}),
@@ -7879,6 +7879,7 @@ async function runBACompletionOrder({projectId,requestId,automatic=false,publish
         if(!self?.accountId||!pmJiraAssignment.rosterCandidates(roster.rows,require('../../my-work-role-prompts').ROLES['business-analyst'].name).some(u=>u.accountId===self.accountId))throw Error('Verified Business Analyst membership is required.');
         if(automatic&&(!publishedJournal?.items?.length||publishedJournal.projectKey!==projectKey||publishedJournal.items.some(item=>item.status!=='confirmed'||!item.key||!item.marker)))throw Error('A fully confirmed Jira publication journal is required for automatic order review.');
         let rows=await order.liveRows(config,token);check();
+        if(rows.length>500)throw Error('More than 500 Jira items; review completion order in controlled batches before retrying.');
         // Only an explicit BA button click resets work ownership, never automatic post-publication review.
         const resetAssignments=!automatic;
         const resetTargets=items=>items.filter(row=>order.tracked(row)&&row.assigneeId);
@@ -7940,6 +7941,16 @@ async function runBACompletionOrder({projectId,requestId,automatic=false,publish
           const remaining=order.scopeIndex(rows).errors;
           for(const [key,reason] of remaining)report('Unresolved Jira BR traceability: '+key+' — '+reason);
           await progress('analysis','Verified '+repaired.repaired+' Jira BR traceability repairs; '+remaining.size+' unresolved');
+        }
+        if(!automatic){
+          await progress('analysis','Repairing historical BR and Jira item roles across the project');
+          const recovered=await refreshPublishedRoleRegister(projectId,{config,token,items:rows,repairRoles:true,repairRoleLimit:500});check();
+          for(const warning of recovered.warnings||[])report('Project-wide BR repair: '+warning);
+          rows=await order.liveRows(config,token);check();
+          await progress('analysis','Repairing duplicate, missing and legacy BR order labels');
+          const repaired=await order.repairMissingOrder(config,token,rows,{shouldContinue:()=>activeProject?.id===projectId&&activationEpoch===epoch,report,ask:automaticOrderProposal});
+          rows=repaired.rows;check();
+          await progress('analysis','Verified '+repaired.repaired+' historical order repairs; reviewing all remaining items and dependencies');
         }
         const missing=rows.filter(order.needsLabel),orderContext=order.planContext(rows);
         if(!missing.length)order.validatePlan(rows,[]);
@@ -10776,6 +10787,29 @@ async function handleDashboardMessage(msg){
           if(log.running&&developerBRServer.insideWorktree(run.worktree,log.cwd))await developerGit.stopLocal();
           await dashboard?.webview.postMessage({type:'developerBrFailed',projectId,brId:run.brId,stage:run.status,message:String(error.message||error).slice(0,1250),files:run.files,evidence:run.evidence,worktree:run.worktree,branch:run.branch,serverLogs:error.serverLogs||log.logs.slice(-6500),canRetry:true});
         }finally{if(developerBrRun===run)developerBrRun=null;}
+        break;
+      }
+      case 'developerBrSendDiagnostics':{
+        requireOpened();requireOnline();
+        const projectId=activeProject.id,brId=String(msg.brId||'');
+        if(!/^BR-\d{1,6}$/.test(brId))throw Error('Select a valid Business Requirement before sending diagnostics.');
+        const stored=await developerTdd.loadRecord(context.globalStorageUri.fsPath,projectId,brId);
+        const active=developerBrRun?.projectId===projectId&&developerBrRun.brId===brId?developerBrRun
+          :developerBrLast?.projectId===projectId&&developerBrLast.brId===brId?developerBrLast:null;
+        if(activeProject?.id!==projectId)throw Error('Project changed before sending diagnostics.');
+        if(!stored&&!active)throw Error('No TDD diagnostic record is available for this BR. Start Development first.');
+        const reporter=require('../../github-user-issue-reporter');
+        const observed=String(active?.failureMessage||stored?.lastError||'Developer diagnostic report requested.').slice(0,3000);
+        const issue=await selfImprovementManager.store.add({category:'error',target:'extension',screen:'developer',title:'Developer diagnostic report',observed});
+        // Send only allowlisted metadata to the canonical repository; retain evidence locally.
+        try{
+          const receipt=await reporter.submit(issue,{getToken:()=>githubIssueAccessToken({interactive:false}),repositories:['aidilazharo/aiatech-assist']});
+          await selfImprovementManager.store.update(issue.id,{githubSubmission:{status:'submitted',...receipt}}).catch(error=>report('Diagnostic receipt could not be saved: '+String(error.message||error).slice(0,150)));
+          await dashboard?.webview.postMessage({type:'developerBrDiagnosticSent',projectId,brId,message:'Diagnostics sent to GitHub issue #'+receipt.number+'.',url:receipt.url});
+        }catch(error){
+          await selfImprovementManager.store.update(issue.id,{githubSubmission:{status:error.uncertain?'uncertain':'pending'}}).catch(()=>{});
+          await dashboard?.webview.postMessage({type:'developerBrDiagnosticSent',projectId,brId,error:true,uncertain:error.uncertain===true,message:String(error.message||error)});
+        }
         break;
       }
       case 'developerBrDownloadDiagnostics':{
