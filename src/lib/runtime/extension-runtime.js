@@ -6724,11 +6724,13 @@ async function assignedUatScope(projectId,scope,{claim=false}={}){
  const brId=ownership.fromKey(register,key),br=developerBR.approvedBr(register,brId);
  return {key,issue,self,brId,br};
 }
-async function runDeveloperDraftPreview(brId,{initial=false}={}){
+async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false}={}){
  requireOpened();
  if(developerBrRun)throw Error('A development run is already active. Stop it before starting an untested preview.');
  const projectId=activeProject.id,project=await registry.read(projectId);
  const draft=require('../../developer-preview-mode');if(!initial)draft.requireAllowed(project);
+ const outputRoot=aiRoot(),preOutput=require('../../project-predevelopment-output');
+ let output=null;
  const approval=require('../../architect-stack-approval').requireDeveloperApproval(project);
  const register=await currentPublishedRoleRegister(projectId);
  const br=developerBR.approvedBr(register,brId),publication=draft.publicationIdentity(register,brId);
@@ -6751,8 +6753,9 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
  const check=()=>{if(abort.signal.aborted||activeProject?.id!==projectId)throw Error('Draft preview stopped or project changed.');};
  const progress=async(stage,message,extra={})=>{check();await dashboard?.webview.postMessage({type:'developerBrProgress',projectId,brId,stage,message,previewOnly:true,initial,...extra});};
  try{
-  const handoff=await loadCurrentDeveloperHandoff(projectId,register,brId,br.approvedRevision,config,token);
+  let handoff=await loadCurrentDeveloperHandoff(projectId,register,brId,br.approvedRevision,config,token);
   const design=draft.requireApprovedHandoff(handoff);
+  if(preDevelopment){output=await preOutput.begin(outputRoot,brId,br.approvedRevision,handoff);handoff=output.handoff;run.preDevelopment=true;run.outputDir=output.dir;}
   const approvedHandoffDigest=atgvJobHash(handoff);
   const revalidatePublication=async()=>{
    check();
@@ -6916,11 +6919,14 @@ async function runDeveloperDraftPreview(brId,{initial=false}={}){
    run.checkpoint=await developerTdd.captureCheckpoint(run.worktree,run.files);
    run.status='initial-ready';run.initialSourceScan={tracked:initialScan.paths.length,scanned:initialScan.scanned,oversized:initialScan.skipped.length};developerBrLast={...run,abort:null};
    await context.workspaceState.update('developer.initial.'+projectId+'.'+brId,developerBrLast);
-   await progress('initial-ready','Initial implementation ready. Run Application before TDD; no tests or build have run.',{initial:true,files:run.files,worktree:run.worktree,branch:run.branch,summary:run.summary});return;
+   if(!preDevelopment){await progress('initial-ready','Initial implementation ready. Run Application before TDD; no tests or build have run.',{initial:true,files:run.files,worktree:run.worktree,branch:run.branch,summary:run.summary});return;}
+   await progress('local','Saving combined prototype and application source to project artifacts/output (untested).');
+   await preOutput.saveApplication(outputRoot,output,run,check);
   }
   run.previewSourceReady=true;
   await launchUntestedDraftServer(run,project,progress,check);
-  try{if(run.previewUrl)await vscode.env.openExternal(vscode.Uri.parse(run.previewUrl));}catch(error){report('Draft preview browser: '+error.message);}
+  if(preDevelopment)await preOutput.markRunning(outputRoot,output,run);
+  try{if(run.previewUrl)await vscode.env.openExternal(vscode.Uri.parse(run.previewUrl));if(preDevelopment&&run.apiUrl&&developerBRServer.localhostUrl(run.apiUrl))await vscode.env.openExternal(vscode.Uri.parse(run.apiUrl));}catch(error){report('Draft preview browser: '+error.message);}
  }catch(error){
   run.status=abort.signal.aborted?'stopped':'failed';run.failureMessage=String(error.message||error);developerBrLast={...run,abort:null};
   const logs=developerGit.localLogs();
@@ -9097,6 +9103,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const wire=await uxTicketDesigns.save(root,key,'wireframe',validatedWireframe,priorWireframe.revision,{...meta,actor:meta.designer});
           const mock=await uxTicketDesigns.save(root,key,'mockup',validatedMockup,priorMockup.revision,{...meta,actor:meta.designer});
           const result=await uxDesignPipeline.generate(root,key,{flow,wireframe:wire.design,mockup:mock.design},prior.revision,{...meta,wireframeRevision:wire.revision,mockupRevision:mock.revision});
+          await require('../../project-predevelopment-output').savePrototype(root,result);
           await dashboard?.webview.postMessage({type:'uxDesignLoaded',projectId,value:wire});
           await dashboard?.webview.postMessage({type:'uxDesignLoaded',projectId,value:mock});
           await dashboard?.webview.postMessage({type:'uxPipelineLoaded',projectId,key,value:result,generated:true});
@@ -9206,6 +9213,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         if(activeProject?.id!==projectId)throw Error('Project changed during design review.');
         const result=await uxDesignPipeline.decide(aiRoot(),key,decision,msg.expectedRevision,self.displayName||self.accountId,msg.reason||'');
         const projectUX=require('../../project-ux-prototype');
+        await require('../../project-predevelopment-output').savePrototype(aiRoot(),result);
         if(decision==='approved'){
          if(result.sourceBrId){
           try{await sharedUXStore(projectId,config,token).write(shared.binding(roleRegister,result.sourceBrId),shared.payload(result,roleRegister,result.sourceBrId,self.accountId));}
@@ -10999,7 +11007,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         await dashboard?.webview.postMessage({type:'developerBrRecoveryInfo',projectId:activeProject.id,brId,value:{available:!!failed&&validRevision&&!!record?.checkpoint,criterion:failed?.id||record?.lastFailedCriterion||'',jiraKey:recoveryJiraKeys.has(failed?.jiraKey)?failed.jiraKey:'',epicJiraKey:recoveryEpic,retryCount:Number(record?.retryCount)||0,issueStats:developerTdd.summarizeIssueLedger(Array.isArray(record?.issueLedger)?record.issueLedger:developerTdd.mergeIssueLedger([],record?.repairHistory)),model:record?.model||'',modelHistory:(record?.modelHistory||[]).slice(-15),canRestart:!!failed,events,lastError:String(record?.lastError||'').slice(0,1600),requiresNewRevision:!!failed&&!validRevision}});
         break;
       }
-      case 'developerBrPreviewDraft':{const outcome=await runDeveloperDraftPreview(String(msg.brId||''),{initial:msg.initial===true});if(outcome?.error)atgvJobError=outcome.error;break;}
+      case 'developerBrPreviewDraft':{const outcome=await runDeveloperDraftPreview(String(msg.brId||''),{initial:msg.initial===true||msg.preDevelopment===true,preDevelopment:msg.preDevelopment===true});if(outcome?.error)atgvJobError=outcome.error;break;}
       case 'developerBrRun':{
         const restartFresh=msg.restartFresh===true;
         if(restartFresh){

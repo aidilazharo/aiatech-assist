@@ -4270,6 +4270,8 @@ function renderDeveloperBrStages(){
  const partial=developerPartialScope();
  if(partial&&!processing&&!developerBrDone)start.textContent='▶ Start Ready Development';
  start.disabled=!developerBrSelected||developerBrStopping||developerBrAssignmentBusy||developerPartialPending||developerAiBusy||(!processing&&(developerBrServerBusy||!ownsScope));
+ const pre=typeof document!=='undefined'?document.getElementById('developerBrPreDevelopment'):null;
+ if(pre)pre.disabled=!developerBrSelected||developerBrBusy||developerBrDone||developerBrServerRunning||developerBrServerBusy||developerBrStopping||developerBrAssignmentBusy||developerPartialPending||developerAiBusy||!ownsScope||!!partial;
  start.classList.toggle('is-stopping',developerBrStopping);
  start.classList.toggle('is-running',processing&&!developerBrStopping);
  start.title=processing?'Stop the current AI development process':!roleJiraLoaded||roleJiraProject!==activeId?'Refresh Jira tasks to verify Developer ownership.':!ownsScope?'Developer tasks must be available and their prerequisites complete before starting.':(typeof developerBrRecovery!=='undefined'&&developerBrRecovery?.available)?'Resume from the failed criterion using persisted repair history and the currently selected AI model':developerBrDone?'Review required acceptance and delivery evidence':initialMode&&initialReady?'Run the initial application or begin TDD after runtime readiness':'Start initial implementation without tests; delivery stays locked until TDD and verification';
@@ -4437,6 +4439,12 @@ $('developerBrStart').addEventListener('click',()=>{
  if(tdd){startDeveloperRecoverySession();$('developerBrStatus').textContent='Checking approved BR and starting TDD…';renderDeveloperBrStages();send('developerBrRun',{brId:developerBrSelected,fromInitial});}
  else{developerBrInitial=true;developerBrPreviewOnly=true;$('developerBrStatus').textContent='Implementing initial development without tests or production build…';renderDeveloperBrStages();send('developerBrPreviewDraft',{brId:developerBrSelected,initial:true});}
 });
+$('developerBrPreDevelopment').addEventListener('click',()=>{
+ if($('developerBrPreDevelopment').disabled||!developerBrSelected)return;
+ resetDeveloperBr('analyze');developerBrBusy=true;developerBrStage='analyze';developerBrInitial=true;developerBrPreviewOnly=true;
+ $('developerBrStatus').textContent='Generating frontend and backend from approved UI/UX output; tests and build skipped.';
+ renderDeveloperBrStages();send('developerBrPreviewDraft',{brId:developerBrSelected,initial:true,preDevelopment:true});
+});
 $('developerBrStop').addEventListener('click',stopDeveloperBr);
 $('developerBrServerToggle').addEventListener('click',()=>{
  if(developerBrBusy||developerBrServerBusy||!developerBrSelected)return;
@@ -4518,7 +4526,7 @@ ${row.message||''}`).join('\n\n')||info.lastError||'No repair attempts recorded.
   if(Number.isInteger(msg.cycleTotal)&&msg.cycleTotal>0){developerBrCycleIndex=Number(msg.cycleIndex)||0;developerBrCycleTotal=msg.cycleTotal;}
   if(msg.previewOnly===true)developerBrPreviewOnly=true;
   if(msg.initial===true)developerBrInitial=true;
-  if(msg.stage==='initial-ready')developerBrInitialReady=true;
+  if(msg.stage==='initial-ready'||msg.stage==='complete'&&msg.initial===true)developerBrInitialReady=true;
  if(developerBrPreviewOnly){
    // Backend preview events track real work without pretending TDD gates ran.
    const phase=msg.stage==='code'?'plan':msg.stage==='complete'?'verify':msg.stage;

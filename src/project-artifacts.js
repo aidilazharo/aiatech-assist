@@ -31,7 +31,7 @@ async function ensure(root,roles=[]){
  root=path.resolve(root);const parent=await stat(root);
  if(!parent?.isDirectory()||parent.isSymbolicLink())throw Error('Verified project directory required.');
  const base=path.join(root,'artifacts');await normalDir(base);
- for(const folder of ['logs','roles','context','content','references','generated','evidence','private'])await normalDir(path.join(base,folder));
+ for(const folder of ['logs','roles','context','content','references','generated','evidence','private','output'])await normalDir(path.join(base,folder));
  for(const role of new Set([...ROLES,...roles.map(roleId)]))await normalDir(path.join(base,'roles',role));
  const ignore=path.join(base,'.gitignore');
  if(!await stat(ignore))await fs.writeFile(ignore,'*\n!.gitignore\n',{flag:'wx',mode:0o600}).catch(e=>{if(e.code!=='EEXIST')throw e;});
