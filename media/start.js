@@ -4204,6 +4204,8 @@ function renderDeveloperBrAssignment(){
 }
 function updateDeveloperBrChangeBadge(br){
  const badge=$('developerBrChangeBadge');if(!badge)return;
+ const select=$('developerBrSelect'),name=$('developerBrSelectedName');
+ if(name)name.textContent=Array.from(select?.options||[]).find(option=>option.value===select.value)?.textContent||'';
  const status=br?developerBrStatusOf(br):'';
  const label={new:'New',updated:'Updated',cancelled:'Cancelled','in-progress':'In Progress'}[status]||'';
  badge.textContent=label;
