@@ -3471,7 +3471,7 @@ function renderRoleBrPicker(rows=roleJiraItems,incomplete=roleJiraIncomplete){
  const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent=current?'Select a Business Requirement':'Loading Business Requirements…';
  select.replaceChildren(placeholder);
  for(const root of groups){
-  const option=document.createElement('option');option.value=root.key;option.textContent=root.brId+' · '+String(root.summary||'Business Requirement');select.append(option);
+  const option=document.createElement('option');option.value=root.key;option.textContent=root.brId+' · '+String(root.summary||'Business Requirement').replace(/^BR-\d+\s*(?:[·:–—-]\s*)?/i,'');select.append(option);
  }
  const chosen=groups.find(root=>root.key===roleBrSelections.get(context));
  select.value=chosen?.key||'';select.disabled=!current||roleBrStarts.has(context);details.disabled=!chosen;
@@ -3580,25 +3580,21 @@ function renderUxTicketMenu(){
   picker.hidden=true;picker.style.display='none';
  }
  const trigger=host.firstElementChild,list=host.lastElementChild,selected=Array.from(picker.options).find(o=>o.value===picker.value);
- const statusColor=state=>({'Ready':'#3794ff','In Progress':'#e5a642','Completed':'#3fb950','Blocked':'var(--vscode-descriptionForeground, #aaa)'})[state]||'var(--vscode-descriptionForeground, #aaa)';
  const content=(element,option,arrow=false)=>{
   const label=document.createElement('span');label.textContent=option?.dataset?.label||option?.textContent||'Select a Business Requirement';
   Object.assign(label.style,{flex:'1',minWidth:'0',overflowWrap:'anywhere',textAlign:'left'});
   element.append(label);
-  const state=option?.value===uxSelectedKey&&uxPipelineBusy&&uxPipelineStage>=1&&option?.dataset?.state==='Ready'?'In Progress':option?.dataset?.state;
-  if(state){const mark=document.createElement('span');mark.textContent=state;Object.assign(mark.style,{color:statusColor(state),fontSize:'11px',fontWeight:'600',whiteSpace:'nowrap',marginLeft:'auto'});element.append(mark);}
   if(arrow){const chevron=document.createElement('span');chevron.textContent='⌄';chevron.setAttribute('aria-hidden','true');element.append(chevron);}
  };
  trigger.replaceChildren();content(trigger,selected,true);trigger.disabled=picker.disabled;
  list.replaceChildren();
  for(const option of Array.from(picker.options)){
   if(!option.value)continue;
-  const item=document.createElement('div'),button=document.createElement('button');button.type='button';button.className='secondary';button.disabled=option.disabled;button.title=option.title||'';
+  const item=document.createElement('div'),button=document.createElement('button');button.type='button';button.className='secondary';button.disabled=option.disabled;
   Object.assign(button.style,{width:'100%',display:'flex',alignItems:'center',gap:'8px',textAlign:'left',padding:'7px 8px',margin:'0',border:'0',background:'transparent'});
   content(button,option);
   button.addEventListener('click',()=>{if(option.disabled||picker.disabled)return;picker.value=option.value;list.hidden=true;trigger.setAttribute('aria-expanded','false');trigger.focus();picker.dispatchEvent(new Event('change'));});
   item.append(button);
-  if(option.title){const note=document.createElement('div');note.textContent=option.title;Object.assign(note.style,{fontSize:'11px',padding:'0 8px 7px',color:'var(--vscode-descriptionForeground, #aaa)',whiteSpace:'pre-line',overflowWrap:'anywhere'});item.append(note);}
   list.append(item);
  }
  if(picker.disabled){list.hidden=true;trigger.setAttribute('aria-expanded','false');}
@@ -3619,11 +3615,10 @@ function renderUxTickets(rows){
   const blocked=!verified||scoped.some(item=>uxTicketState(item)!=='Completed'&&(item.completionBlocked!==false&&!roleBrInternalWait(item,scoped)||uxTicketState(item)==='Cancelled'));
   const state=completed?'Completed':blocked?'Blocked':scoped.some(item=>uxTicketState(item)==='In Progress')||uxPipelineBusy&&previous===root.key?'In Progress':'Ready';
   const option=document.createElement('option');option.value=root.key;
-  const label=root.key+' · '+br.id+' · '+String(br.approvedContent?.title||br.title||'Untitled requirement');
-  option.textContent=label+' · '+state;option.dataset.label=label;option.dataset.state=state;
+  const label=br.id+' · '+String(br.approvedContent?.title||br.title||'Untitled requirement').replace(/^BR-\d+\s*(?:[·:–—-]\s*)?/i,'');
+  option.textContent=label;option.dataset.label=label;option.dataset.state=state;
   const prerequisites=uxPrerequisiteText(scoped,rows);
   option.title=prerequisites.join('\n')||(!verified?'UI/UX assignment or published BR mapping incomplete':'');
-  if(option.title)option.textContent+=' · '+option.title.replace(/\n/g,'; ');
   option.disabled=blocked&&!completed;picker.append(option);if(!option.disabled)ready.push(root);
  }
  uxSelectedKey=ready.some(item=>item.key===previous)?previous:(ready.find(item=>picker.options&&Array.from(picker.options).some(o=>o.value===item.key&&o.dataset.state!=='Completed'))||ready[0])?.key||'';picker.value=uxSelectedKey;
@@ -4261,16 +4256,20 @@ function renderDeveloperBrChoices(){
  const prompt=document.createElement('option');prompt.value='';prompt.textContent=eligible.length?'Select approved Business Requirement':emptyText;select.append(prompt);
  for(const br of eligible){
   const status=developerBrStatusOf(br),option=document.createElement('option');option.value=br.id;
-  option.textContent=br.id+' · '+String(br.approvedContent?.title||br.title||'Untitled requirement').slice(0,130)+' · '+(br.approvedRevision?'Approved R'+br.approvedRevision:'');
+  option.textContent=br.id+' · '+String(br.approvedContent?.title||br.title||'Untitled requirement').replace(/^BR-\d+\s*(?:[·:–—-]\s*)?/i,'');
   option.disabled=status==='cancelled';select.append(option);
  }
- for(const item of waiting){const option=document.createElement('option');option.value='waiting:'+item.brId;option.textContent=item.brId+' · BR assigned — waiting for eligible development tasks';option.disabled=true;select.append(option);}
- for(const id of new Set(available.map(item=>item.brId).filter(Boolean))){
-  if(eligible.some(br=>br.id===id)||waiting.some(item=>item.brId===id))continue;
-  const tasks=available.filter(item=>item.brId===id);
-  const option=document.createElement('option');option.value='available:'+id;option.textContent=id+' · '+tasks.length+' available Developer task(s) — '+(tasks.some(item=>item.completionBlocked===false)?'start when a task is ready':'waiting for prerequisites or verification');option.disabled=true;select.append(option);
+ // Only known BR roots can appear in the BR picker; task keys are never options.
+ const pendingIds=new Set([...waiting,...available,...unresolved].map(item=>item.brId).filter(Boolean));
+ for(const id of pendingIds){
+  if(eligible.some(br=>br.id===id))continue;
+  const root=roleJiraItems.find(item=>item.brRoot&&item.brId===id);
+  if(!root)continue;
+  const br=(roleBrState||brState)?.brs?.find(item=>item.id===id);
+  const option=document.createElement('option');option.value='waiting:'+id;
+  option.textContent=id+' · '+String(br?.approvedContent?.title||br?.title||root.summary||'Untitled requirement').replace(/^BR-\d+\s*(?:[·:–—-]\s*)?/i,'');
+  option.disabled=true;select.append(option);
  }
- for(const id of new Set(unresolved.map(item=>item.brId||item.key))){const option=document.createElement('option');option.value='unresolved:'+id;option.textContent=id+' · Published Jira assignment — source snapshot or mapping required';option.disabled=true;select.append(option);}
  developerBrSelected=eligible.some(br=>br.id===previous)?previous:'';
  select.value=developerBrSelected;
  const chosen=eligible.find(x=>x.id===developerBrSelected);
