@@ -2940,12 +2940,16 @@ function syncArchitectStackButtons(project){
   const preview=project?.techStackCustomPreview;
   const mockReady=!!(saved&&['verified','local-preview-only'].includes(preview?.status)&&preview.mockOnly===true&&
     preview.root===prepared.root&&preview.sha===prepared.sha&&preview.branch===prepared.branch);
-  const handedOff=!!(mockReady&&approved&&project?.techStackApproval?.scope==='development-mock'&&
+  const runtime=architectCustomRuntime.projectId===activeId?architectCustomRuntime:null;
+  const stale=runtime?.staleEvidence===true,wrongOrigin=runtime?.originMatches===false;
+  const handedOff=!!(!stale&&mockReady&&approved&&project?.techStackApproval?.scope==='development-mock'&&
     project.techStackApproval.remoteVerified===true&&project.techStackApproval.remoteSha===prepared.sha);
   const handoff=$('architectApproveStack');
-  handoff.disabled=architectActionBusy||!mockReady||handedOff;
+  handoff.disabled=architectActionBusy||!mockReady||handedOff||stale||wrongOrigin;
   handoff.textContent=handedOff?'Development Handoff Approved':'Approve for Developers';
   handoff.title=handedOff?'Development-only handoff pinned to a verified remote SHA; real integrations remain unverified.':
+    stale?'Saved local runtime evidence is obsolete. Save Stack to recover and verify the current checkout.':
+    wrongOrigin?'Local Git origin differs from the configured repository. Verify Settings before publishing.':
     mockReady?(preview.status==='local-preview-only'?'Approve committed Git revision only. Local edits are preserved and excluded; exact revision runtime is unverified.':'Confirm and publish the mock-only handoff branch without mandatory test/build checks or merging main.'):
     'Complete Install & Run to start a local synthetic preview first.';
   return;
@@ -9605,6 +9609,11 @@ window.addEventListener('message',event=>{
   architectCustomStatusPending=false;
   architectCustomRuntime={...m.value,projectId:activeId};
   if(!architectCustomBusy)architectCustomRunning=!!m.value?.running;
+  if(m.value?.staleEvidence===true&&!architectCustomBusy){
+   architectCustomInfo=null;
+   architectLastMessage='Saved local checkout or revision is no longer available. Save Stack to recover the configured repository and verify it again.';
+   $('architectBootstrapStatus').textContent=architectLastMessage;
+  }
   renderArchitectCustomPanel();
  }
  if(m.type==='architectCustomBaselineResult'){
@@ -9678,7 +9687,7 @@ window.addEventListener('message',event=>{
    }
   }
   architectCustomRunning=!!m.value?.running;
-  if(m.value?.running)architectCustomRuntime={...architectCustomRuntime,projectId:activeId,checked:true,running:true,
+  if(m.value?.running)architectCustomRuntime={...architectCustomRuntime,projectId:activeId,checked:true,running:true,staleEvidence:false,originMatches:undefined,
     previewUrl:String(m.value.frontendUrl||''),apiUrl:String(m.value.apiUrl||''),apiReachable:!!m.value.apiUrl,mockPreview:!!m.value.mockPreview,reachable:true};
   architectCustomNotify(m.value?.message||'Custom Stack execution completed.',m.value?.running?'complete':'error');
   architectCustomSetProgress(m.value?.running?100:architectCustomProgressPercent,m.value?.running?'Local preview verified':'Run unsuccessful');
