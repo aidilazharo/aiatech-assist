@@ -3650,3 +3650,10 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 
 /* Stack diagnostics stay accessible at the far right, outside More actions. */
 #workView .architect-simple-fields #architectDownloadUnifiedLog{margin-left:auto;flex:0 0 34px;align-self:flex-start;display:inline-flex;align-items:center;justify-content:center}
+
+/* Saved project actions remain grouped on the right, including the trash icon. */
+.gate-project-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex:0 0 auto}
+.gate-project-actions>.gate-project-delete{display:inline-flex;align-items:center;justify-content:center;min-width:40px;width:40px;min-height:40px;padding:8px;color:var(--vscode-errorForeground,#f48771)}
+.gate-project-delete>svg{flex:none;width:20px;height:20px}
+.gate-project-delete:not(:disabled):hover{outline:1px solid currentColor}
+@media(max-width:520px){.gate-project-card{flex-wrap:wrap}.gate-project-actions{margin-left:auto}}
