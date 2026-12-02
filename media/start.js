@@ -1917,7 +1917,7 @@ function renderBAJiraInventory(){
  $('baJiraInventoryTitle').textContent='All Jira Project Items'+(key?' · '+key:'');
  $('baJiraInventoryRefresh').disabled=!activeId||!key||jiraInventoryRunning;
  const orderButton=$('baCompletionOrder');
- const missing=jiraInventoryItems.filter(row=>/^(br|business requirements?|epic|features?|(?:user )?stor(?:y|ies)|tasks?|sub[- ]?tasks?)$/i.test(row.type||'')&&(!(row.labels||[]).some(l=>/^BR-[0-9]{3,8}-[A-Z][1-9][0-9]{0,3}$/.test(l))||(row.labels||[]).some(l=>/^[A-Z][1-9][0-9]{0,3}$/.test(l))));orderButton.hidden=!jiraInventoryItems.some(row=>/^(br|business requirements?|epic|features?|(?:user )?stor(?:y|ies)|tasks?|sub[- ]?tasks?)$/i.test(row.type||''));orderButton.textContent=missing.length?'Create Order & Dependencies with AI':'Review Order & Dependencies with AI';orderButton.disabled=orderButton.dataset?.reviewRunning==='true'||!activeId||!key||jiraInventoryRunning||!jiraInventoryLoaded||jiraInventoryTruncated;orderButton.title=missing.length?missing.length+' Jira items need a BR-prefixed completion-order label or migration':'Review independent BR execution, dependencies and sequential delivery phases';
+ const missing=jiraInventoryItems.filter(row=>/^(br|business requirements?|epic|features?|(?:user )?stor(?:y|ies)|tasks?|sub[- ]?tasks?)$/i.test(row.type||'')&&(!(row.labels||[]).some(l=>/^BR-[0-9]{3,8}-[A-Z][1-9][0-9]{0,3}$/.test(l))||(row.labels||[]).some(l=>/^[A-Z][1-9][0-9]{0,3}$/.test(l))));orderButton.hidden=!jiraInventoryItems.some(row=>/^(br|business requirements?|epic|features?|(?:user )?stor(?:y|ies)|tasks?|sub[- ]?tasks?)$/i.test(row.type||''));orderButton.textContent='Create Order & Dependencies';orderButton.disabled=orderButton.dataset?.reviewRunning==='true'||!activeId||!key||jiraInventoryRunning||!jiraInventoryLoaded||jiraInventoryTruncated;orderButton.title='Create or review order and dependencies; clear all assigned SDLC work items in this Jira project after approval.';
  const hasDeleted=!!(brState?.deletedRequirements||[]).some(t=>t.remoteRecordsPreserved===true&&Array.isArray(t.jiraIssues)&&t.jiraIssues.some(i=>i.key));
  $('baReviewDeletedJira').classList.toggle('hidden',!hasDeleted);$('baReviewDeletedJira').disabled=!activeId||!key||jiraInventoryRunning;
  if(!activeId||!key){statusNode.textContent='Configure and test the Jira Project Key using the Jira card on Overview to list issues.';}
@@ -1926,7 +1926,7 @@ function renderBAJiraInventory(){
  else if(jiraInventoryRunning){statusNode.textContent='Loading Jira '+key+' · '+jiraInventoryItems.length+' issues received; more pages may follow…';}
  else if(jiraInventoryLoaded){statusNode.textContent=jiraInventoryItems.length+' Jira items from '+key+(jiraInventoryTruncated?' · 20,000-item safety limit reached.':' · Search complete.');}
  else {statusNode.textContent='Loading Jira project '+key+'…';}
- if(jiraInventoryLoaded&&missing.length&&!jiraInventoryTruncated)statusNode.textContent+=' · '+missing.length+' missing or legacy completion-order labels. Select Create Order & Dependencies with AI.';
+ if(jiraInventoryLoaded&&missing.length&&!jiraInventoryTruncated)statusNode.textContent+=' · '+missing.length+' missing or legacy completion-order labels. Select Create Order & Dependencies.';
  const brPicker=$('baJiraBrFilter'),oldBr=brPicker.value;
  const inScope=jiraInventoryProject===activeId&&jiraInventoryKey===key;
  const allGroups=activeId?ATGVCompletedBRHistory.group(completedBARecords()):[];

@@ -641,7 +641,7 @@ function html(webview,{resumeLibrary=false}={}){
         <div class="stack">
           <button id="baReviewDeletedJira" class="secondary hidden" type="button" title="Review ATGV-owned Jira issues left by previously local-only deleted Business Requirements">Review Deleted Jira</button>
           <button id="baJiraInventoryRefresh" class="secondary" type="button">Refresh Jira Items</button>
-          <button id="baCompletionOrder" class="secondary" type="button" hidden disabled>Create Order &amp; Dependencies with AI</button>
+          <button id="baCompletionOrder" class="secondary" type="button" hidden disabled>Create Order &amp; Dependencies</button>
         </div>
       </div>
       <div id="baCompletionOrderProgress" class="ba-completion-order-progress" hidden data-phase="idle">
