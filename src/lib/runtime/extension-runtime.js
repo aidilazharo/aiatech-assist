@@ -4284,6 +4284,11 @@ async function deleteBREverywhere(msg){
    if(!/^[a-f0-9]{64}$/.test(sourceDigest))throw Error('Invalid source fingerprint.');
    impact=type==='active-source'?brWorkflow.activeSourceDeletionImpact(initial,sourceDigest):brWorkflow.sourceDeletionImpact(initial,sourceDigest);
    source={type,digest:sourceDigest,name:impact.source.name};
+  }else if(type==='br-group'){
+   const ids=Array.isArray(msg.brIds)?msg.brIds:[];
+   if(msg.projectId!==deletionProjectId||!ids.length||ids.length>100||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=='string'||!/^BR-[0-9]+$/.test(id)))throw Error('Invalid BR group deletion scope.');
+   for(const id of ids)await requireBAOwner('ba-br-'+id);
+   impact={requirements:ids.map(id=>{const br=initial.brs.find(item=>item.id===id);if(!br)throw Error('Business Requirement '+id+' no longer exists. Refresh and retry.');return {id,title:br.title};})};
   }else if(type==='br'){
    const brId=String(msg.brId||'');
    if(!/^BR-[0-9]+$/.test(brId))throw Error('Invalid Business Requirement ID.');
@@ -4380,7 +4385,7 @@ async function deleteBREverywhere(msg){
      await brWorkflow.forceDeleteArchivedSource(registry,activeProject.id,current.revision,{digest:source.digest,actor,expectedBrIds:ids});
     const original=[...(initial.sourceDocuments||[]),...(initial.archivedSources||[])].find(s=>s.digest===source.digest);
     if(original?.storedName&&!([...updated.sourceDocuments,...updated.archivedSources].some(s=>s.storedName===original.storedName)))await sourceStore.removeStored(registry,activeProject.id,original);
-   }else updated=await brWorkflow.forceDeleteBusinessRequirement(registry,activeProject.id,current.revision,{brId:ids[0],actor,expectedJiraKeys:[]});
+   }else updated=await brWorkflow.forceDeleteBusinessRequirements(registry,activeProject.id,current.revision,{brIds:ids,actor,expectedJiraKeys:[]});
    try{await brWorkflow.removeBRExports(registry,activeProject.id,ids);}catch(error){localWarnings.push('BR exports: '+String(error.message||error));}
    for(const entry of exclusiveUploadedSources)if(entry.storedName&&
       ![...updated.sourceDocuments,...updated.archivedSources].some(v=>v.storedName===entry.storedName))
@@ -4495,7 +4500,7 @@ async function deleteBREverywhere(msg){
      }
     }else{
      const keys=[...new Set(savedPlan.jira.map(row=>row.key))];
-     updated=await brWorkflow.forceDeleteBusinessRequirement(registry,activeProject.id,current.revision,{brId:ids[0],actor,expectedJiraKeys:keys,remoteDeletionJobId:job.id});
+     updated=await brWorkflow.forceDeleteBusinessRequirements(registry,activeProject.id,current.revision,{brIds:ids,actor,expectedJiraKeys:keys,remoteDeletionJobId:job.id});
     }
     try{await brWorkflow.removeBRExports(registry,activeProject.id,ids);}catch(error){report('BR export cleanup warning: '+error.message);}
     for(const entry of exclusiveUploadedSources)if(entry.storedName&&
@@ -11582,6 +11587,7 @@ async function handleDashboardMessage(msg){
         }
         break;
       }
+      case 'deleteJiraOnlyBRGroup':
       case 'deleteJiraOnlyBROwned':{
          const projectId=activeProject?.id||'';
          if(remoteBRDeletionBusy)throw Error('A remote Jira deletion or recovery is in progress.');
@@ -11589,41 +11595,49 @@ async function handleDashboardMessage(msg){
          try{
            requireOpened();requireOnline();
            if(!projectId||msg.projectId!==projectId)throw Error('Project changed. Reopen the Jira-only Business Requirement.');
-           const brId=String(msg.brId||''),epicKey=String(msg.jiraKey||'');
+           const grouped=msg.command==='deleteJiraOnlyBRGroup';
+           const selections=grouped?msg.entries:[{brId:msg.brId,jiraKey:msg.jiraKey}];
+           if(!Array.isArray(selections)||!selections.length||selections.length>100||selections.some(x=>!x||typeof x.brId!=='string'||typeof x.jiraKey!=='string')||new Set(selections.map(x=>x.brId)).size!==selections.length||new Set(selections.map(x=>x.jiraKey)).size!==selections.length)throw Error('Invalid BR group deletion selection.');
            const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
            const original=await brWorkflow.load(registry,projectId);
            const state=await jiraOwnerBRDeletion.readJobs(registry,projectId);
-           const candidates=state.jobs.filter(job=>job.kind==='creator-reporter-jira-only-br'&&
-             job.plan?.projectId===projectId&&job.plan?.epicKey===epicKey&&job.status!=='completed');
-           if(candidates.length>1)throw Error('Multiple unfinished Jira deletion jobs exist for this Epic. Review the audit before proceeding.');
-           let job=candidates[0]||null,plan;
-           if(job){
-             plan=job.plan;
-             if(plan.brId!==brId||plan.registerRevision!==original.revision)
-               throw Error('The existing Jira deletion job no longer matches this BR. Reconcile before proceeding.');
-             const uncertain=plan.rows.filter(row=>job.results?.[row.key]?.status==='attempting');
-             if(uncertain.length)
-               throw Error('Some Jira deletions may have been interrupted: '+uncertain.map(x=>x.key).join(', ')+'. Verify the remote result manually before retrying.');
-           }else{
-             plan=await jiraOwnerBRDeletion.preflight({
-               register:original,brId,epicKey,projectId,config,token});
-             job=jiraOwnerBRDeletion.createJob(plan);
+           const pending=[],allKeys=new Set();
+           for(const selection of selections){
+             if(activeProject?.id!==projectId)throw Error('Project changed during deletion review.');
+             const brId=selection.brId,epicKey=selection.jiraKey;
+             const candidates=state.jobs.filter(job=>job.kind==='creator-reporter-jira-only-br'&&job.plan?.projectId===projectId&&job.plan?.epicKey===epicKey&&job.status!=='completed');
+             if(candidates.length>1)throw Error('Multiple unfinished Jira deletion jobs exist for '+epicKey+'.');
+             let job=candidates[0]||null;
+             if(job){
+               if(job.plan.brId!==brId||job.plan.registerRevision!==original.revision)throw Error('Existing deletion job no longer matches '+brId+'. Reconcile first.');
+               if(job.plan.rows.some(row=>job.results?.[row.key]?.status==='attempting'))throw Error('Interrupted Jira deletion for '+brId+'. Verify the remote result before retrying.');
+             }else job=jiraOwnerBRDeletion.createJob(await jiraOwnerBRDeletion.preflight({register:original,brId,epicKey,projectId,config,token}));
+             for(const row of job.plan.rows){if(allKeys.has(row.key))throw Error('Selected BR hierarchies overlap. No deletion started.');allKeys.add(row.key);}
+             pending.push({job,existing:!!candidates.length});
            }
-           const review=jiraOwnerBRDeletion.preview(plan,job);
-           const document=await vscode.workspace.openTextDocument({language:'markdown',content:review.detail});
-           await vscode.window.showTextDocument(document,{preview:false,preserveFocus:true});
-           const decision=await uiWarning(review.summary,{modal:true},'Continue to Permanent Jira Deletion');
+           const reviews=pending.map(({job})=>jiraOwnerBRDeletion.preview(job.plan,job));
+           const total=allKeys.size,ids=pending.map(({job})=>job.plan.brId);
+           const phrase=grouped?'DELETE '+ids.length+' BR GROUP':'DELETE BR '+pending[0].job.plan.brId+' '+pending[0].job.plan.epicKey;
+           const detail=reviews.map(r=>r.detail).join('\n\n---\n\n');
+           const summary=grouped?'Permanently delete all '+ids.length+' selected Jira BRs and '+total+' verified Jira issues? '+ids.join(', ')+'. Original documents and Confluence pages are preserved.':reviews[0].summary;
+           const decision=await uiWarning(summary,{modal:true,details:detail,detailsLabel:'View Full Deletion Preview'},'Continue to Permanent Jira Deletion');
            if(decision!=='Continue to Permanent Jira Deletion')break;
-           const phrase='DELETE BR '+plan.brId+' '+plan.epicKey;
-           const typed=await uiInput({
-             prompt:'Permanently delete '+plan.rows.length+' Jira issues including Epic '+plan.epicKey+
-               ' and all reviewed descendants. This cannot be undone. Type exactly: '+phrase,
-             placeHolder:phrase,ignoreFocusOut:true});
-           if(typed!==phrase){await notice('Jira-only BR deletion cancelled. No issues were deleted.');break;}
+           const typed=await uiInput({prompt:'Permanently delete the reviewed Jira issues. Type exactly: '+phrase,placeHolder:phrase,ignoreFocusOut:true});
+           if(typed!==phrase){await notice('Jira BR deletion cancelled. No issues were deleted.');break;}
            if(activeProject?.id!==projectId)throw Error('Project changed during deletion approval.');
-           if(!candidates.length){state.jobs.push(job);await jiraOwnerBRDeletion.saveJobs(registry,projectId,state);}
+           let expectedRevision=original.revision,completed=0;
+           for(const entry of pending){
+           if(activeProject?.id!==projectId)throw Error('Project changed; remaining BRs were not deleted.');
+           const current=await brWorkflow.load(registry,projectId);
+           if(current.revision!==expectedRevision)throw Error('Local register changed during group deletion. Remaining BRs were not deleted.');
+           const job=entry.job,plan=job.plan,brId=plan.brId,epicKey=plan.epicKey;
+           plan.registerRevision=current.revision;
+           const latestJobs=await jiraOwnerBRDeletion.readJobs(registry,projectId);
+           const existingIndex=latestJobs.jobs.findIndex(x=>x.id===job.id);
+           if(existingIndex>=0)latestJobs.jobs[existingIndex]=job;else latestJobs.jobs.push(job);
+           await jiraOwnerBRDeletion.saveJobs(registry,projectId,latestJobs);
            const result=await jiraOwnerBRDeletion.execute({
-             registry,projectId,job,config,token,loadRegister:()=>brWorkflow.load(registry,projectId),
+             registry,projectId,job,config,token,loadRegister:()=>{if(activeProject?.id!==projectId)throw Error('Project changed during Jira deletion.');return brWorkflow.load(registry,projectId);},
              finalize:async savedPlan=>{
                const current=await brWorkflow.load(registry,projectId);
                if(current.revision!==savedPlan.registerRevision)
@@ -11652,6 +11666,7 @@ async function handleDashboardMessage(msg){
                    issueKeys:savedPlan.rows.map(x=>x.key)
                  }).slice(-200);
                });
+               expectedRevision=updated.revision;
                await dashboard?.webview.postMessage({type:'brUpdated',register:updated});
              },
              onProgress:async progress=>{
@@ -11660,8 +11675,9 @@ async function handleDashboardMessage(msg){
              }
            });
            await dashboard?.webview.postMessage({type:'jiraOnlyBRDeletionCompleted',projectId,brId,epicKey,deleted:plan.rows.length});
-           await notice('Jira-only '+brId+' deleted: '+plan.rows.length+
-             ' verified Epic/descendant issues. Confluence and unrelated Jira items were preserved.');
+           completed++;
+           }
+           await notice(completed+' Jira BR(s) deleted: '+total+' verified Epic/descendant issues. Confluence and unrelated Jira items were preserved.');
            if(activeProject?.id===projectId)await refreshDashboard();
          }catch(error){
            report('Jira Creator/Reporter BR deletion failed: '+String(error.message||error));
