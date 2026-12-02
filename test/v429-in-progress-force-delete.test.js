@@ -14,6 +14,12 @@ const host=fsSync.readFileSync(path.join(root,'src/lib/runtime/extension-runtime
 const ui=fsSync.readFileSync(path.join(root,'media/start.js'),'utf8');
 const hash=n=>String(n).repeat(64);
 const source=(n,name)=>({name,digest:hash(n),storedName:hash(n)+'.pdf',byteDigest:hash(n)});
+function loadDeleteHandler(context){
+ const begin=host.indexOf('async function deleteBREverywhere(');
+ const end=host.indexOf('\n}',begin);
+ assert.ok(begin>=0&&end>begin,'find the complete host deletion handler');
+ return vm.runInNewContext("'use strict';\n"+host.slice(begin,end+2)+'\ndeleteBREverywhere;',context);
+}
 async function project(fn){
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-cycle-delete-'));
  try{const registry=new ProjectRegistry(dir);await registry.create({id:'demo',name:'Demo'});return await fn({registry,dir});}
@@ -89,10 +95,7 @@ test('the empty-cycle Delete Everywhere path works without a live Jira identity'
   discovery:{load:async()=>({revision:'D1'}),save:async()=>({answers:{},revision:'D2'})},
   documentPreflightSessions:new Map(),refreshDashboard:async()=>{},report(){},notice:async message=>notices.push(message)
  };
- const begin=host.indexOf('async function deleteBREverywhere('),end=host.indexOf('/** Reconcile saved HTTP 404',begin);
- assert.ok(begin>0&&end>begin);
- vm.createContext(context);vm.runInContext(host.slice(begin,end),context);
- await context.deleteBREverywhere({target:'in-progress',revision:state.revision});
+ await loadDeleteHandler(context)({target:'in-progress',revision:state.revision});
  assert.equal((await flow.load(registry,'demo')).restartPending,false);
  assert.ok(events.some(row=>row.type==='brDeletedEverywhere'&&row.target==='in-progress'));
  assert.ok(events.some(row=>row.type==='brDeletionProgress'&&row.phase==='completed'));
@@ -114,19 +117,22 @@ test('force deletion handles multiple current drafts and reports incomplete clea
  const events=[],notices=[];
  const context={
   requireOpened(){},remoteBRDeletionBusy:false,activeProject:{id:'demo'},registry,path,
-  requireBAOwner:async()=>({actor:'ba'}),requireVerifiedBRDeletionOwner:async()=>{},verifiedBAActor:async()=> 'ba',
-  uiWarning:async(_text,_opts,action)=>action,uiInput:async({placeHolder})=>placeHolder,
+  requireBAOwner:async()=>({actor:'ba'}),
+  requireVerifiedBRDeletionOwner:async ids=>assert.deepEqual([...ids],['BR-001','BR-002']),
+  verifiedBAActor:async()=> 'ba',
+  uiWarning:async(_text,_opts,action)=>action,uiInput:async({placeHolder})=>{
+   assert.equal(placeHolder,'DELETE');return 'DELETE';
+  },
   dashboard:{webview:{postMessage:async message=>events.push(message)}},brWorkflow:flow,remoteBRDeletion:remote,
   DocumentSync:class{async read(){return {entries:{}};}},
   brArtifactCleanup:{ownership:()=>({keys:[],stories:[]}),cleanup:async()=>({removed:[]})},
   sourceStore:{removeStored:async()=>{throw Error('Locked file');}},baMappingCheckpoint:{remove:async()=>{}},
   projectEffortRegister:{removeBRTaskEstimates:async()=>{}},aiRoot:()=>'/tmp',
   context:{workspaceState:{update:async()=>{}}},discovery:{load:async()=>({revision:'D1'}),save:async()=>({answers:{},revision:'D2'})},
-  documentPreflightSessions:new Map(),refreshDashboard:async()=>{},report(){},notice:async message=>notices.push(message)
+  documentPreflightSessions:new Map(),refreshDashboard:async()=>{},report(){},notice:async message=>notices.push(message),
+  pmLatestSnapshot:null,approvedJiraPreviewRevision:null,approvedJiraPreviewBinding:null,jiraPreviewValidation:null
  };
- const begin=host.indexOf('async function deleteBREverywhere('),end=host.indexOf('/** Reconcile saved HTTP 404',begin);
- vm.createContext(context);vm.runInContext(host.slice(begin,end),context);
- await context.deleteBREverywhere({target:'in-progress',revision:state.revision});
+ await loadDeleteHandler(context)({target:'in-progress',revision:state.revision});
  const after=await flow.load(registry,'demo');assert.equal(after.brs.length,0);assert.equal(after.sourceDocuments.length,0);
  assert.ok(events.some(row=>row.type==='brDeletionProgress'&&row.phase==='failed'&&/Locked file/.test(row.message)));
  assert.match(notices[0],/Cleanup needs attention/);

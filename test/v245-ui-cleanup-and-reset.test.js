@@ -18,6 +18,6 @@ test('Discovery save footer keeps its action and accessible status, but removes 
  assert.match(css,/#discoveryForm \.discovery-action-bar\{justify-content:flex-end/);
 });
 test('Reset Tech Stack clears the draft framework and selects the placeholder',()=>{
- assert.match(ui,/architectPendingAction==='architectResetStack'\)\{[\s\S]*?architectStackDraft=\{projectId:activeId,stackId:''\};[\s\S]*?\$\('architectStackSelect'\)\.value='';/);
+ assert.match(ui,/architectPendingAction==='architectResetStack'\)\{[^}]*architectStackDraft=\{projectId:activeId,stackId:'',manual:true\};[^}]*\$\('architectStackSelect'\)\.value='';/);
  assert.match(ui,/empty\.textContent='Select a technology stack'/);
 });

@@ -19,6 +19,7 @@ async function fixture(fn){
    dependencies:{react:'^19'},devDependencies:{vite:'^8'}
   }));
   await fs.writeFile(path.join(root,'ReactTS_Frontend','vite.config.ts'),"export default {server:{proxy:{'/api':'http://localhost:3000'}}};");
+  await fs.writeFile(path.join(root,'ReactTS_Frontend','api.ts'),"export const loadItems = () => fetch('/api/items');");
   await fs.writeFile(path.join(root,'NestJS_Backend','package.json'),JSON.stringify({
    name:'nestjs-backend',scripts:{'start:dev':'nest start --watch',build:'nest build'},
    dependencies:{'@nestjs/core':'^12','@mikro-orm/postgresql':'^7','@nestjs/passport':'^12'}
@@ -35,9 +36,13 @@ test('scan explains frontend API, missing deps and backend DB/auth integration w
   const scan=await custom.scan(root);
   const result=await repair.analyse(root,scan);
   assert.equal(scan.targets.length,2);
-  assert.equal(result.source,'verified repository manifests and environment-variable names');
+  assert.equal(result.source,'verified repository manifests, environment-variable names and static API contracts');
+  assert.deepEqual(result.mockContractStudy.routes,['/api/items']);
+  assert.deepEqual(result.mockContractStudy.unresolved,['/api/items']);
   assert.deepEqual(result.services,{frontend:true,backend:true,database:true,auth:true});
   assert.deepEqual(result.actions.map(a=>a.id),['mock-services','mock-database','install-dependencies','fix-branch']);
+  assert.ok(result.observations.some(x=>x.code==='api-proxy'));
+  assert.ok(result.observations.some(x=>x.code==='dependencies'));
   assert.ok(result.observations.some(x=>x.code==='database'));
   assert.ok(result.observations.some(x=>x.code==='authentication'));
   assert.ok(result.observations.some(x=>x.code==='environment'));

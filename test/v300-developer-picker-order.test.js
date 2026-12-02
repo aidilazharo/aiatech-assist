@@ -21,10 +21,11 @@ test('circular nine-step development progress appears before BR selection and ac
  assert.equal((markup.match(/id="developerBrSelect"/g)||[]).length,1);
 });
 
-test('no redundant visual BR selector label; existing accessible name and controls remain',()=>{
+test('BR picker keeps its accessible name and actions without redundant label or revision text',()=>{
  assert.doesNotMatch(markup,/<label\s+for="developerBrSelect"[^>]*>Approved Business Requirement<\/label>/);
  assert.match(markup,/<select id="developerBrSelect" aria-label="Select an approved Business Requirement"/);
  assert.match(markup,/id="developerBrStart"/);
- assert.match(markup,/id="developerBrRevision"/);
+ assert.match(markup,/<button id="developerBrTaskDetailsButton"[^>]*aria-label="View selected Jira task details"/);
+ assert.doesNotMatch(markup,/id="developerBrRevision"/);
  assert.match(css,/developer-br-details > \.developer-br-steps/);
 });

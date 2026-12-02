@@ -20,7 +20,7 @@ function widget(id){
 test('sidebar has one SDLC Workspace and no Role Workspace or individual SDLC category items',()=>{
  const left=html.slice(html.indexOf('<aside class="sidebar"'),html.indexOf('</aside>',html.indexOf('<aside class="sidebar"')));
  const items=[...left.matchAll(/data-nav="([^"]+)"/g)].map(x=>x[1]);
- assert.deepEqual(items,['overview','sdlc-roles','flow','library','settings']);
+ assert.deepEqual(items,['overview','sdlc-roles','flow','artifacts','library','settings']);
  assert.match(left,/data-nav="flow"[^>]*>[\s\S]*?SDLC Workspace<\/button>/);
  assert.doesNotMatch(left,/data-nav="role-workspace"/);
  for(const gone of ['documents','planning','knowledge','operations'])assert.ok(!items.includes(gone));

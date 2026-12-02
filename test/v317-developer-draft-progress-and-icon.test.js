@@ -9,8 +9,9 @@ const view=fs.readFileSync(path.join(root,'media/start.js'),'utf8');
 const host=fs.readFileSync(path.join(root,'test/generated/extension-source.txt'),'utf8');
 const css=fs.readFileSync(path.join(root,'media/start.css'),'utf8');
 const renderer=view.slice(view.indexOf('function renderDeveloperBrStages(){'),view.indexOf('let developerBrFailedAt=',view.indexOf('function renderDeveloperBrStages(){')));
+const roleScopeHelpers=view.slice(view.indexOf('function uxTicketState('),view.indexOf('function roleBrContext('));
 const ids=['Analyze','Plan','Red','Green','Refactor','Test','Build','Local','Verify'];
-function renderPreview(phase,{ready=false,stage=phase,preview=true,owns=true,loaded=true,inventoryProject='p',inventoryRole='software-developer',taskCount=1,serverRunning=ready}={}){
+function renderPreview(phase,{ready=false,stage=phase,serverRunning=ready}={}){
  const nodes={};
  function node(){const flags=new Set();return {
   textContent:'',disabled:false,className:'',title:'',attrs:{},
@@ -18,19 +19,24 @@ function renderPreview(phase,{ready=false,stage=phase,preview=true,owns=true,loa
   querySelector:n=>n==='small'?{textContent:''}:null,
   setAttribute(n,v){this.attrs[n]=v},removeAttribute(n){delete this.attrs[n]}
  }}
- for(const id of ids.map(n=>'developerBrStep'+n).concat(['developerBrProgressCount','developerBrServerIndicator','developerBrDetails','developerBrWorkArea','developerBrStart','developerBrStop','developerBrPreviewDraft','developerBrOpenWorktree','developerBrOpenPreview','developerBrRetryLocal','developerBrServerToggle','developerBrSelect','developerBrJiraSelect']))nodes[id]=node();
+ for(const id of ids.map(n=>'developerBrStep'+n).concat(['developerBrProgressCount','developerBrServerIndicator','developerBrDetails','developerBrWorkArea','developerBrStart','developerBrStop','developerBrOpenWorktree','developerBrOpenPreview','developerBrRetryLocal','developerBrServerToggle','developerBrSelect','developerBrJiraSelect']))nodes[id]=node();
  const ctx={developerBrStages:['analyze','plan','red','green','refactor','tests','build','local','verify'],developerBrNodes:ids.map(n=>'developerBrStep'+n),developerBrDraftPhases:['analyze','plan','local','verify'],developerBrDraftPhase:phase,developerBrDraftReady:ready,
- developerBrStage:stage,developerBrPreviewOnly:preview,developerBrDone:false,developerBrSelected:'BR-011',developerBrBusy:!ready,developerBrServerBusy:false,developerBrServerRunning:serverRunning,developerBrStopping:false,developerBrAssignmentBusy:false,developerBrCanRetry:false,developerBrWorktree:'',developerBrUrl:'',developerBrCycleIndex:0,developerBrCycleTotal:0,developerBrRecovery:null,
- roleJiraLoaded:loaded,roleJiraProject:inventoryProject,roleJiraRole:inventoryRole,activeId:'p',roleJiraItems:[{brRoot:true,brId:'BR-011',roleScopes:{'software-developer':{mine:owns,count:taskCount}}}],
+ developerBrStage:stage,developerBrPreviewOnly:true,developerBrDone:false,developerBrSelected:'BR-011',developerBrBusy:!ready,developerBrServerBusy:false,developerBrServerRunning:serverRunning,developerBrStopping:false,developerBrAssignmentBusy:false,developerBrCanRetry:false,developerBrWorktree:'',developerBrUrl:'',developerBrCycleIndex:0,developerBrCycleTotal:0,developerBrRecovery:null,
+ developerAiBusy:false,roleJiraLoaded:true,roleJiraIncomplete:false,roleJiraProject:'p',roleJiraRole:'software-developer',activeId:'p',
+ roleJiraItems:[
+  {brRoot:true,brId:'BR-011',roleScopes:{'software-developer':{mine:true,count:1,keys:['TC-101']}}},
+  {key:'TC-101',brId:'BR-011',taskRole:'software-developer',mine:true,roleMappingVerified:true,publishedSnapshotReady:true,completionBlocked:false,status:'Open'}
+ ],
  projectDraftPreviewEnabled:()=>true,renderDeveloperCriterionProgress:()=>{},renderDeveloperBrAssignment:()=>{},syncBrDeliveryGate:()=>{},matchingDeveloperBrTickets:()=>[],windowDeveloperBrFailedAt:()=>stage,$:id=>{assert.ok(nodes[id],id);return nodes[id];}};
- vm.runInNewContext(renderer+'\nrenderDeveloperBrStages();',ctx);
+ vm.runInNewContext(roleScopeHelpers+'\n'+renderer+'\nrenderDeveloperBrStages();',ctx);
  return nodes;
 }
 test('Developer toolbar removes the standalone eye button and uses the shared rotating ring',()=>{
  assert.doesNotMatch(host,/id="developerBrPreviewDraft"/);
  assert.doesNotMatch(view,/\$\('developerBrPreviewDraft'\)/);
  const shared=fs.readFileSync(path.join(root,'media/atgv-consistency.css'),'utf8');
- assert.match(shared,/developer-br-stage\.preview-current\.running>\.atgv-stage-orbit\{[^}]*animation:atgvStageCenteredOrbit/);
+ assert.match(shared,/#workView \.developer-workflow-step\.running:not\(\.complete\):not\(\.failed\)>\.atgv-stage-orbit\s*\{[^}]*display:block!important;animation:atgvStageCenteredOrbit/);
+ assert.match(host,/id="developerBrStepPlan" class="developer-workflow-step developer-br-stage"[^>]*><span class="atgv-stage-orbit"/);
  assert.match(view,/el\.classList\.toggle\('running',!!\(developerBrSelected/);
 });
 test('Draft preview moves through Analyze, Plan, Local and Verify circles without falsely passing TDD',()=>{
