@@ -5538,54 +5538,55 @@ async function assessAutomaticDrafts(projectId,signal){
  if(JSON.stringify(checked)===JSON.stringify(previous)&&JSON.stringify(excluded)===JSON.stringify(priorFindings))return;
  const concerns=baAutomatic.sourceConcerns(register);
  const questions=register.discoveryAnswers?.questions||'';
- let target,skill;
- for(const draft of drafts){
-  if(previous[draft.id]===checked[draft.id])continue;
-  signal.throwIfAborted();
-  const local=baAutomatic.invalidDraft(draft);
-  const crossSource=(register.sourceConflicts||[]).some(item=>item.brId===draft.id&&register.sourceConflictDecisions?.[item.id]!==true);
-  let reason=local||(crossSource?'This draft has conflicting rules in its verified sources.':'');
-  let finding=null;
-  try{if(!reason){
-   target||=await activeAiTarget();skill||=await roleSkillPrompt('business-analyst');
-   const review=baAutomatic.draftForReview(draft),parts=[[]];
-   for(const work of review.work){
-    if(parts.at(-1).length>=12)parts.push([]);
-    parts.at(-1).push(work);
-   }
-   for(const part of parts){
-    const input=[{...review,work:part}];
-    const prompt=baAutomatic.qualityPrompt(input,concerns,questions);
-    let validationFeedback='';
-    for(let attempt=0;attempt<3;attempt++){
-     const answer=await aiAnswer(target,prompt+skill+(validationFeedback?'\nPrevious response was rejected by the host validator: '+validationFeedback+'\nRe-evaluate the same BR. Return corrected JSON with the actual input ID, an exact contiguous quote of at least 12 characters from one supplied draft field, and a valid conflict index or null. Do not suppress findings just to pass validation.':''),55000,{json:true,signal,diagnosticRole:'business-analyst'});
-     signal.throwIfAborted();
-     try{finding=baAutomatic.parseQuality(answer,input,concerns)[0]||null;reason=finding?.reason||'';break;}
-     catch(error){
-      validationFeedback=atgvJobSafeError(error);
-      await recordBAProcess({stage:'requirements',action:'quality-validation',status:attempt===2?'needs-review':'retrying',key:draft.id,details:'Attempt '+(attempt+1)+'/3: '+validationFeedback});
-      if(attempt===2)throw Error(draft.id+' quality review failed validation after 3 attempts: '+validationFeedback);
+ let targets,skill;
+ const pending=drafts.filter(draft=>previous[draft.id]!==checked[draft.id]);
+ if(pending.length){
+  const tasks=pending.map(draft=>({id:draft.id,label:draft.id+' · '+draft.title,input:baBRQueue.hash({fingerprint:checked[draft.id],concerns,questions}),draft}));
+  const results=await baBRQueue.run({root:path.dirname(registry.fileFor(projectId)),stage:'quality-review',
+   identity:{epoch:register.importEpoch,source:register.importDigest,discovery:register.discoveryRevision},tasks,signal,allowIncomplete:true,
+   progress:async state=>{
+    if(activeProject?.id!==projectId)throw Error('Project changed during BR quality review.');
+    await dashboard?.webview.postMessage({type:'baBRQueueProgress',projectId,...state});
+    await dashboard?.webview.postMessage({type:'baProgress',task:'preparation',percent:Math.floor(state.completed.length/state.total*100),message:'Quality reviewed '+state.completed.length+'/'+state.total+' BRs; remaining work is checkpointed.'});
+   },
+   work:async({draft},attempt)=>{
+    const local=baAutomatic.invalidDraft(draft);
+    const crossSource=(register.sourceConflicts||[]).some(item=>item.brId===draft.id&&register.sourceConflictDecisions?.[item.id]!==true);
+    let reason=local||(crossSource?'This draft has conflicting rules in its verified sources.':'');
+    let finding=null;
+    if(!reason){
+     targets||=await require('../../developer-model-recovery').candidates(await activeAiTarget(),vscode);
+     skill||=await roleSkillPrompt('business-analyst');
+     const model=targets[attempt.modelOffset%targets.length];
+     const review=baAutomatic.draftForReview(draft),parts=[[]];
+     for(const work of review.work){if(parts.at(-1).length>=12)parts.push([]);parts.at(-1).push(work);}
+     for(const part of parts){
+      attempt.signal.throwIfAborted();
+      if(activeProject?.id!==projectId)throw Error('Project changed during BR quality review.');
+      const input=[{...review,work:part}];
+      const prompt=baAutomatic.qualityPrompt(input,concerns,questions);
+      const answer=await aiAnswer(model,prompt+skill+(attempt.attempt>1?'\nReturn valid JSON with the actual input ID, an exact contiguous quote of at least 12 characters from one supplied draft field, and a valid conflict index or null. Do not suppress findings.':''),55000,{json:true,signal:attempt.signal,timeoutMs:attempt.timeoutMs,diagnosticRole:'business-analyst',diagnostics:false});
+      attempt.signal.throwIfAborted();
+      finding=baAutomatic.parseQuality(answer,input,concerns)[0]||null;reason=finding?.reason||'';
+      if(reason)break;
      }
     }
-    if(reason)break;
+    const inferred=local?/acceptance criteria|business purpose|scope/i.exec(local)?.[0]:crossSource?'Source evidence':'';
+    return {reason,finding,inferred:inferred||''};
    }
-  }
-  }catch(error){
-   signal.throwIfAborted();
-   // A malformed model response is not a successful review. Leave this
-   // fingerprint unchecked but retain results for other completed drafts.
-   delete checked[draft.id];
-   const message=draft.id+' quality review incomplete: '+atgvJobSafeError(error);
-   warnings.push(message);
-   await recordBAProcess({stage:'requirements',action:'quality-review',status:'needs-review',details:message});
-   continue;
-  }
-  await recordBAProcess({stage:'requirements',action:'quality-review',status:reason?'needs-review':'verified',key:draft.id,details:reason?'Validated quality finding: '+atgvJobSafeError(new Error(reason)):'Current requirement fingerprint verified.'});
-  if(reason){
-   const inferred=local?/acceptance criteria|business purpose|scope/i.exec(local)?.[0]:crossSource?'Source evidence':'';
-   excluded.push({id:draft.id,reason,fingerprint:checked[draft.id],
-    ...(finding?.field||inferred?{field:finding?.field||inferred}:{}),
-    ...(finding?.quote?{quote:finding.quote}:{})});
+  });
+  for(const [index,draft] of pending.entries()){
+   const result=results[index];
+   if(!result){
+    delete checked[draft.id];
+    const message=draft.id+' quality review incomplete; saved queue will retry only unfinished work.';
+    warnings.push(message);
+    await recordBAProcess({stage:'requirements',action:'quality-review',status:'needs-review',key:draft.id,details:message});
+    continue;
+   }
+   const {reason,finding,inferred}=result;
+   await recordBAProcess({stage:'requirements',action:'quality-review',status:reason?'needs-review':'verified',key:draft.id,details:reason?'Validated quality finding: '+atgvJobSafeError(new Error(reason)):'Current requirement fingerprint verified.'});
+   if(reason)excluded.push({id:draft.id,reason,fingerprint:checked[draft.id],...(finding?.field||inferred?{field:finding?.field||inferred}:{}),...(finding?.quote?{quote:finding.quote}:{})});
   }
  }
  signal.throwIfAborted();
