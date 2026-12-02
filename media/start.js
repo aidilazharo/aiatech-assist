@@ -3848,14 +3848,14 @@ function openUxPipelinePreview(){
  comparisonRoot.replaceChildren();
  if(comparison)comparisonRoot.append(comparison);
  comparisonRoot.hidden=!comparison;
- $('uxPreviewGuidance').textContent=uxPipeline.status==='approved'?'Approved design. The developer handoff is ready; use the prototype and artifacts below as the implementation reference.':'Review the flow, wireframes, mockups and interactive prototype before approving the developer handoff.';
+ $('uxPreviewGuidance').textContent=uxPipeline.status==='approved'?'Design approved. The prototype and artifacts are available for reference. Code publication and Jira task completion are verified separately.':'Review the flow, wireframes, mockups and interactive prototype before approving the developer handoff.';
  const flowCount=uxPipeline.flow?.nodes?.length||0;
  const screenCount=uxPipeline.prototype?.screens?.length||0;
  $('uxPreviewArtifacts').textContent=flowCount+' flow nodes · '+screenCount+' screens';
  $('uxFlowCount').textContent=flowCount+' nodes';
  $('uxWireframeCount').textContent=screenCount+' screens';
  $('uxMockupCount').textContent=screenCount+' screens';
- $('uxHandoffState').textContent=uxPipeline.status==='approved'?'Ready':'Pending approval';
+ $('uxHandoffState').textContent=uxPipeline.status==='approved'?'Design approved':'Pending approval';
  $('uxPreviewDeleteEntireDesign').disabled=uxPipelineBusy;
  $('uxPreviewReviewState').textContent='';$('uxPreviewReviewState').classList.add('hidden');
  setUxRejectFeedback(false);$('uxApproveDesign').classList.toggle('hidden',uxPipeline.status==='approved');$('uxRejectDesign').classList.toggle('hidden',uxPipeline.status==='approved');
@@ -4001,7 +4001,13 @@ window.addEventListener('message',event=>{
   const stale=/design source changed|approved requirements.*changed|jira issue changed|design framework changed|approved business requirements changed/i.test(String(m.message||''));
   $('uxApproveDesign').disabled=stale;$('uxRejectDesign').disabled=false;$('uxCancelDisapproval').disabled=false;
   setUxStatus(stale?'Design is out of date. Select Generate New Version to use the current approved BR and repository.':'UI/UX action failed: '+String(m.message||'Check the Jira and AI settings.'));
-  $('uxPreviewReviewState').textContent='Review failed: '+String(m.message||'Try again.')+(stale?' Select Generate New Version. Previous versions are retained.':'');$('uxPreviewReviewState').classList.remove('hidden');
+  const previewState=$('uxPreviewReviewState'),failure=String(m.message||'Try again.'),publishing=uxFrontendPublishing;
+  previewState.textContent=(publishing?'Publication blocked: ':'Review failed: ')+failure+(stale?' Select Generate New Version. Previous versions are retained.':'');previewState.classList.remove('hidden');
+  if(publishing&&failure.includes('Prerequisites must be completed: ')){
+   const keys=[...new Set(failure.split('Prerequisites must be completed: ').slice(1).join(' ').match(/\b[A-Z][A-Z0-9_]{1,20}-\d{1,12}\b/g)||[])];
+   for(const key of keys){const link=document.createElement('button');link.type='button';link.className='secondary';link.textContent=key;link.title='View prerequisite Jira issue '+key;link.addEventListener('click',()=>openJiraIssueModal(key));previewState.append(document.createTextNode(' '),link);}
+   $('uxPreviewGuidance').textContent='Design approved. Publication is waiting for verified UI/UX prerequisites.';
+  }
   uxFrontendPublishing=false;$('uxOpenPrototypeBrowser').disabled=false;$('uxPublishFrontend').disabled=false;$('uxPrototypeBrowserStatus').textContent=String(m.message||'Could not open the prototype.');
  }
 });
