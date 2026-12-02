@@ -152,3 +152,6 @@ test('user interface offers deletion review and runtime requires typed confirmat
  assert.match(host,/DELETE BR '\+plan\.brId\+' '\+plan\.epicKey/);
  assert.match(host,/creator-reporter-jira-only-deleted/);
 });
+
+ test('missing selected Epic returns local-only cleanup without DELETE',async()=>{const h=harness();h.map.delete(epicKey);const p=await plan(h);assert.equal(p.localOnly404,true);assert.equal(p.rows[0].key,epicKey);assert.equal(h.deleted.length,0);});
+ test('missing child after preview is skipped and journaled',async t=>{const h=harness(),p=await plan(h);const dir=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-owned-epic-404-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));const registry={fileFor:()=>path.join(dir,'project.json')};const job=deletion.createJob(p);await deletion.saveJobs(registry,projectId,{schema:1,jobs:[job]});h.map.delete('TC-837');let unavailable;const result=await deletion.execute({registry,projectId,job,config,token:'token',request:h.request,read:h.read,loadRegister:async()=>register(),finalize:async plan=>{unavailable=plan.unavailableKeys;}});assert.equal(result.status,'completed');assert.deepEqual(unavailable,['TC-837']);assert.deepEqual(h.deleted,['TC-836','TC-835','TC-834']);});

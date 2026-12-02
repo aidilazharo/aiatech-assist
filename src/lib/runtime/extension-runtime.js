@@ -4454,7 +4454,7 @@ async function deleteBREverywhere(msg){
   const plan=job.plan;
   const all=[...plan.confluence,...plan.jira];
   const todo=all.filter(row=>job.results[remoteBRDeletion.recordId(row)]?.status!=='deleted');
-  const existingUncertain=todo.filter(row=>job.results[remoteBRDeletion.recordId(row)]?.status==='attempting');
+  const existingUncertain=todo.filter(row=>row.kind!=='jira'&&job.results[remoteBRDeletion.recordId(row)]?.status==='attempting');
   if(existingUncertain.length)throw Error('Deletion was interrupted after sending a remote request for '+existingUncertain.map(remoteBRDeletion.recordId).join(', ')+'. Check those records manually before retrying.');
   const {summary,details}=brDeletionPreview.render({
     plan,job,ids,source,exclusiveUploadedSources,localOwnership,todo
@@ -11622,7 +11622,7 @@ async function handleDashboardMessage(msg){
            const selections=grouped?msg.entries:[{brId:msg.brId,jiraKey:msg.jiraKey}];
            if(!Array.isArray(selections)||!selections.length||selections.length>100||selections.some(x=>!x||typeof x.brId!=='string'||typeof x.jiraKey!=='string')||new Set(selections.map(x=>x.brId)).size!==selections.length||new Set(selections.map(x=>x.jiraKey)).size!==selections.length)throw Error('Invalid BR group deletion selection.');
            const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
-           const original=await brWorkflow.load(registry,projectId);
+           let original=await brWorkflow.load(registry,projectId);
            const state=await jiraOwnerBRDeletion.readJobs(registry,projectId);
            const pending=[],allKeys=new Set();
            await groupProgress('preparing','Checking BR ownership and linked Jira issues…',0,selections.length);
@@ -11635,11 +11635,26 @@ async function handleDashboardMessage(msg){
              let job=candidates[0]||null;
              if(job){
                if(job.plan.brId!==brId||job.plan.registerRevision!==original.revision)throw Error('Existing deletion job no longer matches '+brId+'. Reconcile first.');
-               if(job.plan.rows.some(row=>job.results?.[row.key]?.status==='attempting'))throw Error('Interrupted Jira deletion for '+brId+'. Verify the remote result before retrying.');
-             }else job=jiraOwnerBRDeletion.createJob(await jiraOwnerBRDeletion.preflight({register:original,brId,epicKey,projectId,config,token}));
+             }else {
+               const plan=await jiraOwnerBRDeletion.preflight({register:original,brId,epicKey,projectId,config,token});
+               if(plan.localOnly404){
+                const updated=await brWorkflow.write(registry,projectId,original.revision,next=>{
+                 const rows=[{nodePath:brId,key:epicKey}];
+                 for(const table of [next.synced||{},next.roleTaskMappings||{}])for(const [nodePath,row] of Object.entries(table))if((nodePath===brId||nodePath.startsWith(brId+'/'))&&row?.key===epicKey){if(!rows.some(r=>r.nodePath===nodePath))rows.push({nodePath,key:epicKey});delete table[nodePath];}
+                 next.jiraLinkReconciliations=(next.jiraLinkReconciliations||[]).concat({at:new Date().toISOString(),actor:plan.actorId,brId,projectId,site:plan.site,projectKey:plan.projectKey,reason:'jira-404-not-found-or-not-visible',rows}).slice(-250);
+                 for(const [id,row] of Object.entries(next.startupJiraReconciliation?.verification||{}))if(row.brId===brId&&row.key===epicKey)delete next.startupJiraReconciliation.verification[id];
+                });
+                original=updated;
+                await dashboard?.webview.postMessage({type:'brUpdated',register:updated});
+                await dashboard?.webview.postMessage({type:'jiraOnlyBRDeletionCompleted',projectId,brId,epicKey,deleted:0,localOnly404:true});
+                continue;
+               }
+               job=jiraOwnerBRDeletion.createJob(plan);
+             }
              for(const row of job.plan.rows){if(allKeys.has(row.key))throw Error('Selected BR hierarchies overlap. No deletion started.');allKeys.add(row.key);}
              pending.push({job,existing:!!candidates.length});
            }
+           if(!pending.length){groupFinished=true;await groupProgress('completed','Unavailable Jira BR references removed.');await refreshDashboard();break;}
            const reviews=pending.map(({job})=>jiraOwnerBRDeletion.preview(job.plan,job));
            const total=allKeys.size,ids=pending.map(({job})=>job.plan.brId);
            const phrase=grouped?'DELETE '+ids.length+' BR GROUP':'DELETE BR '+pending[0].job.plan.brId+' '+pending[0].job.plan.epicKey;
@@ -11687,7 +11702,8 @@ async function handleDashboardMessage(msg){
                    title:savedPlan.rows.find(x=>x.key===savedPlan.epicKey)?.summary||savedPlan.brId,
                    epicKey:savedPlan.epicKey,source:'verified-jira-creator-reporter',
                    actorAccountId:savedPlan.actorId,matchedField:savedPlan.eligibility.match,
-                   remoteRecordsPreserved:false,remoteDeletionStatus:'creator-reporter-jira-only-deleted',
+                   remoteRecordsPreserved:false,remoteDeletionStatus:savedPlan.unavailableKeys?.length?'creator-reporter-jira-only-deleted-with-404-local-unlinks':'creator-reporter-jira-only-deleted',
+                   unavailableJiraKeys:savedPlan.unavailableKeys||[],
                    jiraIssues:savedPlan.rows.map(x=>({key:x.key,parentKey:x.parentKey,issueType:x.type}))
                  });
                  next.events=(next.events||[]).concat({

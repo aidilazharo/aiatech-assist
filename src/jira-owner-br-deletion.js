@@ -15,6 +15,7 @@ const crypto=require('node:crypto');
 const {requestJson,baseAtlassian}=require('./clients');
 const {validIssueKey,validProjectKey,remoteFingerprint}=require('./remote-actions');
 const {childrenOfJira}=require('./remote-br-deletion');
+const {isIssue404,readOrAbsent}=require('./jira-deletion-404');
 
 const MAX_ISSUES=250,MAX_DEPTH=16,MAX_PLAN_AGE=10*60*1000;
 const auth=(config,token)=>({token,basicEmail:String(config.get('jira.email')||'').trim()});
@@ -104,7 +105,8 @@ async function discover(config,token,epicKey,project,{request=requestJson,read=r
   seen.add(node.key);
   if(seen.size>maxIssues)throw Error('Jira BR hierarchy exceeds the 250-issue safety limit. No Jira items deleted.');
   if(node.depth>MAX_DEPTH)throw Error('Jira hierarchy is deeper than the verified safety limit.');
-  const issue=await read(config,token,node.key,request);
+  const issue=await readOrAbsent(()=>read(config,token,node.key,request),node.key);
+  if(!issue){rows.push({...node,type:'',summary:node.key,status:'Unavailable (404)',absent404:true});continue;}
   const row=snapshotIssue(issue,node.parentKey,node.depth,project);
   rows.push(row);
   const children=await childrenOfJira(config,token,node.key,request);
@@ -123,7 +125,13 @@ async function preflight({register,brId,epicKey,projectId,config,token,request=r
  const {id,key,project}=assertSelection({brId,epicKey,projectKey:identity.project});
  // Do not prematurely reject this orphan's own child mappings. Verify the
  // complete approved Jira hierarchy first and compare every stored mapping.
- const root=await read(config,token,key,request);
+ const root=await readOrAbsent(()=>read(config,token,key,request),key);
+ if(!root){
+  if((register.brs||[]).some(row=>row.id===id))throw Error('This BR already exists locally. Use Delete Everywhere.');
+  if([...Object.entries(register.synced||{}),...Object.entries(register.roleTaskMappings||{})].some(([p,r])=>!belongs(p,id)&&r?.key===key))throw Error('Jira issue is mapped to another BR.');
+  if(Object.keys(register.pending||{}).some(p=>belongs(p,id))||Object.keys(register.roleTaskPending||{}).some(p=>belongs(p,id)))throw Error('Pending Jira operations must be reconciled first.');
+  return {kind:'creator-reporter-jira-only-br',localOnly404:true,projectId,brId:id,epicKey:key,projectKey:project,site:identity.site,actorId:identity.accountId,registerRevision:register.revision,rows:[{key,parentKey:'',depth:0,absent404:true}]};
+ }
  const eligible=assertEpic(root,key,project,id,identity.accountId);
  const rows=await discover(config,token,key,project,{request,read});
  assertNotLocallyOwned(register,id,rows.map(r=>r.key));
@@ -199,6 +207,7 @@ async function execute({registry,projectId,job,config,token,loadRegister,finaliz
  if(!saved||saved.kind!=='creator-reporter-jira-only-br')throw Error('Deletion job was not found. Review the plan again.');
  if(saved.status==='completed')return saved;
  const plan=saved.plan;
+ if(plan.localOnly404)throw Error('Unavailable Epic is a local-only cleanup, not a remote delete job.');
  if(plan.projectId!==projectId)throw Error('Deletion project changed.');
  if(new Date(plan.createdAt).getTime()+MAX_PLAN_AGE<Date.now()&&Object.keys(saved.results||{}).length===0)
   throw Error('Jira deletion preview expired. Refresh before deleting.');
@@ -212,12 +221,9 @@ async function execute({registry,projectId,job,config,token,loadRegister,finaliz
   const current=await loadRegister();
   if(current.revision!==plan.registerRevision)throw Error('Local BR register changed. Review the deletion again.');
   assertNotLocallyOwned(current,plan.brId,plan.rows.map(r=>r.key));
-  const epic=await read(config,token,plan.epicKey,request).catch(e=>{
-   if(saved.results[plan.epicKey]?.status==='deleted')return null;
-   throw e;
-  });
+  const epic=await readOrAbsent(()=>read(config,token,plan.epicKey,request),plan.epicKey);
   if(epic)assertEpic(epic,plan.epicKey,plan.projectKey,plan.brId,identity.accountId);
-  return identity;
+  return {...identity,epicVisible:!!epic};
  };
  try{
   // Re-scan the complete hierarchy immediately before the FIRST destructive
@@ -226,7 +232,9 @@ async function execute({registry,projectId,job,config,token,loadRegister,finaliz
   if(!Object.values(saved.results||{}).some(x=>x.status==='deleted'||x.status==='attempting')){
    await verify();
    const currentRows=await discover(config,token,plan.epicKey,plan.projectKey,{request,read});
-   const signature=rows=>JSON.stringify(rows.map(x=>[
+   const missing=new Set();
+   for(const row of plan.rows)if(!await readOrAbsent(()=>read(config,token,row.key,request),row.key))missing.add(row.key);
+   const signature=rows=>JSON.stringify(rows.filter(x=>!missing.has(x.key)).map(x=>[
     x.key,x.parentKey,x.issueId,x.type,x.status,x.updated,x.fingerprint
    ]));
    if(signature(currentRows)!==signature(plan.rows))
@@ -234,10 +242,12 @@ async function execute({registry,projectId,job,config,token,loadRegister,finaliz
   }
   for(const row of plan.rows){
    if(saved.results[row.key]?.status==='deleted')continue;
-   if(saved.results[row.key]?.status==='attempting')
-    throw Error('Deletion of '+row.key+' may have been interrupted. Verify the Jira item manually; no automatic retry.');
-   await verify();
-   const issue=await read(config,token,row.key,request);
+   const identity=await verify();
+   const issue=await readOrAbsent(()=>read(config,token,row.key,request),row.key);
+   if(!issue){saved.results[row.key]={status:'deleted',at:now(),disposition:'jira-404-local-only'};await persist();await onProgress({key:row.key,deleted:Object.values(saved.results).filter(x=>x.status==='deleted').length,total:plan.rows.length});continue;}
+   if(row.absent404)throw Error('Jira '+row.key+' is visible again; review its identity before deletion.');
+   if(saved.results[row.key]?.status==='attempting')throw Error('Deletion of '+row.key+' may have been interrupted. Verify the Jira item manually; no automatic retry.');
+   if(!identity.epicVisible)throw Error('BR Epic unavailable; no visible child can be deleted without verified Epic ownership.');
    const completed=new Set(Object.entries(saved.results).filter(([,x])=>x.status==='deleted').map(([key])=>key));
    assertCurrentRow(plan,row,issue,completed);
    const kids=await childrenOfJira(config,token,row.key,request);
@@ -250,6 +260,7 @@ async function execute({registry,projectId,job,config,token,loadRegister,finaliz
     await request(plan.site+'/rest/api/3/issue/'+encodeURIComponent(row.key)+'?deleteSubtasks=false',
      {...auth(config,token),method:'DELETE'});
    }catch(error){
+    if(isIssue404(error,row.key)){saved.results[row.key]={status:'deleted',at:now(),disposition:'jira-404-local-only'};await persist();await onProgress({key:row.key,deleted:Object.values(saved.results).filter(x=>x.status==='deleted').length,total:plan.rows.length});continue;}
     if(/HTTP (400|401|403|404|409|412|429)\b/.test(String(error.message||error)))
      saved.results[row.key]={status:'failed',at:now(),reason:clip(error.message||error)};
     await persist();throw error;
@@ -261,7 +272,7 @@ async function execute({registry,projectId,job,config,token,loadRegister,finaliz
   // every issue immediately before the corresponding permanent request.
   const register=await loadRegister();
   if(register.revision!==plan.registerRevision)throw Error('Local BR state changed; deletion completed but audit finalization needs review.');
-  if(!saved.finalized){await finalize(plan);saved.finalized=true;}
+  if(!saved.finalized){await finalize({...plan,unavailableKeys:plan.rows.filter(row=>saved.results[row.key]?.disposition==='jira-404-local-only').map(row=>row.key)});saved.finalized=true;}
   saved.status='completed';saved.completedAt=now();saved.lastError='';await persist();
   return saved;
  }catch(error){saved.status='partial';saved.lastError=clip(error.message||error,1000);await persist();throw error;}

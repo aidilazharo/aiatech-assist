@@ -9480,7 +9480,7 @@ window.addEventListener('message',event=>{
  if(m.type==='jiraOnlyBRDeletionProgress'){
   status('Deleting verified Jira BR hierarchy: '+String(m.key||'')+' ('+Number(m.deleted||0)+'/'+Number(m.total||0)+')');
  }else if(m.type==='jiraOnlyBRDeletionCompleted'){
-  status('Jira-only '+String(m.brId||'BR')+' deleted: '+Number(m.deleted||0)+' confirmed Jira issues. Refreshing Jira…');
+  status(m.localOnly404?'Unavailable Jira reference '+String(m.epicKey||'')+' removed locally. Refreshing Jira…':'Jira-only '+String(m.brId||'BR')+' deletion completed: '+Number(m.deleted||0)+' processed Jira issues. Refreshing Jira…');
   ensureBAJiraInventory(true);
  }else if(m.type==='jiraOnlyBRDeletionError'){
   status('Jira BR deletion blocked: '+String(m.message||'Refresh the BR and review Jira permissions.'));

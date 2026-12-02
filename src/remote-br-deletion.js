@@ -6,6 +6,7 @@ const {requestJson, baseAtlassian, baseConfluence, getConfluencePage, getConflue
 const {jiraReadIssue, validIssueKey, validProjectKey, remoteFingerprint} = require('./remote-actions');
 const {DocumentSync} = require('./confluence-docsync');
 const roleTaskRepair = require('./jira-role-task-repair');
+const {isIssue404,readOrAbsent}=require('./jira-deletion-404');
 
 const MAX_ISSUES = 250;
 const brIdPattern = /^BR-[0-9]+$/;
@@ -143,7 +144,8 @@ async function preflight({register,brIds,config,token,projectId,folder,request=r
   }
   for (const [index,row] of jira.entries()) {
     await onProgress({phase:'jira',done:index,total:jira.length+confluence.length,key:row.key});
-    const issue=await readJira(config,token,row.key);
+    const issue=await readOrAbsent(()=>readJira(config,token,row.key),row.key);
+    if(!issue){row.absent404=true;continue;}
     assertJiraIdentity(row,issue);
     row.observedParentKey=String(issue.fields?.parent?.key || '');
     row.parentChanged=row.observedParentKey!==row.parentKey;
@@ -213,7 +215,7 @@ async function execute({registry,projectId,job,config,token,loadRegister,finaliz
     for (const row of all) {
       const id=recordId(row);
       if (saved.results[id]?.status==='deleted') continue;
-      if (saved.results[id]?.status==='attempting') throw Error(`${id} has an interrupted delete attempt. Verify its remote state manually before retrying.`);
+      if (saved.results[id]?.status==='attempting'&&row.kind!=='jira') throw Error(`${id} has an interrupted delete attempt. Verify its remote state manually before retrying.`);
       await verifyScope();
       if (row.kind==='confluence') {
         const space=await getSpace(config,token);
@@ -222,7 +224,10 @@ async function execute({registry,projectId,job,config,token,loadRegister,finaliz
         assertPageIdentity(row,page,row.spaceId);
         await assertNoPageChildren(config,token,row.pageId,request);
       } else {
-        const remote=await readJira(config,token,row.key);
+        const remote=await readOrAbsent(()=>readJira(config,token,row.key),row.key);
+        if(!remote){saved.results[id]={status:'deleted',at:new Date().toISOString(),disposition:'jira-404-local-only'};await save();await onProgress({record:id,deleted:Object.values(saved.results).filter(v=>v.status==='deleted').length,total:all.length});continue;}
+        if(row.absent404)throw Error(`Jira ${row.key} is visible again. Restart the deletion preview.`);
+        if(saved.results[id]?.status==='attempting')throw Error(`${id} has an interrupted delete attempt. Verify its remote state manually before retrying.`);
         assertJiraIdentity(row,remote);
         // Reject *new* hierarchy changes after the destructive plan was reviewed.
         // Changes already present in the preview are permitted when ownership
@@ -235,6 +240,7 @@ async function execute({registry,projectId,job,config,token,loadRegister,finaliz
       const url=row.kind==='jira'?`${baseAtlassian(config)}/rest/api/3/issue/${encodeURIComponent(row.key)}?deleteSubtasks=false`:`${baseConfluence(config)}/api/v2/pages/${encodeURIComponent(row.pageId)}`;
       try { await request(url,{...auth(config,token),method:'DELETE'}); }
       catch (error) {
+        if(row.kind==='jira'&&isIssue404(error,row.key)){saved.results[id]={status:'deleted',at:new Date().toISOString(),disposition:'jira-404-local-only'};await save();await onProgress({record:id,deleted:Object.values(saved.results).filter(v=>v.status==='deleted').length,total:all.length});continue;}
         // A definite client rejection means the server did not accept deletion.
         // Network loss and server errors may be ambiguous: do not blindly retry.
         if (/HTTP (400|401|403|404|409|412|429)\b/.test(String(error.message || error))) saved.results[id]={status:'failed',at:new Date().toISOString(),reason:String(error.message || error).slice(0,250)};

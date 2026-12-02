@@ -157,3 +157,5 @@ test('parent changed again after Delete Everywhere preview is blocked before rem
  await assert.rejects(remote.execute({registry,projectId,job,config,token:'FAKE',loadRegister:async()=>f.state,finalize:async()=>{},...f}),/parent changed after deletion preview/);
  assert.equal(f.calls.filter(c=>c.method==='DELETE'&&c.url.includes('/issue/')).length,0);
 }));
+
+ test('already absent Jira issue is skipped while other mapped issues are deleted',()=>runFixture(async({registry})=>{const f=fixture();delete f.issues['TC-101'];const plan=await remote.preflight({register:f.state,brIds:['BR-001'],config,token:'FAKE',projectId,folder:'/tmp',...f});assert.equal(plan.jira[0].absent404,true);const job=remote.createJob(plan,'BA');await remote.saveJobs(registry,projectId,{schema:1,jobs:[job]});const result=await remote.execute({registry,projectId,job,config,token:'FAKE',loadRegister:async()=>f.state,finalize:async()=>{},...f});assert.equal(result.results['jira:TC-101'].disposition,'jira-404-local-only');assert.ok(!f.calls.some(x=>x.method==='DELETE'&&x.url.includes('TC-101')));assert.equal(result.status,'completed');}));
