@@ -865,7 +865,7 @@
  // The existing host validates ownership and source evidence and logs each repair.
  // Observe verified workflow snapshots; never use log text as executable instructions.
  function recoveryEvidence(){
-  if(recoveryAction||!active()||!activeId||!brState||state?.projectId!==activeId||!source()?.digest||
+  if(recoveryAction||state?.paused||state?.stopping||!active()||!activeId||!brState||state?.projectId!==activeId||!source()?.digest||
    !brState.discoveryRevision||!brState.mappingCompleted||dirty()||busy()||baBusyTask||discoveryImportBusy||
    !baCanEdit('ba-discovery')||baOwnerState?.cached||baOwnerState?.scope==='local')return null;
   if(!['ready','draft','published'].includes(state.phase))return null;
