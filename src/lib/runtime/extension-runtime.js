@@ -11657,10 +11657,13 @@ async function handleDashboardMessage(msg){
                const updated=await brWorkflow.write(registry,projectId,current.revision,next=>{
                  // Remove only this orphaned BR's verified local Jira mappings.
                  // Preserve Confluence links, uploaded originals and unrelated BRs.
+                 const verifiedKeys=new Set(savedPlan.rows.map(row=>row.key));
                  for(const path of Object.keys(next.synced||{}))
-                   if(path===savedPlan.brId||path.startsWith(savedPlan.brId+'/'))delete next.synced[path];
+                   if((path===savedPlan.brId||path.startsWith(savedPlan.brId+'/'))&&verifiedKeys.has(next.synced[path]?.key))delete next.synced[path];
                  for(const path of Object.keys(next.roleTaskMappings||{}))
-                   if(path===savedPlan.brId||path.startsWith(savedPlan.brId+'/'))delete next.roleTaskMappings[path];
+                   if((path===savedPlan.brId||path.startsWith(savedPlan.brId+'/'))&&verifiedKeys.has(next.roleTaskMappings[path]?.key))delete next.roleTaskMappings[path];
+                 // Clear active verification flags only for the exact verified deleted keys; retain historical audit evidence.
+                 for(const [id,row] of Object.entries(next.startupJiraReconciliation?.verification||{}))if(row.brId===savedPlan.brId&&verifiedKeys.has(row.key))delete next.startupJiraReconciliation.verification[id];
                  next.deletedRequirements=next.deletedRequirements||[];
                  if(next.deletedRequirements.some(x=>x.id===savedPlan.brId))
                    throw Error('Another BR deletion record appeared. Reconcile the audit.');
