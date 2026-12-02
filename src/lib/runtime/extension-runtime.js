@@ -5277,7 +5277,10 @@ let jiraPreviewFieldPlans={};
 let jiraPreviewFieldMetadata=new Map();
 let jiraLinkRepairBusy=false;
 const baPreparationSessions=new Map();
-let baPreparationRun=null,baAttentionRun=null,baPublishIntent=false;
+let baPreparationRun=null,baAttentionRun=null,baPublishIntent=false,baPublicationRun=null;
+const baPauseKey=id=>'atgvAssist.baPaused.'+id;
+const baPauseSource=register=>sha(JSON.stringify((register.sourceDocuments||[]).map(doc=>doc.digest)));
+function baPaused(register,projectId){return context.workspaceState.get(baPauseKey(projectId))?.source===baPauseSource(register);}
 
 function reopenServices(state,config,token){
  return {
@@ -5616,7 +5619,7 @@ async function runBRPreparation(from,{repairReport}={}){
   if(!initial.sourceDocuments?.length)throw Error('Upload a source document to prepare Business Requirements.');
   const required=brPreparationStage(initial);
   const first=baAutomatic.stages.includes(from)&&baAutomatic.stages.indexOf(from)<baAutomatic.stages.indexOf(required)?from:required;
-  await postBAPreparation(projectId,{phase:'running',stage:first,preview:null,sourceNotes:[],error:'',title:brPreparationTitle(initial)});
+  await postBAPreparation(projectId,{phase:'running',paused:false,stopping:false,stage:first,preview:null,sourceNotes:[],error:'',title:brPreparationTitle(initial)});
   await baAutomatic.run(first,{
    signal,
    progress:async stage=>{
@@ -5678,8 +5681,8 @@ async function runBRPreparation(from,{repairReport}={}){
  }catch(error){
   if(typeof recordBAProcess==='function'&&activeProject?.id===projectId&&error.name!=='AbortError')
    await recordBAProcess({stage:run.stage||'source',action:'automatic-preparation',status:'interrupted',details:String(error.message||error).slice(0,300)}).catch(()=>{});
-  await postBAPreparation(projectId,{phase:'draft',stage:run.stage||'source',preview:null,
-   error:signal.aborted?'Preparation stopped. Refresh affected artifacts to resume.':String(error.message||error).slice(0,550)});
+  await postBAPreparation(projectId,{phase:'draft',paused:signal.aborted,stopping:false,stage:run.stage||'source',preview:null,
+   error:signal.aborted?'Preparation paused. Resume to continue from saved checkpoints.':String(error.message||error).slice(0,550)});
  }finally{
   if(baPreparationRun===run)baPreparationRun=null;
   if(activeProject?.id===projectId){
@@ -5846,7 +5849,8 @@ async function publishPreparedBRs(msg){
  if(typeof recordBAProcess==='function')await recordBAProcess({stage:'publish',action:'publication-confirmation',status:'confirmed',details:items.length+' remaining Jira changes approved by the Approved and Publish button.'});
  await postBAPreparation(projectId,{phase:'publishing',stage:'publish',error:''});
  try{
-  await syncApprovedBRs(saved.revision,{confirmed:true,projectId,roots:preview.reopenRoots,skipped});
+  baPublicationRun?.controller.signal.throwIfAborted();
+  await syncApprovedBRs(saved.revision,{confirmed:true,projectId,roots:preview.reopenRoots,skipped,signal:baPublicationRun?.controller.signal});
   const state=await brWorkflow.load(registry,projectId);
   if(brWorkflow.plan(state).length||state.baPendingReopen)throw Error('Jira publication remains incomplete; refresh and resume the remaining changes.');
   await postBAPreparation(projectId,{phase:'published',stage:'publish',title:brPreparationTitle(state),preview:null,reopenSkipped:skipped,error:''});
@@ -6044,6 +6048,7 @@ async function syncApprovedBRs(expectedRevision,automatic=null){
  let confirmed=0,total=0,publicationStarted=false;
  const pinnedProject=automatic?.projectId;
  const assertProject=()=>{if(pinnedProject&&activeProject?.id!==pinnedProject)throw Error('Project changed during Jira publish. Reopen the original project to resume.');};
+ const assertNotPaused=()=>{assertProject();automatic?.signal?.throwIfAborted();};
  const publishProgress=async (phase,message,extra={})=>{
   await dashboard?.webview.postMessage({type:'brJiraPublishProgress',projectId:pinnedProject||activeProject?.id,phase,message,confirmed,total,...extra});
  };
@@ -6128,27 +6133,31 @@ async function syncApprovedBRs(expectedRevision,automatic=null){
     if(!groups.has(root))groups.set(root,[]);
     groups.get(root).push(item);
    }
-   const completedRoots=new Set(),pendingRoots=new Set(groups.keys());
-   const rows=()=>[...groups].map(([id,remaining])=>({id,label:id,status:completedRoots.has(id)?'completed':remaining.length?'pending':'running',attempts:0,history:[]}));
-   for(const [round,budget] of baBRQueue.TIMEOUTS.entries()){
+   const completedRoots=new Set(),pendingRoots=new Set(groups.keys()),budgets=new Map(),elapsed=new Map();
+   const benchmark=await baBRQueue.benchmarkStore(path.dirname(registry.fileFor(pinnedProject)),'jira-publication');
+   const rows=()=>[...groups].map(([id,remaining])=>({id,label:id,status:completedRoots.has(id)?'completed':remaining.length?'pending':'running',attempts:0,history:[],budgetMs:budgets.get(id)}));
+   for(let round=0;round<baBRQueue.MAX_ROUNDS;round++){
     for(const [root,remaining] of groups){
      if(!remaining.length)continue;
-     assertProject();const started=Date.now();
+     assertNotPaused();const started=Date.now(),budget=baBRQueue.nextBudget(benchmark.value,budgets.get(root));
+     budgets.set(root,budget);
      while(remaining.length){
-      if(Date.now()-started>=budget)break;
+      assertNotPaused();if(Date.now()-started>=budget)break;
       yield remaining[0];
       // Returning from the consumer means the remote write and local journal
       // confirmation both completed; only now remove this operation.
       remaining.shift();
      }
-     if(!remaining.length){completedRoots.add(root);pendingRoots.delete(root);}
-     await dashboard?.webview.postMessage({type:'baBRQueueProgress',projectId:pinnedProject,stage:'jira-publication',
+     elapsed.set(root,(elapsed.get(root)||0)+Date.now()-started);
+     if(!remaining.length){completedRoots.add(root);pendingRoots.delete(root);await benchmark.record(elapsed.get(root));}
+     await dashboard?.webview.postMessage({type:'baBRQueueProgress',projectId:pinnedProject,stage:'jira-publication',benchmarkMs:benchmark.value,
       completed:[...completedRoots],total:groups.size,items:rows().map(row=>({...row,status:row.id===root&&remaining.length?'deferred':row.status,attempts:round+1}))});
     }
    }
    if(pendingRoots.size)throw Error('Jira publication time budget reached for '+[...pendingRoots].join(', ')+'. Confirmed operations are saved; resume to publish only remaining changes.');
   }
   for await(const item of publicationOrder()){
+   assertNotPaused();
    await publishProgress('publishing',`Processing ${confirmed+1} of ${total}: ${item.kind} · ${item.title}`,{currentPath:item.path,currentAction:item.action});
    const previous=state.synced[item.path];
    const fieldPlan=jiraPreviewFieldPlans[item.path];
@@ -6220,7 +6229,7 @@ async function syncApprovedBRs(expectedRevision,automatic=null){
    await publishProgress('publishing',`Confirmed ${confirmed} of ${total}: ${item.kind} · ${key}`,{currentPath:item.path,currentKey:key,currentAction:item.action});
   }
   for(const row of resets){
-   assertProject();
+   assertNotPaused();
    await publishProgress('publishing','Moving '+row.key+' from '+row.from+' to '+row.to+'…',{currentKey:row.key});
    const outcome=await baJiraRepublish.apply(row,reopenServices(state,config,token));
    if(outcome?.skipped)automatic.skipped.push(outcome.skipped);
@@ -6231,7 +6240,7 @@ async function syncApprovedBRs(expectedRevision,automatic=null){
    confirmed++;
   }
   if(automatic){
-   assertProject();
+   assertNotPaused();
    state=await brWorkflow.write(registry,pinnedProject,state.revision,next=>{
     const updatedRoots=new Set([...items.map(item=>item.path.split('/')[0]),...automatic.roots]);
     const published=next.brs.filter(br=>updatedRoots.has(br.id)&&br.approvedContent&&next.synced?.[br.id]?.key);
@@ -12996,6 +13005,9 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         if(baPublicationComplete(register)){
          await postBAPreparation(projectId,{phase:'published',stage:'publish',preview:null,error:'',documentOwner:access.owner,title:brPreparationTitle(register)});break;
         }
+        if(baPaused(register,projectId)){
+         await postBAPreparation(projectId,{phase:'draft',paused:true,stopping:false,stage:brPreparationStage(register),preview:null,error:'Paused. Resume to continue from saved checkpoints.',documentOwner:access.owner,title:brPreparationTitle(register)});break;
+        }
         if(!session?.readOnly&&(session?.preview?.revision===register.revision&&Date.now()-session.preview.verifiedAt<=300000||session?.phase==='draft')){
          await postBAPreparation(projectId);break;
         }
@@ -13021,12 +13033,20 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          await postBAPreparation(projectId,{phase:'published',stage:'publish',preview:null,error:'',title:brPreparationTitle(register)});break;
         }
         await requireBAWritableCycle(register);
+        await context.workspaceState.update(baPauseKey(projectId),undefined);
         await runBRPreparation();
         break;
       }
       case 'baStopPreparation':{
         requireBAWorkspace(msg);
-        if(baPreparationRun?.projectId===activeProject.id)baPreparationRun.controller.abort();
+        const projectId=activeProject.id;
+        if(baPreparationRun?.projectId!==projectId&&baPublicationRun?.projectId!==projectId)break;
+        const register=await brWorkflow.load(registry,projectId);
+        if(activeProject?.id!==projectId)break;
+        await context.workspaceState.update(baPauseKey(projectId),{source:baPauseSource(register),at:new Date().toISOString()});
+        await postBAPreparation(projectId,{stopping:true,error:'Stopping safely; confirmed checkpoints will be retained.'});
+        if(baPreparationRun?.projectId===projectId)baPreparationRun.controller.abort();
+        if(baPublicationRun?.projectId===projectId)baPublicationRun.controller.abort();
         break;
       }
       case 'baJiraFieldSelectionLoad':
@@ -13101,10 +13121,12 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       case 'baPublishPrepared':{
         if(baPublishIntent)break;
         baPublishIntent=true;
+        const publication={projectId:msg.projectId,controller:new AbortController()};baPublicationRun=publication;
         try{await publishPreparedBRs(msg);}
         catch(error){
-         if(activeProject?.id===msg.projectId)await postBAPreparation(msg.projectId,{phase:'draft',stage:'jira',preview:null,error:String(error.message||error).slice(0,550)});
-        }finally{baPublishIntent=false;}
+         const paused=publication.controller.signal.aborted;
+         if(activeProject?.id===msg.projectId)await postBAPreparation(msg.projectId,{phase:'draft',paused,stopping:false,stage:'jira',preview:null,error:paused?'Publication paused. Resume to verify remaining changes before publishing.':String(error.message||error).slice(0,550)});
+        }finally{baPublishIntent=false;if(baPublicationRun===publication)baPublicationRun=null;}
         break;
       }
       case 'saveDiscovery':{
