@@ -3493,56 +3493,21 @@ function roleTaskDetailLink(key,label){
  button.addEventListener('click',()=>openJiraIssueModal(key));return button;
 }
 // Show selected BR blockers, plus inspectable blocked BRs that cannot be selected.
+// Keep the Jira details icon; prerequisite and role-task lists are not rendered.
 function renderRoleTaskPrerequisites(role,selected,rows){
- const ux=role==='ux-designer',panel=$(ux?'uxPrerequisiteLinks':'developerBrPrerequisiteLinks'),details=$(ux?'uxTaskDetailsButton':'developerBrTaskDetailsButton');
- if(!panel||!details)return;
- panel.replaceChildren();panel.hidden=true;details.disabled=true;details.onclick=null;
+ const ux=role==='ux-designer',details=$(ux?'uxTaskDetailsButton':'developerBrTaskDetailsButton');
+ if(!details)return;
+ details.disabled=true;details.onclick=null;
+ details.title='View Jira task details';details.setAttribute('aria-label',details.title);
  if(roleJiraProject!==activeId||roleJiraRole!==role||!Array.isArray(rows))return;
  const roots=rows.filter(row=>row.brRoot&&row.roleScopes?.[role]?.count>0&&(row.roleScopes[role].mine||row.roleScopes[role].available||roleTaskScope(row,role,rows).some(task=>task.mine||task.unassigned)));
  const current=roots.find(row=>ux?row.key===selected:row.brId===selected);
- const group=root=>{const tasks=roleTaskScope(root,role,rows);return {root,tasks,...roleTaskPrerequisites(tasks,rows)};};
- const groups=roots.map(group),chosen=groups.find(item=>item.root===current);
- const blocked=groups.filter(item=>item!==chosen&&(item.links.length||item.reasons.length));
- const target=chosen||(!selected&&blocked.length===1?blocked[0]:null);
- if(target){
-  const key=target.tasks.length===1?target.tasks[0].key:target.root.key;
-  details.disabled=false;details.title='View Jira '+key+' details';details.setAttribute('aria-label',details.title);
-  details.onclick=()=>openJiraIssueModal(key);
- }
- const draw=(container,item,withHeading)=>{
-  const block=document.createElement('div');block.className='atgv-prerequisite-group';
-  if(withHeading){
-   const heading=document.createElement('div');heading.className='atgv-prerequisite-heading';
-   heading.append(roleTaskDetailLink(item.root.key,item.root.key+' · '+(item.root.brId||'Business Requirement')));block.append(heading);
-  }
-  if(item.links.length){
-   const title=document.createElement('strong');title.textContent='Prerequisite tasks to complete';block.append(title);
-   for(const {key,row} of item.links){
-    const line=document.createElement('div');line.className='atgv-prerequisite-row';
-    const label=[row?.completionOrder,key,row?.summary].filter(Boolean).join(' · ');
-    line.append(roleTaskDetailLink(key,label));
-    const meta=document.createElement('span');meta.className='muted';
-    meta.textContent=[row?.status||'Not available',row?.roleName||row?.taskRole,row?.assigneeId?row.assignee:''].filter(Boolean).join(' · ');
-    line.append(meta);block.append(line);
-   }
-  }
-  for(const reason of item.reasons){const note=document.createElement('div');note.className='muted';note.textContent=reason;block.append(note);}
-  if(item===chosen&&item.tasks.length>1){
-   const taskList=document.createElement('div');taskList.className='atgv-prerequisite-task-list';
-   const title=document.createElement('span');title.className='muted';title.textContent='Role tasks: ';taskList.append(title);
-   for(const task of item.tasks)taskList.append(roleTaskDetailLink(task.key,task.key));
-   block.append(taskList);
-  }
-  if(block.childElementCount)container.append(block);
- };
- if(chosen)draw(panel,chosen,false);
- if(blocked.length){
-  const container=chosen?document.createElement('details'):panel;
-  if(chosen){const summary=document.createElement('summary');summary.textContent='Other blocked Business Requirements ('+blocked.length+')';container.append(summary);}
-  for(const item of blocked)draw(container,item,true);
-  if(chosen)panel.append(container);
- }
- panel.hidden=!panel.childElementCount;
+ const blocked=selected?[]:roots.filter(root=>{const p=roleTaskPrerequisites(roleTaskScope(root,role,rows),rows);return p.links.length||p.reasons.length;});
+ const target=current||(!selected&&blocked.length===1?blocked[0]:null);
+ if(!target)return;
+ const tasks=roleTaskScope(target,role,rows),key=tasks.length===1?tasks[0].key:target.key;
+ details.disabled=false;details.title='View Jira '+key+' details';details.setAttribute('aria-label',details.title);
+ details.onclick=()=>openJiraIssueModal(key);
 }
 function uxPrerequisiteText(tasks,rows){
  const byKey=new Map(rows.map(row=>[row.key,row])),found=new Map();
@@ -4277,7 +4242,6 @@ function renderDeveloperBrChoices(){
  else if(!developerBrJiraCriterion&&!developerBrJiraKey)setCurrentDeveloperJira({epicJiraKey:(roleBrState||brState)?.synced?.[chosen.id]?.key||''});
  updateDeveloperBrChangeBadge(chosen);
  select.title=chosen?'Approved '+chosen.id+' · '+$('developerBrChangeBadge').textContent:'Select approved Business Requirement';
- $('developerBrRevision').textContent=chosen?'Approved R'+chosen.approvedRevision+' · development uses this exact revision':(currentInventory&&developerBrSyncWarnings.length?developerBrSyncWarnings.join(' · '):emptyText+'. Refresh Jira tasks if shared BRs are missing.');
  syncDeveloperBrJira();renderDeveloperBrAssignment();renderDeveloperBrStages();
  renderRoleTaskPrerequisites('software-developer',developerBrSelected,roleJiraItems);
  renderSharedBrProgress('developerBrOverallProgress',roleJiraItems.find(row=>row.brRoot&&row.brId===developerBrSelected),roleJiraItems,roleJiraIncomplete||!currentInventory);
