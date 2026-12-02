@@ -16,30 +16,39 @@ function mock(){
  controls.architectSaveStack.setAttribute=()=>{};
  const context=vm.createContext({
   activeId:'project-a',techStacks:[{id:'react'},{id:'angular'}],
-  architectStackDraft:{projectId:'',stackId:''},architectActionBusy:false,architectCustomBusy:false,
+  architectStackDraft:{projectId:'',stackId:'',manual:false},architectSharedStatus:null,architectActionBusy:false,architectCustomBusy:false,
   architectSaveSelectionProjectId:'project-a',architectSaveSelectionChanged:false,
   $:id=>controls[id]
  });
  vm.runInContext(extract('architectStackSelection')+'\n'+extract('syncArchitectStackButtons'),context);
  return {controls,context,call(name,project){return vm.runInContext(name+'(project)',vm.createContext({...context,project}));}};
 }
-test('after successful Reset Tech Stack, Save is re-enabled for the retained selection',()=>{
+test('unapproved saved stack and reset both default to the empty placeholder',()=>{
  const {controls,context}=mock();
- const selectedBefore={techStackId:'react',techStackPrepared:{stackId:'react'}};
- assert.equal(vm.runInContext('architectStackSelection(project)',vm.createContext({...context,project:selectedBefore})),'react');
- controls.architectStackSelect.value='react';
- context.architectActionBusy=true;
- vm.runInContext('syncArchitectStackButtons(project)',vm.createContext({...context,project:selectedBefore}));
+ const select=project=>{context.project=project;return vm.runInContext('architectStackSelection(project)',context);};
+ const sha='a'.repeat(40),saved={techStackId:'react',techStackPrepared:{stackId:'react',sha}};
+ assert.equal(select(saved),'');
+ assert.equal(select({...saved,techStackApproval:{status:'approved',stackId:'react',sha}}),'react');
+ assert.equal(select({techStackId:'',techStackPrepared:null}),'');
+ controls.architectStackSelect.value='';
+ vm.runInContext('syncArchitectStackButtons(project)',context);
  assert.equal(controls.architectSaveStack.disabled,true);
- // The reset completes and clears the stack in the project registry, but the
- // architect's pending React selection should survive and be saveable.
- context.architectActionBusy=false;
- const afterReset={techStackId:'',techStackPrepared:null};
- assert.equal(vm.runInContext('architectStackSelection(project)',vm.createContext({...context,project:afterReset})),'react');
- vm.runInContext('syncArchitectStackButtons(project)',vm.createContext({...context,project:afterReset}));
- assert.equal(controls.architectSaveStack.disabled,false);
- assert.equal(controls.architectResetStack.disabled,true);
  assert.equal(controls.architectApproveStack.disabled,true);
+});
+test('only current verified shared approval defaults the picker and manual selection survives refresh',()=>{
+ const {context}=mock();
+ const select=()=>vm.runInContext('architectStackSelection({})',context);
+ context.architectSharedStatus={projectId:'project-a',value:{stackId:'custom',saved:true,approved:false}};
+ assert.equal(select(),'');
+ context.architectSharedStatus.value.approved=true;
+ assert.equal(select(),'custom');
+ context.architectSharedStatus.cached=true;
+ assert.equal(select(),'');
+ context.architectSharedStatus.cached=false;
+ context.architectStackDraft={projectId:'project-a',stackId:'angular',manual:true};
+ assert.equal(select(),'angular');
+ context.activeId='project-b';
+ assert.equal(select(),'');
 });
 test('after reset, changing selection allows Save; blank selections and active operations do not',()=>{
  const {controls,context}=mock();
