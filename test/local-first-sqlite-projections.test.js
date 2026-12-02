@@ -2,6 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
+const vm=require('node:vm');
 const {ProjectRegistry}=require('../src/projects');
 const {KnowledgeStore}=require('../src/knowledge');
 const sync=require('../src/connected-sync-store');
@@ -49,7 +50,41 @@ test('runtime uses SQLite before the routine Jira role scan and preserves explic
  const role=runtime.slice(runtime.indexOf("case 'roleJiraIssues':{"),runtime.indexOf("case 'roleJiraAssign':"));
  assert.ok(role.indexOf('connectedSync.readProjection')>=0);
  assert.ok(role.indexOf('connectedSync.readProjection')<role.indexOf('jiraProjectInventory.scanProject'));
- assert.match(role,/if\(cached\.fresh\|\|openingOffline\)break/);
+ const run=new vm.Script(`(async()=>{switch('roleJiraIssues'){${role}}})()`);
+ const attempts=[
+  {name:'fresh cache',fresh:true,expected:['cache','display']},
+  {name:'ordinary pending prerequisite',fresh:true,blockers:['Prerequisites must be completed: (TC-2)'],expected:['cache','display']},
+  {name:'stale cache',fresh:false,expected:['cache','display','online']},
+  {name:'structural blocker',fresh:true,blockers:['No unambiguous Jira BR root'],expected:['cache','online']},
+  {name:'incomplete inventory',fresh:true,incomplete:true,expected:['cache','online']},
+  {name:'traceability warning',fresh:true,warnings:['BR traceability requires repair'],expected:['cache','online']},
+  {name:'forced refresh',fresh:true,force:true,expected:['cache','online']},
+  {name:'offline refresh',fresh:false,force:true,offline:true,incomplete:true,expected:['cache','display']}
+ ];
+ for(const {name,fresh,force=false,offline=false,incomplete=false,blockers=[],warnings=[],expected} of attempts){
+  const calls=[],stop=Error('online refresh boundary');
+  const value={items:[{key:'TC-1',completionBlockers:blockers}],incomplete,brSyncWarnings:warnings};
+  const config={get:()=>''};
+  const context={
+   activeProject:{id:'demo'},msg:{force,requestId:1},activationEpoch:1,openingOffline:offline,registry:{},
+   requireOpened(){},effectiveConfig:()=>config,getAtlassianToken:async()=> 'fixture',
+   validProjectKey:()=> 'TC',baseAtlassian:()=> 'https://jira.invalid',sha:()=> 'binding',
+   connectedSync:{readProjection(_registry,id,options){
+    assert.equal(id,'demo');assert.equal(options.scope,'role-jira-issues');assert.equal(options.binding,'binding');
+    calls.push('cache');return {value,fresh,age:1};
+   }},
+   require:()=>({project:items=>items}),
+   dashboard:{webview:{postMessage(message){
+    assert.equal(message.cached,true);assert.equal(message.projectId,'demo');assert.equal(message.requestId,1);
+    assert.equal(message.items,value.items);calls.push('display');
+   }}},
+   requireOnline(){calls.push('online');throw stop;}
+  };
+  const result=run.runInNewContext(context);
+  if(expected.includes('online'))await assert.rejects(result,error=>error===stop,name);
+  else await result;
+  assert.deepEqual(calls,expected,name);
+ }
  assert.match(role,/if\(msg\.force&&pending\)/);
  assert.match(role,/connectedSync.writeProjection/);
  assert.match(runtime,/new KnowledgeStore\(base,\{registry,projectId:project\.id\}\)/);

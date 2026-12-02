@@ -11,7 +11,7 @@ function roleChoices(){return Object.entries(ROLES).map(([id,value])=>({id,name:
 // automatically assigned to a Developer and no person is silently selected.
 const CUES=Object.freeze([
  ['ux-designer',/^(?:ui\/ux|ux design|user flow|wireframe|mockup|prototype|visual design|design system|accessibility review|usability review)\b/i],
- ['software-developer',/^(?:frontend|front-end|backend|back-end|implement|implementation|develop|development|code|api|database|db|sql|migration|integration|endpoint|unit test|component build)\b/i],
+ ['software-developer',/^(?:frontend|front-end|backend|back-end|implement|implementation|develop|development|code(?!\s+review\b)|api|database|db|sql|migration|integration|endpoint|unit test|component build)\b/i],
  ['project-manager',/^(?:project management|project plan|project schedule|project milestone|risk register|raid log|stakeholder status|steering committee|project reporting|delivery coordination|pmo)\b/i],
  ['solution-architect',/^(?:solution architecture|solution design|architecture review|technical architecture|system architecture|integration architecture|architecture decision|adr)\b/i],
  ['business-analyst',/^(?:business analysis|requirements analysis|requirement mapping|requirements discovery|stakeholder discovery|brd review|business rules review)\b/i],
@@ -24,7 +24,7 @@ const CUES=Object.freeze([
  ['product-owner',/^(?:product backlog|product prioritization|product vision|product ownership|backlog prioritization)\b/i],
  ['scrum-master',/^(?:scrum facilitation|sprint retrospective|scrum ceremony|sprint planning|remove impediments)\b/i],
  ['operations-support',/^(?:operations support|incident response|incident triage|production monitoring|operational runbook|service desk)\b/i],
- ['technical-lead',/^(?:technical leadership|code review|pull request review|engineering standards|technical mentoring)\b/i],
+ ['technical-lead',/^(?:technical leadership|code\s+review|pull request review|engineering standards|technical mentoring)\b/i],
  ['business-owner',/^(?:business approval|business owner approval|budget approval|business sign-off|investment approval)\b/i],
  ['ai-ml-engineer',/^(?:ai\/ml|machine learning|model training|model evaluation|mlops|model monitoring)\b/i],
  ['compliance-officer',/^(?:compliance review|regulatory assessment|control mapping|regulatory compliance|risk assessment|audit readiness)\b/i]

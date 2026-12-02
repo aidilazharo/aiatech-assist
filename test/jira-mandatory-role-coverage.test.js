@@ -14,6 +14,8 @@ test('shared Jira parents display descendant roles and verified legacy mappings 
 test('all 18 canonical roles are available and ambiguous work is not assigned by guesswork',()=>{
  assert.equal(routing.roleChoices().length,18);
  for(const [title,role] of [['Product backlog','product-owner'],['Sprint retrospective','scrum-master'],['Incident triage','operations-support'],['Code review','technical-lead'],['Budget approval','business-owner'],['Machine learning model evaluation','ai-ml-engineer'],['Compliance review','compliance-officer']])assert.equal(routing.resolveRole({kind:'Task',title}),role);
+ assert.equal(routing.resolveRole({kind:'Task',title:'Code   review: login change'}),'technical-lead');
+ assert.equal(routing.resolveRole({kind:'Task',title:'Code the login endpoint'}),'software-developer');
  assert.equal(routing.resolveRole({kind:'Task',title:'Discuss improvements'}),'');
 });
 test('unknown Jira role cannot be claimed; verified matching role can',()=>{

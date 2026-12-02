@@ -41,8 +41,18 @@ test('aggregate parents must follow children, and explicit cross-BR dependencies
  const q=fixture();q[1].dependsOn=['APP-21'];assert.deepEqual(order.validatePlan(q,[]),[]);assert.equal(get(q,'APP-11').completionBlocked,true);q[6].statusCategory='done';assert.equal(get(q,'APP-11').completionBlocked,false);
 });
 test('duplicate order, unlinked issue and truncated inventory fail closed',()=>{
- const r=fixture();r[2].labels=['BR-001-A1'];assert.equal(get(r,'APP-11').completionBlocked,true);assert.throws(()=>order.validatePlan(r,[]));
- const q=fixture();q.push(mk('APP-50','Task',''));assert.throws(()=>order.planContext(q),/unambiguous/);assert.equal(get(q,'APP-50').completionBlocked,true);assert.equal(order.project(fixture(),{complete:false})[1].completionBlocked,true);
+ const r=fixture();r[2].labels=['BR-001-A1'];assert.equal(get(r,'APP-11').completionBlocked,true);assert.throws(()=>order.validatePlan(r,[]),/Duplicate/);
+ const orphan=mk('APP-50','Task',''),q=[...fixture(),orphan];
+ assert.deepEqual(order.planContext(q),order.planContext(fixture()));
+ assert.throws(()=>order.planContext([orphan]),/No verified Jira BR scope available: APP-50/);
+ const projected=get(q,orphan.key);
+ assert.equal(projected.completionBlocked,true);
+ assert.match(projected.completionBlockers.join(' '),/No unambiguous Jira BR root/);
+ assert.equal(get(q,'APP-21').completionBlocked,false);
+ q[1].labels=[];
+ assert.throws(()=>order.validatePlan(q,[{key:orphan.key,label:'BR-001-A1'}]),/Invalid, duplicate or wrong-BR/);
+ assert.deepEqual(order.validatePlan(q,[{key:'APP-11',label:'BR-001-A1'}]),[{key:'APP-11',label:'BR-001-A1'}]);
+ assert.equal(order.project(fixture(),{complete:false})[1].completionBlocked,true);
 });
 test('late testing and deployment apply independently within each BR',()=>{
  const r=[mk('APP-1','Epic','BR-001-D1','new','','2026-12-01T10:00:00Z','BR-001: login'),mk('APP-2','Task','BR-001-A1','new','APP-1','2026-12-01T10:00:00Z','Implement login API'),mk('APP-3','Task','BR-001-B1','new','APP-1','2026-12-01T10:00:00Z','Regression testing'),mk('APP-4','Task','BR-001-C1','new','APP-1','2026-12-01T10:00:00Z','Deploy production release')];assert.deepEqual(order.validatePlan(r,[]),[]);r[1].labels=['BR-001-B1'];r[2].labels=['BR-001-A1'];assert.throws(()=>order.validatePlan(r,[]),/phase order/);

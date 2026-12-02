@@ -67,7 +67,7 @@ test('combined table keeps BR links and filters without redundant row-action but
  const tables={mount(_root,rows,columns,options){Object.assign(capture,{rows,columns,options});return {setRows(next){capture.rows=next;}};}};
  const prelude=[
   "const projectConnectionsSnapshot={jira:{key:'TC'}};let activeId='P',jiraInventoryProject='P',jiraInventoryKey='TC',jiraInventoryRunning=false,jiraInventoryError='',jiraInventoryLoaded=true,jiraInventoryTruncated=false,jiraInventoryViewerId='',baJiraView='list',baJiraTableInstance=null;",
-  "const brState={deletedRequirements:[]},jiraInventoryItems=data,baOwnerState=null;",
+  "const brState={deletedRequirements:[]},jiraInventoryItems=data,baOwnerState=null;let brDeletionBusy=false;",
   'function completedBARecords(){return records}function renderBAJiraBackedEpics(){}function renderBAJiraHierarchy(){}',
   'function prioritizeJiraCreators(rows){return rows}function updateBAJiraFilterOptions(){}'
  ].join('\n');
@@ -77,7 +77,7 @@ test('combined table keeps BR links and filters without redundant row-action but
  render();
  assert.equal(nodes.baCompletionOrder.hidden,false);
  assert.equal(nodes.baCompletionOrder.disabled,false);
- assert.equal(nodes.baCompletionOrder.textContent,'Create Order & Dependencies with AI');
+ assert.equal(nodes.baCompletionOrder.textContent,'Create Order & Dependencies');
  assert.deepEqual(capture.rows.map(row=>row.key).sort(),['TC-1','TC-2','TC-4','TC-9']);
  assert.deepEqual(nodes.baJiraBrFilter.options.map(option=>option.value),['','BR-001','BR-002','jira:TC-9']);
  assert.match(nodes.baJiraInventoryStatus.textContent,/1 unavailable BR\(s\) hidden; local history retained/);

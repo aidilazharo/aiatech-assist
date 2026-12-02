@@ -43,10 +43,10 @@ test('Developer Jira table offers scoped assign/unassign and retains the confirm
   [{...task,key:'TC-6',unassigned:true,roleMappingVerified:false},'View Only'],
   [{...task,key:'TC-7',type:'Story',unassigned:true,taskRole:'ux-designer'},'View Only'],
   [{...task,key:'TC-8',brId:'BR-008',parentKey:'TC-2',mine:true},'View Only'],
-  [{...task,key:'TC-9',parentKey:'TC-7',status:'In Progress',mine:true},'Release Task'],
-  [{...task,key:'TC-10',status:'Done',unassigned:true},'Take Task'],
+  [{...task,key:'TC-9',parentKey:'TC-7',status:'In Progress',mine:true},'Release Task'], // Active work cannot be released.
+  [{...task,key:'TC-10',status:'Done',unassigned:true},'Take Task'], // Completed work cannot be claimed.
   [{...task,key:'TC-11',unassigned:true,completionBlocked:true},'Blocked'],
-  [{...task,key:'TC-12',unassigned:true,completionBlocked:undefined},'Take Task'],
+  [{...task,key:'TC-12',unassigned:true,completionBlocked:undefined},'Take Task'], // Readiness must be verified.
   [{...task,key:'TC-13',brId:'BR-009',parentKey:'TC-3',assignee:'Other user'},'View Only']
  ];
  const unrelated={...task,key:'TC-14',taskRole:'ux-designer',unassigned:true};
@@ -71,8 +71,9 @@ test('Developer Jira table offers scoped assign/unassign and retains the confirm
   }},
   send:(command,payload)=>messages.push({command,...payload})
  };
+ const picker=ui.slice(ui.indexOf('function renderRoleBrPicker('),ui.indexOf("$('roleBrSelect')?.addEventListener"));
  const render=ui.slice(ui.indexOf('function renderRoleJiraIssues('),ui.indexOf("$('roleJiraRefresh').addEventListener"));
- vm.runInNewContext(render+'\nrenderRoleJiraIssues(items);',context);
+ vm.runInNewContext(picker+'\n'+render+'\nrenderRoleJiraIssues(items);',context);
 
  assert.deepEqual([...buttons.keys()],cases.map(([item])=>item.key));
  for(const [item,label,command,scope] of cases){
