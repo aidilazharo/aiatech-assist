@@ -207,6 +207,8 @@ async function persistDeveloperRecord(registry,projectId,record){
   issueLedger:(record.issueLedger||[]).map(e=>({criterion:e.criterion,category:e.category,status:e.status,occurrences:e.occurrences})),
   modelHistory:(record.modelHistory||[]).slice(-50),repairCount:(record.repairHistory||[]).length,
   lastRepair:record.lastRepair?{criterion:record.lastRepair.criterion,category:record.lastRepair.category,outcome:record.lastRepair.outcome,at:record.lastRepair.at}:null};
- await json(base,file,summary);return path.join(base,file);
+ await json(base,file,summary);
+ await require('./project-artifact-content').refreshSafe(projectRoot(registry,projectId));
+ return path.join(base,file);
 }
 module.exports={hubRoot,syncProject,prepareDevelopment,verifyContext,contextForPlan,savePlan,persistDeveloperRecord,adfText,brSources};
