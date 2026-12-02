@@ -337,6 +337,47 @@ function repairOrderPlan(rows){
  }
  return repairs;
 }
+// Plan AI repairs independently for each verified Jira BR root. Unique qualified
+// labels are locked; duplicate/multiple same-prefix labels are repairable only
+// after a full-project graph validation. Never infer root identity from a number.
+function scopedRepairContexts(rows){
+ const index=scopeIndex(rows),out=[];
+ for(const group of index.ordered){
+  if(group.error||group.rows.length>500)continue;
+  const state=inspectGroup(group,index);if(!state.issues.size)continue;
+  const counts=new Map();
+  for(const row of group.rows)for(const label of labels(row))counts.set(label,(counts.get(label)||0)+1);
+  const context=group.rows.map(row=>{
+   const ls=labels(row),legacy=legacyLabels(row),locked=ls.length===1&&counts.get(ls[0])===1&&parse(ls[0])?.prefix===group.prefix?ls[0]:'';
+   return {key:row.key,type:row.type,summary:row.summary,brRoot:group.root.key,brPrefix:group.prefix,parentKeys:parentKeys(row),dependsOn:directDependencies(row),labels:ls,legacyLabels:legacy,lockedLabel:locked,needsLabel:!locked||legacy.length>0};
+  });
+  if(context.some(row=>row.needsLabel))out.push({rootKey:group.root.key,context});
+ }
+ return out;
+}
+function validateScopedRepair(rows,scope,proposal){
+ const fresh=scopedRepairContexts(rows).find(x=>x.rootKey===scope.rootKey);
+ if(!fresh||JSON.stringify(fresh.context)!==JSON.stringify(scope.context))throw Error('BR repair scope changed.');
+ const missing=fresh.context.filter(r=>r.needsLabel),byKey=new Map(missing.map(r=>[r.key,r])),updates=new Map();
+ if(!Array.isArray(proposal)||proposal.length!==missing.length)throw Error('Return exactly one label for every repairable item in this BR.');
+ for(const item of proposal){
+  const row=byKey.get(item?.key),raw=String(item?.label||'').trim().toUpperCase(),parsed=parse(raw),suffix=parsed?.suffix||(LEGACY.test(raw)?raw:'');
+  const label=parsed?raw:suffix&&row?row.brPrefix+'-'+suffix:'';
+  if(!row||updates.has(row.key)||!parse(label)||parse(label).prefix!==row.brPrefix||row.lockedLabel&&row.lockedLabel!==label)
+   throw Error('Invalid or changed locked completion-order label for '+String(item?.key||'item'));
+  updates.set(row.key,label);
+ }
+ const preview=rows.map(row=>updates.has(row.key)?{...row,labels:[...rawLabels(row).filter(l=>!SCOPED.test(l)&&!LEGACY.test(l)),updates.get(row.key)]}:row);
+ const index=scopeIndex(preview),group=index.groups.get(scope.rootKey),states=inspectAll(index);
+ if(!group||group.error||states.get(scope.rootKey).issues.size)throw Error(group?.error||[...(states.get(scope.rootKey)?.issues.values()||[])][0]||'Invalid BR repair scope.');
+ const graph=dependencyGraph(index,states);
+ for(const row of group.rows)if(graph.errors.has(row.key)||graph.unresolved.has(row.key))throw Error(graph.errors.get(row.key)||'Circular Jira dependencies in '+row.key);
+ // Repairs may not introduce graph errors or cycles anywhere else in the project.
+ const before=scopeIndex(rows),prior=dependencyGraph(before,inspectAll(before));
+ for(const [key,error] of graph.errors)if(!prior.errors.has(key))throw Error(error);
+ for(const key of graph.unresolved)if(!prior.unresolved.has(key))throw Error('Repair would introduce a dependency cycle: '+key);
+ return [...updates].map(([key,label])=>({key,label,rootKey:scope.rootKey}));
+}
 // Serialize repairs per Jira project, recheck the complete live inventory before
 // writing, and verify each label with Jira. Never reset a role or task assignee.
 const repairFlights=new Map(),aiRepairAttempts=new Map();
@@ -345,54 +386,74 @@ async function repairMissingOrder(config,token,rows,{shouldContinue=()=>true,rep
  request=request||requestJson;refresh=refresh||(()=>liveRows(config,token));
  const site=baseAtlassian(config),projectKey=String(config.get('jira.projectKey')||'').toUpperCase(),auth={token,basicEmail:config.get('jira.email')};
  const flightKey=site+'|'+projectKey+'|'+String(config.get('jira.email')||'');
- const canAsk=items=>typeof ask==='function'&&items.length<=500&&items.some(needsLabel);
+ const canAsk=items=>typeof ask==='function'&&scopedRepairContexts(items).length>0;
  if((!repairOrderPlan(rows).length&&!canAsk(rows))||!shouldContinue())return {rows,repaired:0};
  if(repairFlights.has(flightKey)){await repairFlights.get(flightKey);return {rows:shouldContinue()?await refresh():rows,repaired:0};}
  const run=async()=>{
-  let repaired=0;
-  try{
-   const permission=await request(site+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+'&permissions=EDIT_ISSUES',auth);
-   if(permission?.permissions?.EDIT_ISSUES?.havePermission!==true)return {rows,repaired};
-   const current=await refresh();
-   let plans=repairOrderPlan(current);
-   // Use the configured AI only for unresolved missing orders; it may not add dependencies or change existing qualified labels.
-   if(!plans.length&&canAsk(current)&&shouldContinue()){
-    const context=planContext(current);
-    if(context.some(row=>row.needsLabel)){
-     const signature=JSON.stringify(context.map(row=>[row.key,row.brRoot,row.summary,row.labels,row.legacyLabels,row.parentKeys,row.dependsOn]).sort((a,b)=>a[0].localeCompare(b[0])));
-     const previous=aiRepairAttempts.get(flightKey);
-     if(!previous||previous.signature!==signature||Date.now()-previous.at>=300000){
-      if(aiRepairAttempts.size>=1000)aiRepairAttempts.delete(aiRepairAttempts.keys().next().value);
-      aiRepairAttempts.set(flightKey,{signature,at:Date.now()});
-      const reviewed=await reviewWithRetry(current,async args=>{
-       if(!shouldContinue())throw Error('Project changed during automatic AI order repair.');
-       const response=await ask(args);
-       if(!shouldContinue())throw Error('Project changed during automatic AI order repair.');
-       return {items:response?.items,dependencies:[]};
-      },{onRetry:({attempt,message})=>report('Automatic completion-order AI retry '+attempt+': '+message)});
-      plans=reviewed.planned;
-     }
-    }
-   }
-   if(plans.length>100){report('Automatic completion-order repair deferred: more than 100 safe label changes.');return {rows:current,repaired};}
+  let repaired=0,current=rows,attempted=0;
+  const same=(a,b)=>JSON.stringify([...a].sort())===JSON.stringify([...b].sort());
+  // Keep each batch bounded, while independent BRs never share an AI proposal.
+  const publishGroup=async plans=>{
+   if(!plans.length||plans.length>100-repaired||!shouldContinue())return;
    const byKey=new Map(current.map(row=>[row.key,row]));
+   const scope=scopeIndex(current).groups.get(plans[0].rootKey);
+   if(!scope||plans.some(p=>p.rootKey!==scope.root.key))throw Error('Unverified repair group.');
+   const read=key=>request(site+'/rest/api/3/issue/'+encodeURIComponent(key)+'?fields=project,labels,updated',auth);
+   // Verify all members before the first label mutation.
+   for(const row of scope.rows){
+    const live=await read(row.key);
+    if(!shouldContinue()||live.key!==row.key||live.fields?.project?.key!==projectKey||!row.updated||live.fields?.updated!==row.updated||!same(rawLabels(live),rawLabels(row)))throw Error('Jira changed during automatic order repair: '+row.key);
+   }
    for(const plan of plans){
     if(!shouldContinue())break;
-    const prior=byKey.get(plan.key),url=site+'/rest/api/3/issue/'+encodeURIComponent(plan.key);
-    const live=await request(url+'?fields=project,labels,updated',auth);
-    const same=(a,b)=>JSON.stringify([...a].sort())===JSON.stringify([...b].sort());
+    const prior=byKey.get(plan.key),url=site+'/rest/api/3/issue/'+encodeURIComponent(plan.key),live=await read(plan.key);
     if(!shouldContinue()||live.key!==plan.key||live.fields?.project?.key!==projectKey||!prior.updated||live.fields?.updated!==prior.updated||!same(rawLabels(live),rawLabels(prior)))throw Error('Jira changed during automatic order repair: '+plan.key);
-    const operations=legacyLabels(live).map(remove=>({remove}));
+    const operations=[...legacyLabels(live),...labels(live).filter(l=>l!==plan.label)].map(remove=>({remove}));
     if(!labels(live).includes(plan.label))operations.push({add:plan.label});
     if(operations.length)await request(url,{...auth,method:'PUT',data:{update:{labels:operations}}});
-    const verified=await request(url+'?fields=project,labels,updated',auth);
+    const verified=await read(plan.key);
     if(verified.key!==plan.key||verified.fields?.project?.key!==projectKey||labels(verified).join()!==plan.label||legacyLabels(verified).length)throw Error('Could not verify automatic order repair: '+plan.key);
     repaired++;report('Verified automatic completion-order repair: '+plan.key+' = '+plan.label);
    }
-   return {rows:shouldContinue()?await refresh():rows,repaired};
+  };
+  const repairScope=async plans=>{
+   try{await publishGroup(plans);}
+   catch(error){report('Automatic completion-order repair deferred for '+plans[0]?.rootKey+': '+String(error.message||error).slice(0,240));}
+   // Always refresh after a write attempt, including partial failure.
+   if(shouldContinue())current=await refresh();
+  };
+  try{
+   const permission=await request(site+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+'&permissions=EDIT_ISSUES',auth);
+   if(permission?.permissions?.EDIT_ISSUES?.havePermission!==true){report('Automatic order repair requires Jira Edit Issues permission.');return {rows,repaired};}
+   current=await refresh();
+   const deterministicRoots=[...new Set(repairOrderPlan(current).map(p=>p.rootKey))];
+   for(const rootKey of deterministicRoots){
+    if(!shouldContinue()||repaired>=100)break;
+    const plans=repairOrderPlan(current).filter(p=>p.rootKey===rootKey);
+    if(plans.length&&plans.length<=100-repaired)await repairScope(plans);
+   }
+   if(typeof ask==='function')for(const rootKey of scopedRepairContexts(current).map(x=>x.rootKey)){
+    if(!shouldContinue()||repaired>=100||attempted>=8)break;
+    const scope=scopedRepairContexts(current).find(x=>x.rootKey===rootKey);if(!scope)continue;
+    const count=scope.context.filter(r=>r.needsLabel).length;if(count>100-repaired)continue;
+    const key=flightKey+'|'+rootKey,signature=JSON.stringify(scope.context),previous=aiRepairAttempts.get(key);
+    if(previous?.signature===signature&&Date.now()-previous.at<300000)continue;
+    if(aiRepairAttempts.size>=1000)aiRepairAttempts.delete(aiRepairAttempts.keys().next().value);
+    aiRepairAttempts.set(key,{signature,at:Date.now()});attempted++;
+    let plans,last;
+    for(let attempt=0;attempt<3&&shouldContinue();attempt++){
+     try{
+      const response=await ask({context:scope.context,attempt,feedback:last?.message||''});
+      if(!shouldContinue())break;
+      plans=validateScopedRepair(current,scope,response?.items);break;
+     }catch(error){last=error;report('Automatic order repair '+rootKey+' attempt '+(attempt+1)+': '+String(error.message||error).slice(0,200));}
+    }
+    if(plans?.length&&shouldContinue())await repairScope(plans);
+   }
+   return {rows:current,repaired};
   }catch(error){
    report('Automatic completion-order repair deferred: '+String(error.message||error).slice(0,240));
-   return {rows:shouldContinue()?await refresh().catch(()=>rows):rows,repaired};
+   return {rows:shouldContinue()?await refresh().catch(()=>current):current,repaired};
   }
  };
  const pending=run();repairFlights.set(flightKey,pending);
@@ -436,4 +497,4 @@ async function publish(config,token,rows,proposal,shouldContinue=()=>true,depend
  if(updates.some(u=>labels(observed.get(u.key)||{}).join()!==u.label)||approved.some(d=>!rawLabels(observed.get(d.blockedKey)||{}).includes(d.label)))throw Error('Jira publication needs reconciliation. Refresh Jira.');
  validatePlan(after,[]);return updates.length;
 }
-module.exports={repairOrderPlan,repairMissingOrder,normalizeProposal,reviewWithRetry,rootRepairPlan,repairMissingRoots,tracked,labels,legacyLabels,needsLabel,done,parse,compare,scopeIndex,planContext,lifecycleRank,lifecycleConflicts,directDependencies,validateDependencies,project,validatePlan,liveRows,assertReady,executionTransition,completionTransition,assertTransitionReady,publish};
+module.exports={scopedRepairContexts,validateScopedRepair,repairOrderPlan,repairMissingOrder,normalizeProposal,reviewWithRetry,rootRepairPlan,repairMissingRoots,tracked,labels,legacyLabels,needsLabel,done,parse,compare,scopeIndex,planContext,lifecycleRank,lifecycleConflicts,directDependencies,validateDependencies,project,validatePlan,liveRows,assertReady,executionTransition,completionTransition,assertTransitionReady,publish};
