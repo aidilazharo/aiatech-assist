@@ -51,6 +51,7 @@ async function store(registry, id, document, originalPath, { expectedByteDigest 
             await fs.rm(tmp, { force: true });
         }
     }
+    await require('./project-source-artifacts').saveSource(path.dirname(registry.fileFor(id)),{bytes,name:document.name,checksum:byteDigest}).catch(()=>{});
     await require('./project-artifact-content').refreshSafe(path.dirname(registry.fileFor(id)));
     return storedName;
 }
