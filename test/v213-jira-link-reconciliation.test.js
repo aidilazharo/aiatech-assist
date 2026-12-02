@@ -43,3 +43,29 @@ test('already reconciled keys are excluded from repeat scans',async()=>{
  const next=await reconciliation.inspect({register:r,brId,config,token:'x',projectId:'p',request,readJira});
  assert.equal(next.missing.length,0);assert.equal(next.available.length,1);
 });
+
+test('404 reconciliation removes stale role mappings and verification flags without touching live issues',async()=>{
+ const state=register();
+ state.roleTaskMappings={'BR-009/F-1/role':{key:'TC-317'}};
+ state.startupJiraReconciliation={verification:{stale:{brId,key:'TC-317'},live:{brId,key:'TC-315'}}};
+ const plan=await reconciliation.inspect({register:state,brId,config,token:'x',projectId:'p',request,readJira});
+ reconciliation.apply(state,plan,'BA');
+ assert.equal(state.roleTaskMappings['BR-009/F-1/role'],undefined);
+ assert.equal(state.startupJiraReconciliation.verification.stale,undefined);
+ assert.equal(state.startupJiraReconciliation.verification.live.key,'TC-315');
+ assert.ok(reconciliation.suppressedKeys(state,brId).has('TC-317'));
+});
+test('a 404 on another endpoint or issue is not a missing selected Jira link',async()=>{
+ for(const route of ['/rest/api/3/project/TC','/rest/api/3/issue/TC-999']){
+  await assert.rejects(reconciliation.inspect({register:register(),brId,config,token:'x',projectId:'p',request,readJira:async()=>{throw Error('HTTP 404 from example.atlassian.net GET '+route+': missing');}}),/HTTP 404/);
+ }
+});
+test('runtime reconciliation does not ask for confirmation before removing unavailable links',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+ const section=host.slice(host.indexOf('async function reconcileMissingBRJiraLinks('),host.indexOf('async function reviewPreviouslyDeletedJira('));
+ assert.match(section,/jiraLinkReconciliation\.apply/);
+ assert.match(section,/requireBAOwner/);
+ assert.match(section,/await refreshDashboard\(\)/);
+ assert.doesNotMatch(section,/uiWarning\(|uiInput\(/);
+});

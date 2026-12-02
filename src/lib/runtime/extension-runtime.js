@@ -4579,8 +4579,8 @@ async function deleteBREverywhere(msg){
   if(!deletionCompleted&&!deletionErrored)await deletionStatus('cancelled','Deletion cancelled. No new delete operation was started.').catch(()=>{});
  }
 }
-/** Reconcile saved HTTP 404 references on demand, or review all links after an explicit BA Refresh.
- * HTTP 404 never proves deletion: always obtain explicit consent before hiding a saved reference.
+/** Automatically unlink unavailable saved Jira references on explicit BA reconciliation or refresh.
+ * A 404 is not proof of remote deletion; only local links are removed and audit is retained.
  */
 async function reconcileMissingBRJiraLinks(msg){
  requireOpened();requireOnline();
@@ -4594,6 +4594,7 @@ async function reconcileMissingBRJiraLinks(msg){
   const activeBrs=new Set((register.brs||[]).map(br=>br.id));
   const linkedIds=new Set([
    ...Object.keys(register.synced||{}).map(key=>key.split('/')[0]),
+   ...Object.keys(register.roleTaskMappings||{}).map(key=>key.split('/')[0]),
    ...(register.completedCycles||[]).flatMap(cycle=>(cycle.requirements||[]).filter(br=>br.jiraKey||(br.jiraIssues||[]).length).map(br=>br.id))
   ]);
   const ids=all?[...linkedIds].filter(id=>activeBrs.has(id)).sort():[requested];
@@ -4612,24 +4613,6 @@ async function reconcileMissingBRJiraLinks(msg){
   const missing=plans.flatMap(plan=>plan.missing.map(row=>({...row,brId:plan.brId})));
   if(!missing.length){await notice(`Jira link check complete: ${ids.length} Business Requirement(s), no inaccessible saved Jira links. Nothing changed.`);return;}
   if(missing.length>250)throw Error('More than 250 inaccessible saved Jira links found. Review Business Requirements separately.');
-  const detail=[
-   `REVIEW INACCESSIBLE JIRA REFERENCES — ${all?'Project Refresh':requested}`,
-   `Jira project: ${plans[0].projectKey}`,
-   `Business Requirements affected: ${plans.length}`,
-   `Saved Jira links returning HTTP 404 (${missing.length}):`,
-   ...missing.map(row=>`  ${row.brId}: ${row.key} · ${row.nodePath}`),
-   '',
-   'Jira HTTP 404 means DELETED OR INACCESSIBLE. This check cannot distinguish the two.',
-   'Confirming will remove only the reviewed references from active ATGV mappings and displayed history. No Jira issues will be deleted.',
-   'Approved Business Requirements, source documents, immutable revisions and an audit journal will be preserved.',
-   'If visibility has changed, ask a Jira administrator before confirming; a permission-protected issue may still exist.'
-  ].join('\n');
-  if(detail.length>9000)throw Error('Jira link review is too large for a confirmation. Review each BR separately.');
-  const choice=await uiWarning(detail,{modal:true},'Reconcile Local Links');
-  if(choice!=='Reconcile Local Links')return;
-  const phrase=all?'UNLINK JIRA LINKS':`UNLINK JIRA ${requested}`;
-  const typed=await uiInput({prompt:`Type ${phrase} to remove only the reviewed 404 references from ATGV (not from Jira):`,placeHolder:phrase});
-  if(typed!==phrase){await notice('Jira link reconciliation cancelled.');return;}
   const current=await brWorkflow.load(registry,activeProject.id);
   if(current.revision!==register.revision)throw Error('Business Requirements changed during review. Refresh and retry.');
   for(const plan of plans){
@@ -4641,7 +4624,8 @@ async function reconcileMissingBRJiraLinks(msg){
    for(const plan of plans)jiraLinkReconciliation.apply(next,plan,actor);
   });
   await dashboard?.webview.postMessage({type:'brUpdated',register:updated});
-  await notice(`${missing.length} inaccessible Jira reference(s) reconciled locally after explicit confirmation. No remote Jira issues deleted; audit preserved.`);
+  await notice(`${missing.length} unavailable Jira reference(s) removed automatically. Audit preserved; no live Jira issues deleted.`);
+  await refreshDashboard();
  }finally{remoteBRDeletionBusy=false;}
 }
 /** Explicitly review orphaned Jira issues left by older local-only BR deletions. */

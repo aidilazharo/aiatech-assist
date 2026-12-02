@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Read-only Jira diagnosis followed by an explicitly confirmed LOCAL unlink.
+ * Read-only Jira diagnosis followed by a scoped LOCAL unlink.
  * Jira 404 can mean deletion OR issue-security restrictions. Never treat it as
  * proof of remote deletion and never issue a DELETE request from this module.
  */
@@ -8,19 +8,23 @@ const {requestJson,baseAtlassian}=require('./clients');
 const {jiraReadIssue,validIssueKey,validProjectKey}=require('./remote-actions');
 const MAX_CHECK=250;
 const scope=(path,brId)=>path===brId||path.startsWith(brId+'/');
-const is404=error=>/\bHTTP 404\b/.test(String(error?.message||error||''));
+const {isIssue404}=require('./jira-deletion-404');
+const is404=(error,key)=>isIssue404(error,key)||/^HTTP 404:\s*Issue does not exist or you do not have permission to see it\.?$/i.test(String(error?.message||''));
 const validBR=id=>/^BR-[0-9]+$/.test(String(id||''));
 function savedLinks(register,brId){
  if(!validBR(brId)||!(register.brs||[]).some(br=>br.id===brId))throw Error('Business Requirement was removed or changed. Refresh and retry.');
- if(Object.keys(register.pending||{}).some(path=>scope(path,brId)))throw Error('Pending Jira publishing must be resolved before link reconciliation.');
+ if([...Object.keys(register.pending||{}),...Object.keys(register.roleTaskPending||{})].some(path=>scope(path,brId)))throw Error('Pending Jira publishing must be resolved before link reconciliation.');
  const rows=new Map();
- const elsewhere=new Set(Object.entries(register.synced||{}).filter(([p])=>!scope(p,brId)).map(([,r])=>r?.key).filter(Boolean));
+ const mappings=[...Object.entries(register.synced||{}),...Object.entries(register.roleTaskMappings||{})];
+ const elsewhere=new Set(mappings.filter(([p])=>!scope(p,brId)).map(([,r])=>r?.key).filter(Boolean));
  for(const cycle of register.completedCycles||[])for(const br of cycle.requirements||[])if(br.id!==brId){
   if(br.jiraKey)elsewhere.add(br.jiraKey);
   for(const row of br.jiraIssues||[])if(row?.key)elsewhere.add(row.key);
  }
- for(const [nodePath,item] of Object.entries(register.synced||{}))if(scope(nodePath,brId)&&item?.key){
+ for(const [nodePath,item] of mappings)if(scope(nodePath,brId)&&item?.key){
   const key=validIssueKey(item.key);
+  if(rows.has(key)&&rows.get(key).nodePath!==nodePath)throw Error(`Jira ${key} has conflicting active mappings.`);
+  if([...rows.values()].some(row=>row.nodePath===nodePath&&row.key!==key))throw Error(`Jira path ${nodePath} has conflicting active mappings.`);
   rows.set(key,{key,nodePath});
  }
  for(const cycle of register.completedCycles||[])for(const br of cycle.requirements||[])if(br.id===brId){
@@ -54,7 +58,7 @@ async function inspect({register,brId,config,token,projectId,request=requestJson
    if(issue?.key!==row.key||issue?.fields?.project?.key!==projectKey)throw Error(`Unexpected Jira identity for ${row.key}. No links changed.`);
    available.push(row);
   }catch(error){
-   if(!is404(error))throw error;
+   if(!is404(error,row.key))throw error;
    missing.push(row);
   }
  }
@@ -69,6 +73,8 @@ function apply(next,plan,actor){
  for(const row of plan.missing){
   if(!known.has(row.key)||known.get(row.key)!==row.nodePath||row.key.split('-')[0]!==plan.projectKey)throw Error(`Jira mapping for ${row.key} changed during review.`);
   if(next.synced?.[row.nodePath]?.key===row.key)delete next.synced[row.nodePath];
+  if(next.roleTaskMappings?.[row.nodePath]?.key===row.key)delete next.roleTaskMappings[row.nodePath];
+  for(const [id,entry] of Object.entries(next.startupJiraReconciliation?.verification||{}))if(entry.brId===plan.brId&&entry.key===row.key)delete next.startupJiraReconciliation.verification[id];
  }
  const record={at:new Date().toISOString(),actor:String(actor||'Business Analyst').slice(0,120),brId:plan.brId,projectId:plan.projectId,site:plan.site,projectKey:plan.projectKey,checkedAt:plan.checkedAt,reason:'jira-404-not-found-or-not-visible',rows:plan.missing.map(r=>({nodePath:r.nodePath,key:r.key}))};
  next.jiraLinkReconciliations=(next.jiraLinkReconciliations||[]).concat(record).slice(-250);
