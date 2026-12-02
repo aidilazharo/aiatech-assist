@@ -103,3 +103,21 @@ test('orphan repair uses exact publication markers, never duplicate document BR 
  assert.equal(order.scopeIndex(rows).errors.has('APP-11'),true);
  assert.deepEqual(order.rootRepairPlan(rows,[claim]),[]);
 });
+
+test('AI label repair uses verified BR prefix and preserves existing scoped legacy anchors',()=>{
+ const r=fixture();r[1].labels=[];r[6].labels.push('A1');
+ const context=order.planContext(r);
+ const fixed=order.normalizeProposal(context,[{key:'APP-11',label:'BR-002-A1'},{key:'APP-21',label:'BR-001-B2'}]);
+ assert.deepEqual(fixed,[{key:'APP-11',label:'BR-001-A1'},{key:'APP-21',label:'BR-002-A1'}]);
+ assert.equal(order.validatePlan(r,fixed).length,2);
+});
+test('invalid duplicate AI order retries without weakening validation',async()=>{
+ const r=fixture();r[1].labels=[];let attempts=0;
+ const result=await order.reviewWithRetry(r,async({feedback})=>{
+  attempts++;
+  if(attempts===1)return {items:[{key:'APP-11',label:'BR-001-A2'}]};
+  assert.match(feedback,/duplicate/i);
+  return {items:[{key:'APP-11',label:'BR-001-A1'}]};
+ });
+ assert.equal(attempts,2);assert.equal(result.planned[0].label,'BR-001-A1');
+});

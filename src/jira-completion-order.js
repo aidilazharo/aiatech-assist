@@ -221,6 +221,35 @@ function planContext(rows){
  if(!eligible.length&&index.all.length)throw Error('No verified Jira BR scope available: '+[...index.errors.keys(),...blocked].join(', '));
  return eligible.map(row=>{const group=index.groups.get(index.membership.get(row.key));return {key:row.key,type:row.type,summary:row.summary,brPrefix:group.prefix,brRoot:group.root.key,brCreated:group.root.created,parentKeys:parentKeys(row),dependsOn:directDependencies(row),labels:labels(row),legacyLabels:legacyLabels(row),needsLabel:needsLabel(row)};});
 }
+// Normalize only the BR prefix and legacy migration using verified scope.
+ // A collision, phase gap, unknown key or dependency conflict still requires a new proposal.
+function normalizeProposal(context,proposal){
+ if(!Array.isArray(proposal))return proposal;
+ const byKey=new Map(context.map(row=>[row.key,row]));
+ return proposal.map(item=>{
+  const row=byKey.get(item?.key);
+  if(!row?.needsLabel)return item;
+  if(row.labels.length===1)return {key:row.key,label:row.labels[0]};
+  const raw=String(item.label||'').trim().toUpperCase(),parsed=parse(raw);
+  const suffix=parsed?.suffix||(LEGACY.test(raw)?raw:'');
+  return suffix?{key:row.key,label:row.brPrefix+'-'+suffix}:item;
+ });
+}
+async function reviewWithRetry(rows,ask,{attempts=3,onRetry=()=>{}}={}){
+ const context=planContext(rows);let last;
+ for(let attempt=0;attempt<attempts;attempt++){
+  try{
+   const proposed=await ask({context,attempt,feedback:last?.message||''});
+   const dependencies=validateDependencies(rows,proposed?.dependencies??[]);
+   const planned=validatePlan(rows,normalizeProposal(context,proposed?.items),dependencies);
+   return {planned,dependencies};
+  }catch(error){
+   last=error;
+   if(attempt+1<attempts)await onRetry({attempt:attempt+1,message:String(error.message||error)});
+  }
+ }
+ throw Error('Completion order could not be verified after '+attempts+' attempts: '+String(last?.message||last));
+}
 function validatePlan(rows,proposal,dependencies=[]){
  const context=planContext(rows),byKey=new Map(context.map(r=>[r.key,r])),missing=context.filter(r=>r.needsLabel),updates=new Map(),used=new Set();
  if(!Array.isArray(proposal)||proposal.length!==missing.length)throw Error('AI must label every missing or legacy Jira order exactly once.');
@@ -284,4 +313,4 @@ async function publish(config,token,rows,proposal,shouldContinue=()=>true,depend
  if(updates.some(u=>labels(observed.get(u.key)||{}).join()!==u.label)||approved.some(d=>!rawLabels(observed.get(d.blockedKey)||{}).includes(d.label)))throw Error('Jira publication needs reconciliation. Refresh Jira.');
  validatePlan(after,[]);return updates.length;
 }
-module.exports={rootRepairPlan,repairMissingRoots,tracked,labels,legacyLabels,needsLabel,done,parse,compare,scopeIndex,planContext,lifecycleRank,lifecycleConflicts,directDependencies,validateDependencies,project,validatePlan,liveRows,assertReady,executionTransition,completionTransition,assertTransitionReady,publish};
+module.exports={normalizeProposal,reviewWithRetry,rootRepairPlan,repairMissingRoots,tracked,labels,legacyLabels,needsLabel,done,parse,compare,scopeIndex,planContext,lifecycleRank,lifecycleConflicts,directDependencies,validateDependencies,project,validatePlan,liveRows,assertReady,executionTransition,completionTransition,assertTransitionReady,publish};
