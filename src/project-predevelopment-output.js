@@ -15,12 +15,37 @@ async function write(root,file,text){
  try{await fs.writeFile(tmp,text,{flag:'wx',mode:0o600});await fs.rename(tmp,file);}
  finally{await fs.rm(tmp,{force:true}).catch(()=>{});}
 }
+async function sourceBundle(root,dir,record){
+ const normalized={...record,exists:true,status:'approved',designFramework:record.repositorySource?.hasDesign?'repository':record.designFramework,sourceStoryKey:record.sourceStoryKey||record.key};
+ const generated=require('./ux-frontend-code').generate(normalized,normalized.sourceStoryKey);
+ const sourceDir=path.join(dir,'revision-'+record.revisionNumber,'source'),manifestFile=path.join(sourceDir,'manifest.json');
+ const expected=Object.entries(generated.files).sort(([a],[b])=>a.localeCompare(b)).map(([name,content])=>({name,sha256:digest(content)}));
+ const manifest={schema:1,key:safeKey(record.key),revision:record.revisionNumber,files:expected};
+ await checkPath(root,manifestFile);
+ const old=await fs.readFile(manifestFile,'utf8').catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
+ if(old&&JSON.stringify(JSON.parse(old))!==JSON.stringify(manifest))throw Error('Prototype revision source changed; generate a new design version.');
+ const files=[];
+ for(const row of expected){
+  if(!allowedSource(row.name))throw Error('Unsafe prototype source path.');
+  const file=path.join(sourceDir,...row.name.split('/'));
+  await checkPath(root,file);
+  let content=await fs.readFile(file,'utf8').catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
+  if(content===null){if(old)throw Error('Saved prototype source is missing: '+row.name);await write(root,file,generated.files[row.name]);content=await fs.readFile(file,'utf8');}
+  if(digest(content)!==row.sha256)throw Error('Saved prototype source integrity mismatch: '+row.name);
+  files.push({path:row.name,content});
+ }
+ if(!old)await write(root,manifestFile,JSON.stringify(manifest,null,2)+'\n');
+ return {sourceDir,files};
+}
 async function savePrototype(root,record){
  const base=await ensure(root),key=safeKey(record.key);
  const dir=path.join(base,'output',record.sourceBrId?brSegment(record.sourceBrId):'unlinked','prototype',key);
  const html=path.join(dir,'index.html'),meta=path.join(dir,'design-reference.json');
  const data={schema:1,status:record.status,brId:record.sourceBrId||'',jiraKey:key,revision:record.revision,record};
- if(record.status==='review'||record.status==='approved')await write(root,html,exporter.render(record));
+ if(record.status==='review'||record.status==='approved'){
+  await sourceBundle(root,dir,record);
+  await write(root,html,exporter.render(record));
+ }
  else{await checkPath(root,html);await fs.rm(html,{force:true});}
  await write(root,meta,JSON.stringify(data,null,2)+'\n');
  return dir;
@@ -34,15 +59,20 @@ async function begin(root,brId,revision,handoff){
  await write(root,file,body);
  const saved=await fs.readFile(file,'utf8');
  if(digest(saved)!==digest(body))throw Error('Output design reference changed while saving.');
- for(const row of handoff){
+ const sources=[];
+ for(const row of JSON.parse(saved)){
   if(!row.sourceTicketKey||!row.screens?.length)continue;
   const key=safeKey(row.sourceTicketKey);
   const screens=row.screens.map((screen,i)=>({...screen,...(i===0&&row.screens.length===1&&row.derivedVisualContract?{visualContract:row.derivedVisualContract}:{}),...(i===0&&row.screens.length===1&&row.frontendSnapshot?{frontendSnapshot:row.frontendSnapshot}:{})}));
-  const record={exists:true,key,status:'approved',revisionNumber:row.number||1,repositorySource:row.repositorySource,handoff:{summary:row.summary},prototype:{screens}};
+  const record={exists:true,key,status:'approved',sourceBrId:brId,sourceStoryKey:row.sourceStoryKey||key,revisionNumber:row.number||1,designFramework:row.designFramework,repositorySource:row.repositorySource,handoff:{summary:row.summary},prototype:{screens}};
+  const local=path.join(base,'output',brSegment(brId),'prototype',key);
+  // Reuse exact local source bytes; reconstruct only when a shared design was authored on another machine.
+  const bundle=await sourceBundle(root,local,record);
+  sources.push({key,revision:record.revisionNumber,files:bundle.files});
   await write(root,path.join(dir,'prototype',key,'index.html'),exporter.render(record));
  }
  await write(root,path.join(dir,'manifest.json'),JSON.stringify({schema:1,brId,revision,status:'generating-untested',designDigest:digest(saved)},null,2)+'\n');
- return {dir,handoff:JSON.parse(saved),designDigest:digest(saved)};
+ return {dir,handoff:JSON.parse(saved),designDigest:digest(saved),sources};
 }
 function allowedSource(name){
  const parts=String(name).split('/');
@@ -72,4 +102,4 @@ async function markRunning(root,output,run){
  const manifest=JSON.parse(await fs.readFile(file,'utf8'));
  await write(root,file,JSON.stringify({...manifest,status:'untested-running',application:'../../../application',frontendUrl:run.previewUrl,backendUrl:run.apiUrl||'',mockRuntime:!!run.mockRuntime,previewWarnings:run.previewWarnings||[],testsRun:false,buildRun:false},null,2)+'\n');
 }
-module.exports={savePrototype,begin,saveApplication,markRunning,allowedSource};
+module.exports={savePrototype,begin,saveApplication,markRunning,allowedSource,sourceBundle};

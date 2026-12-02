@@ -3247,7 +3247,6 @@ $('jiraIssueModalClose').addEventListener('click',closeJiraIssueModal);$('jiraIs
 
 // One ticket-scoped six-stage UI/UX workflow. All review actions stay local.
 let uxSelectedKey='',uxDrafts={wireframe:null,mockup:null},uxPipeline=null,uxPipelineBusy=false,uxPipelineStage=0,uxPendingOpenKey='',uxReferenceAvailable=false,uxPipelineStopping=false,uxCanStop=true,uxFramework='',uxFrameworks=[];
-let uxFrontendPublishing=false;
 const uxRecovery=window.ATGVRecoveryController?.create({maxStagnant:2,maxActions:6});
 let uxRecoveryJob=null,uxRecoveryTimer=null;
 const UX_STAGES=['Upload Design Reference','User Flow','Wireframe','UI Mockup','Interactive Prototype','Developer Handoff'];
@@ -3487,7 +3486,7 @@ function renderUxActions(){
  button.classList.toggle('ux-stop-action',uxPipelineBusy);
  button.disabled=!uxSelectedKey||(!uxPipelineBusy&&!uxReadyForPreview()&&!uxFramework)||(uxPipelineBusy&&(!uxCanStop||uxPipelineStopping));
  const previewRegenerate=$('uxPreviewRegenerate');
- previewRegenerate.disabled=!uxSelectedKey||!uxPipeline?.exists||!uxFramework||uxPipelineBusy||uxFrontendPublishing;
+ previewRegenerate.disabled=!uxSelectedKey||!uxPipeline?.exists||!uxFramework||uxPipelineBusy;
  // The preview owns its own visible regeneration action; do not inherit
  // the builder's visibility when changing view or recovering a stale draft.
  previewRegenerate.classList.toggle('hidden',!uxReadyForPreview());
@@ -3885,8 +3884,6 @@ function openUxPipelinePreview(){
  setUxRejectFeedback(false);$('uxApproveDesign').classList.toggle('hidden',uxPipeline.status==='approved');$('uxRejectDesign').classList.toggle('hidden',uxPipeline.status==='approved');
  $('uxApproveDesign').disabled=false;$('uxRejectDesign').disabled=false;$('uxCancelDisapproval').disabled=false;
  renderUxActions();
- // Approved designs are local handoff artifacts; release publication belongs to Developer.
- $('uxPublishFrontend').classList.add('hidden');$('uxPublishFrontend').disabled=true;
  renderUxFlow(uxPipeline.flow);renderUxVisuals('uxWireframePreviews','wireframe');renderUxVisuals('uxMockupPreviews','mockup');renderUxHandoff();
  $('uxPrototypeBrowserStatus').textContent='';$('uxOpenPrototypeBrowser').disabled=false;
  $('uxDesignPreviewPage').querySelectorAll('details.ux-preview-group').forEach(panel=>{panel.open=['flow','mockup'].includes(panel.dataset.uxArtifact);});
@@ -3923,7 +3920,6 @@ function requestUxEntireDesignDeletion(){
 }
 $('uxDownloadUnifiedLog')?.addEventListener('click',()=>send('startupExportUnifiedLog'));
 $('uxPreviewDeleteEntireDesign').addEventListener('click',requestUxEntireDesignDeletion);
-$('uxPublishFrontend').addEventListener('click',()=>{if($('uxPublishFrontend').disabled||uxPipeline?.status!=='approved'||uxFrontendPublishing)return;uxFrontendPublishing=true;$('uxPublishFrontend').disabled=true;const message='Preparing to generate, validate and publish the BR frontend scaffold…';setUxStatus(message);$('uxPreviewReviewState').textContent=message;$('uxPreviewReviewState').classList.remove('hidden');send('uxPublishFrontend',{key:uxSelectedKey,expectedRevision:uxPipeline.revision});});
 $('uxOpenPrototypeBrowser').addEventListener('click',()=>{if(!uxReadyForPreview()||uxPipelineBusy)return;$('uxOpenPrototypeBrowser').disabled=true;$('uxPrototypeBrowserStatus').textContent='Opening the local interactive prototype in your browser…';send('uxPrototypeOpenBrowser',{key:uxSelectedKey,expectedRevision:uxPipeline.revision});});
 function beginUxGeneration(regenerate=false){
  if(!uxSelectedKey)return;
@@ -4010,15 +4006,12 @@ window.addEventListener('message',event=>{
   if(m.reviewed){if(uxPipeline.status==='rejected')showUxBuilder();else openUxPipelinePreview();}
   else if(uxPendingOpenKey===uxSelectedKey&&uxReadyForPreview()){uxPendingOpenKey='';openUxPipelinePreview();}
  }
- if(m.type==='uxFrontendPublishProgress'&&m.key===uxSelectedKey){const message=String(m.message||'Generating and publishing UI/UX code…');setUxStatus(message);$('uxPreviewReviewState').textContent=message;$('uxPreviewReviewState').classList.remove('hidden');}
- if(m.type==='uxFrontendPublishCancelled'&&m.key===uxSelectedKey){uxFrontendPublishing=false;$('uxPublishFrontend').disabled=false;setUxStatus('Frontend code publication cancelled. No changes were published.');$('uxPreviewReviewState').textContent='Publication cancelled.';$('uxPreviewReviewState').classList.remove('hidden');}
- if(m.type==='uxFrontendPublished'&&m.key===uxSelectedKey){uxFrontendPublishing=false;$('uxPublishFrontend').disabled=false;const message=m.merged?'Frontend integrated into '+m.releaseBranch+' @ '+m.releaseSha.slice(0,12)+'. Developer handoff ready after Jira completion.':'Frontend published on '+m.branch+' @ '+m.sha.slice(0,12)+'. Awaiting reviewed merge: '+(m.reason||'Complete GitHub checks and review.')+' '+(m.pr||'');setUxStatus(message);$('uxPreviewReviewState').textContent=message;$('uxPreviewReviewState').classList.remove('hidden');}
  if(m.type==='uxPrototypeBrowserOpened'&&m.key===uxSelectedKey){$('uxOpenPrototypeBrowser').disabled=false;$('uxPrototypeBrowserStatus').textContent='Interactive prototype opened in your external browser.';}
  if(m.type==='uxDesignError'&&selectedRole==='ux-designer'){
   const job=uxRecoveryJob;
   if(job&&m.key&&m.key!==job.key)return;
   if(job&&job.project===activeId&&job.key===uxSelectedKey&&(!m.key||m.key===job.key)){
-   const retry=job.phase==='generating'&&!uxPipelineStopping&&!uxFrontendPublishing&&window.ATGVUxRecovery.sameScope(job,uxRecoveryContext())&&window.ATGVUxRecovery.classify(m.message)==='retry'&&job.attempt<6;
+   const retry=job.phase==='generating'&&!uxPipelineStopping&&window.ATGVUxRecovery.sameScope(job,uxRecoveryContext())&&window.ATGVUxRecovery.classify(m.message)==='retry'&&job.attempt<6;
    if(retry){scheduleUxRecovery(job,m.message);return;}
    finishUxRecovery('AI recovery paused: '+String(m.message||'Review diagnostics.').slice(0,180),true);
   }
@@ -4026,14 +4019,9 @@ window.addEventListener('message',event=>{
   const stale=/design source changed|approved requirements.*changed|jira issue changed|design framework changed|approved business requirements changed/i.test(String(m.message||''));
   $('uxApproveDesign').disabled=stale;$('uxRejectDesign').disabled=false;$('uxCancelDisapproval').disabled=false;
   setUxStatus(stale?'Design is out of date. Select Generate New Version to use the current approved BR and repository.':'UI/UX action failed: '+String(m.message||'Check the Jira and AI settings.'));
-  const previewState=$('uxPreviewReviewState'),failure=String(m.message||'Try again.'),publishing=uxFrontendPublishing;
-  previewState.textContent=(publishing?'Publication blocked: ':'Review failed: ')+failure+(stale?' Select Generate New Version. Previous versions are retained.':'');previewState.classList.remove('hidden');
-  if(publishing&&failure.includes('Prerequisites must be completed: ')){
-   const keys=[...new Set([...failure.matchAll(/\(([A-Z][A-Z0-9_]{1,20}-\d{1,12})\)/g)].map(match=>match[1]))];
-   for(const key of keys){const link=document.createElement('button');link.type='button';link.className='secondary';link.textContent=key;link.title='View prerequisite Jira issue '+key;link.addEventListener('click',()=>openJiraIssueModal(key));previewState.append(document.createTextNode(' '),link);}
-   $('uxPreviewGuidance').textContent='Design approved. Publication is waiting for verified UI/UX prerequisites.';
-  }
-  uxFrontendPublishing=false;$('uxOpenPrototypeBrowser').disabled=false;$('uxPublishFrontend').disabled=false;$('uxPrototypeBrowserStatus').textContent=String(m.message||'Could not open the prototype.');
+  const previewState=$('uxPreviewReviewState'),failure=String(m.message||'Try again.');
+  previewState.textContent='Review failed: '+failure+(stale?' Select Generate New Version. Previous versions are retained.':'');previewState.classList.remove('hidden');
+  $('uxOpenPrototypeBrowser').disabled=false;$('uxPrototypeBrowserStatus').textContent=String(m.message||'Could not open the prototype.');
  }
 });
 
@@ -10066,7 +10054,7 @@ window.addEventListener('message',event=>{
    }
  }
  if(msg.type==='completionOrderPublished'&&msg.projectId===activeId){$('baJiraInventoryRefresh')?.click();loadRoleJiraIssues(true);}
- if(msg.projectId===activeId&&selectedRole==='ux-designer'&&(msg.type==='uxPipelineLoaded'&&(msg.generated||msg.reviewed)||msg.type==='uxFrontendPublished'||msg.type==='uxPipelineStopped'||msg.type==='uxDesignError')){roleJiraRefreshAfterSave=true;if(!roleJiraLoading){roleJiraRefreshAfterSave=false;loadRoleJiraIssues(true);}}
+ if(msg.projectId===activeId&&selectedRole==='ux-designer'&&(msg.type==='uxPipelineLoaded'&&(msg.generated||msg.reviewed)||msg.type==='uxPipelineStopped'||msg.type==='uxDesignError')){roleJiraRefreshAfterSave=true;if(!roleJiraLoading){roleJiraRefreshAfterSave=false;loadRoleJiraIssues(true);}}
  if(msg.type==='roleJiraIssues'&&msg.projectId===activeId&&msg.requestId===roleJiraRequest){roleJiraLoading=false;roleJiraLoaded=true;if(msg.register){roleBrState=msg.register;developerBrSyncWarnings=msg.brSyncWarnings||[];}renderRoleJiraIssues(msg.items,msg.incomplete);if(msg.cached)$('roleJiraStatus').textContent='Cached SQLite data · '+Math.floor((Number(msg.cacheAge)||0)/1000)+'s since sync · '+$('roleJiraStatus').textContent;if(roleJiraRefreshAfterSave){roleJiraRefreshAfterSave=false;loadRoleJiraIssues(true);}}
  if(msg.type==='roleBrStarted'){
    const context=msg.projectId+'|'+msg.roleId;roleBrStarts.delete(context);

@@ -24,7 +24,8 @@ async function erase(root,key,expectedRevision){
   // Remove the shared approved prototype contribution before the workflow
   // record. Other tickets and externally published Git/Jira data stay intact.
   await projectUX.retract(root,id);
-  const preview=path.join(path.resolve(root),'documents','project-prototype','preview-'+id+'.html');
+  const preview=path.join(projectUX.folder(root),'preview-'+id+'.html');
+  await require('./project-predevelopment-output').savePrototype(root,{...current,status:'rejected'});
   await drafts.checkPath(root,preview);
   const previewStat=await fs.lstat(preview).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
   if(previewStat){if(!previewStat.isFile()||previewStat.isSymbolicLink())throw Error('Unsafe generated UI/UX preview.');await fs.unlink(preview);}

@@ -37,8 +37,22 @@ async function regular(root,relative){
  }
  return fs.readFile(current,'utf8');
 }
-async function prepare(root,handoff,roots){
- const files=bundle(handoff);if(!files.length||!roots.length)return [];
+async function prepare(root,handoff,roots,savedSources=null){
+ let files=bundle(handoff);
+ if(savedSources){
+  const reused=[];
+  for(const item of supported(handoff)){
+   const source=savedSources.find(s=>s.key===item.sourceTicketKey&&s.revision===item.number);
+   if(!source)throw Error('Approved prototype source missing from project output: '+item.sourceTicketKey);
+   for(const expected of files.filter(f=>f.path.startsWith(folder(item)+'/'))){
+    const matches=source.files.filter(f=>path.posix.basename(f.path)===path.posix.basename(expected.path));
+    if(matches.length!==1||matches[0].content!==expected.content)throw Error('Approved prototype source differs from reviewed component: '+expected.path);
+    reused.push({path:expected.path,content:matches[0].content});
+   }
+  }
+  files=reused;
+ }
+ if(!files.length||!roots.length)return [];
  if(roots.length!==1)throw Error('Approved shared UI requires one verified React frontend package. Reconcile multiple frontend roots before development.');
  const prefix=roots[0]?roots[0]+'/':'';
  const missing=[];

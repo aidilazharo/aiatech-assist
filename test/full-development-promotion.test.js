@@ -15,9 +15,7 @@ test('reviewed preview exposes Full Development and passes fromInitial explicitl
  assert.match(flow,/sandbox\.prepare\(aiRoot\(\),repoRoot,approval\)/);
  assert.doesNotMatch(flow,/developerBR\.createWorktree/);
 });
-test('UI UX approval remains local; legacy publication cannot create a branch',()=>{
- const publish=host.slice(host.indexOf("case 'uxPublishFrontend':"),host.indexOf("case 'uxPipelineDecide':"));
- assert.match(publish,/publication is retired/);
- assert.doesNotMatch(publish,/publishDesign|ensureRelease|mergeReviewed/);
- assert.match(ui,/\$\('uxPublishFrontend'\)\.classList\.add\('hidden'\)/);
+test('UI UX approval remains local; legacy publication is removed',()=>{
+ assert.doesNotMatch(host,/case 'uxPublishFrontend':/);
+ assert.doesNotMatch(ui,/uxPublishFrontend|uxFrontendPublishing/);
 });

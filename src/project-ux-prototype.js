@@ -10,7 +10,7 @@ const {safeKey}=require('./developer-task-artifacts');
 const {checkPath}=require('./ux-ticket-designs');
 const exporter=require('./ux-prototype-export');
 const ROOT='project-prototype';
-function folder(root){return path.join(path.resolve(root),'documents',ROOT);}
+function folder(root){return path.join(path.resolve(root),'artifacts','output',ROOT);}
 function paths(root){const dir=folder(root);return {dir,manifest:path.join(dir,'manifest.json'),html:path.join(dir,'index.html')};}
 function slug(value){return String(value||'screen').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,65)||'screen';}
 function cleanScreen(screen,key,index,storyKey){return {
@@ -116,7 +116,7 @@ async function reconcileExisting(root){
   let key;try{key=safeKey(entry.name);}catch{continue;}
   if(key!==entry.name)continue;
   const record=await pipeline.read(root,key);
-  if(record.status==='approved')approved.push(contribution(record));
+  if(record.status==='approved'){await require('./project-predevelopment-output').savePrototype(root,record);approved.push(contribution(record));}
   else if(record.status==='rejected')rejected.push(key);
  }
  if(!approved.length&&!rejected.length)return load(root);
@@ -136,6 +136,7 @@ async function reconcileExisting(root){
 async function openable(root,record){
  const p=await check(root),data=await reconcileExisting(root);
  if(record?.status==='review'){
+  await require('./project-predevelopment-output').savePrototype(root,record);
   const file=path.join(p.dir,'preview-'+safeKey(record.key)+'.html');
   await checkPath(root,file);await fs.mkdir(p.dir,{recursive:true});await checkPath(root,file);
   await atomicText(file,render(data,{draft:record}));
