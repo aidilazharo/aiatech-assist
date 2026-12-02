@@ -4418,7 +4418,7 @@ async function deleteBREverywhere(msg){
    await dashboard?.webview.postMessage({type:'brUpdated',register:updated});
    await deletionComplete(ids,[],[],localWarnings);
    await notice(`${ids.join(', ')} draft(s) and ${cleaned.removed.length} scoped artifact(s) deleted locally. No remote Jira or Confluence records existed for these drafts.${localWarnings.length?' Cleanup needs attention: '+localWarnings.join('; '):''}`,!!localWarnings.length);
-   return;
+   return true;
   }
   requireOnline();
   const folder=path.dirname(registry.fileFor(activeProject.id));
@@ -4572,6 +4572,7 @@ async function deleteBREverywhere(msg){
   await notice(plan.jira.length||plan.confluence.length?
    `${ids.join(', ')} deleted from ATGV and verified remote records. ${countMessage} ${cleanupWarnings.length?'Unresolved cleanup: '+cleanupWarnings.join(' | '):'All verified BR-owned cleanup actions completed.'} Jira inventory is refreshing.`:
    `${ids.join(', ')} deleted from ATGV. ${countMessage} No verified remote links belonged to the selected BR(s); Jira issues for other BRs were preserved. ${cleanupWarnings.length?'Unresolved cleanup: '+cleanupWarnings.join(' | '):''} Jira inventory is refreshing.`);
+  return true;
  }catch(error){
   deletionErrored=true;
   await deletionStatus('failed','Deletion stopped: '+String(error.message||error).slice(0,450)).catch(()=>{});
@@ -8107,7 +8108,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
     // Guard host entry points as well as the disabled BR toolbar.
     // New creation is NOT an edit of the active cycle. Its handler checks
     // legacy safety before choosing isolated creation or the legacy slot.
-    if(activeProject&&/^(?:baAutoResolveAttention|baRefreshArtifacts|baStopPreparation|baStopAttentionResolve|baJiraFieldSelectionSave|baSaveArtifact|baSaveDiscoveryArtifact|baEditRequirementArtifact|baPublishPrepared|saveDiscovery|generateBusinessRequirements|skipDiscoveryReview|confirmDiscoveryReview|applyDiscoveryReview|stopApplyDiscoveryReview|brChange.*|brEdit|brBeginRevision|brSaveAndApprove|brApprove.*|brBusinessOwnerReview|brDependencyReviewed|brRetire|brKeep|brSourceConflictReview|brRoleImpactReview|brJiraReconcileApproved|brJiraInboundReview|brRoleTaskRepairPublish|brJiraSaveDetails|brJiraFixLink|brJiraApprove|baAutoClaimUnassigned|baOwnerAction|brJiraSync|baJiraTransferOwner|updateSourceDocuments|rerunBusinessRequirement|replaceDiscoverySource|importDiscovery|skipDiscoveryPreflight|processDiscoverySources|stopDiscoverySourceMapping|restartUncompletedBusinessRequirement|startOrRestartBusinessRequirements|restartDiscoverySources|archiveDiscoverySourceSafe|removeDiscoverySource|deleteUploadedDiscoverySource|restoreDiscoverySource|forceDeleteArchivedDiscoverySource|forceDeletePublishedBR|deleteBREverywhere|deleteJiraOnlyBROwned|recoverJiraOnlyBR|reconcileBRJiraLinks|copilotDiscovery|stopDiscoveryReview)$/.test(msg.command)){
+    if(activeProject&&/^(?:baAutoResolveAttention|baRefreshArtifacts|baStopPreparation|baStopAttentionResolve|baJiraFieldSelectionSave|baSaveArtifact|baSaveDiscoveryArtifact|baEditRequirementArtifact|baPublishPrepared|saveDiscovery|generateBusinessRequirements|skipDiscoveryReview|confirmDiscoveryReview|applyDiscoveryReview|stopApplyDiscoveryReview|brChange.*|brEdit|brBeginRevision|brSaveAndApprove|brApprove.*|brBusinessOwnerReview|brDependencyReviewed|brRetire|brKeep|brSourceConflictReview|brRoleImpactReview|brJiraReconcileApproved|brJiraInboundReview|brRoleTaskRepairPublish|brJiraSaveDetails|brJiraFixLink|brJiraApprove|baAutoClaimUnassigned|baOwnerAction|brJiraSync|baJiraTransferOwner|updateSourceDocuments|rerunBusinessRequirement|replaceDiscoverySource|importDiscovery|skipDiscoveryPreflight|processDiscoverySources|stopDiscoverySourceMapping|restartUncompletedBusinessRequirement|startOrRestartBusinessRequirements|restartDiscoverySources|archiveDiscoverySourceSafe|removeDiscoverySource|deleteUploadedDiscoverySource|restoreDiscoverySource|forceDeleteArchivedDiscoverySource|forceDeletePublishedBR|deleteBREverywhere|deleteJiraOnlyBRGroup|deleteJiraOnlyBROwned|recoverJiraOnlyBR|reconcileBRJiraLinks|copilotDiscovery|stopDiscoveryReview)$/.test(msg.command)){
      const register=await brWorkflow.load(registry,activeProject.id);
      if(baCycleTransferBusy)throw Error('Finish the ownership transfer operation first.');
      if(baCycleTransfer.keyFor(register)){
@@ -11631,6 +11632,50 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       case 'deleteJiraOnlyBROwned':{
          const projectId=activeProject?.id||'';
          if(remoteBRDeletionBusy)throw Error('A remote Jira deletion or recovery is in progress.');
+         // Classify document-level requests from the authoritative register,
+         // not the webview's potentially stale local/Jira-only classification.
+         if(msg.command==='deleteJiraOnlyBRGroup'&&!verifiedIndependentDeletion){
+           requireOpened();
+           if(!projectId||msg.projectId!==projectId)throw Error('Project changed. Reopen the Business Requirement group.');
+           const entries=msg.entries;
+           if(!Array.isArray(entries)||!entries.length||entries.length>100||
+             entries.some(x=>!x||typeof x.brId!=='string'||!/^BR-[0-9]{1,8}$/.test(x.brId)||typeof x.jiraKey!=='string'||(x.jiraKey?!/^[A-Z][A-Z0-9_]*-[0-9]+$/.test(x.jiraKey):x.kind!=='local'))||
+             new Set(entries.map(x=>x.brId)).size!==entries.length||
+             new Set(entries.filter(x=>x.jiraKey).map(x=>x.jiraKey)).size!==entries.filter(x=>x.jiraKey).length)
+             throw Error('Invalid BR group deletion selection.');
+           const current=await brWorkflow.load(registry,projectId);
+           if(activeProject?.id!==projectId||remoteBRDeletionBusy)throw Error('Project or deletion state changed during review. Retry.');
+           const local=[],jiraOnly=[];
+           for(const entry of entries){
+             const found=(current.brs||[]).some(br=>br.id===entry.brId);
+             if(found){
+               const rootKey=current.synced?.[entry.brId]?.key||'';
+               if(rootKey!==entry.jiraKey||(!rootKey&&(entry.kind!=='local'||msg.revision!==current.revision)))
+                 throw Error('Selected Jira Epic does not match the local publication mapping for '+entry.brId+'. Reconcile the Jira links before deletion.');
+               local.push(entry.brId);
+             }else{
+               if(!entry.jiraKey||entry.kind==='local')throw Error('Local BR '+entry.brId+' changed. Refresh Business Requirements.');
+               jiraOnly.push(entry);
+             }
+           }
+           if(local.length){
+             // A pending Jira-only job is bound to its existing register revision.
+             // Do not invalidate that journal by mutating the local group first.
+             if(jiraOnly.length){
+               const history=await jiraOwnerBRDeletion.readJobs(registry,projectId);
+               if(history.jobs.some(job=>job.status!=='completed'&&jiraOnly.some(entry=>entry.jiraKey===job.plan?.epicKey)))
+                 throw Error('Resume unfinished Jira-only deletion jobs individually before deleting this mixed group.');
+               if(activeProject?.id!==projectId||remoteBRDeletionBusy)throw Error('Project or deletion state changed during review. Retry.');
+               await notice('Mixed BR group: local BRs and Jira-only BRs require separate deletion previews and confirmations.');
+             }
+             const completed=await deleteBREverywhere({command:'deleteBREverywhere',projectId,target:'br-group',brIds:local,revision:current.revision});
+             if(!completed||!jiraOnly.length)break;
+             if(activeProject?.id!==projectId||remoteBRDeletionBusy)throw Error('Project or deletion state changed. Remaining Jira-only BRs were not deleted.');
+             // The next workflow prepares a fresh preview and requires DELETE
+             // again. Cancellation of the first workflow never reaches here.
+             msg={...msg,entries:jiraOnly};
+           }
+         }
          // Jira inventory may be stale after local recovery or publication.
          // Route a single, exactly mapped local BR to the existing owner-checked
          // Delete Everywhere workflow before acquiring the Jira-only lock.
@@ -11650,6 +11695,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
              break;
            }
          }
+         if(remoteBRDeletionBusy)throw Error('A remote Jira deletion or recovery is in progress.');
          remoteBRDeletionBusy=true;
          const grouped=msg.command==='deleteJiraOnlyBRGroup';
          const groupProgress=async(phase,message,deleted=0,total=0)=>{await dashboard?.webview.postMessage({type:'brDeletionProgress',projectId,target:grouped?'br-group':'br',phase,message,deleted,total});};
