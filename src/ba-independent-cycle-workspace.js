@@ -149,6 +149,16 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  try{
  // Keep progress and cancellation in the same verified ATGV session.
  const logBA=async(stage,tool,status,detail,durationMs)=>{try{await diagnostic({stage,tool,status,detail,projectId,durationMs});}catch{}};
+ // Mirror only the current authorized cycle; unpublished drafts are not indexed into shared AI context.
+ const mirrorArtifacts=async row=>{
+  try{
+   await guard();
+   if(!canViewCycle(row.state,actor))return;
+   await require('./project-source-artifacts').mirrorCycle(path.dirname(registry.fileFor(projectId)),row,actor,{
+    canView:canViewCycle,loadOriginal:async current=>{await guard();return store.original(current);}
+   });
+  }catch(error){await logBA('project-artifacts','mirror-cycle','failed','Local artifact mirror deferred; canonical BR remains intact.');}
+ };
  const busy=(title,work,section)=>ui.runProgress(title,section,async({signal,progress})=>{
   const verify=()=>{signal.throwIfAborted();if(ui.closed)throw Error('BR webview closed.');check();};
   const started=Date.now();await logBA('ba-workflow',title,'started','Operation started.');
@@ -227,6 +237,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   const saved=await busy('Uploading source document',async({verify})=>{
    const bytes=await fs.readFile(file);verify();return store.attach(row.pageId,row.revision,path.basename(file),bytes,actor,{replace});
   },0);
+  await mirrorArtifacts(saved);
   await notify('BR source verified: '+saved.state.id);
   // Upload automatically maps the source; a mapping failure leaves the source
   // saved and retryable, not an empty or destructive reset.
@@ -261,6 +272,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    await guard();row=await store.read(row.pageId);await guard();
    const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer&&!s.archivedAt&&!s.publicationJournal;
    if(!canViewCycle(s,actor))return;
+   await mirrorArtifacts(row);
    if((!own||s.archivedAt)&&lastPage===row.pageId){await remember('');lastPage='';}
    if((personal||personalOnly)&&!own&&s.transfer?.to!==actor&&s.transfer?.from!==actor)return;
    if(own&&!s.archivedAt&&lastPage!==row.pageId){await remember(row.pageId);lastPage=row.pageId;}
