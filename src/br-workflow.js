@@ -1507,7 +1507,7 @@ function generatedJiraChecks(node){
  const checks=jiraPreviewDetails.issueChecks(node);
  return Object.keys(checks).length?{issueChecks:checks}:{};
 }
-function flattenApproved(brs,{ignoreExternalBlocks=false}={}){
+function flattenApproved(brs,{ignoreExternalBlocks=false,expandedUX=false}={}){
  const items=[];
  for(const br of brs){
   if(br.status!=='approved'||br.needsRefresh||!br.approvedContent||(!ignoreExternalBlocks&&(br.externalReviewRequired||br.roleReviewRequired||br.dependencyReviewRequired)))continue;
@@ -1529,7 +1529,7 @@ function flattenApproved(brs,{ignoreExternalBlocks=false}={}){
     }
     if(modern){
      const {ROLES,applicable}=require('./jira-role-task-repair');
-     for(const roleId of applicable(story,feature)){
+     for(const roleId of applicable(story,feature,{expandedUX})){
       const role=ROLES[roleId];
       items.push({path:storyPath+'/ROLE-'+roleId.toUpperCase(),kind:'Role',title:role.title+' — '+story.title.slice(0,170),
        description:['ATGV SDLC role: '+role.role,'Approved Business Requirement: '+br.id,'Source Story: '+storyPath,'',story.description||story.title].join('\n'),

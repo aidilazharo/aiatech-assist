@@ -5,6 +5,7 @@ const crypto=require('node:crypto');
 const {publishedRoots}=require('./role-jira-inventory');
 const ownership=require('./br-ownership');
 const routing=require('./jira-role-routing');
+const {roleFromType}=require('../media/ba-jira-epics');
 const {fieldSection}=require('./jira-preview-details');
 const {textFromAdf}=require('./utils');
 const {normalizedContent}=require('./br-workflow');
@@ -36,7 +37,9 @@ function roleFor(item,old){
  if(labels.length&&(labelRoles.some(x=>!x)||new Set(labelRoles).size!==1))return '';
  const hints=[old?.row?.roleId,old?.row?.roleLabel?.replace(/^atgv-role-/i,''),old?.path?.match(/\/ROLE-([^/]+)$/i)?.[1]].filter(Boolean).map(routing.normalizeRole);
  if(hints.length&&(hints.some(x=>!x)||new Set(hints).size!==1||labelRoles.length&&labelRoles[0]!==hints[0]))return '';
- const role=labelRoles[0]||hints[0]||'';
+ const typed=roleFromType(item.type);
+ if(typed&&(labelRoles[0]&&labelRoles[0]!==typed||hints[0]&&hints[0]!==typed))return '';
+ const role=labelRoles[0]||hints[0]||typed||'';
  if(role)return role;
  // Legacy unlabelled tasks must have a canonical development mapping.
  return old&&/^(task|subtask|sub-task|sub task)$/i.test(old.row.kind||old.row.issueType)&&/^(task|subtask|sub-task|sub task)$/i.test(item.type)?'software-developer':'';
@@ -65,7 +68,7 @@ function makeSnapshot({root,register,items,issues,projectKey,previous,verifyMark
    if(String(f.issuetype?.name).toLowerCase()!=='epic'||!(old?.row?.marker?(f.labels||[]).includes(old.row.marker):verifyMarker(root.id,{...item,labels:f.labels||[]})))throw Error('Unverified published Epic.');
   }else if(!members.has(item.parentKey)||String(f.issuetype?.name).toLowerCase()==='epic')throw Error('Unverified Jira hierarchy: '+key);
   const role=key===root.key?'':roleFor({...item,labels:f.labels||[]},old);
-  const kind=key===root.key?'Epic':/^(feature)$/i.test(old?.row?.kind||item.type)?'Feature':/^(story|user story)$/i.test(old?.row?.kind||item.type)?'Story':/^(task|subtask|sub-task|sub task)$/i.test(item.type)?'Task':'Other';
+  const kind=key===root.key?'Epic':/^(feature)$/i.test(old?.row?.kind||item.type)?'Feature':/^(story|user story)$/i.test(old?.row?.kind||item.type)?'Story':(/^(task|subtask|sub-task|sub task)$/i.test(item.type)||roleFromType(item.type)&&!/^business requirements?$/i.test(item.type))?'Task':'Other';
   const taskRole=role&&['Feature','Story','Task'].includes(kind)?role:'';
   const verifiedMarker=old?.row?.marker||(key===root.key?(f.labels||[]).find(label=>typeof label==='string'&&/^atgv-[a-f0-9]{24}$/.test(label)&&verifyMarker(root.id,{...item,labels:[label]})):'')||'';
   rows.push({key,id:String(issue.id),parentKey:item.parentKey||'',type:item.type,kind,roleId:taskRole,summary:clean(f.summary),description:plain(f.description),...checks(issue),marker:verifiedMarker,labels:[...(f.labels||[])].filter(x=>typeof x==='string').sort(),updated:String(f.updated||'')});

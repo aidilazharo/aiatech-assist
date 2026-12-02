@@ -35,7 +35,8 @@
     "Live administrative setup and publication need authorized test resources; no production mutation is requested by this backlog.",
     "2026-11-30 consolidation: shared single-field CRUD, protected source installation, versioned renderer snapshots, visual comparison, evidence store, strict visual gate and bounded CSS repair already have implementation on main. Only remaining integration, gaps and real verification are queued; do not recreate these modules. Source-level/mock checks do not satisfy live acceptance.",
     "BR-012 RED manifest failure: Developer bounded model rotation, sanitized manifest classification, role diagnostic context and RED checkpoint handling now implemented; live Copilot and full regression verification remain in UI-02/UI-03/UI-04. Do not duplicate the helper.",
-    "2026-12-03: activity enqueue is decoupled from network delivery, activity reads use credential-scoped local projections with single-flight refresh, ownership polling is aligned to the five-minute refresh interval, and Confluence page inventory reuses collection storage bodies where available. Full local-first migration and live request-count verification remain open."
+    "2026-12-03: activity enqueue is decoupled from network delivery, activity reads use credential-scoped local projections with single-flight refresh, ownership polling is aligned to the five-minute refresh interval, and Confluence page inventory reuses collection storage bodies where available. Full local-first migration and live request-count verification remain open.",
+    "2026-12-03: downstream Jira snapshots preserve exact specialist issue-type roles, ownership and completion-order tracking recognize specialist types, and new independent BR plans identify user-facing CRUD design work through versioned role coverage. Existing publication plan bindings are preserved. Live TC UI/UX readiness and historical missing-task repair remain to be verified."
   ],
   "tasks": [
     {

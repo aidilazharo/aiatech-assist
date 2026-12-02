@@ -1,5 +1,6 @@
 'use strict';
-function tracked(row){return /^(br|business requirements?|epic|features?|(?:user )?stor(?:y|ies)|tasks?|sub[- ]?tasks?)$/i.test(String(row.type||row.fields?.issuetype?.name||''));}
+const {roleFromType}=require('../media/ba-jira-epics');
+function tracked(row){const type=String(row.type||row.fields?.issuetype?.name||'');return /^(br|business requirements?|epic|features?|(?:user )?stor(?:y|ies)|tasks?|sub[- ]?tasks?)$/i.test(type)||!!roleFromType(type);}
 const SCOPED=/^BR-([0-9]{3,8})-([A-Z])([1-9][0-9]{0,3})$/;
 const LEGACY=/^[A-Z][1-9][0-9]{0,3}$/;
 function rawLabels(row){return row.labels||row.fields?.labels||[];}

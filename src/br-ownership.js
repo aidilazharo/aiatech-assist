@@ -38,6 +38,7 @@ function developmentTree(register,brId){
  return {...scope,entries};
 }
 const {ROLES}=require('./my-work-role-prompts');
+const {roleFromType}=require('../media/ba-jira-epics');
 const ROLE_ALIASES=Object.freeze({ba:'business-analyst',pm:'project-manager',sa:'solution-architect',uiux:'ux-designer',developer:'software-developer',qa:'qa-engineer',uat:'uat-tester'});
 function canonicalRole(value){
  const id=String(value||'').toLowerCase().replace(/^atgv-role-/,'');
@@ -73,7 +74,10 @@ function matchesRoleTask(entry,issue){
  const fields=issue?.fields||{};
  const type=String(fields.issuetype?.name||issue?.type||issue?.issueType||'');
  const roleParent=entry.explicit&&/^(?:feature|user story|story)$/i.test(entry.kind)&&/^(?:feature|user story|story)$/i.test(type);
- if(!roleParent&&!/^(?:task|subtask|sub-task|sub task)$/i.test(type)&&!(fields.issuetype?.subtask===true&&!/^(?:story|feature|epic)$/i.test(type)))return false;
+ const typed=roleFromType(type);
+ if(typed&&typed!==entry.roleId)return false;
+ const roleType=entry.explicit&&typed===entry.roleId&&!/^business requirements?$/i.test(type);
+ if(!roleParent&&!roleType&&!/^(?:task|subtask|sub-task|sub task)$/i.test(type)&&!(fields.issuetype?.subtask===true&&!/^(?:story|feature|epic)$/i.test(type)))return false;
  const labels=(fields.labels||issue?.labels||[]).filter(x=>typeof x==='string'&&x.toLowerCase().startsWith('atgv-role-'));
  const roles=new Set(labels.map(canonicalRole));
  if(roles.size)return roles.size===1&&roles.has(entry.roleId);

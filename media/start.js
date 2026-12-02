@@ -3693,7 +3693,7 @@ function renderUxTickets(rows){
   const blocked=!verified||scoped.some(item=>uxTicketState(item)!=='Completed'&&(item.completionBlocked!==false&&!roleBrInternalWait(item,scoped)||uxTicketState(item)==='Cancelled'));
   const active=uxPipelineBusy&&previous===root.key;
   const eligible=!duplicate&&!roleJiraIncomplete&&root.brRoot&&verified&&!blocked&&!completed&&roleBrAvailable(root,'ux-designer',rows);
-  const reason=duplicate?'Duplicate BR identity; review Jira Epics':roleJiraIncomplete?'Jira inventory incomplete; refresh project':!root.brRoot?'Jira BR exists; verified publication mapping required':!scope?.count?'No verified UI/UX role tasks for this BR':completed?'UI/UX tasks completed':!verified?'UI/UX task ownership or mapping requires verification':blocked?'Waiting for prerequisite tasks or cancelled work':!eligible?'No ready UI/UX tasks':'';
+  const reason=duplicate?'Duplicate BR identity; review Jira Epics':roleJiraIncomplete?'Jira inventory incomplete; refresh project':!root.brRoot?'Jira BR exists; verified publication mapping required':!scope?.count?'No verified UI/UX tasks; BA must repair missing design tasks or Jira role labels':completed?'UI/UX tasks completed':!verified?'UI/UX task ownership or mapping requires verification':blocked?'Waiting for prerequisite tasks or cancelled work':!eligible?'No ready UI/UX tasks':'';
   if(reason&&!active)blockedReasons.add(reason);
   const state=completed?'Completed':!eligible&&!active?'Blocked':scoped.some(item=>uxTicketState(item)==='In Progress')||active?'In Progress':'Ready';
   const option=document.createElement('option');option.value=root.key;

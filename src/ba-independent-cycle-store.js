@@ -85,6 +85,7 @@ function validate(s,projectId,id){
  answersOf(s.answers);
  if(s.mappingCheckpoint!==undefined){const cp=s.mappingCheckpoint;if(!s.source||cp.sourceChecksum!==s.source.checksum||!Number.isSafeInteger(cp.total)||cp.total<1||cp.total>500||!Array.isArray(cp.parts)||cp.parts.length>cp.total||cp.parts.some(part=>!SHA.test(part.sectionHash)||Object.values(answersOf(part.answers)).some(value=>value.length>5000)))throw Error('Invalid source mapping checkpoint.');}
  if(s.automaticGeneralization!==undefined&&s.automaticGeneralization!==true)throw Error('Invalid automatic generalization mode.');
+ if(s.jiraRoleCoverageVersion!==undefined&&s.jiraRoleCoverageVersion!==2)throw Error('Invalid Jira role coverage version.');
  if(s.decisionDraft!==undefined&&(!s.source||!assess(s.answers).needsDecision||s.decisionDraft?.binding!==decisionResolution.binding(s.answers)))throw Error('Stale generalized decision draft.');
  if(s.source&&(!SHA.test(s.source.checksum)||!/^source-[a-f0-9]{64}\.(pdf|docx|xlsx)$/.test(s.source.attachment)||
   !s.source.attachment.startsWith('source-'+s.source.checksum+'.')||typeof s.source.name!=='string'))throw Error('Invalid source identity.');
@@ -265,7 +266,7 @@ function change(s,actor,action,payload={}){
    if(!next.review?.confirmed)throw Error('Confirm the current AI review first.');
    if(!decisionResolution.canDraft(next))throw Error('Resolve or generalize outstanding discovery decisions before generating requirements.');
    if(next.requirements.length)throw Error('Generated requirements are already checkpointed.');
-   next.requirements=assignRequirements(next,payload.requirements);next.automaticGeneralization=true;clearJiraPlan(next);
+   next.requirements=assignRequirements(next,payload.requirements);next.automaticGeneralization=true;next.jiraRoleCoverageVersion=2;clearJiraPlan(next);
    break;
   case 'enable-automatic-generalization':{
    if(!next.requirements.length||next.automaticGeneralization)throw Error('Automatic generalization is already enabled or requirements are missing.');

@@ -16,9 +16,16 @@ const ROLES=Object.freeze({
 });
 function isVisual(text){return /\b(dashboard|user interface|ui\/ux|screen|page|wireframe|mockup|form|navigation|frontend|front.end|responsive|modal|button|visual|web app|user journey|table view|user portal|mobile app|search filter)\b/i.test(text);}
 function isTechnical(text){return /\b(api|database|sql|backend|service|infrastructure|server|migration|integration|endpoint|batch|pipeline|algorithm|data processing|security policy)\b/i.test(text);}
-function applicable(story,feature){
+function applicable(story,feature,{expandedUX=false}={}){
  const text=[story.title,story.description].join(' ').trim()||[feature.title,feature.description].join(' ');
- const uiux=isVisual(text),technical=isTechnical(text);
+ const technical=isTechnical(text);
+ // UI-facing CRUD is design work even when the story omits the words screen or form.
+ // Keep old publication bindings reproducible; only new plans opt into this rule.
+ const explicitUX=(story.tasks||[]).some(task=>require('./jira-role-routing').resolveRole({...task,kind:'Task'})==='ux-designer');
+ const userCRUD=/\b(?:create|add|view|read|list|search|filter|edit|update|delete|remove|manage)\b[\s\S]{0,100}\b(?:records?|products?|customers?|users?|items?|profiles?|names?|accounts?|entries|details|information)\b/i.test(text);
+ const userFacing=/\b(?:user|customer|staff|operator|administrator|confirmation|feedback|display|visible|interaction)\b/i.test(text);
+ const featureVisual=isVisual([feature.title,feature.description].join(' '));
+ const uiux=isVisual(text)||(expandedUX&&(explicitUX||userCRUD&&(!technical||userFacing)||featureVisual&&!technical));
  const pm=/\b(project plan|project schedule|milestone|raid log|risk register|steering committee|project management|delivery coordination)\b/i.test(text);
  const sa=/\b(solution architecture|architecture review|technical architecture|system design|architecture decision)\b/i.test(text);
  const ba=/\b(requirements analysis|business analysis|brd review|requirements discovery)\b/i.test(text);
@@ -55,7 +62,7 @@ function plan(register,brId){
   for(const [si,story] of (feature.stories||[]).entries()){
    const storyPath=featurePath+'/'+(story.id||'S-'+(si+1)),storyKey=originalKey(register,storyPath);
    if(!storyKey)throw Error('The published Jira Story is missing for '+storyPath+'. Reconcile its Jira mapping before repair.');
-   for(const roleId of applicable(story,feature)){
+   for(const roleId of applicable(story,feature,{expandedUX:true})){
     const role=ROLES[roleId],path=storyPath+'/ROLE-'+roleId.toUpperCase();
     rows.push({path,brId,storyPath,storyKey,parentKey:modern?storyKey:parentKey,epicKey,modern,roleId,role:role.role,roleLabel:role.label,
      title:role.title+' — '+story.title.slice(0,170),
