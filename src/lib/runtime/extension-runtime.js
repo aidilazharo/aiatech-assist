@@ -6117,7 +6117,38 @@ async function syncApprovedBRs(expectedRevision,automatic=null){
   }
   publicationStarted=true;
   await publishProgress('publishing',`Publishing 0 of ${total} approved Jira changes…`);
-  for(const item of items){
+  // Jira writes have an existing operation journal and must never be raced
+  // against an abort timer: the server may have committed an interrupted request.
+  // Yield to the next independent BR at a confirmed write boundary instead.
+  async function* publicationOrder(){
+   if(!automatic){yield* items;return;}
+   const groups=new Map();
+   for(const item of items){
+    const root=item.path.split('/')[0];
+    if(!groups.has(root))groups.set(root,[]);
+    groups.get(root).push(item);
+   }
+   const completedRoots=new Set(),pendingRoots=new Set(groups.keys());
+   const rows=()=>[...groups].map(([id,remaining])=>({id,label:id,status:completedRoots.has(id)?'completed':remaining.length?'pending':'running',attempts:0,history:[]}));
+   for(const [round,budget] of baBRQueue.TIMEOUTS.entries()){
+    for(const [root,remaining] of groups){
+     if(!remaining.length)continue;
+     assertProject();const started=Date.now();
+     while(remaining.length){
+      if(Date.now()-started>=budget)break;
+      yield remaining[0];
+      // Returning from the consumer means the remote write and local journal
+      // confirmation both completed; only now remove this operation.
+      remaining.shift();
+     }
+     if(!remaining.length){completedRoots.add(root);pendingRoots.delete(root);}
+     await dashboard?.webview.postMessage({type:'baBRQueueProgress',projectId:pinnedProject,stage:'jira-publication',
+      completed:[...completedRoots],total:groups.size,items:rows().map(row=>({...row,status:row.id===root&&remaining.length?'deferred':row.status,attempts:round+1}))});
+    }
+   }
+   if(pendingRoots.size)throw Error('Jira publication time budget reached for '+[...pendingRoots].join(', ')+'. Confirmed operations are saved; resume to publish only remaining changes.');
+  }
+  for await(const item of publicationOrder()){
    await publishProgress('publishing',`Processing ${confirmed+1} of ${total}: ${item.kind} · ${item.title}`,{currentPath:item.path,currentAction:item.action});
    const previous=state.synced[item.path];
    const fieldPlan=jiraPreviewFieldPlans[item.path];
