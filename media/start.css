@@ -3562,6 +3562,9 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 /* Saved BR overview: a responsive, compact full-width register. */
 #baDocumentGroupsSection .ba-overview-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0 12px}
 #baDocumentGroupsSection .ba-overview-toolbar>button{margin:0;min-height:32px;padding:6px 10px}
+#baDocumentGroupsSection .ba-overview-visibility{display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:var(--vscode-descriptionForeground);font-size:12px}
+#baDocumentGroupsSection .ba-overview-visibility label{display:inline-flex;align-items:center;gap:4px;cursor:pointer;margin:0}
+#baDocumentGroupsSection .ba-overview-visibility input[type=radio]{width:auto;min-width:0;margin:0;accent-color:var(--vscode-button-background)}
 #baIndependentOverviewList{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;width:100%;max-width:none;box-sizing:border-box;container-type:inline-size}
 #baIndependentOverviewList>.ba-overview-record{width:100%;max-width:none;box-sizing:border-box;margin:0;border:1px solid var(--atgv-line,var(--vscode-widget-border,#41454d));border-radius:7px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background))}
 #baIndependentOverviewList .ba-overview-record>.ba-document-group-heading{display:grid;grid-template-columns:12px minmax(0,1.3fr) minmax(0,1fr) minmax(100px,.85fr) 90px 32px;grid-template-areas:"arrow title meta progress action delete";gap:8px 12px;align-items:center;min-height:48px;padding:7px 10px;box-sizing:border-box;width:100%;margin:0}

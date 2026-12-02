@@ -70,7 +70,7 @@ test('active resume trash invokes the verified host deletion action instead of m
  assert.match(js,/findIndex\(item=>item.action==='delete-overview'\)/);
  assert.match(host,/case 'delete-overview':[\s\S]*?removeOverviewRecord\(/);
  assert.match(host,/if\(!canViewCycle\(row.state,actor\)\)throw Error/);
- assert.match(html,/id="baIndependentOverviewNew"[\s\S]*?<\/button><button id="baOverviewDownloadUnifiedLog"/);
+ assert.match(html,/id="baIndependentOverviewNew"[\s\S]*?<\/button>[\s\S]*?<button id="baOverviewDownloadUnifiedLog"/);
  assert.match(html,/id="baIndependentResumeButton"[^>]*aria-label="Resume draft"[^>]*><svg/);
  assert.match(css,/grid-template-areas:"copy resume delete"/);
 });
@@ -115,4 +115,22 @@ test('completed document routes to verified Jira deletion, never draft-only arch
  assert.equal((await removeOverviewRecord({...opts,deletePublished:async()=>({verifiedUnavailable:true})})).publishedDeleted,true);
  assert.equal(writes,1);assert.ok(current.state.publishedDeletion);
  assert.throws(()=>change(current.state,'me','restore'),/start a new BR/);
+});
+
+
+test('BR overview defaults to Hide and only Show reveals other users’ published records',()=>{
+ const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
+ const js=read('media/start.js'),html=read('src/lib/webview/dashboard-html.js');
+ const vm=require('node:vm');
+ const start=js.indexOf('function baOverviewVisibleRows('),end=js.indexOf('\n',start);
+ const filter=vm.runInNewContext(js.slice(start,end)+'\n baOverviewVisibleRows');
+ const items=[{id:1,mine:true},{id:2,mine:false},{id:3}];
+ assert.deepEqual(Array.from(filter(items,false),r=>r.id),[1]);
+ assert.deepEqual(Array.from(filter(items,true),r=>r.id),[1,2,3]);
+ assert.match(html,/id="baOverviewHideOthers"[^>]*type="radio"[^>]*checked/);
+ assert.match(html,/id="baOverviewShowOthers"[^>]*type="radio"/);
+ assert.match(js,/baOverviewVisibleRows\(allRows,baOverviewShowsOthers\(\)\)/);
+ assert.ok(js.indexOf('independentKeys=new Set(allRows.filter')<js.indexOf('const rows=baOverviewVisibleRows(allRows'));
+ assert.match(js,/String\(ownerId\)===viewer/);
+ assert.match(js,/brDeletionBusy\|\|group.filtered/);
 });

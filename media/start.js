@@ -1957,6 +1957,9 @@ function renderBRLink(item){
  }
  return cell;
 }
+// Hide is the default, including when the visibility controls are unavailable.
+function baOverviewShowsOthers(){return $('baOverviewShowOthers')?.checked===true;}
+function baOverviewVisibleRows(rows,showOthers){return rows.filter(row=>showOthers||row.mine===true);}
 function renderBADocumentGroups(groups,refs,issues){
  const root=$('baDocumentGroupsList');if(!root)return;
  root.dataset.projectId=activeId||'';root.replaceChildren();
@@ -1964,12 +1967,25 @@ function renderBADocumentGroups(groups,refs,issues){
  const owners=baOwnerState?.me&&!baOwnerState.cached&&!baOwnerState.offline&&baOwnerState.scope==='jira-confluence'?baOwnerState.documents||[]:[];
  const claimed=renderBADocumentGroups.independentProject===activeId?renderBADocumentGroups.independentKeys||new Set():new Set();
  const documents=ATGVCompletedBRHistory.byDocument(groups,refs,issues,owners).map(group=>({...group,entries:group.entries.filter(entry=>!claimed.has(entry.ref?.rootKey))})).filter(group=>group.entries.length);
+ // Match legacy/Jira-only records by verified account ID, never display name.
+ const byKey=new Map((issues||[]).map(issue=>[issue.key,issue]));
+ const ownerById=new Map(owners.map(owner=>[owner.documentId,owner.ownerId]));
+ const viewer=String(jiraInventoryViewerId||(!baOwnerState?.cached&&!baOwnerState?.offline&&baOwnerState?.scope==='jira-confluence'?baOwnerState.me:'')||'');
+ const showOthers=baOverviewShowsOthers();
+ const visibleDocuments=documents.map(group=>{
+  const entries=showOthers?group.entries:group.entries.filter(entry=>{
+   const epic=byKey.get(entry.ref?.rootKey);
+   const ownerId=epic?epic.reporterId:entry.ref?.kind==='local'?ownerById.get('ba-br-'+entry.ref.id):'';
+   return !!viewer&&!!ownerId&&String(ownerId)===viewer;
+  });
+  return {...group,entries,filtered:entries.length!==group.entries.length,owners:[...new Set(entries.map(entry=>entry.owner).filter(Boolean))],ownerUnknown:entries.some(entry=>!entry.owner)};
+ }).filter(group=>group.entries.length);
  if(!documents.length)return;
  // Display a readable document name without altering the stored filename or source identity.
  const displayTitle=value=>String(value||'Original document unavailable').split(' + ').map(name=>name.replace(/\.[a-z0-9]{1,8}$/i,'').replace(/_/g,' ').replace(/\s+/g,' ').trim()).join(' + ');
  const names=(values,unknown)=>[...values,...(unknown||!values.length?['Unknown owner']:[])].join(', ');
  const projectId=activeId;
- for(const group of documents){
+ for(const group of visibleDocuments){
   const card=document.createElement('details');card.className='ba-completed-br-section ba-document-group';card.dataset.documentGroup=group.key;card.open=false;
   const heading=brElement('summary','ba-completed-br-heading ba-document-group-heading');
   const title=brElement('span','ba-document-group-copy');
@@ -1978,7 +1994,7 @@ function renderBADocumentGroups(groups,refs,issues){
    brElement('span','ba-document-group-owner',names(group.owners,group.ownerUnknown)));
   const transfer=baIconAction(brElement('button','secondary ba-document-group-transfer'),'⇄','Transfer BR');transfer.type='button';
   const eligible=group.entries.filter(entry=>entry.ref?.rootKey);
-  const complete=eligible.length>0&&eligible.length===group.entries.length&&group.key.startsWith('digest:')&&new Set(eligible.map(entry=>entry.ref.rootKey)).size===eligible.length;
+  const complete=!group.filtered&&eligible.length>0&&eligible.length===group.entries.length&&group.key.startsWith('digest:')&&new Set(eligible.map(entry=>entry.ref.rootKey)).size===eligible.length;
   transfer.disabled=!complete;
   transfer.title=complete?'Transfer all '+eligible.length+' BRs under this document':'Synchronize original document and all linked BRs before transferring';
   transfer.dataset.tooltip=transfer.title;
@@ -1990,10 +2006,11 @@ function renderBADocumentGroups(groups,refs,issues){
    $('baTransferOpen')?.click();
   });
   const remove=brElement('button','secondary ba-overview-delete');remove.type='button';remove.dataset.noActionIcon='true';remove.dataset.brDeleteAction='true';remove.title='Delete all '+group.entries.length+' Business Requirements in this group';remove.setAttribute('aria-label',remove.title+' — '+group.title);remove.append(sourceActionIcon('delete'));
-  remove.disabled=brDeletionBusy;
+  remove.disabled=brDeletionBusy||group.filtered;
+  if(group.filtered){remove.title='Show all document BRs before requesting group deletion.';remove.dataset.brDeleteAction='false';}
   if(brDeletionBusy)remove.title='A BR deletion request is running; wait for its result.';
   remove.addEventListener('click',event=>{
-   event.preventDefault();event.stopPropagation();if(activeId!==projectId||brDeletionBusy)return;
+   event.preventDefault();event.stopPropagation();if(activeId!==projectId||brDeletionBusy||group.filtered)return;
    const selected=group.entries.map(entry=>entry.ref);
    if(selected.every(ref=>ref?.kind==='local'&&brState?.revision&&brState?.brs?.some(br=>br.id===ref.id))){
     requestBRDeletion({target:'br-group',projectId,brIds:selected.map(ref=>ref.id),revision:brState.revision});
@@ -11449,9 +11466,9 @@ function renderBAIndependentOverview(m){
  renderBADocumentGroups.independentKeys=new Set(allRows.filter(row=>row.publicationComplete).flatMap(row=>(row.completedRequirements||[]).map(br=>br.key)).filter(Boolean));
  // Suppress only exact confirmed Jira roots already represented by a named document.
  renderBAJiraInventory();
- const rows=allRows.filter(row=>!liveId||row.id!==liveId);
+ const rows=baOverviewVisibleRows(allRows,baOverviewShowsOthers()).filter(row=>!liveId||row.id!==liveId);
  if(m.incomplete)root.append(brElement('p','muted','Some saved records could not be read. Refresh to retry.'));
- if(!rows.length){if(!liveId)root.append(brElement('p','muted','No active saved BR records found.'));return;}
+ if(!rows.length){if(!liveId)root.append(brElement('p','muted',!baOverviewShowsOthers()&&allRows.some(row=>row.mine!==true)?'No saved BRs of your own. Select Show to view other users’ published BRs.':'No active saved BR records found.'));return;}
  for(const item of rows){
   const card=document.createElement('details');card.className='ba-completed-br-section ba-document-group ba-overview-record';card.open=false;
   const heading=brElement('summary','ba-completed-br-heading ba-document-group-heading');
@@ -11492,6 +11509,11 @@ function renderBAIndependentOverview(m){
 }
 for(const id of ['baDownloadUnifiedLog','baOverviewDownloadUnifiedLog'])$(id)?.addEventListener('click',()=>send('startupExportUnifiedLog'));
 $('baIndependentOverviewRefresh').addEventListener('click',refreshBAIndependentOverview);
+for(const id of ['baOverviewHideOthers','baOverviewShowOthers'])$(id)?.addEventListener('change',()=>{
+ if(!$(id).checked)return;
+ renderBAJiraInventory();
+ refreshBAIndependentOverview();
+});
 $('baIndependentOverviewNew').addEventListener('click',()=>{if(!atgvIndependentBRSession&&!baIndependentDeletePending&&!brDeletionBusy&&view==='baOverview'&&activeId&&selectedRole==='business-analyst')beginNewBusinessRequirement();});
 window.addEventListener('atgv:viewchange',()=>{if(view==='baOverview')refreshBAIndependentOverview();else{baIndependentOverviewSequence++;$('baIndependentOverviewList')?.replaceChildren();}});
 window.addEventListener('message',event=>{
