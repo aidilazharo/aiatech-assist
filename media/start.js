@@ -1984,6 +1984,7 @@ function renderBADocumentGroups(groups,refs,issues){
   });
   const remove=brElement('button','secondary ba-overview-delete');remove.type='button';remove.dataset.noActionIcon='true';remove.dataset.brDeleteAction='true';remove.title='Delete all '+group.entries.length+' Business Requirements in this group';remove.setAttribute('aria-label',remove.title+' — '+group.title);remove.append(sourceActionIcon('delete'));
   remove.disabled=brDeletionBusy;
+  if(brDeletionBusy)remove.title='A BR deletion request is running; wait for its result.';
   remove.addEventListener('click',event=>{
    event.preventDefault();event.stopPropagation();if(activeId!==projectId||brDeletionBusy)return;
    const selected=group.entries.map(entry=>entry.ref);
@@ -8789,6 +8790,7 @@ window.addEventListener('message',event=>{
    showBRDeletionProgress(m.phase,m.message,m.deleted,m.total);
    if(['completed','cancelled','failed'].includes(m.phase)){
     renderSourceDocuments();
+    if(view==='baOverview'){renderBAJiraInventory();if(m.phase==='failed')status(m.message||'BR deletion stopped.',true,{persistent:true});else if(m.phase==='completed')refreshBAIndependentOverview();}
    }
    return;
   }
@@ -11368,7 +11370,11 @@ function syncBAIndependentOverviewActions(){
  const active=!!atgvIndependentBRSession||!!baIndependentDeletePending;
  const root=$('baIndependentOverviewList');
  for(const button of root?.querySelectorAll('button[data-br-overview-open]')||[]){button.disabled=active;button.title=active?'Close the active BR workspace before opening another document.':button.classList.contains('ba-overview-resume')?'Resume draft':'Open this Business Requirement document';}
- for(const button of root?.querySelectorAll('button[data-br-overview-delete]')||[])button.disabled=active||button.dataset.canDelete!=='true';
+ const currentDraft=atgvIndependentBRSession?.projectId===activeId?atgvIndependentBRLastWorkflow?.id:'';
+ for(const button of root?.querySelectorAll('button[data-br-overview-delete]')||[]){
+  const sameOrUnknown=!!atgvIndependentBRSession&&(!currentDraft||button.dataset.brRecordId===currentDraft);
+  button.disabled=!!baIndependentDeletePending||sameOrUnknown||button.dataset.canDelete!=='true';
+ }
  const newButton=$('baIndependentOverviewNew');if(newButton)newButton.disabled=active;
 }
 function renderBAIndependentResume(){
@@ -11435,11 +11441,11 @@ function renderBAIndependentOverview(m){
   const button=brElement('button',resumeDraft?'secondary ba-overview-resume':'secondary',resumeDraft?undefined:'View BR');button.type='button';button.dataset.brOverviewOpen='true';
   if(resumeDraft){button.dataset.noActionIcon='true';button.append(sourceActionIcon('resume'));button.title='Resume draft';button.setAttribute('aria-label','Resume draft — '+name);}
   button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();if(button.disabled||view!=='baOverview'||activeId!==m.projectId)return;send('baIndependentOpenRecord',{projectId:m.projectId,roleId:'business-analyst',pageId:item.pageId});});
-  const remove=brElement('button','secondary ba-overview-delete');remove.type='button';remove.dataset.brOverviewDelete='true';remove.dataset.canDelete=String(item.canDelete===true);remove.dataset.noActionIcon='true';
+  const remove=brElement('button','secondary ba-overview-delete');remove.type='button';remove.dataset.brOverviewDelete='true';remove.dataset.brRecordId=item.id;remove.dataset.canDelete=String(item.canDelete===true);remove.dataset.noActionIcon='true';
   remove.title=item.canDelete?'Delete draft (archive and retain source)':item.deleteBlocked||'This BR cannot be deleted.';remove.setAttribute('aria-label',remove.title+' — '+name);remove.append(sourceActionIcon('delete'));
   remove.addEventListener('click',event=>{
    event.preventDefault();event.stopPropagation();
-   if(remove.disabled||baIndependentDeletePending||atgvIndependentBRSession||view!=='baOverview'||selectedRole!=='business-analyst'||activeId!==m.projectId)return;
+   if(remove.disabled||baIndependentDeletePending||view!=='baOverview'||selectedRole!=='business-analyst'||activeId!==m.projectId)return;
    const requestId=++baIndependentDeleteSequence;baIndependentDeletePending={projectId:m.projectId,requestId};
    syncBAIndependentOverviewActions();
    send('baIndependentDeleteRecord',{projectId:m.projectId,roleId:'business-analyst',pageId:item.pageId,id:item.id,revision:item.revision,requestId});
