@@ -149,7 +149,7 @@ test('user interface offers deletion review and runtime requires typed confirmat
  const section=ui.slice(ui.indexOf('function renderBAJiraBackedEpics(){'),ui.indexOf('function renderBACompletedRecords(){'));
  assert.match(section,/ba-jira-only-delete','🗑'/);assert.match(section,/send\('deleteJiraOnlyBROwned'/);
  assert.match(host,/case 'deleteJiraOnlyBROwned':/);
- assert.match(host,/DELETE BR '\+plan\.brId\+' '\+plan\.epicKey/);
+ assert.match(host,/const phrase='DELETE';/);
  assert.match(host,/creator-reporter-jira-only-deleted/);
 });
 

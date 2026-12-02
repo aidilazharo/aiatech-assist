@@ -4344,8 +4344,8 @@ async function deleteBREverywhere(msg){
    if(Object.keys(initial.synced||{}).some(key=>key===sourceDigest))throw Error('Unexpected remote mapping. Reconcile before deletion.');
    const confirmation=await uiWarning(`Delete ${unused.name}? No BRs are linked to this source; no Jira issues or Confluence pages are mapped for deletion. The local uploaded file will be removed.`,{modal:true},'Delete Everywhere');
    if(confirmation!=='Delete Everywhere')return;
-   const typed=await uiInput({prompt:`To remove the unlinked source permanently, type DELETE SOURCE ${sourceDigest.slice(0,8)}`,placeHolder:`DELETE SOURCE ${sourceDigest.slice(0,8)}`});
-   if(typed!==`DELETE SOURCE ${sourceDigest.slice(0,8)}`)return;
+   const typed=await uiInput({prompt:'To remove the unlinked source permanently, type DELETE',placeHolder:'DELETE'});
+   if(typed!=='DELETE')return;
    assertDeletionProject();
    await deletionStatus('running','Deleting unlinked source and clearing local references…');
    const actor=await verifiedBAActor();
@@ -4378,7 +4378,7 @@ async function deleteBREverywhere(msg){
    const action=type==='in-progress'?'Force Delete Everywhere':'Delete In-Progress BR';
    const text=`Delete ${ids.join(', ')} and their current-cycle source data and artifacts? No Jira publication or approved BR record exists for these draft(s). ${type==='in-progress'?'Unshared uploads and unsaved edits will be removed; sources shared with other BRs will be preserved.':'The uploaded source will be deleted only if explicitly selected.'} This cannot be undone.`;
    if(await uiWarning(text,{modal:true},action)!==action)return;
-   const phrase='DELETE DRAFT '+ids.join(',');
+   const phrase='DELETE';
    if(await uiInput({prompt:'Type exactly '+phrase,placeHolder:phrase})!==phrase)return;
    assertDeletionProject();
    await deletionStatus('running','Removing draft BR and its local artifacts…');
@@ -4465,7 +4465,7 @@ async function deleteBREverywhere(msg){
   const action='Confirm Delete Everywhere';
   const answer=await uiWarning(summary,{modal:true,details,detailsLabel:'View Full Deletion Preview'},action);
   if(answer!==action)return;
-  const phrase='DELETE EVERYWHERE '+ids.join(',');
+  const phrase='DELETE';
   const typed=await uiInput({prompt:`To delete the listed Jira issues permanently and trash the linked Confluence pages, type exactly: ${phrase}`,placeHolder:phrase});
   if(typed!==phrase){await notice('Delete Everywhere cancelled: confirmation text did not match.');return;}
   if(!journal.jobs.some(item=>item.id===job.id))journal.jobs.push(job);
@@ -4666,7 +4666,7 @@ async function reviewPreviouslyDeletedJira(){
   if(preview.length>9000)throw Error('Cleanup preview too large. Select a smaller historical BR.');
   const choice=await uiWarning(preview,{modal:true},'Delete Verified Historical Jira');
   if(choice!=='Delete Verified Historical Jira')return;
-  const phrase=`DELETE HISTORICAL JIRA ${brId}`;
+  const phrase='DELETE';
   const typed=await uiInput({prompt:`To permanently delete only these reviewed Jira issues, type exactly: ${phrase}`,placeHolder:phrase});
   if(typed!==phrase){await notice('Historical Jira cleanup cancelled.');return;}
   if(!pending.length){state.jobs.push(job);await orphanJiraCleanup.writeJobs(registry,projectId,state);}
@@ -11643,7 +11643,7 @@ async function handleDashboardMessage(msg){
            if(!pending.length){groupFinished=true;await groupProgress('completed','Unavailable Jira BR references removed.');await refreshDashboard();break;}
            const reviews=pending.map(({job})=>jiraOwnerBRDeletion.preview(job.plan,job));
            const total=allKeys.size,ids=pending.map(({job})=>job.plan.brId);
-           const phrase=grouped?'DELETE '+ids.length+' BR GROUP':'DELETE BR '+pending[0].job.plan.brId+' '+pending[0].job.plan.epicKey;
+           const phrase='DELETE';
            const detail=reviews.map(r=>r.detail).join('\n\n---\n\n');
            const summary=grouped?'Permanently delete all '+ids.length+' selected Jira BRs and '+total+' verified Jira issues? '+ids.join(', ')+'. Original documents and Confluence pages are preserved.':reviews[0].summary;
            await groupProgress('preparing','Verification complete. Waiting for deletion confirmation.');

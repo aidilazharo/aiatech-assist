@@ -93,5 +93,5 @@ test('active-source Delete control, confirmation, and one-document counter are w
  assert.match(host,/case 'deleteUploadedDiscoverySource'/);
  assert.match(host,/remoteBRDeletion\.execute/);
  assert.match(host,/const confirmed=await uiWarning\(message,\{modal:true/);
- assert.match(host,/DELETE EVERYWHERE/);
+ assert.match(host,/const phrase='DELETE';/);
 });

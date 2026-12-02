@@ -81,6 +81,6 @@ test('cleanup deletes descendants first and records a partial job if Jira reject
 }));
 test('BA workflow exposes a separate explicit cleanup action without changing the existing Delete Everywhere flow',async()=>{
  const ext=await fs.readFile(path.join(__dirname,'../test/generated/extension-source.txt'),'utf8'),ui=await fs.readFile(path.join(__dirname,'../media/start.js'),'utf8');
- assert.match(ext,/reviewPreviouslyDeletedJira/);assert.match(ext,/DELETE HISTORICAL JIRA/);
+ assert.match(ext,/reviewPreviouslyDeletedJira/);assert.match(ext,/const phrase='DELETE';/);
  assert.match(ext,/case 'deleteBREverywhere'/);assert.match(ui,/baReviewDeletedJira/);
 });
