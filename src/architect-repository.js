@@ -31,7 +31,7 @@ async function matchingCustomFolders(options,developerGit){
 }
 async function resolve(state,projectId,developerGit,options={}){
  if(!state||!projectId||!developerGit?.repository)throw Error('Cannot resolve a project Git repository.');
- if(options.projectRoot)await clearMissingSelections(state,projectId);
+ const missing=options.projectRoot?await clearMissingSelections(state,projectId):[];
  const localKey='atgvAssist.localRepo.'+projectId;
  const sources=options.projectRoot?
   [['Settings / developer',state.get(localKey)],['Architect bootstrap',state.get('atgvAssist.bootstrapRepo.'+projectId)]]:
@@ -62,7 +62,13 @@ async function resolve(state,projectId,developerGit,options={}){
    if(!options.allowLocalOrigin&&options.githubOwner&&options.githubRepo&&repo.remote&&
       !developerGit.matchesGithubRepo(repo.remote,options.githubOwner,options.githubRepo))
      throw Error('Local checkout has a different GitHub origin.');
-   if(state.get(localKey)!==repo.root&&typeof state.update==='function')await state.update(localKey,repo.root);
+   if(typeof state.update==='function'){
+    if(state.get(localKey)!==repo.root)await state.update(localKey,repo.root);
+    if(missing.length){
+     await selectLocal(state,projectId,repo.root);
+     await state.update('atgvAssist.selectedRepositoryFolder.'+projectId,repo.root);
+    }
+   }
    return repo.root;
   }catch(error){failures.push(label+': '+error.message);}
  }
@@ -138,13 +144,13 @@ async function chooseCustomFolder(state,projectId,options={}){
  const key='atgvAssist.selectedRepositoryFolder.'+projectId;
  // Recover a unique configured origin rather than reusing a deleted folder or
  // asking the user to choose among unrelated repositories.
- if(!options.forceChoose&&missing.length&&options.developerGit){
+ if(!options.forceChoose&&(missing.length||!state.get(key)&&!state.get('atgvAssist.localRepo.'+projectId))&&options.developerGit){
   const matches=await matchingCustomFolders(options,options.developerGit);
   if(matches.length===1){
    if(typeof state.update==='function')await state.update(key,matches[0]);
    return matches[0];
   }
-  if(!matches.length&&options.githubRepo&&!folders.some(f=>f.label===options.githubRepo))
+  if(missing.length&&!matches.length&&options.githubRepo&&!folders.some(f=>f.label===options.githubRepo))
    return ''; // Save Stack may clone the configured repository into a new folder.
  }
  const previous=state.get(key)||state.get('atgvAssist.localRepo.'+projectId);
