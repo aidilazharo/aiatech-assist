@@ -112,6 +112,7 @@ async function prepare(registry,id,source,{editedTextDigest=source?.digest}={}){
  }
  if(result.map(x=>x.text).join('')!==source.text)throw Error('BR Markdown units do not cover the complete original.');
  // Old TXT units are retired only after all Markdown replacements pass integrity checks.
+ await require('./ba-br-queue').sourceFiles(path.dirname(registry.fileFor(id)),source.digest,result);
  await removeLegacyForSource(registry,id,source.digest);
  return result;
 }
