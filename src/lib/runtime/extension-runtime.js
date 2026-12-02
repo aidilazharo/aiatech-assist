@@ -9640,7 +9640,7 @@ async function handleDashboardMessage(msg){
           const workflow=require('../../architect-custom-workflow');
           const target=workflow.selectPreviewTarget(inspected,String(msg.relative||''));
           if(!target)throw Error('No runnable Vite frontend detected. Install & Run will not open an API-only /api/v1/health page. Check frontend package.json and vite.config.ts.');
-          const fullStackMode=msg.fullStackMode==='preview'?'preview':'live';
+          const fullStackMode=['auto','live','preview'].includes(msg.fullStackMode)?msg.fullStackMode:'auto';
           if(fullStackMode==='live'){
             const fullstack=require('../../architect-custom-fullstack');const pair=fullstack.detectPair(inspected);
             fullstack.modeForPair(pair,pair?await fullstack.hasEnvironment(root,pair.backend):false,'live');
@@ -9672,7 +9672,7 @@ async function handleDashboardMessage(msg){
             }
             approved=await uiWarning(
             (initialReview?'Create the first LOCAL Git commit with '+initialReview.files.length+' reviewed files? '+initialReview.excluded.length+' untracked files excluded. Review the opened file list and inspect the source for secrets before confirming. No remote push.\n\n':'')+
-            'Execute the six-stage local Custom Stack workflow ('+(fullStackMode==='live'?'REAL frontend and backend; no mock fallback':'frontend and simulated API')+') for '+target.framework+' ('+(target.relative||'repository root')+')?'+
+            'Execute the six-stage local Custom Stack workflow ('+(fullStackMode==='live'?'REAL frontend and backend; no mock fallback':fullStackMode==='auto'?'automatic: real when ready, otherwise isolated mock API/database':'frontend and simulated API')+') for '+target.framework+' ('+(target.relative||'repository root')+')?'+
             '\\n\\n1. Scan manifests and application dependencies.'+
             '\\n2–3. Create or reuse a LOCAL fix branch and commit isolated mock service/database fixtures.'+
             '\\n4. Execute dependency installation/validation (may run npm scripts).'+
@@ -9767,14 +9767,32 @@ async function handleDashboardMessage(msg){
             const frontend=String(result.frontendUrl||'');
             if(!/^http:\/\/(?:127\.0\.0\.1|localhost):[0-9]+\/$/.test(frontend))
               throw Error('Refusing to open an API endpoint; a verified frontend URL is required.');
-            await vscode.env.openExternal(vscode.Uri.parse(frontend)).catch(error=>report('Custom Stack frontend browser: '+error.message));
-            if(result.apiUrl&&activeProject?.id===projectId){
-              try{const backend=stack.loopbackPreview(result.apiUrl);const response=await fetch(backend,{redirect:'manual',signal:AbortSignal.timeout(2500)});if(!response.ok)throw Error('HTTP '+response.status);await vscode.env.openExternal(vscode.Uri.parse(backend));}
-              catch(error){report('Custom Stack backend browser: '+error.message);}
+            const backend=stack.loopbackPreview(result.apiUrl);
+            const browserFailures=[];
+            const openEndpoint=async(label,endpoint)=>{
+              try{
+                if(activeProject?.id!==projectId)throw Error('Project changed');
+                if(!await vscode.env.openExternal(vscode.Uri.parse(endpoint)))throw Error('VS Code did not open the browser');
+                await recordStackActivity(projectId,'Install & Run / browser',label+': '+endpoint);
+              }catch(error){browserFailures.push(label+': '+error.message);report('Custom Stack browser: '+label+': '+error.message);}
+            };
+            const [webResponse,apiResponse]=await Promise.all([frontend,backend].map(endpoint=>fetch(endpoint,{redirect:'manual',signal:AbortSignal.timeout(3500)})));
+            const webOk=webResponse.ok&&/text\/html/i.test(webResponse.headers.get('content-type')||'');
+            await webResponse.body?.cancel().catch(()=>{});
+            const apiBody=await apiResponse.json().catch(()=>null);
+            if(result.mockPreview){
+              if(!apiResponse.ok||apiResponse.headers.get('x-atgv-mock-preview')!=='true'||apiBody?.status!=='mock'||apiBody?.database!=='simulated')throw Error('Synthetic API no longer healthy; browser not opened.');
+            }else require('../../architect-custom-fullstack').assertRealHealth(apiResponse,apiBody);
+            if(!webOk||!developerGit.localLogs().running)throw Error('Frontend no longer healthy; browser not opened.');
+            await openEndpoint('Frontend',frontend);
+            await openEndpoint(result.mockPreview?'Mock API (synthetic)':'Backend',backend);
+            if(browserFailures.length){
+              result.message+=' Browser opening incomplete: '+browserFailures.join('; ')+'. Use the Open Frontend / Backend controls.';
+              await recordStackActivity(projectId,'Install & Run / browser warning',browserFailures.join('; '));
             }
             await dashboard?.webview.postMessage({type:'architectCustomRunResult',projectId,value:result});
           }
-          await recordStackActivity(projectId,'Install & Run / complete','Verified frontend: '+result.frontendUrl+'; local branch '+result.branch+'.');
+          await recordStackActivity(projectId,'Install & Run / complete','Verified frontend: '+result.frontendUrl+'; '+(result.mockPreview?'synthetic API: ':'backend: ')+result.apiUrl+'; local branch '+result.branch+'.');
           architectErrorLogs.clear(projectId,'custom-stack');
         }catch(error){
           await recordStackActivity(projectId,'Install & Run / failed',error.diagnosticLogs||String(error.stack||error.message||error));

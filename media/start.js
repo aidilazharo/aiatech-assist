@@ -9560,7 +9560,7 @@ function startSavedCustomStack(){
  architectCustomNotify('Checking the configured Git checkout and application target. ATGV will request explicit confirmation before running scripts; download the diagnostic log to troubleshoot.');
  renderArchitectCustomPanel();
  send('architectCustomInstallRun',{projectId:activeId,expectedSha:current?.sha||'',
-  relative:selected?.relative,previewUrl:selected?$('architectCustomPreviewUrl').value.trim():'',fullStackMode:'live'});
+  relative:selected?.relative,previewUrl:selected?$('architectCustomPreviewUrl').value.trim():'',fullStackMode:$('architectCustomMode')?.value||'auto'});
 }
 $('architectCustomMockRun').addEventListener('click',()=>{
  if(!activeId||architectCustomBusy||!architectCustomInfo?.ready)return;

@@ -13,7 +13,8 @@ test('both views expose separate frontend and backend controls with host verific
  assert.match(ui,/apiReachable===true/);
  assert.match(host,/case 'architectOpenServerEndpoint'/);
  assert.match(host,/state\.running\|\|!state\.healthy\|\|!endpoint/);
- assert.match(host,/fullStackMode=msg\.fullStackMode==='preview'\?'preview':'live'/);
+ assert.match(host,/fullStackMode=\['auto','live','preview'\]\.includes\(msg\.fullStackMode\)/);
+ assert.match(ui,/fullStackMode:\$\('architectCustomMode'\)\?\.value\|\|'auto'/);
 });
 test('real mode never silently downgrades when backend config or startup fails',()=>{
  const live=require('../src/architect-custom-fullstack');
@@ -21,4 +22,8 @@ test('real mode never silently downgrades when backend config or startup fails',
  assert.throws(()=>live.modeForPair(pair,false,'live'),/requires/);
  assert.equal(live.modeForPair(pair,true,'live'),'live');
  assert.equal(live.modeForPair(pair,true,'preview'),'preview');
+ assert.equal(live.modeForPair(pair,false,'auto'),'preview');
+ assert.equal(live.modeForPair(pair,true,'auto'),'live');
+ assert.match(read('src/lib/runtime/extension-runtime.js'),/await openEndpoint\('Frontend',frontend\)/);
+ assert.match(read('src/lib/runtime/extension-runtime.js'),/await openEndpoint\(result\.mockPreview\?'Mock API \(synthetic\)':'Backend',backend\)/);
 });
