@@ -117,7 +117,9 @@ async function removeStored(registry, id, entry) {
     }
     if (!stat.isFile() || stat.isSymbolicLink())
         throw Error('Unsafe stored source document.');
+    const removedDigest=crypto.createHash('sha256').update(await fs.readFile(file)).digest('hex');
     await fs.unlink(file);
+    await require('./project-source-artifacts').removeSource(path.dirname(registry.fileFor(id)),removedDigest).catch(()=>{});
     await workingBr.removeForSource(registry, id, entry.digest);
     await brTxt.removeForSource(registry, id, entry.digest);
     await mappingCheckpoint.remove(registry, id, entry.digest);
