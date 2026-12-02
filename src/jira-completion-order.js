@@ -326,13 +326,14 @@ function repairOrderPlan(rows){
 }
 // Serialize repairs per Jira project, recheck the complete live inventory before
 // writing, and verify each label with Jira. Never reset a role or task assignee.
-const repairFlights=new Map();
-async function repairMissingOrder(config,token,rows,{shouldContinue=()=>true,report=()=>{},request,refresh}={}){
+const repairFlights=new Map(),aiRepairAttempts=new Map();
+async function repairMissingOrder(config,token,rows,{shouldContinue=()=>true,report=()=>{},request,refresh,ask}={}){
  const {requestJson,baseAtlassian}=require('./clients');
  request=request||requestJson;refresh=refresh||(()=>liveRows(config,token));
  const site=baseAtlassian(config),projectKey=String(config.get('jira.projectKey')||'').toUpperCase(),auth={token,basicEmail:config.get('jira.email')};
  const flightKey=site+'|'+projectKey+'|'+String(config.get('jira.email')||'');
- if(!repairOrderPlan(rows).length||!shouldContinue())return {rows,repaired:0};
+ const canAsk=items=>typeof ask==='function'&&items.length<=500&&items.some(needsLabel);
+ if((!repairOrderPlan(rows).length&&!canAsk(rows))||!shouldContinue())return {rows,repaired:0};
  if(repairFlights.has(flightKey)){await repairFlights.get(flightKey);return {rows:shouldContinue()?await refresh():rows,repaired:0};}
  const run=async()=>{
   let repaired=0;
@@ -340,7 +341,26 @@ async function repairMissingOrder(config,token,rows,{shouldContinue=()=>true,rep
    const permission=await request(site+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+'&permissions=EDIT_ISSUES',auth);
    if(permission?.permissions?.EDIT_ISSUES?.havePermission!==true)return {rows,repaired};
    const current=await refresh();
-   const plans=repairOrderPlan(current);
+   let plans=repairOrderPlan(current);
+   // Use the configured AI only for unresolved missing orders; it may not add dependencies or change existing qualified labels.
+   if(!plans.length&&canAsk(current)&&shouldContinue()){
+    const context=planContext(current);
+    if(context.some(row=>row.needsLabel)){
+     const signature=JSON.stringify(context.map(row=>[row.key,row.brRoot,row.summary,row.labels,row.legacyLabels,row.parentKeys,row.dependsOn]).sort((a,b)=>a[0].localeCompare(b[0])));
+     const previous=aiRepairAttempts.get(flightKey);
+     if(!previous||previous.signature!==signature||Date.now()-previous.at>=300000){
+      if(aiRepairAttempts.size>=1000)aiRepairAttempts.delete(aiRepairAttempts.keys().next().value);
+      aiRepairAttempts.set(flightKey,{signature,at:Date.now()});
+      const reviewed=await reviewWithRetry(current,async args=>{
+       if(!shouldContinue())throw Error('Project changed during automatic AI order repair.');
+       const response=await ask(args);
+       if(!shouldContinue())throw Error('Project changed during automatic AI order repair.');
+       return {items:response?.items,dependencies:[]};
+      },{onRetry:({attempt,message})=>report('Automatic completion-order AI retry '+attempt+': '+message)});
+      plans=reviewed.planned;
+     }
+    }
+   }
    if(plans.length>100){report('Automatic completion-order repair deferred: more than 100 safe label changes.');return {rows:current,repaired};}
    const byKey=new Map(current.map(row=>[row.key,row]));
    for(const plan of plans){
