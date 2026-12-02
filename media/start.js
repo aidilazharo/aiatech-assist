@@ -8826,7 +8826,7 @@ window.addEventListener('message',event=>{
    return;
   }
   if(m.type==='remoteDeletionProgress'&&m.projectId===activeId){
-   showBRDeletionProgress('running',`Delete Everywhere: ${m.deleted} of ${m.total} verified remote records processed.`,m.deleted,m.total);
+   showBRDeletionProgress('running',`Delete: ${m.deleted} of ${m.total} verified remote records processed.`,m.deleted,m.total);
    return;
   }
   if(m.type==='unifiedProposalPreview'){
@@ -11438,7 +11438,7 @@ function renderBAIndependentResume(){
  const resume=$('baIndependentResumeButton'),stop=working||atgvIndependentBRStopping;
  const label=atgvIndependentBRStopping?'Stopping BR':stop?'Stop BR':'Resume BR';
  resume.replaceChildren(sourceActionIcon(stop?'stop':'resume'));resume.title=label;resume.setAttribute('aria-label',label);resume.disabled=atgvIndependentBRStopping||brDeletionBusy||!!baIndependentDeletePending;
- const remove=$('baIndependentResumeDelete');if(remove){const eligible=w?.canDelete===true&&atgvIndependentBRSession?.items?.some(item=>item.action==='delete-overview');remove.disabled=working||brDeletionBusy||!!baIndependentDeletePending||!eligible;remove.title=working?'An operation is running. Finish or stop it before deleting.':eligible?'Delete draft':w?.deleteBlocked||'This draft cannot be deleted.';remove.setAttribute('aria-label',remove.title);}
+ const remove=$('baIndependentResumeDelete');if(remove){const eligible=w?.canDelete===true&&atgvIndependentBRSession?.items?.some(item=>item.action==='delete-overview');remove.disabled=working||brDeletionBusy||!!baIndependentDeletePending||!eligible;remove.title=working?'An operation is running. Finish or stop it before deleting.':eligible?'Delete':w?.deleteBlocked||'This draft cannot be deleted.';remove.setAttribute('aria-label',remove.title);}
  // While an operation is active, prevent opening or deleting a second draft.
 }
 $('baIndependentResumeDelete')?.addEventListener('click',()=>{
@@ -11499,7 +11499,7 @@ function renderBAIndependentOverview(m){
   if(resumeDraft){button.dataset.noActionIcon='true';button.append(sourceActionIcon('resume'));button.title='Resume draft';button.setAttribute('aria-label','Resume draft — '+name);}
   button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();if(button.disabled||view!=='baOverview'||activeId!==m.projectId)return;send('baIndependentOpenRecord',{projectId:m.projectId,roleId:'business-analyst',pageId:item.pageId});});
   const remove=brElement('button','secondary ba-overview-delete');remove.type='button';remove.dataset.brOverviewDelete='true';remove.dataset.brRecordId=item.id;remove.dataset.canDelete=String(item.canDelete===true);remove.dataset.noActionIcon='true';
-  remove.title=item.canDelete?(completed?'Delete published BRs and their verified Jira items':'Delete draft (archive and retain source)'):item.deleteBlocked||'This BR cannot be deleted.';remove.setAttribute('aria-label',remove.title+' — '+name);remove.append(sourceActionIcon('delete'));
+  remove.title=item.canDelete?'Delete':item.deleteBlocked||'This BR cannot be deleted.';remove.setAttribute('aria-label',remove.title+' — '+name);remove.append(sourceActionIcon('delete'));
   remove.addEventListener('click',event=>{
    event.preventDefault();event.stopPropagation();
    if(remove.disabled||brDeletionBusy||baIndependentDeletePending||view!=='baOverview'||selectedRole!=='business-analyst'||activeId!==m.projectId)return;
@@ -11531,12 +11531,12 @@ window.addEventListener('message',event=>{
  if(m?.type==='baIndependentVisibilityResult'&&m.projectId===activeId){status(m.error?'BR visibility could not be saved: '+m.error:'Shared Business Requirement visibility saved.',!!m.error);refreshBAIndependentOverview();ensureBAJiraInventory(true);}
  if(m?.type==='baIndependentDeleteResult'&&baIndependentDeletePending?.projectId===m.projectId&&baIndependentDeletePending.requestId===m.requestId){
   baIndependentDeletePending=null;
-  if(activeId===m.projectId)showBRDeletionProgress(m.error?'failed':m.cancelled?'cancelled':'completed',m.error?'Draft deletion stopped: '+m.error:m.cancelled?'BR deletion cancelled.':m.publishedDeleted?'Published BRs deleted; source retained in archive.':'Draft archived successfully.',m.archived?1:0,1);
+  if(activeId===m.projectId)showBRDeletionProgress(m.error?'failed':m.cancelled?'cancelled':'completed',m.error?'Deletion incomplete: '+m.error:m.cancelled?'BR deletion cancelled.':m.publishedDeleted?'Published BRs deleted; source retained in archive.':'Business Requirements deleted.',m.archived?1:0,1);
   syncBAIndependentOverviewActions();
   if(activeId!==m.projectId||view!=='baOverview'||selectedRole!=='business-analyst')return;
-  if(m.error)status('Draft deletion stopped: '+m.error,true,{persistent:true});
+  if(m.error)status('Deletion incomplete: '+m.error,true,{persistent:true});
   else if(m.publishedDeleted)status('Published BRs deleted from Jira; original source and audit retained.');
-  else if(m.archived)status('Draft removed from active Business Requirements. Source and requirements retained in Archived drafts.');
+  else if(m.archived)status('Business Requirements deleted. Original source and audit retained.');
   if(!m.cancelled)refreshBAIndependentOverview();
  }
 });

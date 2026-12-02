@@ -107,7 +107,7 @@ function validate(s,projectId,id){
  if(s.jiraPlanApproval!==undefined&&(!s.jiraPlan||s.jiraPlanApproval?.binding!==s.jiraPlan.binding||s.jiraPlanApproval.actor!==s.ownerId||typeof s.jiraPlanApproval.at!=='string'||s.jiraPlanApproval.warningsAccepted!==true))throw Error('Invalid independent Jira plan approval.');
  if(s.publicationIntent!==undefined)publicationIntent.validate(s,s.publicationIntent);
  if(s.publicationJournal!==undefined)writeJournal.validate(s.publicationIntent,s.publicationJournal);
- if(s.publishedDeletion!==undefined&&(!s.archivedAt||!publicationComplete(s)||s.publishedDeletion.fingerprint!==s.publicationJournal.fingerprint||s.publishedDeletion.actor!==s.archivedBy||s.publishedDeletion.at!==s.archivedAt))throw Error('Invalid published BR deletion audit.');
+ if(s.publishedDeletion!==undefined&&(!s.archivedAt||!s.publicationJournal||s.publishedDeletion.fingerprint!==s.publicationJournal.fingerprint||s.publishedDeletion.actor!==s.archivedBy||s.publishedDeletion.at!==s.archivedAt))throw Error('Invalid published BR deletion audit.');
  if(s.archivedAt!==undefined&&(typeof s.archivedAt!=='string'||!s.archivedAt||typeof s.archivedBy!=='string'||!s.archivedBy||s.transfer))throw Error('Invalid archived draft state.');
  if(s.migratedFrom!==undefined&&(!PROJECT.test(s.migratedFrom)||s.migratedFrom===projectId))throw Error('Invalid migration source scope.');
  return s;
@@ -190,14 +190,14 @@ function change(s,actor,action,payload={}){
  // reservation, source and write attempt, including unknown Jira outcomes.
  if(action==='archive-overview'){
   const blocker=overviewRemovalBlocker(next,actor);if(blocker)throw Error(blocker);
-  if(publicationComplete(next))throw Error('Published BRs require verified Jira deletion first.');
+  if(next.publicationJournal)throw Error('Published or incomplete BRs require verified Jira deletion first.');
   next.archivedAt=now();next.archivedBy=actor;
   event(next,actor,action,{publicationRetained:!!next.publicationJournal});
   return next;
  }
  if(action==='archive-published-deleted'){
   const blocker=overviewRemovalBlocker(next,actor);if(blocker)throw Error(blocker);
-  if(!publicationComplete(next)||payload.fingerprint!==next.publicationJournal.fingerprint||payload.verifiedUnavailable!==true)throw Error('Verified published Jira deletion evidence required.');
+  if(!next.publicationJournal||payload.fingerprint!==next.publicationJournal.fingerprint||payload.verifiedUnavailable!==true)throw Error('Verified published Jira deletion evidence required.');
   next.archivedAt=now();next.archivedBy=actor;next.publishedDeletion={fingerprint:payload.fingerprint,at:next.archivedAt,actor};
   event(next,actor,action,{fingerprint:payload.fingerprint});return next;
  }

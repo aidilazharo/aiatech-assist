@@ -88,16 +88,17 @@ test('batch delete always returns a terminal progress state and saved drafts use
  assert.match(js,/button.dataset.brRecordId===currentDraft/);
 });
 
-test('owned incomplete publication can be removed and restored with all Jira checkpoints intact',async()=>{
- const publicationJournal={items:[{path:'a',status:'confirmed',key:'TC-1'},{path:'b',status:'uncertain',attemptId:'attempt-1234567890'}],assignments:[]};
- const f=fixture(row(1,'me',{publicationIntent:{},publicationJournal}));
- assert.equal(overviewRows([f.current()],'me')[0].canDelete,true);
- assert.equal((await removeOverviewRecord(f.options)).archived,true);
- assert.deepEqual(f.current().state.publicationJournal,publicationJournal);
- assert.deepEqual(change(f.current().state,'me','restore').publicationJournal,publicationJournal);
- const finished=row(2,'me',{publicationJournal:{items:[{status:'confirmed'}],assignments:[]},requirements:[]});
- assert.equal(overviewRows([finished],'me')[0].canDelete,true);
- assert.throws(()=>change(finished.state,'me','archive-overview'),/verified Jira deletion/);
+test('owned incomplete publication uses the same Jira deletion flow as a completed document',async()=>{
+ const publicationJournal={fingerprint:'a'.repeat(64),items:[{path:'a',status:'confirmed',key:'TC-1'},{path:'b',status:'uncertain',attemptId:'attempt-1234567890'}],assignments:[]};
+ let current=row(1,'me',{publicationIntent:{},publicationJournal});
+ const request={pageId:current.pageId,id:current.state.id,revision:current.revision};
+ const store={read:async()=>current,save:async(pageId,revision,action,payload,actor)=>{assert.equal(action,'archive-published-deleted');current={...current,revision:revision+1,state:change(current.state,actor,action,payload)};return current;}};
+ const opts={store,actor:'me',request,confirm:async()=>{throw Error('Unexpected draft confirmation');}};
+ assert.equal(overviewRows([current],'me')[0].canDelete,true);
+ assert.deepEqual(await removeOverviewRecord({...opts,deletePublished:async()=>({verifiedUnavailable:false})}),{cancelled:true});
+ assert.equal((await removeOverviewRecord({...opts,deletePublished:async()=>({verifiedUnavailable:true})})).publishedDeleted,true);
+ assert.deepEqual(current.state.publicationJournal,publicationJournal);
+ assert.throws(()=>change(current.state,'me','restore'),/start a new BR/);
  const prepared=fixture(row(3,'me',{publicationIntent:{binding:'prepared'}}));
  assert.equal((await removeOverviewRecord(prepared.options)).archived,true);
  assert.deepEqual(prepared.current().state.publicationIntent,{binding:'prepared'});

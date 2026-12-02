@@ -4276,7 +4276,7 @@ async function forceDeleteArchivedDiscoverySource(msg){
  const impact=brWorkflow.sourceDeletionImpact(current,digest);
  const source=(current.archivedSources||[]).find(item=>item.digest===digest);
  if(!source)throw Error('Archived source was changed. Refresh and retry.');
- const action='Force Delete Source and Linked BRs';
+ const action='Delete';
  await requireVerifiedBRDeletionOwner(impact.requirements.map(item=>item.id));
  const brNames=impact.requirements.map(item=>item.id+' — '+item.title+(item.approved?' (approved)':' (draft)'));
  const message=`Force delete archived document "${source.name}" and ${brNames.length} linked Business Requirement(s)?\n\n${brNames.length?brNames.join('\n'):'No directly linked BRs found.'}\n\nLinked Jira issues (${impact.jiraKeys.length}): ${impact.jiraKeys.join(', ')||'none'}\n\nThe archived document and linked BR records will be removed from ATGV, including completed-BR history and local BR exports. Existing remote Jira and Confluence records will NOT be deleted. Their references remain in an audit tombstone.`;
@@ -4308,7 +4308,7 @@ async function forceDeletePublishedBR(msg){
  if(!br)throw Error('Business Requirement no longer exists. Refresh and retry.');
  await requireVerifiedBRDeletionOwner([brId]);
  const jiraKeys=[...new Set(Object.entries(current.synced||{}).filter(([nodePath,item])=>(nodePath===brId||nodePath.startsWith(brId+'/'))&&item?.key).map(([,item])=>item.key))];
- const action='Force Delete Published BR';
+ const action='Delete';
  const confirmed=await uiWarning(`Delete ${br.id} — ${br.title} from ATGV?\n\nThis also removes its approved revision records and local exports. Linked Jira issues (${jiraKeys.length}): ${jiraKeys.join(', ')||'none'}\n\nREMOTE Jira issues and Confluence pages will NOT be deleted, and their identities remain in the local audit tombstone.`,{modal:true,detail:'This action cannot be undone. Existing source documents stay available unless separately force-deleted.'},action);
  if(confirmed!==action)return;
  const actor=await verifiedBAActor();
@@ -4371,7 +4371,7 @@ async function deleteBREverywhere(msg){
   await requireVerifiedBRDeletionOwner(ids);
   if(type==='in-progress'&&!ids.length){
    const sources=cycleImpact.sources,removable=sources.filter(item=>!item.shared),shared=sources.filter(item=>item.shared);
-   const action='Force Delete Everywhere';
+   const action='Delete';
    const summary=`Force delete the current in-progress Business Requirement?\n\nNo BR or remote Jira/Confluence record is mapped to this cycle. ${removable.length} unshared uploaded document(s) will be removed. ${shared.length} source document(s) are shared with other BRs and will be retained as historical evidence. Current discovery answers and unsaved edits will be discarded.`;
    if(await uiWarning(summary,{modal:true},action)!==action)return;
    assertDeletionProject();
@@ -4397,8 +4397,8 @@ async function deleteBREverywhere(msg){
    const unused=(type==='active-source'?initial.sourceDocuments:initial.archivedSources||[]).find(row=>row.digest===sourceDigest);
    if(!unused)throw Error('Source changed. Refresh and retry.');
    if(Object.keys(initial.synced||{}).some(key=>key===sourceDigest))throw Error('Unexpected remote mapping. Reconcile before deletion.');
-   const confirmation=await uiWarning(`Delete ${unused.name}? No BRs are linked to this source; no Jira issues or Confluence pages are mapped for deletion. The local uploaded file will be removed.`,{modal:true},'Delete Everywhere');
-   if(confirmation!=='Delete Everywhere')return;
+   const confirmation=await uiWarning(`Delete ${unused.name}? No BRs are linked to this source; no Jira issues or Confluence pages are mapped for deletion. The local uploaded file will be removed.`,{modal:true},'Delete');
+   if(confirmation!=='Delete')return;
    const typed=await uiInput({prompt:'To remove the unlinked source permanently, type DELETE',placeHolder:'DELETE'});
    if(typed!=='DELETE')return;
    assertDeletionProject();
@@ -4430,7 +4430,7 @@ async function deleteBREverywhere(msg){
     return br&&br.status!=='approved'&&!br.approvedContent;
   });
   if(localOnly){
-   const action=type==='in-progress'?'Force Delete Everywhere':'Delete In-Progress BR';
+   const action=type==='in-progress'?'Delete':'Delete';
    const text=`Delete ${ids.join(', ')} and their current-cycle source data and artifacts? No Jira publication or approved BR record exists for these draft(s). ${type==='in-progress'?'Unshared uploads and unsaved edits will be removed; sources shared with other BRs will be preserved.':'The uploaded source will be deleted only if explicitly selected.'} This cannot be undone.`;
    if(await uiWarning(text,{modal:true},action)!==action)return;
    const phrase='DELETE';
@@ -4517,7 +4517,7 @@ async function deleteBREverywhere(msg){
   const {summary,details}=brDeletionPreview.render({
     plan,job,ids,source,exclusiveUploadedSources,localOwnership,todo
   });
-  const action='Confirm Delete Everywhere';
+  const action='Delete';
   const answer=await uiWarning(summary,{modal:true,details,detailsLabel:'View Full Deletion Preview'},action);
   if(answer!==action)return;
   const phrase='DELETE';
@@ -8165,47 +8165,39 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
   let roleStudy;
   return await require('../../ba-independent-cycle-workspace').openWorkspace({
    vscode,dashboardPanel:dashboard,projectId,config,token,registry,identity,check,sourceVault,createImmediately,openUpload,overviewOnly,publishedRootsOnly,openPageId,deleteRecord,visibilityRecord,
-   confirmDelete:async(message,label)=>(await uiWarning(message,{modal:true},label))===label,
+   confirmDelete:async(message,label)=>label==='Delete'?(await uiInput({prompt:message+' Type DELETE to confirm.',placeHolder:'DELETE',ignoreFocusOut:true}))==='DELETE':(await uiWarning(message,{modal:true},label))===label,
    deletePublished:async({row,journal,actor,guard})=>{
     await guard();check();requireOnline();
-    const projectKey=validProjectKey(config.get('jira.projectKey'));
-    const identity=await jiraOwnerBRDeletion.getIdentity(config,token);
-    if(identity.accountId!==actor||identity.project!==projectKey||journal.actor!==actor||journal.projectKey!==projectKey)throw Error('Published BR ownership or Jira project changed.');
-    const liveProject=await requestJson(identity.site+'/rest/api/3/project/'+encodeURIComponent(projectKey),{token,basicEmail:String(config.get('jira.email')||'').trim()});
-    if(String(liveProject.id)!==journal.projectId)throw Error('Published BR project identity changed.');
-    const {readOrAbsent}=require('../../jira-deletion-404');
-    const read=key=>readOrAbsent(()=>jiraOwnerBRDeletion.readIssue(config,token,key),key);
-    const entries=journal.assignments.map(a=>{const root=journal.items.find(i=>i.path===a.root&&i.parent===null&&i.status==='confirmed');if(!root?.key||!root.marker)throw Error('Missing verified published root.');return {brId:a.brId,jiraKey:root.key,marker:root.marker,rootPath:a.root};});
-    const allowed=new Map();
-    const register=await brWorkflow.load(registry,projectId);
-    const history=await jiraOwnerBRDeletion.readJobs(registry,projectId);
-    for(const entry of entries){
-     await guard();const root=await read(entry.jiraKey);
-     if(root){jiraOwnerBRDeletion.assertEpic(root,entry.jiraKey,projectKey,entry.brId,actor);if(!root.fields.labels?.includes(entry.marker))throw Error('Published Epic identity marker changed: '+entry.jiraKey);}
-     const keys=new Set(journal.items.filter(i=>i.path===entry.rootPath||i.path.startsWith(entry.rootPath+'/')).map(i=>i.key));
-     // A live known child must still belong to its original verified root.
-     const members=new Map(journal.items.filter(i=>keys.has(i.key)).map(i=>[i.key,i]));
-     for(const [key,item] of members){
-      if(key===entry.jiraKey)continue;
-      const issue=await read(key);if(!issue)continue;
-      const parent=journal.items.find(i=>i.path===item.parent);
-      if(!root||!issue.fields.labels?.includes(item.marker)||issue.fields.project?.key!==projectKey||issue.fields.parent?.key!==parent?.key)throw Error('Published child identity or hierarchy changed: '+key);
-     }
-     // The publication journal is the identity anchor, not a frozen child list.
-     // Later role tasks may be included only through verified Jira parent edges.
-     const otherJournalKeys=new Set(journal.items.filter(item=>!keys.has(item.key)).map(item=>item.key));
-     const previousRows=history.jobs.filter(job=>job.status!=='completed'&&job.plan?.projectId===projectId&&job.plan?.brId===entry.brId&&job.plan?.epicKey===entry.jiraKey&&job.plan?.actorId===actor&&job.plan?.site===identity.site&&job.plan?.projectKey===projectKey).flatMap(job=>job.plan.rows.filter(row=>['deleted','attempting'].includes(job.results?.[row.key]?.status)||row.absent404));
-     const scope=await jiraOwnerBRDeletion.reconcileIndependentScope({register,brId:entry.brId,epicKey:entry.jiraKey,projectKey,config,token,journalKeys:keys,otherJournalKeys,previousRows});
-     allowed.set(entry.jiraKey,scope);
-    }
-    await guard();
-    // Invoke the existing journaled, typed-confirmation deletion flow with
-    // trusted host-only scope. It must not delete an unrelated Epic.
-    const outcome={confirmed:false,completed:false};
-    await handleDashboardMessage({command:'deleteJiraOnlyBRGroup',projectId,entries:entries.map(({brId,jiraKey})=>({brId,jiraKey}))},{allowed,actor,outcome});
-    if(!outcome.completed)return {verifiedUnavailable:false};
-    for(const item of journal.items){await guard();if(await read(item.key))throw Error('Published Jira issue remains visible: '+item.key+'. Retry deletion before archiving.');}
-    return {verifiedUnavailable:true};
+    if(remoteBRDeletionBusy)throw Error('Another BR deletion is running.');
+    remoteBRDeletionBusy=true;
+    const progress=async(phase,message,done=0,total=0)=>dashboard?.webview.postMessage({type:'brDeletionProgress',projectId,phase,message,done,total});
+    try{
+     const typed=await uiInput({prompt:'Delete "'+(row.state.source?.name||row.state.title)+'" and its Jira work items permanently? Type DELETE to confirm.',placeHolder:'DELETE',ignoreFocusOut:true});
+     if(typed!=='DELETE')return {verifiedUnavailable:false};
+     const result=await require('../../ba-independent-delete').deleteDocument({registry,projectId,pageId:row.pageId,documentId:row.state.id,journal,actor,config,token,guard,
+      onProgress:async p=>progress('running','Deleting '+p.key+' · '+p.done+' processed · '+p.failed+' failed',p.done,p.total)});
+     if(!result.verifiedUnavailable)throw Error('Deletion incomplete. Retry Delete to resume. '+(result.recoveryError||result.errors.map(([key,error])=>key+': '+error).join('; ')).slice(0,300));
+     // Clean only local records demonstrably tied to the deleted Epic; never
+     // delete by a reused BR number or block the independent document archive.
+     try{
+      let register=await brWorkflow.load(registry,projectId);
+      const deleted=new Set(result.keys);
+      for(const assignment of journal.assignments||[]){
+       const epic=journal.items.find(item=>item.path===assignment.root)?.key;
+       const id=assignment.brId;
+       if(!epic||!deleted.has(epic)||register.synced?.[id]?.key!==epic||!register.brs.some(br=>br.id===id))continue;
+       const refs=[...Object.entries(register.synced||{}),...Object.entries(register.roleTaskMappings||{})].filter(([p])=>p===id||p.startsWith(id+'/'));
+       const history=[...(register.completedIndex||[]),...(register.completedCycles||[]).flatMap(c=>c.requirements||[])].filter(br=>br.id===id);
+       if(refs.some(([,v])=>!deleted.has(v?.key))||history.some(br=>br.jiraKey&&br.jiraKey!==epic||(br.jiraIssues||[]).some(item=>!deleted.has(item.key)))||Object.keys(register.pending||{}).some(p=>p===id||p.startsWith(id+'/'))||Object.keys(register.roleTaskPending||{}).some(p=>p===id||p.startsWith(id+'/')))continue;
+       register=await brWorkflow.forceDeleteBusinessRequirements(registry,projectId,register.revision,{brIds:[id],actor,expectedJiraKeys:[...new Set(refs.map(([,v])=>v.key))],remoteDeletionJobId:result.id,preserveSourceRecords:true});
+      }
+      await dashboard?.webview.postMessage({type:'brUpdated',register});
+     }catch(error){report('Optional local BR cleanup skipped: '+String(error.message||error));}
+     pmLatestSnapshot=null;
+     await recordStartupDiagnostic({stage:'ba-group-deletion',tool:'Jira',projectId,status:'complete',detail:result.done+' Jira items processed.'}).catch(()=>{});
+     return {verifiedUnavailable:true};
+    }catch(error){await recordStartupDiagnostic({stage:'ba-group-deletion',tool:'Jira',projectId,status:'failed',detail:String(error.message||error).slice(0,350)}).catch(()=>{});throw error;}
+    finally{remoteBRDeletionBusy=false;}
    },
    lastPage:context.workspaceState.get(key,''),
    remember:pageId=>context.workspaceState.update(key,pageId),
