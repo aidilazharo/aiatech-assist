@@ -381,7 +381,7 @@ function validateScopedRepair(rows,scope,proposal){
 // Serialize repairs per Jira project, recheck the complete live inventory before
 // writing, and verify each label with Jira. Never reset a role or task assignee.
 const repairFlights=new Map(),aiRepairAttempts=new Map();
-async function repairMissingOrder(config,token,rows,{shouldContinue=()=>true,report=()=>{},request,refresh,ask}={}){
+async function repairMissingOrder(config,token,rows,{shouldContinue=()=>true,report=()=>{},request,refresh,ask,maxRepairs=100,maxAiScopes=8}={}){
  const {requestJson,baseAtlassian}=require('./clients');
  request=request||requestJson;refresh=refresh||(()=>liveRows(config,token));
  const site=baseAtlassian(config),projectKey=String(config.get('jira.projectKey')||'').toUpperCase(),auth={token,basicEmail:config.get('jira.email')};
@@ -394,7 +394,7 @@ async function repairMissingOrder(config,token,rows,{shouldContinue=()=>true,rep
   const same=(a,b)=>JSON.stringify([...a].sort())===JSON.stringify([...b].sort());
   // Keep each batch bounded, while independent BRs never share an AI proposal.
   const publishGroup=async plans=>{
-   if(!plans.length||plans.length>100-repaired||!shouldContinue())return;
+   if(!plans.length||plans.length>maxRepairs-repaired||!shouldContinue())return;
    const byKey=new Map(current.map(row=>[row.key,row]));
    const scope=scopeIndex(current).groups.get(plans[0].rootKey);
    if(!scope||plans.some(p=>p.rootKey!==scope.root.key))throw Error('Unverified repair group.');
@@ -428,14 +428,14 @@ async function repairMissingOrder(config,token,rows,{shouldContinue=()=>true,rep
    current=await refresh();
    const deterministicRoots=[...new Set(repairOrderPlan(current).map(p=>p.rootKey))];
    for(const rootKey of deterministicRoots){
-    if(!shouldContinue()||repaired>=100)break;
+    if(!shouldContinue()||repaired>=maxRepairs)break;
     const plans=repairOrderPlan(current).filter(p=>p.rootKey===rootKey);
-    if(plans.length&&plans.length<=100-repaired)await repairScope(plans);
+    if(plans.length&&plans.length<=maxRepairs-repaired)await repairScope(plans);
    }
    if(typeof ask==='function')for(const rootKey of scopedRepairContexts(current).map(x=>x.rootKey)){
-    if(!shouldContinue()||repaired>=100||attempted>=8)break;
+    if(!shouldContinue()||repaired>=maxRepairs||attempted>=maxAiScopes)break;
     const scope=scopedRepairContexts(current).find(x=>x.rootKey===rootKey);if(!scope)continue;
-    const count=scope.context.filter(r=>r.needsLabel).length;if(count>100-repaired)continue;
+    const count=scope.context.filter(r=>r.needsLabel).length;if(count>maxRepairs-repaired)continue;
     const key=flightKey+'|'+rootKey,signature=JSON.stringify(scope.context),previous=aiRepairAttempts.get(key);
     if(previous?.signature===signature&&Date.now()-previous.at<300000)continue;
     if(aiRepairAttempts.size>=1000)aiRepairAttempts.delete(aiRepairAttempts.keys().next().value);
