@@ -159,7 +159,7 @@ test('user interface offers deletion review and runtime requires typed confirmat
 
 test('stale Jira-only selection routes an exactly mapped local BR to Delete Everywhere',()=>{
  const host=source(path.join(root,'src/lib/runtime/extension-runtime.js'),'utf8');
- const start=host.indexOf("case 'deleteJiraOnlyBROwned':{");
+ const start=host.indexOf("if(msg.command==='deleteJiraOnlyBROwned'&&!verifiedIndependentDeletion){");
  const end=host.indexOf('remoteBRDeletionBusy=true;',start);
  assert.ok(start>=0&&end>start);
  const routing=host.slice(start,end);
@@ -171,4 +171,35 @@ test('stale Jira-only selection routes an exactly mapped local BR to Delete Ever
  assert.match(routing,/if\(rootKey!==epicKey\)throw Error/);
  assert.match(routing,/await deleteBREverywhere\(\{command:'deleteBREverywhere',projectId,target:'br',brId,revision:current\.revision\}\)/);
  assert.ok(routing.indexOf('if(rootKey!==epicKey)')<routing.indexOf('await deleteBREverywhere('));
+});
+
+test('document group deletion routes local BRs and only proceeds to Jira-only after successful local confirmation',async()=>{
+ const host=source(path.join(root,'src/lib/runtime/extension-runtime.js'),'utf8');
+ const start=host.indexOf("if(msg.command==='deleteJiraOnlyBRGroup'&&!verifiedIndependentDeletion){");
+ const end=host.indexOf('// Jira inventory may be stale',start);
+ assert.ok(start>=0&&end>start);
+ // Execute the actual host routing branch with isolated mocked dependencies.
+ const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
+ const route=new AsyncFunction('msg','verifiedIndependentDeletion','projectId','activeProject','remoteBRDeletionBusy','requireOpened','brWorkflow','registry','jiraOwnerBRDeletion','notice','deleteBREverywhere',
+   'switch(msg.command){case "deleteJiraOnlyBRGroup":{'+host.slice(start,end)+'return msg.entries;}}return null;');
+ const local={brId:'BR-001',jiraKey:'TC-101'},orphan={brId:'BR-002',jiraKey:'TC-102'};
+ const current={revision:7,brs:[{id:local.brId}],synced:{[local.brId]:{key:local.jiraKey}}};
+ async function run(entries,{completed=true,jobs=[],revision=7,internal=null}={}){
+  const calls=[];
+  const result=await route({command:'deleteJiraOnlyBRGroup',projectId:'demo',revision,entries},internal,'demo',{id:'demo'},false,()=>{},
+    {load:async()=>current},{},{readJobs:async()=>({jobs})},async()=>{},async payload=>{calls.push(payload);return completed;});
+  return {result,calls};
+ }
+ const localOnly=await run([local]);
+ assert.equal(localOnly.result,null);
+ assert.deepEqual(localOnly.calls,[{command:'deleteBREverywhere',projectId:'demo',target:'br-group',brIds:['BR-001'],revision:7}]);
+ const mixed=await run([local,orphan]);
+ assert.deepEqual(mixed.result,[orphan]);
+ assert.equal(mixed.calls.length,1);
+ assert.equal((await run([local,orphan],{completed:false})).result,null);
+ assert.deepEqual(await run([orphan]),{result:[orphan],calls:[]});
+ await assert.rejects(run([{...local,jiraKey:'TC-999'}]),/does not match the local publication mapping/);
+ await assert.rejects(run([local,local]),/Invalid BR group deletion selection/);
+ await assert.rejects(run([local,orphan],{jobs:[{status:'partial',plan:{epicKey:orphan.jiraKey}}]}),/Resume unfinished Jira-only deletion jobs/);
+ assert.deepEqual(await run([local],{internal:{}}),{result:[local],calls:[]});
 });
