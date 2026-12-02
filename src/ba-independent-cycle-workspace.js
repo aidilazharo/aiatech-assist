@@ -57,10 +57,10 @@ async function removeOverviewRecord({store,actor,request,confirm,deletePublished
  if(saved.state.id!==row.state.id||saved.revision<=row.revision||!saved.state.archivedAt||saved.state.archivedBy!==actor)throw Error('Draft removal could not be verified. Refresh the overview.');
  return {archived:true,pageId:row.pageId};
 }
-async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,openPageId='',deleteRecord=null,visibilityRecord=null,confirmDelete=async()=>false,deletePublished,remember=async()=>{},lastPage='',notify=async()=>{},diagnostic=async()=>{},onPublished=null}){
+async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,openPageId='',deleteRecord=null,visibilityRecord=null,confirmDelete=async()=>false,deletePublished,remember=async()=>{},lastPage='',notify=async()=>{},diagnostic=async()=>{},onPublished=null,onBusy=()=>{}}){
  let ui;
  const actor=verifyIdentity(await identity());
- const guard=async()=>{if(ui?.closed)throw Error('BR webview closed.');check();const live=await identity();if(verifyIdentity(live)!==actor)throw Error('Account changed while opening independent BRs.');return live;};
+ const guard=async(options)=>{if(ui?.closed)throw Error('BR webview closed.');check();const live=await identity(options);if(verifyIdentity(live)!==actor)throw Error('Account changed while opening independent BRs.');return live;};
  const {getConfluenceSpace,baseAtlassian,baseConfluence,requestJson,getConfluencePage,writeConfluence}=clients;
  const space=await getConfluenceSpace(config,token);check();
  const base=baseConfluence(config).replace(/\/$/,'');
@@ -186,9 +186,10 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  };
  const busy=(title,work,section)=>ui.runProgress(title,section,async({signal,progress})=>{
   const verify=()=>{signal.throwIfAborted();if(ui.closed)throw Error('BR webview closed.');check();};
-  const started=Date.now();await logBA('ba-workflow',title,'started','Operation started.');
+  const started=Date.now();onBusy(true);await logBA('ba-workflow',title,'started','Operation started.');
   try{verify();const result=await work({signal,verify,progress});await logBA('ba-workflow',title,'complete','Operation completed.',Date.now()-started);return result;}
   catch(error){await logBA('ba-workflow',title,signal.aborted?'cancelled':'failed',String(error.message||error).slice(0,1500),Date.now()-started);throw error;}
+  finally{onBusy(false);}
  });
  // Keep generated drafts in the same private artifact namespace as the verified
  // cycle mirror; the remote cycle remains authoritative and owner-checked.
@@ -309,7 +310,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  }
  async function prepareLocal(baseRow){
   return busy('Preparing BR locally, then synchronizing',async({signal,verify,progress})=>{
-   await guard();verify();
+   await guard({force:true});verify();
    const base=await store.read(baseRow.pageId);verify();
    if(base.revision!==baseRow.revision||base.state.ownerId!==actor||base.state.transfer||base.state.archivedAt||base.state.publicationJournal||!base.state.source)throw Error('BR changed or is not writable. Reopen the current record.');
    const checkpoint=await brQueue.preparationCheckpoint({root:queueRoot,scope:queueScope(base),identity:{...queueIdentity(base),pageId:base.pageId,revision:base.revision,baseHash:brQueue.hash(base.state)}});
@@ -331,7 +332,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const plan=jiraPreview.prepare(local.state);
    if(!plan.assessment.eligible)progress.report({message:'Local requirements ready; Jira plan has validation findings.'});
    else progress.report({message:'Local preparation complete. Synchronizing to Confluence…',percent:100});
-   verify();await guard();verify();
+   verify();await guard({force:true});verify();
    return store.syncPreparation(base.pageId,base.revision,{actions,sourceChecksum:base.state.source.checksum},actor);
   },2);
  }
