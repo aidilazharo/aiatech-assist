@@ -3,15 +3,44 @@
 // GitHub owner/repository is not by itself a local Git checkout.
 const fs=require('node:fs/promises');
 const path=require('node:path');
+// Only ENOENT clears a saved selection. Permission failures and existing source
+// remain visible and are never interpreted as permission to clone over files.
+async function clearMissingSelections(state,projectId){
+ const missing=[];
+ for(const prefix of ['atgvAssist.localRepo.','atgvAssist.bootstrapRepo.','atgvAssist.selectedRepositoryFolder.']){
+  const key=prefix+projectId,folder=state.get(key);
+  if(typeof folder!=='string'||!folder||!path.isAbsolute(folder))continue;
+  try{await fs.lstat(folder);}
+  catch(error){
+   if(error.code!=='ENOENT')throw error;
+   missing.push(folder);
+   if(typeof state.update==='function'&&state.get(key)===folder)await state.update(key,undefined);
+  }
+ }
+ return missing;
+}
+async function matchingCustomFolders(options,developerGit){
+ if(!options.projectRoot||!options.githubOwner||!options.githubRepo||!developerGit?.matchesGithubRepo)return [];
+ const result=[];
+ for(const folder of await discoverCustomFolders(options)){
+  if(folder.kind!=='Git repository')continue;
+  const repo=await developerGit.repository(folder.root).catch(()=>null);
+  if(repo&&path.relative(folder.root,repo.root)===''&&developerGit.matchesGithubRepo(repo.remote,options.githubOwner,options.githubRepo))result.push(repo.root);
+ }
+ return [...new Set(result)];
+}
 async function resolve(state,projectId,developerGit,options={}){
  if(!state||!projectId||!developerGit?.repository)throw Error('Cannot resolve a project Git repository.');
+ if(options.projectRoot)await clearMissingSelections(state,projectId);
  const localKey='atgvAssist.localRepo.'+projectId;
  const sources=options.projectRoot?
   [['Settings / developer',state.get(localKey)],['Architect bootstrap',state.get('atgvAssist.bootstrapRepo.'+projectId)]]:
   [['Architect bootstrap',state.get('atgvAssist.bootstrapRepo.'+projectId)],['Settings / developer',state.get(localKey)]];
  if(options.projectRoot&&options.githubRepo){
   const root=await fs.realpath(options.projectRoot);
-  const folder=path.join(root,'repository',String(options.githubRepo));
+  const name=String(options.githubRepo);
+  if(!/^[-.A-Za-z0-9_]{1,100}$/.test(name)||name==='.'||name==='..')throw Error('Invalid configured GitHub repository name.');
+  const folder=path.join(root,'repository',name);
   // Never follow a repo symlink or accept a Git directory outside this project.
   const stat=await fs.lstat(folder).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
   if(stat?.isDirectory()&&!stat.isSymbolicLink())sources.push(['Project repository folder',folder]);
@@ -20,6 +49,11 @@ async function resolve(state,projectId,developerGit,options={}){
  for(const [label,folder] of sources){
   if(!folder||checked.has(folder))continue;checked.add(folder);
   try{
+   if(options.projectRoot){
+    const st=await fs.lstat(folder).catch(error=>error.code==='ENOENT'?null:Promise.reject(error));
+    if(!st)continue;
+    if(!st.isDirectory()||st.isSymbolicLink())throw Error('Repository folder is not a regular directory.');
+   }
    const repo=await developerGit.repository(folder);
    if(options.projectRoot){
     const root=await fs.realpath(options.projectRoot),relative=path.relative(root,repo.root);
@@ -31,6 +65,18 @@ async function resolve(state,projectId,developerGit,options={}){
    if(state.get(localKey)!==repo.root&&typeof state.update==='function')await state.update(localKey,repo.root);
    return repo.root;
   }catch(error){failures.push(label+': '+error.message);}
+ }
+ if(options.projectRoot){
+  const candidates=await matchingCustomFolders(options,developerGit);
+  if(candidates.length>1)throw Error('Multiple matching GitHub checkouts found. Select the intended repository in Settings; no files were changed.');
+  if(candidates.length===1){
+   const root=candidates[0];
+   if(typeof state.update==='function'){
+    await selectLocal(state,projectId,root);
+    await state.update('atgvAssist.selectedRepositoryFolder.'+projectId,root);
+   }
+   return root;
+  }
  }
  if(failures.length)throw Error('No usable project Git checkout. '+failures.join(' · ')+' . Re-select the local checkout or Clone Configured Repository in Settings → GitHub first.');
  throw Error('The GitHub repository is configured, but no local checkout is selected. Use Settings → GitHub → Clone Configured Repository; then Save Stack.');
@@ -86,9 +132,21 @@ async function discoverCustomFolders(options={}){
  return folders.sort((a,b)=>a.label.localeCompare(b.label));
 }
 async function chooseCustomFolder(state,projectId,options={}){
+ const missing=await clearMissingSelections(state,projectId);
  const folders=await discoverCustomFolders(options);
  if(!folders.length)return '';
  const key='atgvAssist.selectedRepositoryFolder.'+projectId;
+ // Recover a unique configured origin rather than reusing a deleted folder or
+ // asking the user to choose among unrelated repositories.
+ if(!options.forceChoose&&missing.length&&options.developerGit){
+  const matches=await matchingCustomFolders(options,options.developerGit);
+  if(matches.length===1){
+   if(typeof state.update==='function')await state.update(key,matches[0]);
+   return matches[0];
+  }
+  if(!matches.length&&options.githubRepo&&!folders.some(f=>f.label===options.githubRepo))
+   return ''; // Save Stack may clone the configured repository into a new folder.
+ }
  const previous=state.get(key)||state.get('atgvAssist.localRepo.'+projectId);
  let selected;
  if(folders.length===1&&!options.forceChoose)selected=folders[0].root;
@@ -212,4 +270,4 @@ async function selectLocal(state,projectId,root){
  await state.update('atgvAssist.localRepo.'+projectId,root);
  await state.update('atgvAssist.bootstrapRepo.'+projectId,root);
 }
-module.exports={resolve,ensure,ensureCustom,ensureLocal,selectLocal,discoverCustomFolders,chooseCustomFolder};
+module.exports={clearMissingSelections,matchingCustomFolders,resolve,ensure,ensureCustom,ensureLocal,selectLocal,discoverCustomFolders,chooseCustomFolder};
