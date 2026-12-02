@@ -3657,3 +3657,18 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 .gate-project-delete>svg{flex:none;width:20px;height:20px}
 .gate-project-delete:not(:disabled):hover{outline:1px solid currentColor}
 @media(max-width:520px){.gate-project-card{flex-wrap:wrap}.gate-project-actions{margin-left:auto}}
+
+/* Task detail controls sit outside the native/custom dropdown hit area. */
+#workView .atgv-task-picker-line{display:flex;align-items:center;gap:8px;min-width:0;width:100%}
+#workView .atgv-task-picker-line>#uxTicketStatusPicker,#workView .atgv-task-picker-line>#uxSelectedTicket,#workView .atgv-task-picker-line>.developer-br-picker-row{flex:1;min-width:0;width:auto!important}
+#workView .atgv-task-picker-line>.atgv-task-detail-button{display:inline-flex;align-items:center;justify-content:center;flex:0 0 36px;width:36px;height:36px;padding:7px}
+#workView .atgv-task-detail-button>svg{flex:none}
+#workView .atgv-prerequisite-links[hidden]{display:none!important}
+#workView .atgv-prerequisite-links{display:grid;gap:8px;margin:8px 0;min-width:0}
+#workView .atgv-prerequisite-group{display:grid;gap:6px;min-width:0;padding:8px 10px;border:1px solid var(--vscode-panel-border,#45454a);border-radius:6px}
+#workView .atgv-prerequisite-row{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;min-width:0}
+#workView .atgv-prerequisite-link{font:inherit;text-align:left;padding:0!important;border:0!important;background:transparent!important;color:var(--vscode-textLink-foreground,#3794ff)!important;text-decoration:underline;white-space:normal;overflow-wrap:anywhere;max-width:100%}
+#workView .atgv-prerequisite-row>.muted{font-size:11px}
+#workView .atgv-prerequisite-task-list{display:flex;gap:8px;flex-wrap:wrap}
+#workView .atgv-prerequisite-links details>summary{cursor:pointer;margin-bottom:6px}
+#workView .atgv-prerequisite-links details>.atgv-prerequisite-group+.atgv-prerequisite-group{margin-top:6px}
