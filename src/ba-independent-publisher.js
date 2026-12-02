@@ -59,7 +59,7 @@ async function persistCheckpoint({store,row,actor,transition,verify=async()=>{}}
   }
  }
 }
-async function publish({row,store,actor,config,token,site,auth,projectId,projectKey,reserve,verifyReservations,request,guard,check=()=>{},onProgress=()=>{},onPhase=async()=>{},loadMetadata=remote.jiraIssueFieldMetadata,createIssue=remote.jiraCreateIssue,inspect=preflight.inspect,readMarkers=preflight.readMarkers,readReservedRootCandidates=preflight.readReservedRootCandidates}){
+async function publish({row,store,actor,config,token,site,auth,projectId,projectKey,reserve,verifyReservations,request,guard,check=()=>{},onProgress=()=>{},onPhase=async()=>{},loadMetadata=remote.jiraIssueFieldMetadata,createIssue=remote.jiraCreateIssue,inspect=preflight.inspect,readMarkers=preflight.readMarkers,readReservedRootCandidates=preflight.readReservedRootCandidates,scanLegacyRoot=preflight.scanLegacyRoot}){
  const verify=async()=>{check();await guard();check();};
  await onPhase('Verify BR ownership');
  await verify();
@@ -149,6 +149,11 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
      const alternatives=await readReservedRootCandidates({request,site,auth,projectKey,projectId,brId:assigned.brId,summary:logical.title.replaceAll(entry.path,assigned.brId),check});
      if(alternatives.length===1)candidate=alternatives[0].key;
      if(alternatives.length>1){blocked.set(entry.path,'multiple reserved BR summary matches');continue;}
+     if(!candidate){
+      const inventory=await scanLegacyRoot({request,site,auth,projectKey,projectId,brId:assigned.brId,entry,check});
+      if(inventory.length===1&&inventory[0].markerMatch)candidate=inventory[0].key;
+      else if(inventory.length){blocked.set(entry.path,'reserved BR identity candidate requires review: '+inventory.map(i=>i.key).slice(0,5).join(', '));continue;}
+     }
     }
    }
    if(!candidate||(entry.observedKey&&candidate!==entry.observedKey)){blocked.set(entry.path,matches.length>1?'multiple marker matches':'no verified Jira identity; no safe replay evidence');continue;}
@@ -206,4 +211,32 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
  if(!complete(row.state)){const outstanding=row.state.publicationJournal.items.filter(i=>i.status!=='confirmed');throw Error('Publication checkpoint saved: '+completedRequirements(row.state).length+'/'+row.state.requirements.length+' BRs verified; '+outstanding.length+' items remaining; '+[...blocked].slice(0,3).map(([path,reason])=>path.split('/').slice(1).join('/')+': '+reason).join('; ')+'. Uncertain items and their descendants were not recreated.');}
  return row;
 }
-module.exports={publish,persistCheckpoint,complete,completedRequirements,retryable,retryPublication,blockedByCheckpoint,rejectedCreate};
+// Explicit last resort for a legacy root with no saved response key.
+// Negative searches are not proof of a failed write. The owner must separately
+// acknowledge duplicate risk and confirm no other publication client is active.
+async function authorizeLegacyRootRetry({row,store,actor,config,token,site,auth,projectId,projectKey,request,guard,verifyReservations,confirm,check=()=>{},scan=preflight.scanLegacyRoot,readMarkers=preflight.readMarkers}){
+ await guard();check();
+ const j=journalModule.validate(intentModule.validate(row.state,row.state.publicationIntent),row.state.publicationJournal);
+ if(j.actor!==actor||j.projectId!==projectId||j.projectKey!==projectKey||row.state.ownerId!==actor||row.state.transfer||row.state.archivedAt)throw Error('Legacy recovery requires verified current ownership and project.');
+ const entry=j.items.find(i=>i.parent===null&&['in-flight','uncertain'].includes(i.status)&&!i.observedKey);
+ if(!entry)throw Error('No unresolved legacy BR root without a response key.');
+ const assigned=j.assignments.find(a=>a.root===entry.path);
+ if(!assigned)throw Error('Missing reserved BR identity.');
+ const verify=async()=>{
+  await guard();check();
+  const canonical=await verifyReservations(j.assignments.map(a=>a.root));
+  if(JSON.stringify(canonical)!==JSON.stringify(j.assignments))throw Error('Reserved BR numbers changed.');
+  const [me,project,permissions]=await Promise.all([request(site+'/rest/api/3/myself',auth),request(site+'/rest/api/3/project/'+encodeURIComponent(projectKey),auth),request(site+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+'&permissions=BROWSE_PROJECTS%2CCREATE_ISSUES',auth)]);
+  if(me?.accountId!==actor||String(project?.id)!==projectId||project?.key!==projectKey||['BROWSE_PROJECTS','CREATE_ISSUES'].some(p=>permissions?.permissions?.[p]?.havePermission!==true))throw Error('Legacy recovery permissions or identity changed.');
+  const matches=await readMarkers({request,site,auth,projectKey,projectId,markers:[entry.marker],check});
+  const candidates=await scan({request,site,auth,projectKey,projectId,brId:assigned.brId,entry,check});
+  if(matches.get(entry.marker)?.length||candidates.length)throw Error('Existing Jira candidate found. Resume normal recovery; no replay authorized.');
+ };
+ await verify();
+ if(!await confirm('No matching visible Jira issue was found for '+assigned.brId+'. Jira search cannot prove the earlier creation failed. Confirm that no other ATGV client is publishing this BR and that you accept the residual duplicate risk of retrying this one unresolved item. Completed BRs will not be repeated.','Authorize one recovery retry'))return row;
+ await verify();
+ const fresh=await store.read(row.pageId);
+ if(fresh.revision!==row.revision||JSON.stringify(fresh.state.publicationJournal)!==JSON.stringify(j))throw Error('Publication journal changed. Reopen the BR.');
+ return store.advancePublicationJournal(row.pageId,row.revision,{expectedActor:actor,action:'authorize-legacy-retry',path:entry.path,attemptId:entry.attemptId,verifyIssue:async()=>{await verify();return {authorized:true,actor,attemptId:entry.attemptId,marker:entry.marker,brId:assigned.brId};}});
+}
+module.exports={publish,persistCheckpoint,authorizeLegacyRootRetry,complete,completedRequirements,retryable,retryPublication,blockedByCheckpoint,rejectedCreate};

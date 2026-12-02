@@ -11324,7 +11324,7 @@ function atgvIndependentBRRender(message){
   w.requirements.forEach(r=>{const d=el('details',undefined,requirements);el('summary',r.title,d);el('p',r.objective,d);el('p',r.scope,d);el('p',r.acceptanceCriteria,d);});
   const jira=section('Jira Work Items','',w.planPrepared?'ready':'not-started',w.planPrepared?100:0);
   if(w.jiraDraftPreview)el('pre',w.jiraDraftPreview,jira);
-  const jiraActions=el('div',undefined,jira,'atgv-independent-toolbar');action('jira-preflight-saved',jiraActions);action('journal-view',jiraActions);
+  const jiraActions=el('div',undefined,jira,'atgv-independent-toolbar');action('jira-preflight-saved',jiraActions);action('journal-view',jiraActions);action('legacy-recovery',jiraActions);
   if(w.jiraFieldMapping){el('h3','Jira field mapping',jira);el('pre',w.jiraFieldMapping,jira);}
   const historyPercent=w.requirementCount?Math.floor(100*(w.completedCount||0)/w.requirementCount):0;
   const history=section('Completed requirements','',w.publicationComplete?'completed':w.publicationBlocked?'blocked':w.autoPublish||w.journalExists||w.completedCount?'in-progress':'not-started',historyPercent);
@@ -11339,6 +11339,7 @@ function atgvIndependentBRRender(message){
   if(get('transfer'))action('transfer',ownership);else if(w.writable){const transfer=el('button','Transfer ownership',ownership,'secondary');transfer.type='button';transfer.disabled=true;transfer.title='Available after Approved and Publish completes successfully.';}
   action('cancel',ownership);action('accept',ownership,true);action('reject',ownership);action('restore',ownership);
   const actions=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-actions');
+  action('legacy-recovery',actions);
   // Publication is automatic; the footer is a status indicator, not a manual trigger.
   const publish=el('button',w.publicationComplete?'Approved and Published':'Approved and Publish',actions);publish.type='button';publish.disabled=true;publish.title=w.publicationComplete?'Jira publication verified.':w.publicationBlocked||'Automatic Jira publication pending or in progress.';
   const autoReview=get('review');

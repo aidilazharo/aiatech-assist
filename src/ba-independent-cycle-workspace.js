@@ -301,7 +301,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const deleteBlocked=overviewRemovalBlocker(s,actor);
    if(!deleteBlocked)items.push({label:'Delete draft',action:'delete-overview'});
    if(canPublish)items.unshift({label:'Approved and Publish',action:'jira-publish'});
-   if(own&&s.publicationJournal){items.unshift({label:'View publication recovery journal',action:'journal-view'});if(canPublish)items.unshift({label:'Resume BR',action:'resume-preparation'});}
+   if(own&&s.publicationJournal){items.unshift({label:'View publication recovery journal',action:'journal-view'});if(canPublish)items.unshift({label:'Resume BR',action:'resume-preparation'});if(canPublish&&publicationErrors.has(row.pageId)&&s.publicationJournal.items.some(i=>i.parent===null&&['in-flight','uncertain'].includes(i.status)&&!i.observedKey))items.push({label:'Recover unresolved Jira write',action:'legacy-recovery'});}
    if(writable){
     if(!s.source)items.unshift({label:'Upload business document',action:'upload'});
     else{
@@ -427,6 +427,14 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
         await notify('Jira publication succeeded. Completion-order review needs retry: '+reason,true);
        }
       }
+      break;
+     }
+     case 'legacy-recovery':{
+      if(!canPublish||!publicationErrors.has(row.pageId))break;
+      const prior=row.revision;
+      row=await publisher.authorizeLegacyRootRetry({row,store,actor,config,token,site:jiraSite,auth,projectId:String(remoteProject.id),projectKey:jiraKey,request:requestJson,guard,check,confirm,
+       verifyReservations:async roots=>numberLedger.assignmentsFor((await numberLedger.inspect({...ledgerOptions,check})).state,roots)});
+      if(row.revision!==prior){autoPublishAttempts.delete(row.pageId);publicationErrors.delete(row.pageId);}
       break;
      }
      case 'journal-view':await view(['# Publication recovery journal','',...s.publicationJournal.items.map(i=>i.path+' · '+i.status+(i.key?' · '+i.key:i.observedKey?' · response '+i.observedKey:'')),'','Publication is complete only when every journal item is independently verified.'].join('\n'));break;

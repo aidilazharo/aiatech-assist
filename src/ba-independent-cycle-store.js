@@ -364,13 +364,13 @@ class CycleStore{
   if(current.revision!==revision||current.state.ownerId!==actor||current.state.transfer||current.state.archivedAt||!current.state.publicationJournal)throw Error('Publication journal ownership or revision changed.');
   const journal=writeJournal.validate(current.state.publicationIntent,current.state.publicationJournal);
   let evidence;
-  if(action==='confirm'){
+  if(action==='confirm'||action==='authorize-legacy-retry'){
    if(typeof verifyIssue!=='function')throw Error('Independent Jira issue verification required.');
    evidence=await verifyIssue({journal:structuredClone(journal),path,attemptId});
   }
   const next=structuredClone(current.state);
   next.publicationJournal=writeJournal.transition(journal,{action,path,actor,attemptId,evidence,observedKey,observedStatus});
-  event(next,actor,'publication-journal-'+action,{path});
+  event(next,actor,'publication-journal-'+action,{path,...(action==='authorize-legacy-retry'?{priorAttemptId:attemptId,brId:evidence.brId,reason:'owner-authorized legacy replay after complete visible inventory'}:{})});
   return this.persistPublicationJournal(current,next,actor);
  }
  async persistPublicationJournal(current,next,actor){

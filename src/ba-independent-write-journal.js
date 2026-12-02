@@ -41,6 +41,11 @@ function transition(journal,{action,path,actor,attemptId,evidence,observedKey,ob
   if(row.status!=='in-flight'||!KEY.test(String(observedKey||''))||!observedKey.startsWith(next.projectKey+'-')||row.observedKey&&row.observedKey!==observedKey||next.items.some(i=>i.path!==path&&(i.key===observedKey||i.observedKey===observedKey)))throw Error('Invalid Jira response key.');
   row.observedKey=observedKey;return next;
  }
+ if(action==='authorize-legacy-retry'){
+  const assigned=next.assignments.find(a=>a.root===path);
+  if(row.parent!==null||row.observedKey||!assigned||!evidence||evidence.authorized!==true||evidence.actor!==actor||evidence.attemptId!==attemptId||evidence.marker!==row.marker||evidence.brId!==assigned.brId)throw Error('Explicit verified legacy recovery authorization required.');
+  row.status='pending';delete row.attemptId;return next;
+ }
  if(action==='not-sent'){
   if(row.status!=='in-flight'||row.observedKey)throw Error('Only a known pre-send failure may release the write slot.');
   row.status='pending';delete row.attemptId;return next;

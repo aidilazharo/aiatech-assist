@@ -74,6 +74,32 @@ async function readReservedRootCandidates({request,site,auth,projectKey,projectI
  }
  throw Error('Reserved BR recovery search exceeded safe page limit.');
 }
+// A project/type inventory is independent of the label and summary search
+// indices. Read every page; never treat a truncated response as absence.
+async function scanLegacyRoot({request,site,auth,projectKey,projectId,brId,entry,check=()=>{}}){
+ const key=validProjectKey(projectKey);
+ if(!ID.test(String(projectId))||!/^BR-\d{3,}$/.test(brId)||entry.parent!==null||!ID.test(entry.issueTypeId)||!MARKER.test(entry.marker))throw Error('Invalid legacy BR recovery scope.');
+ const candidates=[],seen=new Set(),tokens=new Set();
+ const numberPattern=new RegExp('(?:^|[^A-Za-z0-9])'+brId+'(?![0-9])','i');
+ let token='';
+ for(let page=0;page<200;page++){
+  check();const data={jql:'project = "'+key+'" AND issuetype = '+entry.issueTypeId,maxResults:100,fields:['project','summary','issuetype','parent','labels','reporter']};
+  if(token)data.nextPageToken=token;
+  const result=await request(site+'/rest/api/3/search/jql',{...auth,method:'POST',data});check();
+  if(!Array.isArray(result?.issues)||result.issues.length>100)throw Error('Invalid legacy recovery inventory.');
+  for(const issue of result.issues){
+   const f=issue?.fields,k=String(issue?.key||'');
+   if(!issueKey.test(k)||!k.startsWith(key+'-')||String(f?.project?.id)!==String(projectId)||f?.project?.key!==key||String(f?.issuetype?.id)!==entry.issueTypeId||!Array.isArray(f.labels)||seen.has(k))throw Error('Unverified legacy recovery inventory row.');
+   seen.add(k);
+   if(f.labels.includes(entry.marker)||numberPattern.test(String(f.summary||'')))candidates.push({key:k,markerMatch:f.labels.includes(entry.marker)});
+  }
+  if(result.isLast===true){if(result.nextPageToken)throw Error('Contradictory legacy recovery pagination.');return candidates;}
+  if(!result.nextPageToken){if(result.isLast===false||result.issues.length===100)throw Error('Incomplete legacy recovery inventory.');return candidates;}
+  if(typeof result.nextPageToken!=='string'||tokens.has(result.nextPageToken))throw Error('Repeated legacy recovery pagination token.');
+  token=result.nextPageToken;tokens.add(token);
+ }
+ throw Error('Legacy recovery inventory exceeds the page limit.');
+}
 async function inspect({state,config,token,projectId,expectedActor,check=()=>{},request=requestJson,loadTypes=jiraIssueTypes,loadMetadata=jiraIssueFieldMetadata,onProgress=()=>{}}){
  const plan=preview.prepare(state);
  if(!plan.assessment.eligible||state.jiraPlan?.binding!==plan.binding||state.jiraPlanApproval?.binding!==plan.binding||state.jiraPlanApproval.actor!==expectedActor||state.ownerId!==expectedActor)throw Error('An approved current logical Jira plan owned by the signed-in BA is required.');
@@ -148,4 +174,4 @@ function markdown(report){
  }
  return out.join('\n');
 }
-module.exports={inspect,readMarkers,readReservedRootCandidates,markdown};
+module.exports={inspect,readMarkers,readReservedRootCandidates,scanLegacyRoot,markdown};

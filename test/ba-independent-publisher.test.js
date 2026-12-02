@@ -63,3 +63,13 @@ test('reserved BR search returns exact summary candidates only, not proof of a w
  }});
  assert.deepEqual(result,[{key:'TC-1'}]);
 });
+
+test('legacy root inventory checks actual labels independently of indexed marker query',async()=>{
+ const {scanLegacyRoot}=require('../src/ba-independent-jira-preflight');
+ const marker='atgv-'+'a'.repeat(24);
+ const issue=(key,summary,labels)=>({key,fields:{project:{key:'TC',id:'1'},issuetype:{id:'2'},summary,labels}});
+ const args={site:'https://example.atlassian.net',auth:{},projectKey:'TC',projectId:'1',brId:'BR-005',entry:{parent:null,issueTypeId:'2',marker}};
+ const result=await scanLegacyRoot({...args,request:async(_url,opts)=>{assert.doesNotMatch(opts.data.jql,/labels|summary/);return {isLast:true,issues:[issue('TC-1','Edited title',[marker]),issue('TC-2','BR-005: Unmarked',[]),issue('TC-3','BR-0050: Other',[])]};}});
+ assert.deepEqual(result,[{key:'TC-1',markerMatch:true},{key:'TC-2',markerMatch:false}]);
+ await assert.rejects(scanLegacyRoot({...args,request:async()=>({isLast:false,issues:[]})}),/Incomplete/);
+});
