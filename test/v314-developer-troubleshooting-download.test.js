@@ -8,12 +8,15 @@ const reporter=require('../src/developer-diagnostic-report');
 const extension=()=>require('node:fs').readFileSync(path.join(__dirname,'../test/generated/extension-source.txt'),'utf8');
 const webview=()=>require('node:fs').readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
 
-test('Developer UI has downloadable diagnostics for selected BR and a save-dialog command',()=>{
+test('Developer UI sends selected BR diagnostic metadata to the canonical GitHub repository',()=>{
  assert.match(extension(),/id="developerBrDownloadDiagnostics"/);
+ assert.match(extension(),/aria-label="Send diagnostics to GitHub"/);
+ assert.match(extension(),/case 'developerBrSendDiagnostics'/);
+ assert.match(extension(),/repositories:\['aidilazharo\/aiatech-assist'\]/);
+ assert.match(webview(),/send\('developerBrSendDiagnostics',\{brId:developerBrSelected\}/);
+ assert.match(webview(),/developerBrDiagnosticSent/);
  assert.match(extension(),/case 'developerBrDownloadDiagnostics'/);
  assert.match(extension(),/showSaveDialog\(/);
- assert.match(webview(),/send\('developerBrDownloadDiagnostics',\{brId:developerBrSelected,activity:/);
- assert.match(webview(),/developerBrDiagnosticSaved/);
 });
 
 test('TDD download includes method, route, locked test and implementation route, attempts, model, and failure diagnostics',async()=>{
