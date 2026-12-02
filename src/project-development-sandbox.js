@@ -71,10 +71,10 @@ async function copyRelease(root,app,target){
  for(let i=0;i<copied.length;i+=100)await git(target,'add','--',...copied.slice(i,i+100));
  return copied;
 }
-async function recordCompletion(root,br,record){
+async function recordCompletion(root,br,record,status='verified-local'){
  const file=path.join(root,'artifacts','output','progress.json');await checkPath(root,file);
  const prior=await fs.readFile(file,'utf8').then(JSON.parse,e=>e.code==='ENOENT'?{schema:1,requirements:{}}:Promise.reject(e));
- prior.requirements[br.id]={revision:br.approvedRevision,stackSha:record.approvalSha,completedAt:new Date().toISOString(),status:'verified-local',mockRuntime:!!record.mockRuntime};
+ prior.requirements[br.id]={revision:br.approvedRevision,stackSha:record.approvalSha,completedAt:new Date().toISOString(),status,mockRuntime:!!record.mockRuntime};
  await write(root,file,prior);
 }
 async function releaseIfComplete({root,repository,approval,requirements,owner,name,verify,check=()=>{},onProgress=async()=>{}}){
@@ -82,6 +82,15 @@ async function releaseIfComplete({root,repository,approval,requirements,owner,na
  const progress=await fs.readFile(progressFile,'utf8').then(JSON.parse,e=>e.code==='ENOENT'?null:Promise.reject(e));
  if(!requirements.length||!requirements.every(br=>br.approvedRevision&&progress?.requirements?.[br.id]?.revision===br.approvedRevision&&progress.requirements[br.id].stackSha===approval.sha&&progress.requirements[br.id].status==='verified-local'))return {status:'waiting'};
  const {worktree:app}=await prepare(root,repository,approval);check();
+ const releaseFile=path.join(root,'artifacts','output','release.json');await checkPath(root,releaseFile);
+ const previous=await fs.readFile(releaseFile,'utf8').then(JSON.parse,e=>e.code==='ENOENT'?null:Promise.reject(e));
+ const inputDigest=crypto.createHash('sha256').update(JSON.stringify(requirements.map(br=>[br.id,br.approvedRevision,progress.requirements[br.id].completedAt]).sort())).digest('hex');
+ if(previous?.status==='published'&&previous.inputDigest===inputDigest)return previous;
+ if(previous?.inputDigest===inputDigest&&['verified-local','failed-or-reconcile'].includes(previous.status)&&previous.sha&&previous.branch){
+  const observed=(await git(repository,'ls-remote','--heads','origin','refs/heads/'+previous.branch)).split(/\s+/)[0];
+  if(observed===previous.sha){const published={...previous,status:'published',publishedAt:new Date().toISOString()};await write(root,releaseFile,published);return published;}
+  if(observed)throw Error('Prior release remote branch differs from its verified SHA. Reconcile before retrying.');
+ }
  const repo=await developer.repository(repository);
  const origins=(await git(repo.root,'remote','get-url','--push','--all','origin')).split('\n');
  if(origins.length!==1||!developer.matchesGithubRepo(origins[0],owner,name))throw Error('Release push origin does not match the configured project repository.');
@@ -89,7 +98,7 @@ async function releaseIfComplete({root,repository,approval,requirements,owner,na
  const base=await ensure(root),dir=path.join(base,'output','release-candidates');
  await checkPath(root,path.join(dir,'check.json'));await fs.mkdir(dir,{recursive:true,mode:0o700});
  const target=path.join(dir,branch.split('/')[1]),file=path.join(base,'output','release.json');
- let state={schema:1,branch,worktree:target,stackSha:approval.sha,status:'preparing',at:new Date().toISOString()};
+ let state={schema:1,branch,worktree:target,stackSha:approval.sha,inputDigest,status:'preparing',at:new Date().toISOString()};
  await write(root,file,state);
  try{
   await onProgress('Creating local release branch from the approved stack.');

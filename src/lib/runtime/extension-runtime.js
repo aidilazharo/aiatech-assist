@@ -6457,10 +6457,9 @@ async function launchOutputCustomMock(run,project,progress,check){
  return {url:run.previewUrl,pid:developerGit.localLogs().pid,apiVerified:false,serverLogs:developerGit.localLogs().logs};
 }
 async function launchGeneratedBrServer(run,project,progress,check){
- if(project.techStackId==='custom'&&project.techStackCustomPreview?.mockOnly){
-  const proof=await launchOutputCustomMock(run,project,progress,check);run.status='verified';developerBrLast={...run,abort:null};
-  await progress('complete','Local tests/build passed; frontend and synthetic API are running. Real integrations remain unverified.',{files:run.files,evidence:run.evidence,worktree:run.worktree,branch:run.branch,previewUrl:proof.url,serverLogs:proof.serverLogs,canRetry:true,summary:run.summary});return;
- }
+ let proof;
+ if(project.techStackId==='custom'&&project.techStackCustomPreview?.mockOnly)proof=await launchOutputCustomMock(run,project,progress,check);
+ else{
  const stacks=await listStacks(getWorkspace()?.uri.fsPath);
  const stack=stacks.find(x=>x.id===project.techStackId);
  const ports=await developerBRServer.allocateRuntimeEndpoints(stack?.previewUrl||'',stack?.apiBaseUrl||'');check();
@@ -6473,10 +6472,11 @@ async function launchGeneratedBrServer(run,project,progress,check){
  const started=await developerGit.runLocal(run.worktree,{relative:serve.relative,previewUrl:ports.previewUrl,apiPort:ports.apiPort});check();
  run.apiUrl=ports.apiUrl;run.apiPort=ports.apiPort;
  await progress('verify',`Generated BR server PID ${started.pid} launched. Checking ${endpoints.map(e=>e.kind+' '+e.url).join(' and ')}…`,{pid:started.pid,serverLogs:developerGit.localLogs().logs});
- const proof=await developerBRServer.waitForGeneratedServer({
+ proof=await developerBRServer.waitForGeneratedServer({
   endpoints,worktree:run.worktree,pid:started.pid,readServer:developerGit.localLogs,signal:run.abort.signal,
   onUpdate:async state=>{check();await progress('verify',state.message,{serverLogs:state.serverLogs});}
  });
+ }
  check();run.previewUrl=proof.url;
  if(run.visualHandoff?.length){
   await progress('verify','Comparing rendered approved UI component at desktop, tablet and mobile widths…');
@@ -6495,7 +6495,7 @@ async function launchGeneratedBrServer(run,project,progress,check){
  }
  run.status='verified';
  developerBrLast={...run,abort:null};
- await progress('complete',`Generated BR application is running at ${proof.url} (PID ${proof.pid}). ${proof.apiVerified?'Frontend and API':'Application'} HTTP health verified. Review the actual user flows and acceptance criteria before Jira completion.`,{
+ await progress('complete',`Generated BR application is running at ${proof.url} (PID ${proof.pid}). ${run.mockRuntime?'Frontend and synthetic API HTTP health verified; real backend and integrations remain unverified.':(proof.apiVerified?'Frontend and API':'Application')+' HTTP health verified.'} Review the actual user flows and acceptance criteria before Jira completion.`,{
   files:run.files,evidence:run.evidence,architecture:await developerBRArchitecture.inspect(run.worktree,run.files),worktree:run.worktree,branch:run.branch,previewUrl:proof.url,serverLogs:proof.serverLogs,canRetry:true,summary:run.summary||''
  });
 }
@@ -6782,6 +6782,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   };
   await progress('analyze','Preparing persistent project artifacts/output/application from the approved technology stack.');
   const workspace=await sandbox.prepare(outputRoot,repoRoot,approval);
+  await sandbox.recordCompletion(outputRoot,br,{approvalSha:approval.sha},'in-progress');
   run.worktree=workspace.worktree;run.branch=workspace.branch;run.originalBaseSha=previewBase;
   const old=developerGit.localLogs();if(old.running&&developerBRServer.insideWorktree(run.worktree,old.cwd))await developerGit.stopLocal();
   await progress('analyze','Using shared local output; existing source is preserved and no development branch is created.',{worktree:run.worktree,branch:run.branch});
@@ -7048,6 +7049,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
     if(previousFailure||previousCriterion){record.repairHistory.push(developerTdd.safeRepairEvent({runId:storedTdd.runId||'legacy',brId,phase:'legacy',outcome:'failed',criterion:previousCriterion?.id||'',category:'previous-run',message:String(previousFailure?.failureDetails||previousFailure?.logs||storedTdd.notes?.at(-1)||'').slice(-2400),model:storedTdd.model||'unknown'}));}
    }
   }
+  await sandbox.recordCompletion(aiRoot(),br,{approvalSha:approval.sha},'in-progress');
   record.issueLedger=Array.isArray(record.issueLedger)?record.issueLedger:[];
   // Legacy event import may have taken place after the ledger was created.
   if(storedTdd&&!Array.isArray(storedTdd.issueLedger))record.issueLedger=developerTdd.mergeIssueLedger([],record.repairHistory);
@@ -7860,8 +7862,14 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
      try{await launchGeneratedBrServer(candidateRun,project,async(stage,message)=>progress('verify','Release: '+message),check);return {passed:candidateRun.status==='verified',mockRuntime:!!candidateRun.mockRuntime};}
      finally{const state=developerGit.localLogs();if(state.running&&developerBRServer.insideWorktree(candidate,state.cwd))await developerGit.stopLocal();developerBrLast={...run,abort:null};}
     }});
-    if(release.status==='published')await progress('complete','Release branch pushed and remote SHA verified: '+release.branch+(release.mockRuntime?' (mock runtime; production integrations unverified).':'.'));
-   }catch(error){await progress('complete','BR verified locally. Release not published or requires reconciliation: '+String(error.message||error).slice(0,500));}}
+    if(release.status==='published'){
+     if(!developerGit.localLogs().running)await launchGeneratedBrServer(run,project,progress,check);
+     await progress('complete','Release branch pushed and remote SHA verified: '+release.branch+(release.mockRuntime?' (mock runtime; production integrations unverified).':'.'));
+    }
+   }catch(error){
+    if(!abort.signal.aborted&&activeProject?.id===projectId&&!developerGit.localLogs().running)try{await launchGeneratedBrServer(run,project,progress,check);}catch(restart){report('Output server restart: '+restart.message);}
+    await progress('complete','BR verified locally. Release not published or requires reconciliation: '+String(error.message||error).slice(0,500));
+   }}
  }catch(error){
   const attention=!abort.signal.aborted&&error?.code==='TDD_REPAIR_BLOCKED';
   run.status=abort.signal.aborted?'stopped':attention?'needs-attention':'failed';developerBrLast={...run,abort:null};
