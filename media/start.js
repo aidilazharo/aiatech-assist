@@ -1257,7 +1257,13 @@ function updateState(msg){
     field('jiraProjectKey',extensionSettings.jira?.projectKey||'');
   }
   if(document.activeElement?.closest('form')!==$('githubForm')){
-    field('githubOwner',extensionSettings.github?.owner||'');field('githubRepository',extensionSettings.github?.repo||'');setGithubBranch();
+    const localGithub=projects.find(p=>p.id===activeId)?.settings?.github||{},defaultGithub=extensionSettings.github||{};
+    const effectiveOwner=localGithub.repo?(localGithub.owner||defaultGithub.owner||''):(defaultGithub.repo?defaultGithub.owner||'':localGithub.owner||defaultGithub.owner||'');
+    field('githubOwner',effectiveOwner);field('githubRepository',localGithub.repo||defaultGithub.repo||'');setGithubBranch();
+    const ownerLabel=$('githubOwner')?.closest('details')?.querySelector('summary');
+    if(ownerLabel)ownerLabel.textContent=activeId?'Project owner':'Default owner';
+    const repoLabel=$('githubRepositoryUrl')?.closest('.field')?.querySelector('label');
+    if(repoLabel)repoLabel.textContent=activeId?'Project Repository URL':'Default Repository URL';
     if($('githubAuthentication')){field('githubAuthentication',extensionSettings.github?.authentication||'pat');syncGithubAuthentication();}
     showGithubRepoPreview();
   }
