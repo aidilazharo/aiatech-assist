@@ -94,7 +94,7 @@ async function getConfluenceSpace(config, token) {
 }
 async function listConfluence(config, token, limit) {
     const confluence = baseConfluence(config), site = new URL(confluence).origin, sp = await getConfluenceSpace(config, token);
-    let next = `${confluence}/api/v2/spaces/${encodeURIComponent(sp.id)}/pages?limit=${Math.min(100, limit)}`, docs = [];
+    let next = `${confluence}/api/v2/spaces/${encodeURIComponent(sp.id)}/pages?limit=${Math.min(100, limit)}&body-format=storage`, docs = [];
     const auth = atlassianAuth(config, token);
     while (next && docs.length < limit) {
         const page = await requestJson(next, auth);
@@ -103,7 +103,12 @@ async function listConfluence(config, token, limit) {
         for (let offset = 0; offset < items.length && docs.length < limit;) {
             const batch = items.slice(offset, offset + Math.min(4, limit - docs.length));
             offset += batch.length;
-            const pages = await Promise.allSettled(batch.map(item => getConfluencePage(config, token, item.id)));
+            // Reuse collection storage bodies; fetch individual pages only when needed.
+            const pages = await Promise.allSettled(batch.map(item =>
+                typeof item.body?.storage?.value === 'string' &&
+                Number.isSafeInteger(item.version?.number) && item.version.number > 0 &&
+                String(item.spaceId) === String(sp.id)
+                    ? Promise.resolve(item) : getConfluencePage(config, token, item.id)));
             const failure = pages.find(entry => entry.status === 'rejected');
             if (failure) throw failure.reason; // Never publish an incomplete snapshot as successful.
             for (let index = 0; index < batch.length; index++) {

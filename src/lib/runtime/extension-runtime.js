@@ -1594,6 +1594,11 @@ async function developerChatGitAction(msg){
 
 const activityWrites=new Set();
 let activityQueueSerial=Promise.resolve();
+const activityReadFlights=new Map();
+function serializeActivityQueue(operation){
+ const pending=activityQueueSerial.catch(()=>{}).then(operation);
+ activityQueueSerial=pending.catch(()=>{});return pending;
+}
 const activityQueueKey=id=>'atgvAssist.activityQueue.'+id;
 async function flushProjectActivity(projectId){
  if(activityWrites.has(projectId)||openingOffline||activeProject?.id!==projectId)return;
@@ -1607,8 +1612,10 @@ async function flushProjectActivity(projectId){
    const batch=(context.workspaceState.get(activityQueueKey(projectId),[])||[]).slice(0,50);
    if(!batch.length)break;
    await service.appendMany(batch);
-   const current=context.workspaceState.get(activityQueueKey(projectId),[])||[];
-   await context.workspaceState.update(activityQueueKey(projectId),current.slice(batch.length));
+   await serializeActivityQueue(async()=>{
+    const current=context.workspaceState.get(activityQueueKey(projectId),[])||[];
+    await context.workspaceState.update(activityQueueKey(projectId),current.slice(batch.length));
+   });
   }
  }catch(error){report('Confluence project activity pending: '+String(error.message||error).slice(0,200));}
  finally{activityWrites.delete(projectId);}
@@ -1617,11 +1624,11 @@ function queueProjectActivity(events){
  const id=activeProject?.id;
  if(!id||!Array.isArray(events)||!events.length)return;
  // Serialize enqueue/flush so simultaneous roles do not overwrite queued events.
- activityQueueSerial=activityQueueSerial.catch(()=>{}).then(async()=>{
+ serializeActivityQueue(async()=>{
   const current=context.workspaceState.get(activityQueueKey(id),[])||[];
   if(current.length+events.length>450)throw Error('Pending activity queue is full; preserve the current queue and retry synchronization.');
   await context.workspaceState.update(activityQueueKey(id),[...current,...events]);
-  await flushProjectActivity(id);
+  // Remote delivery belongs to scheduled synchronization, not the local write queue.
  }).catch(error=>report('Project activity local queue: '+String(error.message||error).slice(0,180)));
 }
 function queueBRActivity(register){
@@ -1698,16 +1705,32 @@ function refreshSharedStackStatus(projectId,{seed=false}={}){
  }).finally(()=>sharedStackReads.delete(projectId));
  sharedStackReads.set(projectId,promise);return promise;
 }
-async function liveProjectActivity(projectId){
- if(openingOffline||activeProject?.id!==projectId)return null;
+// Role chat and daily briefs consume the local, credential-scoped projection.
+async function liveProjectActivity(projectId,{refresh=false}={}){
+ if(activeProject?.id!==projectId)return null;
  try{
-  const config=effectiveConfig(activeProject);
+  const project=activeProject,epoch=activationEpoch,config=effectiveConfig(project);
   if(!config.get('jira.projectKey'))return null;
-  const token=await getAtlassianToken(activeProject);if(!token)return null;
-  const value=await new ProjectActivitySync({config,token,project:config.get('jira.projectKey')}).awareness();
-  if(activeProject?.id===projectId&&value.jiraAvailable&&value.confluenceAvailable)saveRemoteView(projectId,config,token,'project-activity',value);
-  return value;
- }catch(error){report('Project activity read unavailable: '+String(error.message||error).slice(0,160));return null;}
+  const token=await getAtlassianToken(project);if(!token||activeProject?.id!==projectId||activationEpoch!==epoch)return null;
+  const cached=readRemoteView(projectId,config,token,'project-activity');
+  const display=cached?{...cached.value,cached:true,cachedAt:cached.savedAt}:null;
+  if(openingOffline)return display;
+  const key=projectId+':'+scopedRemoteRead(config,token)+':'+epoch;
+  if(!refresh&&cached?.fresh)return display;
+  let flight=activityReadFlights.get(key);
+  if(!flight){
+   flight=(async()=>{
+    try{
+     const value=await new ProjectActivitySync({config,token,project:config.get('jira.projectKey')}).awareness();
+     if(activeProject?.id!==projectId||activationEpoch!==epoch)return null;
+     if(value.jiraAvailable&&value.confluenceAvailable)saveRemoteView(projectId,config,token,'project-activity',value);
+     return value;
+    }catch(error){report('Project activity read unavailable: '+String(error.message||error).slice(0,160));return null;}
+   })().finally(()=>activityReadFlights.delete(key));
+   activityReadFlights.set(key,flight);
+  }
+  return refresh?await flight:display;
+ }catch(error){report('Project activity local read unavailable: '+String(error.message||error).slice(0,160));return null;}
 }
 
 let sourceVaultFlight=null;
@@ -1809,7 +1832,7 @@ async function activateProject(id){
      if(!result.cached)postAllOwnership().catch(error=>report('Ownership UI refresh: '+error.message));
     }).catch(error=>report('Ownership synchronization deferred: '+error.message));
    }
-  },60000);ownershipRetryTimer.unref?.();
+  },liveRemoteRefresh.INTERVAL_MS);ownershipRetryTimer.unref?.();
   if(coordinationProvider()==='jira-confluence')sharedOwnershipSnapshot().then(()=>postAllOwnership()).catch(error=>report('Ownership initial synchronization: '+error.message));
   aiPull().then(()=>refreshDashboard()).catch(e=>report('AI memory pull: '+e.message));
   report(`Active project: ${project.id} (${store.docs.length} indexed documents)`);
@@ -14567,7 +14590,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
               if(selected&&!selected.repo)throw Error('The selected folder has no verified Git checkout. Open Source Code to inspect or configure it first.');
               const logs=repositoryTarget?await developerChatLogs(projectId):null;
               if(rag.sources.length||shared||selected){
-                const consent=await askAiSendConsent('Send '+rag.sources.length+' RAG excerpts and '+(shared?'live shared project status':'no live project status')+(selected?', selected repository source excerpts and sanitized diagnostic priorities':'')+' to '+target.label+' for this read-only response?');
+                const consent=await askAiSendConsent('Send '+rag.sources.length+' RAG excerpts and '+(shared?(activity.cached?'cached shared project status':'live shared project status'):'no shared project status')+(selected?', selected repository source excerpts and sanitized diagnostic priorities':'')+' to '+target.label+' for this read-only response?');
                 if(!consent)return 'Sharing project context was cancelled. No project evidence was sent.';
               }
               if(activeProject?.id!==projectId||store!==projectKnowledge)
@@ -15173,7 +15196,7 @@ async function refreshLiveRemoteData({reason='scheduled',force=false}={}){
   void refreshSharedStackStatus(projectId,{seed:true});
   if(sources.jira&&sources.confluence){
    void refreshRosterProjection(target).catch(error=>report('Periodic My Work roster: '+error.message));
-   void liveProjectActivity(projectId);
+   void liveProjectActivity(projectId,{refresh:true});
   }
   // Background synchronization must not automatically rerender the webview.
   // Manual Refresh still publishes a new dashboard snapshot.
