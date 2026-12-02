@@ -17,6 +17,8 @@ async function analyse(root,inspection,{fsApi=fs}={}){
  const repo=await developer.repository(root),targets=inspection.targets||[];
  if(repo.sha!==inspection.sha)throw Error('Repository changed during Custom Stack scan.');
  const observations=[],actions=[],inventory=[];
+ const contractStudy=await require('./mock-contract-study').study(repo.root);
+ observations.push({level:'info',code:'mock-contract-study',message:'Studied '+contractStudy.filesStudied+' source/contract files; '+contractStudy.routes.length+' literal API routes; '+Object.keys(contractStudy.responses).length+' supported synthetic GET contracts. Unsupported routes remain explicit mock gaps.'});
  const dependencyEvidence=await require('./dependency-recovery').npmEvidence().catch(()=>({failures:[],verified:[],guidance:'Dependency history unavailable; do not infer approved modules.'}));
  let hasVite=false,hasDb=false,hasBackend=false;
  for(const target of targets){
@@ -69,7 +71,7 @@ async function analyse(root,inspection,{fsApi=fs}={}){
  if(hasVite&&hasDb)actions.push({id:'mock-database',label:'Mock Database',detail:'Use synthetic in-memory API fixtures; real backend database is not started.'});
  if(targets.some(t=>t.kind==='npm'&&!t.installed))actions.push({id:'install-dependencies',label:'Install Dependencies',detail:'Install approved native dependencies for the selected application.'});
  actions.push({id:'fix-branch',label:'Create Fix Branch',detail:'Create a separate local Git branch with mock service/database runner and setup guidance; main unchanged.'});
- return {observations:observations.slice(0,35),actions,inventory,dependencyEvidence,services:{frontend:hasVite,backend:hasBackend,database:hasDb,auth:observations.some(x=>x.code==='authentication')},source:'verified repository manifests and environment-variable names',modelReview:null};
+ return {observations:observations.slice(0,35),actions,inventory,dependencyEvidence,services:{frontend:hasVite,backend:hasBackend,database:hasDb,auth:observations.some(x=>x.code==='authentication')},source:'verified repository manifests, environment-variable names and static API contracts',mockContractStudy:{filesStudied:contractStudy.filesStudied,routes:contractStudy.routes,unresolved:contractStudy.unresolved,conflicts:contractStudy.conflicts},modelReview:null};
 }
 async function branches(root,{driver=developer,run=executeGit}={}){
  const repo=await driver.repository(root);
