@@ -13511,6 +13511,49 @@ async function handleDashboardMessage(msg){
         break;
       }
       case 'discover':await discoverSpaces(String(msg.query||''),msg.origin==='settings'?'settings':'gate',msg.requestId);break;
+      case 'deleteLocalProject':{
+        const projectId=String(msg.projectId||'');
+        let deleted=false,message='',failed=false;
+        try{
+          if(!registry||!getWorkspace()||vscode.workspace.isTrusted!==true)throw Error('Open a trusted local workspace first.');
+          if(openingLocked||activeProject||openingFlow.phase==='open'||activeHostProcesses.size||architectInstallAbort||developerBrRun)throw Error('Return to the Projects screen and finish running operations before deleting a project.');
+          ++startupSequence;
+          await guardedOpeningStep(async()=>{
+            const selectedRegistry=registry,workspace=getWorkspace().uri.fsPath;
+            const project=await selectedRegistry.read(projectId);
+            const dir=path.dirname(selectedRegistry.fileFor(project.id));
+            const projectRoot=await fs.realpath(selectedRegistry.root);
+            const assertTarget=async()=>{
+              if(registry!==selectedRegistry||getWorkspace()?.uri.fsPath!==workspace||activeProject||activeHostProcesses.size)throw Error('Workspace or project activity changed. No deletion performed.');
+              const rootStat=await fs.lstat(selectedRegistry.root),stat=await fs.lstat(dir);
+              if(!rootStat.isDirectory()||rootStat.isSymbolicLink()||!stat.isDirectory()||stat.isSymbolicLink()||
+                 path.dirname(await fs.realpath(dir))!==projectRoot||await fs.realpath(selectedRegistry.root)!==projectRoot)
+                throw Error('Unsafe project folder. No deletion performed.');
+              const current=await selectedRegistry.read(project.id);
+              if(current.updatedAt!==project.updatedAt)throw Error('Project settings changed. Refresh and retry.');
+            };
+            await assertTarget();
+            const yes=await uiWarning('Delete local project '+project.name+'? The entire local project folder, including any unpushed files and documents, will be moved to the system Trash/Recycle Bin. Jira, Confluence, GitHub and other projects will not be changed.',{modal:true},'Delete Project');
+            if(yes!=='Delete Project')return;
+            await assertTarget();
+            await vscode.workspace.fs.delete(vscode.Uri.file(dir),{recursive:true,useTrash:true});
+            deleted=true;
+            const recent=context.workspaceState.get('atgvAssist.recentProjects',[]);
+            if(Array.isArray(recent))await context.workspaceState.update('atgvAssist.recentProjects',recent.filter(id=>id!==project.id));
+            if(context.workspaceState.get('atgvAssist.activeProject')===project.id)await context.workspaceState.update('atgvAssist.activeProject',undefined);
+            for(const prefix of ['atgvAssist.localRepo.','atgvAssist.bootstrapRepo.','atgvAssist.developerStories.','atgvAssist.baSelectedSources.','atgvAssist.usedRoles.','atgvAssist.monitorJira.','atgvAssist.autoSync.','atgvAssist.jiraAutoSync.','atgvAssist.architectureReady.','atgvAssist.baMappingResume.'])
+              await context.workspaceState.update(prefix+project.id,undefined);
+            if(openingFlow.candidate?.id===project.id)openingFlow.reset();
+            tree?.refresh();
+            message='Local project '+project.name+' deleted. Remote records unchanged.';
+          });
+        }catch(error){failed=true;message=(deleted?'Project folder deleted; local settings cleanup failed: ':'Delete project failed: ')+String(error.message||error);report(message);}
+        finally{
+          await dashboard?.webview.postMessage({type:'localProjectDeleteResult',projectId,deleted,failed,message});
+          await refreshDashboard();
+        }
+        break;
+      }
       case 'importProjectFolder':{
         if(openingLocked)throw new Error('Wait for the current project step to finish.');
         if(!registry||!getWorkspace())throw new Error('Open a workspace folder first.');
