@@ -9,9 +9,9 @@ const INITIAL_BENCHMARK_MS=120000,MIN_BENCHMARK_MS=15000,MAX_BENCHMARK_MS=360000
 const validMs=value=>Number.isFinite(value)&&value>0;
 const clampMs=value=>Math.max(MIN_BENCHMARK_MS,Math.min(MAX_BENCHMARK_MS,Math.ceil(value)));
 function nextBudget(benchmark,previous=0){return clampMs(Math.max(benchmark,previous?previous*2:0));}
-async function benchmarkStore(root,stage){
+async function benchmarkStore(root,stage,scope=[]){
  if(!/^[a-z-]+$/.test(stage))throw Error('Invalid BR benchmark stage.');
- const file=path.join(await directory(root),'benchmark-'+stage+'.json');
+ const file=path.join(await directory(root,scope),'benchmark-'+stage+'.json');
  const raw=await checkedRead(file),saved=raw?JSON.parse(raw):null;
  let benchmark=validMs(saved?.completionMs)?clampMs(saved.completionMs):INITIAL_BENCHMARK_MS;
  return {get value(){return benchmark;},async record(ms){
@@ -21,9 +21,10 @@ async function benchmarkStore(root,stage){
  }};
 }
 
-async function directory(root){
+async function directory(root,scope=[]){
+ if(!Array.isArray(scope)||scope.some(part=>typeof part!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,179}$/.test(part)))throw Error('Invalid BR artifact scope.');
  let dir=root;
- for(const name of ['artifacts','business-requirements']){
+ for(const name of ['artifacts',...scope,'business-requirements']){
   dir=path.join(dir,name);
   await fs.mkdir(dir,{mode:0o700}).catch(e=>{if(e.code!=='EEXIST')throw e;});
   const st=await fs.lstat(dir);if(!st.isDirectory()||st.isSymbolicLink())throw Error('Unsafe BR artifact directory.');
@@ -41,9 +42,9 @@ async function atomic(file,data){
  try{await fs.writeFile(temp,data,{flag:'wx',mode:0o600});await fs.rename(temp,file);}
  finally{await fs.rm(temp,{force:true}).catch(()=>{});}
 }
-async function sourceFiles(root,sourceDigest,units){
+async function sourceFiles(root,sourceDigest,units,scope=[]){
  if(!/^[a-f0-9]{64}$/.test(sourceDigest))throw Error('Invalid source fingerprint.');
- const dir=await directory(root),files=[];
+ const dir=await directory(root,scope),files=[];
  for(const unit of units){
   if(!Number.isInteger(unit.brIndex)||!Number.isInteger(unit.partIndex)||!/^[a-f0-9]{64}$/.test(unit.digest)||crypto.createHash('sha256').update(unit.text,'utf8').digest('hex')!==unit.digest)throw Error('Invalid BR source unit.');
   const name=sourceDigest+'-BR-'+String(unit.brIndex).padStart(3,'0')+'-part-'+unit.partIndex+'-'+unit.digest+'.txt';
@@ -65,15 +66,15 @@ async function bounded(work,signal,timeoutMs){
  try{return await Promise.race([Promise.resolve().then(()=>work(child.signal)),cancelled]);}
  finally{clearTimeout(timer);signal?.removeEventListener('abort',stop);child.abort();}
 }
-async function run({root,stage,identity,tasks,signal,work,progress=async()=>{},timeouts,allowIncomplete=false}){
+async function run({root,scope=[],stage,identity,tasks,signal,work,progress=async()=>{},timeouts,allowIncomplete=false}){
  if(!/^[a-z-]+$/.test(stage)||!tasks.length||new Set(tasks.map(t=>t.id)).size!==tasks.length)throw Error('Invalid BR queue.');
  if(timeouts!==undefined&&(!Array.isArray(timeouts)||timeouts.length!==MAX_ROUNDS||timeouts.some(t=>!validMs(t))))throw Error('Invalid BR attempt budgets.');
- const dir=await directory(root),fingerprint=hash({stage,identity,tasks:tasks.map(t=>({id:t.id,input:t.input}))});
+ const dir=await directory(root,scope),fingerprint=hash({stage,identity,tasks:tasks.map(t=>({id:t.id,input:t.input}))});
  const file=path.join(dir,stage+'-'+fingerprint+'.json');
  const raw=await checkedRead(file);
  const state=raw===null?{schema:1,stage,fingerprint,items:tasks.map(t=>({id:t.id,label:t.label||t.id,status:'pending',attempts:0,history:[]}))}:JSON.parse(raw);
  if(state.schema!==1||state.fingerprint!==fingerprint||JSON.stringify(state.items.map(x=>x.id))!==JSON.stringify(tasks.map(t=>t.id)))throw Error('Invalid BR queue checkpoint.');
- const benchmark=await benchmarkStore(root,stage);
+ const benchmark=await benchmarkStore(root,stage,scope);
  const save=()=>atomic(file,JSON.stringify(state,null,2)+'\n');
  const notify=()=>progress({stage,benchmarkMs:benchmark.value,completed:state.items.filter(x=>x.status==='completed').map(x=>x.label),items:state.items.map(({id,label,status,attempts,history,budgetMs})=>({id,label,status,attempts,history,budgetMs})),total:tasks.length});
  for(const item of state.items){
