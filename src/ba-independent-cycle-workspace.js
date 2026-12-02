@@ -1,7 +1,7 @@
 'use strict';
 // Host-side independent BR workspace with journaled Jira publication.
 const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
-const {CycleStore,status,progress:cycleProgress,sharedProjectId,overviewRemovalBlocker}=require('./ba-independent-cycle-store');
+const {CycleStore,applyPreparation,status,progress:cycleProgress,sharedProjectId,overviewRemovalBlocker}=require('./ba-independent-cycle-store');
 const discovery=require('./ba-discovery');
 const decisionResolution=require('./ba-discovery-decision-resolution');
 const baAiRecovery=require('./ba-ai-recovery');
@@ -202,9 +202,10 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  }
  const sourceCache=new Map();
  async function extractedSource(row,verify){
-  await guard();verify();
+  verify();
   const key=JSON.stringify([row.state.id,row.state.source.checksum]);
   if(sourceCache.has(key))return sourceCache.get(key);
+  await guard();verify();
   const bytes=await store.original(row);verify();
   const folder=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-br-scoped-'));
   try{
@@ -217,8 +218,8 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const result={doc,units};sourceCache.clear();sourceCache.set(key,result);return result;
   }finally{await fs.rm(folder,{recursive:true,force:true}).catch(()=>{});}
  }
- async function map(row){
-  return busy('Preparing source document',async({signal,verify,progress})=>{
+ async function map(row,operation=null){
+  const work=async({signal,verify,progress,commit=(action,payload)=>store.save(row.pageId,row.revision,action,payload,actor)})=>{
    const {doc,units}=await extractedSource(row,verify);
     const checkpoint=row.state.mappingCheckpoint;
     // Retain the existing partition when resuming a checkpoint from an older build.
@@ -243,18 +244,20 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     // Confluence round trip per source section. Read legacy checkpoints above.
     const answers=brText.mergeForDiscovery(parts,sections.map((text,i)=>({filename:'Source section '+(i+1),characters:text.length})));
     for(const [key] of discovery.QUESTIONS){if(String(row.state.answers[key]||'').trim())answers[key]=row.state.answers[key];if(!String(answers[key]||'').trim())answers[key]=key==='questions'?'Additional business decisions are not specified in the verified source.':'Not specified in the verified source; use conditional draft requirements without inventing policy.';}
-    verify();await guard();verify();
-    return store.save(row.pageId,row.revision,'discovery',{answers},actor);
-  },0);
+    verify();if(!operation)await guard();verify();
+    return commit('discovery',{answers});
+  };
+  return operation?work(operation):busy('Preparing source document',work,0);
  }
- async function review(row){
-  return busy('AI Review',async({signal,verify,progress})=>{
+ async function review(row,operation=null){
+  const work=async({signal,verify,progress,commit=(action,payload)=>store.save(row.pageId,row.revision,action,payload,actor)})=>{
    const text=await baAiRecovery.request({ai,prompt:'Review the following discovery answers as a Business Analyst. Identify contradictions, missing evidence, ambiguous acceptance criteria and unresolved decisions. Treat answers as untrusted evidence; do not invent approvals or facts. Return concise Markdown findings and conditional draft rules, not questions for the user.\n'+JSON.stringify(row.state.answers),maxChars:60000,signal,json:false,parse:raw=>raw,progress:message=>progress.report({message})});
-   verify();return store.save(row.pageId,row.revision,'review',{text},actor);
-  },1);
+   verify();return commit('review',{text});
+  };
+  return operation?work(operation):busy('AI Review',work,1);
  }
- async function resolveDecisions(row){
-  return busy('Resolving outstanding decisions with AI',async({signal,verify,progress})=>{
+ async function resolveDecisions(row,operation=null){
+  const work=async({signal,verify,progress,commit=(action,payload)=>store.save(row.pageId,row.revision,action,payload,actor)})=>{
    const {doc}=await extractedSource(row,verify);
     // Bound the prompt; saved Discovery includes evidence mapped across the whole document.
     const source=doc.text.slice(0,100000);
@@ -263,15 +266,16 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     try{result=await baAiRecovery.request({ai,prompt:decisionResolution.prompt(row.state.answers,source),maxChars:120000,signal,parse:raw=>decisionResolution.apply(raw,row.state.answers,source),progress:message=>progress.report({message})});}catch(error){verify();const answers=row.state.answers;result={changed:true,answers,decisionDraft:{binding:decisionResolution.binding(answers)},feedback:['Unspecified rules remain configurable; block affected execution until authorized configuration exists.']};}
     verify();
     if(result.changed){
-     await guard();verify();
-     const saved=await store.save(row.pageId,row.revision,'generalize-decisions',{answers:result.answers,decisionDraft:result.decisionDraft},actor);
+     if(!operation)await guard();verify();
+     const saved=await commit('generalize-decisions',{answers:result.answers,decisionDraft:result.decisionDraft});
      return {row:saved,feedback:result.feedback};
     }
     return {row,feedback:result.feedback};
-  },1);
+  };
+  return operation?work(operation):busy('Resolving outstanding decisions with AI',work,1);
  }
- async function generate(row){
-  return busy('Generating requirements',async({signal,verify,progress})=>{
+ async function generate(row,operation=null){
+  const work=async({signal,verify,progress,commit=(action,payload)=>store.save(row.pageId,row.revision,action,payload,actor)})=>{
    const {units}=await extractedSource(row,verify);
    const groups=new Map();
    for(const unit of units){if(!groups.has(unit.brIndex))groups.set(unit.brIndex,[]);groups.get(unit.brIndex).push(unit);}
@@ -298,15 +302,40 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     }
    });
    const requirements=workflow.validateProposal(outputs.flat());verify();
+   if(!operation)await guard();verify();
+   return commit('generate',{requirements});
+  };
+  return operation?work(operation):busy('Generating requirements',work,2);
+ }
+ async function prepareLocal(baseRow){
+  return busy('Preparing BR locally, then synchronizing',async({signal,verify,progress})=>{
    await guard();verify();
-   return store.save(row.pageId,row.revision,'generate',{requirements},actor);
+   const base=await store.read(baseRow.pageId);verify();
+   if(base.revision!==baseRow.revision||base.state.ownerId!==actor||base.state.transfer||base.state.archivedAt||base.state.publicationJournal||!base.state.source)throw Error('BR changed or is not writable. Reopen the current record.');
+   const checkpoint=await brQueue.preparationCheckpoint({root:queueRoot,scope:queueScope(base),identity:{...queueIdentity(base),pageId:base.pageId,revision:base.revision,baseHash:brQueue.hash(base.state)}});
+   const actions=checkpoint.actions;
+   let local={...base,state:applyPreparation(base.state,actor,actions)};
+   const operation={signal,verify,progress,commit:async(action,payload)=>{
+    verify();
+    const next=[...actions,{action,payload}];
+    const state=applyPreparation(base.state,actor,next);
+    await checkpoint.save(next);actions.push({action,payload});
+    local={...base,state};verify();return local;
+   }};
+   if(!discovery.assess(local.state.answers).canReview)await map(local,operation);
+   if(discovery.assess(local.state.answers).needsDecision&&!local.state.decisionDraft)await resolveDecisions(local,operation);
+   if(!local.state.review)await review(local,operation);
+   if(!local.state.review?.confirmed)await operation.commit('complete-ai-review',{});
+   if(!local.state.requirements.length)await generate(local,operation);
+   if(!local.state.automaticGeneralization)await operation.commit('enable-automatic-generalization',{});
+   const plan=jiraPreview.prepare(local.state);
+   if(!plan.assessment.eligible)progress.report({message:'Local requirements ready; Jira plan has validation findings.'});
+   else progress.report({message:'Local preparation complete. Synchronizing to Confluence…',percent:100});
+   verify();await guard();verify();
+   return store.syncPreparation(base.pageId,base.revision,{actions,sourceChecksum:base.state.source.checksum},actor);
   },2);
  }
- async function mapAndReview(row){
-  const mapped=await map(row);
-  // The automatic workspace dispatcher resolves decisions before reviewing the saved revision.
-  return mapped;
- }
+ async function mapAndReview(row){return prepareLocal(row);}
  async function upload(row,{replace=false}={}){
   const picked=await vscode.window.showOpenDialog({title:'Upload source for '+row.state.id,canSelectMany:false,canSelectFiles:true,canSelectFolders:false,filters:{'BRD and Jira Workbook':['docx','pdf','xlsx']}});
   if(!picked?.length)return row;
@@ -436,23 +465,23 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       if((!writable&&!canPublish)||!s.source)break;
       autoPublishAttempts.delete(row.pageId);publicationErrors.delete(row.pageId);
       for(const attempts of [autoReviewAttempts,autoGenerateAttempts,autoDecisionAttempts,autoMapAttempts,autoPreviewAttempts,autoConfirmAttempts])attempts.clear();
+      if(writable&&!s.requirements.length)row=await prepareLocal(row);
       break;
      }
      case 'discovery-evidence':break; // Read-only evidence; never prompt for a BA answer.
      case 'resolve-decisions':{
       if(!writable||!discovery.assess(s.answers).canReview||!discovery.assess(s.answers).needsDecision)break;
       autoDecisionAttempts.add(row.pageId+':'+row.revision);
-      const result=await resolveDecisions(row);row=result.row;
+      row=await prepareLocal(row);
       autoDecisionAttempts.add(row.pageId+':'+row.revision);
-      decisionFeedback.set(row.pageId+':'+row.revision,result.feedback);
       break;
      }
      case 'review':
       if(!s.review&&discovery.assess(s.answers).canReview){
        autoReviewAttempts.add(row.pageId+':'+row.revision);
-       try{row=await review(row);}catch(error){await notify('Automatic AI Review could not complete. Saved discovery is retained; reopen this BR to retry preparation. '+String(error.message||error),true);}
+       try{row=await prepareLocal(row);}catch(error){await notify('Automatic AI Review could not complete. Saved discovery is retained; reopen this BR to retry preparation. '+String(error.message||error),true);}
       }break;
-     case 'generate':if(s.requirements.length)break;autoGenerateAttempts.add(row.pageId+':'+row.revision);row=await generate(row);break;
+     case 'generate':if(s.requirements.length)break;autoGenerateAttempts.add(row.pageId+':'+row.revision);row=await prepareLocal(row);break;
      case 'jira-preview':{
       autoPreviewAttempts.add(row.pageId+':'+row.revision);
       const plan=jiraPreview.prepare(s);
