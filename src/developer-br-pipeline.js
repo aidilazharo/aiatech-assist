@@ -137,7 +137,7 @@ async function writeGenerated(worktree,files){
 }
 async function snapshotSource(worktree,maxFiles=20){
  const output=await runGit(worktree,'ls-files','--cached','--others','--exclude-standard');
- const names=output.split('\n').filter(Boolean).filter(n=>!/(^|\/)(\.env|secret|credentials|node_modules|\.git)(\/|$)|\.(?:pem|key|p12|pfx)$|(?:lock\.json|yarn\.lock)$/i.test(n)).slice(0,5000);
+ const names=[...new Set(output.split('\n').filter(Boolean))].filter(n=>!/(^|\/)(\.env|secret|credentials|node_modules|\.git)(\/|$)|\.(?:pem|key|p12|pfx)$|(?:lock\.json|yarn\.lock)$/i.test(n)).slice(0,5000);
  // AI receives the locked tests separately during GREEN. Prioritize the
  // implementation entry points so 12+ generated RED tests cannot push the
  // server and frontend source outside the bounded source-preview prompt.

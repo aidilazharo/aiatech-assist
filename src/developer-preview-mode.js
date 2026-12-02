@@ -235,7 +235,7 @@ function assertPublicationIdentity(expected,register,brId){
 async function recoverySource(worktree,name,{scan,git=require('./developer-br-pipeline').runGit}={}){
  const fs=require('node:fs/promises'),path=require('node:path'),pipeline=require('./developer-br-pipeline');
  if(pipeline.safeRelative(name)!==name||/(?:^|\/)(?:\.[^/]+|node_modules|dist|build|coverage|vendor|secrets?|credentials?|private|data)(?:\/|$)|(?:secret|credential|password|token)[^/]*\.(?:[cm]?[jt]sx?|json|ya?ml|txt)$/i.test(name))throw Error('Recovery source path is protected.');
- const tracked=(await git(worktree,'ls-files','--cached')).split('\n').filter(Boolean);
+ const tracked=(await git(worktree,'ls-files','--cached','--others','--exclude-standard')).split('\n').filter(Boolean);
  const existing=tracked.find(p=>p.toLowerCase()===name.toLowerCase());
  if(existing&&existing!==name)throw Error('Recovery path casing differs from the tracked source.');
  const root=await fs.realpath(worktree),parts=name.split('/');

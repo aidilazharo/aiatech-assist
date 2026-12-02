@@ -4,18 +4,20 @@ const pipeline=require('./developer-br-pipeline');
 const sourceExt=/\.(?:[cm]?[jt]sx?|css|scss|sass|less|html|json|vue|svelte|sql|java|cs|xml|py|go|php|razor|md|yaml|yml|rs|kt|swift)$/i;
 const excluded=/(?:^|\/)(?:\.[^/]+|node_modules|dist|build|coverage|vendor|secrets?|credentials?|private|data)(?:\/|$)|(?:lock\.json|yarn\.lock|pnpm-lock\.yaml)$|(?:secret|credential|password|token)[^/]*\.(?:json|ya?ml|txt)$/i;
 const sensitive=/-----BEGIN [^-]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{15,}|(?:api[_-]?key|client[_-]?secret|password|access[_-]?token)\s*[:=]\s*["'][^"'\n]{8,}["']/i;
-async function scan(worktree,{sha,git=pipeline.runGit,analyze,onProgress=async()=>{},check=()=>{},requiredPaths=[]}){
+async function scan(worktree,{sha,git=pipeline.runGit,analyze,onProgress=async()=>{},check=()=>{},requiredPaths=[],workingSource=false}){
  if(!/^[a-f0-9]{40}$/i.test(sha)||typeof analyze!=='function')throw Error('A pinned project commit and AI source analyzer are required.');
  if(await git(worktree,'rev-parse','HEAD')!==sha)throw Error('Initial development branch does not match the selected project source.');
- const listing=await git(worktree,'ls-tree','-r','-l',sha);
+ const fs=require('node:fs/promises'),path=require('node:path');
+ const listing=workingSource?(await git(worktree,'ls-files','--cached','--others','--exclude-standard','-z')).split('\0').filter(Boolean):null;
+ const entries=workingSource?await Promise.all([...new Set(listing)].map(async name=>{try{if(pipeline.safeRelative(name)!==name)return '';const file=path.join(worktree,name),st=await fs.lstat(file);if(!st.isFile()||st.isSymbolicLink()||!((await fs.realpath(file)).startsWith(await fs.realpath(worktree)+path.sep)))return '';return '100644 blob '+sha+' '+st.size+'\t'+name;}catch{return '';}})):(await git(worktree,'ls-tree','-r','-l',sha)).split('\n');
  const paths=[],sources=new Map(),skipped=[];
- for(const line of listing.split('\n')){
+ for(const line of entries){
   check();const m=line.match(/^100(?:644|755) blob [a-f0-9]+\s+(\d+)\t(.+)$/i);if(!m)continue;
   const name=m[2];paths.push(name);
   if(!sourceExt.test(name)||excluded.test(name))continue;
   try{if(pipeline.safeRelative(name)!==name)continue;}catch{continue;}
   if(Number(m[1])>180000){skipped.push(name);continue;}
-  const content=await git(worktree,'show',sha+':'+name);
+  const content=workingSource?await fs.readFile(path.join(worktree,name),'utf8'):await git(worktree,'show',sha+':'+name);
   if(content.includes('\u0000')||sensitive.test(content))continue;
   sources.set(name,content);
  }
