@@ -50,6 +50,7 @@ async function create({root,brId,revision}){
    finished=true;
    const summary={schema:1,kind:'generated-reference-comparison',id,brId:br,revision,at:new Date().toISOString(),status:result.status,passed:result.passed,reason:String(result.reason||'').slice(0,500),checks};
    const manifest=await put(path.join(dir,'manifest.json'),Buffer.from(JSON.stringify(summary,null,2)+'\n'));
+   await require('./project-artifact-content').refreshSafe(root);
    return {id,relative:parts.join('/'),manifestSha:manifest.sha256};
   }
  };
