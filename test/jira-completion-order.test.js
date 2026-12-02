@@ -144,3 +144,30 @@ test('automatic repair does not unblock genuine prerequisites or overwrite unrel
  r[2].labels=['BR-001-A2','atgv-role-ux-designer'];
  assert.equal(get(r,'APP-12').completionBlocked,true);assert.equal(get(r,'APP-11').completionBlocked,false);
 });
+
+test('AI-reviewed feature lanes allow Developer A while Design B is incomplete',()=>{
+ const r=[
+  mk('APP-10','Epic','BR-001-D1','new','','2026-12-01T10:00:00Z','BR-001: account'),
+  mk('APP-11','Task','BR-001-A1','done','APP-10'),
+  mk('APP-12','Task','BR-001-A2','new','APP-10'),
+  mk('APP-13','Task','BR-001-B1','new','APP-10'),
+  mk('APP-14','Task','BR-001-B2','new','APP-10'),
+  mk('APP-15','Task','BR-001-C1','new','APP-10')
+ ];
+ const proposal=[{blockedKey:'APP-13',prerequisiteKey:'APP-11',reason:'Development A requires Design A'},{blockedKey:'APP-14',prerequisiteKey:'APP-12',reason:'Development B requires Design B'}];
+ assert.deepEqual(order.validatePlan(r,[],proposal),[]);
+ for(const d of order.validateDependencies(r,proposal))r.find(row=>row.key===d.blockedKey).labels.push(d.label);
+ assert.equal(get(r,'APP-13').completionBlocked,false);
+ assert.equal(get(r,'APP-14').completionBlocked,true);
+ assert.equal(get(r,'APP-15').completionBlocked,true);
+ r[3].statusCategory='done';r[2].statusCategory='done';
+ assert.equal(get(r,'APP-14').completionBlocked,false);
+ assert.equal(get(r,'APP-15').completionBlocked,true);
+ r[4].statusCategory='done';assert.equal(get(r,'APP-15').completionBlocked,false);
+ r[1].statusCategory='new';assert.equal(get(r,'APP-13').completionBlocked,true);assert.equal(get(r,'APP-15').completionBlocked,true);
+});
+test('AI task dependency overrides cannot cross BR roots or introduce a cycle',()=>{
+ const r=fixture();
+ assert.throws(()=>order.validatePlan(r,[],[{blockedKey:'APP-13',prerequisiteKey:'APP-21',reason:'Wrong BR'}]),/Invalid/);
+ assert.throws(()=>order.validatePlan(r,[],[{blockedKey:'APP-11',prerequisiteKey:'APP-12',reason:'Cycle'}]),/Circular/);
+});
