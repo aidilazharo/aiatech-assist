@@ -88,3 +88,18 @@ test('every tracked issue advancement uses the same live dependency gate; reopen
  await order.assertTransitionReady({},'token',issue,{to:'To Do',statusCategory:'new'},gate);
  assert.deepEqual(calls,['APP-10','APP-10']);
 });
+
+test('orphan repair uses exact publication markers, never duplicate document BR numbers',()=>{
+ const rows=fixture();rows[0].labels.push('root-one');rows[5].labels.push('root-two');
+ rows[1].parentKey='';rows[1].labels.push('item-one');
+ const claim={key:'APP-11',rootKey:'APP-10',marker:'item-one',rootMarker:'root-one'};
+ assert.equal(order.rootRepairPlan(rows,[claim])[0].label,'atgv-br-root-APP-10');
+ assert.deepEqual(order.rootRepairPlan(rows,[{...claim,marker:'missing'}]),[]);
+ assert.deepEqual(order.rootRepairPlan(rows,[claim,{...claim,rootKey:'APP-20',rootMarker:'root-two'}]),[]);
+ rows[1].labels.push('atgv-br-root-APP-10');
+ assert.equal(order.scopeIndex(rows).membership.get('APP-11'),'APP-10');
+ assert.deepEqual(order.validatePlan(rows,[]),[]);
+ rows[1].parentKey='APP-20';
+ assert.equal(order.scopeIndex(rows).errors.has('APP-11'),true);
+ assert.deepEqual(order.rootRepairPlan(rows,[claim]),[]);
+});

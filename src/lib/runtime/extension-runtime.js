@@ -7679,6 +7679,31 @@ async function runBACompletionOrder({projectId,requestId,automatic=false,publish
           }
           if(!visible())throw Error('Newly published Jira items are not fully visible and verified. Review again after Jira synchronization.');
         }
+        if(order.scopeIndex(rows).errors.size){
+          await progress('analysis','Repairing missing Business Requirement traceability from verified publication records');
+          const evidence=[];
+          try{
+            const reg=await brWorkflow.load(registry,projectId);
+            for(const [nodePath,item] of Object.entries(reg.synced||{})){
+              const rootPath=nodePath.split('/')[0],root=reg.synced?.[rootPath];
+              if(nodePath!==rootPath&&root?.key&&item?.key)evidence.push({key:item.key,rootKey:root.key,marker:jiraScopedMarker(reg,config,nodePath),rootMarker:jiraScopedMarker(reg,config,rootPath)});
+            }
+            for(const [nodePath,item] of Object.entries(reg.roleTaskMappings||{})){
+              const rootPath=nodePath.split('/')[0],root=reg.synced?.[rootPath];
+              if(root?.key&&item?.key&&item.marker)evidence.push({key:item.key,rootKey:root.key,marker:item.marker,rootMarker:jiraScopedMarker(reg,config,rootPath)});
+            }
+          }catch(error){report('Local BR traceability recovery unavailable: '+String(error.message||error).slice(0,200));}
+          try{
+            const remote=await openIndependentBACycles(projectId,{publishedRootsOnly:true});check();
+            for(const root of remote.roots||[])evidence.push(...(root.members||[]));
+            for(const warning of remote.warnings||[])report('BR traceability recovery: '+warning);
+          }catch(error){report('Shared BR traceability recovery unavailable: '+String(error.message||error).slice(0,200));}
+          check();
+          const repaired=await order.repairMissingRoots(config,token,rows,evidence,{shouldContinue:()=>activeProject?.id===projectId&&activationEpoch===epoch,report});rows=repaired.rows;check();
+          const remaining=order.scopeIndex(rows).errors;
+          for(const [key,reason] of remaining)report('Unresolved Jira BR traceability: '+key+' — '+reason);
+          await progress('analysis','Verified '+repaired.repaired+' Jira BR traceability repairs; '+remaining.size+' unresolved');
+        }
         const missing=rows.filter(order.needsLabel),orderContext=order.planContext(rows);
         if(!missing.length)order.validatePlan(rows,[]);
         if(rows.length>500)throw Error('More than 500 Jira items; review completion order in controlled batches before retrying.');

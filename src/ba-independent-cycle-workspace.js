@@ -118,7 +118,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    if(!publisher.complete(state)||journal.projectId!==String(remoteProject.id)||journal.projectKey!==jiraKey)continue;
    for(const assignment of journal.assignments){
     const root=journal.items.find(item=>item.path===assignment.root&&item.parent===null);
-    if(root?.status==='confirmed')roots.push({id:assignment.brId,key:root.key,marker:root.marker});
+    if(root?.status==='confirmed')roots.push({id:assignment.brId,key:root.key,marker:root.marker,members:journal.items.filter(item=>item.status==='confirmed'&&item.key&&item.marker&&item.path.startsWith(assignment.root+'/')).map(item=>({key:item.key,marker:item.marker,rootKey:root.key,rootMarker:root.marker}))});
    }
   }
   const unique=roots.filter(root=>roots.filter(r=>r.id===root.id||r.key===root.key||r.marker===root.marker).length===1);

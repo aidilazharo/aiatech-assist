@@ -11,7 +11,53 @@ function done(row){return String(row.statusCategory||row.fields?.status?.statusC
 function parse(label){const m=SCOPED.exec(String(label||''));if(!m||Number(m[1])<1||m[1]!==String(Number(m[1])).padStart(3,'0'))return null;return {br:Number(m[1]),prefix:'BR-'+m[1],phase:m[2],number:Number(m[3]),suffix:m[2]+m[3]};}
 function formatPrefix(n){return 'BR-'+String(n).padStart(3,'0');}
 function compare(a,b){const x=parse(a),y=parse(b);if(!x||!y)throw Error('Invalid BR completion label.');return x.br-y.br||x.phase.charCodeAt(0)-y.phase.charCodeAt(0)||x.number-y.number;}
-function parentKeys(row){return [...new Set([row.parentKey||row.fields?.parent?.key,row.sourceStoryKey].filter(Boolean))];}
+const ROOT_LINK='atgv-br-root-';
+function rootLinks(row){return rawLabels(row).filter(l=>typeof l==='string'&&l.startsWith(ROOT_LINK)).map(l=>l.slice(ROOT_LINK.length));}
+function nativeParents(row){return [...new Set([row.parentKey||row.fields?.parent?.key,row.sourceStoryKey].filter(Boolean))];}
+function parentKeys(row){return [...new Set([...nativeParents(row),...rootLinks(row)])];}
+// Recover only exact, marker-verified publication identities. A BR number alone
+// is never evidence of ownership, and conflicting native links are not changed.
+function rootRepairPlan(rows,evidence=[]){
+ const index=scopeIndex(rows),claims=new Map(),candidates=[];
+ for(const entry of evidence){
+  const root=index.byKey.get(entry.rootKey),item=index.byKey.get(entry.key);
+  if(!root||!item||!index.groups.has(root.key)||root.key===item.key||!entry.marker||!entry.rootMarker||!rawLabels(root).includes(entry.rootMarker)||!rawLabels(item).includes(entry.marker))continue;
+  if(!claims.has(item.key))claims.set(item.key,new Set());
+  claims.get(item.key).add(root.key);
+ }
+ for(const [key,roots] of claims){
+  const item=index.byKey.get(key);
+  if(roots.size!==1||!index.errors.has(key)||nativeParents(item).length||rootLinks(item).length||index.groups.has(key))continue;
+  const rootKey=[...roots][0];
+  const claim=evidence.find(e=>e.key===key&&e.rootKey===rootKey&&rawLabels(item).includes(e.marker)&&rawLabels(index.byKey.get(rootKey)).includes(e.rootMarker));
+  candidates.push({...claim,label:ROOT_LINK+rootKey});
+ }
+ return candidates;
+}
+async function repairMissingRoots(config,token,rows,evidence,{shouldContinue=()=>true,report=()=>{},request,refresh}={}){
+ const {requestJson,baseAtlassian}=require('./clients');
+ request=request||requestJson;refresh=refresh||(()=>liveRows(config,token));
+ const repairs=rootRepairPlan(rows,evidence),site=baseAtlassian(config),auth={token,basicEmail:config.get('jira.email')},projectKey=String(config.get('jira.projectKey')||'').toUpperCase();
+ if(!repairs.length)return {rows,repaired:0};
+ const permission=await request(site+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+'&permissions=EDIT_ISSUES',auth);
+ if(permission?.permissions?.EDIT_ISSUES?.havePermission!==true){report('Automatic BR traceability repair requires Jira Edit Issues permission.');return {rows,repaired:0};}
+ const read=key=>request(site+'/rest/api/3/issue/'+encodeURIComponent(key)+'?fields=project,issuetype,parent,labels,updated,description',auth);
+ let repaired=0;
+ for(const repair of repairs){
+  if(!shouldContinue())throw Error('Project changed during BR traceability repair.');
+  const prior=rows.find(r=>r.key===repair.key);
+  try{
+   const [item,root]=await Promise.all([read(repair.key),read(repair.rootKey)]);
+   if(!shouldContinue())throw Error('Project changed during BR traceability repair.');
+   if(item.key!==repair.key||root.key!==repair.rootKey||item.fields?.project?.key!==projectKey||root.fields?.project?.key!==projectKey||item.fields?.updated!==prior.updated||item.fields?.parent?.key||rootLinks(item).length||!rootCandidate(root)||!rawLabels(item).includes(repair.marker)||!rawLabels(root).includes(repair.rootMarker))throw Error('Live Jira identity or hierarchy changed');
+   await request(site+'/rest/api/3/issue/'+encodeURIComponent(repair.key),{...auth,method:'PUT',data:{update:{labels:[{add:repair.label}]}}});
+   const checked=await read(repair.key);
+   if(checked.key!==repair.key||checked.fields?.project?.key!==projectKey||rootLinks(checked).join()!==repair.rootKey)throw Error('BR root label could not be verified');
+   repaired++;report('Verified Jira BR traceability repair: '+repair.key+' -> '+repair.rootKey);
+  }catch(error){report('BR traceability repair deferred for '+repair.key+': '+String(error.message||error).slice(0,200));}
+ }
+ return {rows:await refresh(),repaired};
+}
 function rootCandidate(row){return /^(br|business requirements?)$/i.test(String(row.type||row.fields?.issuetype?.name||''))||/^epic$/i.test(String(row.type||row.fields?.issuetype?.name||''))&&(/^\s*BR-\d+(?:\s|[:·.\-–—]|$)/i.test(row.summary||row.fields?.summary||'')||!parentKeys(row).length);}
 // Root identity is the actual Jira key, not a document-local BR identifier.
 function scopeIndex(rows){
@@ -24,7 +70,7 @@ function scopeIndex(rows){
   visiting.add(key);
   const parents=parentKeys(row),resolved=parents.map(resolve),distinct=new Set(resolved.filter(Boolean));visiting.delete(key);
   const root=parents.length&&resolved.every(Boolean)&&distinct.size===1?[...distinct][0]:null;
-  if(!root)errors.set(key,'No unambiguous Jira BR root; BA must link this item to its Business Requirement.');
+  if(!root)errors.set(key,'No unambiguous Jira BR root for '+key+'; automatic traceability repair requires verified publication evidence.');
   membership.set(key,root);return root;
  }
  for(const row of all)resolve(row.key);
@@ -232,4 +278,4 @@ async function publish(config,token,rows,proposal,shouldContinue=()=>true,depend
  if(updates.some(u=>labels(observed.get(u.key)||{}).join()!==u.label)||approved.some(d=>!rawLabels(observed.get(d.blockedKey)||{}).includes(d.label)))throw Error('Jira publication needs reconciliation. Refresh Jira.');
  validatePlan(after,[]);return updates.length;
 }
-module.exports={tracked,labels,legacyLabels,needsLabel,done,parse,compare,scopeIndex,planContext,lifecycleRank,lifecycleConflicts,directDependencies,validateDependencies,project,validatePlan,liveRows,assertReady,executionTransition,completionTransition,assertTransitionReady,publish};
+module.exports={rootRepairPlan,repairMissingRoots,tracked,labels,legacyLabels,needsLabel,done,parse,compare,scopeIndex,planContext,lifecycleRank,lifecycleConflicts,directDependencies,validateDependencies,project,validatePlan,liveRows,assertReady,executionTransition,completionTransition,assertTransitionReady,publish};
