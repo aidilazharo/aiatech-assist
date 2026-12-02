@@ -11866,7 +11866,9 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
              if(job){
                if(job.plan.brId!==brId||job.plan.registerRevision!==original.revision)throw Error('Existing deletion job no longer matches '+brId+'. Reconcile first.');
              }else {
-               const plan=await jiraOwnerBRDeletion.preflight({register:original,brId,epicKey,projectId,config,token});
+               const verifiedScope=verifiedIndependentDeletion?{actor:verifiedIndependentDeletion.actor,epicKey,keys:verifiedIndependentDeletion.allowed.get(epicKey)}:null;
+               if(verifiedScope&&!verifiedScope.keys)throw Error('Missing verified publication scope.');
+               const plan=await jiraOwnerBRDeletion.preflight({register:original,brId,epicKey,projectId,config,token,verifiedScope});
                if(plan.localOnly404){
                 const updated=await brWorkflow.write(registry,projectId,original.revision,next=>{
                  const rows=[{nodePath:brId,key:epicKey}];
@@ -11914,11 +11916,24 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
            if(existingIndex>=0)latestJobs.jobs[existingIndex]=job;else latestJobs.jobs.push(job);
            await jiraOwnerBRDeletion.saveJobs(registry,projectId,latestJobs);
            const result=await jiraOwnerBRDeletion.execute({
-             registry,projectId,job,config,token,loadRegister:()=>{if(activeProject?.id!==projectId)throw Error('Project changed during Jira deletion.');return brWorkflow.load(registry,projectId);},
+             registry,projectId,job,config,token,
+             verifiedScope:verifiedIndependentDeletion?{actor:verifiedIndependentDeletion.actor,epicKey,keys:verifiedIndependentDeletion.allowed.get(epicKey)}:null,
+             loadRegister:()=>{if(activeProject?.id!==projectId)throw Error('Project changed during Jira deletion.');return brWorkflow.load(registry,projectId);},
              finalize:async savedPlan=>{
                const current=await brWorkflow.load(registry,projectId);
                if(current.revision!==savedPlan.registerRevision)
                  throw Error('Local BR register changed; Jira deletion finished but local audit needs review.');
+               if(savedPlan.independentLocal){
+                 // The independent publication has a matching local mirror. Retire
+                 // it only after the exact verified Jira scope has been deleted.
+                 const expectedJiraKeys=[...new Set([...Object.entries(current.synced||{}),...Object.entries(current.roleTaskMappings||{})]
+                   .filter(([path,row])=>(path===brId||path.startsWith(brId+'/'))&&row?.key).map(([,row])=>row.key))];
+                 if(expectedJiraKeys.some(key=>!savedPlan.rows.some(row=>row.key===key)))throw Error('Local BR mappings changed outside the verified deletion scope.');
+                 const updated=await brWorkflow.forceDeleteBusinessRequirements(registry,projectId,current.revision,{brIds:[brId],actor:savedPlan.actorId,expectedJiraKeys,remoteDeletionJobId:job.id,preserveSourceRecords:true});
+                 expectedRevision=updated.revision;
+                 await dashboard?.webview.postMessage({type:'brUpdated',register:updated});
+                 return;
+               }
                const updated=await brWorkflow.write(registry,projectId,current.revision,next=>{
                  // Remove only this orphaned BR's verified local Jira mappings.
                  // Preserve Confluence links, uploaded originals and unrelated BRs.

@@ -30,8 +30,14 @@ function assertSelection({brId,epicKey,projectKey}){
  if(!isBrId(id)||!jiraKeyMatch(key,project))throw Error('The selected Jira-only BR has an invalid project, Epic, or BR identifier.');
  return {id,key,project};
 }
-function assertNotLocallyOwned(register,id,keys){
- if((register.brs||[]).some(row=>row.id===id))throw Error('This BR already exists locally. Use the approved Delete Everywhere workflow instead.');
+// A verified independent publication may also have an exact local BR mirror.
+ // Only a fresh host-verified publication scope can authorize this exception.
+function assertNotLocallyOwned(register,id,keys,verifiedScope=null){
+ if((register.brs||[]).some(row=>row.id===id)){
+  if(!verifiedScope)throw Error('This BR already exists locally. Use the approved Delete Everywhere workflow instead.');
+  if(register.synced?.[id]?.key!==verifiedScope.epicKey||!verifiedScope.keys.has(verifiedScope.epicKey)||keys.some(key=>!verifiedScope.keys.has(key)))
+   throw Error('Local BR does not match the verified independent publication scope.');
+ }
  if((register.deletedRequirements||[]).some(row=>row.id===id))throw Error('The BR has existing local deletion history. Reconcile that history before deleting Jira records.');
  // A reset may preserve the selected orphan's Jira mapping but lose its BR
  // source row. Such mappings are eligible only when every mapped issue still
@@ -120,24 +126,37 @@ async function discover(config,token,epicKey,project,{request=requestJson,read=r
  }
  return rows.sort((a,b)=>b.depth-a.depth||a.key.localeCompare(b.key));
 }
-async function preflight({register,brId,epicKey,projectId,config,token,request=requestJson,read=readIssue}){
+async function preflight({register,brId,epicKey,projectId,config,token,request=requestJson,read=readIssue,verifiedScope=null}){
  const identity=await getIdentity(config,token,request);
  const {id,key,project}=assertSelection({brId,epicKey,projectKey:identity.project});
  // Do not prematurely reject this orphan's own child mappings. Verify the
  // complete approved Jira hierarchy first and compare every stored mapping.
  const root=await readOrAbsent(()=>read(config,token,key,request),key);
- if(!root){
+ const local=(register.brs||[]).some(row=>row.id===id);
+ if(verifiedScope&&(verifiedScope.actor!==identity.accountId||verifiedScope.epicKey!==key||!verifiedScope.keys.has(key)))throw Error('Verified independent deletion identity changed.');
+ if(!root&&!(local&&verifiedScope)){
   if((register.brs||[]).some(row=>row.id===id))throw Error('This BR already exists locally. Use Delete Everywhere.');
   if([...Object.entries(register.synced||{}),...Object.entries(register.roleTaskMappings||{})].some(([p,r])=>!belongs(p,id)&&r?.key===key))throw Error('Jira issue is mapped to another BR.');
   if(Object.keys(register.pending||{}).some(p=>belongs(p,id))||Object.keys(register.roleTaskPending||{}).some(p=>belongs(p,id)))throw Error('Pending Jira operations must be reconciled first.');
   return {kind:'creator-reporter-jira-only-br',localOnly404:true,projectId,brId:id,epicKey:key,projectKey:project,site:identity.site,actorId:identity.accountId,registerRevision:register.revision,rows:[{key,parentKey:'',depth:0,absent404:true}]};
  }
- const eligible=assertEpic(root,key,project,id,identity.accountId);
- const rows=await discover(config,token,key,project,{request,read});
- assertNotLocallyOwned(register,id,rows.map(r=>r.key));
+ const eligible=root?assertEpic(root,key,project,id,identity.accountId):{match:'Verified publication owner (Jira unavailable)'};
+ const rows=root?await discover(config,token,key,project,{request,read}):[{key,parentKey:'',depth:0,absent404:true}];
+ if(local&&verifiedScope){
+  // Retain explicitly verified missing journal members in the deletion plan.
+  // A visible member absent from the discovered hierarchy must block deletion.
+  const known=new Set(rows.map(row=>row.key));
+  for(const missing of verifiedScope.keys){
+   if(known.has(missing))continue;
+   if(!jiraKeyMatch(validIssueKey(missing),project))throw Error('Verified publication contains a cross-project key.');
+   if(await readOrAbsent(()=>read(config,token,missing,request),missing))throw Error('Published Jira issue is outside the verified live hierarchy: '+missing);
+   rows.unshift({key:missing,parentKey:'',depth:1,absent404:true,summary:missing,status:'Unavailable (404)'});
+  }
+ }
+ assertNotLocallyOwned(register,id,rows.map(r=>r.key),verifiedScope);
  const plan={schema:1,kind:'creator-reporter-jira-only-br',projectId,brId:id,epicKey:key,
   projectKey:project,site:identity.site,actorId:identity.accountId,eligibility:eligible,
-  registerRevision:register.revision,rows,createdAt:now()};
+  registerRevision:register.revision,rows,createdAt:now(),...(local&&verifiedScope?{independentLocal:true}:{})};
  plan.fingerprint=sha({projectId,id,key,actorId:identity.accountId,rows:rows.map(r=>[r.key,r.parentKey,r.issueId,r.fingerprint,r.updated])});
  return plan;
 }
@@ -151,7 +170,7 @@ function preview(plan,job){
   'Epic: '+plan.epicKey,'Verified matching Jira field: '+plan.eligibility.match,
   'Signed-in Atlassian Account ID: '+plan.actorId,
   'Jira issues: '+plan.rows.length+' (remaining: '+pending+')',
-  'Original local BR documents and Confluence pages are NOT deleted in this operation.',
+  plan.independentLocal?'The exact local BR register entry will be removed; original uploaded documents and Confluence pages are preserved.':'Original local BR documents and Confluence pages are NOT deleted in this operation.',
   'Epic descendants are ordered deepest-first. The full list below is authoritative.',
   '',
   '| Key | Type | Summary | Parent | Status |',
@@ -161,7 +180,7 @@ function preview(plan,job){
  const sample=plan.rows.slice(0,8).map(x=>x.key).join(', ');
  const summary=['DELETE JIRA-ONLY BR — PERMANENT AND IRREVERSIBLE',
   'BR: '+plan.brId+' · Epic: '+plan.epicKey,
-  'Verified on Epic: '+plan.eligibility.match+' account ID matches your signed-in Jira account.',
+  plan.independentLocal&&plan.eligibility.match.startsWith('Verified publication')?'Verified publication owner; Jira issues are unavailable.':'Verified on Epic: '+plan.eligibility.match+' account ID matches your signed-in Jira account.',
   'Jira issues: '+plan.rows.length+' ('+pending+' remaining).',
   'First keys: '+sample+(plan.rows.length>8?' … +'+(plan.rows.length-8)+' more':''),
   'Every parent/child relationship is checked before deletion.',
@@ -202,7 +221,7 @@ function assertCurrentRow(plan,row,issue,deleted){
  if(String(f.updated||'')!==row.updated&&!hasDeletedChildren)
   throw Error('Jira '+row.key+' has changed since the deletion preview.');
 }
-async function execute({registry,projectId,job,config,token,loadRegister,finalize,request=requestJson,read=readIssue,onProgress=async()=>{}}){
+async function execute({registry,projectId,job,config,token,loadRegister,finalize,request=requestJson,read=readIssue,onProgress=async()=>{},verifiedScope=null}){
  const state=await readJobs(registry,projectId),saved=state.jobs.find(x=>x.id===job.id);
  if(!saved||saved.kind!=='creator-reporter-jira-only-br')throw Error('Deletion job was not found. Review the plan again.');
  if(saved.status==='completed')return saved;
@@ -220,7 +239,9 @@ async function execute({registry,projectId,job,config,token,loadRegister,finaliz
    throw Error('Jira account or project changed since deletion approval.');
   const current=await loadRegister();
   if(current.revision!==plan.registerRevision)throw Error('Local BR register changed. Review the deletion again.');
-  assertNotLocallyOwned(current,plan.brId,plan.rows.map(r=>r.key));
+  if(plan.independentLocal&&(!verifiedScope||verifiedScope.actor!==identity.accountId||verifiedScope.epicKey!==plan.epicKey||plan.rows.some(row=>!verifiedScope.keys.has(row.key))))
+   throw Error('Fresh verified independent publication scope required to resume deletion.');
+  assertNotLocallyOwned(current,plan.brId,plan.rows.map(r=>r.key),plan.independentLocal?verifiedScope:null);
   const epic=await readOrAbsent(()=>read(config,token,plan.epicKey,request),plan.epicKey);
   if(epic)assertEpic(epic,plan.epicKey,plan.projectKey,plan.brId,identity.accountId);
   return {...identity,epicVisible:!!epic};

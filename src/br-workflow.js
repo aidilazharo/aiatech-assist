@@ -558,7 +558,7 @@ async function forceDeleteBusinessRequirement(registry,id,revision,{brId,actor='
  return forceDeleteBusinessRequirements(registry,id,revision,{brIds:[brId],actor,expectedJiraKeys,remoteDeletionJobId});
 }
 // Delete an explicitly reviewed set in one register transaction.
-async function forceDeleteBusinessRequirements(registry,id,revision,{brIds,actor='Business Analyst',expectedJiraKeys,remoteDeletionJobId=''}={}){
+async function forceDeleteBusinessRequirements(registry,id,revision,{brIds,actor='Business Analyst',expectedJiraKeys,remoteDeletionJobId='',preserveSourceRecords=false}={}){
  const ids=[...new Set(Array.isArray(brIds)?brIds:[])].sort();
  if(!ids.length||ids.length>100||ids.some(brId=>!/^BR-[0-9]+$/.test(String(brId||''))))throw Error('Invalid BR identifiers.');
  if(!Array.isArray(expectedJiraKeys))throw Error('Confirm the linked Jira issue list before deleting this BR.');
@@ -566,7 +566,7 @@ async function forceDeleteBusinessRequirements(registry,id,revision,{brIds,actor
   if(ids.some(brId=>!next.brs.some(item=>item.id===brId)))throw Error('Business Requirement no longer exists. Refresh and retry.');
   const actual=[...new Set([...Object.entries(next.synced||{}),...Object.entries(next.roleTaskMappings||{})].filter(([key,item])=>ids.some(brId=>key===brId||key.startsWith(brId+'/'))&&item?.key).map(([,item])=>item.key))].sort();
   if(JSON.stringify(actual)!==JSON.stringify([...new Set(expectedJiraKeys)].sort()))throw Error('Linked Jira issues changed. Refresh and confirm deletion again.');
-  const exclusive=exclusiveBRSourceEntries(next,ids);
+  const exclusive=preserveSourceRecords?[]:exclusiveBRSourceEntries(next,ids);
   deleteBRRecords(next,ids,{actor,reason:'Published BR force-deleted explicitly',remoteDeletionJobId});
   if(!next.sourceDocuments.length&&!next.brs.some(br=>!br.archivedFromRestart&&br.status!=='retired'))next.restartPending=false;
   if(exclusive.length){

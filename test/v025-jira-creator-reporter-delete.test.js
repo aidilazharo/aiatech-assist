@@ -203,3 +203,31 @@ test('document group deletion routes local BRs and only proceeds to Jira-only af
  await assert.rejects(run([local,orphan],{jobs:[{status:'partial',plan:{epicKey:orphan.jiraKey}}]}),/Resume unfinished Jira-only deletion jobs/);
  assert.deepEqual(await run([local],{internal:{}}),{result:[local],calls:[]});
 });
+
+test('verified independent publication can delete an exact local mirror without weakening ordinary Jira-only protection',async t=>{
+ const h=harness(),reg={...register(),brs:[{id:brId}],synced:{[brId]:{key:epicKey},[brId+'/story']:{key:'TC-835'}}};
+ const verifiedScope={actor:h.actor,epicKey,keys:new Set(h.map.keys())};
+ const opts={register:reg,brId,epicKey,projectId,config,token:'token',request:h.request,read:h.read};
+ await assert.rejects(deletion.preflight(opts),/exists locally/);
+ await assert.rejects(deletion.preflight({...opts,verifiedScope:{...verifiedScope,actor:'other'}}),/identity changed/);
+ await assert.rejects(deletion.preflight({...opts,register:{...reg,synced:{[brId]:{key:'TC-999'}}},verifiedScope}),/does not match/);
+ await assert.rejects(deletion.preflight({...opts,verifiedScope:{...verifiedScope,keys:new Set([epicKey])}}),/does not match/);
+ const p=await deletion.preflight({...opts,verifiedScope});
+ assert.equal(p.independentLocal,true);
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-independent-local-delete-'));
+ t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+ const registry={fileFor:()=>path.join(dir,'project.json')},job=deletion.createJob(p);
+ await deletion.saveJobs(registry,projectId,{schema:1,jobs:[job]});
+ const execute={registry,projectId,job,config,token:'token',request:h.request,read:h.read,loadRegister:async()=>reg,finalize:async()=>{}};
+ await assert.rejects(deletion.execute(execute),/Fresh verified independent publication scope/);
+ assert.equal(h.deleted.length,0);
+ const result=await deletion.execute({...execute,verifiedScope});
+ assert.equal(result.status,'completed');
+ assert.deepEqual(h.deleted,['TC-837','TC-836','TC-835','TC-834']);
+});
+test('verified local mirror with all journal issues unavailable can be reconciled without remote DELETE',async()=>{
+ const h=harness(),keys=new Set(h.map.keys());h.map.clear();
+ const reg={...register(),brs:[{id:brId}],synced:{[brId]:{key:epicKey},[brId+'/story']:{key:'TC-835'}}};
+ const p=await deletion.preflight({register:reg,brId,epicKey,projectId,config,token:'token',request:h.request,read:h.read,verifiedScope:{actor:h.actor,epicKey,keys}});
+ assert.equal(p.independentLocal,true);assert.equal(p.rows.length,4);assert.ok(p.rows.every(row=>row.absent404));assert.equal(h.deleted.length,0);
+});
