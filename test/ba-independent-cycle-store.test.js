@@ -317,3 +317,21 @@ test('automatic empty BR cleanup archives only untouched owned records and prese
  assert.equal((await a.read(started.pageId)).state.archivedAt,undefined);
  assert.equal((await a.read(uploading.pageId)).state.archivedAt,undefined);
 });
+
+test('local preparation synchronizes in one version-checked write and cannot approve publication',async()=>{
+ const {store}=fixture(),a=store('a'),b=store('b');
+ let row=await a.create();row=await a.attach(row.pageId,row.revision,'source.pdf',bytes);
+ const base=row.revision,sourceChecksum=row.state.source.checksum;
+ const actions=[{action:'discovery',payload:{answers}},{action:'review',payload:{text:'Reviewed source.'}},{action:'complete-ai-review',payload:{}},{action:'generate',payload:{requirements:[requirement]}}];
+ const payload={sourceChecksum,actions,preparePlan:false};
+ await assert.rejects(b.syncPreparation(row.pageId,base,payload,'b'),/Read-only/);
+ await assert.rejects(a.syncPreparation(row.pageId,base,{...payload,actions:[{action:'archive',payload:{}}]},'a'),/action order/);
+ assert.equal((await a.read(row.pageId)).revision,base);
+ const saved=await a.syncPreparation(row.pageId,base,payload,'a');
+ assert.equal(saved.revision,base+1);
+ assert.equal(saved.state.requirements.length,1);
+ assert.equal(saved.state.review.confirmed,true);
+ assert.ok(!saved.state.jiraPlanApproval&&!saved.state.publicationJournal);
+ await assert.rejects(a.syncPreparation(row.pageId,base,payload,'a'),/Remote BR changed/);
+ assert.equal((await a.read(row.pageId)).revision,base+1);
+});
