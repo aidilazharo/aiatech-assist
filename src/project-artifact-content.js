@@ -7,8 +7,9 @@ const path=require('node:path');
 const crypto=require('node:crypto');
 const {withLock}=require('./file-lock');
 const artifacts=require('./project-artifacts');
+const sourceArtifacts=require('./project-source-artifacts');
 const MAX_FILE=40*1024*1024,MAX_TOTAL=500*1024*1024,MAX_FILES=2500;
-const allowed=new Set(['.pdf','.docx','.doc','.pptx','.ppt','.xlsx','.xls','.csv','.txt','.md','.rst','.mdx','.json','.jsonl','.html','.htm','.css','.js','.jsx','.ts','.tsx','.svg','.png','.jpg','.jpeg','.webp','.drawio','.mmd','.puml','.xml','.yaml','.yml','.sql','.odt','.ods','.odp']);
+const allowed=new Set(['.pdf','.docx','.doc','.pptx','.ppt','.xlsx','.xls','.csv','.txt','.md','.rst','.mdx','.json','.jsonl','.html','.htm','.css','.js','.jsx','.ts','.tsx','.svg','.png','.jpg','.jpeg','.webp','.drawio','.mmd','.puml','.xml','.yaml','.yml','.sql','.odt','.ods','.odp','.gif','.bmp','.tif','.tiff','.emf','.wmf','.log','.mermaid','.plantuml','.mjs','.cjs','.py','.java','.cs','.kt','.swift','.vue']);
 const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
 const st=p=>fs.lstat(p).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
 function safePart(s){return typeof s==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,179}$/.test(s)&&!/\.(?:env|pem|key|p12|pfx)$/i.test(s)&&!/^(?:credentials?|secrets?|tokens?|passwords?|auth(?:entication)?)(?:[._-]|$)/i.test(s);}
@@ -29,6 +30,9 @@ async function atomic(file,bytes){
 // Enumerate only known project document stores. Source type is based on the
 // owning store, not the contents of an AI-generated or uploaded document.
 function classify(rel){
+ if(/^unified-artifacts\/development\//.test(rel))return {kind:'generated',role:'software-developer'};
+ if(/^unified-artifacts\/current\/roles\/([a-z-]+)\//.test(rel))return {kind:'generated',role:artifacts.roleId(rel.split('/')[3])};
+ if(/^unified-artifacts\/current\//.test(rel))return {kind:'generated',role:'shared'};
  if(/^documents\/requirements\/sources\//.test(rel))return {kind:'reference',role:'business-analyst'};
  if(/^documents\/jira-designs\/[^/]+\/(?:reference(?:-|\.json$)|image-|images\.json$)/.test(rel))return {kind:'reference',role:'ux-designer'};
  if(/^documents\/(?:jira-designs|project-prototype|designs)\//.test(rel))return {kind:'generated',role:'ux-designer'};
@@ -56,6 +60,8 @@ async function refresh(root){
     if(++count>MAX_FILES||current.size>MAX_FILE||(total+=current.size)>MAX_TOTAL)throw Error('Artifact content snapshot exceeds safe limits; previous snapshot retained.');
     const bytes=await fs.readFile(file);if(bytes.length!==current.size)throw Error('Artifact changed during snapshot; retry.');
     const info=classify(relative);
+    // Materialize original BR document visuals separately, keyed by the source byte digest.
+    if(/^documents\/requirements\/sources\/[a-f0-9]{64}\.(?:pdf|docx|xlsx)$/i.test(relative))await sourceArtifacts.saveSource(root,{bytes,name:item.name});
     const dest=info.kind==='reference'?'references/'+info.role+'/'+relative:'generated/'+info.role+'/'+relative;
     const directory=await checked(staging,path.posix.dirname(dest),true);
     await atomic(path.join(directory,path.posix.basename(dest)),bytes);
@@ -63,7 +69,7 @@ async function refresh(root){
    }
   };
   try{
-   for(const name of ['documents','approved-brs']){
+   for(const name of ['documents','approved-brs','unified-artifacts/current','unified-artifacts/development']){
     const folder=await checked(root,name);if(folder)await walk(folder,name);
    }
    const manifest={schema:1,projectId:path.basename(root),generatedAt:new Date().toISOString(),files:entries,note:'Local copies, not independent approvals. Uploaded originals are reference data. Generated files may be drafts, placeholders, manual or AI-authored. Verify the canonical revision and permission before using.'};
