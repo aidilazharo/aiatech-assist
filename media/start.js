@@ -1455,9 +1455,15 @@ function renderProjectArtifacts(){
   name.append(title,detail);row.append(name);
   cell(row,item.category);cell(row,item.bytes<1024?item.bytes+' B':item.bytes<1048576?(item.bytes/1024).toFixed(1)+' KB':(item.bytes/1048576).toFixed(1)+' MB');
   cell(row,new Date(item.modified).toLocaleString());
-  const actions=document.createElement('td');
+  const actions=document.createElement('td');actions.className='project-artifact-actions-cell';
+  const actionGroup=document.createElement('div');actionGroup.className='project-artifact-actions';
   for(const [label,command] of [['Preview','projectArtifactPreview'],['Open','projectArtifactOpen']]){
-   const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent=label;
+   const button=document.createElement('button');button.type='button';button.className='secondary project-artifact-icon';button.dataset.noActionIcon='true';button.title=label;button.setAttribute('aria-label',label+' '+item.name);
+   const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg');
+   icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('fill','none');icon.setAttribute('stroke','currentColor');icon.setAttribute('stroke-width','1.8');icon.setAttribute('stroke-linecap','round');icon.setAttribute('stroke-linejoin','round');icon.setAttribute('aria-hidden','true');
+   const shape=document.createElementNS(ns,'path');
+   shape.setAttribute('d',label==='Preview'?'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0':'M13 5h6v6m0-6-9 9M19 13v6H5V5h6');
+   icon.append(shape);button.append(icon);
    button.addEventListener('click',()=>{
     if(view!=='artifacts'||!activeId)return;
     if(command==='projectArtifactPreview'){
@@ -1465,9 +1471,9 @@ function renderProjectArtifacts(){
      $('projectArtifactPreview').scrollIntoView({block:'nearest'});
     }
     send(command,{projectId:activeId,path:item.path,requestId:++projectArtifactPreviewRequest});
-   });actions.append(button,document.createTextNode(' '));
+   });actionGroup.append(button);
   }
-  row.append(actions);body.append(row);
+  actions.append(actionGroup);row.append(actions);body.append(row);
  }
  $('projectArtifactsStatus').textContent=rows.length+' artifact(s)'+(projectArtifactTruncated?' · Scan limit reached; narrow the project artifact collection.':'')+(!rows.length?' · No matching files.':'');
  $('projectArtifactsPage').textContent=(projectArtifactPage+1)+' / '+pages;
