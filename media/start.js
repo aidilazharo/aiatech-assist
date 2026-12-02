@@ -3457,6 +3457,11 @@ function renderSharedBrProgress(id,root,rows,incomplete){
 }
 function roleBrReady(task){return task.completionBlocked===false&&!['Completed','Cancelled'].includes(uxTicketState(task));}
 function roleBrReservable(task){return task.roleMappingVerified===true&&task.publishedSnapshotReady!==false&&(task.mine||task.unassigned)&&uxTicketState(task)!=='Cancelled'&&(uxTicketState(task)==='Completed'?task.mine:task.completionBlocked===false||task.completionBlocked===true&&(task.completionWaitingDependencies||[]).length>0&&(task.completionBlockers||[]).length>0&&(task.completionBlockers||[]).every(reason=>String(reason).startsWith('Prerequisites must be completed: ')));}
+// A BR is available only if its verified role scope can be reserved and some work is ready.
+function roleBrAvailable(root,role,rows){
+ const scope=root?.roleScopes?.[role],tasks=roleTaskScope(root,role,rows);
+ return !!scope?.count&&(scope.mine||scope.available)&&tasks.length===scope.count&&tasks.every(roleBrReservable)&&tasks.some(roleBrReady);
+}
 function developerPartialScope(){const root=roleJiraItems.find(row=>row.brRoot&&row.brId===developerBrSelected),tasks=roleTaskScope(root,'software-developer',roleJiraItems);return tasks.some(task=>uxTicketState(task)!=='Completed'&&task.completionBlocked===true&&!roleBrInternalWait(task,tasks));}
 let developerPartialKey='',developerPartialBr='',developerPartialPending=false;
 const roleBrSelections=new Map(),roleBrStarts=new Set(),roleBrMessages=new Map();
@@ -3467,8 +3472,8 @@ function renderRoleBrPicker(rows=roleJiraItems,incomplete=roleJiraIncomplete){
  const generic=!!selectedRole&&!['business-analyst','ux-designer','software-developer'].includes(selectedRole);
  panel.classList.toggle('hidden',!generic);panel.hidden=!generic;if(!generic)return;
  const context=roleBrContext(),current=roleJiraProject===activeId&&roleJiraRole===selectedRole&&roleJiraLoaded&&!roleJiraLoading;
- const groups=current?rows.filter(row=>row.brRoot&&row.roleScopes?.[selectedRole]?.count>0):[];
- const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent=current?'Select a Business Requirement':'Loading Business Requirements…';
+ const groups=current&&!incomplete?rows.filter(row=>row.brRoot&&roleBrAvailable(row,selectedRole,rows)):[];
+ const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent=current?(groups.length?'Select a Business Requirement':'No available Business Requirements'):'Loading Business Requirements…';
  select.replaceChildren(placeholder);
  for(const root of groups){
   const option=document.createElement('option');option.value=root.key;option.textContent=root.brId+' · '+String(root.summary||'Business Requirement').replace(/^BR-\d+\s*(?:[·:–—-]\s*)?/i,'');select.append(option);
@@ -3578,14 +3583,17 @@ function renderUxTickets(rows){
   const verified=!!scope?.count&&(scope.mine||scope.available)&&scoped.length===scope.count&&scoped.every(item=>item.roleMappingVerified!==false&&item.publishedSnapshotReady!==false&&(item.mine||item.unassigned));
   const completed=verified&&scoped.every(item=>uxTicketState(item)==='Completed');
   const blocked=!verified||scoped.some(item=>uxTicketState(item)!=='Completed'&&(item.completionBlocked!==false&&!roleBrInternalWait(item,scoped)||uxTicketState(item)==='Cancelled'));
-  const state=completed?'Completed':blocked?'Blocked':scoped.some(item=>uxTicketState(item)==='In Progress')||uxPipelineBusy&&previous===root.key?'In Progress':'Ready';
+  const active=uxPipelineBusy&&previous===root.key;
+  if(!active&&(roleJiraIncomplete||completed||blocked||!roleBrAvailable(root,'ux-designer',rows)))continue;
+  const state=completed?'Completed':blocked?'Blocked':scoped.some(item=>uxTicketState(item)==='In Progress')||active?'In Progress':'Ready';
   const option=document.createElement('option');option.value=root.key;
   const label=br.id+' · '+String(br.approvedContent?.title||br.title||'Untitled requirement').replace(/^BR-\d+\s*(?:[·:–—-]\s*)?/i,'');
   option.textContent=label;option.dataset.label=label;option.dataset.state=state;
   const prerequisites=uxPrerequisiteText(scoped,rows);
   option.title=prerequisites.join('\n')||(!verified?'UI/UX assignment or published BR mapping incomplete':'');
-  option.disabled=blocked&&!completed;picker.append(option);if(!option.disabled)ready.push(root);
+  option.disabled=blocked&&!completed&&!active;picker.append(option);if(!option.disabled)ready.push(root);
  }
+ if(!ready.length)placeholder.textContent='No available Business Requirements';
  uxSelectedKey=ready.some(item=>item.key===previous)?previous:(ready.find(item=>picker.options&&Array.from(picker.options).some(o=>o.value===item.key&&o.dataset.state!=='Completed'))||ready[0])?.key||'';picker.value=uxSelectedKey;
  if(!uxSelectedKey){uxPipeline=null;uxDrafts={wireframe:null,mockup:null};setUxStatus(developerBrSyncWarnings.length?developerBrSyncWarnings.join(' · '):mine.length?'Assigned UI/UX tasks found. Review prerequisites or refresh Jira.':available.length?'Available UI/UX tasks will be assigned when generation starts, once prerequisites are ready.':'No eligible UI/UX tasks found in this project.');$('uxDesignVersionInfo').replaceChildren();$('uxReferenceInfo').textContent='';$('uxReferencePreview').replaceChildren();$('uxReferencePreview').classList.add('hidden');$('uxDesignFramework').value=uxFramework||'';showUxBuilder();renderUxActions();send('uxFrameworkRead',{key:''});return;}
  if(previous!==uxSelectedKey){uxPipeline=null;uxReferenceAvailable=false;uxDrafts={wireframe:null,mockup:null};uxFramework='';$('uxDesignFramework').value=uxFramework;showUxBuilder();}
@@ -4210,12 +4218,14 @@ function renderDeveloperBrChoices(){
  const select=$('developerBrSelect');if(!select)return;
  if(developerBrProjectId!==activeId){developerBrProjectId=activeId;developerBrSelected='';resetDeveloperBr();}
  const currentInventory=roleJiraLoaded&&roleJiraProject===activeId&&roleJiraRole==='software-developer';
- const eligible=developerEligibleBRs(roleBrState||brState,currentInventory?roleJiraItems:[]);
- const waiting=currentInventory?roleJiraItems.filter(item=>item.brRoot&&item.roleScopes?.['software-developer']?.mine&&!eligible.some(br=>br.id===item.brId)):[];
- const missing=currentInventory&&roleJiraItems.some(item=>item.mine&&/^(task|subtask|sub-task|sub task)$/i.test(item.type||item.issueType||'')&&!item.taskRole);
- const unresolved=currentInventory?developerAssignedMine.filter(item=>!eligible.some(br=>br.id===item.brId)):[];
- const available=currentInventory?roleJiraItems.filter(item=>item.taskRole==='software-developer'&&item.unassigned&&!item.brRoot):[];
- const emptyText=!currentInventory?'Loading Jira tasks and published BRs':missing||developerAssignedMine.length?'Assigned tasks found — recovering published BR snapshot':available.length?'Available Developer tasks — select a ready BR to start':'No eligible Developer tasks found in this project';
+ const activeSelection=developerBrBusy||developerBrServerBusy||developerBrAssignmentBusy||developerPartialPending||developerAiBusy||developerBrDone;
+ const eligible=developerEligibleBRs(roleBrState||brState,currentInventory?roleJiraItems:[]).filter(br=>{
+  if(developerBrStatusOf(br)==='cancelled')return false;
+  if(activeSelection&&br.id===developerBrSelected)return true;
+  const root=roleJiraItems.find(item=>item.brRoot&&item.brId===br.id);
+  return !roleJiraIncomplete&&roleBrAvailable(root,'software-developer',roleJiraItems);
+ });
+ const emptyText=currentInventory?'No available Business Requirements':'Loading Business Requirements…';
  const previous=developerBrSelected;
  select.replaceChildren();
  const prompt=document.createElement('option');prompt.value='';prompt.textContent=eligible.length?'Select approved Business Requirement':emptyText;select.append(prompt);
@@ -4223,17 +4233,6 @@ function renderDeveloperBrChoices(){
   const status=developerBrStatusOf(br),option=document.createElement('option');option.value=br.id;
   option.textContent=br.id+' · '+String(br.approvedContent?.title||br.title||'Untitled requirement').replace(/^BR-\d+\s*(?:[·:–—-]\s*)?/i,'');
   option.disabled=status==='cancelled';select.append(option);
- }
- // Only known BR roots can appear in the BR picker; task keys are never options.
- const pendingIds=new Set([...waiting,...available,...unresolved].map(item=>item.brId).filter(Boolean));
- for(const id of pendingIds){
-  if(eligible.some(br=>br.id===id))continue;
-  const root=roleJiraItems.find(item=>item.brRoot&&item.brId===id);
-  if(!root)continue;
-  const br=(roleBrState||brState)?.brs?.find(item=>item.id===id);
-  const option=document.createElement('option');option.value='waiting:'+id;
-  option.textContent=id+' · '+String(br?.approvedContent?.title||br?.title||root.summary||'Untitled requirement').replace(/^BR-\d+\s*(?:[·:–—-]\s*)?/i,'');
-  option.disabled=true;select.append(option);
  }
  developerBrSelected=eligible.some(br=>br.id===previous)?previous:'';
  select.value=developerBrSelected;
