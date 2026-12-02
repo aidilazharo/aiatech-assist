@@ -3392,8 +3392,8 @@ async function prepareOpeningProjectRepository(project,{offline=false}={}){
   throw Error('Configure a valid GitHub owner and Project Repository on the Start screen.');
  if(config.get('github.apiUrl')!=='https://api.github.com')throw Error('Project repository setup requires github.com.');
  const identity=(owner+'/'+name).toLowerCase();
- const reserved=[...Object.values(startupSetup.RELEASES),librarySourceFallback.FALLBACK,'https://github.com/aidilazharo/aiatech-assist'];
- if(reserved.some(url=>String(url).replace(/^https:\/\/github\.com\//i,'').replace(/\.git$/i,'').toLowerCase()===identity))
+ const reserved=[...releaseUpdater.RELEASE_REPOSITORIES,...libraryReleaseUpdater.RELEASE_REPOSITORIES];
+ if(reserved.some(repo=>repo.toLowerCase()===identity))
   throw Error('Select a project repository distinct from the ATGV extension and SDLC Library.');
  const projectRoot=await fs.realpath(path.dirname(registry.fileFor(project.id)));
  const parent=path.join(projectRoot,'repository');
@@ -3478,7 +3478,7 @@ async function initializeOpeningProject(){
   }
   await ensureWorkspaceLibrary(getWorkspace().uri.fsPath);
   await scaffoldProject(getWorkspace().uri.fsPath,project);
-  await prepareOpeningProjectRepository(project);
+  await prepareOpeningProjectRepository(project,{offline:openingOffline});
   openingFlow.candidate=project;
   openingFlow.initialized();
   return `Initialized projects/${project.id}/ with SDLC workflows, templates, documents and project repository. Existing authored files were preserved.`;

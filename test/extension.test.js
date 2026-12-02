@@ -30,7 +30,7 @@ test('ATGV lifecycle commands and project dashboard save defaults and overrides'
     TreeItem:class{constructor(label,c){this.label=label;this.collapsibleState=c;}},
     TreeItemCollapsibleState:{None:0,Expanded:2},EventEmitter:class{event=()=>({dispose(){}});fire(){}},ThemeIcon:class{constructor(id){this.id=id;}},
     Uri:{joinPath(u,...parts){return uri(path.join(u.fsPath,...parts));},file:uri,parse:uri},ViewColumn:{One:1},ProgressLocation:{Notification:1},
-    workspace:{workspaceFolders:[{uri:uri(root)}],getConfiguration(){return {get:(key,fallback)=>fallback};},onDidChangeWorkspaceFolders(){return {dispose(){}};}},
+    workspace:{isTrusted:false,workspaceFolders:[{uri:uri(root)}],getConfiguration(){return {get:(key,fallback)=>fallback};},onDidChangeWorkspaceFolders(){return {dispose(){}};}},
     commands:{registerCommand(name,fn){commands.set(name,fn);return {dispose(){}};},async executeCommand(){return true;}},
     window:{registerTreeDataProvider(){return {dispose(){}};},createOutputChannel(){return {appendLine(){},show(){},dispose(){}};},
       createWebviewPanel(viewType,title,viewColumn,options){panel={viewType,title,options,reveal(){},onDidDispose(){return {dispose(){}};},webview:{set html(value){this._html=value;queueMicrotask(()=>handler?.({command:'webviewReady',coreStylesLoaded:true}));},get html(){return this._html;},cspSource:'vscode-resource:',asWebviewUri:u=>u.fsPath,postMessage:async m=>{messages.push(m);if(m.type==='hostDialogRequest')queueMicrotask(()=>handler?.({command:'hostDialogResponse',requestId:m.requestId,accepted:confirmation!==undefined,value:m.dialogType==='input'?answer:confirmation}));return true;},onDidReceiveMessage:fn=>{handler=fn;return {dispose(){}};}}};return panel;},
@@ -41,6 +41,22 @@ test('ATGV lifecycle commands and project dashboard save defaults and overrides'
   const orig=Module._load,originalFetch=global.fetch;
   const resetGit=require('../src/developer-git'),resetCatalog=require('../src/github-sdlc-catalog');
   const originalClone=resetGit.cloneConfigured,originalCatalogSync=resetCatalog.syncGitWorkspace;
+  const originalRepository=resetGit.repository;
+  const checkouts=new Map(),openingClones=[];
+  async function mockCheckout(parent,owner,name,branch){
+    const target=path.join(parent,name);
+    await fs.mkdir(target,{recursive:true});
+    await fs.writeFile(path.join(target,'local-work.txt'),'fixture checkout contents');
+    const checkout={root:target,remote:`https://github.com/${owner}/${name}.git`,branch};
+    checkouts.set(target,checkout);
+    return checkout;
+  }
+  t.mock.method(resetGit,'repository',async folder=>checkouts.get(folder)||originalRepository(folder));
+  resetGit.cloneConfigured=async(parent,owner,name,branch,options)=>{
+    openingClones.push({parent,owner,name,branch});
+    assert.equal(options.allowExistingEmpty,true);
+    return mockCheckout(parent,owner,name,branch);
+  };
   // Start verifies Library sources for vendor assets and update checks. Keep
   // those lookups offline so this fixture can assert project API traffic.
   t.mock.method(resetCatalog,'remoteVersion',async()=>{throw Error('Simulated Library source outage');});
@@ -151,8 +167,12 @@ test('ATGV lifecycle commands and project dashboard save defaults and overrides'
     handler({command:'openingTest'});
     await until(()=>messages.some(m=>m.type==='state'&&m.opening?.phase==='tested'));
     assert.equal(await fs.readdir(root).then(a=>a.includes('projects')),false,'Testing must not create files');
+    fake.workspace.isTrusted=true; // The user grants workspace trust before preparing a Git checkout.
     handler({command:'openingInitialize'});
     await until(()=>messages.some(m=>m.type==='state'&&m.opening?.phase==='initialized'));
+    const financeRepositoryParent=path.join(root,'projects','finance-knowledge','repository');
+    assert.deepEqual(openingClones,[{parent:financeRepositoryParent,owner:'aia-org',name:'shared-docs',branch:'main'}]);
+    assert.equal(workspaceState.get('atgvAssist.localRepo.finance-knowledge'),path.join(financeRepositoryParent,'shared-docs'));
     assert.equal(await fs.stat(path.join(root,'.atgv','library','templates','tech-stacks','react.json')).then(()=>true,()=>false),false);
     assert.ok((await fs.stat(path.join(root,'projects','finance-knowledge','sdlc','roles'))).isDirectory());
      assert.equal(await fs.stat(path.join(root,'projects','finance-knowledge','sdlc','roles','business-analyst.yaml')).then(()=>true,()=>false),false,'shared SDLC role definitions are not copied into each project');
@@ -171,6 +191,7 @@ test('ATGV lifecycle commands and project dashboard save defaults and overrides'
     assert.deepEqual(workspaceState.get('atgvAssist.recentProjects'),['finance-knowledge']);
     assert.ok(messages.some(m=>m.type==='openingProgress'&&m.stage==='connection'));
     assert.ok(messages.some(m=>m.type==='openingProgress'&&m.stage==='files'));
+    assert.equal(openingClones.length,1,'Opening again reuses the existing checkout');
                                                                               
     const beforeRestart=messages.length;
     await commands.get('atgvAssist.start')({skipReload:true});
@@ -194,13 +215,20 @@ test('ATGV lifecycle commands and project dashboard save defaults and overrides'
     assert.equal(lastState()?.opening?.phase,'selected','Manual creation selects but must not open the project');
                                                                            
                                                               
-    const savedFetch=global.fetch;global.fetch=async()=>{throw new Error('Simulated network outage');};
+    const claimsCheckout=await mockCheckout(path.join(root,'projects','claims','repository'),'aia-org','shared-docs','main');
+    const savedFetch=global.fetch,offlineRequests=[];
+    global.fetch=async url=>{offlineRequests.push(url);throw new Error('Simulated network outage');};
     handler({command:'openingAuto',projectId:'claims'});
     await until(()=>lastState()?.opening?.phase==='open'&&lastState()?.openingOffline===true);
     assert.equal(messages.some(m=>m.type==='openingError'&&m.canOffline&&/Simulated network outage/.test(m.message)),false,
       'Connectivity failures must not demand another click to enter local ATGV');
     assert.equal(workspaceState.get('atgvAssist.activeProject'),'claims');
     assert.ok(await fs.stat(path.join(root,'projects','claims','documents','requirements')));
+    assert.equal(workspaceState.get('atgvAssist.localRepo.claims'),claimsCheckout.root);
+    assert.equal(await fs.readFile(path.join(claimsCheckout.root,'local-work.txt'),'utf8'),'fixture checkout contents');
+    assert.equal(openingClones.length,1,'Offline opening must reuse the existing checkout');
+    assert.ok(offlineRequests.some(url=>url.endsWith('/rest/api/3/myself')),'Jira outage triggers offline opening');
+    assert.ok(!offlineRequests.some(url=>url.includes('/repos/aia-org/shared-docs')),'Offline opening must not probe the project repository');
                                                                         
                                                                         
                                                                              

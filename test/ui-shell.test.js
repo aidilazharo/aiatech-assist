@@ -22,7 +22,10 @@ test('roles are consolidated to one left navigation item and moved into the cont
     assert.ok(!html.includes('data-nav="'+id+'"'),id+' should not appear in left navigation');
   }
   const left=html.match(/<aside class="sidebar"[\s\S]*?<\/aside>/)?.[0]||'';
-  assert.equal((left.match(/data-nav=/g)||[]).length,5,'Overview, My Work, SDLC Workspace, Developer-only Library Studio and Settings');
+  assert.deepEqual([...left.matchAll(/data-nav="([^"]+)"/g)].map(match=>match[1]),
+    ['overview','sdlc-roles','flow','artifacts','library','settings']);
+  assert.match(left,/data-nav="library"[^>]*\bhidden\b/);
+  assert.match(html,/<main id="artifactsView"[^>]*aria-labelledby="projectArtifactsTitle"/);
   assert.doesNotMatch(left,/data-nav="(projects|discovery|tech|role-workspace|documents|planning|knowledge|operations)"/);
   assert.match(html,/id="sdlcWorkspaceShell"/);
   assert.match(html,/id="sdlcWorkspaceTabs"/);

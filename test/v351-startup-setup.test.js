@@ -94,6 +94,7 @@ test('setup host requires Jira and Confluence but treats GitHub source access as
  let denyLibrary=false;
  const testContext={
   startupSessionVerified:false,startupVerifiedSignature:'',startupSetup:defaults,
+  activeProject:null,pendingStartupGithubBinding:null,
   extensionSettings:{},cfg:()=>({get:()=>undefined}),
   catalogConfig:()=>state.get('atgvAssist.sdlcCatalog')||{repositoryUrl:''},
   normalizeExtensionSettings:normalized,
@@ -143,4 +144,7 @@ test('setup host requires Jira and Confluence but treats GitHub source access as
  assert.equal(secrets.get('secret-atlassian').token,'ATL');
  assert.equal(secrets.get('secret-github').token,'PAT');
  assert.equal(secrets.has('atgvAssist.sdlcCatalogToken'),false,'Library must use shared GitHub credential');
+ assert.equal(testContext.pendingStartupGithubBinding.fields.owner,'aiamalaysia');
+ assert.equal(testContext.pendingStartupGithubBinding.fields.repo,form.projectRepository);
+ assert.equal(testContext.pendingStartupGithubBinding.signature,JSON.parse(secrets.get('atgvAssist.startupConnections.verified')).signature);
 });
