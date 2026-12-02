@@ -150,7 +150,7 @@ async function chooseCustomFolder(state,projectId,options={}){
    if(typeof state.update==='function')await state.update(key,matches[0]);
    return matches[0];
   }
-  if(missing.length&&!matches.length&&options.githubRepo&&!folders.some(f=>f.label===options.githubRepo))
+  if(!matches.length&&options.githubRepo&&!folders.some(f=>f.label===options.githubRepo)&&(missing.length||folders.every(f=>f.kind==='Git repository')))
    return ''; // Save Stack may clone the configured repository into a new folder.
  }
  const previous=state.get(key)||state.get('atgvAssist.localRepo.'+projectId);
