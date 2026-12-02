@@ -294,6 +294,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     try{row=await store.save(row.pageId,row.revision,'complete-ai-review',{},actor);continue;}
     catch(error){await notify('Automatic AI review finalization failed: '+String(error.message||error),true);}
    }
+   if(writable&&s.requirements.length&&!s.automaticGeneralization){row=await store.save(row.pageId,row.revision,'enable-automatic-generalization',{},actor);continue;}
    const publicationComplete=publisher.complete(s),completed=publisher.completedRequirements(s);
    const canPublish=own&&!s.archivedAt&&!s.transfer&&!publicationComplete&&!!s.jiraPlan;
    const items=[{label:'Select BR',action:'back'},{label:'New Business Requirements',action:'new'}];

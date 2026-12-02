@@ -248,6 +248,10 @@ function change(s,actor,action,payload={}){
    if(next.requirements.length)throw Error('Generated requirements are already checkpointed.');
    next.requirements=assignRequirements(next,payload.requirements);next.automaticGeneralization=true;clearJiraPlan(next);
    break;
+  case 'enable-automatic-generalization':{
+   if(!next.requirements.length||next.automaticGeneralization)throw Error('Automatic generalization is already enabled or requirements are missing.');
+   next.automaticGeneralization=true;clearJiraPlan(next);break;
+  }
   case 'prepare-jira':{
    const preview=jiraPreview.prepare(next);
    if(!preview.assessment.eligible)throw Error('Jira preview contains blockers: '+preview.assessment.errors.map(x=>x.problem).slice(0,5).join('; '));

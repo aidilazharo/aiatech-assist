@@ -47,7 +47,7 @@ async function connectApprovedDeveloperCheckout(root,{owner,name,project,driver,
  return linked;
 }
 async function capture(root,{owner,name,role,driver,allowLocal=false,git=runGit,integration=null}={}){
- if(!['ux-designer','software-developer','uat-tester'].includes(role))throw Error('Unsupported repository role.');
+ if(!require('./my-work-role-prompts').ROLES[role])throw Error('Unsupported repository role.');
  const repo=await driver.repository(root);
  const local=role==='ux-designer'&&allowLocal&&!repo.remote;
  if(!local&&(!owner||!name||!driver.matchesGithubRepo(repo.remote,owner,name))){const e=Error('Connect the configured GitHub project repository before '+role+' work.');e.code='ROLE_REPOSITORY_ORIGIN';throw e;}

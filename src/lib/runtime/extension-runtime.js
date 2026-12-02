@@ -149,6 +149,16 @@ async function currentPublishedRoleRegister(projectId){
 }
 
 // Take a single verified role task at the explicit start action, never the entire BR.
+const roleStudyContexts=new Map();
+async function studyProjectBeforeRoleWork(projectId,roleId){
+ if(activeProject?.id!==projectId)throw Error('Project changed before role study.');
+ const epoch=activationEpoch,project=await registry.read(projectId),config=effectiveConfig(project),owner=config.get('github.owner'),name=config.get('github.repo');
+ const check=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed during role study.');};
+ const projectRoot=path.dirname(registry.fileFor(projectId));
+ const repositoryRoot=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{projectRoot,githubOwner:owner,githubRepo:name});
+ const result=await require('../../project-role-study').study({projectRoot,projectId,repositoryRoot,owner,name,role:roleId,driver:developerGit,check});check();
+ roleStudyContexts.set(projectId+':'+roleId,{epoch,result});return result;
+}
 async function claimTaskForRun({projectId,config,token,key,roleId,register,issue}){
  if(activeProject?.id!==projectId||!token)throw Error('Connect Jira for the current project before taking a task.');
  const role=require('../../my-work-role-prompts').ROLES[roleId];
@@ -162,6 +172,7 @@ async function claimTaskForRun({projectId,config,token,key,roleId,register,issue
  require('../../jira-role-eligibility').requireRole(issue,roleId,projectKey);
  const current=await order.assertReady(config,token,key);
  if(order.done(current))throw Error('This Jira task is already completed.');
+ await studyProjectBeforeRoleWork(projectId,roleId);
  const self=await requestJson(base+'/rest/api/3/myself',auth);
  if(!self?.accountId)throw Error('Jira account identity unavailable.');
  const existing=String(issue.fields?.assignee?.accountId||'');
@@ -213,6 +224,7 @@ async function claimBrRoleForRun({projectId,config,token,register,brId,roleId}){
  const projectKey=validProjectKey(config.get('jira.projectKey')),site=baseAtlassian(config),auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
  const scope=ownership.roleTree(register,brId,roleId);
  if(!scope.entries.length)throw Error('No verified Jira tasks for this BR role.');
+ await studyProjectBeforeRoleWork(projectId,roleId);
  const [self,root,roster]=await Promise.all([requestJson(site+'/rest/api/3/myself',auth),jiraReadIssue(config,token,scope.rootKey),myWorkPresence.readRoster(config,token,projectKey)]);
  if(!self?.accountId||!pmJiraAssignment.rosterCandidates(roster.rows,role.name).some(u=>u.accountId===self.accountId))throw Error('Verified SDLC role membership required.');
  const store=new brRoleOwnership.Store(config,token,projectKey),rootId=brRoleOwnership.rootIdentity(root,projectKey,scope.rootKey);
@@ -1165,6 +1177,8 @@ const aiAnswer=async(target,prompt,maxChars,options={})=>{
    requestOptions.signal?.throwIfAborted();
    if(evidence)prompt=String(prompt)+'\n\n'+evidence;
   }
+  const studied=roleStudyContexts.get(projectId+':'+diagnosticRole);
+  if(studied?.epoch===activationEpoch&&studied.result.projectId===projectId){requestOptions.signal?.throwIfAborted();prompt=String(prompt)+'\n\n'+studied.result.context;}
   if(diagnosticRole!=='shared'&&roleExpertProfiles.roleProfile(diagnosticRole,projectRole)){
    const persona=roleExpertProfiles.expertPersona(diagnosticRole,projectRole);
    if(!String(prompt).includes(persona))prompt=persona+'\n\n'+String(prompt);
@@ -8027,6 +8041,7 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
   const account=require('../../ba-independent-intake').verifyIdentity(await identity());
   const key='atgvAssist.baIndependentLast.'+projectId+'.'+sha(account).slice(0,32);
   const sourceVault=new ConfluenceSourceVault({registry,projectId,config,token});
+  let roleStudy;
   return await require('../../ba-independent-cycle-workspace').openWorkspace({
    vscode,dashboardPanel:dashboard,projectId,config,token,registry,identity,check,sourceVault,createImmediately,openUpload,overviewOnly,publishedRootsOnly,openPageId,deleteRecord,
    confirmDelete:async(message,label)=>(await uiWarning(message,{modal:true},label))===label,
@@ -8037,7 +8052,7 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
    clients:{getConfluenceSpace,baseAtlassian,baseConfluence,requestJson,getConfluencePage,writeConfluence},
    eligibleBAs:async()=>{check();const found=await myWorkPresence.readRoster(config,token,validProjectKey(config.get('jira.projectKey')));return baBRTransfer.candidates(found.rows);},
    onPublished:async(journal,onProgress)=>{check();return runBACompletionOrder({projectId,requestId:'auto:'+journal.fingerprint,automatic:true,publishedJournal:journal,onProgress});},
-   ai:async(prompt,maxChars,options)=>{check();const target=await activeAiTarget();check();return aiAnswer(target,prompt,maxChars,{...options,diagnosticRole:'business-analyst',diagnostics:false});}
+   ai:async(prompt,maxChars,options)=>{check();if(!roleStudy)roleStudy=await studyProjectBeforeRoleWork(projectId,'business-analyst');check();const target=await activeAiTarget();check();return aiAnswer(target,prompt,maxChars,{...options,diagnosticRole:'business-analyst',diagnostics:false});}
   });
  }finally{if(opensSession)baIndependentWorkspaceRequests.delete(projectId);}
 }
@@ -12567,6 +12582,7 @@ async function handleDashboardMessage(msg){
         }
         const owner=await listOwnership();if(!owner.me||!owner.documents.some(x=>x.documentId==='handoff-'+handoff.id&&x.ownerId===owner.me))throw Error('Assign to Me for this role handoff before starting work.');
         if(entry.jira_key){requireOnline();const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject),register=await currentPublishedRoleRegister(activeProject.id),issue=await jiraReadIssue(config,token,entry.jira_key),ownership=require('../../br-ownership');await require('../../jira-completion-order').assertReady(config,token,entry.jira_key);const brId=ownership.fromKey(register,entry.jira_key);if(brId&&ownership.roleTree(register,brId,entry.role_id).entries.some(r=>r.key===entry.jira_key))await claimTaskForRun({projectId:activeProject.id,config,token,key:entry.jira_key,roleId:entry.role_id,register,issue});}
+        if(!entry.jira_key)await studyProjectBeforeRoleWork(activeProject.id,entry.role_id);
         deliveryWork.start(aiRoot(),entry.id,owner.me);const next=deliveryWork.context(aiRoot(),entry.id,await brWorkflow.load(registry,activeProject.id));
         await dashboard?.webview.postMessage({type:'deliveryOpened',value:next});await refreshDashboard();break;
       }
@@ -14514,6 +14530,7 @@ async function handleDashboardMessage(msg){
             msg={...msg,reviewer:self.displayName||self.accountId};
           }
         }else if(scope!=='project'&&!/^BR-[0-9]{1,12}$/.test(scope))throw Error('Select a Jira task from the active project.');
+        if(scope==='project')await studyProjectBeforeRoleWork(projectId,msg.roleId);
         if(activeProject?.id!==projectId)throw Error('Project changed.');
         await roleStepEngine.update(registry,projectId,roles,msg);
         await refreshDashboard();
