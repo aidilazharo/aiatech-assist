@@ -202,7 +202,11 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   progress.report({message:state.completed.length+'/'+state.total+' BRs ready'+(current?' · '+current.label+' · attempt '+current.attempts:''),
    percent:100*state.completed.length/state.total,brQueue:{stage:state.stage,completed:state.completed,total:state.total,benchmarkMs:state.benchmarkMs,items:state.items.map(({id,label,status,attempts,budgetMs})=>({id,label,status,attempts,budgetMs}))}});
  }
+ const sourceCache=new Map();
  async function extractedSource(row,verify){
+  await guard();verify();
+  const key=JSON.stringify([row.state.id,row.state.source.checksum]);
+  if(sourceCache.has(key))return sourceCache.get(key);
   const bytes=await store.original(row);verify();
   const folder=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-br-scoped-'));
   try{
@@ -212,20 +216,12 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    if(doc.truncated)throw Error('Source text exceeds the safe extraction limit; no source content was discarded.');
    const units=brText.split(doc.text);
    await brQueue.sourceFiles(queueRoot,row.state.source.checksum,units,queueScope(row));verify();
-   return {doc,units};
+   const result={doc,units};sourceCache.clear();sourceCache.set(key,result);return result;
   }finally{await fs.rm(folder,{recursive:true,force:true}).catch(()=>{});}
  }
  async function map(row){
   return busy('Preparing source document',async({signal,verify,progress})=>{
-   const bytes=await store.original(row);verify();
-   const folder=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-independent-br-'));
-   try{
-    const file=path.join(folder,'source'+path.extname(row.state.source.attachment));
-    await fs.writeFile(file,bytes,{flag:'wx',mode:0o600});
-    const doc=await importer.importDocumentText(file);verify();
-    if(doc.truncated)throw Error('Source text exceeds the safe extraction limit. No discovery answers were changed.');
-    const units=brText.split(doc.text);
-    await brQueue.sourceFiles(queueRoot,row.state.source.checksum,units,queueScope(row));verify();
+   const {doc,units}=await extractedSource(row,verify);
     const checkpoint=row.state.mappingCheckpoint;
     // Retain the existing partition when resuming a checkpoint from an older build.
     const legacySections=importer.splitDocumentText(doc.text);
@@ -244,17 +240,13 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       attempt.signal.throwIfAborted();verify();return importer.parseMappingResponse(raw);
      }
     });
-    // Each validated local result is durable immediately. The canonical mapping
-    // checkpoint remains ordered, and existing remote checkpoints are reused.
-    for(let i=checkpoint?.parts.length||0;i<sections.length;i++){
-     verify();await guard();verify();
-     row=await store.save(row.pageId,row.revision,'mapping-checkpoint',{sourceChecksum:row.state.source.checksum,sectionHash:tasks[i].input,index:i,total:sections.length,answers:parts[i]},actor);
-    }
+    // The private local queue already persists each result. Commit the complete
+    // canonical Discovery in a single version-checked write instead of one
+    // Confluence round trip per source section. Read legacy checkpoints above.
     const answers=brText.mergeForDiscovery(parts,sections.map((text,i)=>({filename:'Source section '+(i+1),characters:text.length})));
     for(const [key] of discovery.QUESTIONS){if(String(row.state.answers[key]||'').trim())answers[key]=row.state.answers[key];if(!String(answers[key]||'').trim())answers[key]=key==='questions'?'Additional business decisions are not specified in the verified source.':'Not specified in the verified source; use conditional draft requirements without inventing policy.';}
-    verify();
+    verify();await guard();verify();
     return store.save(row.pageId,row.revision,'discovery',{answers},actor);
-   }finally{await fs.rm(folder,{recursive:true,force:true}).catch(()=>{});}
   },0);
  }
  async function review(row){
@@ -265,13 +257,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  }
  async function resolveDecisions(row){
   return busy('Resolving outstanding decisions with AI',async({signal,verify,progress})=>{
-   const bytes=await store.original(row);verify();
-   const folder=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-br-decisions-'));
-   try{
-    const file=path.join(folder,'source'+path.extname(row.state.source.attachment));
-    await fs.writeFile(file,bytes,{flag:'wx',mode:0o600});
-    const doc=await importer.importDocumentText(file);verify();
-    if(doc.truncated)throw Error('The source exceeds the safe extraction limit.');
+   const {doc}=await extractedSource(row,verify);
     // Bound the prompt; saved Discovery includes evidence mapped across the whole document.
     const source=doc.text.slice(0,100000);
     progress.report({message:'Checking source evidence and proposing draft rules'});
@@ -284,12 +270,11 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      return {row:saved,feedback:result.feedback};
     }
     return {row,feedback:result.feedback};
-   }finally{await fs.rm(folder,{recursive:true,force:true}).catch(()=>{});}
   },1);
  }
  async function generate(row){
   return busy('Generating requirements',async({signal,verify,progress})=>{
-   const {doc,units}=await extractedSource(row,verify);
+   const {units}=await extractedSource(row,verify);
    const groups=new Map();
    for(const unit of units){if(!groups.has(unit.brIndex))groups.set(unit.brIndex,[]);groups.get(unit.brIndex).push(unit);}
    const scoped=groups.size>1;
