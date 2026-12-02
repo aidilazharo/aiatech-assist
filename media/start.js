@@ -11421,6 +11421,7 @@ $('baIndependentResumeButton').addEventListener('click',()=>{
  if(!atgvIndependentBRSession||atgvIndependentBRSession.projectId!==activeId||brDeletionBusy||baIndependentDeletePending||atgvIndependentBRStopping)return;
  if(!atgvIndependentBRDispatch){atgvIndependentBRStopping=true;vscode.postMessage({type:'atgvIndependentBRStop',session:atgvIndependentBRSession.session,projectId:activeId});renderBAIndependentResume();return;}
  navigate('discovery');
+ atgvIndependentBRHeaderAction('resume-preparation');
 });
 function refreshBAIndependentOverview(){
  if(view!=='baOverview'||selectedRole!=='business-analyst'||!activeId)return;
