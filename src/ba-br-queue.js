@@ -122,4 +122,15 @@ async function run({root,scope=[],stage,identity,tasks,signal,work,progress=asyn
  if(failed.length&&!allowIncomplete)throw Error('BR '+stage+' incomplete: '+failed.map(x=>x.label).join(', ')+'. Completed BR checkpoints retained. Resume to retry only unfinished items.');
  return state.items.map(x=>x.status==='completed'?x.result:undefined);
 }
-module.exports={run,sourceFiles,benchmarkStore,nextBudget,INITIAL_BENCHMARK_MS,MIN_BENCHMARK_MS,MAX_BENCHMARK_MS,MAX_ROUNDS,hash};
+// Local preparation actions are kept beside the private BR queue, keyed by
+// the exact canonical base revision; a changed remote draft cannot reuse them.
+async function preparationCheckpoint({root,scope,identity}){
+ const fingerprint=hash(identity),file=path.join(await directory(root,scope),'preparation-'+fingerprint+'.json');
+ const raw=await checkedRead(file),saved=raw===null?{schema:1,fingerprint,actions:[]}:JSON.parse(raw);
+ if(saved.schema!==1||saved.fingerprint!==fingerprint||!Array.isArray(saved.actions)||saved.actions.length>6)throw Error('Invalid local BR preparation checkpoint.');
+ return {actions:structuredClone(saved.actions),async save(actions){
+  if(!Array.isArray(actions)||actions.length>6)throw Error('Invalid local BR preparation actions.');
+  await atomic(file,JSON.stringify({schema:1,fingerprint,actions},null,2)+'\n');
+ }};
+}
+module.exports={run,sourceFiles,benchmarkStore,nextBudget,INITIAL_BENCHMARK_MS,MIN_BENCHMARK_MS,MAX_BENCHMARK_MS,MAX_ROUNDS,hash,preparationCheckpoint};
