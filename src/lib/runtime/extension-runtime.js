@@ -9291,8 +9291,10 @@ async function handleDashboardMessage(msg){
          if(sameRoleProject())await dashboard?.webview.postMessage({type:'roleJiraIssues',projectId,requestId,...value,items:require('../../jira-completion-order').project(value.items||[],{complete:!value.incomplete}),...(cache?{cached:true,cacheAge:cache.age}: {})});
         };
         if(cached&&(!msg.force||openingOffline)){
-         await postRole(cached.value,cached);
-         if(cached.fresh||openingOffline)break;
+         // Do not short-circuit automatic repair with a fresh but structurally blocked cache.
+         const repairNeeded=cached.value.incomplete||(cached.value.items||[]).some(row=>(row.completionBlockers||[]).some(reason=>!/^(Prerequisites must be completed: )/.test(reason)))||(cached.value.brSyncWarnings||[]).some(w=>/snapshot read|completion.order|traceability/i.test(w));
+         if(openingOffline||cached.fresh&&!repairNeeded){await postRole(cached.value,cached);break;}
+         if(!repairNeeded)await postRole(cached.value,cached);
         }
         requireOnline();
         if(!sameRoleProject())break;
@@ -9329,18 +9331,7 @@ async function handleDashboardMessage(msg){
         if(!sameRoleProject()||result.cancelled)return;
         const inventory=require('../../role-jira-inventory');
         const warnings=[];
-        // Historical completion metadata is repaired independently of the BA
-        // assignment-reset command, before any role receives its readiness view.
-        if(!result.truncated&&!baCompletionOrderFlights.has(projectId)){
-          try{
-            const order=require('../../jira-completion-order');
-            const repaired=await order.repairMissingOrder(config,token,all,{
-              shouldContinue:()=>sameRoleProject()&&!baCompletionOrderFlights.has(projectId),report,ask:automaticOrderProposal});
-            if(!sameRoleProject())return null;
-            if(repaired.rows!==all)all.splice(0,all.length,...repaired.rows);
-            if(repaired.repaired)report('Role inventory verified '+repaired.repaired+' automatic completion-order repairs.');
-          }catch(error){warnings.push('Completion-order repair: '+String(error.message||error).slice(0,240));}
-        }
+        // Metadata repair runs after shared BR and role mapping recovery in refreshPublishedRoleRegister.
         if(all.some(issue=>String(issue.type).toLowerCase()==='epic')){
          if(!config.get('confluence.spaceKey'))warnings.push('Configure Confluence to retrieve shared approved BRs.');
          else if(sourceVaultBusy)warnings.push('Shared BR synchronization is running. Refresh Jira tasks again after it finishes.');
