@@ -26,6 +26,24 @@
  get('baAutoDiscoveryForm').append(get('discoveryForm'));
  get('baAutoHistoryContent').append(get('baStartPanel'));
  get('baAutoFeedback').append(get('baInlineStatus'),get('brDeletionProgress'),get('baMilestoneError'),get('baProcessLogStatus'));
+ const queuePanel=document.createElement('details');queuePanel.hidden=true;queuePanel.className='ba-document-group';queuePanel.open=true;
+ const queueTitle=document.createElement('summary');queueTitle.textContent='Individual BR progress';
+ const queueList=document.createElement('ul');queueList.setAttribute('aria-live','polite');
+ queuePanel.append(queueTitle,queueList);get('baAutoFeedback').append(queuePanel);
+ let queueProject='',queueSource='';
+ function renderBRQueue(m){
+  if(!m||m.projectId!==activeId||!Array.isArray(m.items)||!active()||root.dataset.baPersonalBlocked==='true')return;
+  queueProject=m.projectId;queueSource=source()?.digest||'';
+  queueTitle.textContent=(m.stage==='generation'?'Generated Requirements':'Business Documents & Discovery')+' · '+m.completed.length+'/'+m.total+' completed';
+  queueList.replaceChildren();
+  for(const item of m.items){
+   const row=document.createElement('li');
+   const last=item.history?.at(-1);
+   row.textContent=item.label+' — '+({completed:'Completed',running:'Running',deferred:'Deferred to next round',failed:'Needs attention',pending:'Pending'}[item.status]||item.status)+(item.attempts?' · attempt '+item.attempts+'/4':'')+(last?' · '+Math.round(last.ms/1000)+'s':'');
+   queueList.append(row);
+  }
+  queuePanel.hidden=false;
+ }
 
  let state=null,requestedProject='',artifactProject='',jiraView='list',jiraTab='all',tableKey='',brKey='',kind='iso',sourceDigest='',artifactContext=null,request=0;
  let aiResolve={running:false,message:'',stopping:false};
@@ -560,6 +578,7 @@
  }
  function renderReadyPanels(phase){
   const sourceReady=!!source()?.digest;
+  if(queueProject!==activeId||queueSource!==(source()?.digest||'')||root.dataset.baPersonalBlocked==='true')queuePanel.hidden=true;
   const discoveryReady=!!brState?.discoveryRevision&&brState.reviewRevision===brState.discoveryRevision&&!!brState?.mappingCompleted&&Object.values(brState?.discoveryAnswers||{}).filter(value=>typeof value==='string'&&value.trim()).length>=12&&!discoveryDirty;
   const requirementsReady=requirements().length>0&&phase!=='running'&&!brState?.baDraftQuality?.excluded?.length;
   const jiraReady=rowsForTable().length>0&&phase!=='running';
@@ -916,6 +935,7 @@
  });
  window.addEventListener('message',({data:m})=>{
   if(!m)return;
+  if(m.type==='baBRQueueProgress'){renderBRQueue(m);return;}
   if(m.type==='baCycleTransferState'&&m.projectId===activeId){
    const previous=baCurrentCycleTransfer();
    window.ATGVBACycleTransferState=m;
