@@ -2587,9 +2587,10 @@ async function testAndSaveStartupConnections(message,{save=true,onProgress=()=>{
  await context.secrets.store(STARTUP_VERIFIED_SECRET,JSON.stringify({
   signature:persistedSignature,tokenDigest:sha(atlassian+'\\0'+(persistedGithub||''))
  }));
- if(projectCheck?.state==='ok'){
+ if(projectCheck?.state==='ok'||githubAccountVerified&&projectCheck?.state==='error'&&/\bHTTP 404\b/i.test(projectCheck.message||'')){
+  // A missing repository may be created during explicit Set Up & Open.
   const fields={owner:data.owner,repo:data.projectRepository};
-  if(activeProject)await applyVerifiedProjectGithub(activeProject,fields,previousGithubDefaults);
+  if(activeProject&&projectCheck?.state==='ok')await applyVerifiedProjectGithub(activeProject,fields,previousGithubDefaults);
   else pendingStartupGithubBinding={fields,previousDefaults:previousGithubDefaults,signature:persistedSignature,target:message.projectMappings?.projectId||''};
  }
  return {success:true,checks,librarySha:library?.sha?.slice(0,12)||'',
@@ -3337,6 +3338,84 @@ async function testOpeningProject(){
   verifiedConnections.set(project.id,{key:verifyKey,at:Date.now(),warnings});
   return `Jira authenticated as ${account.displayName}; Confluence space ${space.name||space.key} verified.${warnings.length?' '+warnings.join(' '):' GitHub verified.'}`;
 }
+// Prepare the explicitly configured project repository before enabling SDLC roles.
+// Reuse matching checkouts without resetting, switching, or overwriting local work.
+async function prepareOpeningProjectRepository(project,{offline=false}={}){
+ if(project.id==='atgv-local-workspace')return null; // Explicit local-only sandbox, not a configured project.
+ if(vscode.workspace.isTrusted!==true)throw Error('Trust the workspace before preparing the project repository.');
+ const config=effectiveConfig(project),owner=String(config.get('github.owner')||'').trim(),name=String(config.get('github.repo')||'').trim();
+ if(!/^[A-Za-z0-9-]{1,39}$/.test(owner)||!/^[-A-Za-z0-9_.]{1,100}$/.test(name)||name.startsWith('.')||name.endsWith('.git'))
+  throw Error('Configure a valid GitHub owner and Project Repository on the Start screen.');
+ if(config.get('github.apiUrl')!=='https://api.github.com')throw Error('Project repository setup requires github.com.');
+ const identity=(owner+'/'+name).toLowerCase();
+ const reserved=[...Object.values(startupSetup.RELEASES),librarySourceFallback.FALLBACK,'https://github.com/aidilazharo/aiatech-assist'];
+ if(reserved.some(url=>String(url).replace(/^https:\/\/github\.com\//i,'').replace(/\.git$/i,'').toLowerCase()===identity))
+  throw Error('Select a project repository distinct from the ATGV extension and SDLC Library.');
+ const projectRoot=await fs.realpath(path.dirname(registry.fileFor(project.id)));
+ const parent=path.join(projectRoot,'repository');
+ await fs.mkdir(parent,{recursive:true});
+ const parentStat=await fs.lstat(parent),parentReal=await fs.realpath(parent);
+ if(!parentStat.isDirectory()||parentStat.isSymbolicLink()||path.relative(projectRoot,parentReal)!=='repository')throw Error('Unsafe project repository folder.');
+ const dest=path.join(parentReal,name);
+ const exists=await fs.lstat(dest).catch(error=>error.code==='ENOENT'?null:Promise.reject(error));
+ if(exists&&(!exists.isDirectory()||exists.isSymbolicLink()))throw Error('Project repository destination is not a safe directory.');
+ let checkout=null;
+ if(exists&&(await fs.readdir(dest)).length){
+  checkout=await developerGit.repository(dest);
+  if(path.resolve(checkout.root)!==path.resolve(dest)||!developerGit.matchesGithubRepo(checkout.remote,owner,name))
+   throw Error('Existing project checkout has a different GitHub origin or is not the repository root. No files were changed.');
+ }else if(!exists){
+  // Reuse a previously selected matching project-local checkout, if present.
+  for(const key of ['selectedRepositoryFolder','localRepo','bootstrapRepo']){
+   const saved=context.workspaceState.get('atgvAssist.'+key+'.'+project.id);
+   if(!saved||typeof saved!=='string'||!insideFolder(path.resolve(saved),parentReal)||path.resolve(saved)===parentReal)continue;
+   const candidate=await developerGit.repository(saved).catch(()=>null);
+   if(candidate&&insideFolder(candidate.root,parentReal)&&candidate.root!==parentReal&&developerGit.matchesGithubRepo(candidate.remote,owner,name)){checkout=candidate;break;}
+  }
+ }
+ const token=offline?null:await getGithubToken(project);
+ if(!offline&&token){
+  await openingProgress('files','Verifying project repository on GitHub…',49);
+  const auth={token,headers:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}};
+  const endpoint='https://api.github.com/repos/'+encodeURIComponent(owner)+'/'+encodeURIComponent(name);
+  let remote;
+  try{remote=await requestJson(endpoint,auth);}
+  catch(error){
+   if(error.status!==404)throw error;
+   // A 404 may also mean insufficient access; GitHub will reject a duplicate
+   // name. Never delete or replace a repository, and create private by default.
+   const account=await requestJson('https://api.github.com/user',auth);
+   if(!account?.login)throw Error('GitHub PAT could not be verified for repository creation.');
+   const targetOwner=await requestJson('https://api.github.com/users/'+encodeURIComponent(owner),auth);
+   if(String(targetOwner?.login||'').toLowerCase()!==owner.toLowerCase())throw Error('GitHub owner identity could not be verified.');
+   const createUrl=String(account.login).toLowerCase()===owner.toLowerCase()?'https://api.github.com/user/repos':targetOwner.type==='Organization'?'https://api.github.com/orgs/'+encodeURIComponent(owner)+'/repos':'';
+   if(!createUrl)throw Error('The PAT cannot create repositories for this GitHub owner.');
+   await openingProgress('files','Creating the private project repository…',54);
+   try{await requestJson(createUrl,{...auth,method:'POST',data:{name,private:true,auto_init:false}});}
+   catch(createError){
+    if(createError.status!==422)throw createError;
+    // Handle another user creating the same repo while this setup was running.
+    try{remote=await requestJson(endpoint,auth);}catch{throw createError;}
+   }
+   if(!remote)remote=await requestJson(endpoint,auth);
+  }
+  if(String(remote?.full_name||'').toLowerCase()!==identity||remote.disabled||remote.archived||remote.permissions?.pull===false)
+   throw Error('The configured project repository is not accessible for active project development.');
+ }else if(!checkout){
+  throw Error('Verify and save a GitHub PAT on the Start screen before creating or cloning the project repository.');
+ }
+ if(!checkout){
+  await openingProgress('files','Cloning project repository into the workspace…',62);
+  checkout=await developerGit.cloneConfigured(parentReal,owner,name,'main',{allowExistingEmpty:true,token});
+ }
+ if(!checkout||!insideFolder(checkout.root,parentReal)||checkout.root===parentReal||!developerGit.matchesGithubRepo(checkout.remote,owner,name))
+  throw Error('Project repository checkout did not pass path and origin verification.');
+ for(const key of ['localRepo','bootstrapRepo','selectedRepositoryFolder'])
+  await context.workspaceState.update('atgvAssist.'+key+'.'+project.id,checkout.root);
+ await recordStartupDiagnostic({stage:'project-repository',projectId:project.id,status:'verified',detail:'Verified project repository checkout ready.'});
+ await openingProgress('files','Project repository created or verified and cloned.',70);
+ return checkout;
+}
 async function initializeOpeningProject(){
   openingFlow.require('tested');
   if(!registry||!getWorkspace())throw new Error('Open a workspace first.');
@@ -3355,9 +3434,10 @@ async function initializeOpeningProject(){
   }
   await ensureWorkspaceLibrary(getWorkspace().uri.fsPath);
   await scaffoldProject(getWorkspace().uri.fsPath,project);
+  await prepareOpeningProjectRepository(project);
   openingFlow.candidate=project;
   openingFlow.initialized();
-  return `Initialized projects/${project.id}/ with SDLC workflows, templates and documents. Existing authored files were preserved.`;
+  return `Initialized projects/${project.id}/ with SDLC workflows, templates, documents and project repository. Existing authored files were preserved.`;
 }
 async function openVerifiedProject(){
   openingFlow.require('initialized');
@@ -3460,6 +3540,7 @@ async function launchLocalOffline(){
   await openingProgress('files','Preparing local workspace…');
   await ensureWorkspaceLibrary(getWorkspace().uri.fsPath);
   await scaffoldProject(getWorkspace().uri.fsPath,project);
+  await prepareOpeningProjectRepository(project,{offline:true});
   openingFlow.tested(['Offline mode: remote services were not verified.']);
   openingFlow.initialized();
   await openingProgress('workspace','Loading local project…');
