@@ -231,3 +231,28 @@ test('verified local mirror with all journal issues unavailable can be reconcile
  const p=await deletion.preflight({register:reg,brId,epicKey,projectId,config,token:'token',request:h.request,read:h.read,verifiedScope:{actor:h.actor,epicKey,keys}});
  assert.equal(p.independentLocal,true);assert.equal(p.rows.length,4);assert.ok(p.rows.every(row=>row.absent404));assert.equal(h.deleted.length,0);
 });
+
+test('independent deletion reconciles later same-BR child tasks but rejects foreign BRs',async()=>{
+ const h=harness(),journalKeys=new Set(h.map.keys());
+ h.map.set('TC-838',issue('TC-838','TC-835','Task'));
+ const reg={...register(),brs:[{id:brId}],synced:{[brId]:{key:epicKey}},roleTaskMappings:{[brId+'/story/ROLE-dev']:{key:'TC-838'}}};
+ const options={register:reg,brId,epicKey,projectKey:'TC',config,token:'token',journalKeys,request:h.request,read:h.read};
+ const keys=await deletion.reconcileIndependentScope(options);
+ assert.ok(keys.has('TC-838'));
+ const p=await deletion.preflight({register:reg,brId,epicKey,projectId,config,token:'token',request:h.request,read:h.read,verifiedScope:{actor:h.actor,epicKey,keys}});
+ assert.ok(p.rows.some(row=>row.key==='TC-838'));
+ await assert.rejects(deletion.reconcileIndependentScope({...options,otherJournalKeys:new Set(['TC-838'])}),/another published BR/);
+ await assert.rejects(deletion.reconcileIndependentScope({...options,register:{...reg,synced:{...reg.synced,'BR-999/story':{key:'TC-838'}}}}),/linked to another BR/);
+ h.map.get('TC-838').fields.summary='BR-999: unrelated';
+ await assert.rejects(deletion.reconcileIndependentScope(options),/references another Business Requirement/);
+ assert.equal(h.deleted.length,0);
+});
+test('verified history or exact child mapping can establish a missing local Epic mapping',async()=>{
+ const h=harness(),keys=new Set(h.map.keys()),scope={actor:h.actor,epicKey,keys};
+ const reg={...register(),brs:[{id:brId}],completedIndex:[{id:brId,jiraKey:epicKey}]};
+ const opts={register:reg,brId,epicKey,projectId,config,token:'token',request:h.request,read:h.read,verifiedScope:scope};
+ assert.equal((await deletion.preflight(opts)).independentLocal,true);
+ assert.equal((await deletion.preflight({...opts,register:{...reg,completedIndex:[],synced:{[brId+'/story']:{key:'TC-835'}}}})).independentLocal,true);
+ await assert.rejects(deletion.preflight({...opts,register:{...reg,completedIndex:[]}}),/missing with no verified child mapping/);
+ await assert.rejects(deletion.preflight({...opts,register:{...reg,synced:{[brId]:{key:'TC-999'}}}}),/TC-999/);
+});

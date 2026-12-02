@@ -8177,6 +8177,8 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
     const read=key=>readOrAbsent(()=>jiraOwnerBRDeletion.readIssue(config,token,key),key);
     const entries=journal.assignments.map(a=>{const root=journal.items.find(i=>i.path===a.root&&i.parent===null&&i.status==='confirmed');if(!root?.key||!root.marker)throw Error('Missing verified published root.');return {brId:a.brId,jiraKey:root.key,marker:root.marker,rootPath:a.root};});
     const allowed=new Map();
+    const register=await brWorkflow.load(registry,projectId);
+    const history=await jiraOwnerBRDeletion.readJobs(registry,projectId);
     for(const entry of entries){
      await guard();const root=await read(entry.jiraKey);
      if(root){jiraOwnerBRDeletion.assertEpic(root,entry.jiraKey,projectKey,entry.brId,actor);if(!root.fields.labels?.includes(entry.marker))throw Error('Published Epic identity marker changed: '+entry.jiraKey);}
@@ -8189,7 +8191,12 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
       const parent=journal.items.find(i=>i.path===item.parent);
       if(!root||!issue.fields.labels?.includes(item.marker)||issue.fields.project?.key!==projectKey||issue.fields.parent?.key!==parent?.key)throw Error('Published child identity or hierarchy changed: '+key);
      }
-     allowed.set(entry.jiraKey,keys);
+     // The publication journal is the identity anchor, not a frozen child list.
+     // Later role tasks may be included only through verified Jira parent edges.
+     const otherJournalKeys=new Set(journal.items.filter(item=>!keys.has(item.key)).map(item=>item.key));
+     const previousRows=history.jobs.filter(job=>job.status!=='completed'&&job.plan?.projectId===projectId&&job.plan?.brId===entry.brId&&job.plan?.epicKey===entry.jiraKey&&job.plan?.actorId===actor&&job.plan?.site===identity.site&&job.plan?.projectKey===projectKey).flatMap(job=>job.plan.rows.filter(row=>['deleted','attempting'].includes(job.results?.[row.key]?.status)||row.absent404));
+     const scope=await jiraOwnerBRDeletion.reconcileIndependentScope({register,brId:entry.brId,epicKey:entry.jiraKey,projectKey,config,token,journalKeys:keys,otherJournalKeys,previousRows});
+     allowed.set(entry.jiraKey,scope);
     }
     await guard();
     // Invoke the existing journaled, typed-confirmation deletion flow with

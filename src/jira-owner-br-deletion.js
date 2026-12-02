@@ -14,7 +14,7 @@ const path=require('node:path');
 const crypto=require('node:crypto');
 const {requestJson,baseAtlassian}=require('./clients');
 const {validIssueKey,validProjectKey,remoteFingerprint}=require('./remote-actions');
-const {childrenOfJira,MAX_ISSUES,MAX_DEPTH}=require('./remote-br-deletion');
+const {childrenOfJira,assertChildScope,MAX_ISSUES,MAX_DEPTH}=require('./remote-br-deletion');
 const {isIssue404,readOrAbsent}=require('./jira-deletion-404');
 
 const MAX_PLAN_AGE=10*60*1000;
@@ -35,8 +35,14 @@ function assertSelection({brId,epicKey,projectKey}){
 function assertNotLocallyOwned(register,id,keys,verifiedScope=null){
  if((register.brs||[]).some(row=>row.id===id)){
   if(!verifiedScope)throw Error('This BR already exists locally. Use the approved Delete Everywhere workflow instead.');
-  if(register.synced?.[id]?.key!==verifiedScope.epicKey||!verifiedScope.keys.has(verifiedScope.epicKey)||keys.some(key=>!verifiedScope.keys.has(key)))
-   throw Error('Local BR does not match the verified independent publication scope.');
+  const historic=[...(register.completedIndex||[]),...(register.completedCycles||[]).flatMap(c=>c.requirements||[])].filter(row=>row.id===id);
+  const roots=new Set([register.synced?.[id]?.key,...historic.map(row=>row.jiraKey),...historic.flatMap(row=>(row.jiraIssues||[]).filter(item=>item.path===id).map(item=>item.key))].filter(Boolean));
+  const mappedChild=[...Object.entries(register.synced||{}),...Object.entries(register.roleTaskMappings||{})].some(([p,row])=>p.startsWith(id+'/')&&row?.key&&verifiedScope.keys.has(row.key));
+  if([...roots].some(key=>key!==verifiedScope.epicKey)||(!roots.size&&!mappedChild))
+   throw Error('Local BR does not match the verified independent publication scope: '+id+' / '+verifiedScope.epicKey+'; local Epic mapping '+([...roots].join(', ')||'missing with no verified child mapping')+'.');
+  const outside=keys.filter(key=>!verifiedScope.keys.has(key));
+  if(!verifiedScope.keys.has(verifiedScope.epicKey)||outside.length)
+   throw Error('Local BR does not match the verified independent publication scope: '+id+' / '+verifiedScope.epicKey+'; unverified Jira children '+outside.join(', ')+'.');
  }
  if((register.deletedRequirements||[]).some(row=>row.id===id))throw Error('The BR has existing local deletion history. Reconcile that history before deleting Jira records.');
  // A reset may preserve the selected orphan's Jira mapping but lose its BR
@@ -125,6 +131,31 @@ async function discover(config,token,epicKey,project,{request=requestJson,read=r
   }
  }
  return rows.sort((a,b)=>b.depth-a.depth||a.key.localeCompare(b.key));
+}
+// Extend only a host-verified publication root with real, same-BR Jira descendants.
+async function reconcileIndependentScope({register,brId,epicKey,projectKey,config,token,journalKeys,otherJournalKeys=new Set(),previousRows=[],request=requestJson,read=readIssue}){
+ const keys=new Set(journalKeys);
+ if(!keys.has(epicKey))throw Error('Missing publication Epic: '+epicKey);
+ const rows=await discover(config,token,epicKey,projectKey,{request,read});
+ for(const row of rows){
+  if(otherJournalKeys.has(row.key))throw Error('Jira '+row.key+' belongs to another published BR.');
+  if(keys.has(row.key))continue;
+  const issue=await readOrAbsent(()=>read(config,token,row.key,request),row.key);
+  if(!issue)throw Error('New Jira child '+row.key+' became unavailable during scope review. Refresh and retry.');
+  assertChildScope(register,[brId],{nodePath:brId,key:row.parentKey,projectKey},row.key,issue);
+  keys.add(row.key);
+ }
+ // An interrupted job may have already deleted a newly discovered child.
+ // Carry only previously reviewed, now unavailable keys; never widen live scope from disk.
+ for(const row of previousRows){
+  if(keys.has(row.key)||otherJournalKeys.has(row.key))continue;
+  if(!jiraKeyMatch(validIssueKey(row.key),projectKey)||!row.parentKey)throw Error('Invalid prior Jira deletion scope: '+row.key);
+  if(await readOrAbsent(()=>read(config,token,row.key,request),row.key))throw Error('Previously reviewed Jira child '+row.key+' is outside its original BR hierarchy.');
+  assertChildScope(register,[brId],{nodePath:brId,key:row.parentKey,projectKey},row.key,null);
+  keys.add(row.key);
+ }
+ if(keys.size>MAX_ISSUES)throw Error('Verified BR hierarchy exceeds '+MAX_ISSUES+' Jira issues.');
+ return keys;
 }
 async function preflight({register,brId,epicKey,projectId,config,token,request=requestJson,read=readIssue,verifiedScope=null}){
  const identity=await getIdentity(config,token,request);
@@ -298,5 +329,5 @@ async function execute({registry,projectId,job,config,token,loadRegister,finaliz
   return saved;
  }catch(error){saved.status='partial';saved.lastError=clip(error.message||error,1000);await persist();throw error;}
 }
-module.exports={getIdentity,readIssue,assertEpic,assertSelection,assertNotLocallyOwned,discover,preflight,preview,
+module.exports={getIdentity,readIssue,assertEpic,assertSelection,assertNotLocallyOwned,discover,reconcileIndependentScope,preflight,preview,
  readJobs,saveJobs,createJob,execute,assertCurrentRow};

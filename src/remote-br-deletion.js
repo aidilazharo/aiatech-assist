@@ -369,4 +369,4 @@ async function execute({registry,projectId,job,config,token,loadRegister,finaliz
     throw error;
   }
 }
-module.exports={MAX_ISSUES,MAX_DEPTH,assertRegister,preflight,discoverUnmappedChildren,execute,readJobs,saveJobs,unresolvedJob,createJob,getJiraRows,assertJiraIdentity,childrenOfJira,checkJiraChildren,assertNoPageChildren,recordId};
+module.exports={MAX_ISSUES,MAX_DEPTH,assertRegister,preflight,discoverUnmappedChildren,execute,readJobs,saveJobs,unresolvedJob,createJob,getJiraRows,assertJiraIdentity,assertChildScope,childrenOfJira,checkJiraChildren,assertNoPageChildren,recordId};
