@@ -3425,7 +3425,7 @@ function renderUxTicketMenu(){
   const label=document.createElement('span');label.textContent=option?.dataset?.label||option?.textContent||'Select a Business Requirement';
   Object.assign(label.style,{flex:'1',minWidth:'0',overflowWrap:'anywhere',textAlign:'left'});
   element.append(label);
-  const state=option?.dataset?.state;
+  const state=option?.value===uxSelectedKey&&uxPipelineBusy&&uxPipelineStage>=1&&option?.dataset?.state==='Ready'?'In Progress':option?.dataset?.state;
   if(state){const mark=document.createElement('span');mark.textContent=state;Object.assign(mark.style,{color:statusColor(state),fontSize:'11px',fontWeight:'600',whiteSpace:'nowrap',marginLeft:'auto'});element.append(mark);}
   if(arrow){const chevron=document.createElement('span');chevron.textContent='⌄';chevron.setAttribute('aria-hidden','true');element.append(chevron);}
  };
@@ -3752,6 +3752,7 @@ window.addEventListener('message',event=>{
  if(m.type==='uxDesignLoaded'&&m.value?.key===uxSelectedKey){uxDrafts[m.value.kind]=m.value;if(view==='uxPreview'){renderUxVisuals('uxWireframePreviews','wireframe');renderUxVisuals('uxMockupPreviews','mockup');}}
  if(m.type==='uxPipelineDeleted'&&m.key===uxSelectedKey){uxPipeline=m.value;uxDrafts={wireframe:null,mockup:null};uxPipelineBusy=false;uxPipelineStopping=false;uxPipelineStage=0;showUxBuilder();renderUxActions();renderUxVersionInfo();$('uxDeleteDesignStatus').textContent='Design deleted. Reference images retained. Select Generate UI/UX to regenerate.';setUxStatus('Design deleted from this ticket. Ready to regenerate.');return;}
  if(m.type==='uxPipelineDeleteCancelled'&&m.key===uxSelectedKey){uxPipelineBusy=false;renderUxActions();$('uxDeleteDesignStatus').textContent='Design deletion cancelled.';return;}
+ if(m.type==='uxJiraTaskStarted'&&m.key===uxSelectedKey){renderUxActions();}
  if(m.type==='uxPipelineWorking'&&m.key===uxSelectedKey){if(uxRecoveryJob?.project===activeId&&uxRecoveryJob.key===m.key)uxRecoveryJob.furthest=Math.max(uxRecoveryJob.furthest,Number(m.stage)||1);uxPipelineBusy=true;uxPipelineStage=Math.max(1,Math.min(6,m.stage||1));uxCanStop=m.canStop!==false;if(!uxPipelineStopping)setUxStatus(m.message||'Generating UI/UX…');renderUxActions();}
  if(m.type==='uxPipelineStopping'&&m.key===uxSelectedKey){uxPipelineStopping=true;renderUxActions();}
  if(m.type==='uxPipelineStopped'&&m.key===uxSelectedKey){finishUxRecovery('Stopped by designer.',true);uxPipelineBusy=false;uxPipelineStopping=false;uxCanStop=true;uxPipelineStage=0;setUxStatus('UI/UX generation stopped. No new design was saved.');renderUxActions();}
@@ -9757,6 +9758,7 @@ window.addEventListener('message',event=>{
    }
  }
  if(msg.type==='completionOrderPublished'&&msg.projectId===activeId){$('baJiraInventoryRefresh')?.click();loadRoleJiraIssues(true);}
+ if(msg.projectId===activeId&&selectedRole==='ux-designer'&&(msg.type==='uxPipelineLoaded'&&(msg.generated||msg.reviewed)||msg.type==='uxFrontendPublished'||msg.type==='uxPipelineStopped'||msg.type==='uxDesignError')){roleJiraRefreshAfterSave=true;if(!roleJiraLoading){roleJiraRefreshAfterSave=false;loadRoleJiraIssues(true);}}
  if(msg.type==='roleJiraIssues'&&msg.projectId===activeId&&msg.requestId===roleJiraRequest){roleJiraLoading=false;roleJiraLoaded=true;if(msg.register){roleBrState=msg.register;developerBrSyncWarnings=msg.brSyncWarnings||[];}renderRoleJiraIssues(msg.items,msg.incomplete);if(msg.cached)$('roleJiraStatus').textContent='Cached SQLite data · '+Math.floor((Number(msg.cacheAge)||0)/1000)+'s since sync · '+$('roleJiraStatus').textContent;if(roleJiraRefreshAfterSave){roleJiraRefreshAfterSave=false;loadRoleJiraIssues(true);}}
  if(msg.type==='developerTaskDetail'&&msg.projectId===activeId)renderDeveloperTaskDetail(msg.value);
  if(msg.type==='developerArtifactLoaded'&&msg.projectId===activeId)renderDeveloperArtifact(msg.value);
