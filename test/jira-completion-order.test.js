@@ -121,3 +121,26 @@ test('invalid duplicate AI order retries without weakening validation',async()=>
  });
  assert.equal(attempts,2);assert.equal(result.planned[0].label,'BR-001-A1');
 });
+
+
+test('automatic order repair restores a unique missing slot and migrates legacy labels without changing assignment',()=>{
+ const r=fixture();r[1].labels=['atgv-role-ux-designer'];r[1].assigneeId='designer';r[2].labels=['A2','atgv-role-ux-designer'];
+ assert.deepEqual(order.repairOrderPlan(r),[{key:'APP-12',label:'BR-001-A2',rootKey:'APP-10'},{key:'APP-11',label:'BR-001-A1',rootKey:'APP-10'}]);
+ assert.equal(r[1].assigneeId,'designer');assert.deepEqual(r[1].labels,['atgv-role-ux-designer']);
+});
+test('automatic repair recovers an unlabeled aggregate root only after its children',()=>{
+ const r=fixture();r[0].labels=[];
+ assert.deepEqual(order.repairOrderPlan(r),[{key:'APP-10',label:'BR-001-B3',rootKey:'APP-10'}]);
+});
+test('automatic repair leaves ambiguous, duplicate, and conflicting dependency cases blocked',()=>{
+ const r=fixture();r[1].labels=[];r[2].labels=[];assert.deepEqual(order.repairOrderPlan(r),[]);
+ const q=fixture();q[1].labels=['A2'];assert.deepEqual(order.repairOrderPlan(q),[]);
+ const p=fixture();p[1].labels=[];p[1].dependsOn=['APP-12'];assert.deepEqual(order.repairOrderPlan(p),[]);
+ const c=fixture();c[1].labels=['BR-001-A1','B1'];assert.deepEqual(order.repairOrderPlan(c),[]);
+});
+test('automatic repair does not unblock genuine prerequisites or overwrite unrelated labels',()=>{
+ const r=fixture();r[2].labels=['A2','atgv-role-ux-designer'];r[1].statusCategory='new';
+ const plans=order.repairOrderPlan(r);assert.equal(plans.length,1);
+ r[2].labels=['BR-001-A2','atgv-role-ux-designer'];
+ assert.equal(get(r,'APP-12').completionBlocked,true);assert.equal(get(r,'APP-11').completionBlocked,false);
+});
