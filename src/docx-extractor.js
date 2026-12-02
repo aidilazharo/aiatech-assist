@@ -23,7 +23,7 @@ function zipEntries(data){
   entries.set(name,{method,compressed,expanded,offset});
  }
  let total=0;
- return function read(name,required=true){
+ const read=function(name,required=true,binary=false){
   const item=entries.get(name);if(!item){if(required)throw Error('Word document is missing '+name+'.');return null;}
   const {method,compressed,expanded,offset}=item;
   if(expanded>MAX_PART||compressed>12*1024*1024||(total+=expanded)>MAX_TOTAL)throw Error('Word document text exceeds import limit.');
@@ -33,8 +33,10 @@ function zipEntries(data){
   const raw=data.subarray(startData,startData+compressed);
   let out;if(method===0)out=raw;else if(method===8)out=zlib.inflateRawSync(raw,{maxOutputLength:MAX_PART});else throw Error('Unsupported Word document compression.');
   if(out.length!==expanded)throw Error('Word ZIP size mismatch.');
-  return out.toString('utf8');
+  return binary?Buffer.from(out):out.toString('utf8');
  };
+ read.names=()=>[...entries.keys()];
+ return read;
 }
 function parseXml(xml,handlers={}){
  const parser=new SaxesParser({xmlns:true});
