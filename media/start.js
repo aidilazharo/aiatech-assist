@@ -1398,6 +1398,7 @@ function navigate(destination){
   }
   if(destination==='overview'){setView('landing');$('overviewGanttDetails').open=false;send('loadPlanning');send('myWorkRosterRefresh',{projectId:activeId,roleId:selectedRole,overviewClicked:true});return;}
   if(destination==='settings'){$('settingsBack').textContent=workspaceOpened?'← Back to Workspace':'← Back to Projects';collapseExtensionSettings();if(workspaceOpened&&activeId&&projectId!=='library-recovery'){if(view!=='project'||editingId!==activeId)openProject(activeId);else setView('project');send('devRepositoryStatus');}else setView('settings');updateExtensionSettingBadges();return;}
+  if(destination==='artifacts'){setView('artifacts');refreshProjectArtifacts();return;}
   if(destination==='library'){setView('library');window.atgvLibraryStudio?.refresh();return;}
   if(destination==='documents'){setView('documents');renderDocumentGroups();return;}
   if(destination==='knowledge'){setView('knowledge');send('refreshConnectedSources');return;}
@@ -1424,6 +1425,77 @@ function navigate(destination){
   }
 }
 for(const nav of document.querySelectorAll('.sidebar [data-nav]'))nav.addEventListener('click',()=>navigate(nav.dataset.nav));
+let projectArtifactRows=[],projectArtifactPage=0,projectArtifactRequest=0,projectArtifactPreviewRequest=0,projectArtifactTruncated=false;
+const projectArtifactPageSize=25;
+function clearProjectArtifactPreview(){
+ ++projectArtifactPreviewRequest;
+ $('projectArtifactPreview').classList.add('hidden');
+ $('projectArtifactPreviewImage').removeAttribute('src');
+ $('projectArtifactPreviewImage').classList.add('hidden');
+ $('projectArtifactPreviewText').textContent='';
+ $('projectArtifactPreviewText').classList.add('hidden');
+}
+function refreshProjectArtifacts(){
+ if(!workspaceOpened||!activeId||view!=='artifacts')return;
+ clearProjectArtifactPreview();projectArtifactRows=[];projectArtifactPage=0;projectArtifactTruncated=false;
+ $('projectArtifactsRows').replaceChildren();
+ $('projectArtifactsStatus').textContent='Loading project artifacts…';
+ $('projectArtifactsPage').textContent='';
+ $('projectArtifactsPrev').disabled=true;$('projectArtifactsNext').disabled=true;
+ send('projectArtifactsList',{projectId:activeId,requestId:++projectArtifactRequest});
+}
+function renderProjectArtifacts(){
+ const term=$('projectArtifactsSearch').value.trim().toLowerCase(),category=$('projectArtifactsCategory').value;
+ const rows=projectArtifactRows.filter(row=>(!category||row.category===category)&&(!term||row.path.toLowerCase().includes(term)));
+ const pages=Math.max(1,Math.ceil(rows.length/projectArtifactPageSize));projectArtifactPage=Math.max(0,Math.min(projectArtifactPage,pages-1));
+ const body=$('projectArtifactsRows');body.replaceChildren();
+ for(const item of rows.slice(projectArtifactPage*projectArtifactPageSize,(projectArtifactPage+1)*projectArtifactPageSize)){
+  const row=document.createElement('tr'),name=document.createElement('td'),title=document.createElement('strong'),detail=document.createElement('small');
+  title.textContent=item.name;detail.textContent=item.path;detail.className='muted';detail.style.display='block';detail.style.overflowWrap='anywhere';
+  name.append(title,detail);row.append(name);
+  cell(row,item.category);cell(row,item.bytes<1024?item.bytes+' B':item.bytes<1048576?(item.bytes/1024).toFixed(1)+' KB':(item.bytes/1048576).toFixed(1)+' MB');
+  cell(row,new Date(item.modified).toLocaleString());
+  const actions=document.createElement('td');
+  for(const [label,command] of [['Preview','projectArtifactPreview'],['Open','projectArtifactOpen']]){
+   const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent=label;
+   button.addEventListener('click',()=>{
+    if(view!=='artifacts'||!activeId)return;
+    if(command==='projectArtifactPreview'){
+     clearProjectArtifactPreview();$('projectArtifactPreview').classList.remove('hidden');$('projectArtifactPreviewTitle').textContent=item.name;$('projectArtifactPreviewStatus').textContent='Loading preview…';
+     $('projectArtifactPreview').scrollIntoView({block:'nearest'});
+    }
+    send(command,{projectId:activeId,path:item.path,requestId:++projectArtifactPreviewRequest});
+   });actions.append(button,document.createTextNode(' '));
+  }
+  row.append(actions);body.append(row);
+ }
+ $('projectArtifactsStatus').textContent=rows.length+' artifact(s)'+(projectArtifactTruncated?' · Scan limit reached; narrow the project artifact collection.':'')+(!rows.length?' · No matching files.':'');
+ $('projectArtifactsPage').textContent=(projectArtifactPage+1)+' / '+pages;
+ $('projectArtifactsPrev').disabled=projectArtifactPage===0;$('projectArtifactsNext').disabled=projectArtifactPage>=pages-1;
+}
+$('projectArtifactsRefresh').addEventListener('click',refreshProjectArtifacts);
+$('projectArtifactsSearch').addEventListener('input',()=>{projectArtifactPage=0;renderProjectArtifacts();});
+$('projectArtifactsCategory').addEventListener('change',()=>{projectArtifactPage=0;renderProjectArtifacts();});
+$('projectArtifactsPrev').addEventListener('click',()=>{projectArtifactPage--;renderProjectArtifacts();});
+$('projectArtifactsNext').addEventListener('click',()=>{projectArtifactPage++;renderProjectArtifacts();});
+$('projectArtifactPreviewClose').addEventListener('click',clearProjectArtifactPreview);
+window.addEventListener('atgv:viewchange',()=>{if(view!=='artifacts'){clearProjectArtifactPreview();projectArtifactRows=[];$('projectArtifactsRows').replaceChildren();++projectArtifactRequest;}});
+window.addEventListener('message',event=>{
+ const m=event.data||{};if(view!=='artifacts'||m.projectId!==activeId)return;
+ if(m.type==='projectArtifactsResult'&&m.requestId===projectArtifactRequest){
+  if(m.error){$('projectArtifactsStatus').textContent=m.error;return;}
+  projectArtifactRows=Array.isArray(m.rows)?m.rows:[];projectArtifactTruncated=!!m.truncated;renderProjectArtifacts();
+ }
+ if(m.type==='projectArtifactPreviewResult'&&m.requestId===projectArtifactPreviewRequest){
+  if(m.error){$('projectArtifactPreviewStatus').textContent=m.error;return;}
+  const v=m.value||{};
+  $('projectArtifactPreviewStatus').textContent=v.truncated?'Preview limited to the first 256 KB.':v.message||'';
+  if(v.kind==='text'){$('projectArtifactPreviewText').textContent=v.text||'';$('projectArtifactPreviewText').classList.remove('hidden');}
+  if(v.kind==='image'&&/^data:image\/(?:png|jpeg|gif|webp|bmp);base64,/.test(v.data||'')){$('projectArtifactPreviewImage').src=v.data;$('projectArtifactPreviewImage').classList.remove('hidden');}
+ }
+ if(m.type==='projectArtifactOpenResult'&&m.requestId===projectArtifactPreviewRequest&&m.error)$('projectArtifactsStatus').textContent=m.error;
+});
+
 // Internal tab navigation keeps the original five workflow views and guards.
 $('sdlcWorkspaceOverview').addEventListener('click',()=>navigate('flow'));
 for(const tab of $('sdlcWorkspaceTabs').querySelectorAll('[data-sdlc-tab]')){
