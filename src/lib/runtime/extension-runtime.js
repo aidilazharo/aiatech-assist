@@ -8506,7 +8506,33 @@ async function handleDashboardMessage(msg){
           const availableFrameworks=await sdlcCatalog.designFrameworks(workspace);
           const selectedFramework=availableFrameworks.find(item=>item.id===designFramework);
           if(!selectedFramework||designFramework!==String(msg.framework||''))throw Error('Selected framework is not active or has changed. Pull Library, reload the ticket and retry.');
+          // Revalidate every incomplete designer task against the complete live
+          // Jira inventory BEFORE assigning or starting work, including owned tasks.
+          const order=require('../../jira-completion-order'),ownership=require('../../br-ownership');
+          const selectedBr=ownership.fromKey(roleRegister,key);
+          if(!selectedBr)throw Error('Refresh Jira to recover the published BR mapping.');
+          const selectedScope=ownership.roleTree(roleRegister,selectedBr,'ux-designer');
+          const liveOrder=order.project(await order.liveRows(config,token)),liveByKey=new Map(liveOrder.map(row=>[row.key,row]));
+          for(const entry of selectedScope.entries){
+           const row=liveByKey.get(entry.key);
+           if(!row)throw Error(entry.key+' is not visible in the complete Jira inventory.');
+           if(!order.done(row)&&row.completionBlocked)throw Error(entry.key+' is blocked: '+row.completionBlockers.join('; '));
+          }
+          checkStop();if(activeProject?.id!==projectId)throw Error('Project changed before UI/UX assignment.');
           const brScope=await assignedUxBrScope({register:roleRegister,key,issue,self,config,token,claim:true});
+          // A ready task is claimed by the active designer, then advanced only
+          // through an actual Jira transition to In Progress; never fabricate status.
+          for(const entry of brScope.scope.entries){
+           checkStop();if(activeProject?.id!==projectId)throw Error('Project changed before UI/UX status update.');
+           const row=await jiraReadIssue(config,token,entry.key);
+           if(row.fields?.project?.key!==validProjectKey(config.get('jira.projectKey'))||row.fields?.assignee?.accountId!==self.accountId)throw Error('Jira assignment changed for '+entry.key);
+           if(order.done(row)||row.fields?.status?.statusCategory?.key==='indeterminate')continue;
+           const transitions=await jiraAvailableTransitions(config,token,entry.key);
+           const exact=transitions.filter(t=>/^in progress$/i.test(t.to)&&t.statusCategory!=='done');
+           if(exact.length===1)await jiraMove(config,token,entry.key,exact[0].id,row.fields?.updated);
+           else report('UI/UX '+entry.key+': no unique Jira In Progress transition; existing status preserved.');
+          }
+          await dashboard?.webview.postMessage({type:'uxJiraTaskStarted',projectId,key});
           const approved=brScope.approved;
           // All Jira designs build on a shared, approved project prototype.
           // Existing screens are context, never overwritten without review.
