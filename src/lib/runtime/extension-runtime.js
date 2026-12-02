@@ -6524,7 +6524,7 @@ async function launchUntestedDraftServer(run,project,progress,check){
  check();run.previewUrl=proof.url;run.status='untested-preview';run.previewOnly=true;run.checksPassed=false;
  developerBrLast={...run,abort:null};
  if(run.initial)await context.workspaceState.update('developer.initial.'+run.projectId+'.'+run.brId,{...run,abort:null});
- await progress('complete',run.initial?`Required application endpoints are running at ${proof.url}. Start TDD; no tests or build have run.`:`UNTESTED PREVIEW ONLY — ${proof.url}. No acceptance criteria, tests, builds or API contract have been verified. Use normal Start Development before delivery.`,{previewOnly:true,initial:!!run.initial,files:run.files,evidence:[],architecture:await developerBRArchitecture.inspect(run.worktree,run.files),worktree:run.worktree,branch:run.branch,previewUrl:proof.url,serverLogs:proof.serverLogs,summary:run.summary||'Local draft only; tests not run.',canRetry:false});
+ await progress('complete',run.initial?`Required application endpoints are running at ${proof.url}. Start Full Development when satisfied; no tests or build have run.`:`UNTESTED PREVIEW ONLY — ${proof.url}. No acceptance criteria, tests, builds or API contract have been verified. Use normal Start Development before delivery.`,{previewOnly:true,initial:!!run.initial,files:run.files,evidence:[],architecture:await developerBRArchitecture.inspect(run.worktree,run.files),worktree:run.worktree,branch:run.branch,previewUrl:proof.url,serverLogs:proof.serverLogs,summary:run.summary||'Local draft only; tests not run.',canRetry:false});
 }
 async function cumulativeReleaseService(projectId,config,write=false){
  if(activeProject?.id!==projectId)throw Error('Active project changed.');
@@ -6947,7 +6947,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
    run.checkpoint=await developerTdd.captureCheckpoint(run.worktree,run.files);
    run.status='initial-ready';run.initialSourceScan={tracked:initialScan.paths.length,scanned:initialScan.scanned,oversized:initialScan.skipped.length};developerBrLast={...run,abort:null};
    await context.workspaceState.update('developer.initial.'+projectId+'.'+brId,developerBrLast);
-   if(!preDevelopment){await progress('initial-ready','Initial implementation ready. Run Application before TDD; no tests or build have run.',{initial:true,files:run.files,worktree:run.worktree,branch:run.branch,summary:run.summary});return;}
+   if(!preDevelopment){await progress('initial-ready','Initial implementation ready. Run Application before Full Development; no tests or build have run.',{initial:true,files:run.files,worktree:run.worktree,branch:run.branch,summary:run.summary});return;}
    await progress('local','Application source is already in project artifacts/output/application (untested).');
   }
   run.previewSourceReady=true;
@@ -7001,23 +7001,22 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  let nextBaseSha=approval.sha;
  let failedCriterionIndex=(storedTdd?.criteria||[]).findIndex(row=>row.status==='regenerating-red'||row.status==='needs-attention');
  const hasFailedRecord=failedCriterionIndex>=0;
- const resumeRequested=!restartFresh&&hasFailedRecord&&storedTdd?.checkpoint&&storedTdd.approvalSha===approval.sha&&storedTdd.revision===br.approvedRevision;
+ const resumeRequested=!fromInitial&&!restartFresh&&hasFailedRecord&&storedTdd?.checkpoint&&storedTdd.approvalSha===approval.sha&&storedTdd.revision===br.approvedRevision;
  // Start Development is the explicit user action. When the saved checkpoint is
  // stale or absent, create a NEW isolated worktree and retain historic evidence;
  // never overwrite the failed checkpoint or quietly consider it verified.
  const startFreshFromStaleRecord=hasFailedRecord&&!resumeRequested&&!restartFresh;
- const initialDraft=fromInitial&&!resumeRequested?context.workspaceState.get('developer.initial.'+projectId+'.'+brId):null;
+ const initialDraft=fromInitial?context.workspaceState.get('developer.initial.'+projectId+'.'+brId):null;
  if(fromInitial&&!resumeRequested&&(!initialDraft?.initial||initialDraft.status!=='untested-preview'||initialDraft.revision!==br.approvedRevision||initialDraft.approvalSha!==approval.sha||(initialDraft.originalBaseSha||initialDraft.baseSha)!==nextBaseSha||initialDraft.repositorySource?.sha!==repositoryReference.sha))throw Error('Initial development is absent, not runtime-verified or stale. Recreate it for the current BR and repository.');
  if(initialDraft){
   await sandbox.assertOutput(aiRoot(),initialDraft.worktree,repoRoot,approval);
   if(initialDraft.baseSha!==approval.sha||initialDraft.branch)throw Error('Initial output baseline changed.');
+  await developerTdd.verifyCheckpoint(initialDraft.worktree,initialDraft.checkpoint);
  }
  // A completed run may still have its local server active: stop only the matching process.
  const previous=developerBrLast;
- if(previous&&previous.projectId===projectId){
-  const running=developerGit.localLogs();
-  if(running.running&&developerBRServer.insideWorktree(previous.worktree,running.cwd))await developerGit.stopLocal();
- }
+ const running=developerGit.localLogs();
+ if(running.running&&(developerBRServer.insideWorktree(sandbox.appPath(aiRoot()),running.cwd)||previous?.projectId===projectId&&previous.worktree&&developerBRServer.insideWorktree(previous.worktree,running.cwd)))await developerGit.stopLocal();
  const abort=new AbortController();
  const run={projectId,brId,revision:br.approvedRevision,approvalSha:approval.sha,abort,worktree:'',files:[],evidence:[],previewUrl:'',branch:'',status:'running',checksPassed:false};
  developerBrRun=run;
@@ -7087,7 +7086,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    await sandbox.assertOutput(aiRoot(),initialDraft.worktree,repoRoot,approval);
    await developerTdd.verifyCheckpoint(run.worktree,initialDraft.checkpoint);
    run.files=Object.keys(initialDraft.checkpoint.files);record.codeFiles=[...run.files];
-   await progress('plan','Continuing initial implementation directly in shared output; existing behavior will be verified without fabricating RED evidence.',{files:run.files,worktree:run.worktree,branch:run.branch});
+   await progress('plan','Full Development continues the reviewed pre-development source in shared output; existing behavior will be tested without fabricating RED evidence.',{files:run.files,worktree:run.worktree,branch:run.branch});
   }
   const sharedUi=require('../../developer-approved-ui');
   const approvedUiFiles=await sharedUi.prepare(run.worktree,approvedDesignHandoff,await require('../../developer-final-ui').frontendRoots(run.worktree));
@@ -9146,69 +9145,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         break;
       }
       case 'uxPublishFrontend':{
-        requireOpened();requireOnline();
-        const key=developerArtifacts.safeKey(msg.key),projectId=activeProject.id;
-        const record=await uxDesignPipeline.read(aiRoot(),key);
-        if(record.revision!==String(msg.expectedRevision||'')||record.status!=='approved')throw Error('The UI/UX design revision is no longer approved. Reload and review again.');
-        const project=await registry.read(projectId),approval=project.techStackApproval;
-        require('../../architect-stack-approval').requireDeveloperApproval(project);
-        const prepared=project.techStackPrepared;
-        const previouslyPublished=approval?.remoteVerified===true&&approval.sha===approval.remoteSha;
-        const publishedCatalog=project.techStackId!=='custom'&&prepared?.remotePushed===true&&prepared.sha===approval?.sha&&prepared.root===approval?.root&&prepared.stackId===approval?.stackId;
-        if(!previouslyPublished&&!publishedCatalog)throw Error('Publish the exact approved stack SHA to GitHub before publishing frontend code. Local stack approval is not blocked.');
-        const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
-        if(!token)throw Error('Connect Jira before publishing frontend code.');
-        const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
-        const [issue,self]=await Promise.all([jiraReadIssue(config,token,key),requestJson(`${baseAtlassian(config)}/rest/api/3/myself`,auth)]);
-        const roleRegister=await currentPublishedRoleRegister(projectId);
-        const uxScope=record.sourceBrId?await assignedUxBrScope({register:roleRegister,key,issue,self,config,token}):null;
-        if(!uxScope){
-         if(issue.fields?.project?.key!==validProjectKey(config.get('jira.projectKey'))||!self?.accountId||issue.fields?.assignee?.accountId!==self.accountId)throw Error('Only the Jira-assigned UI/UX Designer may publish the approved design.');
-         require('../../br-ownership').requireTask(roleRegister,issue,'ux-designer');
-        }
-        if(!require('../../developer-design-handoff').matchesSnapshot(record,roleRegister,record.sourceBrId||require('../../br-ownership').fromKey(roleRegister,key)))throw Error('Published Business Requirements changed since design approval. Review and regenerate the design before publishing.');
-        await dashboard?.webview.postMessage({type:'uxFrontendPublishProgress',projectId,key,message:'Generating frontend source from the approved UI/UX design…'});
-        const reference=require('../../design-source-policy').optionalReference(await uxDesignReferences.readBundle(aiRoot(),key));
-        if(reference.sha256!==record.designReferenceHash)throw Error('Design reference changed. Regenerate and approve before publishing.');
-        if(!record.repositorySource?.sha||record.repositorySource.repository==='local-project')throw Error('Design approval is local. Connect the configured GitHub project repository and regenerate against its committed revision before publishing frontend code.');
-        const order=require('../../jira-completion-order');
-        const verifyReady=()=>uxScope?order.assertRoleContribution(config,token,key,uxScope.scope.entries.map(entry=>entry.key)):order.assertReady(config,token,key);
-        await verifyReady();
-        const output=require('../../ux-frontend-code').generate(record,record.sourceStoryKey);
-        const root=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{projectRoot:aiRoot(),githubOwner:config.get('github.owner'),githubRepo:config.get('github.repo')});
-        const repo=await developerGit.repository(root);
-        if(config.get('github.owner')&&config.get('github.repo')&&!developerGit.matchesGithubRepo(repo.remote,config.get('github.owner'),config.get('github.repo')))throw Error('Project Git repository does not match configured GitHub origin.');
-        const remoteBranch=previouslyPublished?approval.remoteBranch:prepared.branch;
-        if(!remoteBranch||await require('../../git-handoff-coordinator').remoteSha(root,remoteBranch)!==approval.sha)throw Error('Approved stack SHA is not verified on the remote branch. Publish the stack before publishing frontend code.');
-        const existingTaskSha=await require('../../git-handoff-coordinator').remoteSha(root,require('../../cumulative-release').taskRef(key));
-        if(!existingTaskSha){const latest=await uxDesignRepository(projectId);if(latest.sha!==record.repositorySource.sha||latest.repository!==record.repositorySource.repository)throw Error('Design source changed. Regenerate and approve against the latest integrated release.');}
-        const confirmation=await uiWarning(`Generate and publish ${output.files?Object.keys(output.files).length:0} frontend scaffold files for Jira ${record.sourceBrId?'BR Epic':'Story'} ${output.storyKey} to a remote Git feature branch?\n\nATGV installs locked project dependencies into an isolated task worktree, compiles the component, and runs the stack build and tests before pushing. The generated code contains mock UI only and must be completed by Developers.`,{modal:true},'Generate & Publish UI/UX Code');
-        if(confirmation!=='Generate & Publish UI/UX Code'){await dashboard?.webview.postMessage({type:'uxFrontendPublishCancelled',projectId,key});break;}
-        if(activeProject?.id!==projectId)throw Error('Project changed before frontend publication.');
-        await verifyReady();
-        await dashboard?.webview.postMessage({type:'uxFrontendPublishProgress',projectId,key,message:'Installing dependencies, compiling and testing the frontend before publication…'});
-        const validation=async(worktree)=>{
-          const {execFile}=require('node:child_process'),{promisify}=require('node:util');
-          const run=promisify(execFile);
-          const pkg=JSON.parse(await fs.readFile(path.join(worktree,'package.json'),'utf8').catch(()=>'{ }'));
-          if(!pkg.scripts?.build||!pkg.scripts?.test)throw Error('Stack must provide npm build and test scripts before publishing UI/UX code.');
-          const storyDependencies=await require('../../ux-story-dependencies').prepareStoryDependencies(worktree,{onProgress:async message=>dashboard?.webview.postMessage({type:'uxFrontendPublishProgress',projectId,key,message})});
-          // The generated component is not yet mounted in the app router. Compile it separately too.
-          const esbuild=require('node:module').createRequire(path.join(worktree,'package.json'))('esbuild');
-          await esbuild.build({entryPoints:[path.join(worktree,'src','atgv-design',output.storyKey.toLowerCase(),'Screens.tsx')],bundle:true,write:false,outdir:path.join(worktree,'.atgv-verification'),platform:'browser',format:'esm',external:['react']});
-          for(const task of ['build','test']){const command=require('../../platform-process').npmCommand(['run',task]);await run(command.bin,command.args,{cwd:worktree,timeout:180000,windowsHide:true,shell:false,maxBuffer:5*1024*1024});}
-          await dashboard?.webview.postMessage({type:'uxFrontendPublishProgress',projectId,key,message:'Frontend build and tests passed. Verifying and publishing the remote Story branch…'});
-          return {passed:true,dependencyFiles:storyDependencies.dependencyFiles};
-        };
-        const service=await cumulativeReleaseService(projectId,config,true),integration=await service.ensureRelease(root,approval.sha);
-        if(!existingTaskSha&&record.repositorySource.sha!==integration.sha)throw Error('The release baseline differs from the approved UI/UX source. Regenerate against the integrated release.');
-        const pushOrigins=(await developerBR.runGit(root,'remote','get-url','--push','--all','origin')).split('\n');if(pushOrigins.length!==1||!developerGit.matchesGithubRepo(pushOrigins[0],config.get('github.owner'),config.get('github.repo')))throw Error('Git push origin differs from the configured project.');
-        const result=await require('../../git-handoff-coordinator').publishDesign({root,storyKey:output.storyKey,designKey:key,designRevision:record.revisionNumber,approvedStackSha:approval.sha,files:output.files,integration,validate:validation});
-        const merged=await service.mergeReviewed(root,key,result.remoteSha,{create:true});
-        await notice(merged.merged?'UI/UX contribution merged into '+merged.base+' at '+merged.releaseSha.slice(0,12):'UI/UX PR awaiting integration: '+merged.pr+' · '+merged.reason+'. After review, retry publication or use the GitHub PR.');
-        if(activeProject?.id!==projectId)throw Error('Project changed during publication; verify the remote Story branch before proceeding.');
-        await dashboard?.webview.postMessage({type:'uxFrontendPublished',projectId,key,storyKey:output.storyKey,branch:result.branch,sha:result.remoteSha,reused:result.reused,merged:merged.merged,releaseBranch:merged.base,releaseSha:merged.releaseSha||'',pr:merged.pr,reason:merged.reason||''});
-        break;
+        throw Error('UI/UX Git publication is retired. Approve the design to save the interactive prototype in artifacts/output, then use Developer Pre-development and Full Development. Only the completed application release is published.');
       }
       case 'uxPipelineDecide':{
         requireOpened();requireOnline();const key=developerArtifacts.safeKey(msg.key),decision=String(msg.decision||'');
@@ -9253,7 +9190,9 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          }
          await projectUX.update(aiRoot(),result);
         }else await projectUX.retract(aiRoot(),key);
-        await dashboard?.webview.postMessage({type:'uxPipelineLoaded',projectId:activeProject.id,key,value:result,reviewed:true});break;
+        await dashboard?.webview.postMessage({type:'uxPipelineLoaded',projectId:activeProject.id,key,value:result,reviewed:true});
+        if(decision==='approved')await notice('Design approved and saved in project artifacts/output. Ready for Developer Pre-development; no Git branch or commit created.');
+        break;
       }
       case 'uxPipelineDelete':{
         requireOpened();
@@ -11149,11 +11088,13 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         let prior=live?.projectId===activeProject.id&&live?.brId===selectedBr?live:context.workspaceState.get('developer.initial.'+activeProject.id+'.'+selectedBr);
         if(prior?.initial){const project=await registry.read(activeProject.id);let approved;try{approved=developerBR.approvedBr(await currentPublishedRoleRegister(activeProject.id),selectedBr);}catch{}if(!approved||approved.approvedRevision!==prior.revision||project.techStackPrepared?.sha!==prior.approvalSha)prior=null;}
         const attempted=context.workspaceState.get('developer.preAttempt.'+activeProject.id+'.'+selectedBr);
+        const savedPreview=context.workspaceState.get('developer.initial.'+activeProject.id+'.'+selectedBr);
+        const previewVerified=!!(prior?.initial&&prior.checkpoint&&savedPreview?.status==='untested-preview'&&savedPreview.revision===prior.revision&&savedPreview.approvalSha===prior.approvalSha&&savedPreview.worktree===prior.worktree);
         const state=developerGit.localLogs();
         const matching=prior&&prior.projectId===activeProject.id&&prior.brId===String(msg.brId||'');
         const owned=matching&&developerBRServer.insideWorktree(prior.worktree,state.cwd);
         const verified=!!(owned&&state.running&&['verified','untested-preview'].includes(prior.status)&&developerBR.allowedPreviewUrl(prior.previewUrl));
-        await dashboard?.webview.postMessage({type:'developerBrLogState',projectId:activeProject.id,brId:String(msg.brId||''),running:verified,previewUrl:verified?prior.previewUrl:'',worktree:matching?prior.worktree:'',branch:matching?prior.branch:'',files:matching?prior.files:[],evidence:matching?prior.evidence:[],summary:matching?prior.summary||'':'',architecture:matching&&prior.worktree?await developerBRArchitecture.inspect(prior.worktree,prior.files):null,canRetry:!!(matching&&prior.checksPassed),previewOnly:!!(matching&&prior.previewOnly),preDevelopment:!!(matching&&prior.preDevelopment),preDevelopmentAttempted:!!attempted,initial:!!(matching&&prior.initial),initialReady:!!(matching&&prior.initial&&prior.checkpoint),serverLogs:owned?state.logs.slice(-6500):'No running server belongs to the selected generated BR worktree.'});break;
+        await dashboard?.webview.postMessage({type:'developerBrLogState',projectId:activeProject.id,brId:String(msg.brId||''),running:verified,previewUrl:verified?prior.previewUrl:'',worktree:matching?prior.worktree:'',branch:matching?prior.branch:'',files:matching?prior.files:[],evidence:matching?prior.evidence:[],summary:matching?prior.summary||'':'',architecture:matching&&prior.worktree?await developerBRArchitecture.inspect(prior.worktree,prior.files):null,canRetry:!!(matching&&prior.checksPassed),previewOnly:!!(matching&&prior.previewOnly),preDevelopment:!!(matching&&prior.preDevelopment),preDevelopmentAttempted:!!attempted,previewVerified,initial:!!(matching&&prior.initial),initialReady:!!(matching&&prior.initial&&prior.checkpoint),serverLogs:owned?state.logs.slice(-6500):'No running server belongs to the selected generated BR worktree.'});break;
       }
       case 'developerBrStop':{
         if(developerBrRun&&developerBrRun.projectId===activeProject.id)developerBrRun.abort.abort();
