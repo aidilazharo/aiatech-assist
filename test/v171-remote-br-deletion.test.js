@@ -196,3 +196,27 @@ test('child pagination refuses incomplete or repeated cursors instead of accepti
  await assert.rejects(remote.childrenOfJira(config,'FAKE','TC-100',async()=>({issues:[],isLast:false})),/Incomplete/);
  await assert.rejects(remote.childrenOfJira(config,'FAKE','TC-100',async()=>({issues:[],isLast:false,nextPageToken:'same'})),/Repeated/);
 });
+
+test('discovered child content and non-identity label edits do not block verified deletion',()=>runFixture(async({registry})=>{
+ const f=fixture();
+ f.issues['TC-102']={id:'102',key:'TC-102',fields:{summary:'BR-001 extra task',project:{key:'TC'},labels:[],issuetype:{name:'Subtask',id:'3'},parent:{key:'TC-101'}}};
+ const request=async(url,opts)=>url.endsWith('/search/jql')?{issues:Object.values(f.issues).filter(x=>x.fields.parent?.key===opts.data.jql.split(' = ')[1]).map(x=>({key:x.key})),isLast:true}:f.request(url,opts);
+ const plan=await remote.preflight({register:f.state,brIds:['BR-001'],config,token:'FAKE',projectId,folder:'/tmp',...f,request});
+ const job=remote.createJob(plan,'BA');await remote.saveJobs(registry,projectId,{schema:1,jobs:[job]});
+ f.issues['TC-102'].fields.summary='BR-001 updated task';f.issues['TC-102'].fields.labels=['workflow-updated'];
+ const updated=await remote.execute({registry,projectId,job,config,token:'FAKE',loadRegister:async()=>f.state,finalize:async()=>{},...f,request});
+ assert.equal(updated.status,'completed');assert.equal(updated.plan.jira.find(r=>r.key==='TC-102').summary,'BR-001 updated task');
+}));
+test('resumed discovered child snapshots update but protect a child reassigned to another BR',async()=>{
+ const f=fixture();
+ f.issues['TC-102']={id:'102',key:'TC-102',fields:{summary:'BR-001 extra task',project:{key:'TC'},labels:[],issuetype:{name:'Task',id:'3'},parent:{key:'TC-101'}}};
+ const request=async(url,opts)=>url.endsWith('/search/jql')?{issues:Object.values(f.issues).filter(x=>x.fields.parent?.key===opts.data.jql.split(' = ')[1]).map(x=>({key:x.key})),isLast:true}:f.request(url,opts);
+ const plan=await remote.preflight({register:f.state,brIds:['BR-001'],config,token:'FAKE',projectId,folder:'/tmp',...f,request});
+ const args={register:f.state,brIds:['BR-001'],rows:plan.jira,config,token:'FAKE',readJira:f.readJira,request};
+ f.issues['TC-102'].fields.summary='BR-001 updated task';
+ assert.equal((await remote.discoverUnmappedChildren(args)).find(r=>r.key==='TC-102').summary,'BR-001 updated task');
+ f.issues['TC-102'].fields.summary='BR-002 reassigned task';
+ await assert.rejects(remote.discoverUnmappedChildren(args),/another Business Requirement/);
+ f.issues['TC-102'].fields.summary='BR-001 extra task';f.issues['TC-102'].id='999';
+ await assert.rejects(remote.discoverUnmappedChildren(args),/changed ownership/);
+});

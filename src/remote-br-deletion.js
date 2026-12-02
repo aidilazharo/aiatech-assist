@@ -77,10 +77,15 @@ function getJiraRows(register, ids, config) {
 function assertJiraIdentity(row, issue) {
   const f = issue?.fields || {};
   if(row.discoveredChild){
+    // Mutable text and ordinary workflow labels do not define Jira identity.
+    // Preserve the original issue, project, direct parent, type and ATGV
+    // traceability labels; check cross-BR references against the live register.
+    const markers=labels=>(labels||[]).filter(label=>markerPattern.test(String(label))).sort();
     if(issue?.key!==row.key||f.project?.key!==row.projectKey||String(f.parent?.key||'')!==row.parentKey||
-      String(f.issuetype?.name||'')!==row.issueType||remoteFingerprint(issue)!==row.remoteDigest||
-      JSON.stringify([...(f.labels||[])].sort())!==JSON.stringify(row.observedLabels))
-      throw Error('Discovered Jira child '+row.key+' changed after deletion preview. Review again.');
+      String(f.issuetype?.name||'')!==row.issueType||row.issueId&&String(issue.id||'')!==row.issueId||
+      row.issueTypeId&&String(f.issuetype?.id||'')!==row.issueTypeId||!Array.isArray(f.labels)||
+      JSON.stringify(markers(f.labels))!==JSON.stringify(markers(row.observedLabels)))
+      throw Error('Discovered Jira child '+row.key+' changed ownership, type or parent. Review its identity before deletion.');
     return;
   }
   if (issue?.key !== row.key || f.project?.key !== row.projectKey || !Array.isArray(f.labels) || !f.labels.includes(row.marker)) throw Error(`Jira ${row.key} ownership marker, key, or project has changed.`);
@@ -142,8 +147,29 @@ function assertChildScope(register,brIds,row,key,issue){
   const declared=[...String(f.summary||'').matchAll(/\bBR-\d+\b/gi),...(f.labels||[]).flatMap(label=>[...String(label).matchAll(/\bBR-\d+\b/gi)])].map(m=>m[0].toUpperCase());
   if(declared.some(id=>id!==brId))throw Error('Unmapped child '+key+' references another Business Requirement.');
 }
+// Refresh only verified descendants in an existing checkpoint, before the
+// user sees the resumed deletion preview. Never rewrite a completed record.
+function refreshChildSnapshot(row,issue){
+  const f=issue.fields;
+  row.summary=String(f.summary||row.key);row.remoteDigest=remoteFingerprint(issue);
+  row.observedLabels=[...f.labels].sort();
+  row.issueId=String(issue.id||row.issueId||'');
+  row.issueTypeId=String(f.issuetype?.id||row.issueTypeId||'');
+}
 async function discoverUnmappedChildren({register,brIds,rows,config,token,request=requestJson,readJira=jiraReadIssue,results={},onProgress=async()=>{}}){
   const list=structuredClone(rows),byKey=new Map(list.map(row=>[row.key,row]));
+  for(const row of list){
+    if(!row.discoveredChild||results['jira:'+row.key]?.status==='deleted'||row.absent404)continue;
+    const parent=byKey.get(row.parentKey);
+    if(!parent||parent.nodePath.split('/')[0]!==row.nodePath.split('/')[0])throw Error('Discovered Jira child '+row.key+' has no verified BR parent.');
+    await onProgress({phase:'jira',done:0,total:list.length,key:row.key});
+    const issue=await readOrAbsent(()=>readJira(config,token,row.key),row.key);
+    if(!issue){row.absent404=true;continue;}
+    if(results['jira:'+parent.key]?.status==='deleted')throw Error('Discovered Jira child '+row.key+' remains visible after its parent was deleted. Review its identity.');
+    assertJiraIdentity(row,issue);
+    assertChildScope(register,brIds,parent,row.key,issue);
+    refreshChildSnapshot(row,issue);
+  }
   for(let index=0;index<list.length;index++){
     const parent=list[index];
     if(parent.absent404||results['jira:'+parent.key]?.status==='deleted')continue;
@@ -159,7 +185,7 @@ async function discoverUnmappedChildren({register,brIds,rows,config,token,reques
       const fields=issue?.fields||{};
       const found={kind:'jira',discoveredChild:true,nodePath:parent.nodePath+'/UNMAPPED-'+key,key,projectKey:parent.projectKey,
         parentKey:parent.key,observedParentKey:parent.key,depth:parent.depth+1,issueType:String(fields.issuetype?.name||''),
-        summary:String(fields.summary||key),remoteDigest:issue?remoteFingerprint(issue):'',observedLabels:[...(fields.labels||[])].sort(),absent404:!issue};
+        summary:String(fields.summary||key),remoteDigest:issue?remoteFingerprint(issue):'',observedLabels:[...(fields.labels||[])].sort(),issueId:String(issue?.id||''),issueTypeId:String(fields.issuetype?.id||''),absent404:!issue};
       list.push(found);byKey.set(key,found);
     }
   }
@@ -284,7 +310,7 @@ async function execute({registry,projectId,job,config,token,loadRegister,finaliz
       const id=recordId(row);
       if (saved.results[id]?.status==='deleted') continue;
       if (saved.results[id]?.status==='attempting'&&row.kind!=='jira') throw Error(`${id} has an interrupted delete attempt. Verify its remote state manually before retrying.`);
-      await verifyScope();
+      const current=await verifyScope();
       if (row.kind==='confluence') {
         const space=await getSpace(config,token);
         if (String(space.id)!==row.spaceId) throw Error('Confluence space changed since deletion approval.');
@@ -297,6 +323,18 @@ async function execute({registry,projectId,job,config,token,loadRegister,finaliz
         if(row.absent404)throw Error(`Jira ${row.key} is visible again. Restart the deletion preview.`);
         if(saved.results[id]?.status==='attempting')throw Error(`${id} has an interrupted delete attempt. Verify its remote state manually before retrying.`);
         assertJiraIdentity(row,remote);
+        if(row.discoveredChild){
+          const parent=plan.jira.find(other=>other.key===row.parentKey);
+          if(!parent||parent.nodePath.split('/')[0]!==row.nodePath.split('/')[0]||saved.results[recordId(parent)]?.status==='deleted')throw Error('Discovered Jira child '+row.key+' has no remaining verified BR parent.');
+          // Check the live direct parent and every current cross-BR reference
+          // before accepting content-only changes to a previously reviewed item.
+          assertChildScope(current,plan.brIds,parent,row.key,remote);
+          const liveParent=await readOrAbsent(()=>readJira(config,token,parent.key),parent.key);
+          if(!liveParent)throw Error('Discovered Jira child '+row.key+' has an unavailable BR parent.');
+          assertJiraIdentity(parent,liveParent);
+          if(String(liveParent.fields?.parent?.key||'')!==String(parent.observedParentKey??parent.parentKey))throw Error('Discovered Jira child '+row.key+' parent hierarchy changed.');
+          refreshChildSnapshot(row,remote);
+        }
         // Reject *new* hierarchy changes after the destructive plan was reviewed.
         // Changes already present in the preview are permitted when ownership
         // and the set of removable descendants remain verified.
