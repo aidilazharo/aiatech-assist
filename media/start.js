@@ -2727,6 +2727,7 @@ function architectChecklistAdvance(message){
  if(live.active&&live.active!==task&&live.failed!==live.active)live.completed.add(live.active);
  live.active=task;live.failed='';
  renderArchitectRequirements(projects.find(p=>p.id===activeId));
+ refreshArchitectStageClasses(projects.find(p=>p.id===activeId));
 }
 function architectLiveServerReady(project,stackId){
  const prepared=project?.techStackPrepared,validated=project?.techStackValidation,live=architectServerSnapshot;
@@ -2891,7 +2892,12 @@ function refreshArchitectStageClasses(project){
   ['architectApproveStage',approved,(customStack?mockReady:saved)&&!approved]
  ]){
   const step=$(id);step.classList.toggle('complete',!!done);step.classList.toggle('current',!!current);
-  step.setAttribute('aria-label',step.textContent.trim()+': '+(done?'Completed':current?'Current step':'Pending'));
+  const task=architectChecklistSession(stackId).active;
+  const busy=architectActionBusy||architectCustomBusy;
+  const runningId=/approv/i.test(architectPendingAction)||task==='approval'?'architectApproveStage':(!saved&&['git','scaffold',''].includes(task))?'architectSaveStage':'architectDependenciesStage';
+  const running=busy&&!done&&id===runningId;
+  step.classList.toggle('running',running);
+  step.setAttribute('aria-label',step.textContent.trim()+': '+(done?'Completed':running?'In progress':current?'Ready':'Pending'));
  }
  $('architectApprovalStatus').textContent=shared?(shared.approved?'Project approval recorded · '+(shared.sha||'').slice(0,8):'Shared project approval pending. Local validation is separate.'):customStack?(approved?'Developer MOCK handoff approved · '+String(project.techStackApproval.remoteBranch||'')+' · real integrations remain unverified.':mockReady?(preview.status==='local-preview-only'?'Local mock preview running. Approve the committed Git revision only; uncommitted edits are excluded.':'Mock preview verified. Approve for Developers publishes a reviewed development-only handoff; test/build verification is optional.'):'Complete Install & Run before approving a Custom Stack development handoff.'):approved?'Approved for Developers · '+new Date(project.techStackApproval.approvedAt||Date.now()).toLocaleString():saved?'Ready for Architect approval. GitHub publication, tests and server checks are optional.':'';
 }
@@ -4369,6 +4375,7 @@ function renderDeveloperWorkflowSteps(){
   const node=$(stage.id);if(!node)return;
   const state=stage.done?'complete':stage.skip?'skipped':stage.failed?'failed':stage.active?'current':'pending';
   node.className='developer-workflow-step '+state;
+  node.classList.toggle('running',!stage.done&&!stage.failed&&(stage.id==='developerStepSelect'&&hasTask&&!selected||stage.id==='developerStepAi'&&developerAiBusy||stage.id==='developerStepTests'&&testsRunning||stage.id==='developerStepComplete'&&developerDeliveryBusy&&!testsRunning));
   if(stage.active)node.setAttribute('aria-current','step');else node.removeAttribute('aria-current');
   node.querySelector('small').textContent=stage.label;
  });
@@ -4725,7 +4732,8 @@ function renderRoleStepFlow(role){
   const button=document.createElement('button');button.type='button';
   button.className='role-circle-step'+(isCurrent?' selected':'');
   button.dataset.status=step.status;
-  button.dataset.active=String(step.id===data.nextStep&&step.status!=='completed'&&step.status!=='blocked');
+  button.dataset.active=String(step.status==='running'||step.status==='in-progress');
+  button.dataset.next=String(step.id===data.nextStep);
   button.setAttribute('aria-pressed',String(isCurrent));
   button.setAttribute('aria-label','Step '+(index+1)+': '+step.title+', '+step.completed+' of '+step.requiredCount+' outputs verified, '+step.status);
   button.title=step.title+' — '+step.status+' · '+step.completed+'/'+step.requiredCount+' verified';
@@ -9314,6 +9322,7 @@ function architectBegin(action,message){
  else if(action==='architectTestStack')live.active='tests';
  else if(action==='architectApproveStack'||action==='architectApproveCustomStack')live.active='approval';
  renderArchitectRequirements(projects.find(p=>p.id===activeId));
+ refreshArchitectStageClasses(projects.find(p=>p.id===activeId));
  $('architectBootstrapStatus').textContent=message;
  for(const id of ['architectSaveStack','architectResetStack','architectApproveStack'])$(id).disabled=true;
  $('architectStopInstall').disabled=action!=='architectSaveStack'||$('architectStackSelect').value==='custom';
