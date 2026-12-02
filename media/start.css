@@ -1373,24 +1373,24 @@ button:focus-visible{outline:2px solid var(--vscode-focusBorder,#649ed2);outline
 #workView .ba-jira-project-table .atgv-datatable-table td:nth-child(6) time{display:inline-block;white-space:normal;overflow-wrap:normal}
 
 /* BR deletion: actual remote progress when available, indeterminate during validation. */
-#discoveryView .br-deletion-progress{padding:12px 15px;margin:10px 0 14px;border:1px solid var(--vscode-focusBorder,#468bcb);border-radius:8px;background:var(--vscode-editorWidget-background,#25272c)}
-#discoveryView .br-deletion-progress.hidden{display:none!important}
-#discoveryView .br-deletion-progress-heading{display:flex;align-items:center;gap:10px;font-size:12px}
-#discoveryView .br-deletion-progress-heading strong{flex:1;min-width:0}
-#discoveryView .br-deletion-progress-heading small{color:var(--vscode-descriptionForeground);font-variant-numeric:tabular-nums}
-#discoveryView .br-deletion-dismiss{flex:none;padding:0 5px;border:1px solid var(--atgv-line);border-radius:4px;line-height:24px;font-size:18px;color:var(--vscode-foreground);background:transparent}#discoveryView .br-deletion-dismiss:hover{background:var(--vscode-toolbar-hoverBackground,rgba(127,127,127,.18))}#discoveryView .br-deletion-dismiss.hidden{display:none!important}
-#discoveryView .br-deletion-spinner{width:16px;height:16px;border:2px solid var(--vscode-panel-border,#555);border-top-color:var(--vscode-focusBorder,#4c9de8);border-radius:50%;animation:atgv-br-delete-spin .8s linear infinite;flex:none}
-#discoveryView .br-deletion-progress-track{height:7px;margin-top:10px;background:var(--vscode-progressBar-background,#363b44);border-radius:99px;overflow:hidden}
-#discoveryView .br-deletion-progress-fill{height:100%;width:0%;border-radius:99px;background:var(--vscode-progressBar-background,#2584d0);transition:width .22s ease;background-image:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.25) 48%,transparent 66%);background-size:55px 100%;animation:atgv-br-delete-stripes 1s linear infinite}
-#discoveryView .br-deletion-progress[data-phase="cancelled"] .br-deletion-spinner,#discoveryView .br-deletion-progress[data-phase="failed"] .br-deletion-spinner,#discoveryView .br-deletion-progress[data-phase="completed"] .br-deletion-spinner{animation:none;border:0;width:auto;height:auto}
-#discoveryView .br-deletion-progress[data-phase="completed"] .br-deletion-spinner::after{content:'✓';color:var(--vscode-testing-iconPassed,#35b779)}
-#discoveryView .br-deletion-progress[data-phase="failed"] .br-deletion-spinner::after{content:'!';color:var(--vscode-errorForeground,#f66)}
-#discoveryView .br-deletion-progress[data-phase="cancelled"] .br-deletion-spinner::after{content:'—'}
-#discoveryView .br-deletion-progress[data-phase="completed"] .br-deletion-progress-fill{animation:none;background:var(--vscode-testing-iconPassed,#35b779)}
-#discoveryView .br-deletion-progress[data-phase="failed"]{border-color:var(--vscode-errorForeground,#f66)}
+:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-progress{padding:12px 15px;margin:10px 0 14px;border:1px solid var(--vscode-focusBorder,#468bcb);border-radius:8px;background:var(--vscode-editorWidget-background,#25272c)}
+:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-progress.hidden{display:none!important}
+:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-progress-heading{display:flex;align-items:center;gap:10px;font-size:12px}
+:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-progress-heading strong{flex:1;min-width:0}
+:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-progress-heading small{color:var(--vscode-descriptionForeground);font-variant-numeric:tabular-nums}
+:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-dismiss{flex:none;padding:0 5px;border:1px solid var(--atgv-line);border-radius:4px;line-height:24px;font-size:18px;color:var(--vscode-foreground);background:transparent}:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-dismiss:hover{background:var(--vscode-toolbar-hoverBackground,rgba(127,127,127,.18))}:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-dismiss.hidden{display:none!important}
+:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-spinner{width:16px;height:16px;border:2px solid var(--vscode-panel-border,#555);border-top-color:var(--vscode-focusBorder,#4c9de8);border-radius:50%;animation:atgv-br-delete-spin .8s linear infinite;flex:none}
+:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-progress-track{height:7px;margin-top:10px;background:var(--vscode-progressBar-background,#363b44);border-radius:99px;overflow:hidden}
+:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-progress-fill{height:100%;width:0%;border-radius:99px;background:var(--vscode-progressBar-background,#2584d0);transition:width .22s ease;background-image:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.25) 48%,transparent 66%);background-size:55px 100%;animation:atgv-br-delete-stripes 1s linear infinite}
+:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-progress[data-phase="cancelled"] .br-deletion-spinner,:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-progress[data-phase="failed"] .br-deletion-spinner,:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-progress[data-phase="completed"] .br-deletion-spinner{animation:none;border:0;width:auto;height:auto}
+:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-progress[data-phase="completed"] .br-deletion-spinner::after{content:'✓';color:var(--vscode-testing-iconPassed,#35b779)}
+:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-progress[data-phase="failed"] .br-deletion-spinner::after{content:'!';color:var(--vscode-errorForeground,#f66)}
+:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-progress[data-phase="cancelled"] .br-deletion-spinner::after{content:'—'}
+:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-progress[data-phase="completed"] .br-deletion-progress-fill{animation:none;background:var(--vscode-testing-iconPassed,#35b779)}
+:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-progress[data-phase="failed"]{border-color:var(--vscode-errorForeground,#f66)}
 @keyframes atgv-br-delete-spin{to{transform:rotate(360deg)}}
 @keyframes atgv-br-delete-stripes{to{background-position:55px 0}}
-@media(prefers-reduced-motion:reduce){#discoveryView .br-deletion-spinner,#discoveryView .br-deletion-progress-fill{animation:none!important;transition:none!important}}
+@media(prefers-reduced-motion:reduce){:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-spinner,:is(#discoveryView,#baDocumentGroupsSection) .br-deletion-progress-fill{animation:none!important;transition:none!important}}
 
 /* Single Solution Architect app-server toggle (v0.2.86). */
 #workView #architectServerToggle[data-running="true"]{border:1px solid #c12e3e;color:#fff;background:#b52636;font-weight:600}
@@ -3698,3 +3698,7 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #artifactsView button.project-artifact-icon{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:32px;min-width:32px;max-width:32px;height:32px;min-height:32px;padding:0;flex:0 0 32px;margin:0}
 #artifactsView button.project-artifact-icon svg{width:17px;height:17px;flex:none;pointer-events:none}
 #artifactsView button.project-artifact-icon:focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:2px}
+
+.br-deletion-progress[data-indeterminate="true"] .br-deletion-progress-fill{animation:atgv-br-delete-indeterminate 1.5s ease-in-out infinite;transition:none;background-color:#3fb950}
+@keyframes atgv-br-delete-indeterminate{0%{transform:translateX(-100%)}100%{transform:translateX(286%)}}
+@media(prefers-reduced-motion:reduce){.br-deletion-progress[data-indeterminate="true"] .br-deletion-progress-fill{animation:none;transform:none}}
