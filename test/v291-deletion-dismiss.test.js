@@ -10,10 +10,10 @@ const host=fs.readFileSync(path.join(root,'test/generated/extension-source.txt')
 const css=fs.readFileSync(path.join(root,'media/start.css'),'utf8');
 function makeHarness(){
  const elements={};
- const create=id=>({id,dataset:{},style:{},textContent:'',attributes:{},listeners:{},classList:{set:new Set(['hidden']),add(name){this.set.add(name);},remove(name){this.set.delete(name);},toggle(name,on){if(on)this.add(name);else this.remove(name);},contains(name){return this.set.has(name);}},setAttribute(name,val){this.attributes[name]=val;},addEventListener(event,fn){this.listeners[event]=fn;}});
- for(const id of ['brDeletionProgress','brDeletionProgressText','brDeletionProgressCount','brDeletionDismiss','brDeletionFill','brDeletionTrack'])elements[id]=create(id);
+ const create=id=>({id,dataset:{},style:{},textContent:'',attributes:{},listeners:{},classList:{set:new Set(['hidden']),add(name){this.set.add(name);},remove(name){this.set.delete(name);},toggle(name,on){if(on)this.add(name);else this.remove(name);},contains(name){return this.set.has(name);}},setAttribute(name,val){this.attributes[name]=val;},removeAttribute(name){delete this.attributes[name];},before(node){this.previous=node;},addEventListener(event,fn){this.listeners[event]=fn;}});
+ for(const id of ['brDeletionProgress','brDeletionProgressText','brDeletionProgressCount','brDeletionDismiss','brDeletionFill','brDeletionTrack','baIndependentResumePanel'])elements[id]=create(id);
  const actions=[{disabled:false}];let nextId=0;const timers=new Map();
- const context={activeId:'projectA',document:{querySelectorAll:()=>actions},$:(id)=>elements[id],setTimeout:(fn,delay)=>{const id=++nextId;timers.set(id,{fn,delay});return id;},clearTimeout:id=>timers.delete(id)};
+ const context={activeId:'projectA',view:'baOverview',window:{addEventListener(){}},renderBAIndependentResume(){},document:{createComment:()=>({after(){}}),querySelectorAll:selector=>selector==='[data-br-delete-action]'?actions:[]},$:(id)=>elements[id],setTimeout:(fn,delay)=>{const id=++nextId;timers.set(id,{fn,delay});return id;},clearTimeout:id=>timers.delete(id)};
  vm.createContext(context);
  const start=ui.indexOf('let brDeletionBusy=false;'),end=ui.indexOf('const JIRA_INVENTORY_PAGE_SIZE',start);
  assert.ok(start>=0&&end>start,'find scoped progress controller');
@@ -57,3 +57,5 @@ test('new progress cancels stale completion auto-hide, and cancellation auto-hid
  assert.equal(h.runTimer(),1500);
  assert.equal(h.elements.brDeletionProgress.classList.contains('hidden'),true);
 });
+
+test('overview verification is visible and indeterminate until the deletion count is known',()=>{const h=makeHarness();h.show('preparing','Checking Jira ownership');assert.equal(h.elements.baIndependentResumePanel.previous,h.elements.brDeletionProgress);assert.equal(h.elements.brDeletionProgress.dataset.indeterminate,'true');assert.equal(h.elements.brDeletionTrack.attributes['aria-valuenow'],undefined);h.show('running','Deleting verified issues',2,4);assert.equal(h.elements.brDeletionProgress.dataset.indeterminate,'false');assert.equal(h.elements.brDeletionProgressCount.textContent,'2 / 4');assert.ok(Number(h.elements.brDeletionTrack.attributes['aria-valuenow'])>0);});
