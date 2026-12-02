@@ -3,10 +3,10 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const {change}=require('../src/ba-independent-cycle-store');
 const {overviewRows,removeOverviewRecord}=require('../src/ba-independent-cycle-workspace');
-const row=(pageId,ownerId='me',extra={})=>({pageId:String(pageId),revision:3,status:'Discovery',progress:38,state:{id:'BR-'+pageId,title:'Source '+pageId,ownerId,source:{name:'Source '+pageId+'.pdf'},history:[],...extra}});
+const row=(pageId,ownerId='me',extra={})=>({pageId:String(pageId),revision:3,status:'Discovery',progress:38,state:{id:'BR-'+pageId,title:'Source '+pageId,ownerId,createdBy:ownerId,source:{name:'Source '+pageId+'.pdf'},history:[],...extra}});
 test('overview exposes removal only on eligible owned drafts and never archived records',()=>{
  const result=overviewRows([row(1),row(2,'other',{publicationIntent:{}}),row(3,'me',{archivedAt:'date'}),row(4,'me',{transfer:{}}),row(5,'me',{publicationIntent:{}}),row(6,'me',{publicationJournal:{}})],'me');
- assert.deepEqual(result.map(r=>[r.pageId,r.canResume,r.prepared,r.canDelete,r.revision]),[['1',true,false,true,3],['2',false,true,false,3],['4',false,false,false,3],['5',true,true,false,3],['6',false,false,false,3]]);
+ assert.deepEqual(result.map(r=>[r.pageId,r.canResume,r.prepared,r.canDelete,r.revision]),[['1',true,false,true,3],['4',false,false,false,3],['5',true,true,false,3],['6',false,false,false,3]]);
 });
 function fixture(current=row(1)){
  let writes=0,confirms=0;
@@ -58,4 +58,19 @@ test('each saved BR has its own full border, rounded corners and separation from
  assert.match(css,/#baIndependentOverviewList>\.ba-overview-record\{[^}]*border:1px solid[^}]*border-radius:7px/);
  assert.doesNotMatch(css,/#baIndependentOverviewList>\.ba-overview-record:(?:first|last|only)-of-type/);
  assert.match(js,/card\.open=false/);
+});
+
+test('foreign incomplete records, even named and partially prepared, are not returned to the viewer',()=>{
+ const items=[row(1),row(2,'other'),row(3,'me',{createdBy:'other'}),row(4,'other',{publicationIntent:{}})];
+ assert.deepEqual(overviewRows(items,'me').map(r=>r.pageId),['1']);
+});
+test('active resume trash invokes the verified host deletion action instead of merely closing the workspace',()=>{
+ const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
+ const js=read('media/start.js'),host=read('src/ba-independent-cycle-workspace.js'),html=read('src/lib/webview/dashboard-html.js'),css=read('media/atgv-consistency.css');
+ assert.match(js,/findIndex\(item=>item.action==='delete-overview'\)/);
+ assert.match(host,/case 'delete-overview':[\s\S]*?removeOverviewRecord\(/);
+ assert.match(host,/if\(!canViewCycle\(row.state,actor\)\)throw Error/);
+ assert.match(html,/id="baIndependentOverviewNew"[\s\S]*?<\/button><button id="baOverviewDownloadUnifiedLog"/);
+ assert.match(html,/id="baIndependentResumeButton"[^>]*aria-label="Resume draft"[^>]*><svg/);
+ assert.match(css,/grid-template-areas:"copy resume delete"/);
 });
