@@ -3911,7 +3911,51 @@ async function processSelectedDiscoverySources(msg){
      await dashboard?.webview.postMessage({type:'discoveryMappingCheckpoint',projectId:run.projectId,resumeAvailable:false,message:'AI progress could not be saved for a later resume. Check workspace storage permissions.'});}
    };
    const reports=[],partAnswers=[];
-   for(let part=0;part<sections.length;part++){
+   if(run.automated&&!run.skipAiChecks){
+    const skill=await roleSkillPrompt('business-analyst');
+    const models=await require('../../developer-model-recovery').candidates(target,vscode);
+    const groups=new Map();
+    for(const [part,unit] of preparedUnits.entries()){
+     if(!groups.has(unit.brIndex))groups.set(unit.brIndex,[]);
+     groups.get(unit.brIndex).push(part);
+    }
+    const tasks=[...groups].map(([brIndex,parts])=>({id:source.digest+':'+brIndex,label:'BR '+brIndex+' · '+source.name,parts,input:baBRQueue.hash({digests:parts.map(part=>preparedUnits[part].digest),skill})}));
+    const results=await baBRQueue.run({root:path.dirname(registry.fileFor(run.projectId)),stage:'source-discovery',
+     identity:{source:source.digest,text:sha(source.text),revision:resumeRevision,provider:target.kind,vendor:target.vendor},tasks,signal:run.controller.signal,
+     progress:async state=>{
+      check();
+      await dashboard?.webview.postMessage({type:'discoveryImportProgress',phase:'mapping',percent:Math.floor(state.completed.length/state.total*100),
+       message:'Prepared '+state.completed.length+'/'+state.total+' BRs. Completed: '+(state.completed.join('; ')||'None')+'. '+state.items.filter(row=>['running','deferred','failed'].includes(row.status)).map(row=>row.label+' '+row.status+' (attempt '+row.attempts+')').join('; ')});
+      await dashboard?.webview.postMessage({type:'baBRQueueProgress',projectId:run.projectId,...state});
+     },
+     work:async(task,attempt)=>{
+      const model=models[attempt.modelOffset%models.length]||target;
+      const recovery=attempt.generalize?'\nKeep source facts and mandatory rules intact. Generalize unspecified implementation details as provisional; never invent business policy.':'';
+      const output=[];
+      for(const part of task.parts){
+       check();attempt.signal.throwIfAborted();
+       const section={...source,name:preparedUnits[part].filename,text:sections[part]};
+       const preflightRaw=await aiAnswer(model,baDocumentPreflight.prompt(section,{previous:'',attempt:1})+skill+recovery,20000,{json:true,signal:attempt.signal,timeoutMs:attempt.timeoutMs,diagnostics:false});
+       attempt.signal.throwIfAborted();check();
+       const result=baDocumentPreflight.parse(preflightRaw,section.text);
+       if(!result?.ready&&(!Array.isArray(result?.blockers)||!result.blockers.length))throw Error('No validated source preflight.');
+       const working=baWorkingBr.prepare({...source,text:sections[part]},[sections[part]],[result]);
+       const doc={...source,name:preparedUnits[part].filename,text:working.sections[0].text};
+       const mappingPrompt=discoveryImport.createMappingPrompt(doc)+working.sections[0].guidance+'\nPreserve original rules, label provisional recommendations and do not invent approvals or test results.'+skill+recovery;
+       const answer=await aiAnswer(model,mappingPrompt,95000,{json:true,signal:attempt.signal,timeoutMs:attempt.timeoutMs,diagnostics:false});
+       attempt.signal.throwIfAborted();check();
+       const proposals=discoveryImport.parseMappingResponse(answer);
+       output.push({part,result,proposals});
+      }
+      return output;
+     }
+    });
+    for(const entry of results.flat().sort((a,b)=>a.part-b.part)){
+     reports[entry.part]=entry.result;partAnswers[entry.part]=entry.proposals;
+     const reportSession=documentPreflightSessions.get(run.projectId);
+     if(reportSession)baPreflightReports.capture(reportSession,{digest:selected[i],sourceName:source.name,section:entry.part+1,totalSections:sections.length,attempt:1,report:entry.result});
+    }
+   }else for(let part=0;part<sections.length;part++){
     check();run.phase='preflight';
     const section={...source,name:preparedUnits[part].filename,text:sections[part]};
     const label=sections.length>1?' (section '+(part+1)+'/'+sections.length+')':'';
