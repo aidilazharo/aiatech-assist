@@ -127,7 +127,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   return {roots:unique,warnings:[...(errors.length?['Some independent BR journal pages could not be read.']:[]),...(unique.length!==roots.length?['Conflicting independent BR publication identities excluded.']:[])]};
  }
 
- if(deleteRecord){const result=await removeOverviewRecord({store,actor,request:deleteRecord,confirm:confirmDelete,guard,busy:()=>activeDashboardSessions.has(dashboardPanel)});if(result.archived&&lastPage===result.pageId)await remember('');return result;}
+ if(deleteRecord){const result=await removeOverviewRecord({store,actor,request:deleteRecord,confirm:confirmDelete,guard,busy:()=>{const session=activeDashboardSessions.get(dashboardPanel);return !!session&&(!session.activePageId||session.activePageId===String(deleteRecord.pageId));}});if(result.archived&&lastPage===result.pageId)await remember('');return result;}
  // On overview refresh, clear abandoned owned empty records, never the currently open upload.
  if(overviewOnly){
   const {rows,errors}=await store.list();await guard();
@@ -263,13 +263,14 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    if(lastPage===row.pageId){await remember('');lastPage='';}
    await notify('This BR is no longer your active draft. Returning to My BRs.',true);return;
   }
+  ui.setActivePage(row.pageId);
   if(personal&&!row.state.archivedAt){await remember(row.pageId);lastPage=row.pageId;}
   if(autoUpload&&personal&&!row.state.transfer&&!row.state.archivedAt&&!row.state.source)row=await upload(row);
   let publicationPhase='Approved and Publish';
   const logPublication=(status,detail)=>logBA('ba-publication',publicationPhase,status,detail);
   const autoReviewAttempts=new Set(),autoGenerateAttempts=new Set(),autoDecisionAttempts=new Set(),autoMapAttempts=new Set(),autoPreviewAttempts=new Set(),autoConfirmAttempts=new Set(),autoPublishAttempts=new Set(),publicationErrors=new Map(),decisionFeedback=new Map();
   while(!ui.closed){
-   await guard();row=await store.read(row.pageId);await guard();
+   ui.setActivePage(row.pageId);await guard();row=await store.read(row.pageId);await guard();
    const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer&&!s.archivedAt&&!s.publicationJournal;
    if(!canViewCycle(s,actor))return;
    await mirrorArtifacts(row);
@@ -328,7 +329,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     switch(choice.action){
      case 'new':{
       if(own&&cycleProgress(s)===0)await store.archiveEmpty(row,actor);
-      row=await createBlankRecord();personal=true;await remember(row.pageId);lastPage=row.pageId;break;
+      row=await createBlankRecord();ui.setActivePage(row.pageId);personal=true;await remember(row.pageId);lastPage=row.pageId;break;
      }
      case 'delete-overview':{
       const result=await removeOverviewRecord({store,actor,request:{pageId:row.pageId,id:s.id,revision:row.revision},confirm:confirmDelete,guard});
@@ -561,7 +562,7 @@ function closeDashboardWorkspace(panel){activeDashboardSessions.get(panel)?.disp
 function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto').randomBytes(24).toString('hex')){
  if(!panel?.webview||!projectId)throw Error('Open ATGV: Start before opening Business Requirements.');
  if(activeDashboardSessions.has(panel))throw Error('A Business Requirements workspace is already active.');
- let closed=false,pending,sequence=0,operation=null,operationSequence=0;
+ let closed=false,pending,sequence=0,operation=null,operationSequence=0,activePageId='';
  const session=nonceFactory();
  let ui;
  const onClose=panel.onDidDispose(()=>close(false));
@@ -594,6 +595,8 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
  }
  ui={
   get closed(){return closed;},
+  get activePageId(){return activePageId;},
+  setActivePage(pageId){activePageId=String(pageId||'');},
   // Only one cancellable operation can publish progress for this session.
   async runProgress(title,section,work){
    if(closed||operation)throw Error('BR workspace is closed or busy.');
