@@ -11616,7 +11616,13 @@ async function handleDashboardMessage(msg){
         }
         const previousDefaults=extensionSettings;
         if(activeProject&&verified.repoConfigured&&(architectInstallAbort||developerBrRun||developerGit.localLogs()?.running))throw Error('Stop the current project application before saving a different GitHub repository.');
-        await persistConnectionSettings({extension:next,setupComplete:false});
+        // Inside an opened project, the URL field edits that project's binding.
+        // Keep the account authentication global but do not repoint defaults
+        // inherited by other projects.
+        const savedExtension=activeProject&&verified.repoConfigured
+          ?normalizeExtensionSettings({...next,github:{...next.github,owner:previousDefaults.github?.owner||'',repo:previousDefaults.github?.repo||'',branch:previousDefaults.github?.branch||''}})
+          :next;
+        await persistConnectionSettings({extension:savedExtension,setupComplete:false});
         
         if(verified.disabled){
           const old=await readToken(globalSecretKey('github'),verified.identity).catch(()=>undefined);
