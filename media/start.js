@@ -1976,11 +1976,17 @@ function renderBADocumentGroups(groups,refs,issues){
    openBARequirementModal(eligible[0].ref,false,{key:group.key,title:group.title,keys:eligible.map(entry=>entry.ref.rootKey)});
    $('baTransferOpen')?.click();
   });
-  const remove=brElement('button','secondary ba-overview-delete');remove.type='button';remove.dataset.noActionIcon='true';remove.title='Review deletion of Business Requirements in this document';remove.setAttribute('aria-label',remove.title+' — '+group.title);remove.append(sourceActionIcon('delete'));
+  const remove=brElement('button','secondary ba-overview-delete');remove.type='button';remove.dataset.noActionIcon='true';remove.dataset.brDeleteAction='true';remove.title='Delete all '+group.entries.length+' Business Requirements in this group';remove.setAttribute('aria-label',remove.title+' — '+group.title);remove.append(sourceActionIcon('delete'));
+  remove.disabled=brDeletionBusy;
   remove.addEventListener('click',event=>{
-   event.preventDefault();event.stopPropagation();if(activeId!==projectId)return;
-   card.open=true;
-   body.querySelector('[data-br-group-delete]')?.focus();
+   event.preventDefault();event.stopPropagation();if(activeId!==projectId||brDeletionBusy)return;
+   const selected=group.entries.map(entry=>entry.ref);
+   if(selected.every(ref=>ref?.kind==='local'&&brState?.revision&&brState?.brs?.some(br=>br.id===ref.id))){
+    requestBRDeletion({target:'br-group',projectId,brIds:selected.map(ref=>ref.id),revision:brState.revision});
+   }else if(selected.every(ref=>ref?.kind==='jira'&&ref.id&&ref.rootKey)){
+    showBRDeletionProgress('preparing','Verifying all selected Jira BRs and their linked items…');
+    send('deleteJiraOnlyBRGroup',{projectId,entries:selected.map(ref=>({brId:ref.id,jiraKey:ref.rootKey}))});
+   }else status('This group contains mixed or unverified BR records. Synchronize the BR register before group deletion.',true,{persistent:true});
   });
   heading.append(title,transfer,remove);card.append(heading);
   const body=brElement('div','ba-completed-br-body ba-document-group-rows');
