@@ -8543,7 +8543,10 @@ async function handleDashboardMessage(msg){
           const selectedBr=ownership.fromKey(roleRegister,key);
           if(!selectedBr)throw Error('Refresh Jira to recover the published BR mapping.');
           const selectedScope=ownership.roleTree(roleRegister,selectedBr,'ux-designer');
-          const liveOrder=order.project(await order.liveRows(config,token)),liveByKey=new Map(liveOrder.map(row=>[row.key,row]));
+          let orderRows=await order.liveRows(config,token);
+          if(!baCompletionOrderFlights.has(projectId))orderRows=(await order.repairMissingOrder(config,token,orderRows,{
+            shouldContinue:()=>!run.controller.signal.aborted&&activeProject?.id===projectId&&!baCompletionOrderFlights.has(projectId),report})).rows;
+          const liveOrder=order.project(orderRows),liveByKey=new Map(liveOrder.map(row=>[row.key,row]));
           for(const entry of selectedScope.entries){
            const row=liveByKey.get(entry.key);
            if(!row)throw Error(entry.key+' is not visible in the complete Jira inventory.');
@@ -9106,6 +9109,18 @@ async function handleDashboardMessage(msg){
         if(!sameRoleProject()||result.cancelled)return;
         const inventory=require('../../role-jira-inventory');
         const warnings=[];
+        // Historical completion metadata is repaired independently of the BA
+        // assignment-reset command, before any role receives its readiness view.
+        if(!result.truncated&&!baCompletionOrderFlights.has(projectId)){
+          try{
+            const order=require('../../jira-completion-order');
+            const repaired=await order.repairMissingOrder(config,token,all,{
+              shouldContinue:()=>sameRoleProject()&&!baCompletionOrderFlights.has(projectId),report});
+            if(!sameRoleProject())return null;
+            if(repaired.rows!==all)all.splice(0,all.length,...repaired.rows);
+            if(repaired.repaired)report('Role inventory verified '+repaired.repaired+' automatic completion-order repairs.');
+          }catch(error){warnings.push('Completion-order repair: '+String(error.message||error).slice(0,240));}
+        }
         if(all.some(issue=>String(issue.type).toLowerCase()==='epic')){
          if(!config.get('confluence.spaceKey'))warnings.push('Configure Confluence to retrieve shared approved BRs.');
          else if(sourceVaultBusy)warnings.push('Shared BR synchronization is running. Refresh Jira tasks again after it finishes.');
