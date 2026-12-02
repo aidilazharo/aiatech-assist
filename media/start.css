@@ -1219,7 +1219,7 @@ button:focus-visible{outline:2px solid var(--vscode-focusBorder,#649ed2);outline
 #workView .developer-br-picker-row{position:relative;display:block;min-width:0;}
 #workView .developer-br-picker-row select{box-sizing:border-box;display:block;width:100%;min-width:0;max-width:none;padding-right:114px!important;appearance:none;-webkit-appearance:none;text-overflow:ellipsis;}
 #workView .developer-br-picker-row:after{content:'';position:absolute;right:15px;top:calc(50% - 3px);width:7px;height:7px;border-right:2px solid var(--vscode-dropdown-foreground,#ddd);border-bottom:2px solid var(--vscode-dropdown-foreground,#ddd);transform:translateY(-50%) rotate(45deg);pointer-events:none;}
-#workView .developer-br-picker-row .developer-br-change-badge{position:absolute;right:35px;top:50%;transform:translateY(-50%);z-index:1;padding:0 4px!important;border:0!important;border-radius:0!important;background:var(--vscode-dropdown-background,#38393e)!important;box-shadow:none!important;font-size:11px;font-weight:750;line-height:1.4;text-transform:none;pointer-events:none;}
+#workView .developer-br-picker-row .developer-br-change-badge{position:static;flex:0 0 auto;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;font-size:11px;font-weight:750;line-height:1.4;text-transform:none;pointer-events:none;}
 #workView .developer-br-picker-row .developer-br-change-badge.hidden{display:none!important;}
 #workView .developer-br-change-badge.status-new{color:#38d79b!important;}
 #workView .developer-br-change-badge.status-updated{color:#eab65b!important;}
@@ -3675,3 +3675,15 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 
 /* Shared BR completion is beside the selector, not a local AI-stage estimate. */
 #workView .atgv-br-picker-progress{display:inline-flex;align-items:center;gap:7px;flex:0 0 clamp(85px,18vw,155px);min-width:85px;white-space:nowrap;font-variant-numeric:tabular-nums}#workView .atgv-br-picker-progress progress{width:100%;min-width:38px;height:9px;accent-color:#16803d;border:0;border-radius:8px;overflow:hidden}#workView .atgv-br-picker-progress progress::-webkit-progress-bar{background:var(--vscode-widget-border,#555);border-radius:8px}#workView .atgv-br-picker-progress progress::-webkit-progress-value{background:#16803d;border-radius:8px}#workView .atgv-br-picker-progress strong{font-size:12px;min-width:34px;text-align:right}#workView .atgv-task-picker-line>select,#workView .atgv-task-picker-line>#uxTicketStatusPicker,#workView .developer-br-picker-row>select{flex:1 1 0;min-width:0;width:auto}#workView #developerPartialWork{margin:12px 0;padding:12px;border:1px solid var(--atgv-line);border-radius:8px}#workView #developerPartialOutput{white-space:pre-wrap;overflow-wrap:anywhere;max-height:480px;overflow:auto}
+
+/* Keep the native selector accessible; mirror its selected text only when an inline status is present. */
+#workView .developer-br-picker-row{position:relative;min-width:0;flex:1 1 0;align-self:center}
+#workView .developer-br-picker-row select{width:100%!important;padding-right:28px!important}
+#workView .developer-br-selected-label{display:none;position:absolute;inset:0 28px 0 12px;align-items:center;justify-content:flex-start;gap:6px;pointer-events:none;font:inherit;font-size:12px;color:var(--vscode-dropdown-foreground,#f4f4f5);min-width:0}
+#workView .developer-br-picker-row:has(.developer-br-change-badge:not(.hidden)) .developer-br-selected-label{display:flex}
+#workView .developer-br-picker-row:has(.developer-br-change-badge:not(.hidden)) select{color:transparent!important;padding-right:28px!important}
+#workView .developer-br-picker-row select option{color:var(--vscode-dropdown-foreground,#f4f4f5);background:var(--vscode-dropdown-background,#38393e)}
+#workView #developerBrSelectedName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:0 1 auto}
+#workView .developer-br-picker-row:has(select:disabled) .developer-br-selected-label{opacity:.65}
+#workView.role-software-developer .developer-br-selected-label{font-size:13px;left:9px}
+#workView.role-software-developer .developer-br-picker-row:has(.developer-br-change-badge:not(.hidden)) select{padding-right:28px!important}
