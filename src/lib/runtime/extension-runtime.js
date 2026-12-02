@@ -8170,7 +8170,7 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
     await guard();check();requireOnline();
     if(remoteBRDeletionBusy)throw Error('Another BR deletion is running.');
     remoteBRDeletionBusy=true;
-    const progress=async(phase,message,done=0,total=0)=>dashboard?.webview.postMessage({type:'brDeletionProgress',projectId,phase,message,done,total});
+    const progress=async(phase,message,done=0,total=0)=>dashboard?.webview.postMessage({type:'brDeletionProgress',projectId,phase,message,deleted:done,total});
     try{
      const typed=await uiInput({prompt:'Delete "'+(row.state.source?.name||row.state.title)+'" and its Jira work items permanently? Type DELETE to confirm.',placeHolder:'DELETE',ignoreFocusOut:true});
      if(typed!=='DELETE')return {verifiedUnavailable:false};

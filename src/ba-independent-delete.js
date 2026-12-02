@@ -21,11 +21,12 @@ async function deleteDocument({registry,projectId,pageId,documentId,journal,acto
  await fs.mkdir(folder,{recursive:true});
  const file=path.join(folder,id+'.json');
  const raw=await fs.readFile(file,'utf8').catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
- const job=raw?JSON.parse(raw):{id,keys:[],done:{},errors:{}};
+ const job=raw?JSON.parse(raw):{id,keys:[],done:{},errors:{},parents:{}};
+ job.parents=job.parents||{};
  if(job.id!==id||!Array.isArray(job.keys)||!job.done||!job.errors)throw Error('Invalid document deletion checkpoint.');
  const scoped=key=>{const k=validIssueKey(key);if(!k.startsWith(who.project+'-'))throw Error('Jira issue '+k+' is outside the selected project.');return k;};
  const known=new Set(job.keys.map(scoped));
- const add=key=>{known.add(scoped(key));};
+ const add=(key,parent='')=>{const k=scoped(key);known.add(k);if(parent)job.parents[k]=parent;};
  for(const item of journal.items||[]){if(item.key)add(item.key);else if(item.observedKey)add(item.observedKey);}
  // Recover responses lost before a Jira key was saved, without asking the BA.
  const unresolved=(journal.items||[]).filter(item=>!item.key&&!item.observedKey&&['in-flight','uncertain'].includes(item.status));
@@ -41,7 +42,7 @@ async function deleteDocument({registry,projectId,pageId,documentId,journal,acto
  await save();
  const visited=new Set(),active=new Set();
  const progress=key=>onProgress({key,done:Object.keys(job.done).length,total:known.size,failed:Object.keys(job.errors).length});
- async function remove(key){
+ async function remove(key,expectedParent=''){
   await guard();
   if(job.done[key])return true;
   if(active.has(key))return false;
@@ -51,17 +52,16 @@ async function deleteDocument({registry,projectId,pageId,documentId,journal,acto
    const issue=await readOrAbsent(()=>read(config,token,key,request),key);
    if(!issue){job.done[key]='404';delete job.errors[key];await save();await progress(key);return true;}
    if(issue.key!==key||issue.fields?.project?.key!==who.project)throw Error('Jira returned an issue outside the selected project.');
+   if(expectedParent&&issue.fields?.parent?.key!==expectedParent)throw Error('Jira child moved outside the selected parent; not deleted.');
    const kids=await children(config,token,key,request);
    const eligible=[];
    for(const child of kids){
     const k=scoped(child);
-    const current=await readOrAbsent(()=>read(config,token,k,request),k);
-    if(current&&current.fields?.parent?.key!==key)continue;
-    add(k);eligible.push(k);
+    add(k,key);eligible.push(k);
    }
    await save();
    let all=true;
-   for(const child of eligible)if(!await remove(child))all=false;
+   for(const child of eligible)if(!await remove(child,key))all=false;
    if(!all)throw Error('One or more child items could not be deleted; retry remaining items.');
    await guard();
    try{await request(who.site+'/rest/api/3/issue/'+encodeURIComponent(key)+'?deleteSubtasks=false',{...auth,method:'DELETE'});}
@@ -70,7 +70,7 @@ async function deleteDocument({registry,projectId,pageId,documentId,journal,acto
   }catch(error){job.errors[key]=String(error.message||error).slice(0,500);await save();await progress(key);return false;}
   finally{active.delete(key);}
  }
- for(const key of known)await remove(key);
+ for(const key of known)await remove(key,job.parents[key]||'');
  await guard();
  const errors=Object.entries(job.errors);
  return {id,keys:[...known],done:Object.keys(job.done).length,errors,recoveryError,verifiedUnavailable:!recoveryError&&!errors.length&&[...known].every(key=>job.done[key])};
