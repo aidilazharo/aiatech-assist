@@ -215,9 +215,11 @@ function validateDependencies(rows,proposal=[]){
 }
 function planContext(rows){
  const index=scopeIndex(rows);
- if(index.errors.size)throw Error([...index.errors.values()][0]);
- const bad=index.ordered.find(g=>g.error);if(bad)throw Error(bad.error);
- return index.all.map(row=>{const group=index.groups.get(index.membership.get(row.key));return {key:row.key,type:row.type,summary:row.summary,brPrefix:group.prefix,brRoot:group.root.key,brCreated:group.root.created,parentKeys:parentKeys(row),dependsOn:directDependencies(row),labels:labels(row),legacyLabels:legacyLabels(row),needsLabel:needsLabel(row)};});
+ const blocked=new Set(index.ordered.filter(g=>g.error).map(g=>g.root.key));
+ // Review only verified BR scopes; unresolved records remain blocked for execution.
+ const eligible=index.all.filter(row=>index.membership.get(row.key)&&!blocked.has(index.membership.get(row.key)));
+ if(!eligible.length&&index.all.length)throw Error('No verified Jira BR scope available: '+[...index.errors.keys(),...blocked].join(', '));
+ return eligible.map(row=>{const group=index.groups.get(index.membership.get(row.key));return {key:row.key,type:row.type,summary:row.summary,brPrefix:group.prefix,brRoot:group.root.key,brCreated:group.root.created,parentKeys:parentKeys(row),dependsOn:directDependencies(row),labels:labels(row),legacyLabels:legacyLabels(row),needsLabel:needsLabel(row)};});
 }
 function validatePlan(rows,proposal,dependencies=[]){
  const context=planContext(rows),byKey=new Map(context.map(r=>[r.key,r])),missing=context.filter(r=>r.needsLabel),updates=new Map(),used=new Set();
@@ -232,13 +234,17 @@ function validatePlan(rows,proposal,dependencies=[]){
  for(const d of proposedDependencies){if(!adds.has(d.blockedKey))adds.set(d.blockedKey,[]);adds.get(d.blockedKey).push(d.label);}
  const final=rows.map(r=>{const ls=updates.has(r.key)?[...rawLabels(r).filter(l=>!LEGACY.test(l)&&!SCOPED.test(l)),updates.get(r.key)]:rawLabels(r);return {...r,labels:[...ls,...(adds.get(r.key)||[])]};});
  const index=scopeIndex(final);
+ const eligibleKeys=new Set(context.map(r=>r.key));
  for(const group of index.ordered){
+  if(!eligibleKeys.has(group.root.key))continue;
   if(group.error)throw Error(group.error);
   const state=inspectGroup(group,index);if(state.issues.size)throw Error([...state.issues.values()][0]);
  }
  const graph=dependencyGraph(index,inspectAll(index));
- if(graph.errors.size)throw Error([...graph.errors.values()][0]);
- if(graph.unresolved.size)throw Error('Circular Jira dependency or conflict with sequential task order: '+[...graph.unresolved].slice(0,8).join(', '));
+ const relevantErrors=[...graph.errors].filter(([key])=>eligibleKeys.has(key));
+ if(relevantErrors.length)throw Error(relevantErrors[0][1]);
+ const unresolved=[...graph.unresolved].filter(key=>eligibleKeys.has(key));
+ if(unresolved.length)throw Error('Circular Jira dependency or conflict with sequential task order: '+unresolved.slice(0,8).join(', '));
  return [...updates].map(([key,label])=>({key,label}));
 }
 async function liveRows(config,token){const rows=[];const {scanProject}=require('./jira-project-inventory');const result=await scanProject({config,token,projectKey:config.get('jira.projectKey'),repairRoleLabels:false,onPage:p=>rows.push(...p.issues)});if(result.cancelled||result.truncated)throw Error('Complete Jira inventory required before changing work.');return rows;}
