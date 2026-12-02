@@ -171,3 +171,27 @@ test('AI task dependency overrides cannot cross BR roots or introduce a cycle',(
  assert.throws(()=>order.validatePlan(r,[],[{blockedKey:'APP-13',prerequisiteKey:'APP-21',reason:'Wrong BR'}]),/Invalid/);
  assert.throws(()=>order.validatePlan(r,[],[{blockedKey:'APP-11',prerequisiteKey:'APP-12',reason:'Cycle'}]),/Circular/);
 });
+
+test('scoped AI repairs duplicate and missing labels without changing another BR',()=>{
+ const rows=[
+  mk('APP-10','Epic','BR-001-A4','new','','2026-12-01T10:00:00Z','BR-001 Login'),
+  mk('APP-11','Task','BR-001-A1','done','APP-10','2026-12-01T10:00:00Z','Plan login'),
+  mk('APP-12','Task','BR-001-A1','new','APP-10','2026-12-01T10:00:00Z','Design login'),
+  mk('APP-13','Task','','new','APP-10','2026-12-01T10:00:00Z','Implement login'),
+  mk('APP-20','Epic','BR-002-A3','new','','2026-12-01T11:00:00Z','BR-002 Approval'),
+  mk('APP-21','Task','','new','APP-20'),mk('APP-22','Task','','new','APP-20')
+ ];
+ const scope=order.scopedRepairContexts(rows).find(s=>s.rootKey==='APP-10');
+ assert.equal(scope.context.find(r=>r.key==='APP-10').lockedLabel,'BR-001-A4');
+ const proposal=[{key:'APP-11',label:'BR-001-A1'},{key:'APP-12',label:'BR-001-A2'},{key:'APP-13',label:'BR-001-A3'}];
+ const plan=order.validateScopedRepair(rows,scope,proposal);
+ assert.equal(plan.length,3);
+ assert.throws(()=>order.validateScopedRepair(rows,scope,[...proposal.slice(0,2),{key:'APP-13',label:'BR-002-A1'}]));
+ assert.throws(()=>order.validateScopedRepair(rows,scope,[...proposal.slice(0,2),{key:'APP-13',label:'BR-001-A2'}]));
+ const fixed=rows.map(row=>{const p=plan.find(x=>x.key===row.key);return p?{...row,labels:[p.label]}:row;});
+ assert.equal(get(fixed,'APP-12').completionBlocked,false);
+ assert.equal(get(fixed,'APP-13').completionBlocked,true);
+ assert.equal(get(fixed,'APP-21').completionBlocked,true);
+ const large=rows.concat(Array.from({length:510},(_,i)=>({key:'OTHER-'+i,type:'Bug',labels:[]})));
+ assert.equal(order.scopedRepairContexts(large).length,2);
+});
