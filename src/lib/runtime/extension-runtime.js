@@ -1804,7 +1804,7 @@ async function activateProject(id){
   tree?.refresh();await aiSchedule();await rememberOpened(project.id);await refreshDashboard();
   void refreshSharedStackStatus(project.id,{seed:true});
   ownershipRetryTimer=setInterval(()=>{
-   if(activeProject?.id===project.id&&coordinationProvider()==='jira-confluence'){
+   if(activeProject?.id===project.id&&!baForegroundBusy(project.id)&&coordinationProvider()==='jira-confluence'){
     sharedOwnershipSnapshot({force:true}).then(result=>{
      if(!result.cached)postAllOwnership().catch(error=>report('Ownership UI refresh: '+error.message));
     }).catch(error=>report('Ownership synchronization deferred: '+error.message));
@@ -1813,13 +1813,13 @@ async function activateProject(id){
   if(coordinationProvider()==='jira-confluence')sharedOwnershipSnapshot().then(()=>postAllOwnership()).catch(error=>report('Ownership initial synchronization: '+error.message));
   aiPull().then(()=>refreshDashboard()).catch(e=>report('AI memory pull: '+e.message));
   report(`Active project: ${project.id} (${store.docs.length} indexed documents)`);
-  if(!openingOffline&&context.workspaceState.get('atgvAssist.monitorJira.'+project.id,false))jiraMonitorTimer=setInterval(()=>{if(!jiraMonitorBusy&&activeProject?.id===project.id)scanExternalJira({quiet:true}).catch(e=>report('Background Jira monitor: '+e.message));},120000);
-  if(!openingOffline&&context.workspaceState.get('atgvAssist.autoSync.'+project.id,false)){autoSyncTimer=setInterval(()=>{if(!autoSyncBusy&&activeProject?.id===project.id)syncManagedDocuments().catch(e=>report('Auto document sync: '+e.message));},60000);}
+  if(!openingOffline&&context.workspaceState.get('atgvAssist.monitorJira.'+project.id,false))jiraMonitorTimer=setInterval(()=>{if(!jiraMonitorBusy&&activeProject?.id===project.id&&!baForegroundBusy(project.id))scanExternalJira({quiet:true}).catch(e=>report('Background Jira monitor: '+e.message));},120000);
+  if(!openingOffline&&context.workspaceState.get('atgvAssist.autoSync.'+project.id,false)){autoSyncTimer=setInterval(()=>{if(!autoSyncBusy&&activeProject?.id===project.id&&!baForegroundBusy(project.id))syncManagedDocuments().catch(e=>report('Auto document sync: '+e.message));},60000);}
   // Uploaded source originals and their project recovery manifest always sync
   // with the configured Confluence space, independent of Markdown auto-sync.
   if(!openingOffline){
    void flushProjectActivity(project.id);
-   sourceVaultTimer=setInterval(()=>{if(activeProject?.id===project.id){void syncConfluenceSourceVault(project.id,'periodic').then(()=>{if(!jiraSyncBusy&&activeProject?.id===project.id)return refreshPublishedRoleRegister(project.id,{repairRoles:true});}).catch(e=>report('Shared BR synchronization retry: '+e.message));void flushProjectActivity(project.id);void developerChatLogs(project.id);}},300000);
+   sourceVaultTimer=setInterval(()=>{if(activeProject?.id===project.id&&!baForegroundBusy(project.id)){void syncConfluenceSourceVault(project.id,'periodic').then(()=>{if(!jiraSyncBusy&&activeProject?.id===project.id)return refreshPublishedRoleRegister(project.id,{repairRoles:true});}).catch(e=>report('Shared BR synchronization retry: '+e.message));void flushProjectActivity(project.id);void developerChatLogs(project.id);}},300000);
    sourceVaultTimer.unref?.();
    void syncConfluenceSourceVault(project.id,'project-open').then(()=>refreshPublishedRoleRegister(project.id,{repairRoles:true})).catch(async error=>{
     report('Confluence source recovery deferred: '+String(error.message||error));
@@ -8126,6 +8126,8 @@ async function runBACompletionOrder({projectId,requestId,automatic=false,publish
 }
 
 const baIndependentWorkspaceRequests=new Set();
+const foregroundBAProcessing=new Set();
+const baForegroundBusy=projectId=>foregroundBAProcessing.has(projectId)||baPreparationRun?.projectId===projectId||baPublicationRun?.projectId===projectId;
 async function openIndependentBACycles(projectId,{createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,openPageId='',deleteRecord=null,visibilityRecord=null}={}){
  requireOpened();
  if(activeProject?.id!==projectId)throw Error('Project changed. Reopen Business Analyst My Work.');
@@ -8142,7 +8144,8 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
   const project=await registry.read(projectId),config=effectiveConfig(project),token=await getAtlassianToken(project);
   // Independent creation depends on live identity and Confluence space
   // permission, not the legacy single-cycle ownership reconciliation.
-  const identity=async()=>{
+  let identityEvidence=null,identityFlight=null;
+  const identity=async({force=false}={})=>{
    check();
    const latestProject=await registry.read(projectId),latestConfig=effectiveConfig(latestProject);
    const latestToken=await getAtlassianToken(latestProject);
@@ -8152,12 +8155,25 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
     throw Error('Project connection changed. Reopen the independent BR workspace.');
    if(!publishedRootsOnly&&!(await getRoleSettings(registry,projectId)).enabled.includes('business-analyst'))throw Error('Business Analyst is disabled for this project.');
    const auth={token,basicEmail:String(config.get('jira.email')||'').trim()},jiraKey=validProjectKey(config.get('jira.projectKey'));
-   const [me,permissions]=await Promise.all([
-    requestJson(baseAtlassian(config)+'/rest/api/3/myself',auth),
-    requestJson(baseAtlassian(config)+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(jiraKey)+'&permissions=BROWSE_PROJECTS',auth)
-   ]);check();
-   if(permissions?.permissions?.BROWSE_PROJECTS?.havePermission!==true)throw Error('Jira Browse Projects permission is required for independent BRs.');
-   return {me:String(me?.accountId||''),scope:'jira-confluence',cached:false,offline:false};
+   // Coalesce repeated verification within the same authenticated session.
+   // Local credential and role bindings above are checked on every call.
+   if(!force&&identityEvidence&&Date.now()<identityEvidence.until)return {...identityEvidence.value};
+   if(!identityFlight){
+    identityEvidence=null;
+    const started=Date.now();
+    const flight=(async()=>{
+     const [me,permissions]=await Promise.all([
+      requestJson(baseAtlassian(config)+'/rest/api/3/myself',auth),
+      requestJson(baseAtlassian(config)+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(jiraKey)+'&permissions=BROWSE_PROJECTS',auth)
+     ]);check();
+     if(!me?.accountId||permissions?.permissions?.BROWSE_PROJECTS?.havePermission!==true)throw Error('Live Jira identity and Browse Projects permission are required for independent BRs.');
+     const value={me:String(me.accountId),scope:'jira-confluence',cached:false,offline:false};
+     identityEvidence={value,until:started+15000};return value;
+    })();
+    identityFlight=flight;
+    flight.finally(()=>{if(identityFlight===flight)identityFlight=null;}).catch(()=>{});
+   }
+   const value=await identityFlight;check();return {...value};
   };
   const account=require('../../ba-independent-intake').verifyIdentity(await identity());
   const key='atgvAssist.baIndependentLast.'+projectId+'.'+sha(account).slice(0,32);
@@ -8165,6 +8181,7 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
   let roleStudy;
   return await require('../../ba-independent-cycle-workspace').openWorkspace({
    vscode,dashboardPanel:dashboard,projectId,config,token,registry,identity,check,sourceVault,createImmediately,openUpload,overviewOnly,publishedRootsOnly,openPageId,deleteRecord,visibilityRecord,
+   onBusy:busy=>{if(busy)foregroundBAProcessing.add(projectId);else foregroundBAProcessing.delete(projectId);},
    confirmDelete:async(message,label)=>label==='Delete'?(await uiInput({prompt:message+' Type DELETE to confirm.',placeHolder:'DELETE',ignoreFocusOut:true}))==='DELETE':(await uiWarning(message,{modal:true},label))===label,
    deletePublished:async({row,journal,actor,guard})=>{
     await guard();check();requireOnline();
@@ -8208,7 +8225,7 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
    onPublished:async(journal,onProgress)=>{check();return runBACompletionOrder({projectId,requestId:'auto:'+journal.fingerprint,automatic:true,publishedJournal:journal,onProgress});},
    ai:async(prompt,maxChars,options={})=>{check();options.signal?.throwIfAborted();if(!roleStudy)roleStudy=await studyProjectBeforeRoleWork(projectId,'business-analyst');check();options.signal?.throwIfAborted();const {modelOffset=0,...requestOptions}=options;const primary=await activeAiTarget();const candidates=modelOffset?await require('../../developer-model-recovery').candidates(primary,vscode):[primary];const target=candidates[modelOffset%candidates.length]||primary;check();options.signal?.throwIfAborted();return aiAnswer(target,prompt,maxChars,{...requestOptions,diagnosticRole:'business-analyst',diagnostics:false});}
   });
- }finally{if(opensSession)baIndependentWorkspaceRequests.delete(projectId);}
+ }finally{if(opensSession){baIndependentWorkspaceRequests.delete(projectId);foregroundBAProcessing.delete(projectId);}}
 }
 
 async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
@@ -13026,7 +13043,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       }
       case 'toggleAutoSync':{
         requireOnline();const enabled=msg.enabled===true;await context.workspaceState.update('atgvAssist.autoSync.'+activeProject.id,enabled);
-        if(autoSyncTimer)clearInterval(autoSyncTimer);autoSyncTimer=enabled?setInterval(()=>{if(!autoSyncBusy&&activeProject)syncManagedDocuments().catch(e=>report('Auto sync error: '+e.message));},60000):null;
+        if(autoSyncTimer)clearInterval(autoSyncTimer);autoSyncTimer=enabled?setInterval(()=>{if(!autoSyncBusy&&activeProject&&!baForegroundBusy(activeProject.id))syncManagedDocuments().catch(e=>report('Auto sync error: '+e.message));},60000):null;
         await refreshDashboard();await notice(enabled?'Auto-sync enabled for this VS Code session.':'Auto-sync disabled.');break;
       }
       case 'baPreparationState':{
@@ -13446,7 +13463,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         requireOpened();requireOnline();const enabled=msg.enabled===true;
         await context.workspaceState.update('atgvAssist.monitorJira.'+activeProject.id,enabled);
         if(jiraMonitorTimer){clearInterval(jiraMonitorTimer);jiraMonitorTimer=null;}
-        if(enabled)jiraMonitorTimer=setInterval(()=>{if(!jiraMonitorBusy&&activeProject)scanExternalJira({quiet:true}).catch(e=>report('Background Jira monitor: '+e.message));},120000);
+        if(enabled)jiraMonitorTimer=setInterval(()=>{if(!jiraMonitorBusy&&activeProject&&!baForegroundBusy(activeProject.id))scanExternalJira({quiet:true}).catch(e=>report('Background Jira monitor: '+e.message));},120000);
         await dashboard?.webview.postMessage({type:'jiraMonitorState',enabled});break;
       }
       case 'brSourceConflictReview':{
@@ -15096,6 +15113,7 @@ async function postConnectedSyncState(){
 async function refreshLiveRemoteData({reason='scheduled',force=false}={}){
  if(!activeProject||!store||openingFlow.phase!=='open')return {skipped:'no-open-project'};
  const projectId=activeProject.id;
+ if(!force&&baForegroundBusy(projectId))return {skipped:'foreground-br-processing'};
  if(openingOffline){
   liveRemoteState={...liveRemoteState,projectId,phase:'offline'};
   await dashboard?.webview.postMessage({type:'liveRemoteState',value:liveRemoteState});
