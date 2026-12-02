@@ -11598,7 +11598,7 @@ async function handleDashboardMessage(msg){
          if(remoteBRDeletionBusy)throw Error('A remote Jira deletion or recovery is in progress.');
          remoteBRDeletionBusy=true;
          const grouped=msg.command==='deleteJiraOnlyBRGroup';
-         const groupProgress=async(phase,message,deleted=0,total=0)=>{if(grouped)await dashboard?.webview.postMessage({type:'brDeletionProgress',projectId,target:'br-group',phase,message,deleted,total});};
+         const groupProgress=async(phase,message,deleted=0,total=0)=>{await dashboard?.webview.postMessage({type:'brDeletionProgress',projectId,target:grouped?'br-group':'br',phase,message,deleted,total});};
          let groupFinished=false;
          try{
            if(grouped)await recordStartupDiagnostic({stage:'ba-group-deletion',tool:'Jira',projectId,status:'started',detail:'Batch deletion requested.'}).catch(()=>{});
@@ -11610,7 +11610,9 @@ async function handleDashboardMessage(msg){
            const original=await brWorkflow.load(registry,projectId);
            const state=await jiraOwnerBRDeletion.readJobs(registry,projectId);
            const pending=[],allKeys=new Set();
+           await groupProgress('preparing','Checking BR ownership and linked Jira issues…',0,selections.length);
            for(const selection of selections){
+             await groupProgress('preparing','Verifying '+selection.brId+' ('+(pending.length+1)+'/'+selections.length+')…',pending.length,selections.length);
              if(activeProject?.id!==projectId)throw Error('Project changed during deletion review.');
              const brId=selection.brId,epicKey=selection.jiraKey;
              const candidates=state.jobs.filter(job=>job.kind==='creator-reporter-jira-only-br'&&job.plan?.projectId===projectId&&job.plan?.epicKey===epicKey&&job.status!=='completed');
@@ -11628,6 +11630,7 @@ async function handleDashboardMessage(msg){
            const phrase=grouped?'DELETE '+ids.length+' BR GROUP':'DELETE BR '+pending[0].job.plan.brId+' '+pending[0].job.plan.epicKey;
            const detail=reviews.map(r=>r.detail).join('\n\n---\n\n');
            const summary=grouped?'Permanently delete all '+ids.length+' selected Jira BRs and '+total+' verified Jira issues? '+ids.join(', ')+'. Original documents and Confluence pages are preserved.':reviews[0].summary;
+           await groupProgress('preparing','Verification complete. Waiting for deletion confirmation.');
            const decision=await uiWarning(summary,{modal:true,details:detail,detailsLabel:'View Full Deletion Preview'},'Continue to Permanent Jira Deletion');
            if(decision!=='Continue to Permanent Jira Deletion')break;
            const typed=await uiInput({prompt:'Permanently delete the reviewed Jira issues. Type exactly: '+phrase,placeHolder:phrase,ignoreFocusOut:true});
@@ -14632,7 +14635,7 @@ async function handleDashboardMessage(msg){
     if(['architectPublishLocalStack','architectSaveStack','architectResetStack','architectTestStack','architectApproveStack','architectApproveCustomStack'].includes(msg.command))await dashboard?.webview.postMessage({type:'architectStackError',projectId:activeProject?.id,command:msg.command,logAvailable:true,logKind:architectLogKinds[msg.command],logCount:architectErrorLogs.count(activeProject?.id),failedStep:/local preview port is occupied/i.test(String(e.message||''))?'server':undefined,message:architectErrorLogs.redact(e.message)});
     if(['architectCheckStackUpdates','architectPullStackUpdates'].includes(msg.command))await dashboard?.webview.postMessage({type:'architectCatalogAction',projectId:activeProject?.id,success:false,logAvailable:true,logKind:'catalog',logCount:architectErrorLogs.count(activeProject?.id),message:architectErrorLogs.redact(e.message)});
     if(['architectRunServer','architectStopServer','architectServerStatus'].includes(msg.command))await dashboard?.webview.postMessage({type:'architectServerError',projectId:activeProject?.id,command:msg.command,logAvailable:true,logCount:architectErrorLogs.count(activeProject?.id),message:architectErrorLogs.redact(e.message)});
-    if(['deleteBREverywhere','deleteJiraOnlyBRGroup'].includes(msg.command)){
+    if(['deleteBREverywhere','deleteJiraOnlyBRGroup','deleteJiraOnlyBROwned'].includes(msg.command)){
       const projectId=msg.projectId||activeProject?.id;
       await dashboard?.webview.postMessage({type:'brDeletionProgress',projectId,phase:'failed',message:'Deletion stopped: '+String(e.message||e).slice(0,450),deleted:0,total:0});
       await recordStartupDiagnostic({stage:'ba-group-deletion',tool:'BR deletion',projectId,status:'failed',detail:String(e.message||e).slice(0,350)}).catch(()=>{});
