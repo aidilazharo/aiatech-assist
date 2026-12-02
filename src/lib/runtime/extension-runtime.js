@@ -161,6 +161,7 @@ async function claimTaskForRun({projectId,config,token,key,roleId,register,issue
 function assertRoleScopeAssignable(scope,rows,order){
  const keys=new Set(scope.entries.map(entry=>entry.key)),byKey=new Map(rows.map(row=>[row.key,row]));
  for(const key of keys){const row=byKey.get(key);if(!row||row.completionBrRoot!==scope.rootKey)throw Error(key+' has no verified BR order mapping.');if(order.done(row))continue;
+  if(String(row.statusCategory||row.fields?.status?.statusCategory?.key||'').toLowerCase()==='done')throw Error(key+' is cancelled or otherwise not deliverable.');
   const waiting=row.completionWaitingDependencies||[],reasons=row.completionBlockers||[];
   if(row.completionBlocked&&(reasons.some(reason=>!reason.startsWith('Prerequisites must be completed: '))||!waiting.length||waiting.some(dep=>!keys.has(dep))))throw Error(key+' is blocked: '+reasons.join('; '));
  }
@@ -14143,9 +14144,9 @@ async function handleDashboardMessage(msg){
         break;
       }
       case 'roleBrStart':{
-        requireOpened();requireOnline();
-        const projectId=activeProject.id,brId=String(msg.brId||''),roleId=String(msg.roleId||'');
+        const projectId=activeProject?.id||'',brId=String(msg.brId||''),roleId=String(msg.roleId||'');
         try{
+          requireOpened();requireOnline();
           if(!/^BR-[0-9]+$/.test(brId))throw Error('Select a published Business Requirement.');
           const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject),register=await currentPublishedRoleRegister(projectId);
           const scope=await claimBrRoleForRun({projectId,config,token,register,brId,roleId});
