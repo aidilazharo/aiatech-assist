@@ -40,6 +40,8 @@ function entriesFor(register,id,meta){
  for(const item of Object.values(meta.links||{}))if(item.brId===id)add(item.key,item.nodePath);
  return [...rows.values()];
 }
+// Never restore a BR whose exact Epic was independently verified deleted.
+function confirmedDeleted(register,id,root){return (register.deletedRequirements||[]).some(row=>row.id===id&&row.epicKey===root&&row.remoteRecordsPreserved===false&&row.remoteDeletionStatus==='creator-reporter-jira-only-deleted');}
 function candidates(register,{site,projectKey}){
  const meta=stateOf(register),result=[];
  const owners=new Map();
@@ -57,12 +59,12 @@ function candidates(register,{site,projectKey}){
   const rows=entriesFor(register,br.id,meta);
   const historicRoots=rows.filter(x=>x.nodePath===br.id);
   const root=register.synced?.[br.id]?.key||Object.values(meta.links).find(x=>x.brId===br.id&&x.nodePath===br.id)?.key||(historicRoots.length===1?historicRoots[0].key:'');
-  if(!root||!rows.some(x=>x.key===root&&x.nodePath===br.id))continue;
+  if(!root||!rows.some(x=>x.key===root&&x.nodePath===br.id)||confirmedDeleted(register,br.id,root))continue;
   if(rows.some(x=>x.key.split('-')[0]!==projectKey||(owners.get(x.key)?.size||0)>1))continue;
   result.push({brId:br.id,root,rows,archived:false});
  }
  for(const saved of Object.values(meta.brs)){
-  if(saved.site!==site||saved.projectKey!==projectKey||!Array.isArray(saved.rows)||!saved.rows.length)continue;
+  if(saved.site!==site||saved.projectKey!==projectKey||!Array.isArray(saved.rows)||!saved.rows.length||confirmedDeleted(register,saved.brId,saved.root))continue;
   if(saved.rows.some(x=>x.key.split('-')[0]!==projectKey||(owners.get(x.key)?.size||0)>1))continue;
   result.push({brId:saved.brId,root:saved.root,rows:copy(saved.rows),archived:true});
  }
@@ -178,6 +180,7 @@ function apply(next,plan){
  const result={brsRemoved:0,linksRemoved:0,brsRestored:0,linksRestored:0,
    pendingVerification:0,verificationCleared:0,conflicts:0,changed:false};
  for(const item of plan.items){
+  if(confirmedDeleted(next,item.brId,item.root))continue;
   if(item.archived){
    const saved=meta.brs[item.brId];
    if(saved&&item.rows.some(row=>plan.status.get(row.key)==='available')){
