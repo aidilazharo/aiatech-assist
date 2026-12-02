@@ -3423,14 +3423,14 @@ function roleTaskPrerequisites(tasks,rows){
  const byKey=new Map(rows.map(row=>[row.key,row])),links=new Map(),reasons=new Set();
  for(const task of tasks){
   if(task.completionBlocked===false||uxTicketState(task)==='Completed')continue;
-  const exact=Array.isArray(task.completionWaitingDependencies);
+  const exact=Array.isArray(task.completionWaitingDependencies);let linked=false;
   for(const key of (exact?task.completionWaitingDependencies:task.completionDependencies||[])){
    const row=byKey.get(key);
    if(!exact&&row&&uxTicketState(row)==='Completed'&&row.completionBlocked===false)continue;
-   if(/^[A-Z][A-Z0-9_]{1,20}-\d{1,12}$/.test(key))links.set(key,{key,row});
+   if(/^[A-Z][A-Z0-9_]{1,20}-\d{1,12}$/.test(key)){links.set(key,{key,row});linked=true;}
   }
   for(const reason of task.completionBlockers||[]){
-   if(!String(reason).startsWith('Prerequisites must be completed:')||!links.size)reasons.add(reason);
+   if(!String(reason).startsWith('Prerequisites must be completed:')||!linked)reasons.add(reason);
   }
  }
  return {links:[...links.values()],reasons:[...reasons]};
