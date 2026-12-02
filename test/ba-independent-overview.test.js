@@ -44,7 +44,7 @@ test('BR overview renders separate metadata, accessible progress, and far-right 
  const js=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8'),css=fs.readFileSync(path.join(__dirname,'../media/start.css'),'utf8');
  assert.match(js,/heading\.append\(title,meta,progress,button,remove\)/);
  assert.match(js,/remove\.append\(sourceActionIcon\('delete'\)\)/);
- assert.match(js,/button\.disabled=active\|\|button\.dataset\.canDelete!=='true'/);
+ assert.match(js,/button\.disabled=!!baIndependentDeletePending\|\|sameOrUnknown\|\|button\.dataset\.canDelete!=='true'/);
  assert.match(js,/revision:item\.revision,requestId/);
  assert.match(css,/grid-template-areas:"arrow title meta progress action delete"/);
  assert.match(css,/\.ba-overview-delete\{grid-area:delete/);
@@ -73,4 +73,16 @@ test('active resume trash invokes the verified host deletion action instead of m
  assert.match(html,/id="baIndependentOverviewNew"[\s\S]*?<\/button><button id="baOverviewDownloadUnifiedLog"/);
  assert.match(html,/id="baIndependentResumeButton"[^>]*aria-label="Resume draft"[^>]*><svg/);
  assert.match(css,/grid-template-areas:"copy resume delete"/);
+});
+
+test('batch delete always returns a terminal progress state and saved drafts use page-specific session locking',()=>{
+ const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
+ const js=read('media/start.js'),host=read('src/lib/runtime/extension-runtime.js'),workspace=read('src/ba-independent-cycle-workspace.js');
+ assert.match(js,/send\('deleteJiraOnlyBRGroup'/);
+ assert.match(host,/\['deleteBREverywhere','deleteJiraOnlyBRGroup'\]\.includes\(msg.command\)/);
+ assert.match(host,/stage:'ba-group-deletion'/);
+ assert.match(host,/const opensSession=!overviewOnly&&!publishedRootsOnly&&!deleteRecord/);
+ assert.match(workspace,/session.activePageId===String\(deleteRecord.pageId\)/);
+ assert.match(workspace,/ui.setActivePage\(row.pageId\)/);
+ assert.match(js,/button.dataset.brRecordId===currentDraft/);
 });
