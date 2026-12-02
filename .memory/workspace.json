@@ -37,12 +37,12 @@
     {
       "id": "WORKSPACE-0005",
       "status": "accepted",
-      "decision": "ATGV: Workspace repository synchronization must generate destination branch names and commit messages from actual source-code changes, never from a release name, tag or version number. Reject release-derived inherited, AI-generated and manually edited branch/commit names before publishing. Keep release metadata and version numbers separate for artifact provenance, verification and display; do not change release versioning or source history."
+      "decision": "ATGV: Workspace always pushes to the fixed destination development branch. Commit messages describe actual source-code changes, never a release name, tag or version number. Keep release metadata and version numbers separate for artifact provenance, verification and display; do not change release versioning or source history."
     },
     {
       "id": "WORKSPACE-0006",
       "status": "accepted",
-      "decision": "Workspace uses persistent sibling A (source) and B (destination) folders under the chosen parent. Pull & Study populates A first. Users can inspect and remove tracked files from A before publication. Apply only explicitly confirmed source deletions to B; preserve unrelated destination files and both checkouts. Never silently restore A deletions or overwrite dirty/mismatched checkouts. Create a reviewed destination branch and PR targeting main, without bypassing merge protections."
+      "decision": "Workspace uses persistent sibling A (source) and B (destination) folders under the chosen parent. Pull & Study populates A first. Users can inspect and remove tracked files from A before publication. Apply only explicitly confirmed source deletions to B; preserve unrelated destination files and both checkouts. Never silently restore A deletions or overwrite dirty/mismatched checkouts. Create development from the reviewed base if absent; otherwise append only fast-forward commits to the exact reviewed remote development head, rejecting concurrent or divergent changes. Direct development push is primary; optional PR targets the selected base (main for official distribution), without bypassing merge protections."
     },
     {
       "id": "WORKSPACE-0007",
