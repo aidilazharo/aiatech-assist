@@ -11592,10 +11592,12 @@ async function handleDashboardMessage(msg){
          const projectId=activeProject?.id||'';
          if(remoteBRDeletionBusy)throw Error('A remote Jira deletion or recovery is in progress.');
          remoteBRDeletionBusy=true;
+         const grouped=msg.command==='deleteJiraOnlyBRGroup';
+         const groupProgress=async(phase,message,deleted=0,total=0)=>{if(grouped)await dashboard?.webview.postMessage({type:'brDeletionProgress',projectId,target:'br-group',phase,message,deleted,total});};
+         let groupFinished=false;
          try{
            requireOpened();requireOnline();
            if(!projectId||msg.projectId!==projectId)throw Error('Project changed. Reopen the Jira-only Business Requirement.');
-           const grouped=msg.command==='deleteJiraOnlyBRGroup';
            const selections=grouped?msg.entries:[{brId:msg.brId,jiraKey:msg.jiraKey}];
            if(!Array.isArray(selections)||!selections.length||selections.length>100||selections.some(x=>!x||typeof x.brId!=='string'||typeof x.jiraKey!=='string')||new Set(selections.map(x=>x.brId)).size!==selections.length||new Set(selections.map(x=>x.jiraKey)).size!==selections.length)throw Error('Invalid BR group deletion selection.');
            const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
@@ -11625,7 +11627,8 @@ async function handleDashboardMessage(msg){
            const typed=await uiInput({prompt:'Permanently delete the reviewed Jira issues. Type exactly: '+phrase,placeHolder:phrase,ignoreFocusOut:true});
            if(typed!==phrase){await notice('Jira BR deletion cancelled. No issues were deleted.');break;}
            if(activeProject?.id!==projectId)throw Error('Project changed during deletion approval.');
-           let expectedRevision=original.revision,completed=0;
+           let expectedRevision=original.revision,completed=0,deletedBefore=0;
+           await groupProgress('running','Deleting reviewed BR group…',0,total);
            for(const entry of pending){
            if(activeProject?.id!==projectId)throw Error('Project changed; remaining BRs were not deleted.');
            const current=await brWorkflow.load(registry,projectId);
@@ -11672,18 +11675,21 @@ async function handleDashboardMessage(msg){
              onProgress:async progress=>{
                report('Jira-only BR deletion '+plan.brId+': '+progress.key+' ('+progress.deleted+'/'+progress.total+')');
                await dashboard?.webview.postMessage({type:'jiraOnlyBRDeletionProgress',projectId,...progress});
+               await groupProgress('running','Deleting '+brId+' · '+progress.key,deletedBefore+progress.deleted,total);
              }
            });
            await dashboard?.webview.postMessage({type:'jiraOnlyBRDeletionCompleted',projectId,brId,epicKey,deleted:plan.rows.length});
-           completed++;
+           completed++;deletedBefore+=plan.rows.length;
            }
+           groupFinished=true;await groupProgress('completed','All selected Jira BRs deleted.',total,total);
            await notice(completed+' Jira BR(s) deleted: '+total+' verified Epic/descendant issues. Confluence and unrelated Jira items were preserved.');
            if(activeProject?.id===projectId)await refreshDashboard();
          }catch(error){
+           groupFinished=true;await groupProgress('failed',String(error.message||error));
            report('Jira Creator/Reporter BR deletion failed: '+String(error.message||error));
            await dashboard?.webview.postMessage({type:'jiraOnlyBRDeletionError',projectId,message:String(error.message||error).slice(0,450)});
            await notice('Jira BR deletion blocked: '+String(error.message||error).slice(0,350),true);
-         }finally{remoteBRDeletionBusy=false;}
+         }finally{remoteBRDeletionBusy=false;if(!groupFinished)await groupProgress('cancelled','BR group deletion cancelled.');}
          break;
        }
        case 'recoverJiraOnlyBR':{
