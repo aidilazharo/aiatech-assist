@@ -83,9 +83,9 @@ test('Tech Stack screen removes manual and wires new Reset Tech Stack action',()
  const source=require('node:fs').readFileSync(path.join(__dirname,'../test/generated/extension-source.txt'),'utf8');
  const ui=require('node:fs').readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
  assert.doesNotMatch(source,/Access &amp; Testing Manual|architectGuideItems|architectGuideRefresh|case 'architectGuideGet'/);
- assert.match(source,/id="architectResetStack"/);
+ assert.doesNotMatch(source,/id="architectResetStack"/);
  assert.match(source,/case 'architectResetStack'/);
- assert.match(ui,/architectBegin\('architectResetStack'/);
+ assert.doesNotMatch(ui,/architectBegin\('architectResetStack'/);
  assert.match(source,/techStackGeneration:result.nextGeneration/);
 });
 

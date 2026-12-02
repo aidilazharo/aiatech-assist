@@ -719,11 +719,6 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
 #projectView .developer-preview-option{display:flex;align-items:center;gap:8px;justify-content:flex-start}
 #projectView .developer-preview-option input{width:auto;flex:none;margin:0}
 #workView .architect-simple-fields #architectStopInstall:disabled{display:none}
-#workView .atgv-stack-more{min-width:0;margin:0;padding:0;border:0;background:transparent}
-#workView .atgv-stack-more summary{cursor:pointer;padding:7px 10px;border:1px solid var(--vscode-input-border,#555);border-radius:4px;font-size:11px;white-space:nowrap}
-#workView .atgv-stack-more-items{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
-#workView .atgv-stack-more-items button{max-width:100%;white-space:normal}
-@media(max-width:600px){#workView .atgv-stack-more[open]{flex:1 1 100%}}
 
 /* BR record: visible section progress, locked summaries, and active operation spinner. */
 #atgvIndependentBR .ba-auto-artifact[data-locked="true"]>summary{cursor:not-allowed}

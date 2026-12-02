@@ -3037,7 +3037,7 @@ function syncArchitectStackButtons(project){
  save.setAttribute('aria-label',locked?'Technology stack saved. Change the selection to enable Save Stack.':'Save selected technology stack');
  save.disabled=architectActionBusy||architectCustomBusy||!activeId||!stackId||locked;
  save.textContent=locked?'Saved Stack':switching?'Switch & Save Stack':'Save Stack';
- $('architectResetStack').disabled=architectActionBusy||!activeId||!savedStackId||savedStackId==='custom';
+
  const publishLocal=$('architectPublishLocalStack');if(publishLocal){publishLocal.classList.toggle('hidden',customStackForPublish(stackId,prepared));publishLocal.disabled=architectActionBusy||!saved||!!prepared?.remotePushed;}
  if(stackId==='custom'){
   save.title=locked?'Custom Stack saved and application running.':switching?'Switch stack, preserve the checkout, install dependencies and start verified frontend and backend.':'Save Custom Stack, install dependencies and launch the application.';
@@ -9493,8 +9493,7 @@ let architectCatalogBusy=false;
 function renderArchitectCatalogStatus(){
  const installed=catalogState?.installed,remote=catalogState?.remote,configured=!!catalogState?.config?.repositoryUrl;
  const newer=!!catalogState?.updateAvailable;
- $('architectCheckStackUpdates').disabled=architectCatalogBusy||!!catalogState?.busy||!configured;
- $('architectPullStackUpdates').disabled=architectCatalogBusy||!!catalogState?.busy||!configured||!newer;
+
  if(!configured){$('architectCatalogStatus').textContent='Configure the SDLC Catalog in Extension Settings first.';return;}
  $('architectCatalogStatus').textContent=remote?
   (newer?'Update available · '+remote.sha.slice(0,12)+' · review and pull the versioned catalog.':
@@ -9502,8 +9501,7 @@ function renderArchitectCatalogStatus(){
   installed?`Installed ${installed.version} · Check Updates to compare with GitHub main.`:'No catalog installed · Check Updates to discover the latest version.';
 }
 
-$('architectCheckStackUpdates').addEventListener('click',()=>{architectCatalogBusy=true;$('architectCatalogStatus').textContent='Checking the SDLC Catalog main branch…';renderArchitectCatalogStatus();send('architectCheckStackUpdates');});
-$('architectPullStackUpdates').addEventListener('click',()=>{architectCatalogBusy=true;$('architectCatalogStatus').textContent='Reviewing latest catalog before download…';renderArchitectCatalogStatus();send('architectPullStackUpdates');});
+
 window.addEventListener('message',event=>{
  const msg=event.data||{};
  if(msg.type==='catalogState')renderArchitectCatalogStatus();
@@ -9538,7 +9536,7 @@ window.addEventListener('message',event=>{
 function updateArchitectServerControls(saved){
  const toggle=$('architectServerToggle');
  const running=architectServerSnapshotProjectId===activeId&&!!architectServerSnapshot.running;
- toggle.disabled=architectServerBusy||!saved;
+ toggle.disabled=architectServerBusy||architectActionBusy||!saved;
  toggle.textContent=architectServerBusy?(running?'Stopping Server…':'Starting Server…'):(running?'Stop Server':'Run Server');
  toggle.setAttribute('aria-pressed',running?'true':'false');
  toggle.dataset.running=running?'true':'false';
@@ -9556,7 +9554,7 @@ function updateArchitectServerControls(saved){
  if(url&&architectServerSnapshot.apiUrl)address.textContent='Frontend: '+url+' · Backend: '+architectServerSnapshot.apiUrl;
 }
 function architectServerAction(command){
- if(architectServerBusy||!activeId)return;
+ if(architectServerBusy||architectActionBusy||!activeId)return;
  architectServerBusy=true;
  architectServerSnapshot={...architectServerSnapshot,message:command==='architectRunServer'?'Starting application server…':'Stopping application server…'};
  processActivityUpsert('server','Application Server',architectServerSnapshot.message,'running');
@@ -9580,7 +9578,7 @@ function architectBegin(action,message){
  renderArchitectRequirements(projects.find(p=>p.id===activeId));
  refreshArchitectStageClasses(projects.find(p=>p.id===activeId));
  $('architectBootstrapStatus').textContent=message;
- for(const id of ['architectSaveStack','architectResetStack','architectApproveStack'])$(id).disabled=true;
+ for(const id of ['architectSaveStack','architectApproveStack','architectServerToggle'])$(id).disabled=true;
  $('architectStopInstall').disabled=action!=='architectSaveStack'||$('architectStackSelect').value==='custom';
  send(action,{stackId:$('architectStackSelect').value});return true;
 }
@@ -9743,10 +9741,7 @@ $('architectCustomTarget').addEventListener('change',()=>{
 $('architectCustomPreviewUrl').addEventListener('input',()=>{
  if(architectCustomInfo?.projectId===activeId)architectCustomInfo.previewCustomized=true;
 });
-$('architectScanProjectFolders').addEventListener('click',()=>{
- if(!activeId||architectCustomBusy||architectActionBusy)return;
- send('architectScanProjectFolders',{projectId:activeId});
-});
+
 $('architectCustomScan').addEventListener('click',()=>{
  if(!activeId||architectCustomBusy||architectActionBusy)return;
  architectCustomBusy=true;architectCustomScanPending=true;architectCustomOperation='SCANNING REPOSITORY';architectCustomLastError='';
@@ -9953,11 +9948,7 @@ $('architectStackSelect').addEventListener('change',event=>{
   renderArchitectCustomPanel();
  }
 });
-$('architectReviewGitChanges').addEventListener('click',()=>{if(activeId&&!architectActionBusy)send('architectReviewGitChanges');});
-$('architectResetStack').addEventListener('click',()=>{
- if(!activeId||architectActionBusy)return;
- architectBegin('architectResetStack','Checking checkout and requesting reset confirmation…');
-});
+
 $('architectSaveStack').addEventListener('click',()=>{
  if(!$('architectStackSelect').value){architectLastMessage='Choose a technology stack before saving.';$('architectBootstrapStatus').textContent=architectLastMessage;return;}
  if($('architectStackSelect').value==='custom'){
@@ -9972,7 +9963,7 @@ $('architectStopInstall').addEventListener('click',()=>{
  if($('architectStackSelect').value==='custom'&&(architectCustomBusy||architectCustomRunning)){architectCustomOperation='STOPPING OR CANCELLING';send('architectCustomStop',{projectId:activeId,relative:$('architectCustomTarget').value});return;}
  if(architectActionBusy&&architectPendingAction==='architectSaveStack'){$('architectStopInstall').disabled=true;send('architectStopInstall');}
 });
-$('architectDownloadDependencyHistory').addEventListener('click',()=>send('architectDownloadDependencyHistory'));
+
 $('architectApproveStack').addEventListener('click',()=>{
  const custom=$('architectStackSelect').value==='custom';
  architectBegin(custom?'architectApproveCustomStack':'architectApproveStack',custom?
