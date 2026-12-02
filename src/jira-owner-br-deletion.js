@@ -14,10 +14,10 @@ const path=require('node:path');
 const crypto=require('node:crypto');
 const {requestJson,baseAtlassian}=require('./clients');
 const {validIssueKey,validProjectKey,remoteFingerprint}=require('./remote-actions');
-const {childrenOfJira}=require('./remote-br-deletion');
+const {childrenOfJira,MAX_ISSUES,MAX_DEPTH}=require('./remote-br-deletion');
 const {isIssue404,readOrAbsent}=require('./jira-deletion-404');
 
-const MAX_ISSUES=250,MAX_DEPTH=16,MAX_PLAN_AGE=10*60*1000;
+const MAX_PLAN_AGE=10*60*1000;
 const auth=(config,token)=>({token,basicEmail:String(config.get('jira.email')||'').trim()});
 const clip=(value,n=350)=>String(value??'').slice(0,n);
 const belongs=(p,id)=>p===id||p.startsWith(id+'/');
@@ -103,7 +103,7 @@ async function discover(config,token,epicKey,project,{request=requestJson,read=r
   const node=queue.shift();
   if(seen.has(node.key))throw Error('Duplicate or cyclic Jira parent relationship detected. Deletion blocked.');
   seen.add(node.key);
-  if(seen.size>maxIssues)throw Error('Jira BR hierarchy exceeds the 250-issue safety limit. No Jira items deleted.');
+  if(seen.size>maxIssues)throw Error('Jira BR hierarchy exceeds '+maxIssues+' verified issues. No Jira items deleted.');
   if(node.depth>MAX_DEPTH)throw Error('Jira hierarchy is deeper than the verified safety limit.');
   const issue=await readOrAbsent(()=>read(config,token,node.key,request),node.key);
   if(!issue){rows.push({...node,type:'',summary:node.key,status:'Unavailable (404)',absent404:true});continue;}
@@ -115,7 +115,7 @@ async function discover(config,token,epicKey,project,{request=requestJson,read=r
    if(!jiraKeyMatch(key,project))throw Error('Jira Epic has cross-project child '+key+'; manual review required.');
    if(seen.has(key)||queue.some(x=>x.key===key))throw Error('Duplicated Jira child '+key+'; hierarchy requires manual reconciliation.');
    queue.push({key,parentKey:node.key,depth:node.depth+1});
-   if(rows.length+queue.length>maxIssues)throw Error('Jira BR hierarchy exceeds 250 issues. Narrow the scope before deleting.');
+   if(rows.length+queue.length>maxIssues)throw Error('Jira BR hierarchy exceeds '+maxIssues+' verified issues. Narrow the scope before deleting.');
   }
  }
  return rows.sort((a,b)=>b.depth-a.depth||a.key.localeCompare(b.key));

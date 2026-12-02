@@ -8,7 +8,10 @@ const {DocumentSync} = require('./confluence-docsync');
 const roleTaskRepair = require('./jira-role-task-repair');
 const {isIssue404,readOrAbsent}=require('./jira-deletion-404');
 
-const MAX_ISSUES = 250;
+// Limit each scan response, not the total verified deletion scope.
+const MAX_ISSUES = 10000;
+const MAX_SCAN_PAGES = 200;
+const MAX_DEPTH = 64;
 const brIdPattern = /^BR-[0-9]+$/;
 const markerPattern = /^atgv-[a-f0-9]{24}$/;
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -68,7 +71,7 @@ function getJiraRows(register, ids, config) {
     }
   }
   if (!rows.length && (register.completedCycles||[]).some(cycle=>(cycle.requirements||[]).some(br=>ids.includes(br.id)&&[br.jiraKey,...(br.jiraIssues||[]).map(issue=>issue.key)].filter(Boolean).some(key=>!reconciledKeys.has(key))))) throw Error('Published Jira issues lack trusted mapping. Reconcile before deletion.');
-  if(rows.length>MAX_ISSUES)throw Error('Remote Jira deletion exceeds the safe batch limit.');
+  if(rows.length>MAX_ISSUES)throw Error('BR deletion scope exceeds '+MAX_ISSUES+' mapped Jira issues. Select fewer BRs.');
   return rows.sort((a,b)=>b.depth-a.depth||a.key.localeCompare(b.key));
 }
 function assertJiraIdentity(row, issue) {
@@ -98,19 +101,23 @@ function auth(config,token) {
   return {token,basicEmail:String(config.get('jira.email') || '').trim()};
 }
 async function childrenOfJira(config,token,key,request=requestJson) {
-  const result = new Set(); let nextPageToken;
-  for (let p=0; p<5; p++) {
+  const result = new Set(), seenTokens=new Set(); let nextPageToken;
+  for (let p=0; p<MAX_SCAN_PAGES; p++) {
     const data={jql:`parent = ${validIssueKey(key)}`,maxResults:100,fields:['parent','project']};
     if (nextPageToken) data.nextPageToken=nextPageToken;
     const res=await request(`${baseAtlassian(config)}/rest/api/3/search/jql`,{...auth(config,token),method:'POST',data});
     if (!Array.isArray(res.issues)) throw Error(`Jira child listing is incomplete for ${key}.`);
     for (const issue of res.issues) {
       if (!issue?.key) throw Error('Jira returned an unnamed child issue.');
-      result.add(issue.key);
-      if (result.size>MAX_ISSUES) throw Error('Too many child Jira issues to delete safely.');
+      const child=validIssueKey(issue.key);
+      if(result.has(child))throw Error('Repeated Jira child '+child+' in paginated listing for '+key+'. Refresh and retry.');
+      result.add(child);
+      if (result.size>MAX_ISSUES) throw Error('Jira '+key+' has more than '+MAX_ISSUES+' direct children. Narrow the deletion scope.');
     }
-    if (res.isLast === true || !res.nextPageToken) return [...result];
-    nextPageToken=res.nextPageToken;
+    if(res.isLast===true){if(res.nextPageToken)throw Error('Contradictory Jira child pagination for '+key+'.');return [...result];}
+    if(!res.nextPageToken){if(res.isLast===false||res.issues.length>=100)throw Error('Incomplete Jira child listing for '+key+'.');return [...result];}
+    if(typeof res.nextPageToken!=='string'||seenTokens.has(res.nextPageToken))throw Error('Repeated Jira child pagination token for '+key+'.');
+    nextPageToken=res.nextPageToken;seenTokens.add(nextPageToken);
   }
   throw Error(`Jira child listing exceeds the pagination safety limit for ${key}.`);
 }
@@ -144,7 +151,8 @@ async function discoverUnmappedChildren({register,brIds,rows,config,token,reques
     for(const child of children){
       const key=validIssueKey(child);
       if(byKey.has(key))continue;
-      if(list.length>=MAX_ISSUES||parent.depth>=16)throw Error('BR child hierarchy exceeds the safe deletion limit.');
+      if(list.length>=MAX_ISSUES)throw Error('BR deletion scope exceeds '+MAX_ISSUES+' verified Jira issues. Select fewer BRs.');
+      if(parent.depth>=MAX_DEPTH)throw Error('BR child hierarchy exceeds '+MAX_DEPTH+' levels; check for invalid parent links.');
       await onProgress({phase:'jira',done:index,total:list.length+1,key});
       const issue=await readOrAbsent(()=>readJira(config,token,key),key);
       assertChildScope(register,brIds,parent,key,issue);
@@ -156,12 +164,17 @@ async function discoverUnmappedChildren({register,brIds,rows,config,token,reques
     }
   }
   // A real parent edge takes precedence over the old logical path depth.
+  const depths=new Map();
   const depth=(row,seen=new Set())=>{
     if(seen.has(row.key))throw Error('Cyclic Jira parent relationship; deletion blocked.');
+    if(seen.size>=MAX_DEPTH)throw Error('BR child hierarchy exceeds '+MAX_DEPTH+' levels; check for invalid parent links.');
+    if(depths.has(row.key))return depths.get(row.key);
     const next=byKey.get(row.observedParentKey??row.parentKey);
-    return next?1+depth(next,new Set([...seen,row.key])):row.depth;
+    const value=next?1+depth(next,new Set([...seen,row.key])):row.depth;
+    depths.set(row.key,value);return value;
   };
-  return list.sort((a,b)=>depth(b)-depth(a)||a.key.localeCompare(b.key));
+  for(const row of list)depth(row);
+  return list.sort((a,b)=>depths.get(b.key)-depths.get(a.key)||a.key.localeCompare(b.key));
 }
 async function checkJiraChildren(config,token,row,allowed,request=requestJson) {
   const children=await childrenOfJira(config,token,row.key,request);
@@ -318,4 +331,4 @@ async function execute({registry,projectId,job,config,token,loadRegister,finaliz
     throw error;
   }
 }
-module.exports={assertRegister,preflight,discoverUnmappedChildren,execute,readJobs,saveJobs,unresolvedJob,createJob,getJiraRows,assertJiraIdentity,childrenOfJira,checkJiraChildren,assertNoPageChildren,recordId};
+module.exports={MAX_ISSUES,MAX_DEPTH,assertRegister,preflight,discoverUnmappedChildren,execute,readJobs,saveJobs,unresolvedJob,createJob,getJiraRows,assertJiraIdentity,childrenOfJira,checkJiraChildren,assertNoPageChildren,recordId};

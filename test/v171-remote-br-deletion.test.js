@@ -177,3 +177,22 @@ test('unmapped child identifying a different BR is protected',async()=>{
  await assert.rejects(remote.preflight({register:f.state,brIds:['BR-001'],config,token:'FAKE',projectId,folder:'/tmp',...f,request}),/another Business Requirement/);
  assert.equal(f.calls.filter(x=>x.method==='DELETE').length,0);
 });
+
+test('large BR hierarchy discovers over 250 child issues with paginated search',async()=>{
+ const f=fixture();
+ for(let i=200;i<520;i++)f.issues['TC-'+i]={key:'TC-'+i,fields:{summary:'BR-001 child '+i,project:{key:'TC'},labels:[],issuetype:{name:'Task'},parent:{key:'TC-100'}}};
+ const request=async(url,opts)=>{
+  if(!url.endsWith('/search/jql'))return f.request(url,opts);
+  const parent=opts.data.jql.split(' = ')[1],rows=Object.values(f.issues).filter(i=>i.fields.parent?.key===parent).map(i=>({key:i.key}));
+  const offset=Number(opts.data.nextPageToken||0),page=rows.slice(offset,offset+100),end=offset+page.length;
+  return {issues:page,isLast:end>=rows.length,...(end<rows.length?{nextPageToken:String(end)}:{})};
+ };
+ const plan=await remote.preflight({register:f.state,brIds:['BR-001'],config,token:'FAKE',projectId,folder:'/tmp',...f,request});
+ assert.equal(plan.jira.length,322);
+ assert.equal(plan.jira.filter(r=>r.discoveredChild).length,320);
+ assert.equal(plan.jira.at(-1).key,'TC-100');
+});
+test('child pagination refuses incomplete or repeated cursors instead of accepting a truncated list',async()=>{
+ await assert.rejects(remote.childrenOfJira(config,'FAKE','TC-100',async()=>({issues:[],isLast:false})),/Incomplete/);
+ await assert.rejects(remote.childrenOfJira(config,'FAKE','TC-100',async()=>({issues:[],isLast:false,nextPageToken:'same'})),/Repeated/);
+});
