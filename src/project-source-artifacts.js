@@ -73,7 +73,18 @@ async function mirrorCycle(root,row,actor,{loadOriginal,canView}={}){
   if(s.source&&typeof loadOriginal==='function'){
    const digest=s.source.checksum,ext=path.extname(s.source.attachment||'');
    if(!/^[a-f0-9]{64}$/.test(digest)||!['.pdf','.docx','.xlsx'].includes(ext))throw Error('Invalid BR source.');
-   const bytes=await loadOriginal(row);
+   // A locally mirrored, checksum-verified original is sufficient for the
+   // artifact cache. Canonical ownership and source identity are checked by
+   // the caller; missing or corrupt local bytes are downloaded again.
+   const sourceDir=await directory(base,[...scope,'references','business-analyst',digest]);
+   const original=path.join(sourceDir,'source'+ext);
+   const info=await stat(original);
+   let bytes=null;
+   if(info?.isFile()&&!info.isSymbolicLink()&&info.nlink===1&&info.size<=12*1024*1024){
+    const local=await fs.readFile(original);
+    if(sha(local)===digest)bytes=local;
+   }
+   bytes||=await loadOriginal(row);
    await saveSource(root,{bytes,name:s.source.name,checksum:digest,scope});
   }
   await json(dir,'cycle.json',{schema:1,id:s.id,revision:row.revision,title:s.title,source:s.source?{name:s.source.name,checksum:s.source.checksum}:null,answers:s.answers,review:s.review,requirements:s.requirements,jiraPlan:s.jiraPlan,publicationJournal:s.publicationJournal,authority:'local-reference-revalidate-live-permission-and-revision'});
