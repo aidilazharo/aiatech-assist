@@ -2767,8 +2767,8 @@ function renderSharedArchitectStatus(project){
   return;
  }
  if(!shared){summary.textContent='No shared stack status recorded yet. Local preparation is specific to this computer.';return;}
- if(!architectSaveSelectionChanged&&!architectActionBusy&&Array.from(picker.options).some(option=>option.value===shared.stackId)){
-  picker.value=shared.stackId;architectStackDraft={projectId:activeId,stackId:shared.stackId};
+ if(!architectActionBusy&&!architectCustomBusy){
+  picker.value=architectStackSelection(project);
  }
  const label=shared.approved?'Approved':shared.tested?'Tested':shared.saved?'Saved':shared.stackId?'Selected':'Not configured';
  badge.textContent=label;badge.dataset.state=shared.approved?'approved':shared.tested?'tested':shared.saved?'saved':'pending';
@@ -2877,13 +2877,21 @@ $('architectPackageToggle')?.addEventListener('click',()=>{
  const count=list.querySelectorAll('[data-kind=package]').length;
  button.textContent=(shown?'Hide':'Show')+' '+count+' package'+(count===1?'':'s');
 });
-let architectStackDraft={projectId:'',stackId:''};
+// A saved but unapproved stack is not an automatic selection. Preserve
+// deliberate user choices during preparation, not across project sessions.
+let architectStackDraft={projectId:'',stackId:'',manual:false};
 function architectStackSelection(project){
- if(architectStackDraft.projectId!==activeId){
-  architectStackDraft={projectId:activeId,stackId:project?.techStackId||''};
- }
- const known=architectStackDraft.stackId==='custom'||techStacks.some(stack=>stack.id===architectStackDraft.stackId);
- if(!known)architectStackDraft.stackId=techStacks.some(stack=>stack.id===project?.techStackId)?project.techStackId:'';
+ if(architectStackDraft.projectId!==activeId)
+  architectStackDraft={projectId:activeId,stackId:'',manual:false};
+ const known=id=>id==='custom'||techStacks.some(stack=>stack.id===id);
+ if(architectStackDraft.manual||architectActionBusy||architectCustomBusy)
+  return known(architectStackDraft.stackId)?architectStackDraft.stackId:'';
+ const state=architectSharedStatus;
+ const shared=state?.projectId===activeId&&!state.cached&&!state.error?state.value:null;
+ const prepared=project?.techStackPrepared,approval=project?.techStackApproval;
+ const localApproved=!!(prepared?.sha&&approval?.status==='approved'&&approval.stackId===project?.techStackId&&prepared.stackId===approval.stackId&&approval.sha===prepared.sha);
+ const candidate=shared?shared.approved===true?shared.stackId:'':localApproved?approval.stackId:'';
+ architectStackDraft.stackId=known(candidate)?candidate:'';
  return architectStackDraft.stackId;
 }
 function refreshArchitectStageClasses(project){
@@ -9704,7 +9712,7 @@ window.addEventListener('message',event=>{
 
 $('architectStackSelect').addEventListener('change',event=>{
  architectSaveSelectionProjectId=activeId;architectSaveSelectionChanged=true;
- architectStackDraft={projectId:activeId,stackId:event.target.value};
+ architectStackDraft={projectId:activeId,stackId:event.target.value,manual:true};
  architectChecklistSession(event.target.value);
  const project=projects.find(p=>p.id===activeId);
  syncArchitectStackButtons(project);
@@ -9892,7 +9900,7 @@ window.addEventListener('message',event=>{
    if(['architectApproveStack','architectApproveCustomStack'].includes(architectPendingAction))live.completed.add('approval');
    if(architectPendingAction==='architectResetStack'){
      live.completed.clear();
-     architectStackDraft={projectId:activeId,stackId:''};
+     architectStackDraft={projectId:activeId,stackId:'',manual:true};
      $('architectStackSelect').value='';
    }
    if(architectPendingAction==='architectSaveStack'&&architectSavePendingSelection?.projectId===activeId&&
