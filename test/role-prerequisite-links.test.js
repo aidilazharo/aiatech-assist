@@ -8,7 +8,7 @@ function harness(){
  const nodes=Object.fromEntries(['uxPrerequisiteLinks','uxTaskDetailsButton','developerBrPrerequisiteLinks','developerBrTaskDetailsButton'].map(id=>[id,element('div')]));
  const events=[],ctx={activeId:'p',roleJiraProject:'p',roleJiraRole:'ux-designer',$:id=>nodes[id],document:{createElement:element},openJiraIssueModal:key=>events.push(key)};
  vm.createContext(ctx);
- const api=vm.runInContext(ui.slice(ui.indexOf('function uxTicketState('),ui.indexOf('function uxPrerequisiteText('))+'\n({roleTaskPrerequisites,renderRoleTaskPrerequisites})',ctx);
+ const api=vm.runInContext(ui.slice(ui.indexOf('function uxTicketState('),ui.indexOf('function uxPrerequisiteText('))+'\n({roleTaskPrerequisites,renderRoleTaskPrerequisites,roleBrAvailable})',ctx);
  return {nodes,events,ctx,api};
 }
 const ux='ux-designer',dev='software-developer';
@@ -24,20 +24,25 @@ test('exact unfinished prerequisites are deduplicated without dropping other blo
  assert.equal(p.links.map(x=>x.key).join(),'TC-99,TC-98');assert.equal(p.reasons.join(),'BA mapping needs repair');
  assert.equal(api.roleTaskPrerequisites([{completionBlocked:true,completionDependencies:['TC-98']}],[{key:'TC-98',status:'Done',completionBlocked:false}]).links.length,0);
 });
-test('blocked UI/UX selection exposes prerequisite and task detail modal links without enabling generation',()=>{
+test('blocked UI/UX work keeps details accessible without rendering prerequisite lists',()=>{
  const {nodes,events,api}=harness();api.renderRoleTaskPrerequisites(ux,'',rows);
- assert.equal(nodes.uxPrerequisiteLinks.hidden,false);nodes.uxTaskDetailsButton.onclick();assert.equal(events.pop(),'TC-101');
- const flatten=x=>[x,...x.children.flatMap(flatten)];
- flatten(nodes.uxPrerequisiteLinks).find(x=>x.title==='View Jira TC-99 details').click();assert.equal(events.pop(),'TC-99');
- assert.match(ui,/option\.disabled=blocked&&!completed/);
+ assert.equal(nodes.uxPrerequisiteLinks.children.length,0);nodes.uxTaskDetailsButton.onclick();assert.equal(events.pop(),'TC-101');
 });
-test('developer details resolve to the current role task and stale project data is hidden',()=>{
+test('developer details resolve to the current role task and stale project data is rejected',()=>{
  const {nodes,events,ctx,api}=harness();ctx.roleJiraRole=dev;api.renderRoleTaskPrerequisites(dev,'BR-012',rows);
- assert.equal(nodes.developerBrPrerequisiteLinks.hidden,false);nodes.developerBrTaskDetailsButton.onclick();assert.equal(events.pop(),'TC-102');
+ assert.equal(nodes.developerBrPrerequisiteLinks.children.length,0);nodes.developerBrTaskDetailsButton.onclick();assert.equal(events.pop(),'TC-102');
  ctx.roleJiraProject='another';api.renderRoleTaskPrerequisites(dev,'BR-012',rows);
- assert.equal(nodes.developerBrPrerequisiteLinks.hidden,true);assert.equal(nodes.developerBrTaskDetailsButton.disabled,true);
+ assert.equal(nodes.developerBrTaskDetailsButton.disabled,true);
+});
+test('availability excludes blocked, completed, unverified and other-owned role scopes',()=>{
+ const {api}=harness();
+ const ready={...rows[1],completionBlocked:false,roleMappingVerified:true,publishedSnapshotReady:true};
+ assert.equal(api.roleBrAvailable(rows[0],ux,[rows[0],ready]),true);
+ for(const task of [{...ready,completionBlocked:true,completionBlockers:['Missing order']},{...ready,status:'Done'},{...ready,roleMappingVerified:false},{...ready,unassigned:false,mine:false}])
+  assert.equal(api.roleBrAvailable(rows[0],ux,[rows[0],task]),false);
 });
 test('both selector detail icons and backend exact waiting keys exist',()=>{
- for(const id of ['uxTaskDetailsButton','developerBrTaskDetailsButton','uxPrerequisiteLinks','developerBrPrerequisiteLinks'])assert.ok(markup.includes('id="'+id+'"'));
+ for(const id of ['uxTaskDetailsButton','developerBrTaskDetailsButton'])assert.ok(markup.includes('id="'+id+'"'));
+ for(const id of ['uxPrerequisiteLinks','developerBrPrerequisiteLinks','developerBrRevision'])assert.ok(!markup.includes('id="'+id+'"'));
  assert.match(order,/completionWaitingDependencies:waiting/);
 });
