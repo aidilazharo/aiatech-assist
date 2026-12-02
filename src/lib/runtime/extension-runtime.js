@@ -7948,7 +7948,7 @@ async function runBACompletionOrder({projectId,requestId,automatic=false,publish
           for(const warning of recovered.warnings||[])report('Project-wide BR repair: '+warning);
           rows=await order.liveRows(config,token);check();
           await progress('analysis','Repairing duplicate, missing and legacy BR order labels');
-          const repaired=await order.repairMissingOrder(config,token,rows,{shouldContinue:()=>activeProject?.id===projectId&&activationEpoch===epoch,report,ask:automaticOrderProposal});
+          const repaired=await order.repairMissingOrder(config,token,rows,{shouldContinue:()=>activeProject?.id===projectId&&activationEpoch===epoch,report,ask:automaticOrderProposal,maxRepairs:500,maxAiScopes:500});
           rows=repaired.rows;check();
           await progress('analysis','Verified '+repaired.repaired+' historical order repairs; reviewing all remaining items and dependencies');
         }
@@ -10790,25 +10790,30 @@ async function handleDashboardMessage(msg){
         break;
       }
       case 'developerBrSendDiagnostics':{
-        requireOpened();requireOnline();
-        const projectId=activeProject.id,brId=String(msg.brId||'');
-        if(!/^BR-\d{1,6}$/.test(brId))throw Error('Select a valid Business Requirement before sending diagnostics.');
-        const stored=await developerTdd.loadRecord(context.globalStorageUri.fsPath,projectId,brId);
-        const active=developerBrRun?.projectId===projectId&&developerBrRun.brId===brId?developerBrRun
-          :developerBrLast?.projectId===projectId&&developerBrLast.brId===brId?developerBrLast:null;
-        if(activeProject?.id!==projectId)throw Error('Project changed before sending diagnostics.');
-        if(!stored&&!active)throw Error('No TDD diagnostic record is available for this BR. Start Development first.');
-        const reporter=require('../../github-user-issue-reporter');
-        const observed=String(active?.failureMessage||stored?.lastError||'Developer diagnostic report requested.').slice(0,3000);
-        const issue=await selfImprovementManager.store.add({category:'error',target:'extension',screen:'developer',title:'Developer diagnostic report',observed});
-        // Send only allowlisted metadata to the canonical repository; retain evidence locally.
+        const projectId=activeProject?.id||'',brId=String(msg.brId||''),panel=dashboard;
+        let issue,receipt;
+        const send=details=>panel?.webview.postMessage({type:'developerBrDiagnosticSent',projectId,brId,...details});
         try{
-          const receipt=await reporter.submit(issue,{getToken:()=>githubIssueAccessToken({interactive:false}),repositories:['aidilazharo/aiatech-assist']});
+          requireOpened();requireOnline();
+          if(!/^BR-\d{1,6}$/.test(brId))throw Error('Select a valid Business Requirement before sending diagnostics.');
+          const stored=await developerTdd.loadRecord(context.globalStorageUri.fsPath,projectId,brId);
+          const active=developerBrRun?.projectId===projectId&&developerBrRun.brId===brId?developerBrRun
+            :developerBrLast?.projectId===projectId&&developerBrLast.brId===brId?developerBrLast:null;
+          if(activeProject?.id!==projectId)throw Error('Project changed before sending diagnostics.');
+          if(stored&&(stored.projectId!==projectId||stored.brId!==brId))throw Error('Diagnostic record belongs to another project or BR.');
+          if(!stored&&!active)throw Error('No TDD diagnostic record is available for this BR. Start Development first.');
+          const reporter=require('../../github-user-issue-reporter');
+          const observed=String(active?.failureMessage||stored?.lastError||'Developer diagnostic report requested.').slice(0,3000);
+          issue=await selfImprovementManager.store.add({category:'error',target:'extension',screen:'developer',title:'Developer diagnostic report',observed});
+          // Only allowlisted metadata reaches the canonical repository; the full log stays local.
+          await selfImprovementManager.store.update(issue.id,{githubSubmission:{status:'sending'}});
+          receipt=await reporter.submit(issue,{getToken:()=>githubIssueAccessToken({interactive:false}),repositories:['aidilazharo/aiatech-assist']});
           await selfImprovementManager.store.update(issue.id,{githubSubmission:{status:'submitted',...receipt}}).catch(error=>report('Diagnostic receipt could not be saved: '+String(error.message||error).slice(0,150)));
-          await dashboard?.webview.postMessage({type:'developerBrDiagnosticSent',projectId,brId,message:'Diagnostics sent to GitHub issue #'+receipt.number+'.',url:receipt.url});
+          await send({message:'Diagnostics sent to GitHub issue #'+receipt.number+'.',url:receipt.url});
         }catch(error){
-          await selfImprovementManager.store.update(issue.id,{githubSubmission:{status:error.uncertain?'uncertain':'pending'}}).catch(()=>{});
-          await dashboard?.webview.postMessage({type:'developerBrDiagnosticSent',projectId,brId,error:true,uncertain:error.uncertain===true,message:String(error.message||error)});
+          if(receipt){await send({message:'Diagnostics sent to GitHub issue #'+receipt.number+'. Do not resubmit.',url:receipt.url});break;}
+          if(issue)await selfImprovementManager.store.update(issue.id,{githubSubmission:{status:error.uncertain?'uncertain':'pending'}}).catch(()=>{});
+          await send({error:true,uncertain:error.uncertain===true,message:String(error.message||error)});
         }
         break;
       }
