@@ -3687,3 +3687,14 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #workView .developer-br-picker-row:has(select:disabled) .developer-br-selected-label{opacity:.65}
 #workView.role-software-developer .developer-br-selected-label{font-size:13px;left:9px}
 #workView.role-software-developer .developer-br-picker-row:has(.developer-br-change-badge:not(.hidden)) select{padding-right:28px!important}
+
+/* Project artifact controls: equal-height inputs and compact inline actions. */
+#artifactsView .form-grid{align-items:end}
+#artifactsView #projectArtifactsSearch,#artifactsView #projectArtifactsCategory{display:block;box-sizing:border-box;width:100%;min-width:0;height:38px;min-height:38px;max-height:38px;margin:0;padding:7px 10px;font:inherit;line-height:20px;border:1px solid var(--vscode-input-border,var(--vscode-panel-border));border-radius:5px;background:var(--vscode-input-background);color:var(--vscode-input-foreground)}
+#artifactsView #projectArtifactsCategory{padding-right:26px}
+#artifactsView .jira-inventory-table td:nth-child(3){min-width:0;max-width:none;white-space:nowrap}
+#artifactsView .jira-inventory-table th:last-child,#artifactsView .project-artifact-actions-cell{width:1%;white-space:nowrap;text-align:center;vertical-align:middle}
+#artifactsView .project-artifact-actions{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+#artifactsView button.project-artifact-icon{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:32px;min-width:32px;max-width:32px;height:32px;min-height:32px;padding:0;flex:0 0 32px;margin:0}
+#artifactsView button.project-artifact-icon svg{width:17px;height:17px;flex:none;pointer-events:none}
+#artifactsView button.project-artifact-icon:focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:2px}
