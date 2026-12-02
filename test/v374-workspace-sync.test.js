@@ -58,16 +58,19 @@ test('ATGV Workspace handles separate panel, local folder selection, review and 
   ViewColumn:{One:1},Uri:{parse:value=>value},
   env:{openExternal:async url=>{opened=url;}},
   window:{createWebviewPanel:(kind,title)=>{assert.equal(kind,'atgvAssist.workspace');assert.equal(title,'ATGV: Workspace');created++;return panel;},
-   showOpenDialog:async()=>[{fsPath:chosen}],showWarningMessage:async()=> 'Create Sync PR',showInputBox:async()=> 'ghp_'+'x'.repeat(40)}
+   showOpenDialog:async()=>[{fsPath:chosen}],showWarningMessage:async()=> 'Publish Reviewed PR',showInputBox:async()=> 'ghp_'+'x'.repeat(40)}
  };
  const original=sync.sync;
  try{
   sync.sync=async args=>{assert.equal(path.dirname(args.destinationFolder),chosen);assert.equal(path.basename(args.destinationFolder),'B');assert.equal(args.sourceFolder,path.join(chosen,'A'));
-   git(['init','-b','sync/test'],args.destinationFolder);
+   assert.equal(args.fixedDevelopment,true);
+   if(args.previewOnly)return {preview:true,review:{branch:'development',sourceSha:'b'.repeat(40),commitMessage:'Sync source code',prTitle:'Sync source code',prDescription:'- Sync source code'}};
+   assert.equal(args.approvedReview.branch,'development');
+   git(['init','-b','development'],args.destinationFolder);
    git(['config','user.name','ATGV Test'],args.destinationFolder);
    git(['config','user.email','atgv@example.invalid'],args.destinationFolder);
    fs.writeFileSync(path.join(args.destinationFolder,'README.md'),'temporary checkout\n');
-   git(['add','.'],args.destinationFolder);git(['commit','-m','test checkout'],args.destinationFolder);assert.equal(args.copyScope,'src');assert.equal(args.sourceBranch,'');assert.ok(args.sourcePat.startsWith('ghp_'));assert.ok(args.destPat.startsWith('ghp_'));return {prUrl:'https://github.com/Acme/repo-b/pull/12',sourceRepo:'Acme/repo-a',sourceSha:'b'.repeat(40),destinationRepo:'Acme/repo-b',base:'main',branch:'sync/test',fileCount:1};};
+   git(['add','.'],args.destinationFolder);git(['commit','-m','test checkout'],args.destinationFolder);assert.equal(args.copyScope,'src');assert.equal(args.sourceBranch,'');assert.ok(args.sourcePat.startsWith('ghp_'));assert.ok(args.destPat.startsWith('ghp_'));return {prUrl:'https://github.com/Acme/repo-b/pull/12',sourceRepo:'Acme/repo-a',sourceSha:'b'.repeat(40),destinationRepo:'Acme/repo-b',base:'main',branch:'development',fileCount:1};};
   const first=workspace.open(fake,{version:pkg.version,secrets,workspaceRoot:'/another/atgv',testConnection:async(repo,pat,kind)=>({repo:repo.name,permission:kind==='Source'?'pull':'push'})});
   assert.equal(first,panel);
   assert.equal(workspace.open(fake),panel);
@@ -75,6 +78,12 @@ test('ATGV Workspace handles separate panel, local folder selection, review and 
   await handler({command:'selectRepoB'});
   assert.ok(messages.some(m=>m.type==='repoBSelected'&&m.folder===chosen));
   await handler({command:'createSyncPr',sourceUrl:'https://github.com/Acme/repo-a',destinationUrl:'https://github.com/Acme/repo-b',copyScope:'src'});
+  assert.ok(messages.some(m=>m.type==='repoSyncResult'&&!m.success&&/Pull & Study/.test(m.message)));
+  await handler({command:'prepareSyncReview',sourceUrl:'https://github.com/Acme/repo-a',destinationUrl:'https://github.com/Acme/repo-b',copyScope:'src'});
+  assert.ok(messages.some(m=>m.type==='sourceReviewReady'&&m.review.branch==='development'));
+  await handler({command:'publishReviewedSync',branch:'main',commitMessage:'Sync source code',prTitle:'Sync source code',prDescription:'- Sync source code'});
+  assert.ok(messages.some(m=>m.type==='repoSyncResult'&&!m.success&&/always pushes to development/.test(m.message)));
+  await handler({command:'publishReviewedSync',branch:'development',commitMessage:'Sync source code',prTitle:'Sync source code',prDescription:'- Sync source code'});
   const success=messages.find(m=>m.type==='repoSyncResult'&&m.success&&m.prUrl.endsWith('/12'));
   assert.ok(success,JSON.stringify(messages.filter(m=>m.type==='repoSyncResult')));
   assert.match(success.message,/Source A retained/);
@@ -138,6 +147,7 @@ test('sync excludes source GitHub configuration and preserves destination workfl
    git(['clone','--quiet','--branch','main',source,args[args.length-1]],temp);return '';
   }
   if(bin==='git'&&args[0]==='remote'&&args[1]==='get-url')return 'https://github.com/Acme/repo-b.git';
+  if(args[0]==='ls-remote')args=args.map(arg=>/^https:\/\/github\.com\/Acme\/repo-b(?:\.git)?$/i.test(arg)?targetBare:arg);
   return git(args,cwd||temp);
  };
  const result=await sync.sync({sourceUrl:'https://github.com/Acme/repo-a',sourceBranch:'main',destinationUrl:'https://github.com/Acme/repo-b',destinationFolder:target,sourcePat:'ghp_'+'s'.repeat(40),destPat:'ghp_'+'d'.repeat(40),runner,githubApi});
@@ -166,6 +176,20 @@ test('sync excludes source GitHub configuration and preserves destination workfl
  assert.equal(prOptions.base,'main');assert.equal(prOptions.branch,result.branch);
  for(const field of [sourceSha,'Acme/repo-a','Acme/repo-b','src/main.js','README.md','Files changed: 2'])
   assert.ok(prBody.includes(field),field);
+ // Workspace-specific fixed branch mode: create once, then append commits to
+ // the same branch. Source and destination main refs must remain unchanged.
+ const opts={sourceUrl:'https://github.com/Acme/repo-a',sourceBranch:'main',destinationUrl:'https://github.com/Acme/repo-b',destinationFolder:target,sourcePat:'ghp_'+'s'.repeat(40),destPat:'ghp_'+'d'.repeat(40),runner,githubApi,fixedDevelopment:true};
+ const first=await sync.sync({...opts,previewOnly:true});assert.equal(first.review.branch,'development');assert.equal(first.review.developmentSha,'');
+ const pushed=await sync.sync({...opts,approvedReview:first.review,branchOnly:true});assert.equal(pushed.branch,'development');
+ const firstSha=git(['rev-parse','HEAD'],target);
+ assert.equal(git(['rev-parse','refs/heads/development'],targetBare),firstSha);
+ fs.writeFileSync(path.join(source,'src','main.js'),'module.exports=43;\n');git(['add','src/main.js'],source);git(['commit','-m','Update inventory calculation'],source);
+ const second=await sync.sync({...opts,previewOnly:true});assert.equal(second.review.developmentSha,firstSha);
+ await assert.rejects(sync.sync({...opts,approvedReview:{...second.review,branch:'main'},branchOnly:true}),/must push to development/);
+ const updated=await sync.sync({...opts,approvedReview:second.review,branchOnly:true});assert.equal(updated.branch,'development');
+ assert.equal(git(['rev-parse','HEAD^'],target),firstSha);
+ assert.equal(git(['rev-parse','refs/heads/main'],targetBare),originalTargetSha);
+ assert.equal(fs.readFileSync(path.join(target,'src','main.js'),'utf8'),'module.exports=43;\n');
 });
 
 test('Repo Sync protects PATs in subprocess environment variables',async()=>{
