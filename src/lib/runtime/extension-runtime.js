@@ -4443,6 +4443,9 @@ async function deleteBREverywhere(msg){
   if(job){
    if(job.plan.registerRevision!==initial.revision)throw Error('BR register changed during a previous deletion. Manual reconciliation is required before retrying.');
    if(JSON.stringify(job.plan.source||null)!==JSON.stringify(source))throw Error('A different remote deletion for these BRs is incomplete. Reconcile it first.');
+   // Rebuild only the remaining descendant scope before presenting a fresh confirmation.
+   job.plan.jira=await remoteBRDeletion.discoverUnmappedChildren({register:initial,brIds:ids,rows:job.plan.jira,config,token,results:job.results,
+     onProgress:async({done,total,key})=>deletionStatus('preparing',`Reconciling Jira child ${key}…`,done,total)});
   }else{
    const plan=await remoteBRDeletion.preflight({register:initial,brIds:ids,config,token,projectId:activeProject.id,folder,
      onProgress:async({phase,done,total,key})=>deletionStatus('preparing',`Verifying ${phase==='jira'?'Jira issue':'Confluence page'} ${done+1} of ${total}: ${key}…`,done,total)});
@@ -4465,9 +4468,8 @@ async function deleteBREverywhere(msg){
   const phrase='DELETE EVERYWHERE '+ids.join(',');
   const typed=await uiInput({prompt:`To delete the listed Jira issues permanently and trash the linked Confluence pages, type exactly: ${phrase}`,placeHolder:phrase});
   if(typed!==phrase){await notice('Delete Everywhere cancelled: confirmation text did not match.');return;}
-  if(!journal.jobs.some(item=>item.id===job.id)){
-   journal.jobs.push(job);await remoteBRDeletion.saveJobs(registry,activeProject.id,journal);
-  }
+  if(!journal.jobs.some(item=>item.id===job.id))journal.jobs.push(job);
+  await remoteBRDeletion.saveJobs(registry,activeProject.id,journal);
   assertDeletionProject();
   const actor=await verifiedBAActor();
   await requireVerifiedBRDeletionOwner(ids);
@@ -4499,7 +4501,7 @@ async function deleteBREverywhere(msg){
     if(current.revision!==savedPlan.registerRevision)throw Error('BR register changed after remote deletion. Manual reconciliation required.');
     if(savedPlan.source?.type==='in-progress'){
      updated=await brWorkflow.forceDeleteInProgressCycle(registry,activeProject.id,current.revision,{actor,expectedBrIds:ids,
-      expectedSourceDigests:savedPlan.source.sources.map(item=>item.digest),expectedJiraKeys:[...new Set(savedPlan.jira.map(item=>item.key))],remoteDeletionJobId:job.id});
+      expectedSourceDigests:savedPlan.source.sources.map(item=>item.digest),expectedJiraKeys:[...new Set(savedPlan.jira.filter(item=>!item.discoveredChild).map(item=>item.key))],remoteDeletionJobId:job.id});
      for(const entry of savedPlan.source.sources.filter(item=>!item.shared))if(entry.storedName&&
        ![...updated.sourceDocuments,...updated.archivedSources].some(item=>item.storedName===entry.storedName))
       try{await sourceStore.removeStored(registry,activeProject.id,entry);}catch(error){finalizeWarnings.push('Source file cleanup: '+error.message);}
@@ -4513,7 +4515,7 @@ async function deleteBREverywhere(msg){
       try{await sourceStore.removeStored(registry,activeProject.id,original);}catch(error){report('Source file cleanup warning: '+error.message);}
      }
     }else{
-     const keys=[...new Set(savedPlan.jira.map(row=>row.key))];
+     const keys=[...new Set(savedPlan.jira.filter(row=>!row.discoveredChild).map(row=>row.key))];
      updated=await brWorkflow.forceDeleteBusinessRequirements(registry,activeProject.id,current.revision,{brIds:ids,actor,expectedJiraKeys:keys,remoteDeletionJobId:job.id});
     }
     try{await brWorkflow.removeBRExports(registry,activeProject.id,ids);}catch(error){report('BR export cleanup warning: '+error.message);}

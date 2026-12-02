@@ -62,7 +62,7 @@ test('preflight rejects shared, unmarked, unmapped, or changed Jira issue identi
 
 test('preflight blocks unmapped child and Confluence child page',async()=>{
  const f=fixture();
- const unknown=async(url,opts)=>url.endsWith('/search/jql')?{issues:[{key:'TC-999'}],isLast:true}:f.request(url,opts);
+ const unknown=async(url,opts)=>url.endsWith('/search/jql')?{issues:[{key:'OTHER-999'}],isLast:true}:f.request(url,opts);
  await assert.rejects(remote.preflight({register:f.state,brIds:['BR-001'],config,token:'FAKE',projectId,folder:'/tmp',...f,request:unknown}),/unmapped child/);
  const badChildren=async(url,opts)=>url.includes('/children?')?{results:[{id:'987'}]}:f.request(url,opts);
  await assert.rejects(remote.preflight({register:f.state,brIds:['BR-001'],config,token:'FAKE',projectId,folder:'/tmp',...f,request:badChildren}),/child content/);
@@ -159,3 +159,21 @@ test('parent changed again after Delete Everywhere preview is blocked before rem
 }));
 
  test('already absent Jira issue is skipped while other mapped issues are deleted',()=>runFixture(async({registry})=>{const f=fixture();delete f.issues['TC-101'];const plan=await remote.preflight({register:f.state,brIds:['BR-001'],config,token:'FAKE',projectId,folder:'/tmp',...f});assert.equal(plan.jira[0].absent404,true);const job=remote.createJob(plan,'BA');await remote.saveJobs(registry,projectId,{schema:1,jobs:[job]});const result=await remote.execute({registry,projectId,job,config,token:'FAKE',loadRegister:async()=>f.state,finalize:async()=>{},...f});assert.equal(result.results['jira:TC-101'].disposition,'jira-404-local-only');assert.ok(!f.calls.some(x=>x.method==='DELETE'&&x.url.includes('TC-101')));assert.equal(result.status,'completed');}));
+
+test('unmapped same-BR descendants are discovered, reviewed and deleted child-first',()=>runFixture(async({registry})=>{
+ const f=fixture();
+ f.issues['TC-102']={key:'TC-102',fields:{summary:'BR-001 extra role task',project:{key:'TC'},labels:[],issuetype:{name:'Subtask'},parent:{key:'TC-101'}}};
+ const request=async(url,opts)=>{if(url.endsWith('/search/jql')){const parent=opts.data.jql.split(' = ')[1];return {issues:Object.values(f.issues).filter(x=>x.fields.parent?.key===parent).map(x=>({key:x.key})),isLast:true};}return f.request(url,opts);};
+ const plan=await remote.preflight({register:f.state,brIds:['BR-001'],config,token:'FAKE',projectId,folder:'/tmp',...f,request});
+ assert.deepEqual(plan.jira.map(x=>x.key),['TC-102','TC-101','TC-100']);
+ assert.equal(plan.jira[0].discoveredChild,true);
+ const job=remote.createJob(plan,'BA');await remote.saveJobs(registry,projectId,{schema:1,jobs:[job]});
+ let finalized=false;await remote.execute({registry,projectId,job,config,token:'FAKE',loadRegister:async()=>f.state,finalize:async()=>{finalized=true;},...f,request});
+ assert.equal(finalized,true);assert.deepEqual(f.calls.filter(x=>x.method==='DELETE'&&x.url.includes('/issue/')).map(x=>x.url.match(/TC-\d+/)[0]),['TC-102','TC-101','TC-100']);
+}));
+test('unmapped child identifying a different BR is protected',async()=>{
+ const f=fixture();f.issues['TC-102']={key:'TC-102',fields:{summary:'BR-002 unrelated task',project:{key:'TC'},labels:[],issuetype:{name:'Task'},parent:{key:'TC-101'}}};
+ const request=async(url,opts)=>url.endsWith('/search/jql')?{issues:Object.values(f.issues).filter(x=>x.fields.parent?.key===opts.data.jql.split(' = ')[1]).map(x=>({key:x.key})),isLast:true}:f.request(url,opts);
+ await assert.rejects(remote.preflight({register:f.state,brIds:['BR-001'],config,token:'FAKE',projectId,folder:'/tmp',...f,request}),/another Business Requirement/);
+ assert.equal(f.calls.filter(x=>x.method==='DELETE').length,0);
+});

@@ -73,6 +73,13 @@ function getJiraRows(register, ids, config) {
 }
 function assertJiraIdentity(row, issue) {
   const f = issue?.fields || {};
+  if(row.discoveredChild){
+    if(issue?.key!==row.key||f.project?.key!==row.projectKey||String(f.parent?.key||'')!==row.parentKey||
+      String(f.issuetype?.name||'')!==row.issueType||remoteFingerprint(issue)!==row.remoteDigest||
+      JSON.stringify([...(f.labels||[])].sort())!==JSON.stringify(row.observedLabels))
+      throw Error('Discovered Jira child '+row.key+' changed after deletion preview. Review again.');
+    return;
+  }
   if (issue?.key !== row.key || f.project?.key !== row.projectKey || !Array.isArray(f.labels) || !f.labels.includes(row.marker)) throw Error(`Jira ${row.key} ownership marker, key, or project has changed.`);
   if (row.issueType && String(f.issuetype?.name || '').toLowerCase() !== row.issueType.toLowerCase()) throw Error(`Jira ${row.key} issue type has changed.`);
   if(row.roleVerifiedLegacy){
@@ -107,6 +114,55 @@ async function childrenOfJira(config,token,key,request=requestJson) {
   }
   throw Error(`Jira child listing exceeds the pagination safety limit for ${key}.`);
 }
+// Recover unmapped descendants using live parent identity, never title matching alone.
+function assertChildScope(register,brIds,row,key,issue){
+  const brId=row.nodePath.split('/')[0],f=issue?.fields||{};
+  if(key.split('-')[0]!==row.projectKey)throw Error('Jira '+row.key+' has unmapped child '+key+' in another project.');
+  const refs=[...Object.entries(register.synced||{}),...Object.entries(register.roleTaskMappings||{}),...Object.entries(register.pending||{}),...Object.entries(register.roleTaskPending||{})];
+  for(const cycle of register.completedCycles||[])for(const br of cycle.requirements||[]){
+    if(br.jiraKey)refs.push([br.id,{key:br.jiraKey}]);
+    for(const item of br.jiraIssues||[])refs.push([item.path||br.id,item]);
+  }
+  for(const br of register.completedIndex||[]){
+    if(br.jiraKey)refs.push([br.id||'',{key:br.jiraKey}]);
+    for(const item of br.jiraIssues||[])refs.push([item.path||br.id||'',item]);
+  }
+  if(refs.some(([p,v])=>v?.key===key&&!ownsPath(String(p),brId)))throw Error('Jira '+row.key+' has unmapped child '+key+' linked to another BR.');
+  if((register.deletedRequirements||[]).some(br=>br.id!==brId&&(br.jiraIssues||[]).some(i=>i.key===key)))throw Error('Jira '+key+' belongs to another BR deletion history.');
+  if(!issue)return;
+  if(issue.key!==key||f.project?.key!==row.projectKey||f.parent?.key!==row.key)throw Error('Jira '+row.key+' has unmapped child '+key+' with an unverified parent or project.');
+  if(!f.issuetype?.name||/epic/i.test(f.issuetype.name)||Number(f.issuetype.hierarchyLevel)>=1)throw Error('Unmapped child '+key+' is a separate Epic or has an unknown type.');
+  const declared=[...String(f.summary||'').matchAll(/\bBR-\d+\b/gi),...(f.labels||[]).flatMap(label=>[...String(label).matchAll(/\bBR-\d+\b/gi)])].map(m=>m[0].toUpperCase());
+  if(declared.some(id=>id!==brId))throw Error('Unmapped child '+key+' references another Business Requirement.');
+}
+async function discoverUnmappedChildren({register,brIds,rows,config,token,request=requestJson,readJira=jiraReadIssue,results={},onProgress=async()=>{}}){
+  const list=structuredClone(rows),byKey=new Map(list.map(row=>[row.key,row]));
+  for(let index=0;index<list.length;index++){
+    const parent=list[index];
+    if(parent.absent404||results['jira:'+parent.key]?.status==='deleted')continue;
+    const children=await childrenOfJira(config,token,parent.key,request);
+    for(const child of children){
+      const key=validIssueKey(child);
+      if(byKey.has(key))continue;
+      if(list.length>=MAX_ISSUES||parent.depth>=16)throw Error('BR child hierarchy exceeds the safe deletion limit.');
+      await onProgress({phase:'jira',done:index,total:list.length+1,key});
+      const issue=await readOrAbsent(()=>readJira(config,token,key),key);
+      assertChildScope(register,brIds,parent,key,issue);
+      const fields=issue?.fields||{};
+      const found={kind:'jira',discoveredChild:true,nodePath:parent.nodePath+'/UNMAPPED-'+key,key,projectKey:parent.projectKey,
+        parentKey:parent.key,observedParentKey:parent.key,depth:parent.depth+1,issueType:String(fields.issuetype?.name||''),
+        summary:String(fields.summary||key),remoteDigest:issue?remoteFingerprint(issue):'',observedLabels:[...(fields.labels||[])].sort(),absent404:!issue};
+      list.push(found);byKey.set(key,found);
+    }
+  }
+  // A real parent edge takes precedence over the old logical path depth.
+  const depth=(row,seen=new Set())=>{
+    if(seen.has(row.key))throw Error('Cyclic Jira parent relationship; deletion blocked.');
+    const next=byKey.get(row.observedParentKey??row.parentKey);
+    return next?1+depth(next,new Set([...seen,row.key])):row.depth;
+  };
+  return list.sort((a,b)=>depth(b)-depth(a)||a.key.localeCompare(b.key));
+}
 async function checkJiraChildren(config,token,row,allowed,request=requestJson) {
   const children=await childrenOfJira(config,token,row.key,request);
   const unknown=children.filter(key=>!allowed.has(key));
@@ -126,8 +182,7 @@ async function readMapping(folder,config,token) {
 }
 async function preflight({register,brIds,config,token,projectId,folder,request=requestJson,readJira=jiraReadIssue,getPage=getConfluencePage,getSpace=getConfluenceSpace,readLinks=readMapping,onProgress=async()=>{}}) {
   const ids=assertRegister(register,brIds);
-  const jira=getJiraRows(register,ids,config);
-  const allowed=new Set(jira.map(row=>row.key));
+  let jira=getJiraRows(register,ids,config);
   const mapping=await readLinks(folder,config,token);
   const hasLinkedPages=ids.some(brId=>!!mapping.entries?.[`approved-brs/${brId}.md`]);
   const space=hasLinkedPages?await getSpace(config,token):null;
@@ -149,8 +204,8 @@ async function preflight({register,brIds,config,token,projectId,folder,request=r
     assertJiraIdentity(row,issue);
     row.observedParentKey=String(issue.fields?.parent?.key || '');
     row.parentChanged=row.observedParentKey!==row.parentKey;
-    await checkJiraChildren(config,token,row,allowed,request);
   }
+  jira=await discoverUnmappedChildren({register,brIds:ids,rows:jira,config,token,request,readJira,onProgress});
   for (const [index,row] of confluence.entries()) {
     await onProgress({phase:'confluence',done:jira.length+index,total:jira.length+confluence.length,key:row.pageId});
     const page=await getPage(config,token,row.pageId);
@@ -208,7 +263,7 @@ async function execute({registry,projectId,job,config,token,loadRegister,finaliz
     if (current.revision!==plan.registerRevision) throw Error('BR register changed during remote deletion. Manual reconciliation is required.');
     assertRegister(current,plan.brIds);
     const actual=getJiraRows(current,plan.brIds,config).map(r=>r.key).sort();
-    if (JSON.stringify(actual)!==JSON.stringify(plan.jira.map(r=>r.key).sort())) throw Error('Jira mapping changed during remote deletion.');
+    if (JSON.stringify(actual)!==JSON.stringify(plan.jira.filter(r=>!r.discoveredChild).map(r=>r.key).sort())) throw Error('Jira mapping changed during remote deletion.');
     return current;
   };
   try {
@@ -263,4 +318,4 @@ async function execute({registry,projectId,job,config,token,loadRegister,finaliz
     throw error;
   }
 }
-module.exports={assertRegister,preflight,execute,readJobs,saveJobs,unresolvedJob,createJob,getJiraRows,assertJiraIdentity,childrenOfJira,checkJiraChildren,assertNoPageChildren,recordId};
+module.exports={assertRegister,preflight,discoverUnmappedChildren,execute,readJobs,saveJobs,unresolvedJob,createJob,getJiraRows,assertJiraIdentity,childrenOfJira,checkJiraChildren,assertNoPageChildren,recordId};

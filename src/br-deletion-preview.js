@@ -32,7 +32,7 @@ function render({plan,job,ids,source,exclusiveUploadedSources=[],localOwnership=
   `**Remote operations still pending:** ${todo.length}`,
   '',
   '## Jira issues (verified descendants first)',
-  ...(jira.length?jira.map((row,i)=>`${i+1}. **${text(row.key)}** · ${text(row.issueType)||'Issue'} · ${text(row.nodePath)} · parent: ${text(row.parentKey)||'none'} · ${job?.results?.['jira:'+row.key]?.status==='deleted'?'already deleted':'scheduled'}`):['No mapped Jira issue.']),
+  ...(jira.length?jira.map((row,i)=>`${i+1}. **${text(row.key)}** · ${text(row.issueType)||'Issue'} · ${text(row.nodePath)} · parent: ${text(row.parentKey)||'none'}${row.discoveredChild?' · automatically discovered child':''} · ${job?.results?.['jira:'+row.key]?.status==='deleted'?'already deleted':'scheduled'}`):['No mapped Jira issue.']),
   '',
   '## Confluence pages (moved to Trash)',
   ...(confluence.length?confluence.map((row,i)=>`${i+1}. **${text(row.pageId)}** · ${text(row.title)} · ${text(row.brId)}`):['No linked Confluence page.']),
