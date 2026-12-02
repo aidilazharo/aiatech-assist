@@ -206,24 +206,18 @@ async function assertVisible(config,token,key){
  if(!row||row.brHidden)throw Error('Business Requirement is hidden by its owner or unavailable.');
  return row;
 }
+// Completion order and dependency links are planning metadata only. They do
+// not prevent starting work or selecting any visible BR. Identity/visibility
+// and complete-inventory checks remain authorization safeguards.
 function project(rows,{complete=true}={}){
- const index=scopeIndex(rows),states=inspectAll(index),{graph,errors,unresolved,satisfied}=dependencyGraph(index,states);
+ const index=scopeIndex(rows);
  return rows.map(row=>{
   if(!tracked(row))return row;
-  const group=index.groups.get(index.membership.get(row.key)),state=group&&states.get(group.root.key),ls=labels(row),label=ls.length===1?ls[0]:'',blockers=[];
+  const group=index.groups.get(index.membership.get(row.key)),ls=labels(row),label=ls.length===1?ls[0]:'',blockers=[];
   if(row.brHidden||group?.root.brHidden)blockers.push('Business Requirement is hidden by its owner');
   if(!complete)blockers.push('Refresh complete Jira inventory');
   if(!group)blockers.push(index.errors.get(row.key)||'BA must link a Jira BR root.');
-  else{
-   if(group.error)blockers.push(group.error);
-   if(state.issues.size)blockers.push(state.issues.get(row.key)||'Resolve incomplete or conflicting completion order within '+group.prefix);
-  }
-  if(errors.has(row.key))blockers.push(errors.get(row.key));
-  if(unresolved.has(row.key))blockers.push('Circular or transitively circular Jira dependencies; BA must reconcile.');
-  const deps=[...(graph.get(row.key)||[])],waiting=deps.filter(key=>satisfied.get(key)!==true);
-  if(waiting.length)blockers.push('Prerequisites must be completed: '+waiting.slice(0,8).map(key=>{const p=index.byKey.get(key);return (p&&labels(p)[0]?labels(p)[0]+' ':'')+'('+key+')';}).join(', ')+(waiting.length>8?' and '+(waiting.length-8)+' more':''));
-  const rootDependencies=group?directDependencies(group.root).filter(key=>index.membership.get(key)!==group.root.key):[];
-  return {...row,completionOrder:label,completionBr:group?.prefix||'',completionBrRoot:group?.root.key||'',completionDependencies:deps,completionWaitingDependencies:waiting,completionBrDependencies:rootDependencies,completionBlocked:blockers.length>0,completionBlockers:blockers};
+  return {...row,completionOrder:label,completionBr:group?.prefix||'',completionBrRoot:group?.root.key||'',completionDependencies:[],completionWaitingDependencies:[],completionBrDependencies:[],completionBlocked:blockers.length>0,completionBlockers:blockers};
  });
 }
 // AI may propose root-to-root or exact same-BR task dependencies. Existing
@@ -502,11 +496,10 @@ function assertRoleContributionReady(rows,rootKey,taskKeys){
  return true;
 }
 async function assertRoleContribution(config,token,rootKey,taskKeys){
- let rows=await liveRows(config,token);
- if(repairOrderPlan(rows).length)rows=(await repairMissingOrder(config,token,rows)).rows;
+ const rows=await liveRows(config,token);
  return assertRoleContributionReady(project(rows),rootKey,taskKeys);
 }
-async function assertReady(config,token,key){let rows=await liveRows(config,token);if(repairOrderPlan(rows).length)rows=(await repairMissingOrder(config,token,rows)).rows;const row=project(rows).find(r=>r.key===key);if(!row)throw Error('Jira issue is not visible in the selected project.');if(row.completionBlocked)throw Error(key+' is blocked: '+row.completionBlockers.join('; '));return row;}
+async function assertReady(config,token,key){const rows=await liveRows(config,token);const row=project(rows).find(r=>r.key===key);if(!row)throw Error('Jira issue is not visible in the selected project.');if(row.completionBlocked)throw Error(key+' is blocked: '+row.completionBlockers.join('; '));return row;}
 // Publish approved changes using atomic add/remove operations; leave unrelated labels unchanged.
 async function publish(config,token,rows,proposal,shouldContinue=()=>true,dependencies=[]){
  const updates=validatePlan(rows,proposal,dependencies),approved=validateDependencies(rows,dependencies),{requestJson,baseAtlassian}=require('./clients'),auth={token,basicEmail:config.get('jira.email')},site=baseAtlassian(config);

@@ -209,24 +209,20 @@ async function claimTaskForRun({projectId,config,token,key,roleId,register,issue
  pmLatestSnapshot=null;
  return verified;
 }
-// BR-wide assignment reserves all role tasks without bypassing execution or completion gates.
+// BR-wide assignment checks mapping and visibility, not task sequencing.
 function assertRoleScopeAssignable(scope,rows,order){
- const keys=new Set(scope.entries.map(entry=>entry.key)),byKey=new Map(rows.map(row=>[row.key,row]));
- let ready=0,pending=0;
- for(const key of keys){const row=byKey.get(key);if(!row||row.completionBrRoot!==scope.rootKey)throw Error(key+' has no verified BR order mapping.');if(order.done(row))continue;
-  if(String(row.statusCategory||row.fields?.status?.statusCategory?.key||'').toLowerCase()==='done')throw Error(key+' is cancelled or otherwise not deliverable.');
-  const waiting=row.completionWaitingDependencies||[],reasons=row.completionBlockers||[];
-  pending++;
-  if(row.completionBlocked&&(reasons.some(reason=>!reason.startsWith('Prerequisites must be completed: '))||!waiting.length))throw Error(key+' is blocked: '+reasons.join('; '));
-  if(row.completionBlocked===false)ready++;
+ const byKey=new Map(rows.map(row=>[row.key,row]));
+ for(const entry of scope.entries){
+  const row=byKey.get(entry.key);
+  if(!row||row.completionBrRoot!==scope.rootKey)throw Error(entry.key+' has no verified BR mapping.');
+  if(row.brHidden||row.completionBlocked)throw Error(entry.key+' is unavailable: '+(row.completionBlockers||[]).join('; '));
+  if(!order.done(row)&&String(row.statusCategory||row.fields?.status?.statusCategory?.key||'').toLowerCase()==='done')throw Error(entry.key+' is cancelled or otherwise not deliverable.');
  }
- if(pending&&!ready)throw Error('No ready role task in this BR. Wait for its actual prerequisites.');
  return byKey;
 }
 async function requireWholeDeveloperScope(config,token,scope){
- const order=require('../../jira-completion-order'),rows=order.project(await order.liveRows(config,token)),keys=new Set(scope.entries.map(e=>e.key));
- const waiting=rows.filter(row=>keys.has(row.key)&&!order.done(row)&&row.completionBlocked&&(row.completionWaitingDependencies||[]).some(dep=>!keys.has(dep)));
- if(waiting.length)throw Error('Only part of this BR is ready. Use the ready-task development workflow; whole-BR generation would include blocked work: '+waiting.map(row=>row.key).join(', '));
+ const order=require('../../jira-completion-order');
+ assertRoleScopeAssignable(scope,order.project(await order.liveRows(config,token)),order);
 }
 async function claimBrRoleForRun({projectId,config,token,register,brId,roleId}){
  if(activeProject?.id!==projectId||!token)throw Error('Connect Jira for the active project.');
@@ -241,7 +237,7 @@ async function claimBrRoleForRun({projectId,config,token,register,brId,roleId}){
  const store=new brRoleOwnership.Store(config,token,projectKey),rootId=brRoleOwnership.rootIdentity(root,projectKey,scope.rootKey);
  const verifyOwner=async()=>{const saved=brRoleOwnership.recordFor((await store.read()).documents,scope.rootKey,roleId,rootId);if(saved?.ownerId&&saved.ownerId!==self.accountId)throw Error('A different user owns this BR role.');};
  await verifyOwner();
- const readAssignmentOrder=async()=>{let rows=await order.liveRows(config,token);if(!baCompletionOrderFlights.has(projectId)&&(order.repairOrderPlan(rows).length||order.scopedRepairContexts(rows).some(x=>x.rootKey===scope.rootKey)))rows=(await order.repairMissingOrder(config,token,rows,{shouldContinue:()=>activeProject?.id===projectId&&!baCompletionOrderFlights.has(projectId),report,ask:automaticOrderProposal})).rows;return assertRoleScopeAssignable(scope,order.project(rows),order);};
+ const readAssignmentOrder=async()=>assertRoleScopeAssignable(scope,order.project(await order.liveRows(config,token)),order);
  const initialOrder=await readAssignmentOrder();
  const targets=[],entries=new Map(scope.entries.map(e=>[e.key,e])),parents=new Map();
  const readIssue=async key=>{const issue=await jiraReadIssue(config,token,key),f=issue?.fields||{};
@@ -9025,14 +9021,9 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const selectedBr=ownership.fromKey(roleRegister,key);
           if(!selectedBr)throw Error('Refresh Jira to recover the published BR mapping.');
           const selectedScope=ownership.roleTree(roleRegister,selectedBr,'ux-designer');
-          let orderRows=await order.liveRows(config,token);
-          if(!baCompletionOrderFlights.has(projectId))orderRows=(await order.repairMissingOrder(config,token,orderRows,{
-            shouldContinue:()=>!run.controller.signal.aborted&&activeProject?.id===projectId&&!baCompletionOrderFlights.has(projectId),report,ask:automaticOrderProposal})).rows;
+          const orderRows=await order.liveRows(config,token);
           const liveOrder=order.project(orderRows),liveByKey=new Map(liveOrder.map(row=>[row.key,row]));
           assertRoleScopeAssignable(selectedScope,liveOrder,order);
-          // The current design generator emits a whole-BR artifact; do not feed it an externally blocked scope.
-          const designTaskKeys=new Set(selectedScope.entries.map(e=>e.key));
-          if(liveOrder.some(row=>designTaskKeys.has(row.key)&&!order.done(row)&&row.completionBlocked&&(row.completionWaitingDependencies||[]).some(dep=>!designTaskKeys.has(dep))))throw Error('Part of this UI/UX BR is waiting for external prerequisites. Whole-BR design generation cannot include blocked work.');
           checkStop();if(activeProject?.id!==projectId)throw Error('Project changed before UI/UX assignment.');
           const brScope=await assignedUxBrScope({register:roleRegister,key,issue,self,config,token,claim:true});
           // A ready task is claimed by the active designer, then advanced only
@@ -12889,7 +12880,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         requireOpened();const info=deliveryWork.context(aiRoot(),String(msg.id||''),await brWorkflow.load(registry,activeProject.id));
         const entry=info.item;const state=await workState(registry,activeProject.id);
         const handoff=state.readiness.handoffs.find(x=>x.roleId===entry.role_id)?.items.find(x=>x.brId===entry.br_id);
-        if(!handoff||handoff.status==='blocked'||(entry.br_id!=='project'&&handoff.brRevision!==entry.br_revision))throw Error('Role prerequisites or approved BR revision changed.');
+        if(!handoff||(entry.br_id!=='project'&&handoff.brRevision!==entry.br_revision))throw Error('Role handoff or approved BR revision changed.');
         if(entry.jira_key){
           try{
             const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
@@ -14814,7 +14805,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject),register=await currentPublishedRoleRegister(projectId);
           const scope=await claimBrRoleForRun({projectId,config,token,register,brId,roleId});
           const order=require('../../jira-completion-order'),rows=order.project(await order.liveRows(config,token)),keys=new Set(scope.entries.map(e=>e.key));
-          const next=rows.filter(row=>keys.has(row.key)&&!order.done(row)&&row.completionBlocked===false&&order.parse(row.completionOrder)).sort((a,b)=>order.compare(a.completionOrder,b.completionOrder))[0];
+          const next=rows.filter(row=>keys.has(row.key)&&!order.done(row)&&row.completionBlocked===false&&String(row.statusCategory||'').toLowerCase()!=='done').sort((a,b)=>order.parse(a.completionOrder)&&order.parse(b.completionOrder)?order.compare(a.completionOrder,b.completionOrder):String(a.key).localeCompare(String(b.key),undefined,{numeric:true}))[0];
           await dashboard?.webview.postMessage({type:'roleBrStarted',projectId,roleId,brId,key:next?.key||'',count:scope.entries.length});
         }catch(error){await dashboard?.webview.postMessage({type:'roleBrStarted',projectId,roleId,brId,error:String(error.message||error).slice(0,1200)});}
         break;
