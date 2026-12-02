@@ -40,8 +40,12 @@ function assertNotLocallyOwned(register,id,keys){
   const mapped=entry?.key;
   if(!mapped)continue;
   if(belongs(path,id)){
-   if(!eligible.has(mapped))
-    throw Error('Historical Jira mapping '+mapped+' is outside the selected Epic hierarchy. Reconcile before deletion.');
+   if(!eligible.has(mapped)){
+    // An explicitly reconciled local reference is not authorization to delete
+    // the remote issue. Preserve it outside the reviewed deletion scope.
+    const reconciled=(register.jiraLinkReconciliations||[]).some(entry=>entry.brId===id&&entry.reason==='jira-404-not-found-or-not-visible'&&(entry.rows||[]).some(row=>row.key===mapped&&row.nodePath===path));
+    if(!reconciled)throw Error('Historical Jira mapping '+mapped+' is outside the selected Epic hierarchy. Reconcile before deletion.');
+   }
   }else if(eligible.has(mapped)){
    throw Error('Jira '+mapped+' belongs to another local BR mapping. Use Delete Everywhere or reconcile first.');
   }
