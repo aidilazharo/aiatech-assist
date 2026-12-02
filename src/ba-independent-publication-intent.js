@@ -5,15 +5,16 @@ const hash=v=>crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex'
 const {fieldSection}=require('./jira-preview-details');
 const numeric=v=>typeof v==='string'&&/^[1-9][0-9]*$/.test(v);
 const sha=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
-function planOf(state,actor){
- const plan=preview.prepare(state);
- if(state.ownerId!==actor||state.transfer||state.archivedAt||!plan.assessment.eligible||
+function planOf(state,actor,{validateArchived=false}={}){
+ const plan=preview.prepare(state,{validateArchived});
+ if(state.ownerId!==actor||state.transfer||(state.archivedAt&&!validateArchived)||!plan.assessment.eligible||
   state.jiraPlan?.binding!==plan.binding||state.jiraPlanApproval?.binding!==plan.binding||
   state.jiraPlanApproval.actor!==actor)throw Error('A current approved Jira plan owned by this BA is required.');
  return plan;
 }
 function validate(state,intent){
- const plan=planOf(state,state.ownerId);
+ // Validation of saved evidence is not permission to prepare or publish new work.
+ const plan=planOf(state,state.ownerId,{validateArchived:true});
  if(!intent||intent.schema!==1||intent.status!=='prepared-only'||intent.actor!==state.ownerId||
   intent.binding!==plan.binding||!numeric(intent.projectId)||!/^[A-Z][A-Z0-9_]{1,20}$/.test(intent.projectKey)||
   typeof intent.checkedAt!=='string'||!Number.isFinite(Date.parse(intent.checkedAt))||

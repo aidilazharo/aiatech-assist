@@ -250,6 +250,13 @@ test('logical Jira preview rejects duplicate child paths',()=>{
  assert.equal(x.state.publicationIntent.status,'prepared-only');
  assert.equal((await a.read(x.pageId)).state.publicationIntent.fingerprint,x.state.publicationIntent.fingerprint);
  assert.equal(status(x.state),'Jira preflight saved · publication pending');
+ const savedIntent=clone(x.state.publicationIntent);
+ x=await a.save(x.pageId,x.revision,'archive-overview');
+ assert.ok(x.state.archivedAt);assert.deepEqual((await a.read(x.pageId)).state.publicationIntent,savedIntent);
+ assert.throws(()=>preview.prepare(x.state),/Restore the draft/);
+ assert.throws(()=>require('../src/ba-independent-publication-intent').prepare(x.state,report,'a'),/Restore the draft/);
+ assert.equal(preview.prepare(x.state,{validateArchived:true}).binding,plan.binding);
+ x=await a.save(x.pageId,x.revision,'restore');assert.deepEqual(x.state.publicationIntent,savedIntent);
  x=await a.save(x.pageId,x.revision,'transfer',{to:'b',eligible:true});
  assert.equal(x.state.publicationIntent,undefined);
 });
@@ -275,6 +282,13 @@ test('durable journal persists exact transitions and blocks edits or stale write
  assert.equal((await a.read(x.pageId)).state.publicationJournal.items[0].status,'in-flight');
  await assert.rejects(a.advancePublicationJournal(x.pageId,rev,{expectedActor:'a',action:'begin',path:root,attemptId}),/revision/);
  x=await a.advancePublicationJournal(x.pageId,x.revision,{expectedActor:'a',action:'uncertain',path:root,attemptId});
+ const beforeArchive=clone(x.state.publicationJournal);
+ x=await a.save(x.pageId,x.revision,'archive-overview');
+ assert.ok(x.state.archivedAt);
+ assert.deepEqual((await a.read(x.pageId)).state.publicationJournal,beforeArchive);
+ await assert.rejects(a.advancePublicationJournal(x.pageId,x.revision,{expectedActor:'a',action:'begin',path:root,attemptId}),/ownership or revision/);
+ x=await a.save(x.pageId,x.revision,'restore');
+ assert.deepEqual(x.state.publicationJournal,beforeArchive);
  await assert.rejects(a.advancePublicationJournal(x.pageId,x.revision,{expectedActor:'a',action:'begin',path:root,attemptId}),/already attempted/);
  await assert.rejects(a.advancePublicationJournal(x.pageId,x.revision,{expectedActor:'a',action:'confirm',path:root,attemptId}),/verification required/);
  x=await a.advancePublicationJournal(x.pageId,x.revision,{expectedActor:'a',action:'confirm',path:root,attemptId,verifyIssue:async()=>({verified:true,attemptId,projectId:'101',reporterId:'a',issueTypeId:'1',key:'DEMO-21',markers:[plan.items[0].marker],parentKey:''})});
