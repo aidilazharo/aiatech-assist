@@ -225,9 +225,27 @@ function normalizeProjectInput(input = {}, existing) {
         } : null;
     return { schema: 4, id, name, techStackId, techStackCompanionId, techStackGeneration, techStackPrepared, techStackCustomPreview, techStackValidation, techStackServerVerification, techStackApproval, createdAt: existing?.createdAt || now, updatedAt: now, schedule: normalizeProjectSchedule(input.schedule, existing?.schedule), settings: normalizeSettings(input.settings === undefined ? (existing?.settings || {}) : input.settings) };
 }
+// Repository owner and name form one identity: never combine an old project
+// repository name with a newly selected default owner.
+function projectGithubIdentity(project, extensionSettings = {}) {
+    const local=project?.settings?.github||{}, defaults=extensionSettings.github||{};
+    const explicit=!!local.repo;
+    return {owner:explicit?(local.owner||defaults.owner||''):(defaults.repo?defaults.owner||'':local.owner||defaults.owner||''),repo:explicit?local.repo:defaults.repo||''};
+}
+// A verified, explicit selection replaces the selected project's binding only.
+function projectGithubRebind(project, extensionSettings, owner, repo) {
+    if(!/^[A-Za-z0-9-]{1,39}$/.test(owner)||!/^[-.A-Za-z0-9_]{1,100}$/.test(repo)||['.','..'].includes(repo))
+        throw Error('Invalid verified GitHub repository identity.');
+    const previous=projectGithubIdentity(project,extensionSettings);
+    const changed=previous.owner.toLowerCase()!==owner.toLowerCase()||previous.repo.toLowerCase()!==repo.toLowerCase();
+    const patch={...project,settings:{...project.settings,github:{...project.settings?.github,owner,repo,branch:'main'}}};
+    if(changed)Object.assign(patch,{techStackId:'',techStackCompanionId:'',techStackPrepared:null,techStackValidation:null,techStackServerVerification:null,techStackApproval:null,techStackCustomPreview:null});
+    return {patch,changed};
+}
 function projectConfig(project, extensionSettings = {}, globalConfig = { get: (_, fallback) => fallback }) {
     const projectSettings = project?.settings || {};
     const getRaw = (key) => {
+        if(key==='github.owner'||key==='github.repo')return projectGithubIdentity(project,extensionSettings)[key.split('.')[1]];
         if (!CONNECTION_KEYS.includes(key))
             return undefined;
         const [group, field] = key.split('.');
@@ -477,4 +495,4 @@ class ProjectRegistry {
             await fs.rm(path.join(this.root, name), { recursive: true, force: true });
     }
 }
-module.exports = { projectSlug, parseRepoUrl, normalizeGithubRepository, normalizeExtensionSettings, normalizeProjectInput, normalizeProjectSchedule, projectConfig, ProjectRegistry, EXTENSION_DEFAULTS, validGithubBranch };
+module.exports = { projectGithubIdentity, projectGithubRebind, projectSlug, parseRepoUrl, normalizeGithubRepository, normalizeExtensionSettings, normalizeProjectInput, normalizeProjectSchedule, projectConfig, ProjectRegistry, EXTENSION_DEFAULTS, validGithubBranch };
