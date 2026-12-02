@@ -467,6 +467,29 @@ function completionTransition(transition){return /^done$/i.test(transition?.stat
 async function assertTransitionReady(config,token,issue,transition,ready=assertReady){
  if(tracked(issue)&&executionTransition(transition))return ready(config,token,issue.key);
 }
+// A BR Epic is a closure aggregate, not an executable role task. Validate the
+// actual role scope, permitting only internal waits for a single role contribution.
+function assertRoleContributionReady(rows,rootKey,taskKeys){
+ const byKey=new Map(rows.map(row=>[row.key,row])),root=byKey.get(rootKey),keys=new Set(taskKeys||[]);
+ if(!root||root.completionBrRoot!==rootKey||!keys.size||keys.has(rootKey))throw Error('No verified BR role scope.');
+ const reasons=row=>(row.completionBlockers||[]).filter(reason=>!String(reason).startsWith('Prerequisites must be completed: '));
+ const hard=reasons(root);if(hard.length)throw Error(rootKey+' is blocked: '+hard.join('; '));
+ for(const key of keys){
+  const row=byKey.get(key);
+  if(!row||row.completionBrRoot!==rootKey)throw Error(key+' has no verified BR order mapping.');
+  if(String(row.statusCategory||row.fields?.status?.statusCategory?.key||'').toLowerCase()==='done'&&!done(row))throw Error(key+' is cancelled or otherwise not deliverable.');
+  const waiting=row.completionWaitingDependencies||[],blocked=reasons(row);
+  if(blocked.length||row.completionBlocked!==false&&!waiting.length)throw Error(key+' is blocked: '+(blocked.join('; ')||'Refresh complete Jira inventory.'));
+  const external=waiting.filter(dep=>!keys.has(dep));
+  if(external.length)throw Error(key+' is blocked: Prerequisites must be completed: '+external.map(dep=>(byKey.get(dep)?.completionOrder||dep)+' ('+dep+')').join(', '));
+ }
+ return true;
+}
+async function assertRoleContribution(config,token,rootKey,taskKeys){
+ let rows=await liveRows(config,token);
+ if(repairOrderPlan(rows).length)rows=(await repairMissingOrder(config,token,rows)).rows;
+ return assertRoleContributionReady(project(rows),rootKey,taskKeys);
+}
 async function assertReady(config,token,key){let rows=await liveRows(config,token);if(repairOrderPlan(rows).length)rows=(await repairMissingOrder(config,token,rows)).rows;const row=project(rows).find(r=>r.key===key);if(!row)throw Error('Jira issue is not visible in the selected project.');if(row.completionBlocked)throw Error(key+' is blocked: '+row.completionBlockers.join('; '));return row;}
 // Publish approved changes using atomic add/remove operations; leave unrelated labels unchanged.
 async function publish(config,token,rows,proposal,shouldContinue=()=>true,dependencies=[]){
@@ -497,4 +520,4 @@ async function publish(config,token,rows,proposal,shouldContinue=()=>true,depend
  if(updates.some(u=>labels(observed.get(u.key)||{}).join()!==u.label)||approved.some(d=>!rawLabels(observed.get(d.blockedKey)||{}).includes(d.label)))throw Error('Jira publication needs reconciliation. Refresh Jira.');
  validatePlan(after,[]);return updates.length;
 }
-module.exports={scopedRepairContexts,validateScopedRepair,repairOrderPlan,repairMissingOrder,normalizeProposal,reviewWithRetry,rootRepairPlan,repairMissingRoots,tracked,labels,legacyLabels,needsLabel,done,parse,compare,scopeIndex,planContext,lifecycleRank,lifecycleConflicts,directDependencies,validateDependencies,project,validatePlan,liveRows,assertReady,executionTransition,completionTransition,assertTransitionReady,publish};
+module.exports={scopedRepairContexts,validateScopedRepair,repairOrderPlan,repairMissingOrder,normalizeProposal,reviewWithRetry,rootRepairPlan,repairMissingRoots,tracked,labels,legacyLabels,needsLabel,done,parse,compare,scopeIndex,planContext,lifecycleRank,lifecycleConflicts,directDependencies,validateDependencies,project,validatePlan,liveRows,assertReady,assertRoleContributionReady,assertRoleContribution,executionTransition,completionTransition,assertTransitionReady,publish};
