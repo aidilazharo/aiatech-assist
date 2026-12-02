@@ -16,13 +16,15 @@ const {verifyIdentity}=require('./ba-independent-intake');
 // Only an unambiguous, active personal draft may be opened automatically.
 // A pending incoming transfer must be offered before automatic resume.
 function personalLanding(rows,actor,errors=[]){
- const active=rows.filter(row=>row.state.ownerId===actor&&!row.state.archivedAt);
- const incoming=rows.filter(row=>!row.state.archivedAt&&row.state.transfer?.to===actor);
+ const active=rows.filter(row=>row.state.ownerId===actor&&!row.state.archivedAt&&canViewCycle(row.state,actor));
+ const incoming=rows.filter(row=>!row.state.archivedAt&&row.state.transfer?.to===actor&&canViewCycle(row.state,actor));
  const ready=active.filter(row=>!row.state.transfer);
  return {active,incoming,auto:!errors.length&&!incoming.length&&active.length===1&&ready.length===1?ready[0]:null};
 }
+// Unpublished documents are private to their verified creator; published BRs remain shared.
+function canViewCycle(state,actor){return publisher.complete(state)||!!actor&&state.createdBy===actor&&state.ownerId===actor;}
 function overviewRows(rows,actor){
- return rows.filter(r=>!r.state.archivedAt).map(r=>{
+ return rows.filter(r=>!r.state.archivedAt&&canViewCycle(r.state,actor)).map(r=>{
   const s=r.state,own=s.ownerId===actor,transfer=!!s.transfer,canResume=own&&!transfer&&(!s.publicationJournal||Array.isArray(s.publicationJournal.items));
   const deleteBlocked=overviewRemovalBlocker(s,actor);
   return {pageId:String(r.pageId),revision:r.revision,title:s.source?.name||s.title,id:s.id,ownerId:s.ownerId,mine:own,canResume,canDelete:!deleteBlocked,deleteBlocked,
@@ -244,6 +246,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  }
  async function workspace(row,autoUpload=false,personalOnly=false){
   await guard();row=await store.read(row.pageId);await guard();
+  if(!canViewCycle(row.state,actor))throw Error('This unpublished Business Requirement is private to its creator.');
   let personal=row.state.ownerId===actor;
   if(personalOnly&&(!personal||row.state.archivedAt)){
    if(lastPage===row.pageId){await remember('');lastPage='';}
@@ -257,6 +260,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   while(!ui.closed){
    await guard();row=await store.read(row.pageId);await guard();
    const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer&&!s.archivedAt&&!s.publicationJournal;
+   if(!canViewCycle(s,actor))return;
    if((!own||s.archivedAt)&&lastPage===row.pageId){await remember('');lastPage='';}
    if((personal||personalOnly)&&!own&&s.transfer?.to!==actor&&s.transfer?.from!==actor)return;
    if(own&&!s.archivedAt&&lastPage!==row.pageId){await remember(row.pageId);lastPage=row.pageId;}
@@ -270,6 +274,8 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const publicationComplete=publisher.complete(s),completed=publisher.completedRequirements(s);
    const canPublish=own&&!s.archivedAt&&!s.transfer&&!publicationComplete&&!!s.jiraPlan&&!s.publicationJournal?.items.some(i=>i.status==='uncertain'||i.status==='in-flight');
    const items=[{label:'Select BR',action:'back'},{label:'New Business Requirements',action:'new'}];
+   const deleteBlocked=overviewRemovalBlocker(s,actor);
+   if(!deleteBlocked)items.push({label:'Delete draft',action:'delete-overview'});
    if(canPublish)items.unshift({label:'Approved and Publish',action:'jira-publish'});
    if(own&&s.publicationJournal)items.unshift({label:'View publication recovery journal',action:'journal-view'});
    if(writable){
@@ -293,7 +299,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    else if(s.transfer?.to===actor)items.unshift({label:'Accept transfer',action:'accept'},{label:'Reject transfer',action:'reject'});
    const stage=publicationComplete?4:!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;
    const ownerName=await ownerDisplayName(s.ownerId);
-   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan?jiraPreview.markdown(s,jiraPreview.prepare(s)):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write requires reconciliation.':'')||''):'',autoPublish:canPublish&&!autoPublishAttempts.has(row.pageId),completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
+   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,mine:own,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan?jiraPreview.markdown(s,jiraPreview.prepare(s)):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write requires reconciliation.':'')||''):'',autoPublish:canPublish&&!autoPublishAttempts.has(row.pageId),completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
    if(!choice||choice.action==='back'){
@@ -311,6 +317,11 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      case 'new':{
       if(own&&cycleProgress(s)===0)await store.archiveEmpty(row,actor);
       row=await createBlankRecord();personal=true;await remember(row.pageId);lastPage=row.pageId;break;
+     }
+     case 'delete-overview':{
+      const result=await removeOverviewRecord({store,actor,request:{pageId:row.pageId,id:s.id,revision:row.revision},confirm:confirmDelete,guard});
+      if(result.archived){if(lastPage===row.pageId){await remember('');lastPage='';}await notify('Draft removed from active Business Requirements. Source and requirements retained in Archived drafts.');ui.dispose();return;}
+      break;
      }
      case 'archive':
       if(await confirm('Archive this draft? Its documents and requirements are retained. Other BAs and BRs are unaffected.','Archive draft'))row=await store.save(row.pageId,row.revision,'archive',{},actor);
@@ -525,7 +536,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   }
   const {rows,errors}=await store.list();
   if(errors.length)await notify(errors.length+' BR record(s) need review; valid BRs remain available.',true);
-  const visible=rows.filter(r=>choice.action==='archived'?r.mine&&!!r.state.archivedAt:!r.state.archivedAt&&(choice.action==='mine'?r.mine:choice.action==='transfers'?r.state.transfer&&(r.state.transfer.to===actor||r.state.transfer.from===actor):true));
+  const visible=rows.filter(r=>canViewCycle(r.state,actor)).filter(r=>choice.action==='archived'?r.mine&&!!r.state.archivedAt:!r.state.archivedAt&&(choice.action==='mine'?r.mine:choice.action==='transfers'?r.state.transfer&&(r.state.transfer.to===actor||r.state.transfer.from===actor):true));
   const selected=await pick(visible.map(r=>({label:r.state.title,description:(r.mine?'Mine':'Read-only')+' · '+r.progress+'% · '+r.status,detail:r.state.id+' · '+r.state.ownerId,row:r})),visible.length?'Select Business Requirement':'No matching Business Requirements');
   if(selected)await workspace(selected.row,false,choice.action==='mine'&&!selected.row.state.archivedAt);
  }
@@ -589,4 +600,4 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
  };
  activeDashboardSessions.set(panel,ui);return ui;
 }
-module.exports={openWorkspace,createBRWebview,personalLanding,closeDashboardWorkspace,overviewRows,removeOverviewRecord};
+module.exports={openWorkspace,createBRWebview,personalLanding,closeDashboardWorkspace,overviewRows,removeOverviewRecord,canViewCycle};
