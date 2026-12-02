@@ -9457,11 +9457,15 @@ async function handleDashboardMessage(msg){
           const conf=effectiveConfig(activeProject);
           const root=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{
             projectRoot:aiRoot(),githubOwner:conf.get('github.owner'),githubRepo:conf.get('github.repo'),allowLocalOrigin:true});
+          const checkout=await developerGit.repository(root),project=await registry.read(projectId);
+          const prep=project.techStackPrepared;
+          const staleEvidence=!!(prep?.root&&(path.relative(root,prep.root)!==''||checkout.sha!==prep.sha||checkout.branch!==prep.branch));
+          const originMatches=developerGit.matchesGithubRepo(checkout.remote,conf.get('github.owner'),conf.get('github.repo'));
           const info=developerGit.localLogs();
           const cwd=typeof info.cwd==='string'?path.resolve(info.cwd):'';
           const belongs=!!cwd&&(cwd===path.resolve(root)||cwd.startsWith(path.resolve(root)+path.sep));
           const running=!!(belongs&&info.running);
-          const value={checked:true,running,pid:running?info.pid:null,relative:belongs?String(info.relative||''):'',
+          const value={checked:true,running,staleEvidence,originMatches,pid:running?info.pid:null,relative:belongs?String(info.relative||''):'',
             previewUrl:running?String(info.previewUrl||''):'',mockPreview:running&&info.mockPreview===true,
             exitCode:belongs&&Number.isInteger(info.exitCode)?info.exitCode:null,
             signal:belongs?String(info.signal||''):'',reachable:null,apiUrl:'',apiReachable:null};
@@ -9483,7 +9487,7 @@ async function handleDashboardMessage(msg){
         }catch(error){
           if(activeProject?.id===projectId)
             await dashboard?.webview.postMessage({type:'architectCustomStatusResult',projectId,
-              value:{checked:false,running:false,message:'Unable to check application process: '+String(error.message||error).slice(0,170)}});
+              value:{checked:false,running:false,staleEvidence:true,message:'Unable to check application process: '+String(error.message||error).slice(0,170)}});
         }
         break;
       }
@@ -9520,7 +9524,7 @@ async function handleDashboardMessage(msg){
           await progress(10,'Discovering project repository folders and verifying Git…');
           if(developerGit.localLogs()?.running)throw Error('Stop the running application before scanning or selecting another repository folder.');
           const repoOptions={projectRoot:aiRoot(),githubOwner:conf.get('github.owner'),githubRepo:conf.get('github.repo'),githubBranch:conf.get('github.branch'),catalogRepositoryUrl:catalogConfig().repositoryUrl};
-          const selectedFolder=await architectRepository.chooseCustomFolder(context.workspaceState,projectId,{...repoOptions,chooseFolder:async(folders,previous)=>{
+          const selectedFolder=await architectRepository.chooseCustomFolder(context.workspaceState,projectId,{...repoOptions,developerGit,chooseFolder:async(folders,previous)=>{
             const choice=await askHostDialog('radio','Select project repository folder',{confirm:'Select Folder',items:folders.map(folder=>({label:folder.label,description:folder.kind,detail:folder.root,root:folder.root,selected:folder.root===previous}))});
             return choice?.root;
           }});
@@ -9942,7 +9946,7 @@ async function handleDashboardMessage(msg){
             githubRepo:config.get('github.repo'),githubBranch:config.get('github.branch'),
             catalogRepositoryUrl:catalogConfig().repositoryUrl
           };
-          const selectedFolder=await architectRepository.chooseCustomFolder(context.workspaceState,projectId,{...repoOptions,chooseFolder:async(folders,previous)=>{
+          const selectedFolder=await architectRepository.chooseCustomFolder(context.workspaceState,projectId,{...repoOptions,developerGit,chooseFolder:async(folders,previous)=>{
             const choice=await askHostDialog('radio','Select project repository folder',{confirm:'Select Folder',items:folders.map(folder=>({label:folder.label,description:folder.kind,detail:folder.root,root:folder.root,selected:folder.root===previous}))});
             return choice?.root;
           }});
@@ -10363,10 +10367,12 @@ async function handleDashboardMessage(msg){
         const handoff=require('../../architect-custom-handoff');
         if(project.techStackId!=='custom'||!handoff.matches(project))
           throw Error('Save Custom Stack, then complete Install & Run to verify the current synthetic preview.');
+        const conf=effectiveConfig(activeProject),owner=conf.get('github.owner'),name=conf.get('github.repo');
         const root=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{
-          projectRoot:aiRoot(),githubOwner:effectiveConfig(activeProject).get('github.owner'),
-          githubRepo:effectiveConfig(activeProject).get('github.repo')});
-        if(root!==project.techStackPrepared.root)throw Error('The configured project repository differs from the verified mock preview.');
+          projectRoot:aiRoot(),githubOwner:owner,githubRepo:name});
+        if(path.relative(root,project.techStackPrepared.root)!=='')throw Error('The previously verified checkout was removed or changed. Repository selection recovered; use Save Stack to run and verify the current checkout before approval.');
+        const resolvedRepo=await developerGit.repository(root);
+        if(!developerGit.matchesGithubRepo(resolvedRepo.remote,owner,name))throw Error('Current checkout is not the configured GitHub repository. Remote handoff blocked; existing files preserved.');
         architectErrorLogs.begin(projectId,'approval');
         const validation=await handoff.prepareHandoff(root,{project,onProgress:async message=>{
           const text=String(message||'').slice(-1300);
@@ -10394,6 +10400,9 @@ async function handleDashboardMessage(msg){
         const currentRevision=await developerGit.repository(root);
         if(currentRevision.sha!==validation.sha||currentRevision.branch!==validation.branch||currentRevision.root!==root||
            (validation.status!=='baseline-only'&&!currentRevision.clean))throw Error('The checkout changed during approval. No handoff was published.');
+        const latestConfig=effectiveConfig(activeProject);
+        if(activeProject?.id!==projectId||latestConfig.get('github.owner')!==owner||latestConfig.get('github.repo')!==name||
+           !developerGit.matchesGithubRepo(currentRevision.remote,owner,name))throw Error('GitHub repository identity changed during approval. No handoff published.');
         const published=await require('../../git-handoff-coordinator').publishApprovedStack({
           root,stackId:'custom',generation:Number(project.techStackGeneration||1),sha:validation.sha});
         const signoff=handoff.approval(project,validation,actor,published);
