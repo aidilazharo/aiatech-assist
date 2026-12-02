@@ -425,6 +425,13 @@ function html(webview,{resumeLibrary=false}={}){
     <div class="page-kicker">SDLC DELIVERY / ROLE WORKSPACE</div>
     <div class="view-heading work-head"><h1 id="workTitle">Business Analyst</h1><span id="workStage" class="pill hidden" aria-hidden="true">Discover & Define</span></div>
 
+    <section id="roleBrWorkspace" class="work-section hidden" hidden aria-label="Business Requirement workspace">
+      <div class="section-title"><h2>Business Requirements</h2></div>
+      <label for="roleBrSelect">Select Business Requirement</label>
+      <div class="atgv-task-picker-line"><select id="roleBrSelect" aria-label="Select a Business Requirement"><option value="">Loading Business Requirements…</option></select><button id="roleBrDetails" type="button" class="secondary icon-only" aria-label="View Business Requirement details" title="View Business Requirement details" disabled>ⓘ</button><button id="roleBrStart" type="button" disabled>Start Business Requirement</button></div>
+      <progress id="roleBrProgress" value="0" max="1" aria-label="Completed role tasks"></progress>
+      <p id="roleBrStatus" class="muted" role="status" aria-live="polite">Select a published BR.</p>
+    </section>
     <div id="baMyWorkDashboard" hidden aria-hidden="true"><button type="button" id="baMyWorkOpen" hidden>Project Items</button><div id="baMyWorkMetrics"></div></div>
   <section id="discoveryView" class="hidden work-container ba-embedded-requirements ba-automatic-view">
     <div class="ba-auto-heading">
@@ -710,7 +717,7 @@ function html(webview,{resumeLibrary=false}={}){
     <div class="role-insight-grid"><div class="role-insight"><span>DOCUMENTS PREPARED</span><strong id="roleDocsReady">0 / 3</strong></div><div class="role-insight"><span>REMAINING ACTIVITIES</span><strong id="roleRemaining">4</strong></div><div class="role-insight"><span>NEXT ACTIVITY</span><strong id="roleNext">Start role work</strong></div></div>
     <section id="roleStepFlow" class="work-section hidden" aria-hidden="true" aria-label="Legacy internal role step data">
       
-      <div class="stack"><label>Track outputs for <input id="roleStepScope" value="project" placeholder="project / BR-001 / TC-101" /></label><button type="button" class="secondary" id="roleStepLoadScope">Load Scope</button></div>
+      <div class="hidden" hidden aria-hidden="true"><input type="hidden" id="roleStepScope" value="project" /><button type="button" class="secondary" id="roleStepLoadScope" hidden tabindex="-1">Load Scope</button></div>
       <div class="progress-track hidden" aria-hidden="true" role="progressbar" aria-label="Role step completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="roleStepProgress"><div id="roleStepProgressFill" class="progress-fill" style="width:0%"></div></div>
       <div id="roleStepOutputs" class="task-list"></div>
       <details id="roleConsolidation" class="dev-secondary-workspace"><summary>Consolidated Project SDLC — verified role outputs</summary><p id="roleConsolidatedOverview" class="muted"></p><div id="roleConsolidatedList" class="task-list"></div></details>
@@ -839,7 +846,7 @@ function html(webview,{resumeLibrary=false}={}){
         </div>
         <div class="developer-delivery-panel" id="developerDeliveryPanel">
           <dialog id="developerDeliveryEvidence" class="developer-delivery-evidence developer-delivery-review-dialog" aria-labelledby="developerDeliveryReviewTitle"><h3 id="developerDeliveryReviewTitle">Verify Jira delivery</h3><p class="muted">Review the linked Jira issue and confirm acceptance before verification. These checks are required for remote completion.</p>
-            <div class="developer-delivery-association"><label for="developerBrJiraSelect">Assigned BR Epic for delivery</label><select id="developerBrJiraSelect" aria-label="Select a Jira issue linked to the approved Business Requirement"><option value="">Select an approved BR first</option></select><p id="developerBrJiraStatus" class="muted">Complete Delivery requires the assigned BR Epic and verified implementation.</p></div>
+            <div class="developer-delivery-association"><strong>Automatically linked BR delivery tasks</strong><select id="developerBrJiraSelect" hidden class="hidden" aria-hidden="true" tabindex="-1" aria-label="Internal delivery task"><option value="">Select an approved BR first</option></select><p id="developerBrJiraStatus" class="muted">Complete Delivery requires the assigned BR Epic and verified implementation.</p></div>
             <p class="muted">Select implementation areas. Testing is always required.</p>
             <div id="developerDeliveryAreas" class="developer-delivery-areas">
               <label><input type="checkbox" value="frontend"> Frontend</label>
