@@ -4004,7 +4004,7 @@ window.addEventListener('message',event=>{
   const previewState=$('uxPreviewReviewState'),failure=String(m.message||'Try again.'),publishing=uxFrontendPublishing;
   previewState.textContent=(publishing?'Publication blocked: ':'Review failed: ')+failure+(stale?' Select Generate New Version. Previous versions are retained.':'');previewState.classList.remove('hidden');
   if(publishing&&failure.includes('Prerequisites must be completed: ')){
-   const keys=[...new Set(failure.split('Prerequisites must be completed: ').slice(1).join(' ').match(/\b[A-Z][A-Z0-9_]{1,20}-\d{1,12}\b/g)||[])];
+   const keys=[...new Set([...failure.matchAll(/\(([A-Z][A-Z0-9_]{1,20}-\d{1,12})\)/g)].map(match=>match[1]))];
    for(const key of keys){const link=document.createElement('button');link.type='button';link.className='secondary';link.textContent=key;link.title='View prerequisite Jira issue '+key;link.addEventListener('click',()=>openJiraIssueModal(key));previewState.append(document.createTextNode(' '),link);}
    $('uxPreviewGuidance').textContent='Design approved. Publication is waiting for verified UI/UX prerequisites.';
   }
