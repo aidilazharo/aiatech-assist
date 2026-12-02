@@ -3406,6 +3406,7 @@ function renderUxActions(){
  if(selectedTicket?.disabled&&!uxPipelineBusy)button.disabled=true;
  renderUxTicketMenu();
  renderRoleTaskPrerequisites('ux-designer',uxSelectedKey,roleJiraItems);
+ renderSharedBrProgress('uxBrOverallProgress',roleJiraItems.find(row=>row.brRoot&&row.key===uxSelectedKey),roleJiraItems,roleJiraIncomplete||roleJiraProject!==activeId||roleJiraRole!=='ux-designer');
  // Framework availability is workspace-wide, not gated by Jira assignment.
  $('uxDesignFramework').disabled=!uxFrameworks.length||uxPipelineBusy;
  renderUxProgress();
@@ -3445,6 +3446,19 @@ function roleBrInternalWait(task,scope){
  const keys=new Set(scope.map(row=>row.key)),waiting=task.completionWaitingDependencies||[],reasons=task.completionBlockers||[];
  return task.completionBlocked===true&&waiting.length>0&&waiting.every(key=>keys.has(key))&&reasons.length>0&&reasons.every(reason=>String(reason).startsWith('Prerequisites must be completed: '));
 }
+function renderSharedBrProgress(id,root,rows,incomplete){
+ const bar=$(id),text=$(id+'Text'),wrap=$(id+'Wrap');if(!bar||!text||!wrap)return;
+ const keys=new Set(Object.values(root?.roleScopes||{}).flatMap(scope=>scope.keys||[]));
+ const tasks=rows.filter(row=>keys.has(row.key)&&!row.brRoot);
+ const verified=!!root&&!incomplete&&keys.size>0&&tasks.length===keys.size&&tasks.every(row=>row.roleMappingVerified===true);
+ if(!verified){bar.removeAttribute('value');text.textContent='—';wrap.title='Shared BR completion not yet verified';return;}
+ const done=tasks.filter(row=>uxTicketState(row)==='Completed').length,pct=Math.floor(done/tasks.length*100);
+ bar.value=pct;text.textContent=pct+'%';wrap.title=done+' of '+tasks.length+' role tasks completed across this BR';
+}
+function roleBrReady(task){return task.completionBlocked===false&&!['Completed','Cancelled'].includes(uxTicketState(task));}
+function roleBrReservable(task){return task.roleMappingVerified===true&&task.publishedSnapshotReady!==false&&(task.mine||task.unassigned)&&uxTicketState(task)!=='Cancelled'&&(uxTicketState(task)==='Completed'?task.mine:task.completionBlocked===false||task.completionBlocked===true&&(task.completionWaitingDependencies||[]).length>0&&(task.completionBlockers||[]).length>0&&(task.completionBlockers||[]).every(reason=>String(reason).startsWith('Prerequisites must be completed: ')));}
+function developerPartialScope(){const root=roleJiraItems.find(row=>row.brRoot&&row.brId===developerBrSelected),tasks=roleTaskScope(root,'software-developer',roleJiraItems);return tasks.some(task=>uxTicketState(task)!=='Completed'&&task.completionBlocked===true&&!roleBrInternalWait(task,tasks));}
+let developerPartialKey='',developerPartialBr='',developerPartialPending=false;
 const roleBrSelections=new Map(),roleBrStarts=new Set(),roleBrMessages=new Map();
 function roleBrContext(){return activeId+'|'+selectedRole;}
 function renderRoleBrPicker(rows=roleJiraItems,incomplete=roleJiraIncomplete){
@@ -3464,11 +3478,12 @@ function renderRoleBrPicker(rows=roleJiraItems,incomplete=roleJiraIncomplete){
  details.onclick=chosen?()=>openJiraIssueModal(chosen.key):null;
  const scope=roleTaskScope(chosen,selectedRole,rows),completed=scope.filter(task=>uxTicketState(task)==='Completed').length;
  progress.max=Math.max(1,scope.length);progress.value=completed;
- const eligible=!!chosen&&!incomplete&&scope.length===chosen.roleScopes[selectedRole].count&&scope.every(task=>task.roleMappingVerified===true&&task.publishedSnapshotReady!==false&&(task.mine||task.unassigned)&&uxTicketState(task)!=='Cancelled'&&(uxTicketState(task)==='Completed'?task.mine:task.completionBlocked===false||roleBrInternalWait(task,scope)));
+ renderSharedBrProgress('roleBrOverallProgress',chosen,rows,incomplete);
+ const eligible=!!chosen&&!incomplete&&scope.length===chosen.roleScopes[selectedRole].count&&scope.every(roleBrReservable)&&scope.some(roleBrReady);
  const blocked=scope.some(task=>uxTicketState(task)!=='Completed'&&task.completionBlocked!==false&&!roleBrInternalWait(task,scope));
  start.disabled=!eligible||completed===scope.length||roleBrStarts.has(context);
  start.textContent=roleBrStarts.has(context)?'Assigning BR…':'Start Business Requirement';
- note.textContent=roleBrMessages.get(context)||(!chosen?'Select a published BR to view your role progress.':completed+' of '+scope.length+' role tasks completed'+(incomplete?' · Refresh the full Jira inventory.':blocked?' · Waiting for external prerequisites.':!eligible?' · Ownership or mapping requires verification.':' · Jira is the source of truth.'));
+ note.textContent=roleBrMessages.get(context)||(!chosen?'Select a published BR to view your role progress.':completed+' of '+scope.length+' role tasks completed'+(incomplete?' · Refresh the full Jira inventory.':blocked?(scope.some(roleBrReady)?' · Ready tasks can start; other tasks wait for prerequisites.':' · Waiting for external prerequisites.'):!eligible?' · Ownership or mapping requires verification.':' · Jira is the source of truth.'));
 }
 $('roleBrSelect')?.addEventListener('change',()=>{const context=roleBrContext();roleBrSelections.set(context,$('roleBrSelect').value);roleBrMessages.delete(context);renderRoleBrPicker();});
 $('roleBrStart')?.addEventListener('click',()=>{const context=roleBrContext(),root=roleJiraItems.find(row=>row.brRoot&&row.key===$('roleBrSelect').value);if(!root||$('roleBrStart').disabled)return;roleBrStarts.add(context);roleBrMessages.delete(context);renderRoleBrPicker();send('roleBrStart',{brId:root.brId,roleId:selectedRole});});
@@ -4166,8 +4181,11 @@ function renderDeveloperBrStages(){
  const initialMode=typeof developerBrInitial!=='undefined'&&developerBrInitial;
  const initialReady=typeof developerBrInitialReady!=='undefined'&&developerBrInitialReady;
  start.textContent=developerBrStopping?'Stopping Development…':processing?'■ Stop Development':developerBrDone?'Verify Delivery':developerBrStage==='needs-attention'?'↻ Fix Failed Tests':initialMode&&initialReady?(developerBrServerRunning?'▶ Start TDD':developerBrStage==='failed'?'↻ Fix Runtime Issues':'▶ Run Application'):developerBrPreviewOnly&&developerBrDraftReady?'▶ Start TDD':developerBrCanRetry&&developerBrStage==='server-stopped'?'▶ Run Application':developerBrPreviewOnly?'↻ Initial Development':developerBrStage==='failed'||developerBrStage==='stopped'?'↻ Resume Development':'▶ Initial Development';
- const ownsScope=roleJiraLoaded&&roleJiraProject===activeId&&roleJiraRole==='software-developer'&&roleJiraItems.some(item=>item.brRoot&&item.brId===developerBrSelected&&item.roleScopes?.['software-developer']?.count>0&&(item.roleScopes['software-developer'].mine||item.roleScopes['software-developer'].available&&roleJiraItems.filter(row=>row.brId===item.brId&&row.taskRole==='software-developer'&&!row.brRoot&&row.unassigned).every(row=>row.completionBlocked===false&&row.roleMappingVerified===true)));
- start.disabled=!developerBrSelected||developerBrStopping||developerBrAssignmentBusy||(!processing&&(developerBrServerBusy||!ownsScope));
+ const scopeRoot=roleJiraItems.find(item=>item.brRoot&&item.brId===developerBrSelected),scopeTasks=roleTaskScope(scopeRoot,'software-developer',roleJiraItems);
+ const ownsScope=roleJiraLoaded&&!roleJiraIncomplete&&roleJiraProject===activeId&&roleJiraRole==='software-developer'&&!!scopeRoot?.roleScopes?.['software-developer']?.count&&scopeTasks.length===scopeRoot.roleScopes['software-developer'].count&&scopeTasks.every(roleBrReservable)&&(scopeTasks.some(roleBrReady)||developerBrDone);
+ const partial=developerPartialScope();
+ if(partial&&!processing&&!developerBrDone)start.textContent='▶ Start Ready Development';
+ start.disabled=!developerBrSelected||developerBrStopping||developerBrAssignmentBusy||developerPartialPending||developerAiBusy||(!processing&&(developerBrServerBusy||!ownsScope));
  start.classList.toggle('is-stopping',developerBrStopping);
  start.classList.toggle('is-running',processing&&!developerBrStopping);
  start.title=processing?'Stop the current AI development process':!roleJiraLoaded||roleJiraProject!==activeId?'Refresh Jira tasks to verify Developer ownership.':!ownsScope?'Developer tasks must be available and their prerequisites complete before starting.':(typeof developerBrRecovery!=='undefined'&&developerBrRecovery?.available)?'Resume from the failed criterion using persisted repair history and the currently selected AI model':developerBrDone?'Review required acceptance and delivery evidence':initialMode&&initialReady?'Run the initial application or begin TDD after runtime readiness':'Start initial implementation without tests; delivery stays locked until TDD and verification';
@@ -4250,7 +4268,7 @@ function renderDeveloperBrChoices(){
  for(const id of new Set(available.map(item=>item.brId).filter(Boolean))){
   if(eligible.some(br=>br.id===id)||waiting.some(item=>item.brId===id))continue;
   const tasks=available.filter(item=>item.brId===id);
-  const option=document.createElement('option');option.value='available:'+id;option.textContent=id+' · '+tasks.length+' available Developer task(s) — '+(tasks.some(item=>item.completionBlocked===false)?'start when all scoped tasks are ready':'waiting for prerequisites or verification');option.disabled=true;select.append(option);
+  const option=document.createElement('option');option.value='available:'+id;option.textContent=id+' · '+tasks.length+' available Developer task(s) — '+(tasks.some(item=>item.completionBlocked===false)?'start when a task is ready':'waiting for prerequisites or verification');option.disabled=true;select.append(option);
  }
  for(const id of new Set(unresolved.map(item=>item.brId||item.key))){const option=document.createElement('option');option.value='unresolved:'+id;option.textContent=id+' · Published Jira assignment — source snapshot or mapping required';option.disabled=true;select.append(option);}
  developerBrSelected=eligible.some(br=>br.id===previous)?previous:'';
@@ -4263,10 +4281,12 @@ function renderDeveloperBrChoices(){
  $('developerBrRevision').textContent=chosen?'Approved R'+chosen.approvedRevision+' · development uses this exact revision':(currentInventory&&developerBrSyncWarnings.length?developerBrSyncWarnings.join(' · '):emptyText+'. Refresh Jira tasks if shared BRs are missing.');
  syncDeveloperBrJira();renderDeveloperBrAssignment();renderDeveloperBrStages();
  renderRoleTaskPrerequisites('software-developer',developerBrSelected,roleJiraItems);
+ renderSharedBrProgress('developerBrOverallProgress',roleJiraItems.find(row=>row.brRoot&&row.brId===developerBrSelected),roleJiraItems,roleJiraIncomplete||!currentInventory);
 }
 $('developerBrSelect').addEventListener('change',()=>{
  if(developerBrBusy)return;
  developerBrSelected=$('developerBrSelect').value;
+ developerPartialBr='';developerPartialKey='';developerPartialPending=false;$('developerPartialWork')?.classList.add('hidden');
  resetDeveloperBr();developerBrTab='logs';renderDeveloperBrChoices();if(developerBrSelected){send('developerBrLogs',{brId:developerBrSelected});send('developerBrRecoveryInfo',{brId:developerBrSelected});}
  if(typeof renderWorkspaceBreadcrumbs==='function')renderWorkspaceBreadcrumbs();
 });
@@ -4324,6 +4344,10 @@ $('developerBrStart').addEventListener('click',()=>{
  if(developerBrBusy){stopDeveloperBr();return;}
  if(developerBrServerBusy)return;
  if(developerBrDone){$('developerDeliveryVerify').click();return;}
+ if(developerPartialScope()){
+  if(developerPartialPending||developerAiBusy)return;
+  developerPartialPending=true;developerPartialBr=developerBrSelected;developerPartialKey='';$('developerPartialWork').classList.remove('hidden');$('developerPartialOutput').classList.add('hidden');$('developerPartialStatus').textContent='Assigning the BR and locating the next verified ready task…';renderDeveloperBrStages();send('roleBrStart',{brId:developerBrSelected,roleId:'software-developer'});return;
+ }
  if(developerBrInitial&&developerBrInitialReady&&!developerBrServerRunning||developerBrCanRetry&&!developerBrPreviewOnly&&developerBrStage==='server-stopped'){
   developerBrBusy=true;developerBrServerBusy=true;developerBrStage='local';renderDeveloperBrStages();send('developerBrStartServer',{brId:developerBrSelected});return;
  }
@@ -9927,6 +9951,12 @@ window.addEventListener('message',event=>{
  if(msg.type==='roleBrStarted'){
    const context=msg.projectId+'|'+msg.roleId;roleBrStarts.delete(context);
    roleBrMessages.set(context,msg.error?'Unable to start '+msg.brId+': '+msg.error:msg.brId+' · '+msg.count+' verified role tasks assigned. '+(msg.key?'Next eligible task selected automatically.':'No remaining ready task.'));
+   if(msg.projectId===activeId&&msg.roleId==='software-developer'&&developerPartialPending&&msg.brId===developerPartialBr){
+     developerPartialPending=false;
+     if(msg.error||!msg.key){$('developerPartialStatus').textContent=msg.error||'No ready task. Waiting for prerequisites.';renderDeveloperBrStages();}
+     else if(selectedRole==='software-developer'&&developerBrSelected===msg.brId){developerPartialKey=msg.key;developerSelectedTicket=msg.key;developerAiBusy=true;$('developerPartialStatus').textContent='Preparing AI development for ready task '+msg.key+' only. Blocked tasks are excluded.';renderDeveloperBrStages();send('devCopilotStart',{key:msg.key});}
+     return;
+   }
    if(msg.projectId===activeId&&msg.roleId===selectedRole){
      if(!msg.error&&msg.key){selectedRoleStepScope=msg.key;roleStepScopedData=null;$('roleStepScope').value=msg.key;send('roleStepLoadScope',{scopeId:msg.key});}
      renderRoleBrPicker();if(!msg.error){roleJiraLoaded=false;loadRoleJiraIssues(true);}
@@ -9983,6 +10013,7 @@ window.addEventListener('message',event=>{
   if(msg.operation==='test')devSetStep('devStepTestStatus',value.passed===true?'Unit tests passed':value.passed===false?'Unit tests failed':'Test result requires review');
  }
  onDeveloperBrMessage(msg);
+ if(msg.type==='devCopilotAI'&&msg.value?.key===developerPartialKey&&developerPartialBr===developerBrSelected){$('developerPartialOutput').textContent=String(msg.value?.text||'');$('developerPartialOutput').classList.remove('hidden');$('developerPartialStatus').textContent='Ready task '+developerPartialKey+' · AI implementation proposal (not completed in Jira).';}
  if(msg.type==='devCopilotAI'&&msg.value?.key===developerSelectedTicket){
    const proposal=msg.value;
    if(developerStageEvidence.key===developerSelectedTicket&&String(proposal.text||'').trim()){developerStageEvidence.aiReady=true;renderDeveloperWorkflowSteps();}
@@ -9990,10 +10021,12 @@ window.addEventListener('message',event=>{
    $('developerAiDraftContent').textContent=String(proposal.text||'No text returned from the AI provider.');
    $('developerAiDraftStatus').textContent='Reviewable draft · '+(proposal.model||'AI')+' · '+proposal.branch+' · No source files changed';
  }
+ if(msg.type==='devCopilotStartResult'&&msg.value?.key===developerPartialKey&&developerPartialBr===developerBrSelected){developerAiBusy=false;renderDeveloperBrStages();loadRoleJiraIssues(true);}
  if(msg.type==='devCopilotStartResult'&&msg.value?.key===developerSelectedTicket){
    developerAiBusy=false;$('developerTaskRefresh').disabled=false;renderDeveloperWorkflowSteps();
    if(!$('developerAiDraftContent').textContent.trim())$('developerAiDraftStatus').textContent='Development branch created, but no AI proposal was returned.';
  }
+ if((msg.type==='devCopilotStartError'||msg.type==='devCopilotStartCancelled')&&msg.key===developerPartialKey){developerAiBusy=false;$('developerPartialStatus').textContent=String(msg.message||'Task development stopped.');renderDeveloperBrStages();}
  if((msg.type==='devCopilotStartError'||msg.type==='devCopilotStartCancelled')&&msg.key===developerSelectedTicket){
    $('developerAiDraftPanel').classList.remove('hidden');
    finishDeveloperAi((msg.type==='devCopilotStartError'?'AI Development failed: ':'')+String(msg.message||'Action cancelled.'));
