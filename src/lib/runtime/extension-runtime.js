@@ -7994,8 +7994,9 @@ const baIndependentWorkspaceRequests=new Set();
 async function openIndependentBACycles(projectId,{createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,openPageId='',deleteRecord=null}={}){
  requireOpened();
  if(activeProject?.id!==projectId)throw Error('Project changed. Reopen Business Analyst My Work.');
- if(!overviewOnly&&!publishedRootsOnly&&baIndependentWorkspaceRequests.has(projectId))throw Error('The independent BR workspace is already open.');
- if(!overviewOnly&&!publishedRootsOnly)baIndependentWorkspaceRequests.add(projectId);
+ const opensSession=!overviewOnly&&!publishedRootsOnly&&!deleteRecord;
+ if(opensSession&&baIndependentWorkspaceRequests.has(projectId))throw Error('The independent BR workspace is already open.');
+ if(opensSession)baIndependentWorkspaceRequests.add(projectId);
  const epoch=activationEpoch;
  const check=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed during independent BR work.');};
  try{
@@ -8038,7 +8039,7 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
    onPublished:async(journal,onProgress)=>{check();return runBACompletionOrder({projectId,requestId:'auto:'+journal.fingerprint,automatic:true,publishedJournal:journal,onProgress});},
    ai:async(prompt,maxChars,options)=>{check();const target=await activeAiTarget();check();return aiAnswer(target,prompt,maxChars,{...options,diagnosticRole:'business-analyst',diagnostics:false});}
   });
- }finally{if(!overviewOnly&&!publishedRootsOnly)baIndependentWorkspaceRequests.delete(projectId);}
+ }finally{if(opensSession)baIndependentWorkspaceRequests.delete(projectId);}
 }
 
 async function handleDashboardMessage(msg){
@@ -11596,6 +11597,7 @@ async function handleDashboardMessage(msg){
          const groupProgress=async(phase,message,deleted=0,total=0)=>{if(grouped)await dashboard?.webview.postMessage({type:'brDeletionProgress',projectId,target:'br-group',phase,message,deleted,total});};
          let groupFinished=false;
          try{
+           if(grouped)await recordStartupDiagnostic({stage:'ba-group-deletion',tool:'Jira',projectId,status:'started',detail:'Batch deletion requested.'}).catch(()=>{});
            requireOpened();requireOnline();
            if(!projectId||msg.projectId!==projectId)throw Error('Project changed. Reopen the Jira-only Business Requirement.');
            const selections=grouped?msg.entries:[{brId:msg.brId,jiraKey:msg.jiraKey}];
@@ -11682,14 +11684,16 @@ async function handleDashboardMessage(msg){
            completed++;deletedBefore+=plan.rows.length;
            }
            groupFinished=true;await groupProgress('completed','All selected Jira BRs deleted.',total,total);
+           if(grouped)await recordStartupDiagnostic({stage:'ba-group-deletion',tool:'Jira',projectId,status:'complete',detail:completed+' BR(s) deleted; '+total+' Jira item(s).'}).catch(()=>{});
            await notice(completed+' Jira BR(s) deleted: '+total+' verified Epic/descendant issues. Confluence and unrelated Jira items were preserved.');
            if(activeProject?.id===projectId)await refreshDashboard();
          }catch(error){
            groupFinished=true;await groupProgress('failed',String(error.message||error));
+           if(grouped)await recordStartupDiagnostic({stage:'ba-group-deletion',tool:'Jira',projectId,status:'failed',detail:String(error.message||error).slice(0,350)}).catch(()=>{});
            report('Jira Creator/Reporter BR deletion failed: '+String(error.message||error));
            await dashboard?.webview.postMessage({type:'jiraOnlyBRDeletionError',projectId,message:String(error.message||error).slice(0,450)});
            await notice('Jira BR deletion blocked: '+String(error.message||error).slice(0,350),true);
-         }finally{remoteBRDeletionBusy=false;if(!groupFinished)await groupProgress('cancelled','BR group deletion cancelled.');}
+         }finally{remoteBRDeletionBusy=false;if(!groupFinished){await groupProgress('cancelled','BR group deletion cancelled.');if(grouped)await recordStartupDiagnostic({stage:'ba-group-deletion',tool:'Jira',projectId,status:'cancelled',detail:'Deletion confirmation cancelled.'}).catch(()=>{});}}
          break;
        }
        case 'recoverJiraOnlyBR':{
@@ -14624,7 +14628,11 @@ async function handleDashboardMessage(msg){
     if(['architectPublishLocalStack','architectSaveStack','architectResetStack','architectTestStack','architectApproveStack','architectApproveCustomStack'].includes(msg.command))await dashboard?.webview.postMessage({type:'architectStackError',projectId:activeProject?.id,command:msg.command,logAvailable:true,logKind:architectLogKinds[msg.command],logCount:architectErrorLogs.count(activeProject?.id),failedStep:/local preview port is occupied/i.test(String(e.message||''))?'server':undefined,message:architectErrorLogs.redact(e.message)});
     if(['architectCheckStackUpdates','architectPullStackUpdates'].includes(msg.command))await dashboard?.webview.postMessage({type:'architectCatalogAction',projectId:activeProject?.id,success:false,logAvailable:true,logKind:'catalog',logCount:architectErrorLogs.count(activeProject?.id),message:architectErrorLogs.redact(e.message)});
     if(['architectRunServer','architectStopServer','architectServerStatus'].includes(msg.command))await dashboard?.webview.postMessage({type:'architectServerError',projectId:activeProject?.id,command:msg.command,logAvailable:true,logCount:architectErrorLogs.count(activeProject?.id),message:architectErrorLogs.redact(e.message)});
-    if(msg.command==='deleteBREverywhere')await dashboard?.webview.postMessage({type:'brDeletionProgress',projectId:activeProject?.id,phase:'failed',message:'Deletion stopped: '+String(e.message||e).slice(0,450),deleted:0,total:0});
+    if(['deleteBREverywhere','deleteJiraOnlyBRGroup'].includes(msg.command)){
+      const projectId=msg.projectId||activeProject?.id;
+      await dashboard?.webview.postMessage({type:'brDeletionProgress',projectId,phase:'failed',message:'Deletion stopped: '+String(e.message||e).slice(0,450),deleted:0,total:0});
+      await recordStartupDiagnostic({stage:'ba-group-deletion',tool:'BR deletion',projectId,status:'failed',detail:String(e.message||e).slice(0,350)}).catch(()=>{});
+    }
     if(['developerBrRun','developerBrPreviewDraft'].includes(msg.command))await dashboard?.webview.postMessage({type:'developerBrFailed',projectId:activeProject?.id,brId:msg.brId,stage:'failed',message:e.message});
     if(['developerBrRetryLocal','developerBrStartServer','developerBrStop','developerBrOpenPreview'].includes(msg.command))await dashboard?.webview.postMessage({type:'developerBrActionError',projectId:activeProject?.id,brId:msg.brId||developerBrLast?.brId||'',message:e.message});
     if(msg.command==='devCopilotStart')await dashboard?.webview.postMessage({type:'devCopilotStartError',projectId:activeProject?.id,key:msg.key,message:e.message});
