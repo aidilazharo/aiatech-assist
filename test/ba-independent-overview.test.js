@@ -121,7 +121,7 @@ test('completed document routes to verified Jira deletion, never draft-only arch
 test('shared visibility is hidden by default, owner may change published set only',()=>{
  const {canViewCycle}=require('../src/ba-independent-cycle-workspace');
  const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
- const state={ownerId:'me',createdBy:'me',requirements:[],publicationJournal:{items:[{status:'confirmed'}],assignments:[]}};
+ const state={ownerId:'me',createdBy:'me',history:[],requirements:[],publicationJournal:{items:[{status:'confirmed'}],assignments:[]}};
  assert.equal(canViewCycle(state,'me'),true);
  assert.equal(canViewCycle(state,'other'),false);
  assert.throws(()=>change(state,'other','set-visibility',{visibility:'show'}),/owner/);

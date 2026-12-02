@@ -9433,7 +9433,10 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          return true;
         };
         try{
-          if(openingOffline){if(await cachedDetails())break;throw Error('No synchronized issue details yet. Connect and open this ticket once.');}
+          if(openingOffline)throw Error('Connect online to verify shared BR visibility.');
+          const hidden=await sharedBRVisibility(config,token),entry=hidden.find(item=>item.key===key);
+          if(entry){const me=await requestJson(baseAtlassian(config)+'/rest/api/3/myself',{token,basicEmail:config.get('jira.email')});if(msg.roleId!=='business-analyst'||entry.ownerId!==me?.accountId)throw Error('Business Requirement is hidden by its owner.');}
+          else await require('../../jira-completion-order').assertVisible(config,token,key);
           const [issue,editMeta]=await Promise.all([
            jiraReadIssueAllFields(config,token,key),
            jiraIssueFieldMetadata(config,token,{key}).then(fields=>({fields})).catch(error=>({message:String(error.message||error).slice(0,350)}))
@@ -9454,7 +9457,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           }
         }catch(error){
          if(!current())break;
-         if(isConnectivityFailure(error)&&await cachedDetails())break;
+         // Do not reveal old cached issue data when shared visibility cannot be checked.
          await dashboard?.webview.postMessage({type:'roleJiraIssueDetailsError',projectId,key,requestId:msg.requestId,message:String(error.message||error).slice(0,500)});
         }
         break;
@@ -9465,6 +9468,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
         if(!token)throw Error('Connect Jira before editing its issues.');
         try{
+          await require('../../jira-completion-order').assertVisible(config,token,key);
           const register=await brWorkflow.load(registry,projectId);
           const managed=Object.entries(register.synced||{}).find(([,item])=>item?.key===key);
           const before=await jiraReadIssue(config,token,key);
@@ -9514,6 +9518,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          if(sameRoleProject())await dashboard?.webview.postMessage({type:'roleJiraIssues',projectId,requestId,...value,items:order.project(rows,{complete:!value.incomplete}).filter(row=>!row.brHidden),...(cache?{cached:true,cacheAge:cache.age}: {})});
         };
         if(openingOffline)throw Error('Connect online to verify shared BR visibility.');
+        // Shared visibility is live: do not render a stale role register or cached task list.
+        cached=null;
         if(cached&&(!msg.force||openingOffline)){
          // Do not short-circuit automatic repair with a fresh but structurally blocked cache.
          const repairNeeded=cached.value.incomplete||(cached.value.items||[]).some(row=>(row.completionBlockers||[]).some(reason=>!/^(Prerequisites must be completed: )/.test(reason)))||(cached.value.brSyncWarnings||[]).some(w=>/snapshot read|completion.order|traceability/i.test(w));
