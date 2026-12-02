@@ -21,9 +21,20 @@ test('blocked prerequisite includes order, status, role and optional assignee',(
 test('owned and available UI/UX work share the same prerequisite gate',()=>{
  const select=source.slice(source.indexOf('function renderUxTickets('),source.indexOf('function loadUxDrafts('));
  assert.match(select,/scoped\.some\(item=>uxTicketState\(item\)!=='Completed'&&\(item\.completionBlocked!==false/);
- assert.match(select,/option\.disabled=blocked&&!completed/);
+ assert.match(select,/option\.disabled=!eligible&&!active/);
  const host=fs.readFileSync(path.join(root,'src/lib/runtime/extension-runtime.js'),'utf8');
  const generation=host.slice(host.indexOf("case 'uxPipelineGenerate':"),host.indexOf("case 'uxPublishFrontend':"));
  assert.ok(generation.indexOf('order.liveRows(config,token)')<generation.indexOf('claim:true'));
  assert.match(generation,/jiraMove\(config,token,entry\.key,exact\[0\]\.id/);
+});
+
+test('UI/UX BR discovery lists Jira-only Epics and identifies duplicate BR numbers without treating them as ready',()=>{
+ const start=source.indexOf('function uxBrCandidates('),end=source.indexOf('function renderUxTickets(',start);
+ const list=vm.runInNewContext(source.slice(start,end)+'\nuxBrCandidates');
+ const rows=[{key:'TC-1',type:'Epic',summary:'BR-020: Audit history'},{key:'TC-2',type:'Epic',summary:'BR-019: Access'},{key:'TC-3',type:'Task',summary:'BR-018: Task'},{key:'OTHER-1',type:'Epic',summary:'BR-017: Other'},{key:'TC-4',type:'Epic',summary:'BR-020: Duplicate'}];
+ const result=list(rows,{brs:[]},'TC');
+ assert.equal(result.length,3);assert.equal(result[0].br.id,'BR-019');
+ assert.equal(result[1].duplicate,true);assert.equal(result[2].duplicate,true);
+ assert.match(source,/Jira BR exists; verified publication mapping required/);
+ assert.match(source,/No ready Business Requirements/);
 });

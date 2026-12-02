@@ -3655,39 +3655,56 @@ function renderUxTicketMenu(){
   const item=document.createElement('div'),button=document.createElement('button');button.type='button';button.className='secondary';button.disabled=option.disabled;
   Object.assign(button.style,{width:'100%',display:'flex',alignItems:'center',gap:'8px',textAlign:'left',padding:'7px 8px',margin:'0',border:'0',background:'transparent'});
   content(button,option);
+  button.title=option.title||'';if(option.disabled&&option.title)button.setAttribute('aria-label',(option.dataset.label||option.textContent)+': '+option.title);
   button.addEventListener('click',()=>{if(option.disabled||picker.disabled)return;picker.value=option.value;list.hidden=true;trigger.setAttribute('aria-expanded','false');trigger.focus();picker.dispatchEvent(new Event('change'));});
   item.append(button);
   list.append(item);
  }
  if(picker.disabled){list.hidden=true;trigger.setAttribute('aria-expanded','false');}
 }
+// Discovery is separate from execution eligibility. Jira-only Epics may be
+// listed without fabricating local approvals or claiming another role's tasks.
+function uxBrCandidates(rows,register,projectKey){
+ const byId=new Map((register?.brs||[]).map(br=>[br.id,br]));
+ const prefix=String(projectKey||'').toUpperCase(),found=[];
+ for(const root of rows||[]){
+  if(!/^(epic)$/i.test(String(root.type||root.issueType||''))||!prefix||!String(root.key||'').startsWith(prefix+'-'))continue;
+  const id=root.brRoot?root.brId:/^\s*(BR-\d{1,8})(?:\s|[:·.\-–—]|$)/i.exec(String(root.summary||''))?.[1]?.toUpperCase();
+  if(!id)continue;
+  const br=byId.get(id)||{id,title:root.summary||id};
+  found.push({br,root});
+ }
+ const counts=new Map();for(const {br} of found)counts.set(br.id,(counts.get(br.id)||0)+1);
+ return found.map(entry=>({...entry,duplicate:counts.get(entry.br.id)>1})).sort((a,b)=>a.br.id.localeCompare(b.br.id,undefined,{numeric:true})||a.root.key.localeCompare(b.root.key));
+}
 function renderUxTickets(rows){
  const picker=$('uxSelectedTicket'),previous=uxSelectedKey,mine=rows.filter(item=>item.mine&&item.taskRole==='ux-designer'),available=rows.filter(item=>item.unassigned&&item.taskRole==='ux-designer');
  picker.replaceChildren();const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Select a Business Requirement';picker.append(placeholder);
- const ready=[];
- for(const br of (roleBrState?.brs||[])){
-  const root=rows.find(item=>item.brRoot&&item.brId===br.id);
+ const ready=[],blockedReasons=new Set();
+ const candidatesBR=uxBrCandidates(rows,roleBrState,projectConnectionsSnapshot.jira?.key);
+ for(const {br,root,duplicate} of candidatesBR){
   const tasks=mine.filter(item=>item.brId===br.id);
-  const scope=root?.roleScopes?.['ux-designer'];
-  if(!root||(!tasks.length&&!scope?.mine&&!available.some(item=>item.brId===br.id)))continue;
+  const scope=root.roleScopes?.['ux-designer'];
   const candidates=tasks.concat(available.filter(item=>item.brId===br.id));
   const scoped=Array.isArray(scope?.keys)?scope.keys.map(key=>rows.find(item=>item.key===key)).filter(Boolean):candidates;
   const verified=!!scope?.count&&(scope.mine||scope.available)&&scoped.length===scope.count&&scoped.every(item=>item.roleMappingVerified!==false&&item.publishedSnapshotReady!==false&&(item.mine||item.unassigned));
   const completed=verified&&scoped.every(item=>uxTicketState(item)==='Completed');
   const blocked=!verified||scoped.some(item=>uxTicketState(item)!=='Completed'&&(item.completionBlocked!==false&&!roleBrInternalWait(item,scoped)||uxTicketState(item)==='Cancelled'));
   const active=uxPipelineBusy&&previous===root.key;
-  if(!active&&(roleJiraIncomplete||completed||blocked||!roleBrAvailable(root,'ux-designer',rows)))continue;
-  const state=completed?'Completed':blocked?'Blocked':scoped.some(item=>uxTicketState(item)==='In Progress')||active?'In Progress':'Ready';
+  const eligible=!duplicate&&!roleJiraIncomplete&&root.brRoot&&verified&&!blocked&&!completed&&roleBrAvailable(root,'ux-designer',rows);
+  const reason=duplicate?'Duplicate BR identity; review Jira Epics':roleJiraIncomplete?'Jira inventory incomplete; refresh project':!root.brRoot?'Jira BR exists; verified publication mapping required':!scope?.count?'No verified UI/UX role tasks for this BR':completed?'UI/UX tasks completed':!verified?'UI/UX task ownership or mapping requires verification':blocked?'Waiting for prerequisite tasks or cancelled work':!eligible?'No ready UI/UX tasks':'';
+  if(reason&&!active)blockedReasons.add(reason);
+  const state=completed?'Completed':!eligible&&!active?'Blocked':scoped.some(item=>uxTicketState(item)==='In Progress')||active?'In Progress':'Ready';
   const option=document.createElement('option');option.value=root.key;
   const label=br.id+' · '+String(br.approvedContent?.title||br.title||'Untitled requirement').replace(/^BR-\d+\s*(?:[·:–—-]\s*)?/i,'');
   option.textContent=label;option.dataset.label=label;option.dataset.state=state;
   const prerequisites=uxPrerequisiteText(scoped,rows);
-  option.title=prerequisites.join('\n')||(!verified?'UI/UX assignment or published BR mapping incomplete':'');
-  option.disabled=blocked&&!completed&&!active;picker.append(option);if(!option.disabled)ready.push(root);
+  option.title=[reason,...prerequisites].filter(Boolean).join('\n');
+  option.disabled=!eligible&&!active;picker.append(option);if(!option.disabled)ready.push(root);
  }
- if(!ready.length)placeholder.textContent='No available Business Requirements';
+ if(!ready.length)placeholder.textContent=candidatesBR.length?'No ready Business Requirements ('+candidatesBR.length+' found)':'No Business Requirements found';
  uxSelectedKey=ready.some(item=>item.key===previous)?previous:(ready.find(item=>picker.options&&Array.from(picker.options).some(o=>o.value===item.key&&o.dataset.state!=='Completed'))||ready[0])?.key||'';picker.value=uxSelectedKey;
- if(!uxSelectedKey){uxPipeline=null;uxDrafts={wireframe:null,mockup:null};setUxStatus(developerBrSyncWarnings.length?developerBrSyncWarnings.join(' · '):mine.length?'Assigned UI/UX tasks found. Review prerequisites or refresh Jira.':available.length?'Available UI/UX tasks will be assigned when generation starts, once prerequisites are ready.':'No eligible UI/UX tasks found in this project.');$('uxDesignVersionInfo').replaceChildren();$('uxReferenceInfo').textContent='';$('uxReferencePreview').replaceChildren();$('uxReferencePreview').classList.add('hidden');$('uxDesignFramework').value=uxFramework||'';showUxBuilder();renderUxActions();send('uxFrameworkRead',{key:''});return;}
+ if(!uxSelectedKey){uxPipeline=null;uxDrafts={wireframe:null,mockup:null};setUxStatus(candidatesBR.length?candidatesBR.length+' Jira BR(s) found; '+[...blockedReasons].join(' · '):developerBrSyncWarnings.length?developerBrSyncWarnings.join(' · '):mine.length?'Assigned UI/UX tasks found. Review prerequisites or refresh Jira.':available.length?'Available UI/UX tasks will be assigned when generation starts, once prerequisites are ready.':'No eligible UI/UX tasks found in this project.');$('uxDesignVersionInfo').replaceChildren();$('uxReferenceInfo').textContent='';$('uxReferencePreview').replaceChildren();$('uxReferencePreview').classList.add('hidden');$('uxDesignFramework').value=uxFramework||'';showUxBuilder();renderUxActions();send('uxFrameworkRead',{key:''});return;}
  if(previous!==uxSelectedKey){uxPipeline=null;uxReferenceAvailable=false;uxDrafts={wireframe:null,mockup:null};uxFramework='';$('uxDesignFramework').value=uxFramework;showUxBuilder();}
  renderUxActions();loadUxDrafts();
 }
