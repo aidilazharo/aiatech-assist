@@ -254,5 +254,39 @@ test('verified history or exact child mapping can establish a missing local Epic
  assert.equal((await deletion.preflight(opts)).independentLocal,true);
  assert.equal((await deletion.preflight({...opts,register:{...reg,completedIndex:[],synced:{[brId+'/story']:{key:'TC-835'}}}})).independentLocal,true);
  await assert.rejects(deletion.preflight({...opts,register:{...reg,completedIndex:[]}}),/missing with no verified child mapping/);
- await assert.rejects(deletion.preflight({...opts,register:{...reg,synced:{[brId]:{key:'TC-999'}}}}),/TC-999/);
+ const distinct=await deletion.preflight({...opts,register:{...reg,synced:{[brId]:{key:'TC-999'}}}});
+ assert.equal(distinct.independentDistinct,true);assert.ok(!distinct.independentLocal);
+});
+
+test('same BR number with disjoint local Epic deletes only the independently verified Jira publication',async t=>{
+ const h=harness(),keys=new Set(h.map.keys()),scope={actor:h.actor,epicKey,keys};
+ h.map.set('TC-893',issue('TC-893','','Epic'));
+ h.map.set('TC-894',issue('TC-894','TC-893','Story'));
+ const reg={...register(),brs:[{id:brId}],synced:{[brId]:{key:'TC-893'},[brId+'/story']:{key:'TC-894'}}};
+ const opts={register:reg,brId,epicKey,projectId,config,token:'token',request:h.request,read:h.read,verifiedScope:scope};
+ const p=await deletion.preflight(opts);
+ assert.equal(p.independentDistinct,true);assert.ok(!p.independentLocal);
+ assert.match(deletion.preview(p).detail,/entire local BR register is preserved/);
+ assert.ok(!p.rows.some(row=>row.key==='TC-893'||row.key==='TC-894'));
+ await assert.rejects(deletion.preflight({...opts,register:{...reg,synced:{...reg.synced,[brId+'/overlap']:{key:'TC-835'}}}}),/overlapping/);
+ await assert.rejects(deletion.preflight({...opts,register:{...reg,pending:{[brId+'/pending']:{}}}}),/unresolved/);
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-distinct-epic-'));
+ t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+ const registry={fileFor:()=>path.join(dir,'project.json')},job=deletion.createJob(p);
+ await deletion.saveJobs(registry,projectId,{schema:1,jobs:[job]});
+ const original=JSON.stringify(reg);
+ const execute={registry,projectId,job,config,token:'token',request:h.request,read:h.read,loadRegister:async()=>reg,finalize:async saved=>assert.equal(saved.independentDistinct,true)};
+ await assert.rejects(deletion.execute(execute),/Fresh verified independent publication scope/);
+ const result=await deletion.execute({...execute,verifiedScope:scope});
+ assert.equal(result.status,'completed');
+ assert.deepEqual(h.deleted,['TC-837','TC-836','TC-835','TC-834']);
+ assert.ok(h.map.has('TC-893')&&h.map.has('TC-894'));
+ assert.equal(JSON.stringify(reg),original);
+});
+test('host finalization does not tombstone a disjoint local Epic with the same BR number',()=>{
+ const host=source(path.join(root,'src/lib/runtime/extension-runtime.js'),'utf8');
+ const start=host.indexOf('if(savedPlan.independentDistinct){'),end=host.indexOf('if(savedPlan.independentLocal){',start);
+ assert.ok(start>=0&&end>start);
+ assert.match(host.slice(start,end),/expectedRevision=current.revision;\s*return;/);
+ assert.doesNotMatch(host.slice(start,end),/brWorkflow\.write|forceDeleteBusinessRequirements|deletedRequirements\.push/);
 });

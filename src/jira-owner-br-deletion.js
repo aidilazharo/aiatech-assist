@@ -38,6 +38,25 @@ function assertNotLocallyOwned(register,id,keys,verifiedScope=null){
   const historic=[...(register.completedIndex||[]),...(register.completedCycles||[]).flatMap(c=>c.requirements||[])].filter(row=>row.id===id);
   const roots=new Set([register.synced?.[id]?.key,...historic.map(row=>row.jiraKey),...historic.flatMap(row=>(row.jiraIssues||[]).filter(item=>item.path===id).map(item=>item.key))].filter(Boolean));
   const mappedChild=[...Object.entries(register.synced||{}),...Object.entries(register.roleTaskMappings||{})].some(([p,row])=>p.startsWith(id+'/')&&row?.key&&verifiedScope.keys.has(row.key));
+  // BR numbers can be reused by independent documents. When the active local
+  // mapping belongs to a different Epic, delete only the verified remote
+  // publication and preserve the entire local register, including its audit.
+  const activeRoot=register.synced?.[id]?.key;
+  const distinct=activeRoot?activeRoot!==verifiedScope.epicKey:roots.size>0&&!roots.has(verifiedScope.epicKey);
+  if(distinct){
+   const scope=new Set(keys);
+   if(!verifiedScope.keys.has(verifiedScope.epicKey)||keys.some(key=>!verifiedScope.keys.has(key)))
+    throw Error('Local BR does not match the verified independent publication scope: '+id+' / '+verifiedScope.epicKey+'; unverified Jira children.');
+   const refs=[...Object.entries(register.synced||{}),...Object.entries(register.roleTaskMappings||{}),...Object.entries(register.pending||{}),...Object.entries(register.roleTaskPending||{})];
+   if(refs.some(([p,row])=>scope.has(row?.key)||((p===id||p.startsWith(id+'/'))&&(!row?.key))))
+    throw Error('Local BR does not match the verified independent publication scope: '+id+' / '+verifiedScope.epicKey+'; overlapping or unresolved local mappings.');
+   if(Object.keys(register.pending||{}).some(p=>belongs(p,id))||Object.keys(register.roleTaskPending||{}).some(p=>belongs(p,id)))
+    throw Error('Pending local BR operations must be reconciled before independent deletion.');
+   const histories=[...(register.completedIndex||[]),...(register.completedCycles||[]).flatMap(c=>c.requirements||[]),...(register.deletedRequirements||[])];
+   if(histories.some(row=>row.id!==id&&(scope.has(row.jiraKey)||scope.has(row.epicKey)||(row.jiraIssues||[]).some(item=>scope.has(item.key)))))
+    throw Error('Verified publication overlaps another local BR history.');
+   return 'independent-distinct';
+  }
   if([...roots].some(key=>key!==verifiedScope.epicKey)||(!roots.size&&!mappedChild))
    throw Error('Local BR does not match the verified independent publication scope: '+id+' / '+verifiedScope.epicKey+'; local Epic mapping '+([...roots].join(', ')||'missing with no verified child mapping')+'.');
   const outside=keys.filter(key=>!verifiedScope.keys.has(key));
@@ -184,10 +203,10 @@ async function preflight({register,brId,epicKey,projectId,config,token,request=r
    rows.unshift({key:missing,parentKey:'',depth:1,absent404:true,summary:missing,status:'Unavailable (404)'});
   }
  }
- assertNotLocallyOwned(register,id,rows.map(r=>r.key),verifiedScope);
+ const localMode=assertNotLocallyOwned(register,id,rows.map(r=>r.key),verifiedScope);
  const plan={schema:1,kind:'creator-reporter-jira-only-br',projectId,brId:id,epicKey:key,
   projectKey:project,site:identity.site,actorId:identity.accountId,eligibility:eligible,
-  registerRevision:register.revision,rows,createdAt:now(),...(local&&verifiedScope?{independentLocal:true}:{})};
+  registerRevision:register.revision,rows,createdAt:now(),...(localMode==='independent-distinct'?{independentDistinct:true}:local&&verifiedScope?{independentLocal:true}:{})};
  plan.fingerprint=sha({projectId,id,key,actorId:identity.accountId,rows:rows.map(r=>[r.key,r.parentKey,r.issueId,r.fingerprint,r.updated])});
  return plan;
 }
@@ -201,7 +220,7 @@ function preview(plan,job){
   'Epic: '+plan.epicKey,'Verified matching Jira field: '+plan.eligibility.match,
   'Signed-in Atlassian Account ID: '+plan.actorId,
   'Jira issues: '+plan.rows.length+' (remaining: '+pending+')',
-  plan.independentLocal?'The exact local BR register entry will be removed; original uploaded documents and Confluence pages are preserved.':'Original local BR documents and Confluence pages are NOT deleted in this operation.',
+  plan.independentDistinct?'A different local Epic uses this BR number. The entire local BR register is preserved; only the selected verified Jira publication is deleted.':plan.independentLocal?'The exact local BR register entry will be removed; original uploaded documents and Confluence pages are preserved.':'Original local BR documents and Confluence pages are NOT deleted in this operation.',
   'Epic descendants are ordered deepest-first. The full list below is authoritative.',
   '',
   '| Key | Type | Summary | Parent | Status |',
@@ -211,7 +230,7 @@ function preview(plan,job){
  const sample=plan.rows.slice(0,8).map(x=>x.key).join(', ');
  const summary=['DELETE JIRA-ONLY BR — PERMANENT AND IRREVERSIBLE',
   'BR: '+plan.brId+' · Epic: '+plan.epicKey,
-  plan.independentLocal&&plan.eligibility.match.startsWith('Verified publication')?'Verified publication owner; Jira issues are unavailable.':'Verified on Epic: '+plan.eligibility.match+' account ID matches your signed-in Jira account.',
+  (plan.independentLocal||plan.independentDistinct)&&plan.eligibility.match.startsWith('Verified publication')?'Verified publication owner; Jira issues are unavailable.':'Verified on Epic: '+plan.eligibility.match+' account ID matches your signed-in Jira account.',
   'Jira issues: '+plan.rows.length+' ('+pending+' remaining).',
   'First keys: '+sample+(plan.rows.length>8?' … +'+(plan.rows.length-8)+' more':''),
   'Every parent/child relationship is checked before deletion.',
@@ -270,9 +289,10 @@ async function execute({registry,projectId,job,config,token,loadRegister,finaliz
    throw Error('Jira account or project changed since deletion approval.');
   const current=await loadRegister();
   if(current.revision!==plan.registerRevision)throw Error('Local BR register changed. Review the deletion again.');
-  if(plan.independentLocal&&(!verifiedScope||verifiedScope.actor!==identity.accountId||verifiedScope.epicKey!==plan.epicKey||plan.rows.some(row=>!verifiedScope.keys.has(row.key))))
+  if((plan.independentLocal||plan.independentDistinct)&&(!verifiedScope||verifiedScope.actor!==identity.accountId||verifiedScope.epicKey!==plan.epicKey||plan.rows.some(row=>!verifiedScope.keys.has(row.key))))
    throw Error('Fresh verified independent publication scope required to resume deletion.');
-  assertNotLocallyOwned(current,plan.brId,plan.rows.map(r=>r.key),plan.independentLocal?verifiedScope:null);
+  const mode=assertNotLocallyOwned(current,plan.brId,plan.rows.map(r=>r.key),(plan.independentLocal||plan.independentDistinct)?verifiedScope:null);
+  if(!!plan.independentDistinct!==(mode==='independent-distinct'))throw Error('Local BR publication identity changed since preview. Review the deletion again.');
   const epic=await readOrAbsent(()=>read(config,token,plan.epicKey,request),plan.epicKey);
   if(epic)assertEpic(epic,plan.epicKey,plan.projectKey,plan.brId,identity.accountId);
   return {...identity,epicVisible:!!epic};

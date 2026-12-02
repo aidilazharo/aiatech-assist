@@ -11930,6 +11930,13 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
                const current=await brWorkflow.load(registry,projectId);
                if(current.revision!==savedPlan.registerRevision)
                  throw Error('Local BR register changed; Jira deletion finished but local audit needs review.');
+               if(savedPlan.independentDistinct){
+                 // BR numbers are document-local. The selected publication is
+                 // disjoint from the active local Epic. Its durable deletion
+                 // job is the audit; never tombstone or mutate the other BR.
+                 expectedRevision=current.revision;
+                 return;
+               }
                if(savedPlan.independentLocal){
                  // The independent publication has a matching local mirror. Retire
                  // it only after the exact verified Jira scope has been deleted.
