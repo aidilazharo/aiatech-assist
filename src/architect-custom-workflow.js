@@ -140,7 +140,8 @@ async function installAndRun(root,{expectedSha='',relative,previewUrl='',onProgr
   const fullStackPair=fullStack.detectPair(after);
   const hasBackendEnv=fullStackPair ? await fullStack.hasEnvironment(key,fullStackPair.backend) : false;
   let runMode=fullStack.modeForPair(fullStackPair,hasBackendEnv,fullStackMode);
-  let backendFallback=false;
+  let backendFallback=fullStackMode==='auto'&&!!fullStackPair&&runMode==='preview';
+  if(backendFallback)await report(55,4,'Live backend configuration missing; preparing isolated mock API and synthetic database.');
   await report(56,4,runMode==='live'?'4/6 Checking existing frontend and backend dependencies…':'4/6 Checking existing application dependencies…');
   const inspected=await driver.inspectScripts(key);
   const dependencyTarget=inspected.targets.find(x=>x.relative===chosen.relative&&x.kind===chosen.kind);
@@ -194,10 +195,10 @@ async function installAndRun(root,{expectedSha='',relative,previewUrl='',onProgr
   if(analysis.modelReview)updated.analysis.modelReview=analysis.modelReview;
   updated.branches=await repairs.branches(key,{driver});
   await report(100,6,runMode==='live'?'Real frontend, backend and PostgreSQL health verified.':'Frontend and mock API preview verified. All six steps complete; use Stop to terminate it.');
-  const runningUrl=runMode==='live'?result.frontendUrl:url;
+  const runningUrl=runMode==='live'?result.frontendUrl:(result.url||url);
   if(new URL(runningUrl).pathname!=='/' || !runningUrl)throw Error('Frontend URL verification failed; refusing to open an API endpoint.');
   return {...result,relative:chosen.relative,sha:updated.sha,running:true,url:runningUrl,frontendUrl:runningUrl,
-   apiUrl:runMode==='live'?result.apiUrl:new URL('/api/v1/health',url).toString(),branch,inspection:updated,mode:runMode,
+   apiUrl:runMode==='live'?result.apiUrl:new URL('/api/v1/health',runningUrl).toString(),branch,inspection:updated,mode:runMode,
    localChangesPreserved:dirty,backendFallback,
    message:runMode==='live'?result.message+' Local branch: '+branch+(dirty?' (uncommitted changes preserved).':'.'):
     'MOCK DATA ONLY · Vite frontend and simulated API running on '+branch+' at '+runningUrl+'. Synthetic database, not real PostgreSQL; external integrations unverified. No GitHub push.'+

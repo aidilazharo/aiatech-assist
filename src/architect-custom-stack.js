@@ -74,7 +74,7 @@ async function run(root,{sha,relative='',previewUrl,mock=false,mockDatabase=fals
  const selected=check.targets.find(t=>t.relative===relative);
  if(!selected||!selected.runnable)throw Error('Select a detected application with a dev, start or run command.');
  if(mock&&!selected.mockable)throw Error('Mock Preview is only supported for detected Vite applications.');
- const url=loopbackPreview(previewUrl||selected.previewUrl);
+ let url=loopbackPreview(previewUrl||selected.previewUrl);
  if(mock&&new URL(url).pathname!=='/')throw Error('Frontend Mock Preview must use the application root URL, not an API route.');
  const cwd=path.join(check.root,selected.relative);
  const existing=driver.localLogs();
@@ -86,6 +86,11 @@ async function run(root,{sha,relative='',previewUrl,mock=false,mockDatabase=fals
  if(!dependenciesVerified){
   await onProgress('Checking existing dependencies for '+(selected.relative||'repository root')+'…');
   await helper.ensureForTarget(root,target,{onProgress});
+ }
+ if(mock&&driver===developer){
+  const available=await bootstrapApi.chooseAvailablePreviewUrl(url);
+  if(available.changed)await onProgress('Preferred frontend port occupied; using '+available.url+' for frontend and synthetic API.');
+  url=available.url;
  }
  await onProgress('Starting '+selected.framework+' from '+(selected.relative||'repository root')+'…');
  let started=false;
