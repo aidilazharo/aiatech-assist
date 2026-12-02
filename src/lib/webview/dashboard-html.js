@@ -168,6 +168,7 @@ function html(webview,{resumeLibrary=false}={}){
       <button type="button" class="nav-item current" data-nav="overview"><span class="nav-icon">▦</span>Overview</button>
       <button type="button" class="nav-item" data-nav="sdlc-roles"><span class="nav-icon">◉</span>My Work</button>
       <button type="button" class="nav-item" data-nav="flow"><span class="nav-icon">↻</span>SDLC Workspace</button>
+      <button type="button" class="nav-item" data-nav="artifacts"><span class="nav-icon" aria-hidden="true">▣</span>Artifacts</button>
       <button type="button" class="nav-item" data-nav="library" id="navLibraryStudio" hidden aria-hidden="true" tabindex="-1"><span class="nav-icon">▤</span>Library Studio</button>
       <button id="headerModel" type="button" class="header-model-status sidebar-model-status inactive" aria-haspopup="dialog" aria-controls="modelPicker" title="Choose AI model"><span class="model-dot" aria-hidden="true"></span><span id="headerModelName">LLM</span><span id="headerModelState">Not active</span><span aria-hidden="true">⌄</span></button>
       <div id="workSkill" class="atgv-work-skill sidebar-skill" aria-label="SDLC Catalog role variant"><select id="workSkillSelect" class="atgv-work-skill-select" aria-label="Active role skill" disabled><option value="">Not loaded</option></select></div>
@@ -938,6 +939,15 @@ function html(webview,{resumeLibrary=false}={}){
       <details class="ux-preview-group" data-ux-artifact="handoff"><summary><span>Developer Handoff</span><span id="uxHandoffState" class="ux-preview-group-count"></span></summary><div class="ux-preview-group-body"><div id="uxDeveloperHandoff" class="ux-developer-handoff"></div></div></details>
       <div class="ux-preview-footer"><p class="muted">Delete Entire Design removes the saved design and preview artifacts for this Jira issue. Uploaded reference images and Jira records are retained.</p><button id="uxPreviewDeleteEntireDesign" type="button" class="secondary br-danger">Delete Entire Design</button></div>
     </section>
+  </main>
+  <main id="artifactsView" class="hidden work-container" aria-labelledby="projectArtifactsTitle">
+    <div class="section-title"><div><h1 id="projectArtifactsTitle">Artifacts</h1><p class="muted">Browse the current project's local references, generated files and evidence.</p></div><button id="projectArtifactsRefresh" type="button" class="secondary" title="Refresh artifacts" aria-label="Refresh artifacts">↻ Refresh</button></div>
+    <div class="form-grid"><div class="field"><label for="projectArtifactsSearch">Search artifacts</label><input type="search" id="projectArtifactsSearch" placeholder="Search file name or path"></div><div class="field"><label for="projectArtifactsCategory">Category</label><select id="projectArtifactsCategory"><option value="">All categories</option><option>Reference</option><option>Generated</option><option>Evidence</option><option>Role artifact</option><option>Context</option><option>Diagnostics</option></select></div></div>
+    <p id="projectArtifactsStatus" role="status" aria-live="polite" class="muted"></p>
+    <div class="jira-inventory-table-wrap"><table class="jira-inventory-table"><thead><tr><th>Artifact</th><th>Category</th><th>Size</th><th>Modified</th><th>Actions</th></tr></thead><tbody id="projectArtifactsRows"></tbody></table></div>
+    <div class="jira-inventory-pagination"><button id="projectArtifactsPrev" type="button" class="secondary">Previous</button><span id="projectArtifactsPage" class="muted"></span><button id="projectArtifactsNext" type="button" class="secondary">Next</button></div>
+    <section id="projectArtifactPreview" class="hidden"><div class="section-title"><h2 id="projectArtifactPreviewTitle">Preview</h2><button id="projectArtifactPreviewClose" type="button" class="secondary">Close</button></div><p id="projectArtifactPreviewStatus" class="muted" role="status"></p><img id="projectArtifactPreviewImage" class="hidden" alt="Artifact preview" style="max-width:100%;max-height:600px;object-fit:contain"><pre id="projectArtifactPreviewText" class="hidden" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:480px;overflow:auto"></pre></section>
+    <p class="muted">Local copies are reference material, not independent approvals. Private BR drafts remain in the authorized Business Requirements workflow.</p>
   </main>
   <main id="libraryView" class="hidden work-container" aria-labelledby="libraryPageTitle">
     <div class="page-kicker">SDLC CATALOG / CONTRIBUTION CENTER</div>
