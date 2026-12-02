@@ -47,7 +47,7 @@ async function bounded(work,signal,timeoutMs){
  try{return await Promise.race([Promise.resolve().then(()=>work(child.signal)),cancelled]);}
  finally{clearTimeout(timer);signal?.removeEventListener('abort',stop);child.abort();}
 }
-async function run({root,stage,identity,tasks,signal,work,progress=async()=>{},timeouts=TIMEOUTS}){
+async function run({root,stage,identity,tasks,signal,work,progress=async()=>{},timeouts=TIMEOUTS,allowIncomplete=false}){
  if(!/^[a-z-]+$/.test(stage)||!tasks.length||new Set(tasks.map(t=>t.id)).size!==tasks.length)throw Error('Invalid BR queue.');
  if(!Array.isArray(timeouts)||timeouts.length!==4||timeouts.some(t=>!Number.isFinite(t)||t<=0))throw Error('Invalid BR attempt budgets.');
  const dir=await directory(root),fingerprint=hash({stage,identity,tasks:tasks.map(t=>({id:t.id,input:t.input}))});
@@ -86,7 +86,7 @@ async function run({root,stage,identity,tasks,signal,work,progress=async()=>{},t
   }
  }
  const failed=state.items.filter(x=>x.status!=='completed');
- if(failed.length)throw Error('BR '+stage+' incomplete: '+failed.map(x=>x.label).join(', ')+'. Completed BR checkpoints retained. Resume to retry only unfinished items.');
- return state.items.map(x=>x.result);
+ if(failed.length&&!allowIncomplete)throw Error('BR '+stage+' incomplete: '+failed.map(x=>x.label).join(', ')+'. Completed BR checkpoints retained. Resume to retry only unfinished items.');
+ return state.items.map(x=>x.status==='completed'?x.result:undefined);
 }
 module.exports={run,sourceFiles,TIMEOUTS,hash};
