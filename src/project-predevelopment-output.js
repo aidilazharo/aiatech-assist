@@ -16,7 +16,8 @@ async function write(root,file,text){
  finally{await fs.rm(tmp,{force:true}).catch(()=>{});}
 }
 async function sourceBundle(root,dir,record){
- const normalized={...record,exists:true,status:'approved',designFramework:record.repositorySource?.hasDesign?'repository':record.designFramework,sourceStoryKey:record.sourceStoryKey||record.key};
+ const screens=(record.prototype?.screens||[]).map(screen=>({...screen,purpose:String(screen.purpose||'').slice(0,600)}));
+ const normalized={...record,exists:true,status:'approved',designFramework:record.repositorySource?.hasDesign?'repository':record.designFramework||'aia-qi',sourceStoryKey:record.sourceStoryKey||record.key,prototype:{...record.prototype,screens}};
  const generated=require('./ux-frontend-code').generate(normalized,normalized.sourceStoryKey);
  const sourceDir=path.join(dir,'revision-'+record.revisionNumber,'source'),manifestFile=path.join(sourceDir,'manifest.json');
  const expected=Object.entries(generated.files).sort(([a],[b])=>a.localeCompare(b)).map(([name,content])=>({name,sha256:digest(content)}));

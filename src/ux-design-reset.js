@@ -24,11 +24,12 @@ async function erase(root,key,expectedRevision){
   // Remove the shared approved prototype contribution before the workflow
   // record. Other tickets and externally published Git/Jira data stay intact.
   await projectUX.retract(root,id);
-  const preview=path.join(projectUX.folder(root),'preview-'+id+'.html');
   await require('./project-predevelopment-output').savePrototype(root,{...current,status:'rejected'});
-  await drafts.checkPath(root,preview);
-  const previewStat=await fs.lstat(preview).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
-  if(previewStat){if(!previewStat.isFile()||previewStat.isSymbolicLink())throw Error('Unsafe generated UI/UX preview.');await fs.unlink(preview);}
+  for(const dir of [projectUX.folder(root),path.join(path.resolve(root),'documents','project-prototype')]){
+   const preview=path.join(dir,'preview-'+id+'.html');await drafts.checkPath(root,preview);
+   const previewStat=await fs.lstat(preview).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
+   if(previewStat){if(!previewStat.isFile()||previewStat.isSymbolicLink())throw Error('Unsafe generated UI/UX preview.');await fs.unlink(preview);}
+  }
   // Deleting named generated assets only avoids removing reference images,
   // design framework selection, and unrelated developer evidence.
   for(const target of files)await fs.unlink(target);
