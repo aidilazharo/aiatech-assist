@@ -1544,8 +1544,26 @@ try:
         user_state = read_user_state()
         close_released_user_issues(user_state)
         reports = fetch_user_issues()
-        pending_release = any(isinstance(row, dict) and row.get('status') == 'PENDING_RELEASE' for row in user_state.values())
-        # Publish verified fixes before starting another issue so they can be closed promptly.
+        # Recover an interrupted push without indefinitely blocking unrelated issue repairs.
+        pending_release = False
+        pending_rows = [row for row in user_state.values() if isinstance(row, dict) and row.get('status') == 'PENDING_RELEASE']
+        released = official_release() if pending_rows else None
+        for row in pending_rows:
+            fix = row.get('commit', '')
+            if not isinstance(fix, str) or not re.fullmatch(r'[0-9a-f]{40}', fix):
+                log('USER_ISSUES: invalid pending fix reference; maintainer review required.')
+                continue
+            ancestry = capture('git', 'merge-base', '--is-ancestor', fix, ext_source, check=False)
+            if ancestry.returncode == 1:
+                row['status'] = 'ATTEMPTED'
+                save_user_state(user_state)
+                continue
+            if ancestry.returncode != 0:
+                log('USER_ISSUES: cannot verify pending fix ancestry; maintainer review required.')
+                continue
+            if not released or capture('git', 'merge-base', '--is-ancestor', fix, released[1], check=False).returncode != 0:
+                pending_release = True
+        # Publish verified fixes first; a closure permission error must not block unrelated issues.
         selected = None if pending_release else choose_user_group(reports, user_state)
         if pending_release:
             log('USER_ISSUES: verified fixes awaiting release; prioritizing package publication.')
