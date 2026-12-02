@@ -11226,6 +11226,25 @@ function paintIndependentBRProgress(){
  if(steps){steps.setAttribute('aria-busy',String(running));for(const [i,step] of [...steps.querySelectorAll('[data-ba-auto-stage]')].entries()){if(i===activeStage)step.dataset.state=running?'running':'manual';}}
  const panel=root.querySelector('.atgv-independent-progress-panel');
  if(panel)panel.hidden=!working;
+ // Display the durable queue separately from verified Jira publication history.
+ const queue=progress?.brQueue;
+ let queueList=root.querySelector('.atgv-independent-br-queue');
+ if(working&&queue&&Array.isArray(queue.items)){
+  if(!queueList){
+   queueList=document.createElement('details');queueList.className='atgv-independent-br-queue';
+   queueList.open=true;const footer=root.querySelector('.atgv-independent-toolbar.ba-auto-footer');
+   if(footer)root.insertBefore(queueList,footer);else root.append(queueList);
+  }
+  const summary=document.createElement('summary');
+  summary.textContent=queue.completed.length+'/'+queue.total+' source BR units processed'+(Number.isFinite(queue.benchmarkMs)?' · benchmark '+Math.round(queue.benchmarkMs/1000)+'s':'');
+  const list=document.createElement('ul');list.setAttribute('aria-live','polite');
+  for(const item of queue.items){
+   const line=document.createElement('li');
+   line.textContent=item.label+' · '+({completed:'Completed',pending:'Pending',running:'Running',paused:'Paused',deferred:'Deferred',failed:'Needs attention'}[item.status]||item.status)+(item.attempts?' · attempt '+item.attempts:'')+(Number.isFinite(item.budgetMs)?' · budget '+Math.round(item.budgetMs/1000)+'s':'');
+   list.append(line);
+  }
+  queueList.replaceChildren(summary,list);
+ }else if(queueList)queueList.remove();
  const meter=root.querySelector('.atgv-independent-overall-progress');
  const label=root.querySelector('.atgv-independent-progress-label');
  const spinner=root.querySelector('.atgv-independent-spinner');
