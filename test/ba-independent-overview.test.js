@@ -119,16 +119,21 @@ test('completed document routes to verified Jira deletion, never draft-only arch
 });
 
 
-test('shared visibility is hidden by default, owner may change published set only',()=>{
+test('shared visibility is shown by default, owner may change published set only',()=>{
  const {canViewCycle}=require('../src/ba-independent-cycle-workspace');
  const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
  const state={ownerId:'me',createdBy:'me',history:[],requirements:[],publicationJournal:{items:[{status:'confirmed'}],assignments:[]}};
  assert.equal(canViewCycle(state,'me'),true);
- assert.equal(canViewCycle(state,'other'),false);
+ assert.equal(canViewCycle(state,'other'),true);
+ assert.equal(overviewRows([{pageId:'1',revision:1,state}], 'other')[0].visibility,'show');
  assert.throws(()=>change(state,'other','set-visibility',{visibility:'show'}),/owner/);
  const shown=change(state,'me','set-visibility',{visibility:'show'});
  assert.equal(canViewCycle(shown,'other'),true);
- assert.equal(change(shown,'me','set-visibility',{visibility:'hide'}).visibility,'hide');
+ const hidden=change(shown,'me','set-visibility',{visibility:'hide'});
+ assert.equal(hidden.visibility,'hide');
+ assert.equal(canViewCycle(hidden,'other'),false);
+ assert.equal(canViewCycle(hidden,'me'),true);
+ assert.equal(overviewRows([{pageId:'1',revision:1,state:hidden}], 'me')[0].visibility,'hide');
  assert.match(read('media/start.js'),/radio.name='br-visibility-'\+item.pageId/);
  assert.match(read('src/jira-completion-order.js'),/Business Requirement is hidden by its owner/);
 });

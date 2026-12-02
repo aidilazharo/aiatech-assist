@@ -11485,7 +11485,7 @@ function renderBAIndependentOverview(m){
   visibility.setAttribute('role','radiogroup');visibility.setAttribute('aria-label','Shared BR visibility — '+name);
   for(const mode of ['hide','show']){
    const label=document.createElement('label'),radio=document.createElement('input');radio.type='radio';radio.name='br-visibility-'+item.pageId;radio.value=mode;
-   radio.checked=(item.visibility==='show'?'show':'hide')===mode;radio.disabled=!item.mine||!!item.transfer||!completed;
+   radio.checked=(item.visibility==='hide'?'hide':'show')===mode;radio.disabled=!item.mine||!!item.transfer||!completed;
    label.append(radio,document.createTextNode(mode==='hide'?' Hide':' Show'));visibility.append(label);
    radio.addEventListener('click',event=>event.stopPropagation());
    radio.addEventListener('change',()=>{if(!radio.checked||radio.disabled||activeId!==m.projectId)return;for(const input of visibility.querySelectorAll('input'))input.disabled=true;send('baIndependentVisibility',{projectId:m.projectId,roleId:'business-analyst',pageId:item.pageId,id:item.id,revision:item.revision,visibility:mode});});
