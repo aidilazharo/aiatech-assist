@@ -48,6 +48,7 @@ const baProcessDiagnostics=require('../../ba-process-diagnostics');
 const projectDiagnosticArtifacts=require('../../project-artifacts');
 const baWorkingBr=require('../../ba-working-br');
 const baBrTextPipeline=require('../../ba-br-md-pipeline');
+const baBRQueue=require('../../ba-br-queue');
 const discoveryReview=require('../../discovery-review');
 const brWorkflow=require('../../br-workflow');
 const baSourceSelectionGuard=require('../../ba-source-selection-guard');
@@ -4854,7 +4855,41 @@ async function generateBusinessRequirements(options={}){
   (focused?'\nSELECTIVE UPDATE: Return ONLY these existing Business Requirements using their current titles. Do not create, remove, or revise unrelated requirements. Targets: '+JSON.stringify(activeRequirements.filter(x=>focused.includes(x.id)).map(x=>({id:x.id,title:x.title}))) : '')+
   (historic.length?'\nPREVIOUSLY COMPLETED BUSINESS REQUIREMENTS (READ ONLY): '+JSON.stringify(historic.slice(0,100))+'. These requirements belong to earlier published cycles. Do not regenerate, modify, remove, or return their IDs. For new independent source documents, return only genuinely new requirements. Overlap must be reconciled separately, not duplicated.':'');
  let proposed;
- if(mappedGroups.length>1&&!options.selective&&!options.regenerate){
+ if(automatic&&mappedGroups.length&&!options.selective&&!options.regenerate&&!options.autoResolve){
+  const tasks=[];
+  // Do not send other BRs' source documents to an individual generation request.
+  for(const [index,group] of mappedGroups.entries()){
+   check();
+   const texts=[];for(const ref of group.units)texts.push(await baBrTextPipeline.read(registry,projectId,ref));
+   const answers=baBrTextPipeline.mergeForDiscovery(group.units.map(ref=>ref.answers),group.units);
+   const prompt=brWorkflow.promptForGeneration(answers,[],[{name:group.sourceName+' / BR '+group.brIndex,excerpt:texts.join('')}])+
+    '\nSOURCE-SCOPED GENERATION: Return exactly ONE complete business requirement for this source group. Preserve all explicit business rules, acceptance criteria and dependencies. Do not invent approvals or policies. Return the required JSON hierarchy.'+
+    (historic.length?'\nHistorical BR identities are read-only and must not be reused: '+JSON.stringify(historic.slice(0,100)):'');
+   tasks.push({id:group.sourceDigest+':'+group.brIndex,label:'BR '+(index+1)+' · '+group.sourceName,input:baBRQueue.hash({prompt,skill:roleSkillPromptText,findings}),prompt});
+  }
+  const candidates=await require('../../developer-model-recovery').candidates(target,vscode);
+  const outputs=await baBRQueue.run({root:path.dirname(registry.fileFor(projectId)),stage:'generation',
+   identity:{epoch:register.importEpoch,source:register.importDigest,discovery:saved.revision,provider:target.kind,vendor:target.vendor},tasks,signal:options.signal,
+   progress:async state=>{
+    check();
+    await dashboard?.webview.postMessage({type:'baProgress',task:progressTask,percent:Math.floor(state.completed.length/state.total*100),
+     message:'Generated '+state.completed.length+'/'+state.total+' BRs. Completed: '+(state.completed.join('; ')||'None')+'. '+state.items.filter(row=>row.status==='running'||row.status==='deferred'||row.status==='failed').map(row=>row.label+' '+row.status+' (attempt '+row.attempts+')').join('; ')});
+    await dashboard?.webview.postMessage({type:'baBRQueueProgress',projectId,...state});
+   },
+   work:async(task,attempt)=>{
+    check();attempt.signal.throwIfAborted();
+    const model=candidates[attempt.modelOffset%candidates.length]||target;
+    const recovery=attempt.attempt>1?'\nRECOVERY: Return concise, valid JSON with every required field and one BR only.':'';
+    const generalize=attempt.generalize?'\nGENERALIZE unspecified implementation details; identify assumptions explicitly and preserve all source-stated business rules. Never fabricate facts, approvals or tests.':'';
+    const raw=await aiAnswer(model,task.prompt+roleSkillPromptText+findings+recovery+generalize,125000,{json:true,signal:attempt.signal,timeoutMs:attempt.timeoutMs,diagnostics:false});
+    check();attempt.signal.throwIfAborted();
+    const parsed=brWorkflow.parseGenerated(raw);
+    if(parsed.length!==1)throw Error('Expected exactly one validated BR from the selected source group.');
+    return parsed[0];
+   }
+  });
+  proposed=outputs;
+ }else if(mappedGroups.length>1&&!options.selective&&!options.regenerate){
   // Process source-backed groups sequentially; no fixed cap on the total BR count.
   proposed=[];
   for(const [index,group] of mappedGroups.entries()){
