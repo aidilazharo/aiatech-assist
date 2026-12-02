@@ -276,6 +276,96 @@ function validatePlan(rows,proposal,dependencies=[]){
  if(unresolved.length)throw Error('Circular Jira dependency or conflict with sequential task order: '+unresolved.slice(0,8).join(', '));
  return [...updates].map(([key,label])=>({key,label}));
 }
+
+// Recover only order labels whose position is established by the verified Jira scope.
+// Preserve existing qualified labels, dependencies, statuses and assignment metadata.
+function repairOrderPlan(rows){
+ const index=scopeIndex(rows),repairs=[];
+ for(const group of index.ordered){
+  if(group.error||group.rows.length>500)continue;
+  const proposed=new Map(),used=new Set(),missing=[];let unsafe=false;
+  for(const row of group.rows){
+   const scoped=labels(row),legacy=legacyLabels(row);
+   if(scoped.length>1||legacy.length>1){unsafe=true;break;}
+   const p=scoped.length?parse(scoped[0]):null;
+   if(scoped.length&&(!p||p.prefix!==group.prefix||legacy.length&&legacy[0]!==p.suffix)){unsafe=true;break;}
+   const label=p?scoped[0]:legacy.length?group.prefix+'-'+legacy[0]:'';
+   if(!label){missing.push(row);continue;}
+   if(used.has(label)){unsafe=true;break;}
+   used.add(label);
+   if(!p||legacy.length)proposed.set(row.key,label);
+  }
+  if(unsafe)continue;
+  // A sole missing slot in a contiguous phase is forced by the retained labels.
+  // An unlabeled aggregate root must close after its entire hierarchy.
+  if(missing.length===1){
+   const row=missing[0],positions=[...used].map(parse).sort((a,b)=>a.phase.localeCompare(b.phase)||a.number-b.number);
+   const gaps=[];let excessive=false;
+   if(positions.length){
+    const last=positions[positions.length-1];
+    for(let code=65;code<=last.phase.charCodeAt(0);code++){
+     const phase=String.fromCharCode(code),members=positions.filter(p=>p.phase===phase);
+     const max=members.length?members[members.length-1].number:1;
+     if(max>group.rows.length){excessive=true;break;}
+     for(let n=1;n<=max;n++)if(!used.has(group.prefix+'-'+phase+n))gaps.push(group.prefix+'-'+phase+n);
+    }
+    if(!excessive&&gaps.length===1)proposed.set(row.key,gaps[0]);
+    else if(!excessive&&!gaps.length&&row.key===group.root.key&&last.number<9999)proposed.set(row.key,group.prefix+'-'+last.phase+(last.number+1));
+   }else if(row.key===group.root.key&&group.rows.length===1)proposed.set(row.key,group.prefix+'-A1');
+   if(!proposed.has(row.key))continue;
+  }else if(missing.length)continue;
+  if(!proposed.size)continue;
+  const preview=rows.map(row=>proposed.has(row.key)?{...row,labels:[...rawLabels(row).filter(l=>!LEGACY.test(l)&&!SCOPED.test(l)),proposed.get(row.key)]}:row);
+  const next=scopeIndex(preview),updated=next.groups.get(group.root.key),states=inspectAll(next);
+  if(!updated||updated.error||states.get(group.root.key).issues.size)continue;
+  const graph=dependencyGraph(next,states);
+  if(updated.rows.some(row=>graph.errors.has(row.key)||graph.unresolved.has(row.key)))continue;
+  for(const [key,label] of proposed)repairs.push({key,label,rootKey:group.root.key});
+ }
+ return repairs;
+}
+// Serialize repairs per Jira project, recheck the complete live inventory before
+// writing, and verify each label with Jira. Never reset a role or task assignee.
+const repairFlights=new Map();
+async function repairMissingOrder(config,token,rows,{shouldContinue=()=>true,report=()=>{},request,refresh}={}){
+ const {requestJson,baseAtlassian}=require('./clients');
+ request=request||requestJson;refresh=refresh||(()=>liveRows(config,token));
+ const site=baseAtlassian(config),projectKey=String(config.get('jira.projectKey')||'').toUpperCase(),auth={token,basicEmail:config.get('jira.email')};
+ const flightKey=site+'|'+projectKey+'|'+String(config.get('jira.email')||'');
+ if(!repairOrderPlan(rows).length||!shouldContinue())return {rows,repaired:0};
+ if(repairFlights.has(flightKey)){await repairFlights.get(flightKey);return {rows:shouldContinue()?await refresh():rows,repaired:0};}
+ const run=async()=>{
+  let repaired=0;
+  try{
+   const permission=await request(site+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+'&permissions=EDIT_ISSUES',auth);
+   if(permission?.permissions?.EDIT_ISSUES?.havePermission!==true)return {rows,repaired};
+   const current=await refresh();
+   const plans=repairOrderPlan(current);
+   if(plans.length>100){report('Automatic completion-order repair deferred: more than 100 safe label changes.');return {rows:current,repaired};}
+   const byKey=new Map(current.map(row=>[row.key,row]));
+   for(const plan of plans){
+    if(!shouldContinue())break;
+    const prior=byKey.get(plan.key),url=site+'/rest/api/3/issue/'+encodeURIComponent(plan.key);
+    const live=await request(url+'?fields=project,labels,updated',auth);
+    const same=(a,b)=>JSON.stringify([...a].sort())===JSON.stringify([...b].sort());
+    if(!shouldContinue()||live.key!==plan.key||live.fields?.project?.key!==projectKey||!prior.updated||live.fields?.updated!==prior.updated||!same(rawLabels(live),rawLabels(prior)))throw Error('Jira changed during automatic order repair: '+plan.key);
+    const operations=legacyLabels(live).map(remove=>({remove}));
+    if(!labels(live).includes(plan.label))operations.push({add:plan.label});
+    if(operations.length)await request(url,{...auth,method:'PUT',data:{update:{labels:operations}}});
+    const verified=await request(url+'?fields=project,labels,updated',auth);
+    if(verified.key!==plan.key||verified.fields?.project?.key!==projectKey||labels(verified).join()!==plan.label||legacyLabels(verified).length)throw Error('Could not verify automatic order repair: '+plan.key);
+    repaired++;report('Verified automatic completion-order repair: '+plan.key+' = '+plan.label);
+   }
+   return {rows:shouldContinue()?await refresh():rows,repaired};
+  }catch(error){
+   report('Automatic completion-order repair deferred: '+String(error.message||error).slice(0,240));
+   return {rows:shouldContinue()?await refresh().catch(()=>rows):rows,repaired};
+  }
+ };
+ const pending=run();repairFlights.set(flightKey,pending);
+ try{return await pending;}finally{if(repairFlights.get(flightKey)===pending)repairFlights.delete(flightKey);}
+}
+
 async function liveRows(config,token){const rows=[];const {scanProject}=require('./jira-project-inventory');const result=await scanProject({config,token,projectKey:config.get('jira.projectKey'),repairRoleLabels:false,onPage:p=>rows.push(...p.issues)});if(result.cancelled||result.truncated)throw Error('Complete Jira inventory required before changing work.');return rows;}
 // Reopening/backlog transitions remain available so blockers can be repaired.
 function executionTransition(transition){return /^(done|indeterminate)$/i.test(transition?.statusCategory||'')||/^(done|completed|closed|resolved|in progress|in development|testing|in review)$/i.test(transition?.to||'');}
@@ -283,7 +373,7 @@ function completionTransition(transition){return /^done$/i.test(transition?.stat
 async function assertTransitionReady(config,token,issue,transition,ready=assertReady){
  if(tracked(issue)&&executionTransition(transition))return ready(config,token,issue.key);
 }
-async function assertReady(config,token,key){const rows=await liveRows(config,token);const row=project(rows).find(r=>r.key===key);if(!row)throw Error('Jira issue is not visible in the selected project.');if(row.completionBlocked)throw Error(key+' is blocked: '+row.completionBlockers.join('; '));return row;}
+async function assertReady(config,token,key){let rows=await liveRows(config,token);if(repairOrderPlan(rows).length)rows=(await repairMissingOrder(config,token,rows)).rows;const row=project(rows).find(r=>r.key===key);if(!row)throw Error('Jira issue is not visible in the selected project.');if(row.completionBlocked)throw Error(key+' is blocked: '+row.completionBlockers.join('; '));return row;}
 // Publish approved changes using atomic add/remove operations; leave unrelated labels unchanged.
 async function publish(config,token,rows,proposal,shouldContinue=()=>true,dependencies=[]){
  const updates=validatePlan(rows,proposal,dependencies),approved=validateDependencies(rows,dependencies),{requestJson,baseAtlassian}=require('./clients'),auth={token,basicEmail:config.get('jira.email')},site=baseAtlassian(config);
@@ -313,4 +403,4 @@ async function publish(config,token,rows,proposal,shouldContinue=()=>true,depend
  if(updates.some(u=>labels(observed.get(u.key)||{}).join()!==u.label)||approved.some(d=>!rawLabels(observed.get(d.blockedKey)||{}).includes(d.label)))throw Error('Jira publication needs reconciliation. Refresh Jira.');
  validatePlan(after,[]);return updates.length;
 }
-module.exports={normalizeProposal,reviewWithRetry,rootRepairPlan,repairMissingRoots,tracked,labels,legacyLabels,needsLabel,done,parse,compare,scopeIndex,planContext,lifecycleRank,lifecycleConflicts,directDependencies,validateDependencies,project,validatePlan,liveRows,assertReady,executionTransition,completionTransition,assertTransitionReady,publish};
+module.exports={repairOrderPlan,repairMissingOrder,normalizeProposal,reviewWithRetry,rootRepairPlan,repairMissingRoots,tracked,labels,legacyLabels,needsLabel,done,parse,compare,scopeIndex,planContext,lifecycleRank,lifecycleConflicts,directDependencies,validateDependencies,project,validatePlan,liveRows,assertReady,executionTransition,completionTransition,assertTransitionReady,publish};
