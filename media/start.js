@@ -1997,10 +1997,10 @@ function renderBADocumentGroups(groups,refs,issues){
    const selected=group.entries.map(entry=>entry.ref);
    if(selected.every(ref=>ref?.kind==='local'&&brState?.revision&&brState?.brs?.some(br=>br.id===ref.id))){
     requestBRDeletion({target:'br-group',projectId,brIds:selected.map(ref=>ref.id),revision:brState.revision});
-   }else if(selected.every(ref=>ref?.kind==='jira'&&ref.id&&ref.rootKey)){
-    showBRDeletionProgress('preparing','Verifying all selected Jira BRs and their linked items…');
-    send('deleteJiraOnlyBRGroup',{projectId,entries:selected.map(ref=>({brId:ref.id,jiraKey:ref.rootKey}))});
-   }else status('This group contains mixed or unverified BR records. Synchronize the BR register before group deletion.',true,{persistent:true});
+   }else if(selected.every(ref=>ref?.id&&((ref.kind==='jira'&&ref.rootKey)||(ref.kind==='local'&&brState?.revision&&brState?.brs?.some(br=>br.id===ref.id))))){
+    showBRDeletionProgress('preparing','Verifying all selected BRs and their linked items…');
+    send('deleteJiraOnlyBRGroup',{projectId,revision:brState?.revision,entries:selected.map(ref=>({brId:ref.id,jiraKey:ref.rootKey||'',kind:ref.kind}))});
+   }else status('This group contains unverified BR records. Synchronize the BR register before group deletion.',true,{persistent:true});
   });
   heading.append(title,transfer,remove);card.append(heading);
   const body=brElement('div','ba-completed-br-body ba-document-group-rows');
