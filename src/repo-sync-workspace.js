@@ -151,7 +151,7 @@ ol{line-height:1.85;padding-left:20px}
 <div class="connection-action"><button id="testDestination" type="button" class="secondary">Test Connection</button><span id="destinationConnection" class="connection-status" role="status" aria-live="polite">Not tested</span></div>
 <label>Local Workspace parent folder (outside ATGV workspace and existing Git checkouts)</label>
 <p class="muted">Pull & Study clones or refreshes source in A. Inspect A and delete unwanted tracked files before publishing. B is the destination checkout. Both folders are retained.</p><div class="folder"><button id="selectRepoB" type="button" class="secondary">Choose Workspace folder</button><strong id="destinationLabel">No folder selected</strong></div>
-<label for="baseBranch">Destination base branch</label><input id="baseBranch" type="text" maxlength="110" placeholder="GitHub default branch (auto)">
+<label for="baseBranch">Initial development base / optional PR target</label><input id="baseBranch" type="text" maxlength="110" placeholder="GitHub default branch (auto)"><p class="muted">All pushes go to development. Existing development history is retained.</p>
 
 </section>
 <section class="card full"><h2>3. Pull & Study Source</h2>
@@ -163,11 +163,11 @@ ol{line-height:1.85;padding-left:20px}
 <h2>4. Review suggested Git and PR details</h2>
 
 <div id="sourceAnalysis" class="status" role="status"></div>
-<label for="reviewBranch">Destination branch name</label><input id="reviewBranch" type="text" maxlength="110">
+<label for="reviewBranch">Destination push branch</label><input id="reviewBranch" type="text" maxlength="110" value="development" readonly>
 <label for="reviewCommit">Commit message</label><textarea id="reviewCommit" rows="3" maxlength="12000"></textarea>
 <label for="reviewTitle">PR title (for pull requests)</label><input id="reviewTitle" type="text" maxlength="110">
 <label for="reviewDescription">PR description (for pull requests)</label><textarea id="reviewDescription" rows="4" maxlength="4000"></textarea>
-<div class="actions"><button id="publishReviewed" type="button">Push & Create PR</button><button id="pushBranchOnly" type="button" class="secondary">Push Branch Only</button><button id="redoReview" type="button" class="secondary">Pull & Study Again</button></div>
+<div class="actions"><button id="pushBranchOnly" type="button">Push to development</button><button id="publishReviewed" type="button" class="secondary">Push & Create PR</button><button id="redoReview" type="button" class="secondary">Pull & Study Again</button></div>
 </section>
 <section class="card full" id="releaseQueueCard"><h2>5. Release Synchronization</h2><p class="muted">The reviewed source commit and verified release are pinned. New source commits do not invalidate an unchanged Folder A. Missing or invalid mandatory release files block distribution publication. Destination GitHub Actions remain disabled.</p><div id="releaseQueueStatus" class="status" role="status" aria-live="polite">No queued release.</div><div class="actions"><button id="checkReleaseSync" type="button" class="secondary">Check Release Status</button></div></section></div></form>
 
@@ -591,7 +591,8 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
   const isPrepare=message.command==='prepareSyncReview';
   const isPublish=message.command==='publishReviewedSync';
   const branchOnly=isPublish&&message.branchOnly===true;
-  if(!isPrepare&&!isPublish&&message.command!=='createSyncPr')return;
+  if(message.command==='createSyncPr'){await post({type:'repoSyncResult',success:false,message:'Pull & Study Source before pushing to development.'});return;}
+  if(!isPrepare&&!isPublish)return;
   if(busy){await post({type:'repoSyncResult',success:false,message:'A repository operation is already running.'});return;}
   busy=true;createdPr='';
   if(isPrepare)pendingReview=null;
@@ -610,7 +611,8 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
    if(sourcePrNumber&&(!/^[1-9][0-9]*$/.test(sourcePrNumber)||Number(sourcePrNumber)>1000000000))
     throw Error('Enter a valid positive source PR number.');
    const base=input.baseBranch?repoSync.baseName(input.baseBranch):'';
-   const reviewed=isPublish?{...pendingReview.review,branch:message.branch,
+   if(isPublish&&message.branch!=='development')throw Error('ATGV: Workspace always pushes to development. Pull & Study Again.');
+   const reviewed=isPublish?{...pendingReview.review,branch:'development',
     commitMessage:message.commitMessage,prTitle:message.prTitle,
     prDescription:message.prDescription}:null;
    if(reviewed)repoSync.validateReviewPresentation(reviewed,reviewed.sourceSha,{branchOnly});
@@ -619,9 +621,9 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
    const confirmAction=branchOnly?'Push Branch Only':isPublish?'Publish Reviewed PR':'Create Sync PR';
    const response=isPrepare?'Prepare Source Review':await vscode.window.showWarningMessage(
     'Source: '+source.name+' ('+(sourcePrNumber?'PR #'+sourcePrNumber:sourceBranch||'GitHub default branch (auto)')+')\nDestination: '+destination.name+' in '+selectedFolder+
-    '\nScope: '+scope+'\nDestination base: '+(base||'GitHub default branch')+
+    '\nScope: '+scope+'\nPush branch: development\nInitial base / optional PR target: '+(base||'GitHub default branch')+
     (branchOnly?'\n\nCommit and push the reviewed changes to '+reviewed.branch+' without creating a pull request?':
-     isPublish?'\n\nPublish the reviewed branch, commit message, PR title and description?':'\n\nVerify both PATs, clone to temp and create the PR?'),
+     isPublish?'\n\nPush reviewed changes to development and create or reuse the pull request?':'\n\nVerify both PATs and prepare the reviewed development push?'),
     {modal:true,detail:distribution&&!branchOnly?'Includes the latest matching stable release in the same PR and authorizes automatic verified release publication after merge.':''},confirmAction);
    if(response!==(isPrepare?'Prepare Source Review':confirmAction)){
     await post({type:'repoSyncResult',success:false,message:'Cancelled. No files were changed.'});return;
@@ -648,7 +650,7 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
    try{outcome=await repoSync.sync({
     sourceUrl:source.url,sourceBranch,sourcePrNumber,destinationFolder:checkout.B,sourceFolder:checkout.A,copyScope:scope,baseBranch:base,
     sourcePat,destPat,workspaceRoot,destinationUrl:destination.url,
-    planSync,describePr,previewOnly:isPrepare,approvedReview:reviewed,branchOnly,
+    planSync,describePr,previewOnly:isPrepare,approvedReview:reviewed,branchOnly,fixedDevelopment:true,
     approveSourceDeletions:async files=>await vscode.window.showWarningMessage('Remove '+files.length+' obsolete tracked paths from B to match A and refresh managed release files?\n\n'+files.slice(0,40).join('\n')+(files.length>40?'\n… '+(files.length-40)+' more':''),{modal:true,detail:'Only listed tracked paths in B will be removed on the publication branch. Protected paths and local untracked files are retained.'},'Apply Source Deletions')==='Apply Source Deletions',
     onProgress:async event=>{
      await post({type:'repoSyncProgress',stage:event.stage,message:event.message});
