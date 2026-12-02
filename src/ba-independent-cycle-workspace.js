@@ -270,7 +270,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   let publicationPhase='Approved and Publish';
   const logPublication=(status,detail)=>logBA('ba-publication',publicationPhase,status,detail);
   const autoReviewAttempts=new Set(),autoGenerateAttempts=new Set(),autoDecisionAttempts=new Set(),autoMapAttempts=new Set(),autoPreviewAttempts=new Set(),autoConfirmAttempts=new Set(),autoPublishAttempts=new Set(),publicationErrors=new Map(),decisionFeedback=new Map();
-  while(!ui.closed){
+  while(!ui.closed&&!ui.stopRequested){
    ui.setActivePage(row.pageId);await guard();row=await store.read(row.pageId);await guard();
    const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer&&!s.archivedAt&&!s.publicationJournal;
    if(!canViewCycle(s,actor))return;
@@ -316,6 +316,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,mine:own,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan?jiraPreview.markdown(s,jiraPreview.prepare(s)):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write requires reconciliation.':'')||''):'',autoPublish:canPublish&&!autoPublishAttempts.has(row.pageId),completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
+   if(ui.stopRequested)return;
    if(!choice||choice.action==='back'){
     // Explicitly leaving an untouched record cleans it up immediately; a closed UI
     // cannot safely perform writes, so the next overview refresh handles that case.
@@ -327,6 +328,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    }
    try{
     await guard();
+    if(ui.stopRequested)return;
     switch(choice.action){
      case 'new':{
       if(own&&cycleProgress(s)===0)await store.archiveEmpty(row,actor);
@@ -484,7 +486,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   await workspace(row,false,true);
  }
  let firstVisit=!createImmediately;
- while(!ui.closed){
+ while(!ui.closed&&!ui.stopRequested){
   if(firstVisit){
    firstVisit=false;
    try{
@@ -557,12 +559,13 @@ function closeDashboardWorkspace(panel){activeDashboardSessions.get(panel)?.disp
 function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto').randomBytes(24).toString('hex')){
  if(!panel?.webview||!projectId)throw Error('Open ATGV: Start before opening Business Requirements.');
  if(activeDashboardSessions.has(panel))throw Error('A Business Requirements workspace is already active.');
- let closed=false,pending,sequence=0,operation=null,operationSequence=0,activePageId='';
+ let closed=false,stopRequested=false,pending,sequence=0,operation=null,operationSequence=0,activePageId='';
  const session=nonceFactory();
  let ui;
  const onClose=panel.onDidDispose(()=>close(false));
  const listener=panel.webview.onDidReceiveMessage(msg=>{
   if(closed||msg?.session!==session||msg.projectId!==projectId)return;
+  if(msg.type==='atgvIndependentBRStop'){stopRequested=true;operation?.controller.abort();pending?.finish(undefined);return;}
   if(msg.type==='atgvIndependentBRCancelProgress'){if(operation?.id===msg.operationId)operation.controller.abort();return;}
   if(msg.type!=='atgvIndependentBRAnswer')return;
   if(msg.close===true){close(true);return;}
@@ -579,7 +582,7 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
   if(notify)void Promise.resolve(panel.webview.postMessage({type:'atgvIndependentBRClosed',session,projectId})).catch(()=>{});
  }
  function ask(mode,title,data={}){
-  if(closed)return Promise.resolve(undefined);
+  if(closed||stopRequested)return Promise.resolve(undefined);
   if(pending)throw Error('Another BR interaction is active.');
   const id=++sequence;
   return new Promise(resolve=>{
@@ -590,10 +593,12 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
  }
  ui={
   get closed(){return closed;},
+  get stopRequested(){return stopRequested;},
   get activePageId(){return activePageId;},
   setActivePage(pageId){activePageId=String(pageId||'');},
   // Only one cancellable operation can publish progress for this session.
   async runProgress(title,section,work){
+   if(stopRequested)throw Object.assign(Error('BR preparation stopped.'),{name:'AbortError'});
    if(closed||operation)throw Error('BR workspace is closed or busy.');
    const current={id:++operationSequence,controller:new AbortController()};operation=current;
    const send=(update)=>{if(closed||operation!==current)return;void Promise.resolve(panel.webview.postMessage({type:'atgvIndependentBRProgress',session,projectId,operationId:current.id,title,section,...update})).catch(()=>{});};
