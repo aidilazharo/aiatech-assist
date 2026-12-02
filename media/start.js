@@ -3991,7 +3991,7 @@ function renderDeveloperBrOutput(){
  else if(developerBrTab==='server')text=developerBrServerLogs||'No server output. Use Start Server after generating and testing the application.';
  else if(developerBrTab==='logs')text=developerBrActivity.length?developerBrActivity.slice().reverse().join('\n'):'No activity recorded.';
  else text=developerBrActivity.length?developerBrActivity.join('\n'):'No activity recorded.';
- $('developerBrDownloadDiagnostics').disabled=!developerBrSelected;
+ $('developerBrDownloadDiagnostics').disabled=!developerBrSelected||developerDiagnosticPending.has(activeId+'|'+developerBrSelected);
  const output=$('developerBrOutput');output.textContent=text;
  // Activity is newest-first, including live updates. Do not reposition other tabs.
  if(developerBrTab==='logs')output.scrollTop=0;
@@ -4335,7 +4335,16 @@ $('developerBrOpenPreview').addEventListener('click',()=>send('developerBrOpenPr
 $('developerBrRetryLocal').addEventListener('click',()=>{if(developerBrBusy||!developerBrCanRetry)return;developerBrBusy=true;developerBrDone=false;developerBrUrl='';developerBrStage='local';$('developerBrStatus').textContent='Restarting server from the previously tested generated BR worktree…';renderDeveloperBrStages();send('developerBrRetryLocal',{brId:developerBrSelected});});
 for(const button of document.querySelectorAll('[data-developer-br-tab]'))button.addEventListener('click',()=>{developerBrTab=button.dataset.developerBrTab;if(developerBrTab==='server')send('developerBrLogs',{brId:developerBrSelected});renderDeveloperBrOutput();});
 for(const button of document.querySelectorAll('[data-developer-br-group]'))button.addEventListener('click',()=>{const group=button.dataset.developerBrGroup;developerBrTab=developerBrGroupSelection[group]||developerBrGroupDefault[group];if(developerBrTab==='server')send('developerBrLogs',{brId:developerBrSelected});renderDeveloperBrOutput();});
-$('developerBrDownloadDiagnostics').addEventListener('click',()=>{if(developerBrSelected)send('developerBrDownloadDiagnostics',{brId:developerBrSelected,activity:developerBrActivity.slice(-200)});});
+var developerDiagnosticPending=new Set();
+$('developerBrDownloadDiagnostics').addEventListener('click',()=>{
+ if(!developerBrSelected)return;
+ const key=activeId+'|'+developerBrSelected;
+ if(developerDiagnosticPending.has(key))return;
+ developerDiagnosticPending.add(key);
+ $('developerBrDownloadDiagnostics').disabled=true;
+ $('developerBrStatus').textContent='Sending diagnostic metadata to GitHub…';
+ send('developerBrSendDiagnostics',{brId:developerBrSelected});
+});
 function renderDeveloperCriterionProgress(){
  const criterion=/^AC-\d+$/i.test(developerBrJiraCriterion)?developerBrJiraCriterion.toUpperCase():developerBrCycleIndex>0?'AC-'+String(developerBrCycleIndex).padStart(2,'0'):'AC —';
  const index=developerBrCycleIndex>0?developerBrCycleIndex:(/^AC-(\d+)$/.test(criterion)?Number(criterion.slice(3)):0);
@@ -4349,6 +4358,16 @@ function updateDeveloperIssueStats(stats){
  renderDeveloperCriterionProgress();
 }
 function onDeveloperBrMessage(msg){
+ if(msg.type==='developerBrDiagnosticSent'){
+  if(!msg.uncertain)developerDiagnosticPending.delete(msg.projectId+'|'+msg.brId);
+  if(msg.projectId===activeId&&msg.brId===developerBrSelected){
+   $('developerBrDownloadDiagnostics').disabled=!!msg.uncertain;
+   $('developerBrStatus').textContent=msg.message||'Diagnostic report sent.';
+   if(msg.url)status((msg.message||'Diagnostic report sent.')+' '+msg.url,false,{persistent:true});
+   else if(msg.error)status(msg.message||'Diagnostic submission failed.',true,{persistent:true});
+  }
+  return true;
+ }
  if(msg.projectId!==activeId||msg.brId&&msg.brId!==developerBrSelected)return false;
  if(!['developerBrIssueStats','developerBrRecoveryInfo','developerBrProgress','developerBrFailed','developerBrCancelled','developerBrStopped','developerBrLogState','developerBrBrowserOpened','developerBrActionError','developerBrAssignmentResult','developerBrDiagnosticSaved'].includes(msg.type))return false;
  if(msg.type==='developerBrDiagnosticSaved'){
