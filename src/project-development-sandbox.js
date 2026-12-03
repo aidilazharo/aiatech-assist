@@ -17,6 +17,66 @@ async function write(root,file,data){
  try{await fs.writeFile(tmp,JSON.stringify(data,null,2)+'\n',{flag:'wx',mode:0o600});await fs.rename(tmp,file);}
  finally{await fs.rm(tmp,{force:true}).catch(()=>{});}
 }
+// Runtime files are local only. Keep the existing Git and credential boundary;
+// unlike releaseSource, this deliberately includes dependencies and build output.
+function runtimeAllowed(name){
+ const parts=name.split('/');
+ return !!name&&!path.isAbsolute(name)&&!name.includes('\\')&&!name.includes(':')&&parts.every(p=>p&&p!=='.'&&p!=='..'&&!/[\x00-\x1f]/.test(p)&&!/^(?:\.git|\.atgv|artifacts|\.env(?:\.|$)|\.npmrc|\.netrc|\.pypirc|\.ssh|secrets?|credentials?|id_(?:rsa|ed25519)|\.aws|\.azure)$/i.test(p)&&!/\.(?:pem|key|pfx|p12|jks|kdbx)$/i.test(p));
+}
+function inside(root,file){const rel=path.relative(root,file);return rel!==''&&!path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep);}
+async function copyStackRuntime(source,target,tracked=new Set()){
+ source=await fs.realpath(source);target=await fs.realpath(target);
+ if(source===target)throw Error('Stack runtime source and destination must differ.');
+ const links=[];
+ async function walk(relative=''){
+  const fromDir=path.join(source,relative),toDir=path.join(target,relative);
+  for(const entry of await fs.readdir(fromDir,{withFileTypes:true})){
+   const name=relative?relative+'/'+entry.name:entry.name;
+   if(!runtimeAllowed(name)||tracked.has(name))continue;
+   const from=path.join(source,name),to=path.join(target,name);
+   // A project can contain its own output; never recurse into the destination.
+   if(from===target||inside(target,from))continue;
+   const existing=await stat(to);
+   if(entry.isDirectory()){
+    if(existing&&(!existing.isDirectory()||existing.isSymbolicLink()))continue;
+    if(!existing)await fs.mkdir(to,{recursive:false,mode:0o700});
+    await walk(name);
+   }else if(!existing&&entry.isSymbolicLink()){
+    // npm .bin and pnpm links must point into the copied tree, not the old checkout.
+    const raw=await fs.readlink(from),resolved=path.resolve(path.dirname(from),raw);
+    const actual=await fs.realpath(from);
+    if(!inside(source,resolved)||!inside(source,actual)||!runtimeAllowed(path.relative(source,resolved).split(path.sep).join('/'))||!runtimeAllowed(path.relative(source,actual).split(path.sep).join('/')))throw Error('Stack runtime link points outside the application: '+name);
+    links.push({to,resolved: path.join(target,path.relative(source,resolved)),directory:(await fs.stat(from)).isDirectory()});
+   }else if(!existing&&entry.isFile()){
+    await fs.copyFile(from,to,require('node:fs').constants.COPYFILE_EXCL);
+    if(process.platform!=='win32')await fs.chmod(to,(await fs.lstat(from)).mode&0o777);
+   }
+  }
+ }
+ await walk();
+ for(const link of links){
+  const relative=path.relative(path.dirname(link.to),link.resolved);
+  await fs.symlink(process.platform==='win32'&&link.directory?link.resolved:relative,link.to,link.directory?(process.platform==='win32'?'junction':'dir'):'file');
+ }
+}
+async function hydrateRuntime(repo,approval,app){
+ const preview=require('./architect-preview-worktree').previewLocation(repo.root,approval.sha);
+ const candidates=approval.stackId==='custom'?[repo.root,preview]:[preview,repo.root];
+ const common=await git(repo.root,'rev-parse','--path-format=absolute','--git-common-dir');
+ for(const candidate of candidates){
+  const s=await stat(candidate);
+  if(!s?.isDirectory()||s.isSymbolicLink()||await fs.realpath(candidate)!==candidate)continue;
+  if(await git(candidate,'rev-parse','HEAD').catch(()=>'')!==approval.sha||
+     await git(candidate,'rev-parse','--path-format=absolute','--git-common-dir').catch(()=>'')!==common||
+     await git(candidate,'status','--porcelain','--untracked-files=no').catch(()=>'invalid'))continue;
+  const tracked=new Set((await git(candidate,'ls-files','-z')).split('\0').filter(Boolean));
+  await copyStackRuntime(candidate,app,tracked);
+  return true;
+ }
+ // Another workstation may have only the approved commit; normal dependency
+ // preparation remains responsible for installing anything not available locally.
+ return false;
+}
 async function prepare(root,repository,approval){
  const base=await ensure(root),app=appPath(root),metadata=path.join(base,'output','baseline.json');
  const repo=await developer.repository(repository);
@@ -24,17 +84,20 @@ async function prepare(root,repository,approval){
  await git(repo.root,'cat-file','-e',approval.sha+'^{commit}');
  await checkPath(root,metadata);
  const current=await stat(app);
+ let saved;
  if(current){
   if(!current.isDirectory()||current.isSymbolicLink()||await fs.realpath(app)!==app)throw Error('Unsafe output application folder.');
-  const saved=JSON.parse(await fs.readFile(metadata,'utf8'));
+  saved=JSON.parse(await fs.readFile(metadata,'utf8'));
   if(saved.sha!==approval.sha||saved.repository!==repo.root)throw Error('Output contains development based on a different stack. Preserve it and review migration before continuing.');
  }else{
   if(await stat(metadata))throw Error('Output baseline metadata exists but application is missing. Recover the output folder before continuing.');
   await git(repo.root,'worktree','add','--quiet','--detach',app,approval.sha);
-  await write(root,metadata,{schema:1,repository:repo.root,sha:approval.sha,sourceBranch:repo.branch,createdAt:new Date().toISOString()});
+  saved={schema:1,repository:repo.root,sha:approval.sha,sourceBranch:repo.branch,createdAt:new Date().toISOString()};
+  await write(root,metadata,saved);
  }
  const actual=await developer.repository(app);
  if(actual.sha!==approval.sha||actual.branch||await git(app,'rev-parse','--path-format=absolute','--git-common-dir')!==await git(repo.root,'rev-parse','--path-format=absolute','--git-common-dir'))throw Error('Output application is not the pinned detached project checkout.');
+ if(!saved.runtimeCopied&&await hydrateRuntime(repo,approval,app))await write(root,metadata,{...saved,runtimeCopied:true});
  return {worktree:app,branch:'',baseSha:approval.sha};
 }
 async function assertOutput(root,worktree,repository,approval){
@@ -122,4 +185,4 @@ async function releaseIfComplete({root,repository,approval,requirements,owner,na
   return state;
  }catch(error){await write(root,file,{...state,status:'failed-or-reconcile',error:String(error.message||error).slice(0,1000)}).catch(()=>{});throw error;}
 }
-module.exports={appPath,prepare,assertOutput,releaseSource,recordCompletion,releaseIfComplete};
+module.exports={appPath,prepare,copyStackRuntime,assertOutput,releaseSource,recordCompletion,releaseIfComplete};
