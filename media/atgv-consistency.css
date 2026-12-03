@@ -1012,7 +1012,6 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
 #workView .atgv-role-workspace .atgv-role-br-field>label,
 #workView .atgv-role-workspace .ux-design-field>label{font-size:var(--atgv-ui-label)!important;line-height:1.3;font-weight:600!important;color:var(--atgv-ui-muted)}
 #workView .atgv-role-workspace .atgv-task-picker-line{display:flex;align-items:center;gap:6px;min-width:0;width:100%}
-#workView .atgv-role-workspace .atgv-task-picker-line>.atgv-br-picker-progress{display:none!important}
 #workView .atgv-role-controls :is(#uxTicketStatusPicker>button,.developer-br-rich-trigger,#developerBrSelect,#uxSelectedTicket,#uxDesignFramework){
  box-sizing:border-box;min-width:0;width:100%;height:var(--atgv-ui-control-height)!important;min-height:var(--atgv-ui-control-height)!important;
  border:1px solid var(--vscode-dropdown-border,var(--atgv-ui-line))!important;border-radius:var(--atgv-ui-control-radius)!important;
@@ -1040,3 +1039,41 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
  #workView .atgv-role-controls .developer-br-actions{justify-content:flex-start}
  #workView .atgv-role-controls .developer-br-actions>button{width:auto!important}
 }
+
+/* Compact in-field spinner replaces the dropdown arrow only during list loading. */
+#workView .atgv-br-field{position:relative;display:block;min-width:0;width:100%;align-self:center}
+#workView .atgv-task-picker-line>.atgv-br-field{flex:1 1 0;width:auto}
+#workView .atgv-br-field>select{box-sizing:border-box;width:100%;min-width:0}
+#workView .atgv-br-field>select[aria-busy="true"]{appearance:none;-webkit-appearance:none;background-image:none!important;padding-right:32px!important}
+#workView .atgv-ux-br-field #uxTicketStatusPicker{width:100%;min-width:0}
+#workView #uxTicketStatusPicker>button{position:relative}
+#workView #uxTicketStatusPicker>button[aria-busy="true"]{padding-right:32px!important}
+#workView .developer-br-rich-trigger[aria-busy="true"]{position:relative;padding-right:32px!important}
+#workView #uxTicketStatusPicker>button[aria-busy="true"]:disabled,
+#workView .developer-br-rich-trigger[aria-busy="true"]:disabled{opacity:1}
+/* Render on the actual visible Developer button, not its hidden native select. */
+#workView .developer-br-rich-picker:has(>.developer-br-rich-trigger[aria-busy="true"]):after{content:none}
+#workView .developer-br-rich-picker:has(>select[aria-busy="true"]):before{content:none}
+#workView #uxTicketStatusPicker>button[aria-busy="true"]>.atgv-br-chevron{visibility:hidden}
+#workView .developer-br-picker-row:has(>select[aria-busy="true"]):after{content:none}
+#workView .developer-br-picker-row:has(>select[aria-busy="true"])>.developer-br-selected-label{display:none!important}
+#workView .developer-br-picker-row:has(>select[aria-busy="true"])>select{color:var(--vscode-dropdown-foreground,#f4f4f5)!important;background-image:none!important;padding-right:32px!important}
+#workView .atgv-br-field:has(>select[aria-busy="true"]:not([hidden])):after,
+#workView #uxTicketStatusPicker>button[aria-busy="true"]:after,
+#workView .developer-br-rich-picker>.developer-br-rich-trigger[aria-busy="true"]:after,
+#workView .developer-br-picker-row:not(.developer-br-rich-picker):has(>select[aria-busy="true"]):before{
+ content:'';position:absolute;right:12px;top:50%;width:14px;height:14px;box-sizing:border-box;
+ border:2px solid rgba(33,150,243,.24);border-top-color:#2196f3;border-right-color:#2196f3;border-radius:50%;
+ transform:translateY(-50%) rotate(0deg);animation:atgvBrSpinner .75s linear infinite;pointer-events:none;z-index:2
+}
+@keyframes atgvBrSpinner{to{transform:translateY(-50%) rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){
+ #workView .atgv-br-field:has(>select[aria-busy="true"]:not([hidden])):after,
+ #workView #uxTicketStatusPicker>button[aria-busy="true"]:after,
+#workView .developer-br-rich-picker>.developer-br-rich-trigger[aria-busy="true"]:after,
+ #workView .developer-br-picker-row:not(.developer-br-rich-picker):has(>select[aria-busy="true"]):before{animation:none}
+}
+/* Keep BR completion bookkeeping available, but never show a meter beside the BR dropdown. Loading is indicated solely by the inline blue spinner. */
+#workView .atgv-task-picker-line>.atgv-br-picker-progress{display:none!important}
+.atgv-br-picker-progress[hidden]{display:none!important}
+
