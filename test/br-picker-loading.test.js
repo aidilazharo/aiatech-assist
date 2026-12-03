@@ -30,7 +30,10 @@ test('all BR picker variants use the same busy state and in-field spinner withou
  assert.match(html,/class="atgv-br-field"><select id="roleBrSelect"/);
  assert.doesNotMatch(html,/id="baBrLoadingProgressWrap"/);
  assert.match(css,/#uxTicketStatusPicker>button\[aria-busy="true"\]:after/);
- assert.match(css,/developer-br-picker-row:has\(>select\[aria-busy="true"\]\):before/);
+ assert.match(css,/developer-br-picker-row:not\(\.developer-br-rich-picker\):has\(>select\[aria-busy="true"\]\):before/);
+ assert.match(css,/developer-br-rich-picker>\.developer-br-rich-trigger\[aria-busy="true"\]:after/);
+ assert.match(css,/developer-br-rich-picker:has\(>\.developer-br-rich-trigger\[aria-busy="true"\]\):after\{content:none\}/);
+ assert.match(css,/developer-br-rich-trigger\[aria-busy="true"\]:disabled\{opacity:1\}/);
  assert.match(css,/prefers-reduced-motion:reduce/);
 });
 
