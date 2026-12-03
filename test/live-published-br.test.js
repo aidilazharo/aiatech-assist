@@ -139,3 +139,55 @@ test('history cannot override another verified BR root or deleted identity',asyn
  assert.equal((await live.collect({...input,items:[...f.items,duplicate]})).snapshots.length,0);
  assert.equal((await live.collect({...input,register:{...register,deletedRequirements:[{id:'BR-007'}]}})).snapshots.length,0);
 });
+
+
+function jiraOnlyFixture(){
+ const f=fixture();
+ f.items[0].labels=[];f.issues[0].fields.labels=[];
+ f.items[0].status='Approved';f.issues[0].fields.status={name:'Approved',statusCategory:{key:'indeterminate'}};
+ return f;
+}
+test('approved Jira-only Epic recovers role mappings without any ATGV publication marker',async()=>{
+ const f=jiraOnlyFixture(),empty={brs:[],synced:{},deletedRequirements:[]};
+ const input={register:empty,items:f.items,projectKey:'TC',verifyMarker:()=>false,readIssue:async key=>f.issues.find(x=>x.key===key)};
+ for(const targetEpic of ['','TC-1']){
+  const result=await live.collect({...input,targetEpic});
+  assert.deepEqual(result.warnings,[]);assert.equal(result.snapshots.length,1);
+  const snapshot=result.snapshots[0];assert.equal(snapshot.publicationSource,'jira-only');assert.equal(snapshot.approvalEvidence,'jira-approved-status');
+  assert.equal(snapshot.synced['BR-007'].marker,undefined);
+  const projection=live.project(empty,result.snapshots);
+  assert.deepEqual(ownership.roleTree(projection,'BR-007','ux-designer').entries.map(x=>x.key),['TC-3']);
+  assert.deepEqual(ownership.roleTree(projection,'BR-007','software-developer').entries.map(x=>x.key),['TC-4']);
+  const rows=require('../src/role-jira-inventory').enrich(f.items,projection,'a',{projectKey:'TC',discoveryRegister:empty,verifyMarker:()=>false});
+  assert.equal(rows.find(x=>x.key==='TC-1').publishedApproval,true);
+  assert.equal(rows.find(x=>x.key==='TC-3').publishedRootKey,'TC-1');
+ }
+});
+test('Jira-only approval must still exist in direct live reads',async()=>{
+ const f=jiraOnlyFixture(),empty={brs:[],synced:{}};
+ const input={register:empty,items:f.items,projectKey:'TC',targetEpic:'TC-1',verifyMarker:()=>false,readIssue:async key=>f.issues.find(x=>x.key===key)};
+ f.issues[0].fields.status={name:'Draft',statusCategory:{key:'new'}};
+ assert.equal((await live.collect(input)).snapshots.length,0);
+ f.items[0].status='Open';f.issues[0].fields.status={name:'Open',statusCategory:{key:'new'}};
+ assert.equal((await live.collect(input)).snapshots.length,0);
+});
+test('Jira-only BR can use completed BA signoff and a confirmed journal without root labels',async()=>{
+ const f=jiraOnlyFixture(),empty={brs:[],synced:{}};
+ f.items[0].status='Open';f.issues[0].fields.status={name:'Open',statusCategory:{key:'new'}};
+ f.items[4].summary='Approve Business Requirements';f.items[4].labels=['atgv-role-business-analyst'];f.items[4].status='Done';f.items[4].statusCategory='done';
+ Object.assign(f.issues[4].fields,{summary:f.items[4].summary,labels:f.items[4].labels,status:{name:'Done',statusCategory:{key:'done'}}});
+ const input={register:empty,items:f.items,projectKey:'TC',targetEpic:'TC-1',verifyMarker:()=>false,readIssue:async key=>f.issues.find(x=>x.key===key)};
+ assert.equal((await live.collect(input)).snapshots[0].approvalEvidence,'jira-ba-signoff:TC-5');
+ f.items[4].status='Open';f.items[4].statusCategory='new';f.issues[4].fields.status={name:'Open',statusCategory:{key:'new'}};
+ const independentRoots=[{id:'BR-007',key:'TC-1',marker:mark,members:f.items.slice(1).map(x=>({key:x.key}))}];
+ assert.equal((await live.collect({...input,independentRoots})).snapshots[0].approvalEvidence,'confirmed-journal-hierarchy');
+});
+test('Jira-only recovery refuses duplicate BR identifiers, hidden rows, deleted roots, and foreign hierarchy claims',async()=>{
+ const f=jiraOnlyFixture(),empty={brs:[],synced:{}};
+ const input={register:empty,items:f.items,projectKey:'TC',targetEpic:'TC-1',verifyMarker:()=>false,readIssue:async key=>f.issues.find(x=>x.key===key)};
+ const duplicate={...f.items[0],key:'TC-99',id:'999',summary:'BR-7: Duplicate'};
+ assert.equal((await live.collect({...input,items:[...f.items,duplicate]})).snapshots.length,0);
+ assert.equal((await live.collect({...input,register:{...empty,deletedRequirements:[{id:'BR-007'}]}})).snapshots.length,0);
+ f.items[0].brHidden=true;assert.equal((await live.collect(input)).snapshots.length,0);delete f.items[0].brHidden;
+ f.items[2].labels.push('atgv-br-root-TC-99');assert.equal((await live.collect(input)).snapshots.length,0);
+});
