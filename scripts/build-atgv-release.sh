@@ -632,6 +632,7 @@ def review_changes(pkg, source):
         if not re.fullmatch(r'(?:src|media|test|scripts)/[A-Za-z0-9_./-]+',p) or '..' in PurePosixPath(p).parts:
             fail('Unexpected repair path (manual review): '+p)
         if p.startswith('test/generated/') or p.endswith(('.vsix','.zip','.log','.sqlite','.pem','.key')) or any(part.startswith('.') for part in PurePosixPath(p).parts): fail('Forbidden repair path: '+p)
+        if p in DESIGN_TESTS or p == 'scripts/generate-ui-theme.js': fail('Design audit contract changes require manual review: '+p)
         if p in ('scripts/run-test-groups.js','scripts/verify-vsix.js','scripts/build-vsix.js','scripts/build-source.js','scripts/package-source.py','scripts/generate-source-test-index.js','scripts/build-atgv-release.sh','test/local-network-only.js'):
             fail('Test/package gate changes require manual review: '+p)
         f=REPO/p
@@ -754,9 +755,9 @@ def verify_focused(checkout,failure,tests,paths):
         must('node','--test',*selected,cwd=checkout,timeout=TEST_TIMEOUT)
 
 # Attempt one guarded source repair and push only verified changes.
-def repair_once(checkout,repository,source,pkg=None,failure=None):
+def repair_once(checkout,repository,source,pkg=None,failure=None,design=False):
     evidence=diagnostic_text(LOG)
-    tests=failure_paths(checkout,evidence)
+    tests=list(DESIGN_TESTS) if design else failure_paths(checkout,evidence)
     try: scope=Path(failure.cwd).relative_to(checkout).as_posix()
     except ValueError: scope='external-test-copy'
     key=hashlib.sha256(json.dumps([repository,scope,list(failure.args_run[:3]),tests],sort_keys=True).encode()).hexdigest()[:16]
@@ -784,6 +785,8 @@ Read AGENTS.md and relevant .memory guidance. Current instructions: no version i
 {evidence}
 --- END LOG ---
 """
+        if design:
+            prompt += '\nDESIGN AUDIT REPAIR: Read the canonical design-system/atgv-ui-theme.json, media/atgv-ui-theme.css and media/atgv-consistency.css. Centralize shared visual rules in atgv-consistency.css; regenerate theme CSS using node scripts/generate-ui-theme.js if necessary. Fix only demonstrated design inconsistencies in media/start.css, media/atgv-consistency.css, media/atgv-ui-theme.css or src/lib/webview/dashboard-html.js. Keep workflow IDs, stage counts, functionality and accessibility unchanged. Do not edit tokens, tests, audit gates, other JavaScript or release code.\n'
         cmd=['codex','-a','never','exec','--sandbox','workspace-write','--json','-c','model_reasoning_effort='+json.dumps(effort)]
         if model!='auto': cmd+=['--model',model]
         cmd+=['-']
@@ -807,8 +810,13 @@ Read AGENTS.md and relevant .memory guidance. Current instructions: no version i
         status='REPAIR_REJECTED'
         paths=review_changes(pkg,source) if checkout==REPO else review_library_changes(source)
         if not paths: status='NO_FIX_GENERATED';fail('Codex produced no eligible source changes')
+        if design and not set(paths).issubset(DESIGN_REPAIR_PATHS): fail('Design repair attempted a non-design file; no push.')
         status='FOCUSED_TEST_FAILED'
-        verify_focused(checkout,failure,tests,paths)
+        if design:
+            design_consistency_gate()
+        else:
+            verify_focused(checkout,failure,tests,paths)
+            if checkout==REPO: design_consistency_gate()
         log('FOCUSED_TEST_PASSED: '+repository)
         status='REPAIR_REJECTED'
         confirmed=review_changes(pkg,source) if checkout==REPO else review_library_changes(source)
@@ -1091,6 +1099,16 @@ def prepare_extension_build():
     build_cmd('npm', 'install', '--ignore-scripts', '--no-save', '--no-package-lock', '--no-audit', '--no-fund', '--prefer-offline')
     build_cmd('git', 'diff', '--check')
 
+# Canonical design gate: mandatory even on package-only cycles. No dependency install or browser required.
+DESIGN_TESTS = ('test/shared-ui-design-contract.test.js', 'test/br-picker-loading.test.js')
+DESIGN_REPAIR_PATHS = {'media/start.css', 'media/atgv-consistency.css', 'media/atgv-ui-theme.css', 'src/lib/webview/dashboard-html.js'}
+
+def design_consistency_gate():
+    log('DESIGN_AUDIT_START: canonical tokens, shared workspace chrome and BR loading states')
+    build_cmd('node', 'scripts/generate-ui-theme.js', '--check', timeout=TEST_TIMEOUT)
+    build_cmd('node', '--require', './test/local-network-only.js', '--test', *DESIGN_TESTS, timeout=TEST_TIMEOUT)
+    log('DESIGN_AUDIT_PASS: shared design contract verified (source-level; not visual browser validation)')
+
 # Run all extension tests, without changing version or packaging a new release.
 def full_extension_tests():
     build_cmd('npm', 'run', 'test:audit', timeout=TEST_TIMEOUT)
@@ -1110,6 +1128,7 @@ def build_extension(pkg, full_tests=True, prepared=False):
     if output.exists() or output.is_symlink(): fail('Expected new VSIX path is not empty: '+str(output))
     if not prepared:
         prepare_extension_build()
+    design_consistency_gate()
     if full_tests:
         full_extension_tests()
     else:
@@ -1550,6 +1569,13 @@ try:
     pkg=preflight()
     log('PREFLIGHT_COMPLETE: both repositories ready for building')
     clean_generated()
+    try:
+        design_consistency_gate()
+    except BuildFailure as e:
+        log('DESIGN_AUDIT_FAILED: '+str(e))
+        repaired=repair_once(REPO,EXT,ext_source,pkg,failure=e,design=True)
+        # Never publish a stale snapshot; the next cycle pulls and validates the repair.
+        sys.exit(0 if repaired else 1)
     if os.environ.get('ATGV_USER_ISSUES', '1') == '1':
         user_state = read_user_state()
         close_released_user_issues(user_state)
