@@ -100,3 +100,42 @@ test('unrelated legacy mapping collisions do not block the selected BR, but loca
  conflicted.synced['BR-098/T-1']={key:'TC-3'};
  assert.equal((await live.collect(input)).snapshots.length,0);
 });
+
+
+test('selected BR missing from search is recovered by direct Jira lookup',async()=>{
+ const f=fixture(),reads=[];
+ const result=await live.collect({register,items:f.items.slice(1),projectKey:'TC',targetEpic:'TC-1',verifyMarker:(_,x)=>x.labels.includes(mark),readIssue:async key=>{reads.push(key);return f.issues.find(x=>x.key===key);}});
+ assert.deepEqual(result.warnings,[]);
+ assert.equal(result.snapshots[0].epic,'TC-1');
+ assert.equal(reads[0],'TC-1');
+ assert.deepEqual(ownership.roleTree(live.project(register,result.snapshots),'BR-007','ux-designer').entries.map(x=>x.key),['TC-3']);
+});
+test('direct lookup recovers renamed BR from exact verified publication history',async()=>{
+ const f=fixture(),prior=(await collect(f)).snapshots[0];
+ f.items[0].summary='Renamed requirement';f.issues[0].fields.summary='Renamed requirement';
+ const input={register,items:f.items,projectKey:'TC',targetEpic:'TC-1',previous:{'TC-1':prior},verifyMarker:(_,x)=>x.labels.includes(mark),readIssue:async key=>f.issues.find(x=>x.key===key)};
+ const result=await live.collect(input);
+ assert.deepEqual(result.warnings,[]);
+ assert.equal(result.snapshots[0].brId,'BR-007');
+ assert.equal(register.synced['BR-007'],undefined);
+ f.issues[0].fields.labels=[];
+ assert.equal((await live.collect(input)).snapshots.length,0);
+ f.issues[0].fields.labels=[mark];f.issues[0].id='999';
+ assert.equal((await live.collect(input)).snapshots.length,0);
+});
+test('direct recovery refuses another project and identifies a selected child',async()=>{
+ const f=fixture(),input={register,items:f.items,projectKey:'TC',verifyMarker:(_,x)=>x.labels.includes(mark),readIssue:async key=>f.issues.find(x=>x.key===key)};
+ const child=await live.collect({...input,targetEpic:'TC-3'});
+ assert.equal(child.snapshots.length,0);assert.match(child.warnings[0],/Select its verified BR TC-1/);
+ f.issues[0].fields.project.key='OTHER';
+ const foreign=await live.collect({...input,items:f.items.slice(1),targetEpic:'TC-1'});
+ assert.equal(foreign.snapshots.length,0);assert.match(foreign.warnings[0],/project does not match/);
+});
+test('history cannot override another verified BR root or deleted identity',async()=>{
+ const f=fixture(),prior=(await collect(f)).snapshots[0];
+ f.items[0].summary='Renamed requirement';f.issues[0].fields.summary='Renamed requirement';
+ const input={register,items:f.items,projectKey:'TC',targetEpic:'TC-1',previous:{'TC-1':prior},verifyMarker:(_,x)=>x.labels.includes(mark),readIssue:async key=>f.issues.find(x=>x.key===key)};
+ const duplicate={...f.items[0],key:'TC-99',id:'999',summary:'BR-007: Other'};
+ assert.equal((await live.collect({...input,items:[...f.items,duplicate]})).snapshots.length,0);
+ assert.equal((await live.collect({...input,register:{...register,deletedRequirements:[{id:'BR-007'}]}})).snapshots.length,0);
+});
