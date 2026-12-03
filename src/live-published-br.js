@@ -72,6 +72,9 @@ function jiraOnlyRoots({register,items,projectKey,independentRoots=[],previous={
   if(claims.some(([path,m])=>path!==id||m?.key!==row.key||m.issueId&&String(m.issueId)!==String(row.id)))continue;
   const shared=independentRoots.filter(entry=>normalizedBR(entry.id)===number||entry.key===row.key);
   if(shared.length>1||shared.some(entry=>entry.id!==id||entry.key!==row.key))continue;
+  // A marker known to belong to another publication remains a conflict.
+  if(independentRoots.some(entry=>entry.key!==row.key&&entry.marker&&row.labels?.includes(entry.marker))||
+   localMappings.some(([path,m])=>path!==id&&m?.marker&&row.labels?.includes(m.marker)))continue;
   const prior=previous[row.key];
   if(prior&&(prior.brId!==id||String(prior.issueId)!==String(row.id)))continue;
   if(Object.values(previous).some(p=>p?.epic!==row.key&&normalizedBR(p?.brId)===number))continue;
@@ -94,10 +97,12 @@ function jiraOnlyRoots({register,items,projectKey,independentRoots=[],previous={
   const localPublished=claims.length===1&&ownership.publishedSnapshot(register,localBr);
   const archived=(register.completedCycles||[]).some(cycle=>(cycle.requirements||[]).some(br=>br.id===id&&br.jiraKey===row.key&&br.approvedRevision&&br.approvedContent));
   const journal=shared[0];
-  // A completed journal can establish approval without the root marker when
-  // at least one independently confirmed child marker still matches Jira.
-  const journalProof=journal&&(journal.members||[]).some(m=>seen.has(m.key)&&m.marker&&byKey.get(m.key)?.labels?.includes(m.marker));
-  const approval=localPublished?'local-approved-publication':archived?'archived-approved-publication':journalProof?'confirmed-journal-child':'';
+  // The completed journal already verifies the exact published keys. Require
+  // its entire confirmed child set to remain in the native Jira hierarchy;
+  // removed historical labels alone are not a reason to lose approval.
+  const journalProof=journal&&Array.isArray(journal.members)&&journal.members.length>0&&journal.members.every(m=>seen.has(m.key)&&m.key!==row.key);
+  const archivedIndex=(register.completedIndex||[]).some(br=>br.id===id&&br.jiraKey===row.key&&br.approvedRevision);
+  const approval=localPublished?'local-approved-publication':archived||archivedIndex?'archived-approved-publication':journalProof?'confirmed-journal-hierarchy':'';
   const hasRole=keys.slice(1).some(key=>!!roleFor(byKey.get(key),null));
   if(!hasRole)continue;
   // Only queue plausible Jira-only candidates. The full direct reads below
@@ -116,7 +121,7 @@ function verifyJiraOnlyApproval(root,issues){
  const epic=issues.find(issue=>issue.key===root.key),f=epic?.fields||{};
  if(!epic||brNumber(f.summary)!==root.id||f.parent?.key||rejectedStatus(f.status?.name)||rejectedStatus(f.resolution?.name))throw Error('Jira-only BR identity or approval changed.');
  if(root.approval==='local-approved-publication'||root.approval==='archived-approved-publication')return root.approval;
- if(root.approval==='confirmed-journal-child'&&(root.journal?.members||[]).some(member=>issues.some(issue=>issue.key===member.key&&issue.fields?.labels?.includes(member.marker))))return root.approval;
+ if(root.approval==='confirmed-journal-hierarchy'&&root.journal?.members?.length&&root.journal.members.every(member=>issues.some(issue=>issue.key===member.key)))return root.approval;
  if(approvedStatus(f.status?.name))return 'jira-approved-status';
  if((f.labels||[]).some(approvalLabel))return 'jira-approval-label';
  const approval=issues.find(issue=>issue.key!==root.key&&roleFor({type:issue.fields?.issuetype?.name,labels:issue.fields?.labels||[]},null)==='business-analyst'&&baApprovalTitle(issue.fields?.summary)&&String(issue.fields?.status?.statusCategory?.key||'').toLowerCase()==='done'&&!rejectedStatus(issue.fields?.status?.name)&&!rejectedStatus(issue.fields?.resolution?.name));
