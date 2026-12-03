@@ -20,5 +20,5 @@ test('Resume is rendered separately from the asynchronous saved records list',()
  assert.match(html,/id="baIndependentResumePanel"[\s\S]*?id="baIndependentResumeButton"[\s\S]*?id="baIndependentOverviewList"/);
  assert.match(s,/\$\('baIndependentResumeButton'\)\.addEventListener\('click'/);
  assert.match(html,/id="baDownloadUnifiedLog"/);assert.match(html,/id="baOverviewDownloadUnifiedLog"/);
- assert.match(s,/\['baDownloadUnifiedLog','baOverviewDownloadUnifiedLog'\].*startupExportUnifiedLog/);
+ assert.match(s,/unifiedLogIds=\[[^\n]*'baDownloadUnifiedLog','baOverviewDownloadUnifiedLog'/);assert.match(s,/send\('startupExportUnifiedLog'\)/);
 });

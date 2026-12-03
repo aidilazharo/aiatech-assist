@@ -96,10 +96,12 @@ async function prepare(issue, options = {}) {
 }
 
 // Submit directly using the configured user's credential; only retry definite access denials.
-async function submit(issue, {request = globalThis.fetch, getToken = async () => '', repositories = REPOSITORIES} = {}) {
+async function submit(issue, {request = globalThis.fetch, getToken = async () => '', repositories = REPOSITORIES, unifiedReport} = {}) {
     const token = await getToken();
     if (!token) throw Error('GitHub credential unavailable. Update GitHub access in ATGV Settings and retry.');
     const report = payload(issue);
+    const logParts=unifiedReport===undefined?[]:require('./unified-diagnostic-issue-log').parts(unifiedReport);
+    if(logParts.length)report.body+='\n\n'+logParts[0];
     if (!Array.isArray(repositories) || !repositories.length || repositories.some(repository => !REPOSITORIES.includes(repository))) throw Error('Invalid ATGV issue repository.');
     for (const repository of repositories) {
         if (!await accessible(repository, token, request)) continue;
@@ -119,7 +121,20 @@ async function submit(issue, {request = globalThis.fetch, getToken = async () =>
             try {data=await response.json();} catch {}
             if (!Number.isSafeInteger(data?.number)||data.number<1||data.html_url!=='https://github.com/'+repository+'/issues/'+data.number)
                 throw Object.assign(Error('GitHub accepted the report but its reference is unconfirmed. Contact support.'),{uncertain:true});
-            return {repository,number:data.number,url:data.html_url};
+            const receipt={repository,number:data.number,url:data.html_url};
+            if(!logParts.length)return receipt;
+            receipt.logComplete=true;
+            for(const body of logParts.slice(1)){
+                try{
+                    const comment=await request('https://api.github.com/repos/'+repository+'/issues/'+data.number+'/comments',{
+                        method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
+                        headers:{Accept:'application/vnd.github+json','User-Agent':'ATGV-AIATECH-Assist','Content-Type':'application/json',Authorization:'Bearer '+token},
+                        body:JSON.stringify({body})
+                    });
+                    if(comment.status!==201){receipt.logComplete=false;break;}
+                }catch{receipt.logComplete=false;break;}
+            }
+            return receipt;
         }
         if (response.status===401) throw Error('GitHub authentication failed. Update ATGV Settings.');
         if (response.status===429||response.headers?.get?.('retry-after')||response.headers?.get?.('x-ratelimit-remaining')==='0')

@@ -53,6 +53,6 @@ test('Design Workspace replaces destructive footer control with unified diagnost
  assert.doesNotMatch(body,/id="uxDeleteEntireDesign"|Delete Entire Design/);
  assert.match(body,/id="uxDownloadUnifiedLog"[^>]*class="secondary icon-only"[^>]*aria-label="Download unified log"[^>]*><svg/);
  assert.match(css,/#uxDesignWorkspace #uxDownloadUnifiedLog\{margin-left:auto\}/);
- assert.match(js,/\$\('uxDownloadUnifiedLog'\)\?\.addEventListener\('click',\(\)=>send\('startupExportUnifiedLog'\)\)/);
+ assert.match(js,/unifiedLogIds=\[[^\n]*'uxDownloadUnifiedLog'/);assert.match(js,/send\('startupExportUnifiedLog'\)/);
  assert.match(host,/case 'startupExportUnifiedLog':/);
 });

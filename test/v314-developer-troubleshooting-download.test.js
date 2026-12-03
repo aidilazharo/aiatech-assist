@@ -8,12 +8,12 @@ const reporter=require('../src/developer-diagnostic-report');
 const extension=()=>require('node:fs').readFileSync(path.join(__dirname,'../test/generated/extension-source.txt'),'utf8');
 const webview=()=>require('node:fs').readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
 
-test('Developer UI sends selected BR diagnostic metadata to the canonical GitHub repository',()=>{
+test('Developer UI uses the shared unified diagnostic action',()=>{
  assert.match(extension(),/id="developerBrDownloadDiagnostics"/);
- assert.match(extension(),/aria-label="Send diagnostics to GitHub"/);
+ assert.match(extension(),/id="developerBrDownloadDiagnostics"[^>]*aria-label="Download unified error log"/);
  assert.match(extension(),/case 'developerBrSendDiagnostics'/);
  assert.match(extension(),/repositories:\['aidilazharo\/aiatech-assist'\]/);
- assert.match(webview(),/send\('developerBrSendDiagnostics',\{brId:developerBrSelected\}/);
+ assert.match(webview(),/unifiedLogIds=\[[^\n]*'developerBrDownloadDiagnostics'/);assert.match(webview(),/send\('startupSendUnifiedLog'\)/);
  assert.match(webview(),/developerBrDiagnosticSent/);
  assert.match(extension(),/case 'developerBrDownloadDiagnostics'/);
  assert.match(extension(),/showSaveDialog\(/);

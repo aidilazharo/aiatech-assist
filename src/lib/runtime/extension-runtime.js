@@ -485,6 +485,32 @@ async function exportStartupDiagnostics(){
   await dashboard?.webview.postMessage({type:'startupDiagnosticSaved',message:'Unified error log saved to '+uri.fsPath});
  }
 }
+let unifiedLogSending=false,unifiedLogUncertain=false;
+async function sendStartupDiagnostics(){
+ const panel=dashboard;
+ const send=details=>panel?.webview.postMessage({type:'startupUnifiedLogResult',...details});
+ if(unifiedLogSending){await send({error:true,message:'Diagnostic submission is already running.'});return;}
+ if(unifiedLogUncertain){await send({error:true,uncertain:true,message:'Previous submission could not be confirmed. Contact support before resending.'});return;}
+ unifiedLogSending=true;
+ let issue,receipt;
+ try{
+  const accepted=await vscode.window.showWarningMessage('Send the sanitized diagnostic event history to the public issue tracker? Private project identifiers, free-text details and credentials are excluded. The full log stays on this computer.',{modal:true},'Send');
+  if(accepted!=='Send'){await send({cancelled:true});return;}
+  const content=await startupDiagnostics.report(context.globalStorageUri.fsPath);
+  const reporter=require('../../github-user-issue-reporter');
+  issue=await selfImprovementManager.store.add({category:'error',target:'extension',screen:'start',title:'Unified diagnostic report',observed:'Unified diagnostic report requested.'});
+  await selfImprovementManager.store.update(issue.id,{githubSubmission:{status:'sending'}});
+  receipt=await reporter.submit(issue,{getToken:()=>githubIssueAccessToken({interactive:false}),repositories:['aidilazharo/aiatech-assist'],unifiedReport:content});
+  await selfImprovementManager.store.update(issue.id,{githubSubmission:{status:'submitted',...receipt}}).catch(()=>{});
+  if(!receipt.logComplete)unifiedLogUncertain=true;
+  await send(receipt.logComplete?{message:'Diagnostic report sent successfully.'}:{error:true,uncertain:true,message:'Report sent, but the diagnostic log is incomplete. Contact support before resending.'});
+ }catch(error){
+  if(receipt){await send({message:'Diagnostic report sent. Do not resubmit.',uncertain:!receipt.logComplete});return;}
+  unifiedLogUncertain=error?.uncertain===true;
+  if(issue)await selfImprovementManager.store.update(issue.id,{githubSubmission:{status:unifiedLogUncertain?'uncertain':'pending'}}).catch(()=>{});
+  await send({error:true,uncertain:unifiedLogUncertain,message:unifiedLogUncertain?'Submission could not be confirmed. Contact support before resending.':'Unable to send diagnostics. Check connectivity and reporting permissions, or download the log.'});
+ }finally{unifiedLogSending=false;}
+}
 async function publishStartupConnectionDiagnostics(){
  const entries=await startupDiagnostics.connectionEvents(context.globalStorageUri.fsPath,{limit:80});
  await dashboard?.webview.postMessage({type:'startupConnectionLogResult',entries});
@@ -8487,6 +8513,9 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       case 'startupExportUnifiedLog':{
         await exportStartupDiagnostics();break;
       }
+      case 'startupSendUnifiedLog':{
+        await sendStartupDiagnostics();break;
+      }
       case 'startupInstallModule':{
         const id=String(msg.id||'');
         if(startupModuleInstalling){
@@ -11066,9 +11095,9 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           await selfImprovementManager.store.update(issue.id,{githubSubmission:{status:'sending'}});
           receipt=await reporter.submit(issue,{getToken:()=>githubIssueAccessToken({interactive:false}),repositories:['aidilazharo/aiatech-assist']});
           await selfImprovementManager.store.update(issue.id,{githubSubmission:{status:'submitted',...receipt}}).catch(error=>report('Diagnostic receipt could not be saved: '+String(error.message||error).slice(0,150)));
-          await send({message:'Diagnostics sent to GitHub issue #'+receipt.number+'.',url:receipt.url});
+          await send({message:'Diagnostic report sent successfully.'});
         }catch(error){
-          if(receipt){await send({message:'Diagnostics sent to GitHub issue #'+receipt.number+'. Do not resubmit.',url:receipt.url});break;}
+          if(receipt){await send({message:'Diagnostic report sent. Do not resubmit.'});break;}
           if(issue)await selfImprovementManager.store.update(issue.id,{githubSubmission:{status:error.uncertain?'uncertain':'pending'}}).catch(()=>{});
           await send({error:true,uncertain:error.uncertain===true,message:String(error.message||error)});
         }

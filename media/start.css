@@ -3727,3 +3727,14 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 
 /* Do not display an indeterminate completion bar after BR loading ends. */
 .atgv-br-picker-progress[hidden]{display:none!important}
+
+/* Unified diagnostic action and keyboard-accessible mode selector. */
+.atgv-unified-log-control{display:inline-flex;align-items:center;gap:3px;flex:none;min-width:0}
+.atgv-unified-log-control:has(>button.hidden),.atgv-unified-log-control:has(>button[hidden]){display:none!important}
+.atgv-unified-log-control .atgv-unified-log-toggle{display:inline-flex;align-items:center;justify-content:center;min-width:26px;width:26px;height:32px;min-height:32px;padding:3px;border-radius:5px}
+.atgv-unified-log-toggle svg{width:14px;height:14px;pointer-events:none}
+.atgv-startup-footer .atgv-unified-log-control[data-log-control="startupUnifiedLog"]{grid-column:1;grid-row:1;justify-self:start}
+@media(max-width:650px){.atgv-startup-footer .atgv-unified-log-control[data-log-control="startupUnifiedLog"]{grid-row:2}}
+.gate-search-footer .atgv-unified-log-control{margin-right:auto}
+#baDocumentGroupsSection .atgv-unified-log-control,#uxDesignWorkspace .atgv-unified-log-control,#workView .architect-simple-fields .atgv-unified-log-control,#workView .developer-br-output-tabs .atgv-unified-log-control{margin-left:auto}
+#workView .developer-br-output-tabs .atgv-unified-log-control .developer-br-download-diagnostics{margin-left:0!important}

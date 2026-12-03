@@ -145,7 +145,7 @@ test('Readiness diagnostic download sits at the left of the startup navigation r
  assert.match(css,/#startupComputerCard\{display:flex;flex-direction:column;row-gap:12px;\}/);
  assert.match(css,/#startupComputerCard>\.atgv-startup-section-title\{margin-bottom:4px;\}/);
  assert.match(css,/\.atgv-startup-footer #startupUnifiedLog,\.atgv-startup-footer #startupPrevious\{grid-column:1/);
- assert.match(ui,/for\(const id of \['startupUnifiedLog','gateUnifiedLog'\]\)/);
+ assert.match(ui,/unifiedLogIds=\['startupUnifiedLog','gateUnifiedLog'/);
  assert.match(host,/case 'startupExportUnifiedLog':/);
 });
 

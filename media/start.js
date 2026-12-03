@@ -3969,7 +3969,7 @@ function requestUxEntireDesignDeletion(){
  uxPipelineBusy=true;renderUxActions();$('uxDeleteDesignStatus').textContent='Confirm deletion in VS Code…';
  send('uxPipelineDelete',{key:uxSelectedKey,expectedRevision:uxPipeline.revision});
 }
-$('uxDownloadUnifiedLog')?.addEventListener('click',()=>send('startupExportUnifiedLog'));
+
 $('uxPreviewDeleteEntireDesign').addEventListener('click',requestUxEntireDesignDeletion);
 $('uxOpenPrototypeBrowser').addEventListener('click',()=>{if(!uxReadyForPreview()||uxPipelineBusy)return;$('uxOpenPrototypeBrowser').disabled=true;$('uxPrototypeBrowserStatus').textContent='Opening the local interactive prototype in your browser…';send('uxPrototypeOpenBrowser',{key:uxSelectedKey,expectedRevision:uxPipeline.revision});});
 function beginUxGeneration(regenerate=false){
@@ -4151,7 +4151,7 @@ function renderDeveloperBrOutput(){
  else if(developerBrTab==='server')text=developerBrServerLogs||'No server output. Use Start Server after generating and testing the application.';
  else if(developerBrTab==='logs')text=developerBrActivity.length?developerBrActivity.slice().reverse().join('\n'):'No activity recorded.';
  else text=developerBrActivity.length?developerBrActivity.join('\n'):'No activity recorded.';
- $('developerBrDownloadDiagnostics').disabled=!developerBrSelected||developerDiagnosticPending.has(activeId+'|'+developerBrSelected);
+
  const output=$('developerBrOutput');output.textContent=text;
  // Activity is newest-first, including live updates. Do not reposition other tabs.
  if(developerBrTab==='logs')output.scrollTop=0;
@@ -4580,16 +4580,6 @@ $('developerBrOpenPreview').addEventListener('click',()=>send('developerBrOpenPr
 $('developerBrRetryLocal').addEventListener('click',()=>{if(developerBrBusy||!developerBrCanRetry)return;developerBrBusy=true;developerBrDone=false;developerBrUrl='';developerBrStage='local';$('developerBrStatus').textContent='Restarting server from the previously tested generated BR worktree…';renderDeveloperBrStages();send('developerBrRetryLocal',{brId:developerBrSelected});});
 for(const button of document.querySelectorAll('[data-developer-br-tab]'))button.addEventListener('click',()=>{developerBrTab=button.dataset.developerBrTab;if(developerBrTab==='server')send('developerBrLogs',{brId:developerBrSelected});renderDeveloperBrOutput();});
 for(const button of document.querySelectorAll('[data-developer-br-group]'))button.addEventListener('click',()=>{const group=button.dataset.developerBrGroup;developerBrTab=developerBrGroupSelection[group]||developerBrGroupDefault[group];if(developerBrTab==='server')send('developerBrLogs',{brId:developerBrSelected});renderDeveloperBrOutput();});
-var developerDiagnosticPending=new Set();
-$('developerBrDownloadDiagnostics').addEventListener('click',()=>{
- if(!developerBrSelected)return;
- const key=activeId+'|'+developerBrSelected;
- if(developerDiagnosticPending.has(key))return;
- developerDiagnosticPending.add(key);
- $('developerBrDownloadDiagnostics').disabled=true;
- $('developerBrStatus').textContent='Sending diagnostic metadata to GitHub…';
- send('developerBrSendDiagnostics',{brId:developerBrSelected});
-});
 function renderDeveloperCriterionProgress(){
  const criterion=/^AC-\d+$/i.test(developerBrJiraCriterion)?developerBrJiraCriterion.toUpperCase():developerBrCycleIndex>0?'AC-'+String(developerBrCycleIndex).padStart(2,'0'):'AC —';
  const index=developerBrCycleIndex>0?developerBrCycleIndex:(/^AC-(\d+)$/.test(criterion)?Number(criterion.slice(3)):0);
@@ -4604,13 +4594,7 @@ function updateDeveloperIssueStats(stats){
 }
 function onDeveloperBrMessage(msg){
  if(msg.type==='developerBrDiagnosticSent'){
-  if(!msg.uncertain)developerDiagnosticPending.delete(msg.projectId+'|'+msg.brId);
-  if(msg.projectId===activeId&&msg.brId===developerBrSelected){
-   $('developerBrDownloadDiagnostics').disabled=!!msg.uncertain;
-   $('developerBrStatus').textContent=msg.message||'Diagnostic report sent.';
-   if(msg.url)status((msg.message||'Diagnostic report sent.')+' '+msg.url,false,{persistent:true});
-   else if(msg.error)status(msg.message||'Diagnostic submission failed.',true,{persistent:true});
-  }
+  if(msg.projectId===activeId&&msg.brId===developerBrSelected)status(msg.error?'Diagnostic submission failed.':'Diagnostic report sent.',!!msg.error,{persistent:true});
   return true;
  }
  if(msg.projectId!==activeId||msg.brId&&msg.brId!==developerBrSelected)return false;
@@ -9672,10 +9656,7 @@ let architectServerBusy=false,architectServerSnapshot={running:false,message:'Ap
 let architectServerStatusRequest=0,architectServerStatusAccepted=0;
 let architectErrorLogProjectId='',architectErrorLogCount=0,architectLogCheckedProjectId='';
 function updateArchitectFailureLogButtons(){
- const button=$('architectDownloadUnifiedLog');
- const available=!!(activeId&&architectErrorLogProjectId===activeId&&architectErrorLogCount>0);
- button.disabled=!available;
- button.title=available?'Download chronological Technology Stack activity and errors from Save Stack onward.':'Select Save Stack to start a downloadable Technology Stack diagnostic log.';
+ // Unified log availability is independent of stack activity.
 }
 function architectRecordErrorLog(message){
  if(!message?.logAvailable||message.projectId!==activeId)return;
@@ -9683,9 +9664,7 @@ function architectRecordErrorLog(message){
  architectErrorLogCount=Math.max(architectErrorLogCount+1,Number(message.logCount)||0);
  updateArchitectFailureLogButtons();
 }
-$('architectDownloadUnifiedLog').addEventListener('click',()=>{
- if(activeId&&architectErrorLogProjectId===activeId&&architectErrorLogCount>0)send('architectDownloadErrorLog',{kind:'all'});
-});
+
 window.addEventListener('message',event=>{
  const msg=event.data||{};
  if(msg.type!=='architectLogState'||msg.projectId!==activeId)return;
@@ -10849,7 +10828,7 @@ $('startupCopilotSetup').addEventListener('click',()=>{
  if(startupCopilotBusy)return;
  setStartupCopilotStatus('working','Preparing Copilot SDK setup…');send('startupSetupCopilot');
 });
-for(const id of ['startupUnifiedLog','gateUnifiedLog'])$(id).addEventListener('click',()=>send('startupExportUnifiedLog'));
+
 $('startupRefresh').addEventListener('click',()=>{
  if(startupInstallingModule)return;
  startupPrereqRequested=true;
@@ -11664,7 +11643,7 @@ function renderBAIndependentOverview(m){
  }
  syncBAIndependentOverviewActions();
 }
-for(const id of ['baDownloadUnifiedLog','baOverviewDownloadUnifiedLog'])$(id)?.addEventListener('click',()=>send('startupExportUnifiedLog'));
+
 $('baIndependentOverviewRefresh').addEventListener('click',refreshBAIndependentOverview);
 
 $('baIndependentOverviewNew').addEventListener('click',()=>{if(!atgvIndependentBRSession&&!baIndependentDeletePending&&!brDeletionBusy&&view==='baOverview'&&activeId&&selectedRole==='business-analyst')beginNewBusinessRequirement();});
@@ -11694,3 +11673,45 @@ function installAtgvStageOrbits(){
  }
 }
 installAtgvStageOrbits();
+
+ // One shared action and a separate explicit mode switch on every diagnostic control.
+ const unifiedLogIds=['startupUnifiedLog','gateUnifiedLog','baDownloadUnifiedLog','baOverviewDownloadUnifiedLog','uxDownloadUnifiedLog','architectDownloadUnifiedLog','developerBrDownloadDiagnostics'];
+ let unifiedLogMode='download',unifiedLogSending=false,unifiedLogUncertain=false;
+ const unifiedLogControls=[];
+ const unifiedLogPaths={download:'M12 3v12m-4-4 4 4 4-4M5 17v4h14v-4',send:'M22 2 15 22 11 13 2 9 22 2M22 2 11 13',toggle:'M4 8h16m-4-4 4 4-4 4M20 16H4m4-4-4 4 4 4'};
+ function unifiedLogIcon(button,mode){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS('http://www.w3.org/2000/svg','path');
+  for(const [key,value] of Object.entries({viewBox:'0 0 24 24',width:'18',height:'18',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))svg.setAttribute(key,value);
+  path.setAttribute('d',unifiedLogPaths[mode]);svg.append(path);button.replaceChildren(svg);
+ }
+ function renderUnifiedLogControls(){
+  for(const {button,toggle} of unifiedLogControls){
+   const sending=unifiedLogMode==='send',label=sending?'Send unified error log':'Download unified error log';
+   button.title=label;button.setAttribute('aria-label',label);unifiedLogIcon(button,unifiedLogMode);
+   button.disabled=sending&&(unifiedLogSending||unifiedLogUncertain);
+   toggle.title=sending?'Switch to Download':'Switch to Send';toggle.setAttribute('aria-label',toggle.title);
+   toggle.disabled=unifiedLogSending;
+  }
+ }
+ for(const id of unifiedLogIds){
+  const button=$(id);if(!button)continue;
+  const wrapper=document.createElement('span');wrapper.className='atgv-unified-log-control';wrapper.dataset.logControl=id;
+  button.before(wrapper);wrapper.append(button);
+  const toggle=document.createElement('button');toggle.type='button';toggle.className='secondary atgv-unified-log-toggle';unifiedLogIcon(toggle,'toggle');wrapper.append(toggle);
+  unifiedLogControls.push({button,toggle});
+  toggle.addEventListener('click',()=>{if(unifiedLogSending)return;unifiedLogMode=unifiedLogMode==='send'?'download':'send';renderUnifiedLogControls();});
+  button.addEventListener('click',()=>{
+   if(unifiedLogMode==='download'){send('startupExportUnifiedLog');return;}
+   if(unifiedLogSending||unifiedLogUncertain)return;
+   unifiedLogSending=true;renderUnifiedLogControls();send('startupSendUnifiedLog');
+  });
+ }
+ renderUnifiedLogControls();
+ window.addEventListener('message',event=>{
+  const msg=event.data;if(msg?.type!=='startupUnifiedLogResult')return;
+  unifiedLogSending=false;unifiedLogUncertain=!!msg.uncertain;renderUnifiedLogControls();
+  if(msg.cancelled)return;
+  const message=msg.message||'Diagnostic report sent.';
+  status(message,!!msg.error,{persistent:!!msg.error});
+  setStartupInstallFeedback(message,msg.error?'error':'success');
+ });
