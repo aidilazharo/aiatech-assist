@@ -52,7 +52,7 @@ function publishedRoots(issues,register,{projectKey='',verifyMarker=()=>false,in
  return result;
 }
 function enrich(issues,register,accountId,options={}){
- const mapped=new Map(), roots=new Map(), brStatuses=new Map(), taskRoles=new Map();
+ const mapped=new Map(), roots=new Map(), brStatuses=new Map(), taskRoles=new Map(), jiraOnlyPublished=new Map();
  const byKey=new Map((issues||[]).map(issue=>[issue.key,issue]));
  for(const br of register?.brs||[]){
   if(!ownership.publishedSnapshot(register,br)&&(br.status!=='approved'||br.needsRefresh||!br.approvedContent))continue;
@@ -73,8 +73,20 @@ function enrich(issues,register,accountId,options={}){
   }
   roots.set(scope.rootKey,{brId:br.id,descendantCount:scope.entries.length-1,roleScopes});
   for(const entry of scope.entries)mapped.set(entry.key,br.id);
+  // Only a successfully verified live snapshot may expose a Jira-only
+  // publication to other role screens; an Epic title alone is insufficient.
+  if(br.livePublishedSnapshot&&br.publicationSource==='jira-only'&&br.jiraApprovalEvidence&&ownership.publishedSnapshot(register,br)){
+   const rootIssue=byKey.get(scope.rootKey),mapping=register.synced?.[br.id];
+   if(rootIssue&&!rootIssue.brHidden&&isBrRootType(rootIssue.type)&&mapping?.issueId&&String(mapping.issueId)===String(rootIssue.id)){
+    const publishedRoot={id:br.id,key:scope.rootKey,source:'jira-only'};
+    for(const entry of scope.entries){
+     const live=byKey.get(entry.key),link=register.synced?.[entry.path];
+     if(live&&!live.brHidden&&link?.issueId&&String(link.issueId)===String(live.id)&&String(link.parentKey||'')===String(live.parentKey||''))jiraOnlyPublished.set(entry.key,publishedRoot);
+    }
+   }
+  }
  }
- const published=new Map(),ambiguous=new Set();
+ const published=new Map(jiraOnlyPublished),ambiguous=new Set();
  for(const root of publishedRoots(issues,options.discoveryRegister||register,options)){
   for(const key of root.keys){
    if(published.has(key)&&published.get(key).key!==root.key)ambiguous.add(key);
