@@ -2055,7 +2055,6 @@ function renderBAJiraInventory(){
  if(brLoading){if(oldBr)brPicker.dataset.previousBr=oldBr;allBr.textContent='Loading Business Requirements…';brPicker.value='';}
  else {delete brPicker.dataset.previousBr;}
  brPicker.disabled=brLoading;brPicker.setAttribute('aria-busy',String(brLoading));
- const baLoad=$('baBrLoadingProgressWrap');if(baLoad){baLoad.hidden=!brLoading;setBrLoadingProgress('baBrLoadingProgress',brLoading);}
  updateBAJiraFilterOptions($('baJiraTypeFilter'),combined.rows.map(item=>item.type),'All types');
  updateBAJiraFilterOptions($('baJiraStatusFilter'),combined.rows.map(item=>item.status),'All statuses');
  updateBAJiraFilterOptions($('baJiraRoleFilter'),combined.rows.flatMap(item=>item.roleNames||[item.roleName]),'All roles');
@@ -3563,9 +3562,10 @@ function setBrLoadingProgress(id,loading){
  const wrap=$(id+'Wrap'),bar=$(id),label=$(id+'Text');
  if(!wrap||!bar)return;
  wrap.classList.toggle('atgv-br-loading',loading);
- wrap.hidden=!loading;
- wrap.setAttribute('aria-busy',String(loading));
- if(loading){bar.removeAttribute('value');bar.setAttribute('aria-label','Loading Business Requirements');if(label)label.textContent='';wrap.title='Loading Business Requirements…';}
+ // This meter is reserved for verified task completion, never list loading.
+ wrap.hidden=true;
+ wrap.setAttribute('aria-busy','false');
+ if(loading){bar.removeAttribute('value');bar.setAttribute('aria-label','Shared BR completion');if(label)label.textContent='';wrap.title='Shared BR completion';}
  else{bar.setAttribute('aria-label','Shared BR completion');wrap.title='Shared BR completion';if(label)label.textContent='—';}
 }
 function setRoleBrPickerLoadState(role,state){
@@ -3701,9 +3701,10 @@ function renderUxTicketMenu(){
   const label=document.createElement('span');label.textContent=option?.dataset?.label||option?.textContent||'Select a Business Requirement';
   Object.assign(label.style,{flex:'1',minWidth:'0',overflowWrap:'anywhere',textAlign:'left'});
   element.append(label);
-  if(arrow){const chevron=document.createElement('span');chevron.textContent='⌄';chevron.setAttribute('aria-hidden','true');element.append(chevron);}
+  if(arrow){const chevron=document.createElement('span');chevron.className='atgv-br-chevron';chevron.textContent='⌄';chevron.setAttribute('aria-hidden','true');element.append(chevron);}
  };
  trigger.replaceChildren();content(trigger,selected,true);trigger.disabled=picker.disabled;
+ trigger.setAttribute('aria-busy',String(picker.dataset?.brLoadState==='loading'));
  list.replaceChildren();
  for(const option of Array.from(picker.options)){
   if(!option.value)continue;
@@ -4459,9 +4460,10 @@ function renderDeveloperBrRichPicker(select){
  if(list.matches(':popover-open'))list.hidePopover();
  const current=select.selectedOptions[0];
  trigger.replaceChildren(...createLabel(current));trigger.disabled=select.disabled;
+ trigger.setAttribute('aria-busy',String(select.dataset?.brLoadState==='loading'));
  trigger.setAttribute('aria-label','Select an approved Business Requirement: '+(current?.textContent||'')+(current?.dataset.uxReady==='true'?' · UI/UX Ready':''));
  const status=$('developerBrChangeBadge');
- if(status&&!status.classList.contains('hidden')&&status.textContent){const badge=status.cloneNode(true);badge.removeAttribute('id');trigger.append(badge);}
+ if(select.dataset?.brLoadState!=='loading'&&status&&!status.classList.contains('hidden')&&status.textContent){const badge=status.cloneNode(true);badge.removeAttribute('id');trigger.append(badge);}
  list.replaceChildren();
  for(const option of select.options){
   const item=document.createElement('button');item.type='button';item.className='developer-br-rich-option';item.setAttribute('role','option');item.setAttribute('aria-selected',String(option.selected));item.tabIndex=-1;item.disabled=option.disabled;

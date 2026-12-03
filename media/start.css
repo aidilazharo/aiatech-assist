@@ -3714,16 +3714,31 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #workView .developer-br-rich-list .developer-br-rich-option{display:flex;align-items:center;justify-content:flex-start;gap:6px;width:100%;min-width:0;padding:7px 9px;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;font-size:13px;text-align:left}
 #workView .developer-br-rich-list .developer-br-rich-option:is(:hover,:focus-visible,[aria-selected="true"]){background:var(--vscode-list-hoverBackground,#45464c);outline-offset:-2px}
 
-/* Indeterminate loading is separate from verified BR completion. */
-#workView .atgv-br-picker-progress.atgv-br-loading{position:relative;overflow:hidden;border-radius:8px;min-height:9px}
-#workView .atgv-br-picker-progress.atgv-br-loading progress{width:100%;height:9px;appearance:none;-webkit-appearance:none;background:var(--vscode-widget-border,#555)}
-#workView .atgv-br-picker-progress.atgv-br-loading progress::-webkit-progress-value{background:transparent}
-#workView .atgv-br-picker-progress.atgv-br-loading strong{display:none}
-#workView .atgv-br-picker-progress.atgv-br-loading:after{content:'';position:absolute;top:50%;margin-top:-4.5px;height:9px;left:0;width:36%;border-radius:8px;background:var(--vscode-progressBar-background,#0e70c0);animation:atgvBrLoadSweep 1.2s ease-in-out infinite;pointer-events:none}
-@keyframes atgvBrLoadSweep{0%{transform:translateX(-100%)}100%{transform:translateX(280%)}}
-@media(prefers-reduced-motion:reduce){#workView .atgv-br-picker-progress.atgv-br-loading:after{animation:none;left:32%}}
-#workView #baBrLoadingProgressWrap{display:block;min-width:0;width:100%;margin-top:5px}
-#workView #baBrLoadingProgressWrap[hidden]{display:none!important}
+/* Compact in-field spinner replaces the dropdown arrow only during list loading. */
+#workView .atgv-br-field{position:relative;display:block;min-width:0;width:100%;align-self:center}
+#workView .atgv-task-picker-line>.atgv-br-field{flex:1 1 0;width:auto}
+#workView .atgv-br-field>select{box-sizing:border-box;width:100%;min-width:0}
+#workView .atgv-br-field>select[aria-busy="true"]{appearance:none;-webkit-appearance:none;background-image:none!important;padding-right:32px!important}
+#workView #uxTicketStatusPicker>button{position:relative}
+#workView #uxTicketStatusPicker>button[aria-busy="true"]{padding-right:32px}
+#workView #uxTicketStatusPicker>button[aria-busy="true"]>.atgv-br-chevron{visibility:hidden}
+#workView .developer-br-picker-row:has(>select[aria-busy="true"]):after{content:none}
+#workView .developer-br-picker-row:has(>select[aria-busy="true"])>.developer-br-selected-label{display:none!important}
+#workView .developer-br-picker-row:has(>select[aria-busy="true"])>select{color:var(--vscode-dropdown-foreground,#f4f4f5)!important;background-image:none!important;padding-right:32px!important}
+#workView .atgv-br-field:has(>select[aria-busy="true"]):after,
+#workView #uxTicketStatusPicker>button[aria-busy="true"]:after,
+#workView .developer-br-picker-row:has(>select[aria-busy="true"]):before{
+ content:'';position:absolute;right:12px;top:50%;width:14px;height:14px;box-sizing:border-box;
+ border:2px solid rgba(33,150,243,.24);border-top-color:#2196f3;border-right-color:#2196f3;border-radius:50%;
+ transform:translateY(-50%) rotate(0deg);animation:atgvBrSpinner .75s linear infinite;pointer-events:none;z-index:2
+}
+@keyframes atgvBrSpinner{to{transform:translateY(-50%) rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){
+ #workView .atgv-br-field:has(>select[aria-busy="true"]):after,
+ #workView #uxTicketStatusPicker>button[aria-busy="true"]:after,
+ #workView .developer-br-picker-row:has(>select[aria-busy="true"]):before{animation:none}
+}
+#workView .atgv-br-picker-progress.atgv-br-loading{display:none!important}
 
 /* Do not display an indeterminate completion bar after BR loading ends. */
 .atgv-br-picker-progress[hidden]{display:none!important}

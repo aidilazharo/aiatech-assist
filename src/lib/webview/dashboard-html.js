@@ -429,7 +429,7 @@ function html(webview,{resumeLibrary=false}={}){
     <section id="roleBrWorkspace" class="work-section hidden" hidden aria-label="Business Requirement workspace">
       <div class="section-title"><h2>Business Requirements</h2></div>
       <label for="roleBrSelect">Select Business Requirement</label>
-      <div class="atgv-task-picker-line"><select id="roleBrSelect" aria-label="Select a Business Requirement"><option value="">Loading Business Requirements…</option></select><span class="atgv-br-picker-progress" id="roleBrOverallProgressWrap" title="Shared BR completion"><progress id="roleBrOverallProgress" max="100" aria-label="Shared BR completion"></progress><strong id="roleBrOverallProgressText">—</strong></span><button id="roleBrDetails" type="button" class="secondary icon-only" aria-label="View Business Requirement details" title="View Business Requirement details" disabled>ⓘ</button><button id="roleBrStart" type="button" disabled>Start Business Requirement</button></div>
+      <div class="atgv-task-picker-line"><span class="atgv-br-field"><select id="roleBrSelect" aria-label="Select a Business Requirement" aria-busy="true" disabled><option value="">Loading Business Requirements…</option></select></span><span class="atgv-br-picker-progress" id="roleBrOverallProgressWrap" title="Shared BR completion"><progress id="roleBrOverallProgress" max="100" aria-label="Shared BR completion"></progress><strong id="roleBrOverallProgressText">—</strong></span><button id="roleBrDetails" type="button" class="secondary icon-only" aria-label="View Business Requirement details" title="View Business Requirement details" disabled>ⓘ</button><button id="roleBrStart" type="button" disabled>Start Business Requirement</button></div>
       <progress id="roleBrProgress" hidden class="hidden" value="0" max="1" aria-label="Completed role tasks"></progress>
       <p id="roleBrStatus" class="muted" role="status" aria-live="polite">Select a published BR.</p>
     </section>
@@ -657,7 +657,7 @@ function html(webview,{resumeLibrary=false}={}){
         <div id="baCompletionOrderMeter" class="ba-completion-order-meter" role="progressbar" aria-label="Completion order and dependency review" aria-valuemin="0" aria-valuemax="100"></div>
       </div>
       <div class="ba-jira-inventory-filters">
-        <label for="baJiraBrFilter">Business Requirement <select id="baJiraBrFilter"><option value="">All BRs / project</option></select><span id="baBrLoadingProgressWrap" class="atgv-br-picker-progress" hidden><progress id="baBrLoadingProgress" max="100" aria-label="Loading Business Requirements"></progress></span></label>
+        <label for="baJiraBrFilter">Business Requirement <span class="atgv-br-field"><select id="baJiraBrFilter"><option value="">All BRs / project</option></select></span></label>
         <label for="baJiraTypeFilter">Issue type <select id="baJiraTypeFilter"><option value="">All types</option></select></label>
         <label for="baJiraStatusFilter">Status <select id="baJiraStatusFilter"><option value="">All statuses</option></select></label>
         <label for="baJiraRoleFilter">Role <select id="baJiraRoleFilter"><option value="">All roles</option></select></label>
