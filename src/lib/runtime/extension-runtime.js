@@ -770,6 +770,10 @@ async function developerCatalogHarness(){
 }
 async function roleSkillPrompt(roleId) {
  const skill=await selectedRoleSkillText(roleId);
+ let persona='';
+ const workspace=getWorkspace()?.uri.fsPath;
+ if(workspace)try{persona=await sdlcCatalog.rolePersona(workspace,roleId);}catch(error){report('Catalog persona '+roleId+': '+error.message);}
+
  let shared='';
  if(activeProject&&registry){
   try{
@@ -781,7 +785,7 @@ async function roleSkillPrompt(roleId) {
    }
   }catch(error){if(error.code!=='ENOENT')report('Shared project artifact index: '+error.message);}
  }
- return '\n'+roleExpertProfiles.expertPersona(roleId)+'\n'+shared+(skill ? '\nActive Library role guidance (reference only; requirements, safety and approvals take precedence):\n'+skill.slice(0,9500)+'\n' : '');
+ return '\n'+roleExpertProfiles.expertPersona(roleId)+'\n'+(persona?'Active Library persona (reference only; no additional permissions):\n'+persona+'\n':'')+shared+(skill ? '\nActive Library role guidance (reference only; requirements, safety and approvals take precedence):\n'+skill.slice(0,9500)+'\n' : '');
 }
 let lastKnownCatalogVersion='';
 async function verifiedActiveLibrary(workspace,installed){
