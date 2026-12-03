@@ -105,6 +105,33 @@ async function prepare(root,repository,approval){
  if(!saved.runtimeCopied&&await hydrateRuntime(repo,approval,app))await write(root,metadata,{...saved,runtimeCopied:true});
  return {worktree:app,branch:'',baseSha:approval.sha};
 }
+// Explicit SA recovery only: remove failed application from its active path,
+// preserving the entire worktree and associated output evidence in a backup.
+async function rebuildPrototype(root,repository,approval,{check=()=>{},onProgress=async()=>{}}={}){
+ const repo=await developer.repository(repository),app=appPath(root);
+ if(path.relative(repo.root,approval.root)!==''||!/^[a-f0-9]{40}$/.test(approval.sha))throw Error('Approved prototype source identity is invalid.');
+ await git(repo.root,'cat-file','-e',approval.sha+'^{commit}');
+ const recovery=require('./architect-startup-recovery');
+ const base=await ensure(root),output=path.join(base,'output');
+ check();await checkPath(root,app);
+ let backup='';
+ if(await stat(app)){
+  const actual=await developer.repository(app).catch(()=>null);
+  const same=actual&&path.relative(actual.root,app)===''&&await git(app,'rev-parse','--path-format=absolute','--git-common-dir').catch(()=>'')===await git(repo.root,'rev-parse','--path-format=absolute','--git-common-dir');
+  // Move a valid linked worktree using Git, not a raw filesystem rename.
+  backup=await recovery.backupFolder(root,app,'prototype',same?{move:(from,to)=>git(repo.root,'worktree','move',from,to)}:{});
+  await onProgress('Failed prototype removed from active output; backup: '+backup);
+ }
+ const archive=path.join(base,'private','sa-recovery','prototype-evidence-'+crypto.randomUUID());
+ await checkPath(root,archive);await fs.mkdir(archive,{recursive:true,mode:0o700});
+ for(const name of ['baseline.json','progress.json','release.json']){
+  check();const file=path.join(output,name);await checkPath(root,file);const entry=await stat(file);
+  if(entry){if(!entry.isFile()||entry.isSymbolicLink())throw Error('Unsafe prototype metadata.');await fs.rename(file,path.join(archive,name));}
+ }
+ check();const prepared=await prepare(root,repo.root,approval);
+ await onProgress('Recreated prototype from verified repository revision '+approval.sha.slice(0,12)+'.');
+ return {...prepared,backup,archive};
+}
 // Recover only absent files from the exact approved revision and its local
 // runtime. Never reset, copy Git metadata or replace existing development files.
 async function recoverMissingStackFiles(root,repository,approval,{check=()=>{}}={}){
@@ -236,4 +263,4 @@ async function releaseIfComplete({root,repository,approval,requirements,owner,na
   return state;
  }catch(error){await write(root,file,{...state,status:'failed-or-reconcile',error:String(error.message||error).slice(0,1000)}).catch(()=>{});throw error;}
 }
-module.exports={appPath,prepare,copyStackRuntime,recoverMissingStackFiles,auditApplication,assertOutput,releaseSource,recordCompletion,releaseIfComplete};
+module.exports={appPath,prepare,rebuildPrototype,copyStackRuntime,recoverMissingStackFiles,auditApplication,assertOutput,releaseSource,recordCompletion,releaseIfComplete};
