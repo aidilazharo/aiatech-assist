@@ -3068,6 +3068,7 @@ function syncArchitectStackButtons(project){
     wrongOrigin?'Local Git origin differs from the configured repository. Verify Settings before publishing.':
     mockReady?(preview.status==='local-preview-only'?'Approve committed Git revision only. Local edits are preserved and excluded; exact revision runtime is unverified.':'Confirm and publish the mock-only handoff branch without mandatory test/build checks or merging main.'):
     'Complete Install & Run to start a local synthetic preview first.';
+  updateArchitectServerControls(saved);
   return;
  }
  $('architectApproveStack').textContent='Approve for Developers';
@@ -9705,23 +9706,29 @@ window.addEventListener('message',event=>{
 });
 function updateArchitectServerControls(saved){
  const toggle=$('architectServerToggle');
- const running=architectServerSnapshotProjectId===activeId&&!!architectServerSnapshot.running;
- toggle.disabled=architectServerBusy||architectActionBusy||!saved;
- toggle.textContent=architectServerBusy?(running?'Stopping Server…':'Starting Server…'):(running?'Stop Server':'Run Server');
+ const custom=$('architectStackSelect').value==='custom';
+ const project=projects.find(p=>p.id===activeId);
+ const runtime=custom&&architectCustomRuntime.projectId===activeId?architectCustomRuntime:null;
+ const snapshot=custom?{running:!!runtime?.running,healthy:runtime?.reachable===true,url:runtime?.previewUrl||'',apiUrl:runtime?.apiReachable===true?runtime.apiUrl:'',message:architectCustomBusy?architectCustomOperation:architectCustomLastError||runtime?.message||(runtime?.running?'Custom application running':'Custom application stopped')}:architectServerSnapshotProjectId===activeId?architectServerSnapshot:{running:false,message:'App server stopped'};
+ const running=!!snapshot.running;
+ const busy=architectServerBusy||architectActionBusy||(custom&&architectCustomBusy);
+ const canRun=custom?project?.techStackId==='custom':!!saved;
+ toggle.disabled=!!(busy||!activeId||(!canRun&&!running));
+ toggle.textContent=busy?(running?'Stopping Server…':'Starting Server…'):(running?'Stop Server':'Run Server');
  toggle.setAttribute('aria-pressed',running?'true':'false');
  toggle.dataset.running=running?'true':'false';
  toggle.classList.toggle('atgv-stop-server',running);
  toggle.title=running?'Stop this stack’s ATGV-managed app server':'Start this stack’s app server';
- $('architectServerStatus').textContent=architectServerSnapshot.message||'App server stopped';
- $('architectServerStatus').dataset.running=architectServerSnapshot.running?'true':'false';
- const address=$('architectServerAddress'),url=architectServerSnapshotProjectId===activeId&&running?String(architectServerSnapshot.url||''):'';
+ $('architectServerStatus').textContent=snapshot.message||'App server stopped';
+ $('architectServerStatus').dataset.running=running?'true':'false';
+ const address=$('architectServerAddress'),url=running?String(snapshot.url||''):'';
  address.textContent=url?'Preview address: '+url:'';
  address.title=url?'Current verified local application address: '+url:'';
  address.classList.toggle('hidden',!url);
  const frontend=$('architectOpenFrontend'),backend=$('architectOpenBackend');
- if(frontend)frontend.disabled=!(running&&architectServerSnapshot.healthy&&url);
- if(backend){backend.disabled=!(running&&architectServerSnapshot.healthy&&architectServerSnapshot.apiUrl);backend.title=architectServerSnapshot.apiUrl||'Backend not separately available';}
- if(url&&architectServerSnapshot.apiUrl)address.textContent='Frontend: '+url+' · Backend: '+architectServerSnapshot.apiUrl;
+ if(frontend)frontend.disabled=!(running&&snapshot.healthy&&url);
+ if(backend){backend.disabled=!(running&&snapshot.healthy&&snapshot.apiUrl);backend.title=snapshot.apiUrl||'Backend not separately available';}
+ if(url&&snapshot.apiUrl)address.textContent='Frontend: '+url+' · Backend: '+snapshot.apiUrl;
 }
 function architectServerAction(command){
  if(architectServerBusy||architectActionBusy||!activeId)return;
@@ -9731,9 +9738,24 @@ function architectServerAction(command){
  updateArchitectServerControls(true);
  send(command);
 }
-$('architectOpenFrontend').addEventListener('click',()=>send('architectOpenServerEndpoint',{service:'frontend'}));
-$('architectOpenBackend').addEventListener('click',()=>send('architectOpenServerEndpoint',{service:'backend'}));
-$('architectServerToggle').addEventListener('click',()=>architectServerAction(architectServerSnapshotProjectId===activeId&&architectServerSnapshot.running?'architectStopServer':'architectRunServer'));
+function openArchitectServerEndpoint(service){
+ if($('architectStackSelect').value==='custom')send('architectCustomOpenPreview',{projectId:activeId,service});
+ else send('architectOpenServerEndpoint',{service});
+}
+$('architectOpenFrontend').addEventListener('click',()=>openArchitectServerEndpoint('frontend'));
+$('architectOpenBackend').addEventListener('click',()=>openArchitectServerEndpoint('backend'));
+$('architectServerToggle').addEventListener('click',()=>{
+ if($('architectStackSelect').value==='custom'){
+  if(!activeId||architectActionBusy||architectCustomBusy||architectServerBusy)return;
+  if(architectCustomRuntime.projectId===activeId&&architectCustomRuntime.running){
+   architectCustomBusy=true;architectCustomOperation='STOPPING APPLICATION';architectCustomLastError='';
+   renderArchitectCustomPanel();
+   send('architectCustomStop',{projectId:activeId,relative:architectCustomRuntime.relative||$('architectCustomTarget').value});
+  }else if(projects.find(p=>p.id===activeId)?.techStackId==='custom')startSavedCustomStack();
+  return;
+ }
+ architectServerAction(architectServerSnapshotProjectId===activeId&&architectServerSnapshot.running?'architectStopServer':'architectRunServer');
+});
 function architectBegin(action,message){
  if(architectActionBusy)return false;
  architectActionBusy=true;architectPendingAction=action;architectLastMessage=message;
@@ -9972,8 +9994,8 @@ $('architectCustomActions').addEventListener('click',event=>{
  architectCustomNotify(message);renderArchitectCustomPanel();
 });
 function startSavedCustomStack(){
- if(!activeId||architectActionBusy||architectCustomBusy||architectCustomRunning||$('architectStackSelect').value!=='custom')return;
- const current=architectCustomInfo?.projectId===activeId?architectCustomInfo:null;
+ if(!activeId||architectActionBusy||architectCustomBusy||(architectCustomRuntime.projectId===activeId&&architectCustomRuntime.running)||$('architectStackSelect').value!=='custom')return;
+ const current=architectCustomInfo?.projectId===activeId&&!architectCustomRuntime.staleEvidence?architectCustomInfo:null;
  const selected=current?.targets?.find(row=>row.relative===$('architectCustomTarget').value);
  architectCustomBusy=true;architectCustomScanPending=false;architectCustomStage=1;architectCustomAiActive=false;
  architectCustomOperation='VERIFYING REPOSITORY BEFORE APPROVAL';architectCustomLastError='';
@@ -10096,7 +10118,7 @@ window.addEventListener('message',event=>{
  if(m.type==='architectCustomStopResult'){
   architectCustomBusy=false;architectCustomRunning=false;architectCustomOperation='';architectCustomLastError='';architectCustomAiActive=false;
   architectCustomStage=0;
-  architectCustomRuntime={...architectCustomRuntime,projectId:activeId,checked:true,running:false,reachable:null,previewUrl:''};
+  architectCustomRuntime={...architectCustomRuntime,projectId:activeId,checked:true,running:false,reachable:null,previewUrl:'',apiUrl:'',apiReachable:null};
   architectCustomNotify(m.value?.message||'Custom Stack stopped.','complete');
   architectCustomSetProgress(100,'Custom application stopped');renderArchitectCustomPanel();architectCustomRequestStatus();
  }
@@ -10108,6 +10130,7 @@ $('architectStackSelect').addEventListener('change',event=>{
  architectChecklistSession(event.target.value);
  const project=projects.find(p=>p.id===activeId);
  syncArchitectStackButtons(project);
+ updateArchitectServerControls(project?.techStackPrepared?.stackId===event.target.value&&project?.techStackId===event.target.value);
  refreshArchitectStageClasses(project);
  renderArchitectRequirements(project);
  renderArchitectCustomPanel();
