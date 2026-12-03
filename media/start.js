@@ -3579,6 +3579,9 @@ function setRoleBrPickerLoadState(role,state){
  select.dataset.brLoadState=state;
  const loading=state==='loading',waiting=loading||state==='error',busy=loading||state==='refreshing';
  select.setAttribute('aria-busy',String(busy));
+ // Keep the visible rich trigger in sync even while a role workflow is running.
+ const trigger=select.parentElement?.querySelector?.(role==='ux-designer'?'#uxTicketStatusPicker>button':role==='software-developer'?'.developer-br-rich-trigger':'button[aria-haspopup="listbox"]');
+ trigger?.setAttribute('aria-busy',String(busy));
  // Cached BRs remain selectable during background synchronization.
  if(state!=='refreshing'||$(progress+'Wrap')?.classList?.contains?.('atgv-br-loading'))setBrLoadingProgress(progress,loading);
  if(!waiting)return;
@@ -10189,7 +10192,7 @@ window.addEventListener('message',event=>{
  // Refresh only after a successful mutation; a design read/generation failure must not reload the BR selector.
  if(msg.projectId===activeId&&selectedRole==='ux-designer'&&msg.type==='uxPipelineLoaded'&&(msg.generated||msg.reviewed)){roleJiraRefreshAfterSave=true;if(!roleJiraLoading){roleJiraRefreshAfterSave=false;loadRoleJiraIssues(true);}}
  if(msg.type==='roleJiraIssues'&&msg.projectId===activeId&&msg.requestId===roleJiraRequest){roleJiraLoading=!!msg.syncing;roleJiraLoaded=true;setRoleBrPickerLoadState(roleJiraRole,msg.syncing?'refreshing':'loaded');if(msg.register){roleBrState=msg.register;developerBrSyncWarnings=msg.brSyncWarnings||[];}renderRoleJiraIssues(msg.items,msg.incomplete);if(msg.cached)$('roleJiraStatus').textContent='Cached SQLite data · '+Math.floor((Number(msg.cacheAge)||0)/1000)+'s since sync'+(msg.syncing?' · Synchronizing…':'')+' · '+$('roleJiraStatus').textContent;if(!msg.syncing&&roleJiraRefreshAfterSave){roleJiraRefreshAfterSave=false;loadRoleJiraIssues(true);}}
- if(msg.type==='roleJiraIssuesError'&&msg.projectId===activeId&&msg.requestId===roleJiraRequest){roleJiraLoading=false;setRoleBrPickerLoadState(roleJiraRole,roleJiraLoaded?'loaded':'error');if(roleJiraLoaded)renderRoleJiraIssues(roleJiraItems,roleJiraIncomplete); $('roleJiraStatus').textContent=(roleJiraLoaded?'Showing local BRs; sync failed: ':'Unable to load BRs: ')+String(msg.message||'Check Jira connection.');}
+ if(msg.type==='roleJiraIssuesError'&&msg.projectId===activeId&&msg.requestId===roleJiraRequest){roleJiraLoading=false;setRoleBrPickerLoadState(roleJiraRole,roleJiraLoaded?'loaded':'error'); $('roleJiraStatus').textContent=(roleJiraLoaded?'Showing local BRs; sync failed: ':'Unable to load BRs: ')+String(msg.message||'Check Jira connection.');}
  if(msg.type==='roleBrStarted'){
    const context=msg.projectId+'|'+msg.roleId;roleBrStarts.delete(context);
    roleBrMessages.set(context,msg.error?'Unable to start '+msg.brId+': '+msg.error:msg.brId+' · '+msg.count+' verified role tasks assigned. '+(msg.key?'Next eligible task selected automatically.':'No remaining ready task.'));
@@ -10234,7 +10237,7 @@ window.addEventListener('message',event=>{
  if(msg.type==='roleJiraAssignError'){$('roleJiraStatus').textContent='Assignment failed: '+(msg.message||'Check Jira permissions and refresh.');renderRoleJiraIssues(roleJiraItems,roleJiraIncomplete);$('roleJiraStatus').textContent='Assignment failed: '+(msg.message||'Check Jira permissions and refresh.');}
 
  if(msg.type==='devCopilotTasks'){assignedJiraLoading=false;assignedJiraLoaded=true;renderAssignedJiraTasks(msg.items,msg.incomplete);}
- if(msg.type==='notice'&&msg.error&&roleJiraLoading){roleJiraLoading=false;setRoleBrPickerLoadState(roleJiraRole,roleJiraLoaded?'loaded':'error');if(roleJiraLoaded)renderRoleJiraIssues(roleJiraItems,roleJiraIncomplete);$('roleJiraStatus').textContent='Unable to load Jira issues: '+String(msg.message||'Check Jira connection in Settings.');}
+ if(msg.type==='notice'&&msg.error&&roleJiraLoading){roleJiraLoading=false;setRoleBrPickerLoadState(roleJiraRole,roleJiraLoaded?'loaded':'error');$('roleJiraStatus').textContent='Unable to load Jira issues: '+String(msg.message||'Check Jira connection in Settings.');}
  if(msg.type==='notice'&&msg.error&&assignedJiraLoading){assignedJiraLoading=false;assignedJiraLoaded=false;if($('devAssignedJiraStatus'))$('devAssignedJiraStatus').textContent='Unable to load assigned Jira tasks: '+String(msg.message||'Check Jira connection in Settings.');}
  if(msg.type==='developerLocalState'){
   const info=msg.value||{},repo=info.repo||{};
