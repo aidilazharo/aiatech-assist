@@ -6549,10 +6549,12 @@ async function launchGeneratedBrServer(run,project,progress,check){
   files:run.files,evidence:run.evidence,architecture:await developerBRArchitecture.inspect(run.worktree,run.files),worktree:run.worktree,branch:run.branch,previewUrl:proof.url,serverLogs:proof.serverLogs,canRetry:true,summary:run.summary||''
  });
 }
-async function launchUntestedDraftServer(run,project,progress,check){
+async function launchUntestedDraftServer(run,project,progress,check,{auditOnly=false}={}){
  if(project.techStackId==='custom'&&project.techStackCustomPreview?.mockOnly){
   await progress('verify','Preparing local frontend and synthetic API readiness checks only.');
-  const proof=await launchOutputCustomMock(run,project,progress,check);run.status='untested-preview';run.previewOnly=true;run.checksPassed=false;developerBrLast={...run,abort:null};
+  const proof=await launchOutputCustomMock(run,project,progress,check);if(auditOnly)return proof;
+  if(run.initial)run.checkpoint=await developerTdd.captureCheckpoint(run.worktree,run.files);
+  run.status='untested-preview';run.previewOnly=true;run.checksPassed=false;developerBrLast={...run,abort:null};
   if(run.initial)await context.workspaceState.update('developer.initial.'+run.projectId+'.'+run.brId,developerBrLast);
   await progress('complete','UNTESTED PREVIEW: frontend and mock API running from output. Real backend, tests and build are unverified.',{previewOnly:true,initial:!!run.initial,files:run.files,evidence:[],worktree:run.worktree,branch:run.branch,previewUrl:proof.url,serverLogs:proof.serverLogs,summary:run.summary});return;
  }
@@ -6571,7 +6573,9 @@ async function launchUntestedDraftServer(run,project,progress,check){
  await progress('verify','UNTESTED PREVIEW: checking frontend HTTP readiness only. Acceptance criteria and API contracts are not tested.',{previewOnly:true});
  if(run.initial)await progress('verify','Checking all required frontend and backend HTTP endpoints before TDD.',{previewOnly:true,initial:true});
  const proof=await developerBRServer.waitForGeneratedServer({endpoints:run.initial?endpoints:endpoints.slice(0,1),worktree:run.worktree,pid:started.pid,readServer:developerGit.localLogs,signal:run.abort.signal,onUpdate:async state=>{check();await progress('verify',state.message,{previewOnly:true,serverLogs:state.serverLogs});}});
- check();run.previewUrl=proof.url;run.status='untested-preview';run.previewOnly=true;run.checksPassed=false;
+ check();if(auditOnly)return proof;
+ if(run.initial)run.checkpoint=await developerTdd.captureCheckpoint(run.worktree,run.files);
+ run.previewUrl=proof.url;run.status='untested-preview';run.previewOnly=true;run.checksPassed=false;
  developerBrLast={...run,abort:null};
  if(run.initial)await context.workspaceState.update('developer.initial.'+run.projectId+'.'+run.brId,{...run,abort:null});
  await progress('complete',run.initial?`Required application endpoints are running at ${proof.url}. Start Full Development when satisfied; no tests or build have run.`:`UNTESTED PREVIEW ONLY — ${proof.url}. No acceptance criteria, tests, builds or API contract have been verified. Use normal Start Development before delivery.`,{previewOnly:true,initial:!!run.initial,files:run.files,evidence:[],architecture:await developerBRArchitecture.inspect(run.worktree,run.files),worktree:run.worktree,branch:run.branch,previewUrl:proof.url,serverLogs:proof.serverLogs,summary:run.summary||'Local draft only; tests not run.',canRetry:false});
@@ -6847,7 +6851,26 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   const workspace=await sandbox.prepare(outputRoot,repoRoot,approval);
   run.worktree=workspace.worktree;run.branch=workspace.branch;run.originalBaseSha=previewBase;
   const old=developerGit.localLogs();if(old.running&&developerBRServer.insideWorktree(run.worktree,old.cwd))await developerGit.stopLocal();
-  if(initial)await context.workspaceState.update('developer.initial.'+projectId+'.'+brId,undefined);
+  const stopOutput=async()=>{const state=developerGit.localLogs();if(state.running&&developerBRServer.insideWorktree(run.worktree,state.cwd))await developerGit.stopLocal();};
+  const auditOutput=async(auditOnly)=>{
+   const auditRun=auditOnly?{...run,initial:true,files:[]}:run;
+   return sandbox.auditApplication({
+    check,stop:stopOutput,onProgress:message=>progress('verify',message,{worktree:run.worktree,branch:run.branch}),
+    launch:()=>launchUntestedDraftServer(auditRun,project,progress,check,{auditOnly}),
+    repair:async()=>{
+     const result=await sandbox.recoverMissingStackFiles(outputRoot,repoRoot,approval,{check});
+     // Custom mock startup already verifies its selected frontend dependencies.
+     if(!(project.techStackId==='custom'&&project.techStackCustomPreview?.mockOnly))
+      await developerBR.attachDependencies(run.worktree,repoRoot,{onProgress:message=>progress('local',message)});
+     return result;
+    }
+   });
+  };
+  if(initial){
+   await context.workspaceState.update('developer.initial.'+projectId+'.'+brId,undefined);
+   await auditOutput(true);check();await stopOutput();
+   await progress('analyze','Output application startup audit passed. Beginning Initial Development.');
+  }
   await sandbox.recordCompletion(outputRoot,br,{approvalSha:approval.sha},'in-progress');
   if(preDevelopment&&rerun)await progress('analyze','Rerun: using the latest application source in output, without resetting or creating a branch.');
   await progress('analyze','Using shared local output; existing source is preserved and no development branch is created.',{worktree:run.worktree,branch:run.branch});
@@ -7007,14 +7030,12 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   if(!(preDevelopment&&project.techStackId==='custom'&&project.techStackCustomPreview?.mockOnly))await developerBR.attachDependencies(run.worktree,repoRoot,{onProgress:message=>progress('local',message)});check();
   await revalidatePublication();
   if(initial){
-   run.checkpoint=await developerTdd.captureCheckpoint(run.worktree,run.files);
-   run.status='initial-ready';run.initialSourceScan={tracked:initialScan.paths.length,scanned:initialScan.scanned,oversized:initialScan.skipped.length};developerBrLast={...run,abort:null};
-   await context.workspaceState.update('developer.initial.'+projectId+'.'+brId,developerBrLast);
-   if(!preDevelopment){await progress('initial-ready','Initial implementation ready. Run Application before Full Development; no tests or build have run.',{initial:true,files:run.files,worktree:run.worktree,branch:run.branch,summary:run.summary});return;}
-   await progress('local','Application source is already in project artifacts/output/application (untested).');
+   run.initialSourceScan={tracked:initialScan.paths.length,scanned:initialScan.scanned,oversized:initialScan.skipped.length};
+   await progress('local','Initial implementation ready. Automatically auditing and running the output application (untested).');
   }
   run.previewSourceReady=true;
-  await launchUntestedDraftServer(run,project,progress,check);
+  if(initial)await auditOutput(false);
+  else await launchUntestedDraftServer(run,project,progress,check);
   await preOutput.markRunning(outputRoot,output,run);
   await runTrace('output-saved','complete',{outputPath:path.relative(outputRoot,output.dir).split(path.sep).join('/'),itemCount:run.files.length});
   if(preDevelopment)await sandbox.recordCompletion(outputRoot,br,{approvalSha:approval.sha,mockRuntime:!!run.mockRuntime},'untested-preview');
