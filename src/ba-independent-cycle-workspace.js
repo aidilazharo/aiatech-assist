@@ -24,7 +24,7 @@ function personalLanding(rows,actor,errors=[]){
  return {active,incoming,auto:!errors.length&&!incoming.length&&active.length===1&&ready.length===1?ready[0]:null};
 }
 // Unpublished documents are private to their verified creator; published BRs remain shared.
-function canViewCycle(state,actor){return publisher.complete(state)?state.visibility!=='hide'||!!actor&&state.ownerId===actor:!!actor&&state.createdBy===actor&&state.ownerId===actor;}
+function canViewCycle(state,actor){return publisher.complete(state)?state.visibility!=='hide'||!!actor&&(state.ownerId===actor||state.transfer?.to===actor):!!actor&&state.createdBy===actor&&state.ownerId===actor;}
 function overviewRows(rows,actor){
  return rows.filter(r=>!r.state.archivedAt&&canViewCycle(r.state,actor)).map(r=>{
   const s=r.state,own=s.ownerId===actor,transfer=!!s.transfer,canResume=own&&!transfer&&(!s.publicationJournal||Array.isArray(s.publicationJournal.items));
@@ -413,6 +413,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const deleteBlocked=overviewRemovalBlocker(s,actor);
    if(!deleteBlocked)items.push({label:'Delete',action:'delete-overview'});
    if(canPublish)items.unshift({label:'Approved and Publish',action:'jira-publish'});
+   if(own&&publicationComplete&&!s.archivedAt&&!s.transfer)items.unshift({label:'Transfer ownership',action:'transfer'});
    if(own&&s.publicationJournal){items.unshift({label:'View publication recovery journal',action:'journal-view'});if(canPublish)items.unshift({label:'Resume BR',action:'resume-preparation'});if(canPublish&&publicationErrors.has(row.pageId)&&s.publicationJournal.items.some(i=>i.parent===null&&['in-flight','uncertain'].includes(i.status)&&!i.observedKey))items.push({label:'Recover unresolved Jira write',action:'legacy-recovery'});}
    if(writable){
     if(!s.source)items.unshift({label:'Upload business document',action:'upload'});
@@ -432,11 +433,11 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     }
     // Keep source and draft mutations separate from the publication journal.
    }else if(own&&s.archivedAt&&!s.publishedDeletion)items.unshift({label:'Restore archived draft',action:'restore'});
-   else if(s.transfer?.from===actor)items.unshift({label:'Cancel transfer',action:'cancel'});
-   else if(s.transfer?.to===actor)items.unshift({label:'Accept transfer',action:'accept'},{label:'Reject transfer',action:'reject'});
+   else if(s.transfer?.from===actor&&!s.transfer.acceptedAt)items.unshift({label:'Cancel transfer',action:'cancel'});
+   else if(s.transfer?.to===actor){items.unshift({label:s.transfer.acceptedAt?'Resume ownership transfer':'Accept transfer',action:'accept'});if(!s.transfer.acceptedAt)items.unshift({label:'Reject transfer',action:'reject'});}
    const stage=publicationComplete?4:!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;
    const ownerName=await ownerDisplayName(s.ownerId);
-   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,mine:own,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan&&!s.transfer?jiraPreview.markdown(s,jiraPreview.prepare(s,{validateArchived:!!s.archivedAt})):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',autoPublish:canPublish&&!autoPublishAttempts.has(row.pageId),completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
+   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,mine:own,transferPending:!!s.transfer,transferAccepted:!!s.transfer?.acceptedAt,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan&&!s.transfer?jiraPreview.markdown(s,jiraPreview.prepare(publicationComplete?{...s,ownerId:s.publicationJournal.actor,transfer:null}:s,{validateArchived:!!s.archivedAt})):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',autoPublish:canPublish&&!autoPublishAttempts.has(row.pageId),completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
    if(ui.stopRequested)return;
@@ -597,11 +598,32 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       }
       break;
      }
-     case 'transfer':throw Error('Transfer ownership is available only after Approved and Publish completes successfully.');
+     case 'transfer':{
+      if(!own||!publicationComplete||s.archivedAt||s.transfer)throw Error('Only the current owner may transfer a published BR set.');
+      const users=(await eligibleBAs()).filter(user=>user.accountId!==actor);
+      if(!users.length){await notify('No other verified Business Analyst is available.',true);break;}
+      const recipient=await pick(users.map(user=>({label:user.name||user.displayName||'Business Analyst',user})),'Transfer entire BR to another Business Analyst');
+      if(!recipient)break;
+      if(!await confirm('Transfer the entire document and all '+completed.length+' published BRs to '+(recipient.user.name||'the selected Business Analyst')+'? The recipient must accept.','Request transfer'))break;
+      await guard({force:true});
+      const eligible=(await eligibleBAs()).some(user=>user.accountId===recipient.user.accountId);
+      row=await store.save(row.pageId,row.revision,'transfer',{to:recipient.user.accountId,eligible},actor);
+      await notify('Ownership transfer requested. Waiting for the receiving BA to accept.');break;
+     }
      case 'accept':case 'reject':case 'cancel':{
-      if(!await confirm('Confirm '+choice.label.toLowerCase()+' for this BR?','Confirm'))break;
+      if(!await confirm('Confirm '+choice.label.toLowerCase()+' for this entire BR set?','Confirm'))break;
       const eligible=choice.action==='accept'?(await eligibleBAs()).some(x=>x.accountId===actor):false;
-      row=await store.save(row.pageId,row.revision,choice.action,{eligible},actor);break;
+      if(choice.action==='accept'&&publicationComplete){
+       if(!eligible||s.transfer?.to!==actor)throw Error('Only the verified receiving Business Analyst may accept.');
+       row=await busy('Transferring entire BR ownership',async({verify,progress})=>{
+        await guard({force:true});verify();
+        const transferService=require('./ba-independent-published-transfer');
+        const options={row,store,actor,eligible,projectId:String(remoteProject.id),projectKey:jiraKey,site:jiraSite,auth,request:requestJson,guard,verify,onProgress:(n,total)=>progress.report({message:'Verified '+n+'/'+total+' BR owners',percent:total?100*n/total:0})};
+        return transferService.accept(options);
+       },4);
+       await notify('Ownership transferred for the entire BR document.');
+      }else row=await store.save(row.pageId,row.revision,choice.action,{eligible},actor);
+      break;
      }
     }
    }catch(error){if(choice.action==='jira-publish'){

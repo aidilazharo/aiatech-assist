@@ -11317,6 +11317,15 @@ function atgvIndependentBRSourceAction(workflow){return workflow?.source?'replac
 function atgvIndependentBRSectionsReady(workflow){return workflow?.publicationComplete===true;}
 function atgvIndependentBRHeader(workflow,items=[]){
  const b=$('baNewRequirement');
+ let transfer=$('baIndependentTransferOwnership');
+ if(!transfer){
+  transfer=document.createElement('button');transfer.id='baIndependentTransferOwnership';transfer.type='button';transfer.className='secondary ba-heading-icon';
+  transfer.title='Transfer entire BR ownership';transfer.setAttribute('aria-label',transfer.title);transfer.dataset.noActionIcon='true';transfer.textContent='⇄';
+  transfer.addEventListener('click',()=>{transfer.disabled=true;atgvIndependentBRHeaderAction('transfer');});
+  b.after(transfer);
+ }
+ transfer.hidden=!workflow?.mine||!workflow?.publicationComplete||!items.some(item=>item.action==='transfer');
+ transfer.disabled=transfer.hidden||!!workflow?.transferPending;
  if(!atgvIndependentBRHeaderOriginal)atgvIndependentBRHeaderOriginal={html:b.innerHTML,title:b.title,aria:b.getAttribute('aria-label')};
  if(!workflow){const o=atgvIndependentBRHeaderOriginal;b.innerHTML=o.html;b.title=o.title;if(o.aria===null)b.removeAttribute('aria-label');else b.setAttribute('aria-label',o.aria);b.disabled=!activeId;return;}
  const action=atgvIndependentBRSourceAction(workflow),label=action==='upload'?'Upload Source Document':'Replace Source Document';
@@ -11471,7 +11480,7 @@ function atgvIndependentBRRender(message){
   const discovery=section('Discovery','12 questions',w.reviewConfirmed?'ready':w.source?'in-progress':'not-started',w.reviewConfirmed?100:Math.round(80*questions.filter(i=>String(i.answer||'').trim()).length/12)+(w.review?10:0));
   for(const item of questions){const row=el('div',undefined,discovery,'atgv-independent-question');el('strong',item.label,row);el('p',item.answer||'Not specified in source',row,'muted');}
   if(w.review){el('h3','AI Review',discovery);el('pre',w.review,discovery);}
-  const requirements=section('Generated Requirements','',w.requirements.length?'ready':'not-started',w.requirements.length?100:0);
+  const requirements=section('Generated Requirements','',w.requirementCount?'ready':'not-started',w.requirementCount?100:0);
   w.requirements.forEach(r=>{const d=el('details',undefined,requirements);el('summary',r.title,d);el('p',r.objective,d);el('p',r.scope,d);el('p',r.acceptanceCriteria,d);});
   const jira=section('Jira Work Items','',w.planPrepared?'ready':'not-started',w.planPrepared?100:0);
   if(w.jiraDraftPreview)el('pre',w.jiraDraftPreview,jira);
@@ -11487,7 +11496,7 @@ function atgvIndependentBRRender(message){
   const idleNote=sectionsReady?'':'Sections unlock after Approved and Publish completes successfully.';
   const footerNote=el('p',idleNote,footer,'muted atgv-independent-lock-note');footerNote.dataset.idleText=idleNote;footerNote.hidden=!idleNote;footerNote.setAttribute('role','status');footerNote.setAttribute('aria-live','polite');
   const ownership=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-ownership');
-  if(get('transfer'))action('transfer',ownership);else if(w.writable){const transfer=el('button','Transfer ownership',ownership,'secondary');transfer.type='button';transfer.disabled=true;transfer.title='Available after Approved and Publish completes successfully.';}
+  if(w.transferPending)el('p',w.transferAccepted?'Ownership transfer accepted · synchronizing Jira':'Ownership transfer pending recipient acceptance',ownership,'muted');
   action('cancel',ownership);action('accept',ownership,true);action('reject',ownership);action('restore',ownership);
   const actions=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-actions');
   action('legacy-recovery',actions);
@@ -11638,6 +11647,7 @@ function renderBAIndependentOverview(m){
     const row=brElement('div','ba-document-group-row'),link=brElement('button','secondary ba-document-group-open',br.id+' · '+br.title+' · '+br.key);link.type='button';link.addEventListener('click',()=>{if(activeId===m.projectId)openJiraIssueModal(br.key);});row.append(link);body.append(row);
    }
   }else body.append(brElement('p','muted',item.id+' · '+(item.transfer?'Ownership transfer pending':item.status)));
+  if(completed&&item.transfer)body.append(brElement('p','muted','Ownership transfer pending — open View BR to respond.'));
   if(item.deleteBlocked)body.append(brElement('p','muted','Deletion unavailable: '+item.deleteBlocked));
   card.append(body);root.append(card);
  }

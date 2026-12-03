@@ -48,11 +48,11 @@ test('independent BR review runs automatically without view or run review button
  assert.match(ui,/el\('h3','AI Review',discovery\)/);
 });
 
-test('independent draft ownership transfer stays disabled until verified publication exists',()=>{
+test('independent published ownership transfer is offered only to the current owner',()=>{
  const root=path.join(__dirname,'..'),host=fs.readFileSync(path.join(root,'src/ba-independent-cycle-workspace.js'),'utf8'),ui=fs.readFileSync(path.join(root,'media/start.js'),'utf8'),legacy=fs.readFileSync(path.join(root,'media/ba-automatic-ui.js'),'utf8');
- assert.doesNotMatch(host,/items\.push\(\{label:'Transfer ownership',action:'transfer'\}\)/);
- assert.match(host,/case 'transfer':throw Error\('Transfer ownership is available only after Approved and Publish/);
- assert.match(ui,/transfer\.disabled=true;transfer\.title='Available after Approved and Publish/);
+ assert.match(host,/if\(own&&publicationComplete&&!s\.archivedAt&&!s\.transfer\)items\.unshift\(\{label:'Transfer ownership',action:'transfer'\}\)/);
+ assert.match(host,/case 'transfer':\{/);
+ assert.match(ui,/transfer\.hidden=!workflow\?\.mine\|\|!workflow\?\.publicationComplete/);
  assert.match(legacy,/const publicationComplete=publishedArtifactsLocked\(state,brState,activeId\);\s*offer\.disabled=!publicationComplete/);
 });
 
@@ -64,8 +64,8 @@ test('BR footer aligns the lock hint and actions, and shows verified owner names
  assert.match(ui,/footerNote\.textContent=message/);
  assert.match(ui,/footerNote\.setAttribute\('aria-live','polite'\)/);
  assert.match(css,/\.ba-auto-footer\{display:grid;align-items:center;grid-template-columns:[^;]+;grid-template-areas:'ownership note actions'/);
- assert.match(ui,/action\('transfer',ownership\)/);
- assert.match(ui,/el\('button','Transfer ownership',ownership,'secondary'\)/);
+ assert.match(ui,/atgvIndependentBRHeaderAction\('transfer'\)/);
+ assert.match(ui,/baIndependentTransferOwnership/);
  assert.match(css,/\.atgv-independent-footer-ownership\{grid-area:ownership;justify-self:start/);
  assert.match(ui,/message\.workflow\.ownerName\|\|'Name unavailable'/);
  assert.match(host,/user\?\.accountId===accountId&&typeof user\.displayName==='string'/);

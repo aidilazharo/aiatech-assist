@@ -297,6 +297,34 @@ test('durable journal persists exact transitions and blocks edits or stale write
  await assert.rejects(a.advancePublicationJournal(x.pageId,x.revision,{expectedActor:'a',action:'confirm',path:root,attemptId}),/verification required/);
  x=await a.advancePublicationJournal(x.pageId,x.revision,{expectedActor:'a',action:'confirm',path:root,attemptId,verifyIssue:async()=>({verified:true,attemptId,projectId:'101',reporterId:'a',issueTypeId:'1',key:'DEMO-21',markers:[plan.items[0].marker],parentKey:''})});
  assert.equal((await a.read(x.pageId)).state.publicationJournal.items[0].key,'DEMO-21');
+ // Complete the same publication, then exercise the actual versioned store
+ // with a whole-document transfer and unchanged original publication evidence.
+ for(const [i,item] of x.state.publicationJournal.items.entries()){
+  if(item.status==='confirmed')continue;
+  const attemptId='attempt-transfer-'+String(i).padStart(6,'0');
+  x=await a.advancePublicationJournal(x.pageId,x.revision,{expectedActor:'a',action:'begin',path:item.path,attemptId});
+  const parent=x.state.publicationJournal.items.find(r=>r.path===item.parent);
+  x=await a.advancePublicationJournal(x.pageId,x.revision,{expectedActor:'a',action:'confirm',path:item.path,attemptId,verifyIssue:async()=>({verified:true,attemptId,projectId:'101',reporterId:'a',issueTypeId:item.issueTypeId,key:'DEMO-'+(100+i),markers:[item.marker],parentKey:parent?.key||''})});
+ }
+ const snapshot=clone(x.state);
+ await assert.rejects(b.save(x.pageId,x.revision,'transfer',{to:'a',eligible:true}),/current owner/);
+ x=await a.save(x.pageId,x.revision,'transfer',{to:'b',eligible:true});
+ await assert.rejects(b.save(x.pageId,x.revision,'accept',{eligible:true,reportersVerified:true}),/Verify all/);
+ x=await b.save(x.pageId,x.revision,'reject');
+ assert.equal(x.state.ownerId,'a');
+ x=await a.save(x.pageId,x.revision,'transfer',{to:'b',eligible:true});
+ x=await a.save(x.pageId,x.revision,'cancel');
+ x=await a.save(x.pageId,x.revision,'transfer',{to:'b',eligible:true});
+ x=await b.save(x.pageId,x.revision,'begin-transfer-acceptance',{eligible:true});
+ await assert.rejects(a.save(x.pageId,x.revision,'cancel'),/synchronizing/);
+ await assert.rejects(b.save(x.pageId,x.revision,'accept',{eligible:true}),/Verify all/);
+ x=await b.save(x.pageId,x.revision,'accept',{eligible:true,reportersVerified:true});
+ assert.equal(x.state.ownerId,'b');assert.equal(x.state.createdBy,'a');assert.equal(x.state.transfer,null);
+ for(const key of ['requirements','source','jiraPlan','jiraPlanApproval','publicationIntent','publicationJournal'])assert.deepEqual(x.state[key],snapshot[key]);
+ assert.equal((await b.read(x.pageId)).state.ownerId,'b');
+ await assert.rejects(a.save(x.pageId,x.revision,'transfer',{to:'b',eligible:true}),/current owner/);
+ x=await b.save(x.pageId,x.revision,'transfer',{to:'a',eligible:true});
+ assert.equal(x.state.transfer.to,'a');
 });
 
 test('automatic empty BR cleanup archives only untouched owned records and preserves attached or started drafts',async()=>{
