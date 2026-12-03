@@ -10326,11 +10326,15 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             message:'Scanning manifests and verifying Git SHA and local checkout; approval has not been requested yet.'});
           let inspected=await stack.scan(root);
           if(msg.expectedSha&&msg.expectedSha!==inspected.sha)
-            throw Error('Local Git revision has changed. Refresh and retry without overwriting any files.');
+            await recordStackActivity(projectId,'Install & Run / recovery','Local revision changed; rescanned current source. The confirmation will use the newly inspected revision.');
           // Dirty checkouts are runnable in-place, without Git reset/stash/commit.
           const workflow=require('../../architect-custom-workflow');
-          const target=workflow.selectPreviewTarget(inspected,String(msg.relative||''));
-          if(!target)throw Error('No runnable Vite frontend detected. Install & Run will not open an API-only /api/v1/health page. Check frontend package.json and vite.config.ts.');
+          let target=workflow.selectPreviewTarget(inspected,String(msg.relative||''));
+          if(!target){
+            root=await recoverArchitectProjectFolders(projectId,conf,{refresh:true,onProgress:message=>recordStackActivity(projectId,'Install & Run / recovery',message)});
+            inspected=await stack.scan(root);target=workflow.selectPreviewTarget(inspected,String(msg.relative||''));
+          }
+          if(!target)throw Error('No runnable Vite frontend detected after repository recovery. Install & Run will not open an API-only /api/v1/health page. Check frontend package.json and vite.config.ts.');
           const fullStackMode=['auto','live','preview'].includes(msg.fullStackMode)?msg.fullStackMode:'auto';
           if(fullStackMode==='live'){
             const fullstack=require('../../architect-custom-fullstack');const pair=fullstack.detectPair(inspected);
@@ -10363,7 +10367,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             }
             approved=await uiWarning(
             (initialReview?'Create the first LOCAL Git commit with '+initialReview.files.length+' reviewed files? '+initialReview.excluded.length+' untracked files excluded. Review the opened file list and inspect the source for secrets before confirming. No remote push.\n\n':'')+
-            'Execute the six-stage local Custom Stack workflow ('+(fullStackMode==='live'?'REAL frontend and backend; no mock fallback':fullStackMode==='auto'?'automatic: real when ready, otherwise isolated mock API/database':'frontend and simulated API')+') for '+target.framework+' ('+(target.relative||'repository root')+')?'+
+            'Execute the six-stage local Custom Stack workflow at revision '+(inspected.sha||'initial local commit')+' ('+(fullStackMode==='live'?'REAL frontend and backend; no mock fallback':fullStackMode==='auto'?'automatic: real when ready, otherwise isolated mock API/database':'frontend and simulated API')+') for '+target.framework+' ('+(target.relative||'repository root')+')?'+
             '\\n\\n1. Scan manifests and application dependencies.'+
             '\\n2–3. Create or reuse a LOCAL fix branch and commit isolated mock service/database fixtures.'+
             '\\n4. Execute dependency installation/validation (may run npm scripts).'+
@@ -11049,20 +11053,30 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           await dashboard?.webview.postMessage({type:'architectStackProgress',projectId:activeProject.id,message:note});
         }
         const server=require('../../architect-server');
+        let launchPrepared=prepared;
         const result=await require('../../architect-startup-recovery').retryOnce({
           check:()=>{if(activeProject?.id!==projectId)throw Error('Project changed during server recovery.');},
           onProgress:async message=>{architectErrorLogs.append(projectId,'server',message);await dashboard?.webview.postMessage({type:'architectStackProgress',projectId,message});},
-          launch:()=>server.start({root,stackId:project.techStackId,prepared,allowManagedHandoff:mustHandoff,openBrowser:url=>vscode.env.openExternal(vscode.Uri.parse(url))}),
+          launch:()=>server.start({root,stackId:project.techStackId,prepared:launchPrepared,allowManagedHandoff:mustHandoff,openBrowser:url=>vscode.env.openExternal(vscode.Uri.parse(url))}),
           recover:async()=>{
             const live=developerGit.localLogs();
             if(live.running&&developerBRServer.insideWorktree(root,live.cwd))await developerGit.stopLocal();
             root=await recoverArchitectProjectFolders(projectId,conf,{refresh:true,onProgress:message=>recordStackActivity(projectId,'Run Server / recovery',message)});
             if(path.relative(root,prepared.root)!=='')throw Error('Repository was recovered at a different location. Save Stack to verify the new checkout.');
+            const latest=await developerGit.repository(root);
+            if(latest.sha!==prepared.sha){
+              if(!latest.clean||!latest.branch)throw Error('Recovered checkout is not a clean committed branch.');
+              launchPrepared={...prepared,sha:latest.sha,branch:latest.branch};
+            }
           }
         });
         if(result.running!==true)throw Error('Run Server did not confirm a healthy running application. Approval remains disabled.');
         const healthyState=await require('../../architect-server').verify({root,stackId:project.techStackId});
         const verification=require('../../architect-server-verification').evidenceIfHealthy(project,healthyState);
+        if(!verification&&launchPrepared.sha!==prepared.sha&&healthyState.running&&healthyState.healthy&&healthyState.sha===launchPrepared.sha){
+          result.message+=' · Latest pulled revision is running as a local preview; Save Stack to verify it for approval.';
+          await dashboard?.webview.postMessage({type:'architectServerState',projectId,value:result});break;
+        }
         if(!verification)throw Error('The server started, but verification did not match the saved stack commit or HTTP health. Download All Error Logs, then retry Run Server.');
         architectServerOperationSerial++;
         activeProject=await registry.update(activeProject.id,{...project,techStackServerVerification:verification});
