@@ -1832,7 +1832,7 @@ function parseGenerated(raw){
  const routing=require('./jira-role-routing');
  if(Array.isArray(values))for(const br of values)for(const feature of Array.isArray(br?.features)?br.features:[])for(const story of Array.isArray(feature?.stories)?feature.stories:[])for(const task of Array.isArray(story?.tasks)?story.tasks:[]){
   if(!task||typeof task!=='object'||Array.isArray(task))continue;
-  const role=routing.normalizeRole(task.jiraDetails?.roleId??task.roleId)||routing.inferTaskRole(task)||'project-manager';
+  const role=routing.normalizeRole(task.jiraDetails?.roleId??task.roleId)||routing.resolveRole({kind:'Task',title:task.title,summary:task.summary,issueType:task.issueType||task.jiraDetails?.issueType,type:task.type})||'project-manager';
   task.roleId=role;
   if(task.jiraDetails&&typeof task.jiraDetails==='object'&&!Array.isArray(task.jiraDetails))task.jiraDetails={...task.jiraDetails,roleId:role};
  }
