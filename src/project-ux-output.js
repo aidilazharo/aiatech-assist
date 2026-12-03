@@ -60,10 +60,11 @@ async function local(root){
 async function copyRepository(root,source){
  // Snapshot actual committed bytes (including assets), not truncated prompt excerpts.
  // SHA-keyed snapshots are immutable and sit outside the release application.
- if(!source?.hasDesign||!/^[a-f0-9]{40}$/i.test(source.sha||'')||!source.root)return source;
+ if(!/^[a-f0-9]{40}$/i.test(source?.sha||'')||!source.root)return source;
  const dir=path.resolve(root,'artifacts','output','design-references','repository',source.sha);
  const listing=await runGit(source.root,'ls-tree','-r','-l','-z',source.sha);
  const names=listing.split('\0').map(line=>line.match(/^100(?:644|755) blob [a-f0-9]+\s+(\d+)\t(.+)$/s)).filter(Boolean).filter(m=>Number(m[1])<=2*1024*1024&&designFile(m[2])).map(m=>m[2]).sort(order);
+ if(!names.some(visualFile))return {...source,hasDesign:false};
  const rows=[];
  for(const name of names){
   const {stdout:body}=await exec('git',['show',source.sha+':'+name],{cwd:source.root,encoding:'buffer',maxBuffer:3*1024*1024});
@@ -89,7 +90,7 @@ async function resolve(root,{reference=false,existing=false,repository,prepare,s
  }
  if(prepare){await prepare();current=await local(root);if(current)return current;}
  const source=await repository();
- if(source.hasDesign)return copyRepository(root,source);
+ if(source.root&&/^[a-f0-9]{40}$/i.test(source.sha||''))return copyRepository(root,source);
  return {...source,hasDesign:false};
 }
 function guidance(source){
