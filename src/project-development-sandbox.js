@@ -100,6 +100,52 @@ async function prepare(root,repository,approval){
  if(!saved.runtimeCopied&&await hydrateRuntime(repo,approval,app))await write(root,metadata,{...saved,runtimeCopied:true});
  return {worktree:app,branch:'',baseSha:approval.sha};
 }
+// Recover only absent files from the exact approved revision and its local
+// runtime. Never reset, copy Git metadata or replace existing development files.
+async function recoverMissingStackFiles(root,repository,approval,{check=()=>{}}={}){
+ const {worktree:app}=await prepare(root,repository,approval);
+ const listing=(await git(app,'ls-tree','-r','-z',approval.sha)).split('\0').filter(Boolean);
+ const missing=[];
+ for(const entry of listing){
+  check();
+  const match=entry.match(/^100(?:644|755) blob [a-f0-9]+\t(.+)$/s);
+  if(!match||!runtimeAllowed(match[1]))continue;
+  const name=match[1],file=path.join(app,...name.split('/'));
+  await checkPath(app,file);
+  if(!await stat(file))missing.push(name);
+ }
+ // Use literal pathspecs and restore only missing regular baseline files.
+ // --worktree leaves the index and existing user edits untouched.
+ let restored=0;
+ for(let i=0;i<missing.length;i+=100){
+  check();const batch=[];
+  for(const name of missing.slice(i,i+100)){
+   const file=path.join(app,...name.split('/'));
+   await checkPath(app,file);if(!await stat(file))batch.push(':(literal)'+name);
+  }
+  if(batch.length){await git(app,'restore','--source='+approval.sha,'--worktree','--',...batch);restored+=batch.length;}
+ }
+ check();
+ const runtime=await hydrateRuntime(await developer.repository(repository),approval,app);
+ check();return {restored,runtime};
+}
+// Startup smoke check, followed by one bounded missing-file repair and retry.
+async function auditApplication({launch,stop,repair,check=()=>{},onProgress=async()=>{}}){
+ check();await onProgress('Application audit: starting the local output application.');
+ try{return await launch();}
+ catch(first){
+  check();await stop();check();
+  await onProgress('Application startup failed; checking for missing stack files and dependencies.');
+  try{
+   const result=await repair();check();
+   await onProgress('Application audit: restored '+result.restored+' missing baseline files; '+(result.runtime?'checked local runtime and dependencies':'no matching local runtime available')+'. Retrying startup.');
+   return await launch();
+  }catch(second){
+   check();await stop();
+   throw Object.assign(Error('Output application audit failed after automatic recovery: '+String(second.message||second)),{cause:second,firstStartupError:String(first.message||first)});
+  }
+ }
+}
 async function assertOutput(root,worktree,repository,approval){
  if(path.resolve(worktree)!==appPath(root))throw Error('Saved development is not in the shared project output. Start a fresh run or recover old source manually.');
  return prepare(root,repository,approval);
@@ -185,4 +231,4 @@ async function releaseIfComplete({root,repository,approval,requirements,owner,na
   return state;
  }catch(error){await write(root,file,{...state,status:'failed-or-reconcile',error:String(error.message||error).slice(0,1000)}).catch(()=>{});throw error;}
 }
-module.exports={appPath,prepare,copyStackRuntime,assertOutput,releaseSource,recordCompletion,releaseIfComplete};
+module.exports={appPath,prepare,copyStackRuntime,recoverMissingStackFiles,auditApplication,assertOutput,releaseSource,recordCompletion,releaseIfComplete};
