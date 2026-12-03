@@ -149,8 +149,8 @@ async function jiraCreateIssue(config, token, { summary, description = '', issue
         fields.labels = [marker];
     }
     if (extraLabels.length) {
-        if (!Array.isArray(extraLabels) || extraLabels.length > 8 || extraLabels.some(v => !/^atgv-role-[a-z-]{2,45}$/.test(String(v))))
-            throw Error('Invalid SDLC role label.');
+        if (!Array.isArray(extraLabels) || extraLabels.length > 8 || extraLabels.some(v => !/^atgv-role-[a-z-]{2,45}$/.test(String(v)) && !(v === 'atgv-br-approved' && marker && !parentKey && /^(?:epic|br|business requirements?)$/i.test(type.name))))
+            throw Error('Invalid SDLC role or BR approval label.');
         fields.labels = [...new Set([...(fields.labels||[]),...extraLabels])];
     }
     Object.assign(fields,safeExtraFields(extraFields,fieldMetadata));
