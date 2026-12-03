@@ -3747,9 +3747,8 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #workView .developer-br-rich-picker>.developer-br-rich-trigger[aria-busy="true"]:after,
  #workView .developer-br-picker-row:not(.developer-br-rich-picker):has(>select[aria-busy="true"]):before{animation:none}
 }
-#workView .atgv-br-picker-progress.atgv-br-loading{display:none!important}
-
-/* Do not display an indeterminate completion bar after BR loading ends. */
+/* Keep BR completion bookkeeping available, but never show a meter beside the BR dropdown. Loading is indicated solely by the inline blue spinner. */
+#workView .atgv-task-picker-line>.atgv-br-picker-progress{display:none!important}
 .atgv-br-picker-progress[hidden]{display:none!important}
 
 /* Unified diagnostic action and keyboard-accessible mode selector. */
