@@ -5852,6 +5852,23 @@ async function runBRPreparation(from,{repairReport}={}){
     message:result?.error||'Business Requirements preparation finished.'});
   }
  }
+ // Uploaded source documents are approved inputs. Publish the exact verified
+ // plan automatically after preparation releases its lock; failures remain resumable.
+ const ready=baPreparationSessions.get(projectId);
+ if(!signal.aborted&&activeProject?.id===projectId&&ready?.phase==='ready'&&ready.preview?.revision===prepared?.revision&&!ready.preview?.conflicts?.length){
+  await runPreparedPublication({projectId,roleId:'business-analyst',revision:prepared.revision,registerRevision:prepared.revision});
+ }
+}
+
+async function runPreparedPublication(msg){
+ if(baPublishIntent)return;
+ baPublishIntent=true;
+ const publication={projectId:msg.projectId,controller:new AbortController()};baPublicationRun=publication;
+ try{await publishPreparedBRs(msg);}
+ catch(error){
+  const paused=publication.controller.signal.aborted;
+  if(activeProject?.id===msg.projectId)await postBAPreparation(msg.projectId,{phase:'draft',paused,stopping:false,stage:'jira',preview:null,error:paused?'Publication paused. Resume to verify remaining changes before publishing.':String(error.message||error).slice(0,550)});
+ }finally{baPublishIntent=false;if(baPublicationRun===publication)baPublicationRun=null;}
 }
 
 function requireBAWorkspace(msg){
@@ -5915,7 +5932,7 @@ async function publishPreparedBRs(msg){
  const reviewedPreview=preview;
  const reviewedRevision=msg.revision;
  const reviewedReady=session?.phase==='ready'&&!!preview&&preview.revision===reviewedRevision&&(!preview.projectId||preview.projectId===projectId)&&!preview.conflicts?.length;
- // The visible button is the approval gesture; show activity while preflight runs.
+ // Source upload is approval authorization; verify the exact prepared plan before writing.
  await postBAPreparation(projectId,{phase:'publishing',stage:'publish',error:''});
  if(refreshReasons.length){
   if(typeof recordBAProcess==='function')await recordBAProcess({stage:'publish',action:'refresh-publication-preview',status:'running',details:refreshReasons.join('; ')});
@@ -5990,8 +6007,8 @@ async function publishPreparedBRs(msg){
  for(const id of scope)await requireBAOwner('ba-br-'+id);
  const actor=await verifiedBAActor();
  const skipped=[...(preview.reopenSkipped||[])];
- // Approved and Publish was clicked in the ready BA workspace. No second
- // confirmation is necessary; the existing preflight and binding remain mandatory.
+ // The approved uploaded source authorizes publication; the existing
+ // preflight, owner and exact plan binding remain mandatory.
  if(!reviewedReady||activeProject?.id!==projectId||baPreparationRun||jiraSyncBusy)throw Error('The project or reviewed plan changed before Jira publication.');
  const token=await getAtlassianToken(activeProject);
  const fresh=await baJiraRepublish.preview(register,preview.reopenRoots,{...reopenServices(register,config,token),retiring:preview.changes.filter(item=>item.action==='retire').map(item=>item.path)});
@@ -6007,7 +6024,7 @@ async function publishPreparedBRs(msg){
  approvedJiraPreviewRevision=saved.revision;
  const items=brWorkflow.plan(saved);
  approvedJiraPreviewBinding=sha(JSON.stringify({atgvProjectId:projectId,site:preview.site,project:config.get('jira.projectKey'),actor,items,fields:jiraPreviewFieldPlans}));
- if(typeof recordBAProcess==='function')await recordBAProcess({stage:'publish',action:'publication-confirmation',status:'confirmed',details:items.length+' remaining Jira changes approved by the Approved and Publish button.'});
+ if(typeof recordBAProcess==='function')await recordBAProcess({stage:'publish',action:'publication-confirmation',status:'confirmed',details:items.length+' remaining Jira changes automatically approved from the uploaded source document.'});
  await postBAPreparation(projectId,{phase:'publishing',stage:'publish',error:''});
  try{
   baPublicationRun?.controller.signal.throwIfAborted();
@@ -6356,7 +6373,7 @@ async function syncApprovedBRs(expectedRevision,automatic=null){
      state=await brWorkflow.markAttempt(registry,activeProject.id,state.revision,{path:item.path});
      const parentKey=item.parent?state.synced[item.parent]?.key:undefined;
      if(item.parent&&!parentKey)throw Error('Missing Jira parent for '+item.path);
-     const created=await jiraCreateIssue(config,token,{summary:item.title,description:fieldPlan.description,issueType:plannedIssueType(item),parentKey,marker,issueTypes:types,extraLabels:item.roleLabel?[item.roleLabel]:[],extraFields:fieldPlan.extraFields,fieldMetadata:actualMeta});
+     const created=await jiraCreateIssue(config,token,{summary:item.title,description:fieldPlan.description,issueType:plannedIssueType(item),parentKey,marker,issueTypes:types,extraLabels:[...(item.roleLabel?[item.roleLabel]:[]),...(item.kind==='Epic'&&!parentKey?['atgv-br-approved']:[])],extraFields:fieldPlan.extraFields,fieldMetadata:actualMeta});
      key=created.key;
     }
    }else if(item.action==='update'){
@@ -13478,14 +13495,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         break;
       }
       case 'baPublishPrepared':{
-        if(baPublishIntent)break;
-        baPublishIntent=true;
-        const publication={projectId:msg.projectId,controller:new AbortController()};baPublicationRun=publication;
-        try{await publishPreparedBRs(msg);}
-        catch(error){
-         const paused=publication.controller.signal.aborted;
-         if(activeProject?.id===msg.projectId)await postBAPreparation(msg.projectId,{phase:'draft',paused,stopping:false,stage:'jira',preview:null,error:paused?'Publication paused. Resume to verify remaining changes before publishing.':String(error.message||error).slice(0,550)});
-        }finally{baPublishIntent=false;if(baPublicationRun===publication)baPublicationRun=null;}
+        await runPreparedPublication(msg);
         break;
       }
       case 'saveDiscovery':{
