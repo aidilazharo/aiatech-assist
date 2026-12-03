@@ -199,6 +199,6 @@ test('SA prototype uses the shared output application and recovers the configure
  assert.match(ui,/send\('architectRunPrototype',\{projectId:activeId\}\)/);
  const start=host.indexOf("case 'architectRunPrototype':{"),end=host.indexOf("case 'architectRunServer':{",start);
  const handler=host.slice(start,end);
- for(const token of ['recoverArchitectProjectFolders','sandbox.appPath(outputRoot)','requireDeveloperApproval(project)','sandbox.prepare(outputRoot,root,approval)','sandbox.recoverMissingStackFiles','auditOnly:true','developerBRServer.insideWorktree(app,live.cwd)'])assert.ok(handler.includes(token),token);
+ for(const token of ['recoverArchitectProjectFolders','sandbox.appPath(outputRoot)','requireDeveloperApproval(project)','sandbox.prepare(outputRoot,root,approval)','sandbox.rebuildPrototype','auditOnly:true','developerBRServer.insideWorktree(app,live.cwd)'])assert.ok(handler.includes(token),token);
  assert.match(sandbox,/await fs\.rmdir\(app\);current=null/);
 });
