@@ -193,6 +193,11 @@ function dependencyGraph(index,states){
  return {graph,errors,unresolved,satisfied};
 }
 function inspectAll(index){return new Map(index.ordered.map(g=>[g.root.key,inspectGroup(g,index)]));}
+// Analyze the order plan independently of the authorization checks for role work.
+function inspectOrder(rows){
+ const index=scopeIndex(rows),states=inspectAll(index);
+ return {index,states,...dependencyGraph(index,states)};
+}
 let visibilityReader=null;
 function setVisibilityReader(reader){visibilityReader=reader;}
 async function applySharedVisibility(config,token,rows){
@@ -284,18 +289,17 @@ function validatePlan(rows,proposal,dependencies=[]){
  const proposedDependencies=validateDependencies(rows,dependencies),adds=new Map();
  for(const d of proposedDependencies){if(!adds.has(d.blockedKey))adds.set(d.blockedKey,[]);adds.get(d.blockedKey).push(d.label);}
  const final=rows.map(r=>{const ls=updates.has(r.key)?[...rawLabels(r).filter(l=>!LEGACY.test(l)&&!SCOPED.test(l)),updates.get(r.key)]:rawLabels(r);return {...r,labels:[...ls,...(adds.get(r.key)||[])]};});
- const index=scopeIndex(final);
+ const {index,states,errors,unresolved}=inspectOrder(final);
  const eligibleKeys=new Set(context.map(r=>r.key));
  for(const group of index.ordered){
   if(!eligibleKeys.has(group.root.key))continue;
   if(group.error)throw Error(group.error);
-  const state=inspectGroup(group,index);if(state.issues.size)throw Error([...state.issues.values()][0]);
+  const state=states.get(group.root.key);if(state.issues.size)throw Error([...state.issues.values()][0]);
  }
- const graph=dependencyGraph(index,inspectAll(index));
- const relevantErrors=[...graph.errors].filter(([key])=>eligibleKeys.has(key));
+ const relevantErrors=[...errors].filter(([key])=>eligibleKeys.has(key));
  if(relevantErrors.length)throw Error(relevantErrors[0][1]);
- const unresolved=[...graph.unresolved].filter(key=>eligibleKeys.has(key));
- if(unresolved.length)throw Error('Circular Jira dependency or conflict with sequential task order: '+unresolved.slice(0,8).join(', '));
+ const relevantCycles=[...unresolved].filter(key=>eligibleKeys.has(key));
+ if(relevantCycles.length)throw Error('Circular Jira dependency or conflict with sequential task order: '+relevantCycles.slice(0,8).join(', '));
  return [...updates].map(([key,label])=>({key,label}));
 }
 
@@ -529,4 +533,4 @@ async function publish(config,token,rows,proposal,shouldContinue=()=>true,depend
  if(updates.some(u=>labels(observed.get(u.key)||{}).join()!==u.label)||approved.some(d=>!rawLabels(observed.get(d.blockedKey)||{}).includes(d.label)))throw Error('Jira publication needs reconciliation. Refresh Jira.');
  validatePlan(after,[]);return updates.length;
 }
-module.exports={setVisibilityReader,applySharedVisibility,assertVisible,scopedRepairContexts,validateScopedRepair,repairOrderPlan,repairMissingOrder,normalizeProposal,reviewWithRetry,rootRepairPlan,repairMissingRoots,tracked,labels,legacyLabels,needsLabel,done,parse,compare,scopeIndex,planContext,lifecycleRank,lifecycleConflicts,directDependencies,validateDependencies,project,validatePlan,liveRows,assertReady,assertRoleContributionReady,assertRoleContribution,executionTransition,completionTransition,assertTransitionReady,publish};
+module.exports={setVisibilityReader,applySharedVisibility,assertVisible,scopedRepairContexts,validateScopedRepair,repairOrderPlan,repairMissingOrder,normalizeProposal,reviewWithRetry,rootRepairPlan,repairMissingRoots,tracked,labels,legacyLabels,needsLabel,done,parse,compare,scopeIndex,planContext,lifecycleRank,lifecycleConflicts,directDependencies,validateDependencies,inspectOrder,project,validatePlan,liveRows,assertReady,assertRoleContributionReady,assertRoleContribution,executionTransition,completionTransition,assertTransitionReady,publish};

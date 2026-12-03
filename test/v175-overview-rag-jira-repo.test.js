@@ -56,25 +56,27 @@ test('My Work retires duplicate Jira inventory for all roles while preserving ro
  };
  const otherNode={classList:{toggle(){},add(){}},querySelector:()=>null};
  const layout=ui.slice(ui.indexOf('function applyFocusedRoleLayout('),ui.indexOf('function catalogRoleAcronym('));
+ const uxCalls=[];
  const context=vm.createContext({
   $:id=>id==='roleJiraWork'?roleWork:otherNode,roleJiraLoaded:false,
-  loadRoleJiraIssues(){},showDeveloperAssignedTickets(){},renderUxTickets(){}
+  loadRoleJiraIssues(){},uxFrameworks:[],uxSelectedKey:'TC-123',
+  renderUxProgress(){uxCalls.push('progress');},
+  send(command,{key}){uxCalls.push([command,key]);}
  });
  vm.runInContext(layout,context);
  for(const [role,hidden] of [['',true],['business-analyst',true],['software-developer',true],['project-manager',true],['solution-architect',true],['ux-designer',true],['uat-tester',true],['qa-engineer',true],['release-manager',true],['',true]]){
   context.applyFocusedRoleLayout(role);
   assert.deepEqual([roleWork.hidden,roleWork.inert,roleWork.ariaHidden,classes.has('hidden')],[hidden,hidden,String(hidden),hidden],role||'no role');
  }
+ assert.deepEqual(uxCalls,['progress',['uxFrameworkRead','TC-123']]);
  const refresh=ui.slice(ui.indexOf('function renderRoleJiraIssues('),ui.indexOf("$('roleJiraRefresh').addEventListener"));
  const hiddenGuard=refresh.indexOf("if($('roleJiraWork').hidden){root.replaceChildren();return;}");
- assert.ok(refresh.indexOf('showDeveloperAssignedTickets(rows)')<hiddenGuard);
- assert.ok(refresh.indexOf('renderUxTickets(rows)')<hiddenGuard);
+ assert.match(refresh.slice(0,hiddenGuard),/if\(selectedRole==='software-developer'\)showDeveloperAssignedTickets\(rows\)/);
+ assert.match(refresh.slice(0,hiddenGuard),/if\(selectedRole==='ux-designer'&&!uxPipelineBusy\)renderUxTickets\(rows\)/);
  assert.ok(hiddenGuard>=0&&hiddenGuard<refresh.indexOf('ATGVDataTables.mount(root,visibleRows'));
  assert.match(ui,/\$\('developerTaskDashboard'\)\.classList\.toggle\('hidden',roleId!=='software-developer'\)/);
  assert.match(ui,/\$\('uxDesignWorkspace'\)\.classList\.toggle\('hidden',roleId!=='ux-designer'\)/);
  assert.match(ui,/send\('roleJiraIssues',\{roleId:selectedRole,requestId:\+\+roleJiraRequest,force:!!force\}\)/);
- assert.match(ui,/if\(selectedRole==='software-developer'\)showDeveloperAssignedTickets\(rows\)/);
- assert.match(ui,/if\(selectedRole==='ux-designer'\)renderUxTickets\(rows\)/);
  assert.match(refresh,/const visibleRows=ATGVBAJiraEpics\.roleRows\(ATGVBAJiraEpics\.displayRoles\(rows\),selectedRole\)/);
  assert.match(ui,/roleJiraAssign',\{key:item.key,brId:item.brId,expectedUpdated:item.updated,roleId:selectedRole\}\)/);
  assert.match(host,/case 'roleJiraIssues':/);

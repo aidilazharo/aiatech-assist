@@ -210,7 +210,8 @@ test('verified independent publication can delete an exact local mirror without 
  const opts={register:reg,brId,epicKey,projectId,config,token:'token',request:h.request,read:h.read};
  await assert.rejects(deletion.preflight(opts),/exists locally/);
  await assert.rejects(deletion.preflight({...opts,verifiedScope:{...verifiedScope,actor:'other'}}),/identity changed/);
- await assert.rejects(deletion.preflight({...opts,register:{...reg,synced:{[brId]:{key:'TC-999'}}},verifiedScope}),/does not match/);
+ const conflictingRegister={...reg,synced:{...reg.synced,[brId]:{key:'TC-999'}}};
+ await assert.rejects(deletion.preflight({...opts,register:conflictingRegister,verifiedScope}),/does not match.*overlapping/);
  await assert.rejects(deletion.preflight({...opts,verifiedScope:{...verifiedScope,keys:new Set([epicKey])}}),/does not match/);
  const p=await deletion.preflight({...opts,verifiedScope});
  assert.equal(p.independentLocal,true);

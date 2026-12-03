@@ -12,43 +12,51 @@ function fixture(){
   mk('APP-21','Task','BR-002-A1','new','APP-20')
  ];
 }
-const get=(rows,key)=>order.project(rows).find(r=>r.key===key);
-test('independent BRs can start and complete regardless of creation number',()=>{
- const r=fixture();assert.equal(get(r,'APP-11').completionBlocked,false);assert.equal(get(r,'APP-13').completionBlocked,true);assert.equal(get(r,'APP-21').completionBlocked,false);
- r[6].statusCategory='done';assert.equal(get(r,'APP-20').completionBlocked,false);
- r[2].statusCategory='new';assert.equal(get(r,'APP-20').completionBlocked,false);
+// A plan can have unresolved order or dependencies while role work remains available.
+function orderBlocked(rows,key){
+ const {index,states,graph,errors,unresolved,satisfied}=order.inspectOrder(rows);
+ const root=index.membership.get(key);
+ return Boolean(index.groups.get(root)?.error||states.get(root)?.issues.size||
+  errors.has(key)||unresolved.has(key)||[...graph.get(key)].some(dep=>satisfied.get(dep)!==true));
+}
+test('the order plan keeps independent BRs parallel regardless of creation number',()=>{
+ const r=fixture();assert.equal(orderBlocked(r,'APP-11'),false);assert.equal(orderBlocked(r,'APP-13'),true);assert.equal(orderBlocked(r,'APP-21'),false);
+ r[6].statusCategory='done';assert.equal(orderBlocked(r,'APP-20'),false);
+ r[2].statusCategory='new';assert.equal(orderBlocked(r,'APP-20'),false);
 });
 test('root-level dependencies block the entire dependent BR until prerequisite root and children are complete',()=>{
- const r=fixture();r[5].dependsOn=['APP-10'];assert.equal(get(r,'APP-21').completionBlocked,true);
+ const r=fixture();r[5].dependsOn=['APP-10'];assert.equal(orderBlocked(r,'APP-21'),true);
  for(const item of r.slice(1,5))item.statusCategory='done';
- assert.equal(get(r,'APP-21').completionBlocked,true);
- r[0].statusCategory='done';assert.equal(get(r,'APP-21').completionBlocked,false);
- r[3].statusCategory='new';assert.equal(get(r,'APP-21').completionBlocked,true);
+ assert.equal(orderBlocked(r,'APP-21'),true);
+ r[0].statusCategory='done';assert.equal(orderBlocked(r,'APP-21'),false);
+ r[3].statusCategory='new';assert.equal(orderBlocked(r,'APP-21'),true);
 });
 test('BR phase ordering and parent closure require all preceding work',()=>{
- const r=fixture();assert.equal(get(r,'APP-14').completionBlocked,true);r[2].statusCategory='done';assert.equal(get(r,'APP-13').completionBlocked,false);r[3].statusCategory='done';assert.equal(get(r,'APP-14').completionBlocked,false);assert.equal(get(r,'APP-10').completionBlocked,true);r[4].statusCategory='done';assert.equal(get(r,'APP-10').completionBlocked,false);
+ const r=fixture();assert.equal(orderBlocked(r,'APP-14'),true);r[2].statusCategory='done';assert.equal(orderBlocked(r,'APP-13'),false);r[3].statusCategory='done';assert.equal(orderBlocked(r,'APP-14'),false);assert.equal(orderBlocked(r,'APP-10'),true);r[4].statusCategory='done';assert.equal(orderBlocked(r,'APP-10'),false);
 });
 test('BR numbering uses chronological root identity not duplicate document BR ids or list order',()=>{
  const r=fixture().map(x=>({...x,labels:[]})).reverse(),c=order.planContext(r);assert.equal(c.find(x=>x.key==='APP-11').brPrefix,'BR-001');assert.equal(c.find(x=>x.key==='APP-21').brPrefix,'BR-002');
  const after=fixture().filter(x=>x.key==='APP-20'||x.key==='APP-21');assert.equal(order.planContext(after)[0].brPrefix,'BR-002');
 });
 test('legacy labels migrate only through a complete scoped plan; preserve unrelated labels',()=>{
- const r=fixture();const originals=r.map(x=>({key:x.key,label:x.labels[0]}));for(const x of r)x.labels=[x.labels[0].split('-').pop(),'atgv-role-software-developer'];assert.equal(get(r,'APP-11').completionBlocked,true);assert.equal(order.validatePlan(r,originals).length,r.length);assert.throws(()=>order.validatePlan(r,originals.map(x=>x.key==='APP-21'?{...x,label:'BR-001-A3'}:x)),/wrong-BR/);
+ const r=fixture();const originals=r.map(x=>({key:x.key,label:x.labels[0]}));for(const x of r)x.labels=[x.labels[0].split('-').pop(),'atgv-role-software-developer'];assert.equal(orderBlocked(r,'APP-11'),true);assert.equal(order.validatePlan(r,originals).length,r.length);assert.throws(()=>order.validatePlan(r,originals.map(x=>x.key==='APP-21'?{...x,label:'BR-001-A3'}:x)),/wrong-BR/);
 });
 test('aggregate parents must follow children, and explicit cross-BR dependencies may reverse creation order',()=>{
  const r=fixture();assert.deepEqual(order.validatePlan(r,[]),[]);
  r[0].labels=['BR-001-A1'];r[1].labels=['BR-001-C1'];assert.throws(()=>order.validatePlan(r,[]),/Aggregate parent/);
- const q=fixture();q[1].dependsOn=['APP-21'];assert.deepEqual(order.validatePlan(q,[]),[]);assert.equal(get(q,'APP-11').completionBlocked,true);q[6].statusCategory='done';assert.equal(get(q,'APP-11').completionBlocked,false);
+ const q=fixture();q[1].dependsOn=['APP-21'];assert.deepEqual(order.validatePlan(q,[]),[]);assert.equal(orderBlocked(q,'APP-11'),true);q[6].statusCategory='done';assert.equal(orderBlocked(q,'APP-11'),false);
 });
 test('duplicate order, unlinked issue and truncated inventory fail closed',()=>{
- const r=fixture();r[2].labels=['BR-001-A1'];assert.equal(get(r,'APP-11').completionBlocked,true);assert.throws(()=>order.validatePlan(r,[]),/Duplicate/);
+ const r=fixture();r[2].labels=['BR-001-A1'];assert.equal(orderBlocked(r,'APP-11'),true);assert.throws(()=>order.validatePlan(r,[]),/Duplicate/);
  const orphan=mk('APP-50','Task',''),q=[...fixture(),orphan];
  assert.deepEqual(order.planContext(q),order.planContext(fixture()));
  assert.throws(()=>order.planContext([orphan]),/No verified Jira BR scope available: APP-50/);
- const projected=get(q,orphan.key);
+ const projection=order.project(q);
+ const projected=projection.find(row=>row.key===orphan.key);
  assert.equal(projected.completionBlocked,true);
  assert.match(projected.completionBlockers.join(' '),/No unambiguous Jira BR root/);
- assert.equal(get(q,'APP-21').completionBlocked,false);
+ assert.equal(projection.find(row=>row.key==='APP-21').completionBlocked,false);
+ assert.equal(orderBlocked(q,'APP-21'),false);
  q[1].labels=[];
  assert.throws(()=>order.validatePlan(q,[{key:orphan.key,label:'BR-001-A1'}]),/Invalid, duplicate or wrong-BR/);
  assert.deepEqual(order.validatePlan(q,[{key:'APP-11',label:'BR-001-A1'}]),[{key:'APP-11',label:'BR-001-A1'}]);
@@ -62,17 +70,17 @@ test('approved dependency labels are inherited and existing Jira links preserved
  const r=fixture(),p=[{blockedKey:'APP-20',prerequisiteKey:'APP-10',reason:'Dashboard requires login'}];
  assert.deepEqual(order.validatePlan(r,[],p),[]);
  const d=order.validateDependencies(r,p)[0];r[5].labels.push(d.label);
- assert.equal(get(r,'APP-21').completionBlocked,true);
- r.slice(0,5).forEach(x=>x.statusCategory='done');assert.equal(get(r,'APP-21').completionBlocked,false);
+ assert.equal(orderBlocked(r,'APP-21'),true);
+ r.slice(0,5).forEach(x=>x.statusCategory='done');assert.equal(orderBlocked(r,'APP-21'),false);
  assert.throws(()=>order.validateDependencies(r,p),/existing/);
  assert.throws(()=>order.validateDependencies(r,[{blockedKey:'APP-21',prerequisiteKey:'APP-10',reason:'invalid child'}]),/Invalid/);
 });
 test('dependency cycles and conflicts with implicit phase order fail closed',()=>{
  const r=fixture();r[0].dependsOn=['APP-20'];r[5].dependsOn=['APP-10'];
  assert.throws(()=>order.validatePlan(r,[]),/Circular/);
- assert.equal(get(r,'APP-21').completionBlocked,true);assert.equal(get(r,'APP-11').completionBlocked,true);
+ assert.equal(orderBlocked(r,'APP-21'),true);assert.equal(orderBlocked(r,'APP-11'),true);
  const q=fixture();q[1].dependsOn=['APP-12'];assert.throws(()=>order.validatePlan(q,[]),/Circular/);
- const k=fixture();k[0].dependsOn=['APP-11'];assert.deepEqual(order.validatePlan(k,[]),[]);assert.equal(get(k,'APP-11').completionBlocked,false);
+ const k=fixture();k[0].dependsOn=['APP-11'];assert.deepEqual(order.validatePlan(k,[]),[]);assert.equal(orderBlocked(k,'APP-11'),false);
 });
 test('AI proposals cannot introduce a dependency cycle or unknown root',()=>{
  const r=fixture();r[0].dependsOn=['APP-20'];
@@ -80,17 +88,17 @@ test('AI proposals cannot introduce a dependency cycle or unknown root',()=>{
  assert.throws(()=>order.validatePlan(r,[],[{blockedKey:'APP-20',prerequisiteKey:'APP-999',reason:'Unknown root'}]),/Invalid/);
 });
 test('task-only dependency blocks downstream tasks, not unrelated initial work',()=>{
- const r=fixture();r[2].dependsOn=['APP-21'];assert.equal(get(r,'APP-11').completionBlocked,false);assert.equal(get(r,'APP-12').completionBlocked,true);
- r[6].statusCategory='done';assert.equal(get(r,'APP-12').completionBlocked,false);
- r[2].statusCategory='done';assert.equal(get(r,'APP-13').completionBlocked,false);
- r[6].statusCategory='new';assert.equal(get(r,'APP-13').completionBlocked,true);
+ const r=fixture();r[2].dependsOn=['APP-21'];assert.equal(orderBlocked(r,'APP-11'),false);assert.equal(orderBlocked(r,'APP-12'),true);
+ r[6].statusCategory='done';assert.equal(orderBlocked(r,'APP-12'),false);
+ r[2].statusCategory='done';assert.equal(orderBlocked(r,'APP-13'),false);
+ r[6].statusCategory='new';assert.equal(orderBlocked(r,'APP-13'),true);
 });
 test('missing dependency visibility blocks even completed downstream chain; independent BR unaffected',()=>{
- const r=fixture();r[1].dependsOn=['OTHER-999'];assert.equal(get(r,'APP-11').completionBlocked,true);assert.equal(get(r,'APP-12').completionBlocked,true);assert.equal(get(r,'APP-21').completionBlocked,false);
+ const r=fixture();r[1].dependsOn=['OTHER-999'];assert.equal(orderBlocked(r,'APP-11'),true);assert.equal(orderBlocked(r,'APP-12'),true);assert.equal(orderBlocked(r,'APP-21'),false);
  assert.throws(()=>order.validatePlan(r,[]),/not visible/);
 });
 
-test('every tracked issue advancement uses the same live dependency gate; reopening remains possible',async()=>{
+test('every tracked issue advancement uses the same live readiness check; reopening remains possible',async()=>{
  const order=require('../src/jira-completion-order'),issue={key:'APP-10',fields:{issuetype:{name:'Task'}}};const calls=[];
  const gate=async(c,t,key)=>{calls.push(key);throw Error('blocked');};
  await assert.rejects(order.assertTransitionReady({},'token',issue,{to:'Development',statusCategory:'indeterminate'},gate),/blocked/);
@@ -152,7 +160,7 @@ test('automatic repair does not unblock genuine prerequisites or overwrite unrel
  const r=fixture();r[2].labels=['A2','atgv-role-ux-designer'];r[1].statusCategory='new';
  const plans=order.repairOrderPlan(r);assert.equal(plans.length,1);
  r[2].labels=['BR-001-A2','atgv-role-ux-designer'];
- assert.equal(get(r,'APP-12').completionBlocked,true);assert.equal(get(r,'APP-11').completionBlocked,false);
+ assert.equal(orderBlocked(r,'APP-12'),true);assert.equal(orderBlocked(r,'APP-11'),false);
 });
 
 test('AI-reviewed feature lanes allow Developer A while Design B is incomplete',()=>{
@@ -167,14 +175,14 @@ test('AI-reviewed feature lanes allow Developer A while Design B is incomplete',
  const proposal=[{blockedKey:'APP-13',prerequisiteKey:'APP-11',reason:'Development A requires Design A'},{blockedKey:'APP-14',prerequisiteKey:'APP-12',reason:'Development B requires Design B'}];
  assert.deepEqual(order.validatePlan(r,[],proposal),[]);
  for(const d of order.validateDependencies(r,proposal))r.find(row=>row.key===d.blockedKey).labels.push(d.label);
- assert.equal(get(r,'APP-13').completionBlocked,false);
- assert.equal(get(r,'APP-14').completionBlocked,true);
- assert.equal(get(r,'APP-15').completionBlocked,true);
+ assert.equal(orderBlocked(r,'APP-13'),false);
+ assert.equal(orderBlocked(r,'APP-14'),true);
+ assert.equal(orderBlocked(r,'APP-15'),true);
  r[3].statusCategory='done';r[2].statusCategory='done';
- assert.equal(get(r,'APP-14').completionBlocked,false);
- assert.equal(get(r,'APP-15').completionBlocked,true);
- r[4].statusCategory='done';assert.equal(get(r,'APP-15').completionBlocked,false);
- r[1].statusCategory='new';assert.equal(get(r,'APP-13').completionBlocked,true);assert.equal(get(r,'APP-15').completionBlocked,true);
+ assert.equal(orderBlocked(r,'APP-14'),false);
+ assert.equal(orderBlocked(r,'APP-15'),true);
+ r[4].statusCategory='done';assert.equal(orderBlocked(r,'APP-15'),false);
+ r[1].statusCategory='new';assert.equal(orderBlocked(r,'APP-13'),true);assert.equal(orderBlocked(r,'APP-15'),true);
 });
 test('AI task dependency overrides cannot cross BR roots or introduce a cycle',()=>{
  const r=fixture();
@@ -199,9 +207,9 @@ test('scoped AI repairs duplicate and missing labels without changing another BR
  assert.throws(()=>order.validateScopedRepair(rows,scope,[...proposal.slice(0,2),{key:'APP-13',label:'BR-002-A1'}]));
  assert.throws(()=>order.validateScopedRepair(rows,scope,[...proposal.slice(0,2),{key:'APP-13',label:'BR-001-A2'}]));
  const fixed=rows.map(row=>{const p=plan.find(x=>x.key===row.key);return p?{...row,labels:[p.label]}:row;});
- assert.equal(get(fixed,'APP-12').completionBlocked,false);
- assert.equal(get(fixed,'APP-13').completionBlocked,true);
- assert.equal(get(fixed,'APP-21').completionBlocked,true);
+ assert.equal(orderBlocked(fixed,'APP-12'),false);
+ assert.equal(orderBlocked(fixed,'APP-13'),true);
+ assert.equal(orderBlocked(fixed,'APP-21'),true);
  const large=rows.concat(Array.from({length:510},(_,i)=>({key:'OTHER-'+i,type:'Bug',labels:[]})));
  assert.equal(order.scopedRepairContexts(large).length,2);
 });
