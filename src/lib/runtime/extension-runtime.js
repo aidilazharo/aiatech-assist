@@ -1684,7 +1684,7 @@ function queueBRActivity(register){
 }
 const sharedStack=require('../../shared-stack-status');
 const sharedStackReads=new Map();
-const stackMutationCommands=new Set(['architectSaveStack','architectResetStack','architectTestStack','architectRunServer','architectCustomInstallRun','architectCustomRun','architectApproveStack','architectApproveCustomStack','architectPublishLocalStack','architectPullStackUpdates']);
+const stackMutationCommands=new Set(['architectSaveStack','architectResetStack','architectTestStack','architectRunServer','architectRunPrototype','architectCustomInstallRun','architectCustomRun','architectApproveStack','architectApproveCustomStack','architectPublishLocalStack','architectPullStackUpdates']);
 async function sharedStackClient(project){
  const config=effectiveConfig(project),token=await getAtlassianToken(project);
  return {config,token,client:new ProjectActivitySync({config,token,project:validProjectKey(config.get('jira.projectKey'))})};
@@ -1766,9 +1766,17 @@ async function recoverArchitectProjectFolders(projectId,config){
  await require('../../project-artifacts').ensure(projectRoot,['solution-architect']);
  const owner=config.get('github.owner'),name=config.get('github.repo');
  const options={projectRoot,githubOwner:owner,githubRepo:name,githubBranch:config.get('github.branch'),catalogRepositoryUrl:catalogConfig().repositoryUrl,token:await getGithubToken(activeProject)};
- const checkout=await architectRepository.ensureCustom(context.workspaceState,projectId,developerGit,options);
+ let root;
+ try{root=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{...options,allowLocalOrigin:true});}
+ catch(error){
+  if(!String(error.message).startsWith('The GitHub repository is configured, but no local checkout is selected.'))throw error;
+ }
+ if(!root){
+  const checkout=await architectRepository.ensureCustom(context.workspaceState,projectId,developerGit,options);
+  root=checkout.root;
+ }
  if(activeProject?.id!==projectId)throw Error('Project changed during repository recovery.');
- return checkout.root;
+ return root;
 }
 async function resolveDeveloperProjectApproval(projectId,project=null){
  project=project||await registry.read(projectId);
@@ -8208,7 +8216,7 @@ async function atgvJobCheckpoint(projectId,command,{step,inputHash,outputHash,pe
 }
 
 function isLongRunningHostProcess(command){
- return /^(?:processDiscoverySources|generateBusinessRequirements|generateDrafts|applyDiscoveryReview|brJiraSync|brJiraPreview|brJiraApprove|brJiraScanExternal|brJiraRefreshWorkStates|brRoleTaskRepairPublish|developerBrRun|developerBrPreviewDraft|developerBrStartServer|devCopilotStart|designGenerate|designRegenerateAffected|uxPipelineGenerate|uxDesignGenerate|uxFrameworkSync|architectCustomRun|architectCustomScan|architectCustomPull|architectRecommend|architectValidate|architectRunServer|architectTestStack|architectBootstrap|architectCommit|architectPublish|architectSaveStack|architectCheckStackUpdates|architectPullStackUpdates|catalogPull|catalogCheck|catalogTest|syncDocuments|startupInstallModule|refreshConnectedSources|checkSoftwareUpdates|aiServiceRun|aiServiceInstall|pmJiraAssignableUsers|pmJiraSetAssignee|pmJiraTransition|pmApproveEffortBaseline|sync)$/.test(String(command||''));
+ return /^(?:processDiscoverySources|generateBusinessRequirements|generateDrafts|applyDiscoveryReview|brJiraSync|brJiraPreview|brJiraApprove|brJiraScanExternal|brJiraRefreshWorkStates|brRoleTaskRepairPublish|developerBrRun|developerBrPreviewDraft|developerBrStartServer|devCopilotStart|designGenerate|designRegenerateAffected|uxPipelineGenerate|uxDesignGenerate|uxFrameworkSync|architectCustomRun|architectCustomScan|architectCustomPull|architectRecommend|architectValidate|architectRunServer|architectRunPrototype|architectTestStack|architectBootstrap|architectCommit|architectPublish|architectSaveStack|architectCheckStackUpdates|architectPullStackUpdates|catalogPull|catalogCheck|catalogTest|syncDocuments|startupInstallModule|refreshConnectedSources|checkSoftwareUpdates|aiServiceRun|aiServiceInstall|pmJiraAssignableUsers|pmJiraSetAssignee|pmJiraTransition|pmApproveEffortBaseline|sync)$/.test(String(command||''));
 }
 function hasActiveProjectProcess(id){
  return !!id&&([...activeHostProcesses.values()].some(job=>job.projectId===id)||activeDiscoveryMappingRun?.projectId===id);
@@ -10938,6 +10946,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       }
       case 'architectRunPrototype':{
         requireOpened();const projectId=activeProject.id;
+        if(msg.projectId!==projectId)throw Error('Project changed before prototype startup.');
         const notify=message=>dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{message,busy:true}});
         const check=()=>{if(activeProject?.id!==projectId)throw Error('Project changed during prototype startup.');};
         let app='';
@@ -10990,8 +10999,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         architectServerOperationSerial++;
         requireOpened();architectErrorLogs.begin(activeProject.id,'server');let project=await registry.read(activeProject.id),prepared=project.techStackPrepared;
         if(!prepared||prepared.stackId!==project.techStackId)throw Error('Save the selected technology stack first.');
-        const root=await architectRepository.resolve(context.workspaceState,activeProject.id,developerGit,{projectRoot:aiRoot(),githubOwner:effectiveConfig(activeProject).get('github.owner'),githubRepo:effectiveConfig(activeProject).get('github.repo')});
-        if(root!==prepared.root)throw Error('The configured checkout differs from the saved stack repository.');
+        const root=await recoverArchitectProjectFolders(activeProject.id,effectiveConfig(activeProject));
+        if(path.relative(root,prepared.root)!=='')throw Error('The configured checkout differs from the saved stack repository.');
         const existing=developerGit.localLogs();
         const selected=await require('../../architect-server').status({root,stackId:project.techStackId});
         const mustHandoff=existing.running&&!selected.running;
@@ -15188,7 +15197,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
     if(msg.command.startsWith('delivery'))await dashboard?.webview.postMessage({type:'deliveryOperationError',message:e.message});
     if(String(msg.command||'').startsWith('uxDesign')||String(msg.command||'').startsWith('uxPipeline')||String(msg.command||'').startsWith('uxFramework')||msg.command==='uxPrototypeOpenBrowser')await dashboard?.webview.postMessage({type:'uxDesignError',projectId:activeProject?.id,key:String(msg.key||''),command:msg.command,message:e.message});
     if(activeProject?.id&&/^architect(?:SaveStack|Custom|TestStack|RunServer|StopServer|ApproveStack)/.test(msg.command||''))await recordStackActivity(activeProject.id,'Technology Stack / error',String(e.stack||e.message||e));
-    const architectLogKinds={architectPublishLocalStack:'save',architectSaveStack:'save',architectResetStack:'reset',architectTestStack:'test',architectRunServer:'server',architectStopServer:'server',architectServerStatus:'server',architectApproveStack:'approval',architectApproveCustomStack:'approval',architectCheckStackUpdates:'catalog',architectPullStackUpdates:'catalog'};
+    const architectLogKinds={architectPublishLocalStack:'save',architectSaveStack:'save',architectResetStack:'reset',architectTestStack:'test',architectRunServer:'server',architectRunPrototype:'server',architectStopServer:'server',architectServerStatus:'server',architectApproveStack:'approval',architectApproveCustomStack:'approval',architectCheckStackUpdates:'catalog',architectPullStackUpdates:'catalog'};
     if(architectLogKinds[msg.command]&&activeProject?.id){
       const kind=architectLogKinds[msg.command];
       const last=developerGit.localLogs();
