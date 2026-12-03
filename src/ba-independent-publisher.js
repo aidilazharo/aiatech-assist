@@ -20,6 +20,12 @@ async function retryPublication({run,read,check=()=>{},delay=ms=>new Promise(res
   }
  }
 }
+// The uploaded document is the approval authority; generation and publication remain separate.
+function publicationLabels(item,state){
+ const labels=item.roleLabel?[item.roleLabel]:[];
+ if(item.kind==='Epic'&&item.parent===null&&state.source&&state.requirements?.some(r=>r.id===item.path))labels.push('atgv-br-approved');
+ return labels;
+}
 const complete=s=>!!s.publicationJournal?.items?.length&&s.publicationJournal.items.every(i=>i.status==='confirmed');
 function completedRequirements(s){
  const j=s.publicationJournal;
@@ -120,7 +126,7 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
   remote.safeExtraFields(mapped.extraFields,metadata);
   payloads.set(item.path,{summary:translated.title,description:mapped.description,issueType:prepared.issueType,
    issueTypes:[{id:prepared.issueTypeId,name:prepared.issueType,subtask:prepared.subtask}],marker:item.marker,
-   extraLabels:item.roleLabel?[item.roleLabel]:[],extraFields:mapped.extraFields,fieldMetadata:metadata});
+   extraLabels:publicationLabels(item,state),extraFields:mapped.extraFields,fieldMetadata:metadata});
  }
  const verifyIssue=async(key,entry,parentKey)=>{
   await verify();
@@ -239,4 +245,4 @@ async function authorizeLegacyRootRetry({row,store,actor,config,token,site,auth,
  if(fresh.revision!==row.revision||JSON.stringify(fresh.state.publicationJournal)!==JSON.stringify(j))throw Error('Publication journal changed. Reopen the BR.');
  return store.advancePublicationJournal(row.pageId,row.revision,{expectedActor:actor,action:'authorize-legacy-retry',path:entry.path,attemptId:entry.attemptId,verifyIssue:async()=>{await verify();return {authorized:true,actor,attemptId:entry.attemptId,marker:entry.marker,brId:assigned.brId};}});
 }
-module.exports={publish,persistCheckpoint,authorizeLegacyRootRetry,complete,completedRequirements,retryable,retryPublication,blockedByCheckpoint,rejectedCreate};
+module.exports={publicationLabels,publish,persistCheckpoint,authorizeLegacyRootRetry,complete,completedRequirements,retryable,retryPublication,blockedByCheckpoint,rejectedCreate};
