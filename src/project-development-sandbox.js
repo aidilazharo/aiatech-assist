@@ -83,7 +83,12 @@ async function prepare(root,repository,approval){
  if(!/^[a-f0-9]{40}$/.test(approval.sha)||path.resolve(approval.root)!==repo.root)throw Error('Approved technology stack identity is invalid.');
  await git(repo.root,'cat-file','-e',approval.sha+'^{commit}');
  await checkPath(root,metadata);
- const current=await stat(app);
+ let current=await stat(app);
+ // Empty application directories are safe to remove before creating the pinned worktree.
+ // Do not remove a populated application or silently discard baseline metadata.
+ if(current?.isDirectory()&&!current.isSymbolicLink()&&!(await fs.readdir(app)).length&&!await stat(metadata)){
+  await fs.rmdir(app);current=null;
+ }
  let saved;
  if(current){
   if(!current.isDirectory()||current.isSymbolicLink()||await fs.realpath(app)!==app)throw Error('Unsafe output application folder.');
