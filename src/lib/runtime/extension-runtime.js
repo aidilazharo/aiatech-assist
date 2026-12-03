@@ -1504,9 +1504,9 @@ async function initialize(){
 function aiRoot(){if(!activeProject||!registry)throw Error('Open an ATGV project first.');return path.dirname(registry.fileFor(activeProject.id));}
 async function aiStatus(){if(!activeProject)return null;const epoch=activationEpoch,root=aiRoot();const config=await aiServiceConfig.read(root);if(epoch!==activationEpoch||!activeProject)return null;try{const data=await aiOrchestrator.readStatus(root);return {...data,config,worker:aiOrchestrator.workerId(),sync:data.file?(()=>{try{const m=new aiMemory.ProjectMemory(root);try{return m.get('shared-sync','Never');}finally{m.close();}}catch{return 'Unavailable';}})():'Never',nextRun:data.runs[0]?.started?new Date(new Date(data.runs[0].started).getTime()+config.interval*60000).toISOString():null};}catch(e){return {config,error:e.message,worker:aiOrchestrator.workerId(),runs:[],jobs:[],proposals:[]};}}
 async function aiSharedClient(){const {project,config}=current();const token=await getAtlassianToken(project);if(!token)throw Error('Atlassian token missing. Shared generation is disabled.');return new SharedMemory({config,token,projectId:project.id});}
-async function aiPull(){if(!activeProject)return;const epoch=activationEpoch,projectId=activeProject.id;try{const shared=await aiSharedClient(),remote=await shared.read();if(epoch!==activationEpoch||activeProject?.id!==projectId)return;const memory=new aiMemory.ProjectMemory(aiRoot());try{memory.importShared(remote.value.manifest,projectId);}finally{memory.close();}report('Confluence AI memory loaded for '+activeProject.id);}catch(e){report('Confluence AI memory deferred: '+e.message);}}
-async function aiRunOnce(){if(aiServiceBusy||!activeProject)return {status:'busy'};aiServiceBusy=true;try{const root=aiRoot(),shared=await aiSharedClient(),provider=cfg().get('rag.provider','auto');if(!['ollama','openai-compatible'].includes(provider))throw Error('Unattended generation needs an approved Ollama or OpenAI-compatible endpoint, not interactive Copilot Auto. Configure RAG Provider.');const model=await activeAiTarget();const endAi=beginAiActivity();let result;try{result=await aiOrchestrator.run({root,shared,model,onProgress:(message,percent)=>{dashboard?.webview.postMessage({type:'aiServiceProgress',message,percent});}});}finally{endAi();}const memory=new aiMemory.ProjectMemory(root);try{const merged=await shared.mergeManifest(memory.manifest(activeProject.id),memory.get('shared-manifest',{}));memory.set('shared-manifest',merged);memory.set('shared-sync',new Date().toISOString());}catch(e){memory.queueOperation('manifest',memory.manifest(activeProject.id));report('AI memory sync queued: '+e.message);}finally{memory.close();}await dashboard?.webview.postMessage({type:'aiServiceProgress',message:'Completed: '+result.status,percent:100});return result;}finally{aiServiceBusy=false;await refreshDashboard().catch(()=>{});}}
-async function aiSchedule(){if(aiServiceTimer){clearInterval(aiServiceTimer);aiServiceTimer=null;}if(!activeProject)return;const settings=await aiServiceConfig.read(aiRoot());if(settings.enabled&&settings.mode==='vscode'){aiServiceTimer=setInterval(()=>{if(!aiServiceBusy)aiRunOnce().catch(e=>report('AI hourly service: '+e.message));},settings.interval*60000);aiServiceTimer.unref?.();}}
+async function aiPull(){if(!activeProject||openingOffline)return;const epoch=activationEpoch,projectId=activeProject.id;try{const shared=await aiSharedClient(),remote=await shared.read();if(epoch!==activationEpoch||activeProject?.id!==projectId)return;const memory=new aiMemory.ProjectMemory(aiRoot());try{memory.importShared(remote.value.manifest,projectId);}finally{memory.close();}report('Confluence AI memory loaded for '+activeProject.id);}catch(e){report('Confluence AI memory deferred: '+e.message);}}
+async function aiRunOnce(){if(openingOffline)return {status:'offline'};if(aiServiceBusy||!activeProject)return {status:'busy'};aiServiceBusy=true;try{const root=aiRoot(),shared=await aiSharedClient(),provider=cfg().get('rag.provider','auto');if(!['ollama','openai-compatible'].includes(provider))throw Error('Unattended generation needs an approved Ollama or OpenAI-compatible endpoint, not interactive Copilot Auto. Configure RAG Provider.');const model=await activeAiTarget();const endAi=beginAiActivity();let result;try{result=await aiOrchestrator.run({root,shared,model,onProgress:(message,percent)=>{dashboard?.webview.postMessage({type:'aiServiceProgress',message,percent});}});}finally{endAi();}const memory=new aiMemory.ProjectMemory(root);try{const merged=await shared.mergeManifest(memory.manifest(activeProject.id),memory.get('shared-manifest',{}));memory.set('shared-manifest',merged);memory.set('shared-sync',new Date().toISOString());}catch(e){memory.queueOperation('manifest',memory.manifest(activeProject.id));report('AI memory sync queued: '+e.message);}finally{memory.close();}await dashboard?.webview.postMessage({type:'aiServiceProgress',message:'Completed: '+result.status,percent:100});return result;}finally{aiServiceBusy=false;await refreshDashboard().catch(()=>{});}}
+async function aiSchedule(){if(aiServiceTimer){clearInterval(aiServiceTimer);aiServiceTimer=null;}if(!activeProject)return;const settings=await aiServiceConfig.read(aiRoot());if(settings.enabled&&settings.mode==='vscode'){aiServiceTimer=setInterval(()=>{if(!openingOffline&&!aiServiceBusy)aiRunOnce().catch(e=>report('AI hourly service: '+e.message));},settings.interval*60000);aiServiceTimer.unref?.();}}
 const confluenceSourceConflictNotices=new Map();
 
 const developerMyWorkGit=require('../../developer-my-work-git');
@@ -1870,7 +1870,7 @@ async function activateProject(id){
   tree?.refresh();await aiSchedule();await rememberOpened(project.id);await refreshDashboard();
   void refreshSharedStackStatus(project.id,{seed:true});
   ownershipRetryTimer=setInterval(()=>{
-   if(activeProject?.id===project.id&&!baForegroundBusy(project.id)&&coordinationProvider()==='jira-confluence'){
+   if(!openingOffline&&activeProject?.id===project.id&&!baForegroundBusy(project.id)&&coordinationProvider()==='jira-confluence'){
     sharedOwnershipSnapshot({force:true}).then(result=>{
      if(!result.cached)postAllOwnership().catch(error=>report('Ownership UI refresh: '+error.message));
     }).catch(error=>report('Ownership synchronization deferred: '+error.message));
@@ -2071,7 +2071,8 @@ async function sharedOwnershipOnline({sync=true}={}){
  const {project,config}=current();
  const client=new JiraConfluenceCoordination({config,token:await getAtlassianToken(project),project:project.id});
  const cache=offlineOwnershipCache();
- if(sync){
+ // A normal read must not replay or refetch the registry when there are no queued actions.
+ if(sync&&(await cache.load())?.pending?.some(entry=>entry.status==='pending')){
   const result=await cache.reconcile({fetchSnapshot:()=>client.list(),apply:action=>client.act(action)});
   if(result.synchronized||result.conflicts)report(`Offline Atlassian ownership sync: ${result.synchronized} synchronized, ${result.conflicts} conflicts`);
  }
@@ -2081,7 +2082,7 @@ async function sharedOwnershipOnline({sync=true}={}){
 }
 async function sharedOwnershipSnapshot({force=false}={}){
  const cache=offlineOwnershipCache();
- if(!force&&Date.now()<ownershipOfflineUntil){return {...await cache.snapshot(),offline:true};}
+ if(openingOffline||!force&&Date.now()<ownershipOfflineUntil){return {...await cache.snapshot(),offline:true};}
  try{return await sharedOwnershipOnline();}
  catch(error){
   if(!isConnectivityFailure(error))throw error;
