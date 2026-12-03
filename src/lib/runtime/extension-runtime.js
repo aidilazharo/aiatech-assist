@@ -6660,7 +6660,7 @@ async function assignedUxBrScope({register,key,issue,self,config,token,claim=fal
  const approved=require('../../developer-design-handoff').scopedInputs(register,brId);
  return {brId,scope,approved};
 }
-async function uxDesignRepository(projectId){
+async function committedUxDesignRepository(projectId){
  if(activeProject?.id!==projectId)throw Error('Active project changed; design source blocked.');
  const config=effectiveConfig(activeProject),owner=config.get('github.owner'),name=config.get('github.repo');
  let root;
@@ -6672,9 +6672,19 @@ async function uxDesignRepository(projectId){
  try{return await roleRepository.capture(root,{owner,name,role:'ux-designer',driver:developerGit,allowLocal:true,integration:owner&&name?await cumulativeRoleSource(projectId,config,root):null});}
  catch(error){if(['ROLE_REPOSITORY_ORIGIN','ROLE_REPOSITORY_UNBORN'].includes(error.code))return roleRepository.requirementsOnly();throw error;}
 }
+async function uxDesignRepository(projectId,{reference=false,existing=false,initialize=true}={}){
+ if(activeProject?.id!==projectId)throw Error('Active project changed; design source blocked.');
+ const root=aiRoot(),project=await registry.read(projectId);
+ const stack=require('../../architect-stack-approval');
+ const prepare=initialize&&stack.developerAllowed(project)?async()=>{
+  const approval=stack.requireDeveloperApproval(project);
+  await require('../../project-development-sandbox').prepare(root,approval.root,approval);
+ }:null;
+ return require('../../project-ux-output').resolve(root,{reference,existing,prepare,repository:()=>committedUxDesignRepository(projectId)});
+}
 async function requireSameUxDesignRepository(projectId,source){
- if(!source?.sha&&source?.mode!=='requirements-only')throw Error('This design has no verified source context. Disapprove and regenerate.');
- const latest=await uxDesignRepository(projectId);
+ if(!source?.sha&&!['requirements-only','uploaded-reference','output-prototype'].includes(source?.mode))throw Error('This design has no verified source context. Disapprove and regenerate.');
+ const latest=await uxDesignRepository(projectId,{reference:source.mode==='uploaded-reference',existing:source.mode==='output-prototype',initialize:false});
  if((latest.mode||'committed')!==(source.mode||'committed')||latest.repository!==source.repository||latest.sha!==source.sha||latest.branch!==source.branch)throw Error('Design source changed. Select Generate New Version using the current requirements and repository context.');
  return latest;
 }
@@ -9051,7 +9061,9 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           if(prior.exists&&prior.status!=='rejected'&&msg.regenerate!==true)throw Error('Select Generate New Version to regenerate the current design without deleting its history.');
           if(msg.regenerate===true&&!prior.exists)throw Error('No existing design revision found. Reload before generating.');
           const reference=require('../../design-source-policy').optionalReference(await uxDesignReferences.readBundle(root,key,{includePreview:true}));
-          const repositoryReference=await uxDesignRepository(projectId);
+          const sharedManifest=await require('../../project-ux-prototype').reconcileExisting(root);
+          const existingProjectScreens=require('../../project-ux-prototype').combined(sharedManifest).screens.filter(screen=>screen.jiraKey!==key).map(screen=>({name:screen.name,jiraKey:screen.jiraKey,storyKey:screen.storyKey,purpose:screen.purpose,components:screen.components,interactions:screen.interactions}));
+          const repositoryReference=await uxDesignRepository(projectId,{reference:reference.exists,existing:existingProjectScreens.length>0||prior.exists&&prior.status!=='rejected'});
           const target=await activeAiTarget();
           const designFramework=context.workspaceState.get(uxFrameworkKey(projectId,key),'aia-qi');
           const workspace=getWorkspace()?.uri.fsPath;
@@ -9085,19 +9097,18 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const approved=brScope.approved;
           // All Jira designs build on a shared, approved project prototype.
           // Existing screens are context, never overwritten without review.
-          const sharedManifest=await require('../../project-ux-prototype').reconcileExisting(root);
-          const existingProjectScreens=require('../../project-ux-prototype').combined(sharedManifest).screens.filter(screen=>screen.jiraKey!==key).map(screen=>({name:screen.name,jiraKey:screen.jiraKey,storyKey:screen.storyKey}));
           const projectScreenGuide='Existing approved project screens (do not overwrite other tickets; align navigation and avoid duplicate screen names): '+JSON.stringify(existingProjectScreens).slice(0,7000)+'\nDesign the complete selected BR across all its features, stories, acceptance criteria and role tasks. Do not design unrelated BRs.';
           const uxRoleGuide=await roleSkillPrompt('ux-designer');
-          const guide=projectScreenGuide+'\n'+uxRoleGuide+'\n'+require('../../design-source-policy').UX_RULE+'\nReference upload is optional. If none is provided, follow the committed repository and selected catalogue design system ('+designFramework+'), grounded in the verified Jira requirements. Do not invent an independent theme.';
-          const repositoryGuide=repositoryReference.hasDesign?roleRepository.guidance(repositoryReference):require('../../design-source-policy').UX_RULE+'\nUse the selected design system '+designFramework+'. '+(repositoryReference.mode==='requirements-only'?roleRepository.guidance(repositoryReference):'No existing UI was identified in the sampled local committed source.');
+          const guide=projectScreenGuide+'\n'+uxRoleGuide+'\n'+require('../../design-source-policy').UX_RULE+'\nReuse existing output design and user-uploaded references first; consult committed repository only when neither exists. If no design exists, create a new cohesive design grounded in the verified Jira requirements and selected design system ('+designFramework+'). Use the selected technology stack and its native production application structure.';
+          const selectedStack=await registry.read(projectId);
+          const repositoryGuide=require('../../project-ux-output').guidance(repositoryReference)+'\nSelected technology stack: '+String(selectedStack.techStackId||'not selected')+'; companion: '+String(selectedStack.techStackCompanionId||'none')+'. Keep native source roots, routes, components, assets, tests and configuration. For a new design use '+designFramework+'. Prior design for this BR (review context only): '+JSON.stringify(prior.status!=='rejected'?prior.prototype||null:null).slice(0,7000);
           checkStop();
           const ticket={key,summary:brScope.brId+' · '+String(approved.entries[0].title||issue.fields?.summary||''),description:textFromAdf(issue.fields?.description),scope:'entire-br'};
           const sourceStoryKey=key;
           const visualNotes=await uxDesignReferences.visualContext(vscode,target,reference,{signal:run.controller.signal,verified:target.kind==='vscode'&&verifiedVisionModels.get(modelIdentity(target.model))?.status==='verified'});
           const referenceNotes=visualNotes+'\n'+uxDesignReferences.promptContext(reference);
           const progress=async(stage,message)=>{checkStop();await dashboard?.webview.postMessage({type:'uxPipelineWorking',projectId,key,stage,message,canStop:true});};
-          await progress(1,repositoryReference.mode==='requirements-only'?'Preparing requirements-based design; no verified repository source.':reference.exists?'User-uploaded design reference and committed project repository loaded.':'Optional reference skipped; committed project repository loaded.');
+          await progress(1,'Design source: '+(repositoryReference.mode==='output'?'existing output application':repositoryReference.mode==='uploaded-reference'?'uploaded reference':repositoryReference.mode==='output-prototype'?'existing output prototype':repositoryReference.hasDesign?'committed repository copied into output':'new requirements-based design'));
           await progress(2,'Generating user flow diagram…');
           const flowRaw=await aiAnswer(target,uxDesignPipeline.flowPrompt(ticket,approved,guide,referenceNotes,repositoryGuide),30000,{json:true,signal:run.controller.signal});
           checkStop();let flow;
