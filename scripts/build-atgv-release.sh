@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # ATGV one-cycle release builder. Python 3.8+, Git, Node 22.13+ (24 LTS recommended), npm, gh, Codex.
 # Preflight validates runtime, SQLite, Git identity and GitHub CLI before testing.
+# Linux installation is separate: scripts/install-atgv-linux.sh (use --build-only for core tools).
+# Optional desktop VS Code, Xvfb, Electron and Playwright runtime tests are disabled.
+# ATGV_VSCODE_RUNTIME_TESTS=0 is the supported setting until a real runtime harness is implemented.
 # Configuration errors stop without AI repair or artifact cleanup.
 # Dedicated checkouts ONLY: uncommitted tracked and untracked work is discarded.
 # Sync both main branches, clean transient outputs/logs, and package the latest source.
@@ -228,6 +231,12 @@ print("Weekday version gate mocked scenarios: PASS")
 CHECK_PY
     exit 0
 fi
+
+case "${ATGV_VSCODE_RUNTIME_TESTS:-0}" in
+    0) ;; # Do not discover, install, or launch optional desktop tooling.
+    1) echo 'VS Code desktop runtime tests are disabled until the ATGV runtime harness is implemented.' >&2; exit 2 ;;
+    *) echo 'ATGV_VSCODE_RUNTIME_TESTS must be 0 (disabled).' >&2; exit 2 ;;
+esac
 
 exec python3 - "$0" "$@" <<'PY'
 import datetime as dt
@@ -547,6 +556,7 @@ def sync_checkout(checkout,repository,allow_clone=False):
 # Validate the required runtime and authentication.
 def environment_preflight():
     log('PREFLIGHT: validating build runtime and GitHub authentication')
+    log('DESKTOP_RUNTIME_TESTS_DISABLED: VS Code, Xvfb, Electron and Playwright are not required for this release cycle.')
     for cmd in ('git','node','npm','gh'):
         if not shutil.which(cmd): fail('PREFLIGHT_FAILED: Missing '+cmd+'; install it before running.')
     node_version=capture('node','--version',check=False,cwd=BASE)
