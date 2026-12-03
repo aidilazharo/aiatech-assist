@@ -43,16 +43,15 @@ test('My Work has isolated chat and suggestions with shared top-header AI animat
  assert.equal(html.match(/data-nav="sdlc-roles"/g)?.length,1);
 });
 
-test('shared role selection opens AI and Role Workspace without changing existing role models',()=>{
+test('role selection always opens My Work AI; explicit workspace actions still open role tasks',()=>{
  assert.equal(roles.length,18);
  assert.equal(new Set(roles.map(role=>role.id)).size,18);
- assert.match(script,/const keepingWorkspace=isRole&&\['work','baOverview','discovery','uxPreview'\]\.includes\(view\)/);
- assert.match(script,/destination==='role-workspace'\|\|keepingWorkspace/);
+ assert.doesNotMatch(script,/keepingWorkspace/);
+ assert.match(script,/const openWorkspace=destination==='role-workspace';/);
  assert.match(script,/setView\(openWorkspace\?\(baWorkspace\?'baOverview':'work'\):'myWork'\)/);
  assert.match(script,/if\(view==='myWork'\)window\.ATGVMyWorkAI\?\.update/);
  assert.match(script,/if\(destination==='ba-overview'\|\|destination==='discovery'\)/);
  assert.match(script,/baBreadcrumbAtRequirements=destination==='discovery'/);
- assert.match(script,/const openWorkspace=destination==='role-workspace'\|\|keepingWorkspace/);
  assert.match(actions,/atgv:mywork-open-task/);
  assert.match(actions,/workspace&&!workspace\.classList\.contains\('hidden'\)/);
 });
@@ -68,4 +67,21 @@ test('new pages are styled and navigable; no role workflows moved into AI page',
  assert.deepEqual(routes.trail({view:'discovery',stage:'generate',brId:'BR-01'}).map(x=>x.label),
   ['My Work','Role Workspace','Business Requirement','BR-01']);
  assert.equal(routes.trail({view:'work',roleId:'software-developer'})[0].action,'my-work');
+});
+
+test('switching any visible role from a role workspace or preview returns to My Work',()=>{
+ const vm=require('node:vm');
+ const navigate=script.slice(script.indexOf('function navigate(destination){'),script.indexOf("\nfor(const nav of document.querySelectorAll('.sidebar [data-nav]'))nav.addEventListener"));
+ const visible=roles.map(({id})=>({id}));
+ const context={visibleRoles:()=>visible,roleSettingsDirty:false,discoveryDirty:false,roleTimelineDirty:false,docDirty:false,designDirty:false,diagramDirty:false,workspaceOpened:true,activeId:'project',selectedRole:'business-analyst',selectedHandoffBrId:'BR-001',selectedNav:'',view:'work',usedRoleIds:new Set(),window:{ATGVBusinessRequirements:{dirty:()=>false}},document:{querySelectorAll:()=>[]},send:()=>{},renderSidebarRole:()=>{},renderRoleWork:()=>{},renderRoleTimeline:()=>{},ensurePMJiraInventory:()=>{},ensureBAJiraInventory:()=>{},requestRoleConnectionAccess:()=>{},renderRoleCredentialBanner:()=>{},renderBAUncompleted:()=>{},setView:next=>{context.view=next}};
+ vm.createContext(context);vm.runInContext(navigate,context);
+ for(const page of ['landing','work','baOverview','discovery','uxPreview','myWork']){
+  for(const role of visible){
+   context.view=page;context.selectedRole=role.id==='business-analyst'?'software-developer':'business-analyst';
+   context.navigate(role.id);
+   assert.equal(context.view,'myWork',page+' to '+role.id);assert.equal(context.selectedRole,role.id);assert.equal(context.selectedNav,'sdlc-roles');
+  }
+ }
+ context.selectedRole='software-developer';context.navigate('role-workspace');assert.equal(context.view,'work');
+ context.selectedRole='business-analyst';context.navigate('role-workspace');assert.equal(context.view,'baOverview');
 });

@@ -1374,9 +1374,9 @@ function navigate(destination){
   }
   // Navigate locally without an automatic dashboard/webview refresh.
   const isRole=visibleRoles().some(role=>role.id===destination);
-  const keepingWorkspace=isRole&&['work','baOverview','discovery','uxPreview'].includes(view);
+  // Role selection always returns to that role's My Work AI Chat.
   if(isRole&&activeId){usedRoleIds.add(destination);send('markRoleUsed',{roleId:destination});}
-  selectedNav=destination==='role-workspace'||destination==='ba-overview'||destination==='discovery'||keepingWorkspace||
+  selectedNav=destination==='role-workspace'||destination==='ba-overview'||destination==='discovery'||
     isRole||destination==='sdlc-roles'?'sdlc-roles':
     SDLC_WORKSPACE_VIEWS.has(destination)?'flow':
     destination==='project-settings'||destination==='tech'?'settings':destination;
@@ -1389,7 +1389,7 @@ function navigate(destination){
   if(isRole||destination==='sdlc-roles'||destination==='role-workspace'){
     if(!visibleRoles().some(role=>role.id===selectedRole))selectedRole=visibleRoles()[0]?.id||'business-analyst';
     const baWorkspace=selectedRole==='business-analyst';
-    const openWorkspace=destination==='role-workspace'||keepingWorkspace;
+    const openWorkspace=destination==='role-workspace';
     if(baWorkspace&&openWorkspace)baBreadcrumbAtRequirements=false;
     setView(openWorkspace?(baWorkspace?'baOverview':'work'):'myWork');
     renderSidebarRole();renderRoleWork();
