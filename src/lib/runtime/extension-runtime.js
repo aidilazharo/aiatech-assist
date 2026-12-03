@@ -9245,11 +9245,11 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const registered=await currentPublishedRoleRegister(activeProject.id),approved=designProposals.approvedInputs(registered);
         const prior=await uxTicketDesigns.read(aiRoot(),key,kind);
         const reference=require('../../design-source-policy').optionalReference(await uxDesignReferences.readBundle(aiRoot(),key,{includePreview:true}));
-        const repositoryProjectId=activeProject.id,repositoryReference=await uxDesignRepository(repositoryProjectId);
+        const repositoryProjectId=activeProject.id,repositoryReference=await uxDesignRepository(repositoryProjectId,{reference:reference.exists,existing:prior.exists});
         const target=await activeAiTarget();
         await dashboard?.webview.postMessage({type:'uxDesignWorking',projectId:activeProject.id,key,kind,message:'Generating '+uxTicketDesigns.KINDS[kind]+' with the selected AI service…'});
         const visualNotes=await uxDesignReferences.visualContext(vscode,target,reference,{verified:target.kind==='vscode'&&verifiedVisionModels.get(modelIdentity(target.model))?.status==='verified'});
-        const prompt=uxTicketDesigns.prompt(kind,{key,summary:issue.fields?.summary,description:textFromAdf(issue.fields?.description)},approved,require('../../design-source-policy').UX_RULE,visualNotes+'\n'+uxDesignReferences.promptContext(reference),roleRepository.guidance(repositoryReference));
+        const prompt=uxTicketDesigns.prompt(kind,{key,summary:issue.fields?.summary,description:textFromAdf(issue.fields?.description)},approved,require('../../design-source-policy').UX_RULE,visualNotes+'\n'+uxDesignReferences.promptContext(reference),require('../../project-ux-output').guidance(repositoryReference));
         const raw=await aiAnswer(target,prompt,35000,{json:true});
         let proposed;try{proposed=JSON.parse(String(raw).replace(/^```(?:json)?\s*/i,'').replace(/```\s*$/,'').trim());}catch{throw Error('AI returned invalid JSON. No design was saved.');}
         const latestBR=designProposals.approvedInputs(await currentPublishedRoleRegister(activeProject.id));
