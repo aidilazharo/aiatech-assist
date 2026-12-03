@@ -16,9 +16,9 @@ function snapshot(project={}){
  const published=!!(saved&&p.remotePushed===true);
  return {stackId,sha,saved:!!saved,tested,server,approved,published};
 }
-function event(value){
+function event(value,handoff){
  const flags=['saved','tested','server','approved','published'].filter(k=>value[k]);
- return {type:'technology_stack',subject:'STACK',title:value.stackId||'not-configured',revision:value.sha,status:flags.join(',')||'pending',role:'solution-architect'};
+ return {type:'technology_stack',subject:'STACK',title:value.stackId||'not-configured',revision:value.sha,status:flags.join(',')||'pending',role:'solution-architect',...(handoff?{handoff}:{})};
 }
 function decode(record){
  if(!record||record.subject!=='STACK'||record.type!=='technology_stack')return null;

@@ -35,8 +35,16 @@ function normalize(event){
  const type=clean(event.type,50).toLowerCase(),subject=clean(event.subject,80).toUpperCase();
  if(!/^[a-z][a-z0-9_-]{1,49}$/.test(type))throw Error('Invalid activity type.');
  if(!/^(?:BR-[0-9]{1,8}|[A-Z][A-Z0-9_]{0,29}-[0-9]{1,10}|PROJECT|STACK)$/.test(subject))throw Error('Invalid activity subject.');
- return {type,subject,status:clean(event.status,48),title:clean(event.title,180),
+ const row={type,subject,status:clean(event.status,48),title:clean(event.title,180),
   revision:clean(event.revision,96),role:clean(event.role,60)};
+ if(event.handoff!==undefined){
+  const h=require('./shared-architect-handoff').normalize(event.handoff);
+  if(type!=='technology_stack'||subject!=='STACK'||row.title!=='custom'||row.role!=='solution-architect'||
+   row.revision!==h.sha||!row.status.split(',').includes('approved')||!row.status.split(',').includes('published'))
+   throw Error('Portable handoff must accompany its exact approved stack revision.');
+  row.handoff=h;
+ }
+ return row;
 }
 function merge(state,events,actor,stamp){
  const next={schema:1,project:state.project,records:{...state.records},events:[...state.events]};
@@ -45,7 +53,8 @@ function merge(state,events,actor,stamp){
   const recordKey=event.subject;
   const previous=next.records[recordKey];
   // A repeated retry or unchanged state must not generate phantom team updates.
-  if(previous&&previous.status===event.status&&previous.title===event.title&&previous.revision===event.revision&&previous.type===event.type)continue;
+  if(previous&&previous.status===event.status&&previous.title===event.title&&previous.revision===event.revision&&previous.type===event.type&&JSON.stringify(previous.handoff||null)===JSON.stringify(event.handoff||null))continue;
+  if(event.handoff&&event.handoff.approvedBy!==actor.id)throw Error('Only the recorded approving Architect can publish this handoff.');
   const id=crypto.randomUUID();
   const value={...event,id,actorId:clean(actor.id,140),actorName:clean(actor.name,140),at:stamp};
   next.records[recordKey]=value;

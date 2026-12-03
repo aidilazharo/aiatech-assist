@@ -1700,7 +1700,8 @@ function readRemoteView(projectId,config,token,scope){
  try{return projectReadCache.read(registry,projectId,{scope,binding:scopedRemoteRead(config,token)});}
  catch(error){report('SQLite '+scope+' read: '+error.message);return null;}
 }
-// Shared stack snapshots are informational; do not restore cached approvals into local gates.
+// Shared stack flags remain informational; only an explicit live-verified portable
+// handoff can recover a missing local approval. Never restore a cached status badge.
 async function postCachedStack(projectId){
  const epoch=activationEpoch;
  try{
@@ -1720,7 +1721,12 @@ async function syncSharedStackStatus(projectId,{before=null,explicit=false,seed=
  const remote=sharedStack.decode(state.state.records.STACK);
  if(activeProject?.id===projectId)saveRemoteView(projectId,config,token,'shared-stack-status',remote);
  const local=sharedStack.snapshot(project);
- if((seed||explicit)&&sharedStack.mayPublish(before,remote,local,{explicit})){
+ const portable=require('../../shared-architect-handoff');
+ const repository=String(config.get('github.owner')||'')+'/'+String(config.get('github.repo')||'');
+ const handoff=portable.fromLocal(project,repository);
+ // An existing legacy status can be upgraded by its actual approving Architect.
+ const backfill=!!(handoff&&remote&&sharedStack.same(remote,local)&&!state.state.records.STACK?.handoff);
+ if((seed||explicit)&&(backfill||sharedStack.mayPublish(before,remote,local,{explicit}))){
   const actor=await client.identity();
   const roster=await myWorkPresence.readRoster(config,token,validProjectKey(config.get('jira.projectKey')));
   const member=roster.rows.find(row=>row.id===actor.id);
@@ -1728,7 +1734,9 @@ async function syncSharedStackStatus(projectId,{before=null,explicit=false,seed=
    if(activeProject?.id!==projectId)return;
    const latest=await registry.read(projectId);
    if(!sharedStack.same(sharedStack.snapshot(latest),local))throw Error('Local stack changed during synchronization.');
-   await client.appendMany([sharedStack.event(local)],{expectedStackId:remote?.id||''});
+   const explicitProof=handoff&&handoff.approvedBy===actor.id?portable.fromLocal(latest,repository):null;
+   if(backfill&&!explicitProof)return;
+   await client.appendMany([sharedStack.event(local,explicitProof)],{expectedStackId:remote?.id||''});
    const verified=await client.snapshot();
    if(activeProject?.id===projectId){
     const value=sharedStack.decode(verified.state.records.STACK);
@@ -1749,6 +1757,49 @@ function refreshSharedStackStatus(projectId,{seed=false}={}){
   if(activeProject?.id===projectId&&(!isConnectivityFailure(error)||!await postCachedStack(projectId)))await dashboard?.webview.postMessage({type:'sharedStackStatus',projectId,error:'Shared stack status unavailable. Local status is not shared verification.'});
  }).finally(()=>sharedStackReads.delete(projectId));
  sharedStackReads.set(projectId,promise);return promise;
+}
+// Local-first Developer gate: recover only a real, current Architect-authored
+// handoff, from the configured repository and exact published Git commit.
+async function resolveDeveloperProjectApproval(projectId,project=null){
+ project=project||await registry.read(projectId);
+ const gate=require('../../architect-stack-approval');
+ if(gate.developerAllowed(project))return project;
+ if(openingOffline||activeProject?.id!==projectId){gate.requireDeveloperApproval(project);return project;}
+ const portable=require('../../shared-architect-handoff');
+ const {client,config,token}=await sharedStackClient(project);
+ const owner=String(config.get('github.owner')||''),name=String(config.get('github.repo')||'');
+ const state=await client.snapshot(),record=state.state.records.STACK;
+ const h=portable.fromRecord(record,owner+'/'+name);
+ if(!h){gate.requireDeveloperApproval(project);return project;}
+ const roster=await myWorkPresence.readRoster(config,token,validProjectKey(config.get('jira.projectKey')));
+ if(!roster.rows.some(row=>row.id===h.approvedBy&&row.roles?.some(role=>String(role).trim().toLowerCase()==='solution architect')))
+  throw Error('Shared stack handoff author is not a verified Solution Architect in this project.');
+ if(activeProject?.id!==projectId)throw Error('Project changed during shared stack approval recovery.');
+ const root=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{projectRoot:aiRoot(),githubOwner:owner,githubRepo:name});
+ const checkout=await developerGit.repository(root);
+ if(!developerGit.matchesGithubRepo(checkout.remote,owner,name))throw Error('Local checkout does not match the approved GitHub repository.');
+ // Check local selection before fetching; do not replace a different baseline.
+ portable.recoveryPatch(project,h,record.id,root);
+ const coordinator=require('../../git-handoff-coordinator');
+ if(await coordinator.remoteSha(root,h.remoteBranch)!==h.sha)throw Error('Published Solution Architect handoff branch no longer matches its approved SHA.');
+ try{await developerBR.runGit(root,'cat-file','-e',h.sha+'^{commit}');}
+ catch{await developerBR.runGit(root,'fetch','--no-tags','origin','refs/heads/'+h.remoteBranch);await developerBR.runGit(root,'cat-file','-e',h.sha+'^{commit}');}
+ const live=await client.snapshot();
+ if(live.state.records.STACK?.id!==record.id||await coordinator.remoteSha(root,h.remoteBranch)!==h.sha)
+  throw Error('Shared approval changed during verification. Retry without replacing local files.');
+ let latest=await registry.read(projectId);
+ if(activeProject?.id!==projectId||latest.updatedAt!==project.updatedAt)throw Error('Project changed during approval recovery. Retry.');
+ if(gate.developerAllowed(latest))return latest;
+ // Registry intentionally clears evidence when selecting a new stack. Only
+ // initialize an empty selection, never switch away from an existing choice.
+ if(!latest.techStackId)latest=await registry.update(projectId,{...latest,techStackId:'custom',techStackCompanionId:''});
+ if(activeProject?.id!==projectId)throw Error('Project changed during approval recovery.');
+ const updated=await registry.update(projectId,portable.recoveryPatch(latest,h,record.id,root));
+ gate.requireDeveloperApproval(updated);
+ activeProject=updated;
+ report('Recovered verified shared Solution Architect approval at '+h.sha.slice(0,12));
+ await dashboard?.webview.postMessage({type:'architectStackState',value:{message:'Verified shared Developer handoff recovered at '+h.sha.slice(0,12)+'. Local runtime not yet verified.'}});
+ return updated;
 }
 // Role chat and daily briefs consume the local, credential-scoped projection.
 async function liveProjectActivity(projectId,{refresh=false}={}){
@@ -6459,7 +6510,7 @@ async function openSolutionDesignInline(kind,proposalId){
 async function collectDeveloperCompletion(key,requiredTypes,accepted=false){
  requireOpened();requireOnline();
  key=developerArtifacts.safeKey(key);
- const project=await registry.read(activeProject.id);
+ const project=await resolveDeveloperProjectApproval(activeProject.id);
  require('../../architect-stack-approval').requireDeveloperApproval(project);
  const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
  const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
@@ -6496,6 +6547,10 @@ async function collectDeveloperCompletion(key,requiredTypes,accepted=false){
  const brLinks=[...new Set(Object.entries(state.synced||{}).filter(([,row])=>row?.key===key).map(([record])=>record.split('/')[0]))].filter(id=>/^BR-\d+$/.test(id));
  return {evaluation,key,issue,self,repo,files,checks,artifacts,requiredTypes:selected,pr,brLinks,config,token,github,releaseBranch:taskState?.releaseBranch||''};
 }
+function approvedCustomMock(project){
+ return project?.techStackId==='custom'&&(project.techStackCustomPreview?.mockOnly===true||
+  require('../../shared-architect-handoff').developerAllowed(project));
+}
 async function launchOutputCustomMock(run,project,progress,check){
  const custom=require('../../architect-custom-stack'),scan=await custom.scan(run.worktree);
  const selected=scan.targets.find(t=>t.relative===project.techStackCustomPreview?.relative&&t.mockable)||scan.targets.find(t=>t.mockable);
@@ -6508,7 +6563,7 @@ async function launchOutputCustomMock(run,project,progress,check){
 }
 async function launchGeneratedBrServer(run,project,progress,check){
  let proof;
- if(project.techStackId==='custom'&&project.techStackCustomPreview?.mockOnly)proof=await launchOutputCustomMock(run,project,progress,check);
+ if(approvedCustomMock(project))proof=await launchOutputCustomMock(run,project,progress,check);
  else{
  const stacks=await listStacks(getWorkspace()?.uri.fsPath);
  const stack=stacks.find(x=>x.id===project.techStackId);
@@ -6550,7 +6605,7 @@ async function launchGeneratedBrServer(run,project,progress,check){
  });
 }
 async function launchUntestedDraftServer(run,project,progress,check,{auditOnly=false}={}){
- if(project.techStackId==='custom'&&project.techStackCustomPreview?.mockOnly){
+ if(approvedCustomMock(project)){
   await progress('verify','Preparing local frontend and synthetic API readiness checks only.');
   const proof=await launchOutputCustomMock(run,project,progress,check);if(auditOnly)return proof;
   if(run.initial)run.checkpoint=await developerTdd.captureCheckpoint(run.worktree,run.files);
@@ -6807,8 +6862,10 @@ async function assignedUatScope(projectId,scope,{claim=false}={}){
 async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false,rerun=false}={}){
  requireOpened();
  if(developerBrRun)throw Error('A development run is already active. Stop it before starting an untested preview.');
- const projectId=activeProject.id,project=await registry.read(projectId);
+ const projectId=activeProject.id;
+ let project=await registry.read(projectId);
  const draft=require('../../developer-preview-mode');if(!initial)draft.requireAllowed(project);
+ project=await resolveDeveloperProjectApproval(projectId,project);
  const outputRoot=aiRoot(),preOutput=require('../../project-predevelopment-output');
  let output=null;
  const approval=require('../../architect-stack-approval').requireDeveloperApproval(project);
@@ -6860,7 +6917,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
     repair:async()=>{
      const result=await sandbox.recoverMissingStackFiles(outputRoot,repoRoot,approval,{check});
      // Custom mock startup already verifies its selected frontend dependencies.
-     if(!(project.techStackId==='custom'&&project.techStackCustomPreview?.mockOnly))
+     if(!(approvedCustomMock(project)))
       await developerBR.attachDependencies(run.worktree,repoRoot,{onProgress:message=>progress('local',message)});
      return result;
     }
@@ -7027,7 +7084,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   }
   // Only prepare dependencies; never execute test or production build scripts.
   await progress('local','Preparing dependencies and local runtime (no tests or production build).',{files:run.files,worktree:run.worktree,branch:run.branch});
-  if(!(preDevelopment&&project.techStackId==='custom'&&project.techStackCustomPreview?.mockOnly))await developerBR.attachDependencies(run.worktree,repoRoot,{onProgress:message=>progress('local',message)});check();
+  if(!(preDevelopment&&approvedCustomMock(project)))await developerBR.attachDependencies(run.worktree,repoRoot,{onProgress:message=>progress('local',message)});check();
   await revalidatePublication();
   if(initial){
    run.initialSourceScan={tracked:initialScan.paths.length,scanned:initialScan.scanned,oversized:initialScan.skipped.length};
@@ -7053,7 +7110,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  requireOpened();
  if(developerBrRun)throw Error('Another BR generation is in progress. Stop it before starting a new BR.');
  const projectId=activeProject.id;
- const project=await registry.read(projectId);
+ const project=await resolveDeveloperProjectApproval(projectId);
  const approval=require('../../architect-stack-approval').requireDeveloperApproval(project);
  const register=await currentPublishedRoleRegister(projectId);
  const br=developerBR.approvedBr(register,brId);
@@ -11104,7 +11161,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         if(developerBrRun)throw Error('Another BR generation or server startup is running.');
         const prior=developerBrLast?.projectId===activeProject.id&&developerBrLast?.brId===String(msg.brId||'')?developerBrLast:context.workspaceState.get('developer.initial.'+activeProject.id+'.'+String(msg.brId||''));
         if(!prior||prior.projectId!==activeProject.id||prior.brId!==String(msg.brId||'')||!prior.worktree||!(prior.checksPassed||prior.initial||prior.previewOnly&&require('../../developer-preview-mode').allowed(await registry.read(activeProject.id))))throw Error('No approved local application exists for this BR. Generate and test normally, or enable project-level draft preview.');
-        const projectId=activeProject.id,project=await registry.read(projectId);
+        const projectId=activeProject.id,project=await resolveDeveloperProjectApproval(projectId);
         if(!prior.previewOnly&&prior.visualHandoff?.length&&prior.visualRegression?.passed!==true)throw Error('Mandatory visual verification has not passed. Correct the reported visual blocker, then use Start Development to rerun the verified completion workflow.');
         const approved=developerBR.approvedBr(await currentPublishedRoleRegister(projectId),prior.brId);
         if(approved.approvedRevision!==prior.revision)throw Error('BR approval revision changed. Generate a new implementation.');

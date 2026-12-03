@@ -65,7 +65,7 @@ function approvalProblem(project) {
   return 'The saved approval is incomplete.';
 }
 function developerAllowed(project) {
-  if(project?.techStackId==='custom')return require('./architect-custom-handoff').developerAllowed(project);
+  if(project?.techStackId==='custom')return require('./architect-custom-handoff').developerAllowed(project)||require('./shared-architect-handoff').developerAllowed(project);
   const a=project?.techStackApproval;
   return !!(a?.status==='approved'&&a.stackId&&a.stackId===project?.techStackId&&(a.companionId||'')===(project?.techStackCompanionId||'')&&a.sha&&a.approvedBy);
 }
