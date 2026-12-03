@@ -44,7 +44,19 @@ test('UI/UX and Developer use one workspace shell, progress panel and BR control
  assert.match(shared,/\.atgv-role-progress-panel,\s*#workView \.atgv-role-workspace \.atgv-role-controls\{/);
  assert.match(shared,/\.atgv-role-stepper\.developer-br-steps\{grid-template-columns:repeat\(9,minmax\(78px,1fr\)\)/);
  assert.match(shared,/\.atgv-role-stepper\.ux-design-workflow\{grid-template-columns:repeat\(6,minmax\(78px,1fr\)\)/);
- assert.match(shared,/\.atgv-role-workspace \.atgv-task-picker-line>\.atgv-br-picker-progress\{display:none!important\}/);
+ assert.match(shared,/#workView \.atgv-task-picker-line>\.atgv-br-picker-progress\{display:none!important\}/);
  assert.match(shared,/\.atgv-role-controls[^\n]*\{\s*box-sizing:border-box;min-width:0;width:100%;height:var\(--atgv-ui-control-height\)/);
- assert.match(css,/@keyframes atgvBrSpinner/);
+ assert.match(shared,/@keyframes atgvBrSpinner/);
+});
+
+test('shared workflow and BR picker chrome has a single CSS owner',()=>{
+ for(const marker of ['@keyframes atgvBrSpinner','/* Shared My Work workspace shell','/* Compact in-field spinner replaces']){
+  assert.equal(shared.split(marker).length-1,1,marker);
+  assert.ok(!css.includes(marker),marker+' must not be duplicated in start.css');
+ }
+ assert.equal((shared.match(/#workView \.atgv-task-picker-line>\.atgv-br-picker-progress\{display:none!important\}/g)||[]).length,1);
+ assert.doesNotMatch(css,/\.atgv-br-picker-progress\s*\{/);
+ for(const token of ['--atgv-ui-card-radius','--atgv-ui-control-radius','--atgv-ui-control-height','--atgv-ui-title','--atgv-step-diameter']){
+  assert.ok(shared.includes('var('+token+')'),token);
+ }
 });
