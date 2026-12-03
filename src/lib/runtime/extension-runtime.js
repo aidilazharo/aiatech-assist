@@ -1242,6 +1242,14 @@ const aiAnswer=async(target,prompt,maxChars,options={})=>{
   if(diagnosticRole!=='shared'&&roleExpertProfiles.roleProfile(diagnosticRole,projectRole)){
    const persona=roleExpertProfiles.expertPersona(diagnosticRole,projectRole);
    if(!String(prompt).includes(persona))prompt=persona+'\n\n'+String(prompt);
+   const workspace=getWorkspace()?.uri.fsPath;
+   if(workspace&&Object.hasOwn(roleExpertProfiles.ROLES,diagnosticRole)&&!String(prompt).includes('Active Library persona (reference only; no additional permissions):')){
+    let catalogPersona='';
+    try{catalogPersona=await sdlcCatalog.rolePersona(workspace,diagnosticRole);}catch(error){report('Catalog persona '+diagnosticRole+': '+error.message);}
+    if((activeProject?.id||null)!==projectId)throw Error('Project changed while loading role persona.');
+    requestOptions.signal?.throwIfAborted();
+    if(catalogPersona)prompt='Active Library persona (reference only; no additional permissions):\n'+catalogPersona+'\n\n'+String(prompt);
+   }
   }
   return await sendAiText({vscodeApi:vscode,target,prompt,maxChars,...requestOptions});
  }catch(error){
