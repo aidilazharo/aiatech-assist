@@ -61,3 +61,10 @@ test('PM filter preserves selection through loading and reports an empty failure
  ctx.jiraInventoryError='offline';ctx.items=[];vm.runInContext('{'+source.slice(start,end)+'}',ctx);
  assert.equal(picker.options[0].textContent,'Unable to load Business Requirements');
 });
+
+test('BR dropdown rows hide the adjacent completion bar and percentage in every role',()=>{
+ assert.match(css,/#workView \.atgv-task-picker-line>\.atgv-br-picker-progress\{display:none!important\}/);
+ assert.match(css,/@keyframes atgvBrSpinner/);
+ assert.match(css,/#uxTicketStatusPicker>button\[aria-busy="true"\]:after/);
+ assert.match(css,/developer-br-rich-picker>\.developer-br-rich-trigger\[aria-busy="true"\]:after/);
+});
