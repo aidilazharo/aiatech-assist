@@ -31,11 +31,14 @@ test('BR quality validator produces specific safe retry feedback and still rejec
  assert.equal(parseQuality(JSON.stringify({excluded:[{id:'BR-011',quote:'Exact source grounded objective',reason:'Issue',conflict:null}]}),drafts,concerns)[0].field,'Business purpose');
  assert.match(qualityPrompt(drafts,concerns,''),/at most one finding per draft/);
 });
-test('role chat and automatic quality retries use the diagnostic gateway',async()=>{
+test('role chat and automatic quality retries use the shared AI gateway with scoped inputs',async()=>{
  const runtime=await fs.readFile(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
  assert.match(runtime,/projectDiagnosticArtifacts\.diagnosticContext\(root,projectId/);
  assert.match(runtime,/aiAnswer\(target,prompt,7000,\{diagnosticRole:roleId,projectRole:role,system:rag\.system/);
- assert.match(runtime,/Previous response was rejected by the host validator/);
- assert.match(runtime,/quality review failed validation after 3 attempts/);
+ const review=runtime.slice(runtime.indexOf('async function assessAutomaticDrafts('),runtime.indexOf('async function runBRPreparation('));
+ assert.match(review,/baBRQueue\.run\(\{[^]*?stage:'quality-review'[^]*?signal,allowIncomplete:true/);
+ assert.match(review,/aiAnswer\(model,prompt\+skill\+\(attempt\.attempt>1\?[^]*?exact contiguous quote[^]*?diagnosticRole:'business-analyst',diagnostics:false\}/);
+ assert.match(review,/baAutomatic\.parseQuality\(answer,input,concerns\)/);
+ assert.match(review,/if\(!result\)\{\s*delete checked\[draft\.id\]/);
  assert.match(runtime,/aiDiagnosticProjects\.get\(target\)!==projectId/);
 });

@@ -30,7 +30,9 @@ test('v319 bypass path performs approved design inspection with rollback and bou
   'developerTdd.restoreChanges(before)','designVerified','designFramework:design.framework'])assert.ok(draft.includes(term),term);
  assert.match(draft,/for\(let attempt=0;attempt<3;attempt\+\+\)/);
  assert.ok(draft.indexOf('draft.requireApprovedHandoff(handoff)')<draft.indexOf('draft.draftPrompt('));
- assert.ok(draft.indexOf('draft.inspectRealPreview(run.worktree,handoff)')<draft.indexOf('launchUntestedDraftServer('));
+ const inspect=draft.indexOf('review=await draft.inspectRealPreview(run.worktree,handoff);\n     if(!review.passed||review.skipped)throw Error');
+ const launch=draft.indexOf('else await launchUntestedDraftServer(run,project,progress,check);');
+ assert.ok(inspect>=0&&launch>inspect,'Strict design inspection must precede launching newly generated preview source');
  assert.doesNotMatch(draft,/await developerTdd\.runTests\(/);
  assert.doesNotMatch(draft,/await developerBR\.runChecks\(/);
  assert.ok(draft.includes('run.checksPassed=false')===false); // launchUntestedDraftServer owns untested status

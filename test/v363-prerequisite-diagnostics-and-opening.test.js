@@ -70,7 +70,8 @@ test('readiness and installer UI retain the selected stack modal and show the un
  for(const id of ['startupUnifiedLog','gateUnifiedLog','startupInstallFeedback']){
   assert.match(html,new RegExp('id="'+id+'"'));
  }
- assert.match(ui,/for\(const id of \['startupUnifiedLog','gateUnifiedLog'\]/);
+ assert.match(ui,/const unifiedLogIds=\['startupUnifiedLog','gateUnifiedLog',/);
+ assert.match(ui,/for\(const id of unifiedLogIds\)\{[^]*?button\.addEventListener\('click',\(\)=>\{\s*if\(unifiedLogMode==='download'\)\{send\('startupExportUnifiedLog'\);return;\}/);
  assert.match(ui,/status==='verified'/);
  assert.match(ui,/status==='manual'/);
  assert.match(ui,/startupLastInstalledTool/);

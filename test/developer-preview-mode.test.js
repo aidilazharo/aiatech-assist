@@ -161,7 +161,7 @@ test('bounded preview recovery rejects empty standalone plans and protected path
 test('preview failures and cancellation reach the durable workflow journal',()=>{
  const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
  const run=host.slice(host.indexOf('async function runDeveloperDraftPreview('),host.indexOf('async function runDeveloperBrAutomation('));
- assert.match(run,/const focused=attempt>0&&focusNext&&rejectedFiles\.length>0/);
+ assert.match(run,/const focused=!fallback&&attempt>0&&focusNext&&rejectedFiles\.length>0&&frontendRoots\.length>0&&frontendTargets\.entryFiles\.length>0/);
  assert.match(run,/focusNext=focused&&rejectedFiles\.length>0/);
  assert.match(run,/return \{status:run\.status,error:abort\.signal\.aborted\?Object\.assign\(Error\('Draft preview cancelled\.'\),\{name:'AbortError'\}\):error\}/);
  assert.match(host,/case 'developerBrPreviewDraft':\{const outcome=await runDeveloperDraftPreview[^]*?if\(outcome\?\.error\)atgvJobError=outcome\.error;break;\}/);

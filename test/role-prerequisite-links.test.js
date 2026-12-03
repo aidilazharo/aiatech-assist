@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const root=path.join(__dirname,'..'),ui=fs.readFileSync(path.join(root,'media/start.js'),'utf8');
 const markup=fs.readFileSync(path.join(root,'src/lib/webview/dashboard-html.js'),'utf8');
-const order=fs.readFileSync(path.join(root,'src/jira-completion-order.js'),'utf8');
+const order=require('../src/jira-completion-order');
 function element(tag){return {tag,children:[],hidden:false,disabled:false,textContent:'',append(...x){this.children.push(...x)},replaceChildren(){this.children=[]},get childElementCount(){return this.children.length},setAttribute(k,v){this[k]=v},addEventListener(k,v){this[k]=v}};}
 function harness(){
  const nodes=Object.fromEntries(['uxPrerequisiteLinks','uxTaskDetailsButton','developerBrPrerequisiteLinks','developerBrTaskDetailsButton'].map(id=>[id,element('div')]));
@@ -41,8 +41,16 @@ test('availability excludes blocked, completed, unverified and other-owned role 
  for(const task of [{...ready,completionBlocked:true,completionBlockers:['Missing order']},{...ready,status:'Done'},{...ready,roleMappingVerified:false},{...ready,unassigned:false,mine:false}])
   assert.equal(api.roleBrAvailable(rows[0],ux,[rows[0],task]),false);
 });
-test('both selector detail icons and backend exact waiting keys exist',()=>{
+test('both selector detail icons exist and current inventory emits no prerequisite waiting keys',()=>{
  for(const id of ['uxTaskDetailsButton','developerBrTaskDetailsButton'])assert.ok(markup.includes('id="'+id+'"'));
  for(const id of ['uxPrerequisiteLinks','developerBrPrerequisiteLinks','developerBrRevision'])assert.ok(!markup.includes('id="'+id+'"'));
- assert.match(order,/completionWaitingDependencies:waiting/);
+ const live=[
+  {key:'TC-100',type:'Epic',summary:'BR-012: Example'},
+  {key:'TC-101',type:'Task',parentKey:'TC-100',statusCategory:'new'},
+  {key:'TC-102',type:'Task',parentKey:'TC-100',statusCategory:'new',dependsOn:['TC-101']}
+ ];
+ const task=order.project(live).find(row=>row.key==='TC-102');
+ assert.equal(task.completionBlocked,false);
+ assert.deepEqual(task.completionWaitingDependencies,[]);
+ assert.equal(order.project(live,{complete:false}).find(row=>row.key==='TC-102').completionBlocked,true);
 });

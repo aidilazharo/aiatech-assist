@@ -76,9 +76,8 @@ test('Delete always routes to Delete Everywhere: no local-only button or live lo
   assert.doesNotMatch(ui,new RegExp('send\\(\\\''+cmd+'\\\''));
   assert.match(host,new RegExp("case '"+cmd+"':throw Error\\('Delete now means Delete Everywhere"));
  }
- assert.match(host,/const action='Confirm Delete Everywhere';\s*const answer=await uiWarning\(/);
- assert.match(host,/const phrase='DELETE';\s*const typed=await uiInput\(\{prompt:`To delete the listed Jira issues permanently and trash the linked Confluence pages, type exactly: \$\{phrase\}`,placeHolder:phrase\}\);\s*if\(typed!==phrase\)/);
- assert.match(host,/remoteBRDeletion\.execute/);
+ const handler=host.slice(host.indexOf('async function deleteBREverywhere('));
+ assert.match(handler,/const action='Delete';\s*const answer=await uiWarning\(summary,\{modal:true,details,detailsLabel:'View Full Deletion Preview'\},action\);\s*if\(answer!==action\)return;\s*const phrase='DELETE';\s*const typed=await uiInput\(\{prompt:`To delete the listed Jira issues permanently and trash the linked Confluence pages, type exactly: \$\{phrase\}`,placeHolder:phrase\}\);\s*if\(typed!==phrase\)\{[^]*?return;\}[^]*?await requireVerifiedBRDeletionOwner\(ids\);[^]*?await remoteBRDeletion\.execute/);
 });
 
 test('unpublished BR with no Jira mapping can be preflighted, but published BR with missing trusted mapping is blocked',()=>{

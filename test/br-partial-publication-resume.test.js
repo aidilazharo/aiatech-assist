@@ -10,14 +10,15 @@ function harness({blocked=false,changed=false,expired=true}={}){
  const calls=[],plans={a:1},sha=JSON.stringify,config={get:()=> 'TC'};
  const refreshed={projectId:'p',revision:'r',conflicts:blocked?['Jira permissions unavailable']:[],verifiedAt:Date.now(),fieldPlansHash:sha(JSON.stringify(plans)),site:'site',jiraProject:'TC',changes:remaining,reopenRoots:[],reopenRows:[],reopenSkipped:[],planHash:'verified'};
  const sessions=new Map([['p',{phase:'ready',preview:{...refreshed,conflicts:[],verifiedAt:expired?1:Date.now(),planHash:changed?'older-plan':'verified'}}]]);
- const env={requireBAWorkspace:()=>{},baPreparationRun:null,baAttentionRun:null,jiraSyncBusy:false,activeProject:{id:'p'},baPreparationSessions:sessions,registry:{},
+ const publication={controller:new AbortController()};
+ const env={requireBAWorkspace:()=>{},baPreparationRun:null,baAttentionRun:null,baPublicationRun:publication,jiraSyncBusy:false,activeProject:{id:'p'},baPreparationSessions:sessions,registry:{},
  brWorkflow:{load:async()=>register,plan:()=>remaining,approvePreparedJira:async()=>{calls.push('approve');return register;}},
  jiraPreviewFieldPlans:plans,sha,recordBAProcess:async()=>{},requireBAOwner:async()=>{},requireBAWritableCycle:async()=>{},effectiveConfig:()=>config,getAtlassianToken:async()=> 'token',validProjectKey:x=>x,
  jiraReadIssue:async()=>({id:'1',fields:{project:{key:'TC'},issuetype:{name:'Epic'},labels:['marker']}}),jiraScopedMarker:()=> 'marker',jiraMarker:()=> 'marker',
  postBAPreparation:async(id,state)=>{calls.push(state.phase);const next={...sessions.get(id),...state};sessions.set(id,next);return next;},
  notice:async()=>{},prepareBRJiraPreview:async()=>{calls.push('refresh');return refreshed;},baseAtlassian:()=> 'site',verifiedBAActor:async()=> 'BA',
  uiWarning:async()=>{calls.push('confirmation');throw Error('Unexpected second confirmation');},baJiraRepublish,reopenServices:()=>({}),
- approvedJiraPreviewRevision:null,approvedJiraPreviewBinding:null,syncApprovedBRs:async()=>{calls.push('publish');assert.deepEqual(remaining.map(x=>x.path),['BR-015/F-001/S-002']);remaining=[];},brPreparationTitle:()=>''};
+ approvedJiraPreviewRevision:null,approvedJiraPreviewBinding:null,syncApprovedBRs:async(_revision,options)=>{calls.push('publish');assert.equal(options.signal,publication.controller.signal);assert.deepEqual(remaining.map(x=>x.path),['BR-015/F-001/S-002']);remaining=[];},brPreparationTitle:()=>''};
  const publish=new Function(...Object.keys(env),code+'\nreturn publishPreparedBRs;')(...Object.values(env));
  return {calls,sessions,publish:()=>publish({projectId:'p',revision:'r',registerRevision:'r'})};
 }

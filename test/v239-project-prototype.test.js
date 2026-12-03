@@ -18,7 +18,8 @@ test('all approved Jira UI/UX screens share one project folder, with traceabilit
  const b=await create(root,'TC-401','Settings','TC-399');await project.update(root,await approve(root,b));
  const manifest=await project.load(root);assert.equal(Object.keys(manifest.tickets).length,2);
  const view=await project.openable(root,approvedA);
- assert.match(view.file,/documents[/\\]project-prototype[/\\]index.html$/);
+ assert.equal(view.file,path.join(root,'artifacts','output','project-prototype','index.html'));
+ assert.equal(path.dirname(pending.file),path.dirname(view.file));
  const html=await fs.readFile(view.file,'utf8');
  assert.match(html,/TC-392/);assert.match(html,/TC-401/);assert.match(html,/TC-390/);assert.match(html,/TC-399/);
  assert.doesNotMatch(html,/<img onerror=alert\(1\)>/);

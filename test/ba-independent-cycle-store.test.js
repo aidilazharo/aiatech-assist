@@ -286,13 +286,12 @@ test('durable journal persists exact transitions and blocks edits or stale write
  assert.equal((await a.read(x.pageId)).state.publicationJournal.items[0].status,'in-flight');
  await assert.rejects(a.advancePublicationJournal(x.pageId,rev,{expectedActor:'a',action:'begin',path:root,attemptId}),/revision/);
  x=await a.advancePublicationJournal(x.pageId,x.revision,{expectedActor:'a',action:'uncertain',path:root,attemptId});
- const beforeArchive=clone(x.state.publicationJournal);
- x=await a.save(x.pageId,x.revision,'archive-overview');
- assert.ok(x.state.archivedAt);
- assert.deepEqual((await a.read(x.pageId)).state.publicationJournal,beforeArchive);
- await assert.rejects(a.advancePublicationJournal(x.pageId,x.revision,{expectedActor:'a',action:'begin',path:root,attemptId}),/ownership or revision/);
- x=await a.save(x.pageId,x.revision,'restore');
- assert.deepEqual(x.state.publicationJournal,beforeArchive);
+ await assert.rejects(a.save(x.pageId,x.revision,'archive-overview'),/require verified Jira deletion/);
+ await assert.rejects(a.save(x.pageId,x.revision,'archive-published-deleted',{
+  fingerprint:x.state.publicationJournal.fingerprint,verifiedUnavailable:false
+ }),/Verified published Jira deletion evidence required/);
+ assert.deepEqual(await a.read(x.pageId),x);
+ await assert.rejects(a.advancePublicationJournal(x.pageId,rev,{expectedActor:'a',action:'begin',path:root,attemptId}),/ownership or revision/);
  await assert.rejects(a.advancePublicationJournal(x.pageId,x.revision,{expectedActor:'a',action:'begin',path:root,attemptId}),/already attempted/);
  await assert.rejects(a.advancePublicationJournal(x.pageId,x.revision,{expectedActor:'a',action:'confirm',path:root,attemptId}),/verification required/);
  x=await a.advancePublicationJournal(x.pageId,x.revision,{expectedActor:'a',action:'confirm',path:root,attemptId,verifyIssue:async()=>({verified:true,attemptId,projectId:'101',reporterId:'a',issueTypeId:'1',key:'DEMO-21',markers:[plan.items[0].marker],parentKey:''})});

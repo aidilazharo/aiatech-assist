@@ -17,7 +17,8 @@ test('stack runtime copy includes root and nested node_modules and preserves loc
    'package.json':'approved','node_modules/demo/index.js':'module',
    'frontend/node_modules/vite/bin/vite.js':'vite','backend/node_modules/demo/index.js':'backend',
    'frontend/dist/index.html':'built','backend/vendor/autoload.php':'vendor',
-   'atgv-preview/mock.json':'{}','.git/config':'git','.env.local':'secret',
+   'atgv-preview/mock.json':'{}','.git/config':'git','.env':'synthetic','.env.local':'synthetic',
+   'backend/.ENV.production.local':'synthetic','backend/.env.test/settings':'synthetic',
    'artifacts/output/recursive.txt':'do not copy'
   })){
    const file=path.join(source,name);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,body);
@@ -36,7 +37,8 @@ test('stack runtime copy includes root and nested node_modules and preserves loc
    'frontend/dist/index.html':'built','backend/vendor/autoload.php':'vendor','atgv-preview/mock.json':'{}'
   }))assert.equal(await fs.readFile(path.join(target,name),'utf8'),body);
   if(process.platform!=='win32')assert.equal(await fs.readFile(path.join(target,'frontend/node_modules/.bin/vite'),'utf8'),'vite');
-  for(const name of ['.git','.env.local','artifacts'])await assert.rejects(fs.lstat(path.join(target,name)),{code:'ENOENT'});
+  for(const name of ['.git','.env','.env.local','backend/.ENV.production.local','backend/.env.test','artifacts'])
+   await assert.rejects(fs.lstat(path.join(target,name)),{code:'ENOENT'});
   assert.equal(sandbox.releaseSource('frontend/node_modules/vite/bin/vite.js'),false);
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
@@ -69,7 +71,9 @@ test('audit reports failure after the bounded retry and does not claim success',
 test('recovery restores missing approved source and ignored dependencies without replacing edits or Git metadata',async()=>{
  const base=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'atgv-stack-audit-')));
  const repo=path.join(base,'repo'),root=path.join(base,'project');
- const git=(cwd,...args)=>require('node:child_process').execFileSync('git',['-C',cwd,...args],{encoding:'utf8'}).trim();
+ const git=(cwd,...args)=>require('node:child_process').execFileSync('git',['-C',cwd,...args],{
+  encoding:'utf8',stdio:['ignore','pipe','pipe']
+ }).trim();
  try{
   await fs.mkdir(repo);await fs.mkdir(root);git(repo,'init','-q');
   await fs.writeFile(path.join(repo,'.gitignore'),'node_modules/\n.env.local\n');

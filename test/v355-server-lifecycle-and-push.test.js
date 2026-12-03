@@ -68,7 +68,7 @@ test('UI has red Stop Server and persistent pinned-SHA approval readiness',()=>{
  assert.match(js,/'server','Application server',[^\n]*architectServerRequirementReady\(project,stackId\)/);
  assert.match(js,/\['server','push'\]\.includes\(id\)\?actual/);
  assert.match(js,/toggle\.classList\.toggle\('atgv-stop-server',running\)/);
- assert.match(js,/toggle\.textContent=architectServerBusy\?\(running\?'Stopping Server/);
+ assert.match(js,/const busy=architectServerBusy\|\|architectActionBusy\|\|\(custom&&architectCustomBusy\);\s*[^]*?toggle\.textContent=busy\?\(running\?'Stopping Server…':'Starting Server…'\):\(running\?'Stop Server':'Run Server'\)/);
  assert.match(css,/#workView #architectServerToggle\[data-running="true"\][^\n]*background:#b52636/);
  const stop=runtime.slice(runtime.indexOf("case 'architectStopServer':{"),runtime.indexOf("case 'architectApproveStack':{"));
  assert.doesNotMatch(stop,/techStackServerVerification:null/);

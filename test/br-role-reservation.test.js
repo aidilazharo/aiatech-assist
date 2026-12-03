@@ -7,22 +7,29 @@ const html=fs.readFileSync(path.join(root,'src/lib/webview/dashboard-html.js'),'
 const extract=(source,start,end,name)=>vm.runInNewContext(source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start)))+'\n'+name);
 const check=extract(host,'function assertRoleScopeAssignable(','\nasync function requireWholeDeveloperScope(','assertRoleScopeAssignable');
 const wait=extract(client,'function roleBrInternalWait(','\nfunction renderSharedBrProgress','roleBrInternalWait');
-const a={key:'APP-2',completionBrRoot:'APP-1',completionBlocked:false,statusCategory:'new'};
-const b={key:'APP-3',completionBrRoot:'APP-1',completionBlocked:true,statusCategory:'new',completionWaitingDependencies:['APP-2'],completionBlockers:['Prerequisites must be completed: (APP-2)']};
-const scope={rootKey:'APP-1',entries:[a,b]},order={done:r=>r.statusCategory==='done'&&r.status!=='Cancelled'};
+const order=require('../src/jira-completion-order');
+const epic={key:'APP-1',type:'Epic',summary:'BR-001: Example',statusCategory:'new'};
+const a={key:'APP-2',type:'Task',parentKey:epic.key,statusCategory:'new'};
+const b={key:'APP-3',type:'Task',parentKey:epic.key,statusCategory:'new',dependsOn:['APP-2']};
+const scope={rootKey:epic.key,entries:[a,b]};
 test('BR role reservation permits internal sequential waits without marking tasks complete',()=>{
- assert.equal(check(scope,[a,b],order).size,2);assert.equal(wait(b,[a,b]),true);
- assert.equal(b.completionBlocked,true);assert.equal(order.done(b),false);
+ const rows=order.project([epic,a,b]);
+ const reserved=check(scope,rows,order).get(b.key);
+ assert.equal(reserved.completionBlocked,false);assert.equal(order.done(reserved),false);
+ const legacy={...reserved,completionBlocked:true,completionWaitingDependencies:['APP-2'],completionBlockers:['Prerequisites must be completed: (APP-2)']};
+ assert.equal(wait(legacy,rows),true);
 });
-test('BR role reservation permits external waiting tasks when another task is ready',()=>{
- const external={...b,completionWaitingDependencies:['APP-9']};assert.equal(check(scope,[a,external],order).size,2);
- assert.throws(()=>check(scope,[{...a,completionBlocked:true,completionWaitingDependencies:['APP-8'],completionBlockers:['Prerequisites must be completed: (APP-8)']},external],order),/No ready/);
+test('BR role reservation permits external dependencies when inventory and mapping are verified',()=>{
+ const external={...b,dependsOn:['APP-9']};
+ const rows=[epic,a,external];
+ assert.equal(check(scope,order.project(rows),order).get(b.key).completionBlocked,false);
+ assert.throws(()=>check(scope,order.project(rows,{complete:false}),order),/unavailable/);
 });
 test('BR role reservation rejects structural, cancelled and unmapped work',()=>{
- for(const row of [{...b,completionBlockers:[...b.completionBlockers,'Circular dependency']},{...b,statusCategory:'done',status:'Cancelled'},{...b,completionBrRoot:'APP-8'}]){
-  assert.throws(()=>check(scope,[a,row],order));
- }
- assert.equal(wait({...b,completionWaitingDependencies:['APP-9']},[a,b]),false);
+ assert.throws(()=>check(scope,order.project([{...epic,brHidden:true},a,b]),order),/unavailable/);
+ assert.throws(()=>check(scope,order.project([epic,a,{...b,statusCategory:'done',status:'Cancelled'}]),order),/cancelled/);
+ assert.throws(()=>check(scope,order.project([epic,a,{...b,parentKey:'APP-8'}]),order),/no verified BR mapping/);
+ assert.equal(wait({...b,completionBlocked:true,completionWaitingDependencies:['APP-9'],completionBlockers:['Prerequisites must be completed: (APP-9)']},[a,b]),false);
 });
 test('generic role selector uses BR roots and developer delivery task is internal',()=>{
  assert.match(html,/id="roleBrSelect"/);assert.match(html,/id="developerBrJiraSelect" hidden/);

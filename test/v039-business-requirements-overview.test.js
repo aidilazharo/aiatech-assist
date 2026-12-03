@@ -6,6 +6,7 @@ const fs=require('node:fs/promises');
 const os=require('node:os');
 const path=require('node:path');
 const vm=require('node:vm');
+const {createRequire}=require('node:module');
 const {sha}=require('../src/utils');
 const {safeError:atgvJobSafeError}=require('../src/atgv-job-engine');
 const auto=require('../src/ba-automatic-workflow');
@@ -50,14 +51,22 @@ test('review findings block publication until corrected, then BA can publish and
  const qualityEvents=[];
  const assess=vm.runInNewContext('('+runtime.slice(start,end).trim()+')',{
   registry,brWorkflow:workflow,baAutomatic:auto,activeProject:{id:'test'},dashboard:null,
+  baBRQueue:require('../src/ba-br-queue'),path,vscode:{},
+  require:createRequire(path.join(__dirname,'../src/lib/runtime/extension-runtime.js')),
   activeAiTarget:async()=>({}),roleSkillPrompt:async()=>'',
   atgvJobSafeError,recordBAProcess:async event=>{qualityEvents.push(event);},
-  aiAnswer:async(_target,prompt)=>{calls++;return JSON.stringify({excluded:prompt.includes('"id":"BR-002","title"')&&prompt.includes(verdict.quote)?[verdict]:[]});}
+  aiAnswer:async(_target,prompt)=>{
+   calls++;
+   const hasConflict=prompt.includes('"id":"BR-002","title"')&&prompt.includes(verdict.quote);
+   if(hasConflict&&calls===2)return 'invalid response';
+   if(hasConflict)assert.match(prompt,/exact contiguous quote of at least 12 characters/);
+   return JSON.stringify({excluded:hasConflict?[verdict]:[]});
+  }
  });
  const {signal}=new AbortController();
  await assess('test',signal);
  await assess('test',signal);
- assert.equal(calls,2);
+ assert.equal(calls,3);
  assert.deepEqual(qualityEvents.map(({key,status})=>[key,status]),[['BR-001','verified'],['BR-002','needs-review']]);
  const reviewed=await workflow.load(registry,'test');
  assert.ok(auto.publicationIssues(reviewed).some(issue=>issue.includes('BR-002')&&issue.includes('unresolved quality findings')));

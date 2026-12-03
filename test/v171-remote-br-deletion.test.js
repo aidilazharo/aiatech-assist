@@ -108,8 +108,8 @@ test('all Delete controls route to the verified remote path',async()=>{
  assert.doesNotMatch(start,/forceDeletePublishedBR/);
  assert.doesNotMatch(start,/deleteUploadedDiscoverySource/);
  assert.match(extension,/case 'deleteBREverywhere'/);
- assert.match(extension,/const action='Confirm Delete Everywhere';\s*const answer=await uiWarning\([\s\S]*?if\(answer!==action\)return;\s*const phrase='DELETE';\s*const typed=await uiInput\([\s\S]*?if\(typed!==phrase\)[\s\S]*?return;\}/);
- assert.match(extension,/remoteBRDeletion\.execute/);
+ const handler=extension.slice(extension.indexOf('async function deleteBREverywhere('));
+ assert.match(handler,/const action='Delete';\s*const answer=await uiWarning\(summary,\{modal:true,details,detailsLabel:'View Full Deletion Preview'\},action\);\s*if\(answer!==action\)return;\s*const phrase='DELETE';\s*const typed=await uiInput\([^]*?if\(typed!==phrase\)\{[^]*?return;\}[^]*?await remoteBRDeletion\.execute/);
 });
 
 test('remote deletion audit distinguishes deleted remote records from local-only deletion',()=>runFixture(async({root,registry})=>{

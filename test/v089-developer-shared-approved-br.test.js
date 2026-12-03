@@ -53,12 +53,20 @@ test('published immutable content survives a separate BA draft',()=>{
  assert.equal(require('../src/developer-br-pipeline').approvedBr(state,'BR-001').status,'approved');
  assert.deepEqual(eligible(state,result).map(x=>x.id),['BR-001']);
 });
-test('role refresh pulls shared content before mapping and refreshes the selector',()=>{
- assert.ok(host.includes("vault.sync({mode:'pull'})"));
- assert.ok(host.includes('confluenceBRRecovery.recoverAssigned'));
- assert.ok(host.includes('jiraLocalStore.saveMappings'));
- assert.ok(host.includes('refreshPublishedRoleRegister(projectId,{config,token,register,items:all'));
+test('role refresh verifies shared published content before saving mappings and refreshes the selector',()=>{
+ const refresh=host.slice(host.indexOf("case 'roleJiraIssues':"),host.indexOf("case 'roleJiraAssign':"));
+ const projection=refresh.indexOf('await refreshPublishedRoleRegister(projectId,{config,token,register,items:all');
+ const mapping=refresh.indexOf('jiraLocalStore.saveMappings');
+ assert.ok(projection>=0&&mapping>projection);
+ assert.match(refresh,/complete:!result\.truncated&&!result\.cancelled,repairRoles:false/);
+ assert.match(refresh,/register=projection\.register/);
+ assert.doesNotMatch(refresh,/vault\.sync|confluenceBRRecovery\.recoverAssigned/);
+ const shared=host.slice(host.indexOf('async function refreshPublishedRoleRegister('),host.indexOf('async function currentPublishedRoleRegister('));
+ assert.match(shared,/openIndependentBACycles\(projectId,\{publishedRootsOnly:true\}\)/);
+ assert.match(shared,/livePublishedBR\.collect\(\{register,items,projectKey,previous,accountId,targetEpic,verifyMarker,readIssue,shouldContinue:stillCurrent,independentRoots/);
  assert.ok(ui.includes('roleBrState=msg.register;developerBrSyncWarnings'));
  assert.ok(!ui.includes('brState=msg.register;developerBrSyncWarnings'));
- assert.ok(ui.includes('renderDeveloperBrChoices();'));
+ assert.match(ui,/msg\.type==='roleJiraIssues'[^\n]*renderRoleJiraIssues\(msg\.items,msg\.incomplete\)/);
+ assert.match(ui,/if\(selectedRole==='software-developer'\)showDeveloperAssignedTickets\(rows\)/);
+ assert.match(ui,/function showDeveloperAssignedTickets\([^]*?renderDeveloperBrChoices\(\);/);
 });

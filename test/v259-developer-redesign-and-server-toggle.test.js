@@ -9,9 +9,11 @@ const host=fs.readFileSync(path.join(root,'test/generated/extension-source.txt')
 const client=fs.readFileSync(path.join(root,'media/start.js'),'utf8');
 const css=fs.readFileSync(path.join(root,'media/start.css'),'utf8');
 
-test('reference-aligned layout offers a eight-step TDD BR flow, grouped implementation categories, and delivery evidence',()=>{
+test('reference-aligned layout offers a nine-step TDD BR flow, grouped implementation categories, and delivery evidence',()=>{
  const screen=host.slice(host.indexOf('<section id="developerTaskDashboard"'),host.indexOf('<div id="developerManualTickets"'));
- assert.match(screen,/class="developer-br-topbar"/);
+ assert.match(screen,/class="developer-br-topbar atgv-role-controls"/);
+ const steps=Array.from(screen.matchAll(/id="developerBrStep\w+" class="[^"]*\bdeveloper-br-stage\b[^"]*" role="listitem" data-number="(\d+)"/g),match=>Number(match[1]));
+ assert.deepEqual(steps,[1,2,3,4,5,6,7,8,9]);
  assert.match(screen,/id="developerBrServerToggle"/);
  assert.match(screen,/id="developerBrOpenPreview"/);
  assert.match(screen,/id="developerBrCategoryPanel"/);

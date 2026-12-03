@@ -26,7 +26,7 @@ test('offline prototype HTML has working local navigation and protects against u
 });
 test('workspace groups BR selection, design system, optional upload and generation above reference previews',()=>{
  const section=host.slice(host.indexOf('<section id="uxDesignWorkspace"'),host.indexOf('<section id="roleJiraWork"'));
- const toolbar=section.indexOf('class="ux-design-toolbar"'),header=section.indexOf('ux-design-heading');
+ const toolbar=section.indexOf('class="ux-design-toolbar atgv-role-controls"'),header=section.indexOf('ux-design-heading');
  assert.ok(header>0&&toolbar>header);
  assert.ok(section.indexOf('id="uxDesignVersionInfo"')<toolbar);
  const controls=['uxSelectedTicket','uxDesignFramework','uxUploadReference','uxFrameworkSync','uxGenerateUIUX','uxReferencePreview'];
@@ -37,7 +37,7 @@ test('workspace groups BR selection, design system, optional upload and generati
   previous=index;
  }
  assert.match(section,/<label for="uxSelectedTicket">Business Requirement<\/label>/);
- assert.match(section,/<select id="uxSelectedTicket" aria-label="Assigned Business Requirement">/);
+ assert.match(section,/<select id="uxSelectedTicket" aria-label="Assigned Business Requirement" data-br-load-state="loading" aria-busy="true" disabled>/);
  assert.match(section,/class="ux-framework-picker"><select id="uxDesignFramework"[^>]*>[\s\S]*?<\/select><button[^>]*id="uxUploadReference"/);
  assert.match(section,/id="uxUploadReference"[^>]*aria-label="Upload design reference"[^>]*title="Upload design reference \(optional, up to 10 images\)"/);
  assert.doesNotMatch(section,/Required · up to 10 images|id="uxRoleJiraRefresh"/);

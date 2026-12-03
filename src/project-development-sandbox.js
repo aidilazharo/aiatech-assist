@@ -21,7 +21,7 @@ async function write(root,file,data){
 // unlike releaseSource, this deliberately includes dependencies and build output.
 function runtimeAllowed(name){
  const parts=name.split('/');
- return !!name&&!path.isAbsolute(name)&&!name.includes('\\')&&!name.includes(':')&&parts.every(p=>p&&p!=='.'&&p!=='..'&&!/[\x00-\x1f]/.test(p)&&!/^(?:\.git|\.atgv|artifacts|\.env(?:\.|$)|\.npmrc|\.netrc|\.pypirc|\.ssh|secrets?|credentials?|id_(?:rsa|ed25519)|\.aws|\.azure)$/i.test(p)&&!/\.(?:pem|key|pfx|p12|jks|kdbx)$/i.test(p));
+ return !!name&&!path.isAbsolute(name)&&!name.includes('\\')&&!name.includes(':')&&parts.every(p=>p&&p!=='.'&&p!=='..'&&!/[\x00-\x1f]/.test(p)&&!/^(?:\.git|\.atgv|artifacts|\.env(?:\..*)?|\.npmrc|\.netrc|\.pypirc|\.ssh|secrets?|credentials?|id_(?:rsa|ed25519)|\.aws|\.azure)$/i.test(p)&&!/\.(?:pem|key|pfx|p12|jks|kdbx)$/i.test(p));
 }
 function inside(root,file){const rel=path.relative(root,file);return rel!==''&&!path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep);}
 async function copyStackRuntime(source,target,tracked=new Set()){

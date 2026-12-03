@@ -82,7 +82,7 @@ test('reset never stops another project and blocks reset if an owned process can
  await assert.rejects(server.stopProjectManaged({root,driver:owned}),/still running/);
  assert.equal(stops,1);
 });
-test('host reset and stack-switch stop managed servers before reset and never force-push',async()=>{
+test('host reset and stack-switch stop managed servers before reset and approved stack publication cannot overwrite a branch',async()=>{
  const host=await fs.readFile(path.join(__dirname,'..','src/lib/runtime/extension-runtime.js'),'utf8');
  const resetBlock=host.slice(host.indexOf("case 'architectResetStack':{"),host.indexOf("case 'architectSaveStack':{"));
  assert.match(resetBlock,/stopProjectManaged\(\{root\}\)/);
@@ -95,5 +95,11 @@ test('host reset and stack-switch stop managed servers before reset and never fo
  assert.ok(switchBlock.indexOf('planProjectStackArchive(')<switchBlock.indexOf('stopProjectManaged({root})'));
  assert.ok(switchBlock.indexOf('stopProjectManaged({root})')<switchBlock.indexOf('resetService.resetWithProjectArchive('));
  const gitCode=await fs.readFile(path.join(__dirname,'..','src/git-handoff-coordinator.js'),'utf8');
- assert.doesNotMatch(gitCode.slice(gitCode.indexOf('async function publishApprovedStack'),gitCode.indexOf('async function approvedBase')),/--force|force-with-lease/);
+ const publish=gitCode.slice(gitCode.indexOf('async function publishApprovedStack'),gitCode.indexOf('async function approvedBase'));
+ // An empty expected remote SHA lets Git create the branch only if absent.
+ assert.match(publish,/git\(repo,'push','--force-with-lease=refs\/heads\/'\+resolved\+':','origin',sha\+':refs\/heads\/'\+resolved\)/);
+ assert.deepEqual(publish.match(/'--force[^']*'/g),["'--force-with-lease=refs/heads/'"]);
+ assert.doesNotMatch(publish,/'\+[^']*:refs\/heads/);
+ const auth=await fs.readFile(path.join(__dirname,'..','src/github-handoff-auth.js'),'utf8');
+ assert.match(auth,/\['push','--force-with-lease='\+ref\(branch\)\+':',url,sha\+':'.*ref\(branch\)\]/);
 });

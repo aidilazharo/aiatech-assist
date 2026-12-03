@@ -112,7 +112,7 @@ test('Custom Stack offers launch after save and locks only with a reachable runt
   architectSaveStack:{disabled:false,textContent:'',title:'',setAttribute(){},classList:{saved:false,toggle(_name,value){this.saved=value}}},
   architectApproveStack:{}
  };
- const instance=new Function('$','architectServerRequirementReady',`
+ const instance=new Function('$','updateArchitectServerControls',`
   let activeId='demo',architectActionBusy=false,architectCustomBusy=false,architectCustomRunning=false,
    architectCustomRuntime={projectId:'',reachable:null},
    architectSaveSelectionProjectId='',architectSaveSelectionChanged=false;
@@ -125,7 +125,7 @@ test('Custom Stack offers launch after save and locks only with a reachable runt
    saved:()=>{architectSaveSelectionChanged=false},
    project:id=>{activeId=id}
   }
- `)(id=>elements[id],()=>false);
+ `)(id=>elements[id],saved=>assert.equal(typeof saved,'boolean'));
  const saved={techStackId:'custom'};
  const catalog={techStackId:'react',techStackPrepared:{stackId:'react',branch:'migration/react-catalog-1-1-14-07bbe5e6',remotePushed:true}};
  instance.render(catalog);

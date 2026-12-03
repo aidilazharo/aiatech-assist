@@ -245,9 +245,16 @@ test('the preparation bridge clears the busy state for both ready and failed pre
    return {revision:'expected',changes:[{}],reopenRows:[],conflicts:[]};
   },
   baPreparationSessions:statuses,postBAPreparation:async(id,state)=>{statuses.set(id,state);},
-  dashboard:{webview:{postMessage:async message=>messages.push(message)}}
+  dashboard:{webview:{postMessage:async message=>messages.push(message)}},
+  runPreparedPublication:async msg=>{
+   assert.equal(context.baPreparationRun,null);
+   assert.equal(statuses.get('demo').phase,'ready');
+   assert.equal(messages.at(-1).done,true);
+   assert.equal(msg.projectId,'demo');assert.equal(msg.registerRevision,'expected');
+   calls.push('publish');
+  }
  };
- const run=hostFunction(host,'async function runBRPreparation(','function requireBAWorkspace(',context);
+ const run=hostFunction(host,'async function runBRPreparation(','async function runPreparedPublication(',context);
  await run('jira');
  assert.equal(statuses.get('demo').phase,'ready',statuses.get('demo').error);
  assert.equal(context.baPreparationRun,null);
@@ -261,7 +268,7 @@ test('the preparation bridge clears the busy state for both ready and failed pre
  assert.equal(context.baPreparationRun,null);
  assert.equal(messages.at(-1).done,true);
  assert.equal(messages.at(-1).failed,true);
- assert.deepEqual(calls,['repair','preview','repair','preview']);
+ assert.deepEqual(calls,['repair','preview','publish','repair','preview']);
 });
 
 test('build renders four steps and puts collapsible artifacts and skill on the BA page',async()=>{
