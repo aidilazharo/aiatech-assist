@@ -3254,6 +3254,9 @@ $('jiraIssueModalClose').addEventListener('click',closeJiraIssueModal);$('jiraIs
 let uxSelectedKey='',uxDrafts={wireframe:null,mockup:null},uxPipeline=null,uxPipelineBusy=false,uxPipelineStage=0,uxPendingOpenKey='',uxReferenceAvailable=false,uxPipelineStopping=false,uxCanStop=true,uxFramework='',uxFrameworks=[];
 const uxRecovery=window.ATGVRecoveryController?.create({maxStagnant:2,maxActions:6});
 let uxRecoveryJob=null,uxRecoveryTimer=null;
+const uxBrRepairFlights=new Set();
+const uxBrRepairScope=(project=activeId,key=uxSelectedKey)=>JSON.stringify([project,key]);
+const uxBrRepairBusy=()=>uxBrRepairFlights.has(uxBrRepairScope());
 const UX_STAGES=['Upload Design Reference','User Flow','Wireframe','UI Mockup','Interactive Prototype','Developer Handoff'];
 const uxReadyForPreview=()=>!!uxPipeline?.exists&&['review','approved'].includes(uxPipeline.status);
 function setUxStatus(message){const status=$('uxDesignStatus');status.textContent=String(message||'');status.classList.toggle('hidden',!status.textContent);}
@@ -3505,7 +3508,10 @@ function renderUxActions(){
  $('uxSelectedTicket').disabled=uxPipelineBusy||uxBrWaiting;
  if(uxBrWaiting&&!uxPipelineBusy)$('uxUploadReference').disabled=true;
  const selectedTicket=Array.from($('uxSelectedTicket').options).find(o=>o.value===uxSelectedKey);
- button.disabled=uxGenerateActionDisabled({key:uxSelectedKey,option:selectedTicket,waiting:uxBrWaiting,busy:uxPipelineBusy,stopping:uxPipelineStopping,canStop:uxCanStop});
+ const repairing=uxBrRepairBusy(),repair=$('uxRepairBrMapping');
+ if(repair){repair.disabled=!uxSelectedKey||!selectedTicket||uxPipelineBusy||repairing;repair.title=repairing?'Repairing BR mapping…':'Repair BR Mapping';repair.setAttribute('aria-busy',String(repairing));}
+ button.disabled=repairing||uxGenerateActionDisabled({key:uxSelectedKey,option:selectedTicket,waiting:uxBrWaiting,busy:uxPipelineBusy,stopping:uxPipelineStopping,canStop:uxCanStop});
+ if(repairing){previewRegenerate.disabled=true;$('uxUploadReference').disabled=true;}
  button.title=uxPipelineBusy?'':uxBrWaiting?'Wait for the BR list to finish loading':!uxSelectedKey?'Select a Business Requirement':!uxPipeline||!uxFramework?'Loading saved design and design systems; generation will verify the selected BR': 'Generate or preview UI/UX for the selected BR';
  renderUxTicketMenu();
  renderRoleTaskPrerequisites('ux-designer',uxSelectedKey,roleJiraItems);
@@ -3973,7 +3979,7 @@ function requestUxEntireDesignDeletion(){
 $('uxPreviewDeleteEntireDesign').addEventListener('click',requestUxEntireDesignDeletion);
 $('uxOpenPrototypeBrowser').addEventListener('click',()=>{if(!uxReadyForPreview()||uxPipelineBusy)return;$('uxOpenPrototypeBrowser').disabled=true;$('uxPrototypeBrowserStatus').textContent='Opening the local interactive prototype in your browser…';send('uxPrototypeOpenBrowser',{key:uxSelectedKey,expectedRevision:uxPipeline.revision});});
 function beginUxGeneration(regenerate=false){
- if(!uxSelectedKey)return;
+ if(!uxSelectedKey||uxBrRepairBusy())return;
  if(uxRecoveryJob&&(uxRecoveryJob.project!==activeId||uxRecoveryJob.key!==uxSelectedKey)){setUxStatus('A previous design operation is still running. Wait for its result before starting another.');return;}
  if(uxPipelineBusy){
   if(uxPipelineStopping||!uxCanStop)return;
@@ -3992,6 +3998,11 @@ function beginUxGeneration(regenerate=false){
  uxRecovery?.resume(uxRecoveryScope(job));uxRecoveryJob=job;
  if(!dispatchUxGeneration(job)){uxPipelineBusy=false;renderUxActions();}
 }
+$('uxRepairBrMapping')?.addEventListener('click',()=>{
+ if(!activeId||!uxSelectedKey||uxPipelineBusy||uxBrRepairBusy())return;
+ uxBrRepairFlights.add(uxBrRepairScope());renderUxActions();setUxStatus('Repairing verified BR mapping for '+uxSelectedKey+'…');
+ send('uxRepairBrMapping',{key:uxSelectedKey,roleId:'ux-designer'});
+});
 $('uxGenerateUIUX').addEventListener('click',()=>beginUxGeneration(false));
 $('uxPreviewRegenerate').addEventListener('click',()=>{
  if(uxPipelineBusy||!uxPipeline?.exists)return;
@@ -4023,6 +4034,13 @@ $('uxCancelDisapproval').addEventListener('click',()=>{
 });
 window.addEventListener('message',event=>{
  const m=event.data||{};
+ if(m.type==='uxBrMappingRepaired'){
+  uxBrRepairFlights.delete(uxBrRepairScope(m.projectId,m.key));
+  if(m.projectId===activeId&&m.key===uxSelectedKey&&selectedRole==='ux-designer'){
+   renderUxActions();setUxStatus(m.error?'BR mapping repair failed: '+m.error:'BR mapping recovered for '+m.key+' · '+m.brId+' · '+m.count+' verified UI/UX tasks. '+(m.persisted?'Saved locally. ':'Local SQLite unavailable; verified for this session. ')+(m.count?'Select Generate UI/UX to continue.':'No verified UI/UX tasks are linked; check Jira role labels.'));
+  }
+  return;
+ }
  // Settle an old in-flight operation without applying its result to another project.
  if(uxRecoveryJob&&m.projectId===uxRecoveryJob.project&&m.projectId!==activeId&&(!m.key||m.key===uxRecoveryJob.key)&&
    (m.type==='uxPipelineStopped'||m.type==='uxPipelineLoaded'&&m.generated||m.type==='uxDesignError')){
@@ -4074,7 +4092,7 @@ window.addEventListener('message',event=>{
   uxPipelineBusy=false;uxPipelineStopping=false;uxCanStop=true;uxPipelineStage=0;renderUxActions();
   const stale=/design source changed|approved requirements.*changed|jira issue changed|design framework changed|approved business requirements changed/i.test(String(m.message||''));
   $('uxApproveDesign').disabled=stale;$('uxRejectDesign').disabled=false;$('uxCancelDisapproval').disabled=false;
-  setUxStatus(stale?'Design is out of date. Select Generate New Version to use the current approved BR and repository.':'UI/UX action failed: '+String(m.message||'Check the Jira and AI settings.'));
+  setUxStatus(stale?'Design is out of date. Select Generate New Version to use the current approved BR and repository.':'UI/UX action failed: '+String(m.message||'Check the Jira and AI settings.')+(/published BR mapping|Cannot recover selected Business Requirement/i.test(String(m.message||''))?' · Select Repair BR Mapping beside the BR selector.':''));
   const previewState=$('uxPreviewReviewState'),failure=String(m.message||'Try again.');
   previewState.textContent='Review failed: '+failure+(stale?' Select Generate New Version. Previous versions are retained.':'');previewState.classList.remove('hidden');
   $('uxOpenPrototypeBrowser').disabled=false;$('uxPrototypeBrowserStatus').textContent=String(m.message||'Could not open the prototype.');

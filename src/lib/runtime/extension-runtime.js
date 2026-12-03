@@ -81,7 +81,7 @@ async function refreshPublishedRoleRegister(projectId,{config,token,register,ite
  register=register||await brWorkflow.load(registry,projectId);
  const projectKey=validProjectKey(config.get('jira.projectKey')),site=baseAtlassian(config),memoryKey=projectId+'|'+site+'|'+projectKey;
  if(!items){
-  items=[];const scan=await jiraProjectInventory.scanProject({config,token,projectKey,shouldContinue:()=>activeProject?.id===projectId,onPage:async page=>items.push(...page.issues)});
+  items=[];const scan=await jiraProjectInventory.scanProject({config,token,projectKey,repairRoleLabels:repairRoles,shouldContinue:()=>activeProject?.id===projectId,onPage:async page=>items.push(...page.issues)});
   complete=!scan.truncated&&!scan.cancelled;
  }
  if(!complete)return {register:livePublishedBR.project(register,[]),warnings:['Incomplete Jira scan; published BR execution cannot be verified.']};
@@ -9107,6 +9107,31 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         }
         run.controller.abort();
         await dashboard?.webview.postMessage({type:'uxPipelineStopping',projectId,key});break;
+      }
+      case 'uxRepairBrMapping':{
+        const projectId=activeProject?.id||'',key=String(msg.key||''),epoch=activationEpoch;
+        try{
+          requireOpened();requireOnline();developerArtifacts.safeKey(key);
+          if(msg.projectId&&msg.projectId!==projectId)throw Error('Project changed before BR repair.');
+          if(uxPipelineRunning.has(projectId+':'+key))throw Error('Stop UI/UX generation before repairing its BR mapping.');
+          const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
+          if(!token)throw Error('Connect Jira and Confluence before repairing BR mappings.');
+          const projectKey=validProjectKey(config.get('jira.projectKey')),site=baseAtlassian(config);
+          const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
+          const self=await requestJson(site+'/rest/api/3/myself',auth);
+          if(!self?.accountId)throw Error('Jira account identity is unavailable.');
+          await trace?.('br-mapping-repair','started',{dataSource:'jira/confluence'});
+          const repaired=await currentPublishedRoleRegister(projectId,{config,token,targetEpic:key,accountId:self.accountId,repairRoles:false});
+          const ownership=require('../../br-ownership'),brId=ownership.fromKey(repaired,key),scope=ownership.roleTree(repaired,brId,'ux-designer');
+          if(scope.rootKey!==key||activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Selected BR or project changed during repair.');
+          // Only update the selected BR index. Never modify the BA source, remote issues, assignment, or saved design.
+          let persisted=false;
+          try{const saved=jiraLocalStore.saveMappings(registry,projectId,{site,register:repaired,onlyBrId:brId});persisted=!saved.legacy&&saved.stored>0;}
+          catch(error){report('BR mapping index unavailable: '+String(error.message||error));}
+          await trace?.('br-mapping-repair','complete',{dataSource:persisted?'sqlite':'verified-session',brId,itemCount:scope.entries.length});
+          await dashboard?.webview.postMessage({type:'uxBrMappingRepaired',projectId,key,brId,count:scope.entries.length,persisted});
+        }catch(error){atgvJobError=error;await trace?.('br-mapping-repair','failed',{detail:String(error.message||error)});await dashboard?.webview.postMessage({type:'uxBrMappingRepaired',projectId,key,error:String(error.message||error).slice(0,500)});}
+        break;
       }
       case 'uxPipelineGenerate':{
         requireOpened();requireOnline();const key=developerArtifacts.safeKey(msg.key),projectId=activeProject.id;

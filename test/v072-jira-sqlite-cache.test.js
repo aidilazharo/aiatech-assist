@@ -73,3 +73,14 @@ test('late Jira refresh does not overwrite newer SQLite issue state',()=>fixture
  assert.equal(save({...stale,updated:''}).stored,0);
  assert.equal(cache.snapshot(registry,projectId,site,'TC').issues[0].status,'Done');
 }));
+
+
+test('targeted BR mapping repair preserves other BR mappings and clears only obsolete selected children',()=>fixture(async({registry,projectId})=>{
+ const register={synced:{'BR-001':{key:'TC-100'},'BR-001/F-1':{key:'TC-101'},'BR-002':{key:'TC-200'}}};
+ cache.saveMappings(registry,projectId,{site,register});
+ const repaired={synced:{'BR-001':{key:'TC-100'},'BR-001/F-2':{key:'TC-102'}}};
+ assert.equal(cache.saveMappings(registry,projectId,{site,register:repaired,onlyBrId:'BR-001'}).stored,2);
+ const rows=new Map(cache.snapshot(registry,projectId,site,'TC').mappings.map(row=>[row.node_path,row]));
+ assert.equal(rows.get('BR-002').active,1);assert.equal(rows.get('BR-001/F-1').active,0);assert.equal(rows.get('BR-001/F-2').active,1);
+ assert.throws(()=>cache.saveMappings(registry,projectId,{site,register:{synced:{}},onlyBrId:'BR-001'}),/Invalid selected BR/);
+}));

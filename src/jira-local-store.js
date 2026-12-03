@@ -84,7 +84,8 @@ function saveIssuePage(registry,projectId,{site,projectKey,issues}){
   return {stored,file:store.file};
  });}finally{store.db.close();}
 }
-function saveMappings(registry,projectId,{site,register}){
+function saveMappings(registry,projectId,{site,register,onlyBrId=''}){
+ if(onlyBrId&&(!/^BR-\d{1,6}$/.test(onlyBrId)||!register?.synced?.[onlyBrId]?.key))throw Error('Invalid selected BR mapping scope.');
  const origin=canonicalSite(site),store=open(registry,projectId);
  if(!store)return {stored:0,legacy:true};
  try{return atomic(store.db,()=>{
@@ -93,11 +94,12 @@ function saveMappings(registry,projectId,{site,register}){
    ON CONFLICT(site,project_id,node_path) DO UPDATE SET issue_key=excluded.issue_key,
     jira_id=excluded.jira_id,active=1,recorded_at=excluded.recorded_at`);
   const lookup=store.db.prepare('SELECT jira_id FROM jira_issues WHERE site=? AND issue_key=?');
-  store.db.prepare('UPDATE jira_mappings SET active=0 WHERE site=? AND project_id=?').run(origin,projectId);
+  if(onlyBrId)store.db.prepare('UPDATE jira_mappings SET active=0 WHERE site=? AND project_id=? AND (node_path=? OR node_path LIKE ?)').run(origin,projectId,onlyBrId,onlyBrId+'/%');
+  else store.db.prepare('UPDATE jira_mappings SET active=0 WHERE site=? AND project_id=?').run(origin,projectId);
   let stored=0;
   for(const map of [register?.synced||{},register?.roleTaskMappings||{}]){
    for(const [nodePath,value] of Object.entries(map)){
-    if(!value?.key||!nodePath.startsWith('BR-'))continue;
+    if(!value?.key||!nodePath.startsWith('BR-')||onlyBrId&&nodePath!==onlyBrId&&!nodePath.startsWith(onlyBrId+'/'))continue;
     const key=validIssueKey(value.key),jiraId=lookup.get(origin,key)?.jira_id||'';
     put.run(origin,projectId,nodePath.slice(0,500),key,jiraId,now);stored++;
    }
