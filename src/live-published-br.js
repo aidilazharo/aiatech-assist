@@ -111,9 +111,60 @@ function makeSnapshot({root,register,items,issues,projectKey,previous,verifyMark
  const verifiedAt=new Date().toISOString();
  return {brId:root.id,epic:root.key,issueId:epic.id,fingerprint,revision,verifiedAt,publishedAt:previousSame?(previous.publishedAt||previous.verifiedAt):verifiedAt,content,evidence,synced};
 }
+// A targeted repair must not infer publication from a BR-looking title or
+// accept a deleted, hidden, foreign-project or conflicting issue identity.
+async function recoverSelectedRoot({register,items,projectKey,verifyMarker,readIssue,previous,shouldContinue,targetEpic,independentRoots}){
+ const originalRoots=publishedRoots(items,register,{projectKey,verifyMarker,independentRoots});
+ const fail=reason=>({register,items,roots:originalRoots,warning:targetEpic+': '+reason});
+ if(!/^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/.test(targetEpic)||!targetEpic.startsWith(projectKey+'-'))return fail('selected issue is outside the configured Jira project.');
+ if(!shouldContinue())throw Error('Project changed during selected BR recovery.');
+ let issue;
+ try{issue=await readIssue(targetEpic);}
+ catch(error){return fail('direct Jira issue lookup failed; check project access and issue visibility. '+String(error.message||error).slice(0,140));}
+ if(!shouldContinue())throw Error('Project changed during selected BR recovery.');
+ const f=issue?.fields||{};
+ if(issue?.key!==targetEpic||f.project?.key!==projectKey||!ID.test(String(issue?.id||'')))return fail('direct Jira issue identity or project does not match the selection.');
+ if(!isBrRootType(f.issuetype?.name)){
+  const parent=f.parent?.key;
+  const root=originalRoots.find(row=>row.keys.includes(targetEpic)||row.keys.includes(parent));
+  return fail('selected issue type "'+clean(f.issuetype?.name||'Unknown')+'" is not a BR root.'+(root?' Select its verified BR '+root.key+'.':parent?' Jira parent: '+parent+'.':''));
+ }
+ if(!Array.isArray(f.labels)||!clean(f.updated)||!clean(f.summary))return fail('direct Jira issue is missing required publication metadata.');
+ const old=items.find(row=>row.key===targetEpic);
+ if(old?.id&&String(old.id)!==String(issue.id))return fail('Jira issue ID conflicts with the project inventory.');
+ const direct={...old,key:targetEpic,id:String(issue.id),type:clean(f.issuetype.name),summary:clean(f.summary),labels:f.labels.filter(x=>typeof x==='string'),updated:String(f.updated),parentKey:String(f.parent?.key||''),assigneeId:String(f.assignee?.accountId||'')};
+ const refreshed=items.filter(row=>row.key!==targetEpic).concat(direct);
+ let candidate=register;
+ let roots=publishedRoots(refreshed,candidate,{projectKey,verifyMarker,independentRoots});
+ if(!roots.some(root=>root.key===targetEpic)){
+  // A renamed BR may have lost its display ID and local register mapping.
+  // SQLite publication history is usable only with the same immutable Jira
+  // issue ID and the exact previously verified marker still present in Jira.
+  const prior=previous?.[targetEpic],id=prior?.brId,mapping=prior?.synced?.[id];
+  const deleted=(register.deletedRequirements||[]).some(row=>row.id===id||row.epicKey===targetEpic);
+  const conflict=(independentRoots||[]).some(row=>row.key===targetEpic||row.id===id)||
+   Object.entries(register.synced||{}).some(([path,row])=>path===id||row?.key===targetEpic);
+  const priorValid=/^BR-[0-9]{1,8}$/.test(id||'')&&prior.epic===targetEpic&&
+   String(prior.issueId)===direct.id&&mapping?.key===targetEpic&&String(mapping.issueId)===direct.id&&
+   /^atgv-[a-f0-9]{24}$/.test(mapping.marker||'')&&direct.labels.includes(mapping.marker);
+  if(priorValid&&!deleted&&!conflict){
+   candidate={...register,synced:{...register.synced,[id]:{...mapping}}};
+   roots=publishedRoots(refreshed,candidate,{projectKey,verifyMarker,independentRoots});
+  }
+ }
+ if(!roots.some(root=>root.key===targetEpic))return fail('direct Jira issue is visible as '+direct.type+', but no verified publication identity matches its labels, local mapping or shared publication journal.');
+ return {register:candidate,items:refreshed,roots,warning:''};
+}
 async function collect({register,items,projectKey,verifyMarker,readIssue,previous={},shouldContinue=()=>true,maxIssues=350,accountId='',targetEpic='',independentRoots=[]}){
- const roots=publishedRoots(items,register,{projectKey,verifyMarker,independentRoots}),snapshots=[],warnings=[];
- if(targetEpic&&!roots.some(root=>root.key===targetEpic))warnings.push(targetEpic+': no verified Jira BR root; check the issue type, publication identity and project visibility.');
+ let roots=publishedRoots(items,register,{projectKey,verifyMarker,independentRoots});
+ const snapshots=[],warnings=[];
+ // Search indexing can lag direct Jira reads. On explicit selection, refresh
+ // the exact issue and recover only identities backed by a verified marker.
+ if(targetEpic&&!roots.some(root=>root.key===targetEpic)){
+  const recovered=await recoverSelectedRoot({register,items,projectKey,verifyMarker,readIssue,previous,shouldContinue,targetEpic,independentRoots});
+  register=recovered.register;items=recovered.items;roots=recovered.roots;
+  if(recovered.warning)warnings.push(recovered.warning);
+ }
  const assigned=new Set(accountId?items.filter(item=>item.assigneeId===accountId&&/^(task|subtask|sub-task|sub task|story|user story|feature)$/i.test(item.type)).map(item=>item.key):[]);
  // Recover the current user's assigned BRs before spending the bounded scan on unrelated work.
  roots.sort((a,b)=>Number(b.keys.some(key=>assigned.has(key)))-Number(a.keys.some(key=>assigned.has(key))));
