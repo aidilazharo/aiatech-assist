@@ -657,7 +657,7 @@ function html(webview,{resumeLibrary=false}={}){
         <div id="baCompletionOrderMeter" class="ba-completion-order-meter" role="progressbar" aria-label="Completion order and dependency review" aria-valuemin="0" aria-valuemax="100"></div>
       </div>
       <div class="ba-jira-inventory-filters">
-        <label for="baJiraBrFilter">Business Requirement <select id="baJiraBrFilter"><option value="">All BRs / project</option></select></label>
+        <label for="baJiraBrFilter">Business Requirement <select id="baJiraBrFilter"><option value="">All BRs / project</option></select><span id="baBrLoadingProgressWrap" class="atgv-br-picker-progress" hidden><progress id="baBrLoadingProgress" max="100" aria-label="Loading Business Requirements"></progress></span></label>
         <label for="baJiraTypeFilter">Issue type <select id="baJiraTypeFilter"><option value="">All types</option></select></label>
         <label for="baJiraStatusFilter">Status <select id="baJiraStatusFilter"><option value="">All statuses</option></select></label>
         <label for="baJiraRoleFilter">Role <select id="baJiraRoleFilter"><option value="">All roles</option></select></label>
