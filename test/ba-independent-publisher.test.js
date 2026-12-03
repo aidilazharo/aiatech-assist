@@ -73,3 +73,22 @@ test('legacy root inventory checks actual labels independently of indexed marker
  assert.deepEqual(result,[{key:'TC-1',markerMatch:true},{key:'TC-2',markerMatch:false}]);
  await assert.rejects(scanLegacyRoot({...args,request:async()=>({isLast:false,issues:[]})}),/Incomplete/);
 });
+
+
+test('uploaded approved source labels only the generated BR root',()=>{
+ const {publicationLabels}=require('../src/ba-independent-publisher');
+ const state={source:{name:'Approved BRD.pdf',digest:'source'},requirements:[{id:'r'}]};
+ assert.deepEqual(publicationLabels({kind:'Epic',path:'r',parent:null},state),['atgv-br-approved']);
+ assert.deepEqual(publicationLabels({kind:'Epic',path:'other',parent:null},state),[]);
+ assert.deepEqual(publicationLabels({kind:'Epic',path:'r',parent:null},{...state,source:null}),[]);
+ assert.deepEqual(publicationLabels({kind:'Task',path:'r/t',parent:'r',roleLabel:'atgv-role-ux-designer'},state),['atgv-role-ux-designer']);
+});
+
+test('legacy prepared BR publication is dispatched automatically after preparation unlocks',()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+ const preparation=host.slice(host.indexOf('async function runBRPreparation('),host.indexOf('function requireBAWorkspace(msg)'));
+ assert.ok(preparation.indexOf('baPreparationRun=null')<preparation.indexOf('await runPreparedPublication({projectId'));
+ assert.match(preparation,/ready\?\.phase==='ready'/);
+ assert.match(preparation,/!signal\.aborted/);
+ assert.match(preparation,/ready\.preview\?\.revision===prepared\?\.revision/);
+});
