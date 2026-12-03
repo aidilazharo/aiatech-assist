@@ -1827,6 +1827,15 @@ function parseGenerated(raw){
   const error=Error('AI returned zero business requirements.');
   error.code='ATGV_GENERATION_COUNT';error.requirementCount=0;throw error;
  }
+ // Normalize model-generated task roles before strict validation. Existing
+ // stored requirements and publication hashes are not changed by this path.
+ const routing=require('./jira-role-routing');
+ if(Array.isArray(values))for(const br of values)for(const feature of Array.isArray(br?.features)?br.features:[])for(const story of Array.isArray(feature?.stories)?feature.stories:[])for(const task of Array.isArray(story?.tasks)?story.tasks:[]){
+  if(!task||typeof task!=='object'||Array.isArray(task))continue;
+  const role=routing.normalizeRole(task.jiraDetails?.roleId??task.roleId)||routing.inferTaskRole(task)||'project-manager';
+  task.roleId=role;
+  if(task.jiraDetails&&typeof task.jiraDetails==='object'&&!Array.isArray(task.jiraDetails))task.jiraDetails={...task.jiraDetails,roleId:role};
+ }
  return validateProposal(data);
 }
 // Change Requests bind to the exact approved Jira change plan and cannot be reused after revisions.
