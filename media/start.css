@@ -3668,7 +3668,7 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #workView .atgv-prerequisite-links details>.atgv-prerequisite-group+.atgv-prerequisite-group{margin-top:6px}
 
 /* Shared BR completion is beside the selector, not a local AI-stage estimate. */
-#workView .atgv-br-picker-progress{display:inline-flex;align-items:center;gap:7px;flex:0 0 clamp(85px,18vw,155px);min-width:85px;white-space:nowrap;font-variant-numeric:tabular-nums}#workView .atgv-br-picker-progress progress{width:100%;min-width:38px;height:9px;accent-color:#16803d;border:0;border-radius:8px;overflow:hidden}#workView .atgv-br-picker-progress progress::-webkit-progress-bar{background:var(--vscode-widget-border,#555);border-radius:8px}#workView .atgv-br-picker-progress progress::-webkit-progress-value{background:#16803d;border-radius:8px}#workView .atgv-br-picker-progress strong{font-size:12px;min-width:34px;text-align:right}#workView .atgv-task-picker-line>select,#workView .atgv-task-picker-line>#uxTicketStatusPicker,#workView .developer-br-picker-row>select{flex:1 1 0;min-width:0;width:auto}#workView #developerPartialWork{margin:12px 0;padding:12px;border:1px solid var(--atgv-line);border-radius:8px}#workView #developerPartialOutput{white-space:pre-wrap;overflow-wrap:anywhere;max-height:480px;overflow:auto}
+#workView .atgv-task-picker-line>select,#workView .atgv-task-picker-line>#uxTicketStatusPicker,#workView .developer-br-picker-row>select{flex:1 1 0;min-width:0;width:auto}#workView #developerPartialWork{margin:12px 0;padding:12px;border:1px solid var(--atgv-line);border-radius:8px}#workView #developerPartialOutput{white-space:pre-wrap;overflow-wrap:anywhere;max-height:480px;overflow:auto}
 
 /* Keep the native selector accessible; mirror its selected text only when an inline status is present. */
 #workView .developer-br-picker-row{position:relative;min-width:0;flex:1 1 0;align-self:center}
@@ -3713,43 +3713,6 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #workView .developer-br-rich-list{position:fixed;inset:auto;margin:0;box-sizing:border-box;overflow:auto;padding:4px;border:1px solid var(--vscode-dropdown-border,var(--atgv-line));border-radius:6px;background:var(--vscode-dropdown-background,#38393e);color:var(--vscode-dropdown-foreground,#f4f4f5);box-shadow:0 6px 20px #0005}
 #workView .developer-br-rich-list .developer-br-rich-option{display:flex;align-items:center;justify-content:flex-start;gap:6px;width:100%;min-width:0;padding:7px 9px;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;font-size:13px;text-align:left}
 #workView .developer-br-rich-list .developer-br-rich-option:is(:hover,:focus-visible,[aria-selected="true"]){background:var(--vscode-list-hoverBackground,#45464c);outline-offset:-2px}
-
-/* Compact in-field spinner replaces the dropdown arrow only during list loading. */
-#workView .atgv-br-field{position:relative;display:block;min-width:0;width:100%;align-self:center}
-#workView .atgv-task-picker-line>.atgv-br-field{flex:1 1 0;width:auto}
-#workView .atgv-br-field>select{box-sizing:border-box;width:100%;min-width:0}
-#workView .atgv-br-field>select[aria-busy="true"]{appearance:none;-webkit-appearance:none;background-image:none!important;padding-right:32px!important}
-#workView .atgv-ux-br-field #uxTicketStatusPicker{width:100%;min-width:0}
-#workView #uxTicketStatusPicker>button{position:relative}
-#workView #uxTicketStatusPicker>button[aria-busy="true"]{padding-right:32px!important}
-#workView .developer-br-rich-trigger[aria-busy="true"]{position:relative;padding-right:32px!important}
-#workView #uxTicketStatusPicker>button[aria-busy="true"]:disabled,
-#workView .developer-br-rich-trigger[aria-busy="true"]:disabled{opacity:1}
-/* Render on the actual visible Developer button, not its hidden native select. */
-#workView .developer-br-rich-picker:has(>.developer-br-rich-trigger[aria-busy="true"]):after{content:none}
-#workView .developer-br-rich-picker:has(>select[aria-busy="true"]):before{content:none}
-#workView #uxTicketStatusPicker>button[aria-busy="true"]>.atgv-br-chevron{visibility:hidden}
-#workView .developer-br-picker-row:has(>select[aria-busy="true"]):after{content:none}
-#workView .developer-br-picker-row:has(>select[aria-busy="true"])>.developer-br-selected-label{display:none!important}
-#workView .developer-br-picker-row:has(>select[aria-busy="true"])>select{color:var(--vscode-dropdown-foreground,#f4f4f5)!important;background-image:none!important;padding-right:32px!important}
-#workView .atgv-br-field:has(>select[aria-busy="true"]:not([hidden])):after,
-#workView #uxTicketStatusPicker>button[aria-busy="true"]:after,
-#workView .developer-br-rich-picker>.developer-br-rich-trigger[aria-busy="true"]:after,
-#workView .developer-br-picker-row:not(.developer-br-rich-picker):has(>select[aria-busy="true"]):before{
- content:'';position:absolute;right:12px;top:50%;width:14px;height:14px;box-sizing:border-box;
- border:2px solid rgba(33,150,243,.24);border-top-color:#2196f3;border-right-color:#2196f3;border-radius:50%;
- transform:translateY(-50%) rotate(0deg);animation:atgvBrSpinner .75s linear infinite;pointer-events:none;z-index:2
-}
-@keyframes atgvBrSpinner{to{transform:translateY(-50%) rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){
- #workView .atgv-br-field:has(>select[aria-busy="true"]:not([hidden])):after,
- #workView #uxTicketStatusPicker>button[aria-busy="true"]:after,
-#workView .developer-br-rich-picker>.developer-br-rich-trigger[aria-busy="true"]:after,
- #workView .developer-br-picker-row:not(.developer-br-rich-picker):has(>select[aria-busy="true"]):before{animation:none}
-}
-/* Keep BR completion bookkeeping available, but never show a meter beside the BR dropdown. Loading is indicated solely by the inline blue spinner. */
-#workView .atgv-task-picker-line>.atgv-br-picker-progress{display:none!important}
-.atgv-br-picker-progress[hidden]{display:none!important}
 
 /* Unified diagnostic action and keyboard-accessible mode selector. */
 .atgv-unified-log-control{display:inline-flex;align-items:center;gap:3px;flex:none;min-width:0}
