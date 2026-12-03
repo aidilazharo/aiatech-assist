@@ -71,7 +71,13 @@ async function repair({items,register,projectKey,verifyMarker,readIssue,updateLa
  }
  for(const entry of verified){
   if(!shouldContinue())break;
-  const id=entry.roleId||proposals.get(entry.item.key),label=routing.roleLabel(id);
+  // Only unassigned, unstarted tasks with no existing role label can fall
+  // back to PM triage. Do not resolve conflicting ownership or role evidence by guessing.
+  const f=entry.live.fields||{};
+  const fallback=!entry.roleId&&!proposals.has(entry.item.key)&&entry.item.key!==entry.root.key&&
+   !roleLabels(f.labels).length&&!f.assignee?.accountId&&!roleFromType(f.issuetype?.name)&&
+   String(f.status?.statusCategory?.key||'').toLowerCase()==='new';
+  const id=entry.roleId||proposals.get(entry.item.key)||(fallback?'project-manager':''),label=routing.roleLabel(id);
   if(!label)continue;
   try{
    const current=await readIssue(entry.item.key),f=current?.fields||{},old=entry.live.fields;
