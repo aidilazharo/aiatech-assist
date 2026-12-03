@@ -150,3 +150,42 @@ test('Mock mode never installs paired backend dependencies and passes verified f
   assert.equal(result.mode,'preview');assert.deepEqual(installed,[frontend.relative]);assert.ok(progress.some(s=>s.includes('real NestJS backend dependencies')));
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
+
+test('Run Server uses saved Custom Stack selection and the current project runtime rather than standard-stack proof',async()=>{
+ const vm=require('node:vm');
+ const ui=await fs.readFile(path.join(__dirname,'../media/start.js'),'utf8');
+ const start=ui.indexOf('function updateArchitectServerControls(');
+ const end=ui.indexOf('function architectServerAction(',start);
+ const actionsStart=ui.indexOf('function openArchitectServerEndpoint(');
+ const actionsEnd=ui.indexOf('function architectBegin(',actionsStart);
+ assert.ok(start>=0&&end>start&&actionsStart>=0&&actionsEnd>actionsStart);
+ const nodes=new Map(),sent=[];
+ const $=id=>{if(!nodes.has(id))nodes.set(id,{value:'',disabled:false,dataset:{},classList:{toggle(){}},setAttribute(){},addEventListener(_event,fn){this.click=fn;}});return nodes.get(id);};
+ const context=vm.createContext({$,projects:[{id:'p',techStackId:'custom'}],activeId:'p',architectServerBusy:false,architectActionBusy:false,architectCustomBusy:false,architectCustomRuntime:{projectId:'p',running:false,staleEvidence:true},architectCustomLastError:'',architectServerSnapshotProjectId:'other',architectServerSnapshot:{running:true},startSavedCustomStack(){sent.push(['start-custom']);},renderArchitectCustomPanel(){},architectServerAction(command){sent.push([command]);},send(command,payload){sent.push([command,payload]);},architectCustomOperation:''});
+ vm.runInContext(ui.slice(start,end)+ui.slice(actionsStart,actionsEnd),context);
+ $('architectStackSelect').value='custom';
+ context.updateArchitectServerControls(false);
+ assert.equal($('architectServerToggle').disabled,false);
+ assert.equal($('architectServerToggle').textContent,'Run Server');
+ $('architectServerToggle').click();
+ assert.deepEqual(sent.shift(),['start-custom']);
+ context.architectCustomRuntime={projectId:'p',running:true,reachable:true,apiReachable:true,previewUrl:'http://localhost:5173/',apiUrl:'http://localhost:3000/',relative:'web'};
+ context.updateArchitectServerControls(false);
+ assert.equal($('architectServerToggle').textContent,'Stop Server');
+ assert.equal($('architectOpenFrontend').disabled,false);
+ $('architectOpenFrontend').click();
+ assert.equal(sent.shift()[0],'architectCustomOpenPreview');
+ $('architectServerToggle').click();
+ const stop=sent.shift();assert.equal(stop[0],'architectCustomStop');assert.equal(stop[1].projectId,'p');assert.equal(stop[1].relative,'web');
+ context.updateArchitectServerControls(false);assert.equal($('architectServerToggle').disabled,true);
+ context.architectCustomBusy=false;
+ context.architectCustomRuntime={projectId:'other',running:true};
+ context.updateArchitectServerControls(false);
+ assert.equal($('architectServerToggle').textContent,'Run Server');
+ assert.equal($('architectServerToggle').disabled,false);
+ context.projects[0].techStackId='react';
+ context.updateArchitectServerControls(false);assert.equal($('architectServerToggle').disabled,true);
+ $('architectStackSelect').value='react';
+ context.updateArchitectServerControls(true);assert.equal($('architectServerToggle').disabled,false);
+ $('architectServerToggle').click();assert.deepEqual(sent.shift(),['architectRunServer']);
+});
