@@ -1760,6 +1760,16 @@ function refreshSharedStackStatus(projectId,{seed=false}={}){
 }
 // Local-first Developer gate: recover only a real, current Architect-authored
 // handoff, from the configured repository and exact published Git commit.
+// Restore missing project directories before SA execution; never initialize over user files.
+async function recoverArchitectProjectFolders(projectId,config){
+ const projectRoot=aiRoot();
+ await require('../../project-artifacts').ensure(projectRoot,['solution-architect']);
+ const owner=config.get('github.owner'),name=config.get('github.repo');
+ const options={projectRoot,githubOwner:owner,githubRepo:name,githubBranch:config.get('github.branch'),catalogRepositoryUrl:catalogConfig().repositoryUrl,token:await getGithubToken(activeProject)};
+ const checkout=await architectRepository.ensureCustom(context.workspaceState,projectId,developerGit,options);
+ if(activeProject?.id!==projectId)throw Error('Project changed during repository recovery.');
+ return checkout.root;
+}
 async function resolveDeveloperProjectApproval(projectId,project=null){
  project=project||await registry.read(projectId);
  const gate=require('../../architect-stack-approval');
@@ -10292,8 +10302,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             message:'Extension host received Install & Run. Verifying the configured Git checkout before asking for approval.'});
           if(msg.projectId!==projectId)throw Error('Project changed. Reopen the Custom Stack workflow.');
           const conf=effectiveConfig(activeProject);
-          const root=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{
-            projectRoot:aiRoot(),githubOwner:conf.get('github.owner'),githubRepo:conf.get('github.repo'),allowLocalOrigin:true});
+          const root=await recoverArchitectProjectFolders(projectId,conf);
           const stack=require('../../architect-custom-stack');
           await recordStackActivity(projectId,'Install & Run / preflight','Checking repository manifests, application targets, Git SHA and clean checkout.');
           await dashboard?.webview.postMessage({type:'architectCustomProgress',projectId,percent:3,phase:'preflight',
@@ -10925,6 +10934,56 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         }
         if(serial===architectServerOperationSerial&&activeProject?.id===projectId)
           await dashboard?.webview.postMessage({type:'architectServerStatus',projectId,requestId:msg.requestId,value:state});
+        break;
+      }
+      case 'architectRunPrototype':{
+        requireOpened();const projectId=activeProject.id;
+        const notify=message=>dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{message,busy:true}});
+        const check=()=>{if(activeProject?.id!==projectId)throw Error('Project changed during prototype startup.');};
+        let app='';
+        try{
+          if(developerBrRun)throw Error('Development is running; stop it before starting a prototype.');
+          const conf=effectiveConfig(activeProject);
+          const outputRoot=aiRoot();
+          const sandbox=require('../../project-development-sandbox');
+          app=sandbox.appPath(outputRoot);
+          const existing=developerGit.localLogs();
+          if(existing.running&&developerBRServer.insideWorktree(app,existing.cwd)){
+            await developerGit.stopLocal();
+            await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:false,message:'Prototype stopped.'}});break;
+          }
+          if(existing.running)throw Error('Stop the current ATGV-managed server before running the prototype.');
+          if(await uiWarning('Recover missing project files if required and execute the local prototype from artifacts/output/application? Existing source will be preserved. No Git push or approval will occur.',{modal:true},'Run Prototype')!=='Run Prototype')throw Error('Prototype startup cancelled.');
+          await notify('Recovering project repository and output folders…');
+          const root=await recoverArchitectProjectFolders(projectId,conf);check();
+          const project=await resolveDeveloperProjectApproval(projectId);
+          const approval=require('../../architect-stack-approval').requireDeveloperApproval(project);
+          const repo=await developerGit.repository(root);
+          if(!developerGit.matchesGithubRepo(repo.remote,conf.get('github.owner'),conf.get('github.repo')))throw Error('Configured repository identity differs.');
+          if(path.relative(approval.root,root)!=='')throw Error('Approved checkout location differs; recover the shared approval before running the prototype.');
+          try{await developerBR.runGit(root,'cat-file','-e',approval.sha+'^{commit}');}
+          catch(error){
+            if(!approval.remoteBranch||await require('../../git-handoff-coordinator').remoteSha(root,approval.remoteBranch)!==approval.sha)throw error;
+            await developerBR.runGit(root,'fetch','--no-tags','origin','refs/heads/'+approval.remoteBranch);
+          }
+          check();await sandbox.prepare(outputRoot,root,approval);
+          const run={projectId,worktree:app,branch:'',abort:new AbortController(),initial:false};
+          const progress=async(_stage,message)=>{check();await notify(message);};
+          const stop=async()=>{const live=developerGit.localLogs();if(live.running&&developerBRServer.insideWorktree(app,live.cwd))await developerGit.stopLocal();};
+          const proof=await sandbox.auditApplication({check,stop,onProgress:notify,
+            launch:async()=>{
+              if(!approvedCustomMock(project))await developerBR.attachDependencies(app,root,{onProgress:notify});
+              return launchUntestedDraftServer(run,project,progress,check,{auditOnly:true});
+            },
+            repair:()=>sandbox.recoverMissingStackFiles(outputRoot,root,approval,{check})});
+          check();await vscode.env.openExternal(vscode.Uri.parse(proof.url));
+          await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:true,url:proof.url,message:'Prototype running from artifacts/output/application · '+proof.url+' · acceptance tests unverified.'}});
+        }catch(error){
+          const live=developerGit.localLogs();
+          if(app&&live.running&&developerBRServer.insideWorktree(app,live.cwd))await developerGit.stopLocal().catch(()=>{});
+          architectErrorLogs.append(projectId,'server',error.diagnosticLogs||String(error.message||error));
+          await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:false,message:String(error.message||error),logAvailable:true}});
+        }
         break;
       }
       case 'architectRunServer':{
