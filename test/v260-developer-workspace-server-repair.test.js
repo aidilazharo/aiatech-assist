@@ -31,9 +31,10 @@ test('Development action changes from initial implementation to runtime, TDD, re
  assert.match(ui,/processing\?'■ Stop Development'/);
  assert.match(ui,/developerBrDone\?'Verify Delivery'/);
  assert.match(ui,/developerBrStage==='needs-attention'\?'↻ Fix Failed Tests'/);
- assert.match(ui,/developerBrServerRunning\?'▶ Start TDD'/);
+ assert.match(ui,/fullReady\?'▶ Start Full Development'/);
+ assert.match(ui,/developerBrServerRunning\?'▶ Start Full Development'/);
  assert.match(ui,/developerBrStage==='failed'\?'↻ Fix Runtime Issues':'▶ Run Application'/);
- assert.match(ui,/const fromInitial=developerBrInitial&&developerBrInitialReady&&developerBrServerRunning/);
+ assert.match(ui,/const fromInitial=fullReady\|\|developerBrInitial&&developerBrInitialReady&&developerBrServerRunning;/);
  assert.match(ui,/send\('developerBrPreviewDraft',\{brId:developerBrSelected,initial:true\}\)/);
  assert.match(ui,/function stopDeveloperBr\(\)/);
  assert.match(ui,/if\(developerBrBusy\)\{stopDeveloperBr\(\);return;\}/);
