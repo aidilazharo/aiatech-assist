@@ -161,7 +161,7 @@ test('Run Server uses saved Custom Stack selection and the current project runti
  assert.ok(start>=0&&end>start&&actionsStart>=0&&actionsEnd>actionsStart);
  const nodes=new Map(),sent=[];
  const $=id=>{if(!nodes.has(id))nodes.set(id,{value:'',disabled:false,dataset:{},classList:{toggle(){}},setAttribute(){},addEventListener(_event,fn){this.click=fn;}});return nodes.get(id);};
- const context=vm.createContext({$,projects:[{id:'p',techStackId:'custom'}],activeId:'p',architectServerBusy:false,architectActionBusy:false,architectCustomBusy:false,architectCustomRuntime:{projectId:'p',running:false,staleEvidence:true},architectCustomLastError:'',architectServerSnapshotProjectId:'other',architectServerSnapshot:{running:true},startSavedCustomStack(){sent.push(['start-custom']);},renderArchitectCustomPanel(){},architectServerAction(command){sent.push([command]);},send(command,payload){sent.push([command,payload]);},architectCustomOperation:''});
+ const context=vm.createContext({$,updateArchitectPrototypeControls(){},projects:[{id:'p',techStackId:'custom'}],activeId:'p',architectServerBusy:false,architectActionBusy:false,architectCustomBusy:false,architectCustomRuntime:{projectId:'p',running:false,staleEvidence:true},architectCustomLastError:'',architectServerSnapshotProjectId:'other',architectServerSnapshot:{running:true},startSavedCustomStack(){sent.push(['start-custom']);},renderArchitectCustomPanel(){},architectServerAction(command){sent.push([command]);},send(command,payload){sent.push([command,payload]);},architectCustomOperation:''});
  vm.runInContext(ui.slice(start,end)+ui.slice(actionsStart,actionsEnd),context);
  $('architectStackSelect').value='custom';
  context.updateArchitectServerControls(false);
@@ -188,4 +188,17 @@ test('Run Server uses saved Custom Stack selection and the current project runti
  $('architectStackSelect').value='react';
  context.updateArchitectServerControls(true);assert.equal($('architectServerToggle').disabled,false);
  $('architectServerToggle').click();assert.deepEqual(sent.shift(),['architectRunServer']);
+});
+
+test('SA prototype uses the shared output application and recovers the configured repository',async()=>{
+ const html=await fs.readFile(path.join(__dirname,'../src/lib/webview/dashboard-html.js'),'utf8');
+ const ui=await fs.readFile(path.join(__dirname,'../media/start.js'),'utf8');
+ const host=await fs.readFile(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+ const sandbox=await fs.readFile(path.join(__dirname,'../src/project-development-sandbox.js'),'utf8');
+ assert.match(html,/id="architectRunPrototype" class="secondary" disabled>Run Prototype/);
+ assert.match(ui,/send\('architectRunPrototype',\{projectId:activeId\}\)/);
+ const start=host.indexOf("case 'architectRunPrototype':{"),end=host.indexOf("case 'architectRunServer':{",start);
+ const handler=host.slice(start,end);
+ for(const token of ['recoverArchitectProjectFolders','sandbox.appPath(outputRoot)','requireDeveloperApproval(project)','sandbox.prepare(outputRoot,root,approval)','sandbox.recoverMissingStackFiles','auditOnly:true','developerBRServer.insideWorktree(app,live.cwd)'])assert.ok(handler.includes(token),token);
+ assert.match(sandbox,/await fs\.rmdir\(app\);current=null/);
 });
