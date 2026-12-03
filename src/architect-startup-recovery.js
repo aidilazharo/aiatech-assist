@@ -12,13 +12,13 @@ function retryable(error){
 }
 async function backupFolder(projectRoot,folder,label,{move=fs.rename}={}){
  const root=await fs.realpath(projectRoot);
- await checkPath(root,folder);
+ await checkPath(root,path.join(folder,'.atgv-recovery-path-check'));
  const entry=await stat(folder);
  if(!entry)return '';
  if(!entry.isDirectory()||entry.isSymbolicLink())throw Error('Unsafe recovery folder: '+folder);
  const base=await artifacts.ensure(root,['solution-architect']);
  const parent=path.join(base,'private','sa-recovery');
- await checkPath(root,parent);await fs.mkdir(parent,{recursive:true,mode:0o700});await checkPath(root,parent);
+ await checkPath(root,path.join(parent,'.atgv-recovery-path-check'));await fs.mkdir(parent,{recursive:true,mode:0o700});await checkPath(root,path.join(parent,'.atgv-recovery-path-check'));
  const backup=path.join(parent,label+'-'+crypto.randomUUID());
  await move(folder,backup);
  return backup;
@@ -26,7 +26,7 @@ async function backupFolder(projectRoot,folder,label,{move=fs.rename}={}){
 async function recoverRepository({projectRoot,selected,owner,name,branch,driver,clone,pull,check=()=>{},onProgress=async()=>{},refresh=false}){
  if(!/^[A-Za-z0-9-]{1,39}$/.test(owner||'')||!/^[-.A-Za-z0-9_]{1,100}$/.test(name||'')||['.','..'].includes(name))throw Error('Invalid configured GitHub repository.');
  const root=await fs.realpath(projectRoot),parent=path.join(root,'repository');
- await checkPath(root,parent);await fs.mkdir(parent,{recursive:true});await checkPath(root,parent);
+ await checkPath(root,path.join(parent,'.atgv-recovery-path-check'));await fs.mkdir(parent,{recursive:true});await checkPath(root,path.join(parent,'.atgv-recovery-path-check'));
  if(await fs.realpath(parent)!==parent)throw Error('Unsafe repository parent.');
  const canonical=path.join(parent,name);
  let folder=selected?path.resolve(selected):canonical;
@@ -34,7 +34,7 @@ async function recoverRepository({projectRoot,selected,owner,name,branch,driver,
  if(driver.localLogs()?.running)throw Error('Stop the currently managed application before repository recovery.');
  check();
  const verify=async target=>{
-  await checkPath(root,target);const entry=await stat(target);
+  await checkPath(root,path.join(target,'.atgv-recovery-path-check'));const entry=await stat(target);
   if(!entry)return null;
   if(!entry.isDirectory()||entry.isSymbolicLink())throw Error('Unsafe repository recovery target.');
   const repo=await driver.repository(target).catch(()=>null);
