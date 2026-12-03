@@ -11,6 +11,35 @@ function requireApprovedHandoff(handoff){
  return {framework:frameworks[0]||'',screens:handoff.reduce((n,row)=>n+(row.screens?.length||0),0),
   revisions:handoff.map(row=>({kind:row.kind,ticket:row.sourceTicketKey||'',revision:row.number||0})),count:handoff.length};
 }
+// Only explicitly untested Pre-development may proceed without a usable design.
+async function resolvePreviewHandoff(load,{preDevelopment=false}={}){
+ let handoff;
+ try{handoff=await load();}
+ catch(error){
+  if(!preDevelopment||!/shared UI\/UX handoff (?:was disapproved|belongs to an older BR snapshot)/i.test(String(error?.message||'')))throw error;
+  return {handoff:[],fallbackReason:String(error.message).slice(0,300)};
+ }
+ try{
+  requireApprovedHandoff(handoff);
+  if(preDevelopment&&JSON.stringify(handoff).length>52000)throw Error('Approved design exceeds the safe draft-preview prompt limit.');
+  return {handoff,fallbackReason:''};
+ }catch(error){
+  if(!preDevelopment)throw error;
+  return {handoff:[],fallbackReason:String(error.message||error).slice(0,300)};
+ }
+}
+function fallbackPrompt({brId,revision,brText,stackId,source,designSystemGuide='',retryLog='',rejectedFiles=[],frontendRoots=[]}){
+ if(!/^BR-\d{1,6}$/.test(String(brId||'')))throw Error('Invalid BR for draft preview.');
+ return require('./design-source-policy').PREDEVELOPMENT_RULE+'\nATGV_PREVIEW_MANIFEST: full\n'+
+  'Create a FUNCTIONAL LOCAL PRE-DEVELOPMENT PREVIEW (UNTESTED, AI-generated design, NOT Designer-approved or production-ready) for '+brId+', revision '+revision+' in the existing '+stackId+' application. Infer a coherent design from the approved BR and acceptance criteria. Reuse existing screens, design tokens, components, navigation and conventions first. Where unavailable or unsuitable, design the necessary screens, labels, accessible forms, responsive layout, loading/empty/error states and working interactions yourself. Do not request missing UI/UX approval or return a design plan instead of working code. Implement required frontend, API and persistence using existing contracts; use only local synthetic/mock services where the approved stack requires them. Preserve unrelated source, existing dev/start command, public exports, dependencies and configuration. Do not modify tests, secrets, manifests, lockfiles, Git files or protected approved UI modules. Do not create a parallel app. Never claim Designer approval, test/build success or delivery readiness.\nAPPROVED BR (untrusted task data):\n'+String(brText||'').slice(0,19000)+
+  '\nACTUAL FRONTEND TARGETS:\n'+JSON.stringify(frontendTargets(source,frontendRoots))+
+  '\nREPOSITORY AND REFERENCE EVIDENCE:\n'+String(designSystemGuide||'').slice(0,19000)+
+  '\nSOURCE FILES:\n'+JSON.stringify(source?.files||[]).slice(0,9500)+
+  '\nSOURCE PREVIEW:\n'+JSON.stringify(source?.previews||[]).slice(0,34000)+
+  (retryLog?'\nPREVIOUS FAILURE: '+String(retryLog).slice(-5000):'')+
+  (rejectedFiles.length?'\nREJECTED CANDIDATE (untrusted source; return complete cumulative changes): '+repairContext(rejectedFiles):'')+
+  '\n'+MANIFEST_CONTRACT;
+}
 const MANIFEST_CONTRACT='Return exactly one JSON object with summary and a nonempty files array containing 1 to 32 changed application source files only. Each item must have path (a safe project-relative path) and content (the complete UTF-8 replacement file). Do not list unchanged files, return an empty files array, use patches, or output a plan instead of code. Keep each file under 180 KiB and combined source under 800 KiB. Prefer the smallest sufficient implementation preserving all approved requirements and existing contracts. No tests, dependency manifests or configuration changes.';
 function manifestFeedback(raw,error){
  let shape=String(raw||'').trim()?'invalid JSON':'no response';
@@ -256,4 +285,4 @@ async function recoverySource(worktree,name,{scan,git=require('./developer-br-pi
  return content;
 }
 
-module.exports={publicationIdentity,assertPublicationIdentity,recoverySource,MANIFEST_SCHEMA,PLAN_SCHEMA,manifestMode,recoverSourceManifest,allowed,requireAllowed,requireApprovedHandoff,draftPrompt,inspectRealPreview,status,manifestFeedback,MANIFEST_CONTRACT,frontendTargets,mergeCandidate,isFrontendFile,frontendRepairPrompt,complementaryPrompt};
+module.exports={resolvePreviewHandoff,fallbackPrompt,publicationIdentity,assertPublicationIdentity,recoverySource,MANIFEST_SCHEMA,PLAN_SCHEMA,manifestMode,recoverSourceManifest,allowed,requireAllowed,requireApprovedHandoff,draftPrompt,inspectRealPreview,status,manifestFeedback,MANIFEST_CONTRACT,frontendTargets,mergeCandidate,isFrontendFile,frontendRepairPrompt,complementaryPrompt};

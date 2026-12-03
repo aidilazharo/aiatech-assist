@@ -56,9 +56,10 @@ async function savePrototype(root,record){
 }
 // Materialize the exact validated handoff before generation, including shared
 // designs authored on another workstation; read it back as the prompt source.
-async function begin(root,brId,revision,handoff){
+async function begin(root,brId,revision,handoff,{aiFallback=false,reason=''}={}){
  const base=await ensure(root),dir=path.join(base,'output',brSegment(brId),'runs',crypto.randomUUID());
  const file=path.join(dir,'design-reference.json');
+ if(aiFallback&&(!Array.isArray(handoff)||handoff.length))throw Error('AI fallback cannot be recorded as an approved handoff.');
  const body=JSON.stringify(handoff);
  await write(root,file,body);
  const saved=await fs.readFile(file,'utf8');
@@ -75,7 +76,8 @@ async function begin(root,brId,revision,handoff){
   sources.push({key,revision:record.revisionNumber,files:bundle.files});
   await write(root,path.join(dir,'prototype',key,'index.html'),exporter.render(record));
  }
- await write(root,path.join(dir,'manifest.json'),JSON.stringify({schema:1,brId,revision,status:'generating-untested',designDigest:digest(saved)},null,2)+'\n');
+ if(aiFallback)await write(root,path.join(dir,'ai-design-fallback.json'),JSON.stringify({schema:1,brId,revision,source:'ai-generated-fallback',designerApproved:false,reason:String(reason).slice(0,300),status:'untested-local-draft'},null,2)+'\n');
+ await write(root,path.join(dir,'manifest.json'),JSON.stringify({schema:1,brId,revision,status:'generating-untested',designDigest:digest(saved),...(aiFallback?{designSource:'ai-generated-fallback',designerApproved:false}:{})},null,2)+'\n');
  return {dir,handoff:JSON.parse(saved),designDigest:digest(saved),sources};
 }
 function allowedSource(name){
