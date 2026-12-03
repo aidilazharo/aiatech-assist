@@ -4,6 +4,7 @@ const {writeConfluence}=require('./clients');
 const {ROLES}=require('./my-work-role-prompts');
 const ownership=require('./br-ownership');
 const pm=require('./pm-jira-assignment');
+const {isBrRootType}=require('./role-jira-inventory');
 const KEY=/^[A-Z][A-Z0-9_]{0,19}-[1-9]\d*$/;
 const ACCOUNT=/^[^\s<>\x00-\x1f]{1,240}$/;
 function recordKey(epic,role){
@@ -38,7 +39,7 @@ class Store{
  }
 }
 function rootIdentity(root,projectKey,epic){
- if(root?.key!==epic||root.fields?.project?.key!==projectKey||String(root.fields?.issuetype?.name||'').toLowerCase()!=='epic'||!/^\d+$/.test(String(root.id||'')))throw Error('Verified published Jira Epic required.');
+ if(root?.key!==epic||root.fields?.project?.key!==projectKey||!isBrRootType(root.fields?.issuetype?.name)||!/^\d+$/.test(String(root.id||'')))throw Error('Verified published Jira Epic required.');
  return String(root.id);
 }
 // All new live descendants must carry an unambiguous role label or a verified
@@ -46,14 +47,14 @@ function rootIdentity(root,projectKey,epic){
 function candidates({items,register,epic,brId,roleId}){
  const map=new Map(items.map(x=>[x.key,x])),out=[];
  const scope=ownership.roleTree(register,brId,roleId);
- if(scope.rootKey!==epic||String(map.get(epic)?.type).toLowerCase()!=='epic')return [];
+ if(scope.rootKey!==epic||!isBrRootType(map.get(epic)?.type))return [];
  const mapped=new Map(scope.entries.map(x=>[x.key,x]));
  for(const item of map.values()){
   if(item.key===epic)continue;
   let parent=item.parentKey,seen=new Set([item.key]),chain=[];
   while(parent&&parent!==epic&&!seen.has(parent)&&map.has(parent)){
    seen.add(parent);const ancestor=map.get(parent);
-   if(String(ancestor.type).toLowerCase()==='epic')break;
+   if(isBrRootType(ancestor.type))break;
    chain.push(parent);parent=ancestor.parentKey;
   }
   if(parent!==epic)continue;
@@ -98,7 +99,7 @@ async function sync({store,records,register,items,projectKey,readIssue,setAssign
     for(const expected of chain){
      if(parent!==expected)throw Error('Jira parent changed.');
      const ancestor=await readIssue(expected);
-     if(ancestor.key!==expected||ancestor.fields?.project?.key!==projectKey||String(ancestor.fields?.issuetype?.name||'').toLowerCase()==='epic')throw Error('Jira hierarchy changed.');
+     if(ancestor.key!==expected||ancestor.fields?.project?.key!==projectKey||isBrRootType(ancestor.fields?.issuetype?.name))throw Error('Jira hierarchy changed.');
      parent=ancestor.fields?.parent?.key;
     }
     if(parent!==r.epic||!shouldContinue())continue;

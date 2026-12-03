@@ -6,20 +6,31 @@ const {roleFromType,resolveIssueRole}=require('../media/ba-jira-epics');
 const {roleLabel}=require('./jira-role-routing');
 // Published Jira approval is a read-access fact, not an assignment or
 // permission to edit an unpublished local revision.
-function publishedRoots(issues,register,{projectKey='',verifyMarker=()=>false}={}){
+function isBrRootType(type){return /^(?:epic|br|business requirements?)$/i.test(String(type||'').trim());}
+function publishedRoots(issues,register,{projectKey='',verifyMarker=()=>false,independentRoots=[]}={}){
  const prefix=String(projectKey||'').toUpperCase();
  if(!/^[A-Z][A-Z0-9_]{0,19}$/.test(prefix))return [];
  const live=new Map((issues||[]).filter(x=>typeof x.key==='string'&&x.key.startsWith(prefix+'-')&&/^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/.test(x.key)).map(x=>[x.key,x]));
  const known=new Map(),deleted=new Set((register?.deletedRequirements||[]).map(x=>x.id));
+ // A confirmed shared publication journal carries the canonical BR identity even if Jira's summary was edited or the local BA register is empty.
+ const shared=independentRoots.filter(row=>/^BR-\d{1,6}$/.test(row?.id||'')&&/^atgv-[a-f0-9]{24}$/.test(row?.marker||'')&&live.has(row.key));
+ const uniqueShared=shared.filter(row=>shared.filter(other=>other.id===row.id||other.key===row.key||other.marker===row.marker).length===1);
+ const sharedByKey=new Map(uniqueShared.map(row=>[row.key,row]));
+ const sharedKeys=new Set(shared.map(row=>row.key));
  for(const [id,row] of Object.entries(register?.synced||{})){
   if(!/^BR-[0-9]{1,8}$/.test(id)||!row?.key||deleted.has(id))continue;
   const epic=live.get(row.key);
-  if(!epic||String(epic.type).toLowerCase()!=='epic'||(row.issueId&&String(row.issueId)!==String(epic.id)))continue;
+  if(!epic||!isBrRootType(epic.type)||(row.issueId&&String(row.issueId)!==String(epic.id)))continue;
+  if(sharedKeys.has(epic.key)&&sharedByKey.get(epic.key)?.id!==id)continue;
   if(row.marker?!epic.labels?.includes(row.marker):!verifyMarker(id,epic))continue;
   known.set(epic.key,{id,key:epic.key,source:'mapping'});
  }
+ for(const row of uniqueShared){
+  const epic=live.get(row.key);
+  if(!known.has(row.key)&&!deleted.has(row.id)&&isBrRootType(epic.type)&&epic.labels?.includes(row.marker)&&verifyMarker(row.id,epic))known.set(row.key,{id:row.id,key:row.key,source:'shared-publication'});
+ }
  for(const epic of live.values()){
-  if(known.has(epic.key)||String(epic.type).toLowerCase()!=='epic')continue;
+  if(known.has(epic.key)||sharedKeys.has(epic.key)||!isBrRootType(epic.type))continue;
   const id=/^\s*(BR-[0-9]{1,8})(?:[:·.\-–—]|\s|$)/i.exec(epic.summary||'')?.[1]?.toUpperCase();
   if(!id||deleted.has(id)||register?.synced?.[id]?.key||!verifyMarker(id,epic))continue;
   known.set(epic.key,{id,key:epic.key,source:'jira'});
@@ -33,7 +44,7 @@ function publishedRoots(issues,register,{projectKey='',verifyMarker=()=>false}={
  for(const root of known.values()){
   const keys=new Set([root.key]),queue=[root.key];
   for(let n=0;n<queue.length;n++)for(const key of children.get(queue[n])||[]){
-   if(keys.has(key)||String(live.get(key)?.type).toLowerCase()==='epic')continue;
+   if(keys.has(key)||isBrRootType(live.get(key)?.type))continue;
    keys.add(key);queue.push(key);
   }
   result.push({...root,keys:[...keys]});
@@ -92,4 +103,4 @@ function enrich(issues,register,accountId,options={}){
    scopeSummary:root?`${root.descendantCount+1} linked Jira issues in entire BR`:''};
  });
 }
-module.exports={enrich,publishedRoots};
+module.exports={enrich,publishedRoots,isBrRootType};

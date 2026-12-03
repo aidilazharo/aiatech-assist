@@ -73,3 +73,30 @@ test('targeted Epic lookup does not spend its budget on unrelated BRs',async()=>
  assert.deepEqual(result.snapshots.map(x=>x.epic),['TC-1']);
  assert.equal(reads.length,5);
 });
+
+
+test('confirmed shared BR journal recovers renamed Jira root without the local publication mapping',async()=>{
+ const f=fixture();f.items[0].summary='Renamed requirement';f.issues[0].fields.summary=f.items[0].summary;
+ const independentRoots=[{id:'BR-007',key:'TC-1',marker:mark}];
+ const result=await live.collect({register,items:f.items,projectKey:'TC',targetEpic:'TC-1',independentRoots,verifyMarker:(_,x)=>x.labels.includes(mark),readIssue:async key=>f.issues.find(x=>x.key===key)});
+ assert.equal(result.warnings.length,0);assert.equal(result.snapshots.length,1);
+ assert.equal(ownership.fromKey(live.project(register,result.snapshots),'TC-1'),'BR-007');
+ f.issues[0].fields.labels=[];
+ const rejected=await live.collect({register,items:f.items,projectKey:'TC',targetEpic:'TC-1',independentRoots,verifyMarker:(_,x)=>x.labels.includes(mark),readIssue:async key=>f.issues.find(x=>x.key===key)});
+ assert.equal(rejected.snapshots.length,0);
+});
+test('verified custom Business Requirement root recovers all downstream role mappings',async()=>{
+ const f=fixture();f.items[0].type='Business Requirement';f.issues[0].fields.issuetype.name='Business Requirement';
+ const result=await collect(f);assert.equal(result.snapshots.length,1);
+ const projection=live.project(register,result.snapshots);
+ assert.deepEqual(ownership.roleTree(projection,'BR-007','ux-designer').entries.map(x=>x.key),['TC-3']);
+ assert.deepEqual(ownership.roleTree(projection,'BR-007','software-developer').entries.map(x=>x.key),['TC-4']);
+ assert.equal(require('../src/br-role-ownership').rootIdentity(f.issues[0],'TC','TC-1'),'101');
+});
+test('unrelated legacy mapping collisions do not block the selected BR, but local conflicts still do',async()=>{
+ const f=fixture(),conflicted={...register,synced:{'BR-099':{key:'TC-99'},'BR-098':{key:'TC-99'}}};
+ const input={register:conflicted,items:f.items,projectKey:'TC',targetEpic:'TC-1',verifyMarker:(_,x)=>x.labels.includes(mark),readIssue:async key=>f.issues.find(x=>x.key===key)};
+ assert.equal((await live.collect(input)).snapshots.length,1);
+ conflicted.synced['BR-098/T-1']={key:'TC-3'};
+ assert.equal((await live.collect(input)).snapshots.length,0);
+});

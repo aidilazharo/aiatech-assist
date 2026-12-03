@@ -137,7 +137,7 @@ async function refreshPublishedRoleRegister(projectId,{config,token,register,ite
    if(repaired.repaired)await recordStartupDiagnostic({stage:'jira-order-repair',projectId,status:'verified',detail:repaired.repaired+' historical Jira completion labels repaired.'});
   }catch(error){repairWarnings.push('Automatic Jira metadata repair: '+String(error.message||error).slice(0,220));}
  }
- let result=await livePublishedBR.collect({register,items,projectKey,previous,accountId,targetEpic,verifyMarker,readIssue,shouldContinue:stillCurrent});
+ let result=await livePublishedBR.collect({register,items,projectKey,previous,accountId,targetEpic,verifyMarker,readIssue,shouldContinue:stillCurrent,independentRoots,maxIssues:targetEpic?2000:350});
  // Retry against a fresh complete inventory, never bypass timestamp checks.
  for(let attempt=0;attempt<2&&stillCurrent()&&result.warnings.some(w=>w.includes('Jira changed during snapshot read:'));attempt++){
   await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));
@@ -146,7 +146,7 @@ async function refreshPublishedRoleRegister(projectId,{config,token,register,ite
    const fresh=await require('../../jira-completion-order').liveRows(config,token);
    if(!stillCurrent())break;
    items.splice(0,items.length,...fresh);
-   result=await livePublishedBR.collect({register,items,projectKey,previous,accountId,targetEpic,verifyMarker,readIssue,shouldContinue:stillCurrent});
+   result=await livePublishedBR.collect({register,items,projectKey,previous,accountId,targetEpic,verifyMarker,readIssue,shouldContinue:stillCurrent,independentRoots,maxIssues:targetEpic?2000:350});
    report('Published BR snapshot refreshed after concurrent Jira changes (attempt '+(attempt+1)+').');
   }catch(error){repairWarnings.push('Snapshot refresh deferred: '+String(error.message||error).slice(0,200));break;}
  }
@@ -156,7 +156,12 @@ async function refreshPublishedRoleRegister(projectId,{config,token,register,ite
  return {register:livePublishedBR.project(register,result.snapshots.filter(s=>!hiddenKeys.has(s.epic))),warnings:[...repairWarnings,...independentWarnings,...result.warnings],independentRoots};
 }
 async function currentPublishedRoleRegister(projectId,options={}){
- return (await refreshPublishedRoleRegister(projectId,options)).register;
+ const result=await refreshPublishedRoleRegister(projectId,options);
+ if(options.targetEpic&&!require('../../br-ownership').fromKey(result.register,options.targetEpic)){
+  const reason=result.warnings.filter(w=>!String(w).startsWith('Historical Jira role repair')).slice(0,3).join(' · ');
+  throw Error('Cannot recover selected Business Requirement '+options.targetEpic+'. '+(reason||'It is unavailable in the verified, visible Jira BR inventory.'));
+ }
+ return result.register;
 }
 
 // Take a single verified role task at the explicit start action, never the entire BR.
@@ -6697,7 +6702,7 @@ async function assignedUxBrScope({register,key,issue,self,config,token,claim=fal
  const brId=ownership.fromKey(register,key);
  if(!brId)throw Error('Refresh Jira to recover the published BR mapping.');
  const mapped=ownership.roleTree(register,brId,'ux-designer');
- if(mapped.rootKey!==key||String(issue.fields?.issuetype?.name||'').toLowerCase()!=='epic')throw Error('Select the entire Business Requirement, not an individual UI/UX task.');
+ if(mapped.rootKey!==key||!require('../../role-jira-inventory').isBrRootType(issue.fields?.issuetype?.name))throw Error('Select the entire Business Requirement, not an individual UI/UX task.');
  const scope=claim?await claimBrRoleForRun({projectId:activeProject.id,config,token,register,brId,roleId:'ux-designer'}):await ownership.verifyOwner({register,brId,projectKey,accountId:self.accountId,roleId:'ux-designer',readIssue:k=>jiraReadIssue(config,token,k)});
  const approved=require('../../developer-design-handoff').scopedInputs(register,brId);
  return {brId,scope,approved};

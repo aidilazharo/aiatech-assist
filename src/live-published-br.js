@@ -2,7 +2,7 @@
 // Read-only role projection. The BA draft, approvals, publication plan and
 // Confluence source artifacts remain intact. Jira is the publication authority.
 const crypto=require('node:crypto');
-const {publishedRoots}=require('./role-jira-inventory');
+const {publishedRoots,isBrRootType}=require('./role-jira-inventory');
 const ownership=require('./br-ownership');
 const routing=require('./jira-role-routing');
 const {roleFromType}=require('../media/ba-jira-epics');
@@ -49,14 +49,15 @@ function makeSnapshot({root,register,items,issues,projectKey,previous,verifyMark
  if(inactive.has(base?.status)||register.deletedRequirements?.some(x=>x.id===root.id))throw Error('BR inactive.');
  const byKey=new Map(items.map(x=>[x.key,x])),read=new Map(issues.map(x=>[x.key,x]));
  const allMappings=[...Object.entries(register.synced||{}),...Object.entries(register.roleTaskMappings||{})];
- const mappings=new Map();
+ const mappings=new Map(),members=new Set(root.keys);
  for(const [path,row] of allMappings){
-  if(!row?.key)continue;
+  // An unrelated legacy mapping collision must not invalidate the selected BR.
+  if(!row?.key||!members.has(row.key))continue;
   const other=mappings.get(row.key);
   if(other&&other.path!==path)throw Error('Ambiguous Jira mapping '+row.key);
   mappings.set(row.key,{path,row});
  }
- const members=new Set(root.keys),rows=[];
+ const rows=[];
  for(const key of root.keys){
   const item=byKey.get(key),issue=read.get(key),f=issue?.fields||{},old=mappings.get(key);
   if(!item||!issue||!ID.test(String(issue.id||''))||String(issue.id)!==String(item.id)||f.project?.key!==projectKey||
@@ -65,8 +66,8 @@ function makeSnapshot({root,register,items,issues,projectKey,previous,verifyMark
   if(old&&(old.path.split('/')[0]!==root.id||old.row.issueId&&String(old.row.issueId)!==String(issue.id)||
    old.row.marker&&!(f.labels||[]).includes(old.row.marker)))throw Error('Conflicting published identity: '+key);
   if(key===root.key){
-   if(String(f.issuetype?.name).toLowerCase()!=='epic'||!(old?.row?.marker?(f.labels||[]).includes(old.row.marker):verifyMarker(root.id,{...item,labels:f.labels||[]})))throw Error('Unverified published Epic.');
-  }else if(!members.has(item.parentKey)||String(f.issuetype?.name).toLowerCase()==='epic')throw Error('Unverified Jira hierarchy: '+key);
+   if(!isBrRootType(f.issuetype?.name)||!(old?.row?.marker?(f.labels||[]).includes(old.row.marker):verifyMarker(root.id,{...item,labels:f.labels||[]})))throw Error('Unverified published Epic.');
+  }else if(!members.has(item.parentKey)||isBrRootType(f.issuetype?.name))throw Error('Unverified Jira hierarchy: '+key);
   const role=key===root.key?'':roleFor({...item,labels:f.labels||[]},old);
   const kind=key===root.key?'Epic':/^(feature)$/i.test(old?.row?.kind||item.type)?'Feature':/^(story|user story)$/i.test(old?.row?.kind||item.type)?'Story':(/^(task|subtask|sub-task|sub task)$/i.test(item.type)||roleFromType(item.type)&&!/^business requirements?$/i.test(item.type))?'Task':'Other';
   const taskRole=role&&['Feature','Story','Task'].includes(kind)?role:'';
@@ -110,8 +111,9 @@ function makeSnapshot({root,register,items,issues,projectKey,previous,verifyMark
  const verifiedAt=new Date().toISOString();
  return {brId:root.id,epic:root.key,issueId:epic.id,fingerprint,revision,verifiedAt,publishedAt:previousSame?(previous.publishedAt||previous.verifiedAt):verifiedAt,content,evidence,synced};
 }
-async function collect({register,items,projectKey,verifyMarker,readIssue,previous={},shouldContinue=()=>true,maxIssues=350,accountId='',targetEpic=''}){
- const roots=publishedRoots(items,register,{projectKey,verifyMarker}),snapshots=[],warnings=[];
+async function collect({register,items,projectKey,verifyMarker,readIssue,previous={},shouldContinue=()=>true,maxIssues=350,accountId='',targetEpic='',independentRoots=[]}){
+ const roots=publishedRoots(items,register,{projectKey,verifyMarker,independentRoots}),snapshots=[],warnings=[];
+ if(targetEpic&&!roots.some(root=>root.key===targetEpic))warnings.push(targetEpic+': no verified Jira BR root; check the issue type, publication identity and project visibility.');
  const assigned=new Set(accountId?items.filter(item=>item.assigneeId===accountId&&/^(task|subtask|sub-task|sub task|story|user story|feature)$/i.test(item.type)).map(item=>item.key):[]);
  // Recover the current user's assigned BRs before spending the bounded scan on unrelated work.
  roots.sort((a,b)=>Number(b.keys.some(key=>assigned.has(key)))-Number(a.keys.some(key=>assigned.has(key))));
