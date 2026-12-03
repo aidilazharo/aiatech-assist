@@ -12,6 +12,11 @@
       "id": "REGRESSION-RELEASE-0001",
       "status": "accepted",
       "decision": "Routine same-base server shell builds skip all regression/unit/smoke suites and Library starter tests/builds; retain artifact identity, archive, catalog/vendor and VSIX activation integrity checks. Before the script changes the base version on a Malaysian weekday, run all existing Extension and Library full test gates on current main; a failed test prohibits the increment. Do not falsely claim skipped tests passed. Automated issue-fix regression and verification requirements remain unchanged."
+    },
+    {
+      "id": "REGRESSION-BACKLOG-0002",
+      "status": "accepted",
+      "decision": "Implementation backlog closure requires task-specific local headless VS Code extension-host acceptance with isolated fixtures, nonzero named tests, no required skips/failures, exact source identity and recorded evidence. Live UAT, live provider access, production confirmation, deployment, remote CI and actual release publication are not closure prerequisites. This does not alter REGRESSION-RELEASE-0001 or runtime security, authorization, approvals and publication safeguards. Missing test tooling or coverage keeps the item open."
     }
   ]
 }

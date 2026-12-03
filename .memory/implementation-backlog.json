@@ -23,12 +23,15 @@
     "Choose the highest-priority actionable item whose dependencies are satisfied; repair current build failures first. If blocked, record a specific blocker and proceed to the next safe task.",
     "Reuse existing code and tests; do not repeat completed implementation. Verification-pending items require evidence, not duplicate modules.",
     "Implement and test a bounded change; preserve existing records, permissions, approvals and concurrent commits.",
-    "Remove an item only after its complete acceptance criteria are verified; remove its ID from remaining dependency arrays in the same change. Git history is the completion archive. Do not keep completed rows in the active JSON.",
+    "Close an item only after every implemented acceptance criterion passes task-specific local headless VS Code extension-host tests on the exact candidate source, with relevant focused regressions. Remove its ID from remaining dependency arrays in the same change. Git history is the completion archive; no completed rows remain in the active JSON.",
     "Maintain unique stable IDs, valid dependencies, priority order, concise acceptance criteria and sources. Update this file with each verified source change.",
     "Direct authorized development pushes target main without changing the release version; follow configured release automation and repository protection. Never force-push.",
     "Never place credentials, personal documents or raw sensitive logs here. Keep this file source-only and exclude it from VSIX, release ZIP and git archive. Use sparse checkout if a working-tree clone must omit it.",
     "When a task is partially implemented, narrow its acceptance list to outstanding work or set verification_pending; do not re-add completed implementation as new tasks. Record concise evidence in commit messages or historical notes, not a second active backlog.",
-    "For implementation-only work, select the first dependency-ready implementation item in priority order; skip standalone verification/UAT runs when explicitly excluded, record unresolved verification gates, and never bypass required release, publication, security or approval checks. Mixed tasks retain their acceptance verification; do not mark them complete without evidence."
+    "Use local headless VS Code acceptance as the sole implementation closure environment, including for UAT and production-related functionality. Live UAT, live external-provider testing, production confirmation, deployment, remote CI completion and actual release publication are not required for backlog closure. Exercise those behaviors using isolated representative fixtures and simulated provider outcomes. This changes implementation closure only; never weaken real application authorization, security, approval, publication or release safeguards.",
+    "Use an actual local VS Code extension host, isolated user-data/extensions/workspace paths and Linux Xvfb where needed; activate ATGV and execute named task-specific assertions through the affected extension-host/webview workflow. Use local SQLite, filesystem, Git and browser tooling as applicable and mock external services at their boundaries. Plain Node tests, static checks, packaging, activation-only smoke checks, zero tests and skipped or failing required cases cannot establish closure.",
+    "Record the task ID, Malaysia completion date, exact tested source identity, VS Code version, command, named test cases and pass/fail/skip counts in the closure commit or source-only history. No credentials, raw sensitive logs or production data. If required local tooling or test coverage is missing, keep the task open and record the blocker.",
+    "Interpret all historical references to live, authorized, real provider, human approval, CI, platform and production verification as local isolated acceptance scenarios for backlog closure. Preserve the intended behaviors and negative security cases; do not claim actual external or production success from fixtures."
   ],
   "sourceNotes": [
     "Existing .memory/ATGV-UIUX-IMPLEMENTATION.md tracker has no fully verified items at baseline; its bounded-recovery implementation is retained only as verification work.",
@@ -42,7 +45,8 @@
     "2026-12-03: Phase 1 incremental local-first improvement: explicit offline ownership reads (including forced refresh) use cached state, scheduled ownership/AI work avoids offline networking, and online ownership refresh skips the redundant reconciliation fetch when no pending actions exist. Targeted JavaScript checks passed; full cross-platform and live request-count validation remain open.",
     "2026-12-03: Reconciled all 108 implementation checklist actions into existing task ownership and nine new nonduplicative work packages. Preserved existing acceptance gates, stable IDs and dependencies. Priority-aware dependency order selects ready work first; explicit standalone verification and UAT exclusions affect the implementation work view, not mandatory acceptance or release gates. No implementation completion claimed. Latest automatic BA policy supersedes the obsolete discovery-input requirement.",
     "2026-12-03: Added standalone Ubuntu/Debian installation script scripts/install-atgv-linux.sh with a build-only mode and optional unprivileged desktop testing tools. The release shell explicitly leaves optional VS Code runtime tests disabled; core build, issue-repair and pre-version validation gates remain unchanged. Installation and a real desktop runtime test harness remain separate; no task marked complete.",
-    "2026-12-04: Added 18 dedicated Library personas and extension activated-snapshot loading with built-in fallback, independent BA persona integration, normalized generated task role fallback to PM, version-3 independent plans preserving v2 publication hashes, and verified-scope historical PM fallback for unassigned/unstarted/unlabeled tasks. Added source-level regression tests; execution and live verification remain pending. The 72-item upload checklist is owned by existing work packages and BA-READINESS-001; no unverified task is removed."
+    "2026-12-04: Added 18 dedicated Library personas and extension activated-snapshot loading with built-in fallback, independent BA persona integration, normalized generated task role fallback to PM, version-3 independent plans preserving v2 publication hashes, and verified-scope historical PM fallback for unassigned/unstarted/unlabeled tasks. Added source-level regression tests; execution and live verification remain pending. The 72-item upload checklist is owned by existing work packages and BA-READINESS-001; no unverified task is removed.",
+    "2026-12-04: User-authorized closure policy is task-specific local headless VS Code acceptance only; no live UAT or production confirmation is required. Historical source notes remain evidence, not closure requirements. Local fixture tests must still enforce all actual runtime security/approval/release safeguards. Existing installer provides tooling but task-specific runner and closure integration are outstanding (HEADLESS-001). No previous item is marked complete by this policy change."
   ],
   "tasks": [
     {
@@ -52,9 +56,9 @@
       "title": "Verify publisher/build repairs on current main and resolve remaining failures",
       "status": "verification_pending",
       "acceptance": [
-        "Run the actual controlled Jira publisher test and complete current-main CI; only repair reproducible remaining failures. The fixture repair is already committed; do not repeat it.",
-        "Issue #176 is closed; reconcile still-open #165 against fresh build evidence. Do not weaken tests or numbering protection.",
-        "Verify server routine package-only runs, offline --check, weekday full regression before set-version.js, failure blocking version changes, and published release notes reflecting actual coverage. Preserve issue repair regression proof."
+        "Run the controlled local Jira publisher regression and headless VS Code acceptance on current source; only repair reproducible remaining failures. The fixture repair is already committed; do not repeat it.",
+        "Issue #176 is closed; reconcile #165 against local build evidence. Do not weaken tests or numbering protection.",
+        "Verify routine package-only runs, offline --check, weekday full regression before set-version.js, failure blocking version changes, and release-note coverage with isolated local fixtures. Preserve issue repair regression proof."
       ],
       "dependsOn": [],
       "sources": [
@@ -63,6 +67,24 @@
         "https://github.com/aidilazharo/aiatech-assist/issues/165",
         "https://github.com/aidilazharo/aiatech-assist/commit/868d2f80e1b5bdfded7ff6eaae572a20480e093c",
         "https://github.com/aidilazharo/aiatech-assist/commit/3a79a9988232c10e033f404717ead5898ecee446"
+      ]
+    },
+    {
+      "id": "HEADLESS-001",
+      "priority": "P0",
+      "area": "quality",
+      "title": "Implement local headless VS Code task acceptance runner and closure evidence",
+      "status": "pending",
+      "acceptance": [
+        "Reuse VS Code, Xvfb and @vscode/test-electron tooling from scripts/install-atgv-linux.sh; launch an actual isolated extension host with disposable workspace and local fixtures. Verify activation and task-specific host/webview assertions without production credentials.",
+        "Provide a repeatable per-task command, real test results with nonzero executed cases and no required skips, exact candidate source identity, VS Code version and sanitized evidence. Fail closed when tooling, coverage or tests fail.",
+        "Integrate evidence-based closure into backlog processing, removing only verified task IDs and satisfied dependencies in the same change; record Malaysia completion date and preserve Git history. Self-test successful and rejected closure scenarios in local headless VS Code."
+      ],
+      "dependsOn": [],
+      "sources": [
+        "scripts/install-atgv-linux.sh",
+        "scripts/build-atgv-release.sh",
+        ".memory/regression-testing.json"
       ]
     },
     {
@@ -156,9 +178,9 @@
       "title": "Verify shared numbering cutover and reservation integration",
       "status": "verification_pending",
       "acceptance": [
-        "Existing administrator setup and reservation code must be tested in authorized environment.",
-        "Verify canonical registry, historical floor, all publishing clients upgraded, common space and no in-flight legacy publications.",
-        "Do not create/reset production registry without authorized admin cutover."
+        "Test existing administrator setup and reservation code with isolated local provider fixtures.",
+        "Verify canonical registry, historical floor, client upgrades, common space and in-flight legacy publication behavior with local scenarios.",
+        "Verify unauthorized registry creation/reset is rejected; never mutate production as a test."
       ],
       "dependsOn": [
         "BUILD-001",
@@ -309,7 +331,7 @@
       "id": "BR-005",
       "priority": "P0",
       "area": "BA/Jira",
-      "title": "Recover partial or ambiguous live Jira publication",
+      "title": "Recover partial or ambiguous Jira publication",
       "status": "pending",
       "acceptance": [
         "Reconcile uncertain writes against independently verified remote identity, parent, content and durable attempt evidence; never retry solely on empty search.",
@@ -540,7 +562,7 @@
       "id": "UXDEV-004",
       "priority": "P0",
       "area": "ux-developer",
-      "title": "Deterministic route integration and live API provider verification",
+      "title": "Deterministic route integration and local API provider verification",
       "status": "pending",
       "acceptance": [
         "Discover the real frontend entry and route; integrate the approved component using supported framework-specific transforms rather than independently regenerating its layout.",
@@ -636,7 +658,7 @@
       "title": "Verify expanded SQLite offline paths on all platforms",
       "status": "pending",
       "acceptance": [
-        "Run full CI, VSIX verification, offline/reconnect and account-switch regressions; validate stale-cache controls and incomplete response handling."
+        "Run local relevant regression and VSIX checks, including headless VS Code offline/reconnect and account switch; validate stale cache controls and incomplete responses. Use local platform fixtures where other operating systems are unavailable."
       ],
       "dependsOn": [],
       "sources": []
@@ -724,11 +746,11 @@
       "id": "BR-009",
       "priority": "P0",
       "area": "quality",
-      "title": "Validate live multi-user independent BR lifecycle",
+      "title": "Validate local headless multi-user independent BR lifecycle",
       "status": "verification_pending",
       "acceptance": [
-        "Use separate authorized Atlassian accounts in a test project; verify multiple personal BRs, transfer accept/reject, archive, publication and cross-machine conflict/recovery.",
-        "Verify the responsive saved BR list and far-right delete icon at narrow and wide webview widths; test live Confluence owner-only archive, restore, stale revision and cancellation across multiple accounts. No published Jira or source attachment deletion."
+        "Use separate simulated Atlassian identities and a disposable test workspace in headless VS Code; verify personal BRs, transfer accept/reject, archive, publication and cross-machine conflict/recovery scenarios.",
+        "Verify responsive saved BR list and delete icon, owner-only archive, restore, stale revisions and cancellation with fixture accounts. No published Jira or source attachment deletion in actual environments."
       ],
       "dependsOn": [
         "BR-004",
@@ -967,7 +989,7 @@
       "id": "BR-ORDER-001",
       "priority": "P1",
       "area": "Jira cross-role BR sequencing",
-      "title": "Verify dependency-based parallel BR execution across real Jira projects",
+      "title": "Verify dependency-based parallel BR execution using local Jira fixtures",
       "status": "verification_pending",
       "acceptance": [
         "Verify live BA-approved migration and dependency-label publication/readback, native blocking links, independent BR parallel execution, cross-BR dependency inheritance, reopened prerequisites and concurrent users.",
@@ -1451,7 +1473,7 @@
       "title": "Full regression suite",
       "status": "pending",
       "acceptance": [
-        "Run full suite on final integrated code and relevant platforms; no failures or unexplained skips."
+        "Run the full relevant regression suite and local headless VS Code acceptance on final integrated source; no failures or unexplained skips. Use isolated fixtures for external systems."
       ],
       "dependsOn": [
         "BUILD-001",
@@ -1470,11 +1492,11 @@
       "id": "UI-39",
       "priority": "P4",
       "area": "quality",
-      "title": "Live Cat Name CRUD E2E with screenshots",
+      "title": "Local headless Cat Name CRUD E2E with screenshots",
       "status": "pending",
       "acceptance": [
-        "Execute authorized live Cat Name CRUD SDLC E2E with screenshots, separate accounts, republish and recovery.",
-        "Verify same approved Designer and Developer interface in the actual project shell, live CRUD behavior, responsive screenshot parity and reapproval after a material change."
+        "Execute local headless Cat Name CRUD SDLC end-to-end tests with screenshots, isolated test accounts, mocked providers, republish and recovery.",
+        "Verify same approved Designer and Developer interface in the local project shell, functional CRUD, responsive screenshot parity and simulated reapproval after material changes."
       ],
       "dependsOn": [
         "BR-009",
@@ -1491,10 +1513,10 @@
       "id": "UI-40",
       "priority": "P4",
       "area": "release",
-      "title": "Build/verify VSIX and authorized release",
+      "title": "Build and verify local VSIX and release workflow",
       "status": "pending",
       "acceptance": [
-        "Verify VSIX, source artifacts and checksum for exact tested commit; scheduled authorized release only."
+        "Build and verify local VSIX, source artifacts and checksums for the exact tested source; exercise release workflow safeguards with simulated publication results. Actual remote publication and production confirmation are not required for implementation closure."
       ],
       "dependsOn": [
         "UI-38",
