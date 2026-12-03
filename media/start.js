@@ -4337,6 +4337,62 @@ function developerEligibleBRs(register,assigned){
  const ids=new Set((assigned||[]).filter(item=>(item.mine||item.unassigned&&item.completionBlocked===false)&&item.taskRole==='software-developer'&&!item.brRoot&&item.roleMappingVerified!==false).map(item=>item.brId));
  return (register?.brs||[]).filter(br=>ids.has(br.id)&&br.approvedContent&&br.approvedRevision&&((assigned||[]).some(item=>item.brId===br.id&&(item.mine||item.unassigned&&item.completionBlocked===false)&&item.taskRole==='software-developer'&&item.publishedApproval&&item.publishedSnapshotReady&&item.roleMappingVerified)||br.status==='approved'&&!br.needsRefresh&&!br.externalReviewRequired&&!br.roleReviewRequired&&!br.dependencyReviewRequired));
 }
+// Readiness is a project-wide, verified UI/UX task fact, not developer ownership.
+function developerBrUxReady(root,rows,incomplete){
+ const scope=root?.roleScopes?.['ux-designer'];
+ if(incomplete||!root?.brRoot||!scope?.count||!Array.isArray(scope.keys)||scope.keys.length!==scope.count||new Set(scope.keys).size!==scope.count)return false;
+ const tasks=roleTaskScope(root,'ux-designer',rows);
+ return tasks.length===scope.count&&tasks.every(task=>task.brId===root.brId&&task.taskRole==='ux-designer'&&task.roleMappingVerified===true&&task.publishedSnapshotReady===true&&uxTicketState(task)==='Completed');
+}
+// Keep the native select as the source of truth; use a rich popover for per-option text styling.
+function renderDeveloperBrRichPicker(select){
+ if(typeof HTMLElement.prototype.showPopover!=='function')return;
+ const row=select.parentElement;
+ let trigger=row.querySelector('.developer-br-rich-trigger'),list=row.querySelector('.developer-br-rich-list');
+ const createLabel=option=>{
+  const title=document.createElement('span');title.className='developer-br-rich-name';title.textContent=option?.textContent||'';
+  const result=[title];
+  if(option?.dataset.uxReady==='true'){
+   const ready=document.createElement('span');ready.className='developer-br-ux-ready';ready.textContent='UI/UX Ready';result.push(ready);
+  }
+  return result;
+ };
+ if(!trigger){
+  trigger=document.createElement('button');trigger.type='button';trigger.className='developer-br-rich-trigger';trigger.setAttribute('aria-haspopup','listbox');trigger.setAttribute('aria-expanded','false');trigger.setAttribute('aria-controls','developerBrRichList');
+  list=document.createElement('div');list.id='developerBrRichList';list.className='developer-br-rich-list';list.setAttribute('popover','auto');list.setAttribute('role','listbox');list.setAttribute('aria-label','Select an approved Business Requirement');
+  row.append(trigger,list);row.classList.add('developer-br-rich-picker');
+  const options=()=>Array.from(list.querySelectorAll('button:not(:disabled)'));
+  const open=()=>{
+   if(trigger.disabled)return;
+   if(list.matches(':popover-open')){list.hidePopover();return;}
+   const rect=trigger.getBoundingClientRect(),below=window.innerHeight-rect.bottom-8,above=rect.top-8,up=below<180&&above>below;
+   list.style.left=rect.left+'px';list.style.width=rect.width+'px';list.style.maxHeight=Math.max(60,Math.min(320,up?above:below))+'px';
+   list.style.top=up?'auto':rect.bottom+4+'px';list.style.bottom=up?window.innerHeight-rect.top+4+'px':'auto';
+   list.showPopover();(options().find(item=>item.getAttribute('aria-selected')==='true')||options()[0])?.focus();
+  };
+  trigger.addEventListener('click',open);
+  trigger.addEventListener('keydown',event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();if(!list.matches(':popover-open'))open();}});
+  list.addEventListener('toggle',()=>{trigger.setAttribute('aria-expanded',String(list.matches(':popover-open')));});
+  list.addEventListener('keydown',event=>{
+   const items=options(),index=items.indexOf(document.activeElement);
+   if(event.key==='Escape'){event.preventDefault();list.hidePopover();trigger.focus();return;}
+   if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
+   event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?items.length-1:event.key==='ArrowDown'?Math.min(index+1,items.length-1):Math.max(index-1,0);items[next]?.focus();
+  });
+  new MutationObserver(()=>{trigger.disabled=select.disabled;if(select.disabled&&list.matches(':popover-open'))list.hidePopover();}).observe(select,{attributes:true,attributeFilter:['disabled']});
+ }
+ if(list.matches(':popover-open'))list.hidePopover();
+ const current=select.selectedOptions[0];
+ trigger.replaceChildren(...createLabel(current));trigger.disabled=select.disabled;
+ trigger.setAttribute('aria-label','Select an approved Business Requirement: '+(current?.textContent||'')+(current?.dataset.uxReady==='true'?' · UI/UX Ready':''));
+ const status=$('developerBrChangeBadge');
+ if(status&&!status.classList.contains('hidden')&&status.textContent){const badge=status.cloneNode(true);badge.removeAttribute('id');trigger.append(badge);}
+ list.replaceChildren();
+ for(const option of select.options){
+  const item=document.createElement('button');item.type='button';item.className='developer-br-rich-option';item.setAttribute('role','option');item.setAttribute('aria-selected',String(option.selected));item.tabIndex=-1;item.disabled=option.disabled;
+  item.append(...createLabel(option));item.addEventListener('click',()=>{if(select.disabled)return;list.hidePopover();select.value=option.value;trigger.focus();select.dispatchEvent(new Event('change',{bubbles:true}));});list.append(item);
+ }
+}
 function renderDeveloperBrChoices(){
  const select=$('developerBrSelect');if(!select)return;
  if(developerBrProjectId!==activeId){developerBrProjectId=activeId;developerBrSelected='';resetDeveloperBr();}
@@ -4353,6 +4409,9 @@ function renderDeveloperBrChoices(){
  for(const br of eligible){
   const status=developerBrStatusOf(br),option=document.createElement('option');option.value=br.id;
   option.textContent=br.id+' · '+String(br.approvedContent?.title||br.title||'Untitled requirement').replace(/^BR-\d+\s*(?:[·:–—-]\s*)?/i,'');
+  const root=roots.find(row=>row.brId===br.id);
+  option.dataset.uxReady=String(developerBrUxReady(root,roleJiraItems,roleJiraIncomplete||!currentInventory));
+  if(option.dataset.uxReady==='true'&&typeof HTMLElement.prototype.showPopover!=='function')option.textContent+=' · UI/UX Ready';
   option.disabled=false;select.append(option);
  }
  developerBrSelected=eligible.some(br=>br.id===previous)?previous:'';
@@ -4365,6 +4424,7 @@ function renderDeveloperBrChoices(){
  syncDeveloperBrJira();renderDeveloperBrAssignment();renderDeveloperBrStages();
  renderRoleTaskPrerequisites('software-developer',developerBrSelected,roleJiraItems);
  renderSharedBrProgress('developerBrOverallProgress',roleJiraItems.find(row=>row.brRoot&&row.brId===developerBrSelected),roleJiraItems,roleJiraIncomplete||!currentInventory);
+ renderDeveloperBrRichPicker(select);
 }
 $('developerBrSelect').addEventListener('change',()=>{
  if(developerBrBusy)return;

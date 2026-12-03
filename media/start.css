@@ -3703,3 +3703,13 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 .atgv-datatable .atgv-datatable-table td[data-column-key]{white-space:normal;overflow-wrap:break-word;word-break:normal}
 .atgv-datatable .atgv-datatable-table td[data-column-key]:is([data-column-key="key"],[data-column-key="type"],[data-column-key="completionOrder"],[data-column-key="priority"],[data-column-key="status"]){white-space:nowrap}
 .atgv-datatable .atgv-datatable-scroll{max-width:100%;min-width:0;overflow-x:auto}
+
+/* Rich Developer BR selector: preserve the native control as fallback and show readiness inline. */
+#workView .developer-br-rich-picker>select,#workView .developer-br-rich-picker>.developer-br-selected-label{display:none!important}
+#workView .developer-br-rich-picker:after{z-index:1;right:12px}
+#workView .developer-br-rich-picker .developer-br-rich-trigger{display:flex;align-items:center;justify-content:flex-start;gap:6px;width:100%;min-width:0;min-height:36px;padding:6px 28px 6px 9px;border:1px solid var(--vscode-dropdown-border,var(--atgv-line));border-radius:6px;background:var(--vscode-dropdown-background,#38393e);color:var(--vscode-dropdown-foreground,#f4f4f5);font:inherit;font-size:13px;text-align:left}
+#workView .developer-br-rich-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:0 1 auto}
+#workView .developer-br-ux-ready{color:var(--vscode-testing-iconPassed,#43b96b);font-size:12px;font-weight:600;white-space:nowrap;flex:none}
+#workView .developer-br-rich-list{position:fixed;inset:auto;margin:0;box-sizing:border-box;overflow:auto;padding:4px;border:1px solid var(--vscode-dropdown-border,var(--atgv-line));border-radius:6px;background:var(--vscode-dropdown-background,#38393e);color:var(--vscode-dropdown-foreground,#f4f4f5);box-shadow:0 6px 20px #0005}
+#workView .developer-br-rich-list .developer-br-rich-option{display:flex;align-items:center;justify-content:flex-start;gap:6px;width:100%;min-width:0;padding:7px 9px;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;font-size:13px;text-align:left}
+#workView .developer-br-rich-list .developer-br-rich-option:is(:hover,:focus-visible,[aria-selected="true"]){background:var(--vscode-list-hoverBackground,#45464c);outline-offset:-2px}
