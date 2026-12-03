@@ -31,14 +31,34 @@ test('solution architect approval records the saved revision without publishing 
  assert.match(code,/No GitHub push or merge will occur/);
  assert.doesNotMatch(code,/publishApprovedStack|remotePushed!==true/);
 });
-test('UI/UX uses one Generate & Publish UI/UX Code action for the full validated handoff',()=>{
- assert.match(h,/id="uxPublishFrontend"[^>]*>Generate &amp; Publish UI\/UX Code<\/button>/);
- assert.doesNotMatch(h,/id="uxGenerateFrontend"/);
- assert.match(web,/send\('uxPublishFrontend'/);
- assert.doesNotMatch(web,/send\('uxGenerateFrontend'/);
- assert.match(h,/case 'uxPublishFrontend':/);
- assert.match(h,/require\('\.\/ux-frontend-code'\)\.generate\(record,record\.sourceStoryKey\)/);
- assert.match(h,/publishDesign\(\{root,storyKey:output\.storyKey/);
- assert.match(h,/uxFrontendPublishCancelled/);
- assert.match(h,/type:'uxFrontendPublished',projectId,key/);
+test('UI/UX approval saves the reviewed revision for Developer Pre-development',()=>{
+ assert.equal([...h.matchAll(/<button\b[^>]*\bid="uxApproveDesign"[^>]*>Approve UI\/UX<\/button>/g)].length,1);
+ assert.ok(!/id="ux(?:Generate|Publish)Frontend"/.test(h),'Legacy frontend controls must stay retired');
+ assert.ok(!/send\('ux(?:Generate|Publish)Frontend'/.test(web),'Legacy frontend commands must stay retired');
+ assert.ok(!/case 'uxPublishFrontend':/.test(h),'The retired publication command must stay unavailable');
+
+ const click=web.indexOf("$('uxApproveDesign').addEventListener('click'");
+ const nextClick=web.indexOf("$('uxRejectDesign').addEventListener('click'",click);
+ assert.ok(click>=0&&nextClick>click,'Locate the UI/UX approval click handler');
+ assert.match(web.slice(click,nextClick),/send\('uxPipelineDecide',\{key:uxSelectedKey,decision:'approved',expectedRevision:uxPipeline\.revision\}\)/);
+
+ const start=h.indexOf("case 'uxPipelineDecide':{");
+ const end=h.indexOf("case 'uxPipelineDelete':{",start);
+ assert.ok(start>=0&&end>start,'Locate the UI/UX review handler');
+ const review=h.slice(start,end);
+ const revisionGuard=review.indexOf("if(current.revision!==String(msg.expectedRevision||''))throw");
+ const recordDecision=review.indexOf('const result=await uxDesignPipeline.decide(aiRoot(),key,decision,msg.expectedRevision,');
+ const savePrototype=review.indexOf("await require('./project-predevelopment-output').savePrototype(aiRoot(),result);");
+ assert.ok(revisionGuard>=0&&recordDecision>revisionGuard&&savePrototype>recordDecision,'Verify the revision, record the decision, then save the reviewed prototype');
+ assert.match(review,/if\(decision==='approved'\)\{\s*if\(result\.sourceBrId\)\{\s*try\{await sharedUXStore\(projectId,config,token\)\.write\(shared\.binding\(roleRegister,result\.sourceBrId\),shared\.payload\(result,/);
+ assert.match(review,/type:'uxPipelineLoaded',projectId:activeProject\.id,key,value:result,reviewed:true/);
+ assert.doesNotMatch(review,/publishDesign\(/);
+
+ const previewStart=h.indexOf('async function runDeveloperDraftPreview(');
+ const previewEnd=h.indexOf('async function runDeveloperBrAutomation(',previewStart);
+ assert.ok(previewStart>=0&&previewEnd>previewStart,'Locate Developer Pre-development');
+ const preview=h.slice(previewStart,previewEnd);
+ assert.match(preview,/draft\.requireApprovedHandoff\(handoff\)/);
+ assert.match(preview,/preOutput\.begin\(outputRoot,brId,br\.approvedRevision,handoff,/);
+ assert.match(preview,/sharedUi\.prepare\(run\.worktree,handoff,frontendRoots,output\.sources\)/);
 });
