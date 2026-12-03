@@ -15,8 +15,10 @@ function prepare(state,{validateArchived=false}={}){
  // The approved flag is used ONLY in this temporary projection to reuse
  // the legacy hierarchy builder. It does not approve or mutate the BR.
  const roots=new Map(state.requirements.map(r=>[r.id,r]));
- const items=workflow.flattenApproved(rows,{expandedUX:state.jiraRoleCoverageVersion===2}).map(item=>{
+ const items=workflow.flattenApproved(rows,{expandedUX:state.jiraRoleCoverageVersion>=2}).map(item=>{
   const root=[...roots.keys()].find(id=>item.path===id||item.path.startsWith(id+'/'));
+  // Version 3 applies PM triage only to new plans; preserve prior publication fingerprints.
+  if(state.jiraRoleCoverageVersion===3&&item.kind==='Task'&&!item.roleId&&!item.roleLabel)item={...item,roleId:'project-manager',roleLabel:'atgv-role-project-manager'};
   const jiraDetails=details.generalize(item,roots.get(root)||{},undefined,state.automaticGeneralization===true);
   return {...item,action:'create',jiraDetails,marker:'atgv-'+hash([state.projectId,item.path]).slice(0,24)};
  });
