@@ -10,7 +10,7 @@
 # Verified local packages live in each checkout's release/local/; official tracked release files stay untouched.
 # Success: save verified packages locally and publish immutable GitHub releases from this script only.
 # Failure: one Codex repair, push verified source only, then exit. Keep the script outside both checkouts.
-# Routine same-base revisions skip ALL regression suites; package/identity checks remain mandatory.
+# Routine same-base revisions skip full regression suites; design, package and identity checks remain mandatory.
 # Before a weekday base-version increment, run the complete Extension and Library test gates.
 # A failed full test blocks the increment; verified issue repairs still require regression evidence.
 # Never stash or force-push.
@@ -228,6 +228,43 @@ with tempfile.TemporaryDirectory() as folder:
     assert advance(source_sha,fake_test)==new_sha
     assert events.index(('FULL_TEST',)) < events.index(('node','scripts/set-version.js')) < events.index(('git','push','origin','main'))
 print("Weekday version gate mocked scenarios: PASS")
+
+# Exercise the real mandatory design gate without executing Node or changing files.
+design_calls = []
+design_messages = []
+design_env = {'TEST_TIMEOUT': 30, 'log': design_messages.append}
+design_env['build_cmd'] = lambda *args, **kwargs: design_calls.append(args)
+for node in tree.body:
+    if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id in {'DESIGN_TESTS', 'DESIGN_REPAIR_PATHS'} for t in node.targets):
+        exec(compile(ast.Module(body=[node], type_ignores=[]), '<design-constants>', 'exec'), design_env)
+    if isinstance(node, ast.FunctionDef) and node.name == 'design_consistency_gate':
+        exec(compile(ast.Module(body=[node], type_ignores=[]), '<design-gate>', 'exec'), design_env)
+design_env['design_consistency_gate']()
+assert design_calls == [('node', 'scripts/generate-ui-theme.js', '--check'),
+    ('node', '--require', './test/local-network-only.js', '--test', *design_env['DESIGN_TESTS'])]
+assert any('DESIGN_AUDIT_PASS' in m for m in design_messages)
+for failure_at in (1, 2):
+    design_calls.clear()
+    design_messages.clear()
+    def reject_design(*args, **kwargs):
+        design_calls.append(args)
+        if len(design_calls) == failure_at:
+            raise RuntimeError('design check failed')
+    design_env['build_cmd'] = reject_design
+    try:
+        design_env['design_consistency_gate']()
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError('Failed design gate was accepted')
+    assert len(design_calls) == failure_at
+    assert not any('DESIGN_AUDIT_PASS' in m for m in design_messages)
+assert not set(design_env['DESIGN_TESTS']) & design_env['DESIGN_REPAIR_PATHS']
+assert 'scripts/build-atgv-release.sh' not in design_env['DESIGN_REPAIR_PATHS']
+assert 'design-system/atgv-ui-theme.json' not in design_env['DESIGN_REPAIR_PATHS']
+assert 'repair_once(REPO,EXT,ext_source,pkg,failure=e,design=True)' in body
+assert body.index("log('DESIGN_AUDIT_FAILED:") < body.index('ext_source=advance_weekday(')
+print("Mandatory design gate and fail-closed repair scope: PASS")
 CHECK_PY
     exit 0
 fi
@@ -1132,7 +1169,7 @@ def build_extension(pkg, full_tests=True, prepared=False):
     if full_tests:
         full_extension_tests()
     else:
-        log('SKIP_TESTS: Extension regression, SDK smoke and unit suites skipped; package verification remains mandatory.')
+        log('SKIP_TESTS: Full extension regression, SDK smoke and unit suites skipped; design and package verification remain mandatory.')
     tmp=logfile('attempt-01.log')
     try:
         build_cmd('npm','run','package',timeout=TEST_TIMEOUT,env=dict(ENV,ATGV_TEST_FAIL_FAST='1',TMPDIR=str(RUN),ATGV_VSIX_OUTPUT_DIR=str(RUN)))
