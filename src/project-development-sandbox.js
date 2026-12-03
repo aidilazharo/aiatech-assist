@@ -113,7 +113,7 @@ async function rebuildPrototype(root,repository,approval,{check=()=>{},onProgres
  await git(repo.root,'cat-file','-e',approval.sha+'^{commit}');
  const recovery=require('./architect-startup-recovery');
  const base=await ensure(root),output=path.join(base,'output');
- check();await checkPath(root,app);
+ check();await checkPath(root,path.join(app,'.atgv-recovery-path-check'));
  let backup='';
  if(await stat(app)){
   const actual=await developer.repository(app).catch(()=>null);
@@ -123,7 +123,7 @@ async function rebuildPrototype(root,repository,approval,{check=()=>{},onProgres
   await onProgress('Failed prototype removed from active output; backup: '+backup);
  }
  const archive=path.join(base,'private','sa-recovery','prototype-evidence-'+crypto.randomUUID());
- await checkPath(root,archive);await fs.mkdir(archive,{recursive:true,mode:0o700});
+ await checkPath(root,path.join(archive,'.atgv-recovery-path-check'));await fs.mkdir(archive,{recursive:true,mode:0o700});
  for(const name of ['baseline.json','progress.json','release.json']){
   check();const file=path.join(output,name);await checkPath(root,file);const entry=await stat(file);
   if(entry){if(!entry.isFile()||entry.isSymbolicLink())throw Error('Unsafe prototype metadata.');await fs.rename(file,path.join(archive,name));}
