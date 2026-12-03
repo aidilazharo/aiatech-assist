@@ -44,6 +44,85 @@ function roleFor(item,old){
  // Legacy unlabelled tasks must have a canonical development mapping.
  return old&&/^(task|subtask|sub-task|sub task)$/i.test(old.row.kind||old.row.issueType)&&/^(task|subtask|sub-task|sub task)$/i.test(item.type)?'software-developer':'';
 }
+// Jira-only imports are independent of the ATGV publication marker. A BR
+// number is a display identifier, never sufficient approval or identity proof.
+const brNumber=value=>/^\s*(BR-[0-9]{1,8})(?:[:·.\-–—]|\s|$)/i.exec(String(value||''))?.[1]?.toUpperCase()||'';
+const normalizedBR=value=>/^BR-[0-9]{1,8}$/.test(String(value||''))?String(Number(String(value).slice(3))):'';
+const rejectedStatus=value=>/^(?:draft|rejected|retired|cancelled|canceled|withdrawn|won.t do|duplicate)$/i.test(clean(value));
+const approvedStatus=value=>/^(?:approved|accepted|published|ready for (?:development|implementation|design)|business approved|requirements approved)$/i.test(clean(value));
+const approvalLabel=value=>/^(?:atgv-br-approved|br-approved|business-requirement-approved)$/i.test(String(value||''));
+const baApprovalTitle=value=>/\b(?:approv(?:e|al|ed)|sign[ -]?off|accept(?:ance|ed)?)\b/i.test(clean(value))&&/\b(?:business requirements?|requirements?|BR|stakeholder)\b/i.test(clean(value));
+function jiraOnlyRoots({register,items,projectKey,independentRoots=[],previous={},verified=[]}){
+ const rows=items.filter(row=>row?.key?.startsWith(projectKey+'-')&&/^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/.test(row.key));
+ const byKey=new Map(rows.map(row=>[row.key,row])),children=new Map();
+ if(byKey.size!==rows.length)return [];
+ for(const row of rows)if(row.parentKey){if(!children.has(row.parentKey))children.set(row.parentKey,[]);children.get(row.parentKey).push(row);}
+ const allRoots=rows.filter(row=>isBrRootType(row.type)),numberCounts=new Map();
+ for(const row of allRoots){const n=normalizedBR(brNumber(row.summary));if(n)numberCounts.set(n,(numberCounts.get(n)||0)+1);}
+ const localMappings=[...Object.entries(register.synced||{}),...Object.entries(register.roleTaskMappings||{})];
+ const deleted=register.deletedRequirements||[],result=[];
+ for(const row of allRoots){
+  if(verified.some(root=>root.key===row.key)||row.brHidden||row.parentKey||!ID.test(String(row.id||'')))continue;
+  const id=brNumber(row.summary),number=normalizedBR(id);
+  if(!number||number==='0'||numberCounts.get(number)!==1)continue;
+  if(verified.some(root=>normalizedBR(root.id)===number))continue;
+  if(deleted.some(entry=>normalizedBR(entry.id)===number||entry.epicKey===row.key||entry.jiraKey===row.key))continue;
+  if((register.brs||[]).some(br=>normalizedBR(br.id)===number&&inactive.has(br.status)))continue;
+  const claims=localMappings.filter(([path,m])=>!path.includes('/')&&(normalizedBR(path)===number||m?.key===row.key));
+  if(claims.some(([path,m])=>path!==id||m?.key!==row.key||m.issueId&&String(m.issueId)!==String(row.id)))continue;
+  const shared=independentRoots.filter(entry=>normalizedBR(entry.id)===number||entry.key===row.key);
+  if(shared.length>1||shared.some(entry=>entry.id!==id||entry.key!==row.key))continue;
+  const prior=previous[row.key];
+  if(prior&&(prior.brId!==id||String(prior.issueId)!==String(row.id)))continue;
+  if(Object.values(previous).some(p=>p?.epic!==row.key&&normalizedBR(p?.brId)===number))continue;
+  const keys=[row.key],seen=new Set(keys);
+  for(let i=0;i<keys.length;i++)for(const child of children.get(keys[i])||[]){
+   if(seen.has(child.key)||isBrRootType(child.type))continue;
+   seen.add(child.key);keys.push(child.key);
+  }
+  if(keys.length<2||keys.some(key=>byKey.get(key)?.brHidden))continue;
+  if(localMappings.some(([path,m])=>seen.has(m?.key)&&path.split('/')[0]!==id))continue;
+  if(localMappings.some(([path,m])=>path.startsWith(id+'/')&&m?.key&&!seen.has(m.key)))continue;
+  // Native Jira parentage is required; contradictory legacy root labels or
+  // source-story links must never silently attach a task to the wrong BR.
+  if(keys.some(key=>{
+   const item=byKey.get(key);
+   return (item.labels||[]).some(label=>typeof label==='string'&&label.startsWith('atgv-br-root-')&&label.slice(13)!==row.key)||
+    !!item.sourceStoryKey&&!seen.has(item.sourceStoryKey);
+  }))continue;
+  const localBr=(register.brs||[]).find(br=>br.id===id);
+  const localPublished=claims.length===1&&ownership.publishedSnapshot(register,localBr);
+  const archived=(register.completedCycles||[]).some(cycle=>(cycle.requirements||[]).some(br=>br.id===id&&br.jiraKey===row.key&&br.approvedRevision&&br.approvedContent));
+  const journal=shared[0];
+  // A completed journal can establish approval without the root marker when
+  // at least one independently confirmed child marker still matches Jira.
+  const journalProof=journal&&(journal.members||[]).some(m=>seen.has(m.key)&&m.marker&&byKey.get(m.key)?.labels?.includes(m.marker));
+  const approval=localPublished?'local-approved-publication':archived?'archived-approved-publication':journalProof?'confirmed-journal-child':'';
+  const hasRole=keys.slice(1).some(key=>!!roleFor(byKey.get(key),null));
+  if(!hasRole)continue;
+  // Only queue plausible Jira-only candidates. The full direct reads below
+  // establish approval again, so cached status/labels cannot authorize work.
+  const baDone=keys.slice(1).some(key=>{const task=byKey.get(key);return roleFor(task,null)==='business-analyst'&&baApprovalTitle(task.summary)&&String(task.statusCategory||'').toLowerCase()==='done'&&!rejectedStatus(task.status)&&!rejectedStatus(task.resolution);});
+  if(!approval&&!approvedStatus(row.status)&&!(row.labels||[]).some(approvalLabel)&&!baDone)continue;
+  result.push({id,key:row.key,keys,source:'jira-only',approval,journal:journalProof?journal:null});
+ }
+ return result;
+}
+function discoverRoots(args){
+ const verified=publishedRoots(args.items,args.register,args);
+ return [...verified,...jiraOnlyRoots({...args,verified})];
+}
+function verifyJiraOnlyApproval(root,issues){
+ const epic=issues.find(issue=>issue.key===root.key),f=epic?.fields||{};
+ if(!epic||brNumber(f.summary)!==root.id||f.parent?.key||rejectedStatus(f.status?.name)||rejectedStatus(f.resolution?.name))throw Error('Jira-only BR identity or approval changed.');
+ if(root.approval==='local-approved-publication'||root.approval==='archived-approved-publication')return root.approval;
+ if(root.approval==='confirmed-journal-child'&&(root.journal?.members||[]).some(member=>issues.some(issue=>issue.key===member.key&&issue.fields?.labels?.includes(member.marker))))return root.approval;
+ if(approvedStatus(f.status?.name))return 'jira-approved-status';
+ if((f.labels||[]).some(approvalLabel))return 'jira-approval-label';
+ const approval=issues.find(issue=>issue.key!==root.key&&roleFor({type:issue.fields?.issuetype?.name,labels:issue.fields?.labels||[]},null)==='business-analyst'&&baApprovalTitle(issue.fields?.summary)&&String(issue.fields?.status?.statusCategory?.key||'').toLowerCase()==='done'&&!rejectedStatus(issue.fields?.status?.name)&&!rejectedStatus(issue.fields?.resolution?.name));
+ if(approval)return 'jira-ba-signoff:'+approval.key;
+ throw Error('Jira-only BR has no verified approval. Approve the Epic or complete its BA approval task.');
+}
 function makeSnapshot({root,register,items,issues,projectKey,previous,verifyMarker}){
  const base=(register.brs||[]).find(b=>b.id===root.id);
  if(inactive.has(base?.status)||register.deletedRequirements?.some(x=>x.id===root.id))throw Error('BR inactive.');
@@ -58,27 +137,30 @@ function makeSnapshot({root,register,items,issues,projectKey,previous,verifyMark
   mappings.set(row.key,{path,row});
  }
  const rows=[];
+ const jiraOnly=root.source==='jira-only';
+ const approvalEvidence=jiraOnly?verifyJiraOnlyApproval(root,issues):'';
  for(const key of root.keys){
   const item=byKey.get(key),issue=read.get(key),f=issue?.fields||{},old=mappings.get(key);
   if(!item||!issue||!ID.test(String(issue.id||''))||String(issue.id)!==String(item.id)||f.project?.key!==projectKey||
    clean(f.issuetype?.name).toLowerCase()!==clean(item.type).toLowerCase()||String(f.updated||'')!==String(item.updated||'')||
    String(f.parent?.key||'')!==String(item.parentKey||''))throw Error('Jira changed during snapshot read: '+key+'. Refresh again.');
   if(old&&(old.path.split('/')[0]!==root.id||old.row.issueId&&String(old.row.issueId)!==String(issue.id)||
-   old.row.marker&&!(f.labels||[]).includes(old.row.marker)))throw Error('Conflicting published identity: '+key);
+   old.row.marker&&!(f.labels||[]).includes(old.row.marker)&&!(jiraOnly&&key===root.key&&!(f.labels||[]).some(label=>/^atgv-[a-f0-9]{24}$/.test(label)))))throw Error('Conflicting published identity: '+key);
   if(key===root.key){
-   if(!isBrRootType(f.issuetype?.name)||!(old?.row?.marker?(f.labels||[]).includes(old.row.marker):verifyMarker(root.id,{...item,labels:f.labels||[]})))throw Error('Unverified published Epic.');
+   if(!isBrRootType(f.issuetype?.name)||!jiraOnly&&!(old?.row?.marker?(f.labels||[]).includes(old.row.marker):verifyMarker(root.id,{...item,labels:f.labels||[]})))throw Error('Unverified published Epic.');
   }else if(!members.has(item.parentKey)||isBrRootType(f.issuetype?.name))throw Error('Unverified Jira hierarchy: '+key);
+  if(jiraOnly&&((f.labels||[]).some(label=>typeof label==='string'&&label.startsWith('atgv-br-root-')&&label.slice(13)!==root.key)||item.sourceStoryKey&&!members.has(item.sourceStoryKey)))throw Error('Conflicting Jira BR hierarchy: '+key);
   const role=key===root.key?'':roleFor({...item,labels:f.labels||[]},old);
   const kind=key===root.key?'Epic':/^(feature)$/i.test(old?.row?.kind||item.type)?'Feature':/^(story|user story)$/i.test(old?.row?.kind||item.type)?'Story':(/^(task|subtask|sub-task|sub task)$/i.test(item.type)||roleFromType(item.type)&&!/^business requirements?$/i.test(item.type))?'Task':'Other';
   const taskRole=role&&['Feature','Story','Task'].includes(kind)?role:'';
-  const verifiedMarker=old?.row?.marker||(key===root.key?(f.labels||[]).find(label=>typeof label==='string'&&/^atgv-[a-f0-9]{24}$/.test(label)&&verifyMarker(root.id,{...item,labels:[label]})):'')||'';
+  const verifiedMarker=(old?.row?.marker&&(f.labels||[]).includes(old.row.marker)?old.row.marker:'')||(key===root.key?(f.labels||[]).find(label=>typeof label==='string'&&/^atgv-[a-f0-9]{24}$/.test(label)&&verifyMarker(root.id,{...item,labels:[label]})):'')||'';
   rows.push({key,id:String(issue.id),parentKey:item.parentKey||'',type:item.type,kind,roleId:taskRole,summary:clean(f.summary),description:plain(f.description),...checks(issue),marker:verifiedMarker,labels:[...(f.labels||[])].filter(x=>typeof x==='string').sort(),updated:String(f.updated||'')});
  }
  const epic=rows.find(x=>x.key===root.key);
  if(!epic||!epic.summary)throw Error('Published Epic has no readable summary.');
  // Stable semantic fingerprint excludes status, assignee and update timestamps.
  const semantic=rows.map(({updated,labels,...row})=>row).sort((a,b)=>a.key.localeCompare(b.key));
- const fingerprint=hash(semantic);
+ const fingerprint=hash(jiraOnly?{semantic,approvalEvidence}:semantic);
  const previousSame=previous?.fingerprint===fingerprint&&previous.issueId===epic.id;
  const revision=previousSame?previous.revision:Math.max(Number(previous?.revision||0)+1,Number(base?.approvedRevision||0)+1,...rows.map(row=>Date.parse(row.updated)||0),1);
  const map=new Map(rows.map(x=>[x.key,x]));
@@ -109,12 +191,12 @@ function makeSnapshot({root,register,items,issues,projectKey,previous,verifyMark
  const evidence=semantic.map(row=>({key:row.key,type:row.type,roleId:row.roleId,summary:row.summary,description:row.description,acceptanceCriteria:row.acceptanceCriteria,definitionOfDone:row.definitionOfDone,parentKey:row.parentKey}));
  const content={title:epic.summary.replace(new RegExp('^'+root.id+'\\s*[:·.\\-–—]?\\s*','i'),'')||epic.summary,objective:epic.description,scope:'',acceptanceCriteria:epic.acceptanceCriteria||'',features:[...features.values()]};
  const verifiedAt=new Date().toISOString();
- return {brId:root.id,epic:root.key,issueId:epic.id,fingerprint,revision,verifiedAt,publishedAt:previousSame?(previous.publishedAt||previous.verifiedAt):verifiedAt,content,evidence,synced};
+ return {brId:root.id,epic:root.key,issueId:epic.id,...(jiraOnly?{publicationSource:'jira-only',approvalEvidence}:{}),fingerprint,revision,verifiedAt,publishedAt:previousSame?(previous.publishedAt||previous.verifiedAt):verifiedAt,content,evidence,synced};
 }
 // A targeted repair must not infer publication from a BR-looking title or
 // accept a deleted, hidden, foreign-project or conflicting issue identity.
 async function recoverSelectedRoot({register,items,projectKey,verifyMarker,readIssue,previous,shouldContinue,targetEpic,independentRoots}){
- const originalRoots=publishedRoots(items,register,{projectKey,verifyMarker,independentRoots});
+ const originalRoots=discoverRoots({items,register,projectKey,verifyMarker,independentRoots,previous});
  const fail=reason=>({register,items,roots:originalRoots,warning:targetEpic+': '+reason});
  if(!/^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/.test(targetEpic)||!targetEpic.startsWith(projectKey+'-'))return fail('selected issue is outside the configured Jira project.');
  if(!shouldContinue())throw Error('Project changed during selected BR recovery.');
@@ -132,10 +214,10 @@ async function recoverSelectedRoot({register,items,projectKey,verifyMarker,readI
  if(!Array.isArray(f.labels)||!clean(f.updated)||!clean(f.summary))return fail('direct Jira issue is missing required publication metadata.');
  const old=items.find(row=>row.key===targetEpic);
  if(old?.id&&String(old.id)!==String(issue.id))return fail('Jira issue ID conflicts with the project inventory.');
- const direct={...old,key:targetEpic,id:String(issue.id),type:clean(f.issuetype.name),summary:clean(f.summary),labels:f.labels.filter(x=>typeof x==='string'),updated:String(f.updated),parentKey:String(f.parent?.key||''),assigneeId:String(f.assignee?.accountId||'')};
+ const direct={...old,key:targetEpic,id:String(issue.id),type:clean(f.issuetype.name),summary:clean(f.summary),labels:f.labels.filter(x=>typeof x==='string'),updated:String(f.updated),parentKey:String(f.parent?.key||''),assigneeId:String(f.assignee?.accountId||''),status:clean(f.status?.name),statusCategory:clean(f.status?.statusCategory?.key),resolution:clean(f.resolution?.name)};
  const refreshed=items.filter(row=>row.key!==targetEpic).concat(direct);
  let candidate=register;
- let roots=publishedRoots(refreshed,candidate,{projectKey,verifyMarker,independentRoots});
+ let roots=discoverRoots({items:refreshed,register:candidate,projectKey,verifyMarker,independentRoots,previous});
  if(!roots.some(root=>root.key===targetEpic)){
   // A renamed BR may have lost its display ID and local register mapping.
   // SQLite publication history is usable only with the same immutable Jira
@@ -150,14 +232,14 @@ async function recoverSelectedRoot({register,items,projectKey,verifyMarker,readI
    /^atgv-[a-f0-9]{24}$/.test(mapping.marker||'')&&direct.labels.includes(mapping.marker);
   if(priorValid&&!deleted&&!conflict){
    candidate={...register,synced:{...register.synced,[id]:{...mapping}}};
-   roots=publishedRoots(refreshed,candidate,{projectKey,verifyMarker,independentRoots});
+   roots=discoverRoots({items:refreshed,register:candidate,projectKey,verifyMarker,independentRoots,previous});
   }
  }
- if(!roots.some(root=>root.key===targetEpic))return fail('direct Jira issue is visible as '+direct.type+', but no verified publication identity matches its labels, local mapping or shared publication journal.');
+ if(!roots.some(root=>root.key===targetEpic))return fail('direct Jira issue is visible as '+direct.type+', but no verified publication identity or Jira approval evidence was found. Approve the Epic or complete its BA approval task; conflicting or deleted BRs cannot be recovered.');
  return {register:candidate,items:refreshed,roots,warning:''};
 }
 async function collect({register,items,projectKey,verifyMarker,readIssue,previous={},shouldContinue=()=>true,maxIssues=350,accountId='',targetEpic='',independentRoots=[]}){
- let roots=publishedRoots(items,register,{projectKey,verifyMarker,independentRoots});
+ let roots=discoverRoots({items,register,projectKey,verifyMarker,independentRoots,previous});
  const snapshots=[],warnings=[];
  // Search indexing can lag direct Jira reads. On explicit selection, refresh
  // the exact issue and recover only identities backed by a verified marker.
@@ -193,7 +275,7 @@ function project(register,snapshots){
  for(const s of snapshots){
   const source=(register.brs||[]).find(b=>b.id===s.brId)||{};
   if(inactive.has(source.status)||register.deletedRequirements?.some(x=>x.id===s.brId))continue;
-  next.brs.push({...source,id:s.brId,title:s.content.title,status:'approved',needsRefresh:false,externalReviewRequired:false,roleReviewRequired:false,dependencyReviewRequired:false,approvedContent:s.content,approvedRevision:s.revision,approvedAt:s.publishedAt||s.verifiedAt,livePublishedSnapshot:true,publishedJiraEvidence:s.evidence,publishedFingerprint:s.fingerprint});
+  next.brs.push({...source,id:s.brId,title:s.content.title,status:'approved',needsRefresh:false,externalReviewRequired:false,roleReviewRequired:false,dependencyReviewRequired:false,approvedContent:s.content,approvedRevision:s.revision,approvedAt:s.publishedAt||s.verifiedAt,livePublishedSnapshot:true,publicationSource:s.publicationSource||'atgv',jiraApprovalEvidence:s.approvalEvidence||'',publishedJiraEvidence:s.evidence,publishedFingerprint:s.fingerprint});
   Object.assign(next.synced,s.synced);
   next.baPublishedBRs[s.brId]=normalizedContent(s.content);
  }
