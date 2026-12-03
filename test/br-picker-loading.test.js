@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
-const css=fs.readFileSync(path.join(__dirname,'../media/start.css'),'utf8');
+const css=fs.readFileSync(path.join(__dirname,'../media/atgv-consistency.css'),'utf8');
 test('all role picker types display loading, stop on success or failure, and disable selection while waiting',()=>{
  const nodes=new Map();
  const node=()=>({dataset:{},attrs:{},disabled:false,value:'',textContent:'',classList:{toggle(k,v){this[k]=v;},contains(k){return !!this[k];}},setAttribute(k,v){this.attrs[k]=v;},removeAttribute(k){delete this.attrs[k];},replaceChildren(...children){this.children=children;}});
