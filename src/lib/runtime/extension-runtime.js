@@ -95,6 +95,7 @@ async function refreshPublishedRoleRegister(projectId,{config,token,register,ite
   independentRoots=independent.roots||[];independentWarnings=independent.warnings||[];hiddenKeys=new Set((independent.hidden||[]).map(item=>item.key));
  }catch(error){throw Error('Cannot verify shared BR visibility: '+String(error.message||error).slice(0,240));}
  if(activeProject?.id!==projectId)throw Error('Project changed during independent BR verification.');
+ if(targetEpic&&hiddenKeys.has(targetEpic))return {register:livePublishedBR.project(register,[]),warnings:[targetEpic+': this Business Requirement is hidden.'],independentRoots};
  const independentById=new Map(independentRoots.map(row=>[row.id,row]));
  const verifyMarker=(id,issue)=>{
   const independent=independentById.get(id);
@@ -151,9 +152,10 @@ async function refreshPublishedRoleRegister(projectId,{config,token,register,ite
   }catch(error){repairWarnings.push('Snapshot refresh deferred: '+String(error.message||error).slice(0,200));break;}
  }
  if(activeProject?.id!==projectId)throw Error('Project changed during published BR verification.');
- publishedMemory.set(memoryKey,{...previous,...Object.fromEntries(result.snapshots.map(s=>[s.epic,s]))});
- try{jiraLocalStore.publishedSnapshots(registry,projectId,{site,projectKey,snapshots:result.snapshots});}catch(error){report('Published BR SQLite save unavailable: '+error.message);}
- return {register:livePublishedBR.project(register,result.snapshots.filter(s=>!hiddenKeys.has(s.epic))),warnings:[...repairWarnings,...independentWarnings,...result.warnings],independentRoots};
+ const visibleSnapshots=result.snapshots.filter(s=>!hiddenKeys.has(s.epic)&&!Object.values(s.synced||{}).some(row=>hiddenKeys.has(row.key)));
+ publishedMemory.set(memoryKey,{...previous,...Object.fromEntries(visibleSnapshots.map(s=>[s.epic,s]))});
+ try{jiraLocalStore.publishedSnapshots(registry,projectId,{site,projectKey,snapshots:visibleSnapshots});}catch(error){report('Published BR SQLite save unavailable: '+error.message);}
+ return {register:livePublishedBR.project(register,visibleSnapshots),warnings:[...repairWarnings,...independentWarnings,...result.warnings],independentRoots};
 }
 async function currentPublishedRoleRegister(projectId,options={}){
  const result=await refreshPublishedRoleRegister(projectId,options);
