@@ -10986,10 +10986,15 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           await notify('Recovering project repository and output folders…');
           const root=await recoverArchitectProjectFolders(projectId,conf);check();
           const project=await resolveDeveloperProjectApproval(projectId);
-          const approval=require('../../architect-stack-approval').requireDeveloperApproval(project);
+          let approval=require('../../architect-stack-approval').requireDeveloperApproval(project);
           const repo=await developerGit.repository(root);
           if(!developerGit.matchesGithubRepo(repo.remote,conf.get('github.owner'),conf.get('github.repo')))throw Error('Configured repository identity differs.');
-          if(path.relative(approval.root,root)!=='')throw Error('Approved checkout location differs; recover the shared approval before running the prototype.');
+          if(path.relative(approval.root,root)!==''){
+            if(!approval.remoteBranch||await require('../../git-handoff-coordinator').remoteSha(root,approval.remoteBranch)!==approval.sha)
+              throw Error('Recovered repository cannot be matched to the approved remote revision.');
+            // Local preview only; do not rewrite persistent approval or publish a new one.
+            approval={...approval,root};
+          }
           try{await developerBR.runGit(root,'cat-file','-e',approval.sha+'^{commit}');}
           catch(error){
             if(!approval.remoteBranch||await require('../../git-handoff-coordinator').remoteSha(root,approval.remoteBranch)!==approval.sha)throw error;
