@@ -10982,7 +10982,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:false,message:'Prototype stopped.'}});break;
           }
           if(existing.running)throw Error('Stop the current ATGV-managed server before running the prototype.');
-          if(await uiWarning('Recover missing project files if required and execute the local prototype from artifacts/output/application? Existing source will be preserved. No Git push or approval will occur.',{modal:true},'Run Prototype')!=='Run Prototype')throw Error('Prototype startup cancelled.');
+          if(await uiWarning('Run the local prototype from artifacts/output/application? If startup fails, ATGV will move the failed application to a private backup and recreate it from the approved repository. Existing work will be backed up. No Git push or approval will occur.',{modal:true},'Run Prototype')!=='Run Prototype')throw Error('Prototype startup cancelled.');
           await notify('Recovering project repository and output folders…');
           const root=await recoverArchitectProjectFolders(projectId,conf);check();
           const project=await resolveDeveloperProjectApproval(projectId);
@@ -10995,16 +10995,18 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             if(!approval.remoteBranch||await require('../../git-handoff-coordinator').remoteSha(root,approval.remoteBranch)!==approval.sha)throw error;
             await developerBR.runGit(root,'fetch','--no-tags','origin','refs/heads/'+approval.remoteBranch);
           }
-          check();await sandbox.prepare(outputRoot,root,approval);
+          check();
           const run={projectId,worktree:app,branch:'',abort:new AbortController(),initial:false};
           const progress=async(_stage,message)=>{check();await notify(message);};
           const stop=async()=>{const live=developerGit.localLogs();if(live.running&&developerBRServer.insideWorktree(app,live.cwd))await developerGit.stopLocal();};
-          const proof=await sandbox.auditApplication({check,stop,onProgress:notify,
+          const proof=await require('../../architect-startup-recovery').retryOnce({check,onProgress:notify,
             launch:async()=>{
+              await sandbox.prepare(outputRoot,root,approval);
               if(!approvedCustomMock(project))await developerBR.attachDependencies(app,root,{onProgress:notify});
               return launchUntestedDraftServer(run,project,progress,check,{auditOnly:true});
             },
-            repair:()=>sandbox.recoverMissingStackFiles(outputRoot,root,approval,{check})});
+            recover:async()=>{await stop();check();await sandbox.rebuildPrototype(outputRoot,root,approval,{check,onProgress:notify});}
+          });
           check();await vscode.env.openExternal(vscode.Uri.parse(proof.url));
           await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:true,url:proof.url,message:'Prototype running from artifacts/output/application · '+proof.url+' · acceptance tests unverified.'}});
         }catch(error){
@@ -11019,7 +11021,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         architectServerOperationSerial++;
         requireOpened();architectErrorLogs.begin(activeProject.id,'server');let project=await registry.read(activeProject.id),prepared=project.techStackPrepared;
         if(!prepared||prepared.stackId!==project.techStackId)throw Error('Save the selected technology stack first.');
-        const root=await recoverArchitectProjectFolders(activeProject.id,effectiveConfig(activeProject));
+        const projectId=activeProject.id,conf=effectiveConfig(activeProject);
+        let root=await recoverArchitectProjectFolders(projectId,conf);
         if(path.relative(root,prepared.root)!=='')throw Error('The configured checkout differs from the saved stack repository.');
         const existing=developerGit.localLogs();
         const selected=await require('../../architect-server').status({root,stackId:project.techStackId});
@@ -11040,7 +11043,18 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           architectErrorLogs.append(activeProject.id,'server','Stage: '+note);
           await dashboard?.webview.postMessage({type:'architectStackProgress',projectId:activeProject.id,message:note});
         }
-        const result=await require('../../architect-server').start({root,stackId:project.techStackId,prepared,allowManagedHandoff:mustHandoff,openBrowser:url=>vscode.env.openExternal(vscode.Uri.parse(url))});
+        const server=require('../../architect-server');
+        const result=await require('../../architect-startup-recovery').retryOnce({
+          check:()=>{if(activeProject?.id!==projectId)throw Error('Project changed during server recovery.');},
+          onProgress:async message=>{architectErrorLogs.append(projectId,'server',message);await dashboard?.webview.postMessage({type:'architectStackProgress',projectId,message});},
+          launch:()=>server.start({root,stackId:project.techStackId,prepared,allowManagedHandoff:mustHandoff,openBrowser:url=>vscode.env.openExternal(vscode.Uri.parse(url))}),
+          recover:async()=>{
+            const live=developerGit.localLogs();
+            if(live.running&&developerBRServer.insideWorktree(root,live.cwd))await developerGit.stopLocal();
+            root=await recoverArchitectProjectFolders(projectId,conf,{refresh:true,onProgress:message=>recordStackActivity(projectId,'Run Server / recovery',message)});
+            if(path.relative(root,prepared.root)!=='')throw Error('Repository was recovered at a different location. Save Stack to verify the new checkout.');
+          }
+        });
         if(result.running!==true)throw Error('Run Server did not confirm a healthy running application. Approval remains disabled.');
         const healthyState=await require('../../architect-server').verify({root,stackId:project.techStackId});
         const verification=require('../../architect-server-verification').evidenceIfHealthy(project,healthyState);
