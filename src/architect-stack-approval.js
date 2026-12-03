@@ -41,13 +41,36 @@ function approval(project,repo,actor,at=new Date().toISOString()) {
   const tested=proof?.status==='tested'&&proof.stackId===stackId&&proof.sha===prepared.sha&&proof.root===prepared.root&&(proof.companionId||'')===companionId;
   return {status:'approved',stackId,companionId,root:repo.root,sha:repo.sha,approvedAt:at,approvedBy:String(actor).trim(),testStatus:tested?'tested':'unverified',serverStatus:serverVerified(project)?'verified':'unverified'};
 }
+// Approval belongs to the committed baseline, not to a running process or a Save button.
+function sameSavedRevision(project,repo,stackId=project?.techStackId,companionId=project?.techStackCompanionId||'') {
+  const p=project?.techStackPrepared;
+  if(!p?.root||!repo?.root||!p.branch||!p.sha||!/^[a-f0-9]{40}$/.test(p.sha))return false;
+  const path=require('node:path');
+  return project.techStackId===stackId&&(project.techStackCompanionId||'')===companionId&&
+    p.stackId===stackId&&(p.companionId||'')===companionId&&p.sha===repo.sha&&p.branch===repo.branch&&
+    path.relative(p.root,repo.root)==='';
+}
+function approvalProblem(project) {
+  const a=project?.techStackApproval,p=project?.techStackPrepared;
+  if(!project?.techStackId)return 'No technology stack selected.';
+  if(!a||a.status!=='approved')return 'No saved Developer handoff approval was found; Install & Run confirmation is not Developer approval.';
+  if(a.stackId!==project.techStackId||(a.companionId||'')!==(project.techStackCompanionId||''))return 'Approved stack selection differs from the current selection.';
+  if(!a.sha||!a.approvedBy)return 'Approval is missing the Git revision or Architect identity.';
+  if(project.techStackId==='custom'){
+    if(!p?.sha||p.sha!==a.sha||p.root!==a.root||p.branch!==a.branch)return 'Custom Stack prepared revision differs from the approval.';
+    if(p.remotePushed!==true||a.remoteVerified!==true||a.remoteSha!==p.sha||!a.remoteBranch)return 'Approved Custom Stack remote handoff is missing or differs from the saved SHA.';
+    if(!require('./architect-custom-handoff').matches(project))return 'Saved Custom Stack mock-preview evidence is missing or mismatched.';
+    return 'Custom Stack development-mock validation does not match the approved revision.';
+  }
+  return 'The saved approval is incomplete.';
+}
 function developerAllowed(project) {
   if(project?.techStackId==='custom')return require('./architect-custom-handoff').developerAllowed(project);
   const a=project?.techStackApproval;
   return !!(a?.status==='approved'&&a.stackId&&a.stackId===project?.techStackId&&(a.companionId||'')===(project?.techStackCompanionId||'')&&a.sha&&a.approvedBy);
 }
 function requireDeveloperApproval(project) {
-  if(!developerAllowed(project))throw Error('Solution Architect must approve the saved technology stack before developers can use it.');
+  if(!developerAllowed(project))throw Error('Solution Architect must approve the saved technology stack before developers can use it. '+approvalProblem(project));
   return project.techStackApproval;
 }
-module.exports={selection,evidence,serverVerified,requireServerVerification,approval,developerAllowed,requireDeveloperApproval};
+module.exports={selection,evidence,serverVerified,requireServerVerification,approval,developerAllowed,requireDeveloperApproval,sameSavedRevision,approvalProblem};

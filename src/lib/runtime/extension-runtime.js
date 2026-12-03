@@ -10360,16 +10360,21 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             };
             const current=await registry.read(projectId);
             if(current.techStackId!=='custom')throw Error('Custom Stack selection changed during Install & Run.');
-            const keep=(eligible||localEligible)&&current.techStackCustomPreview?.status===preview.status&&current.techStackApproval?.scope==='development-mock' &&
-              current.techStackApproval?.sha===preview.sha && current.techStackApproval?.remoteVerified===true &&
-              current.techStackValidation?.sha===preview.sha;
-            const saved=await registry.update(projectId,{...current,
+            const gate=require('../../architect-stack-approval');
+            const keep=gate.sameSavedRevision(current,preview,'custom','')&&gate.developerAllowed(current);
+            // A new server port, live run, or preview mode does not revoke an
+            // already approved committed baseline. Keep the original evidence
+            // if this run cannot supply compatible synthetic preview evidence.
+            const compatible=keep&&(eligible||localEligible)&&
+              current.techStackCustomPreview?.status===preview.status;
+            const saved=keep&&!compatible?current:await registry.update(projectId,{...current,
               techStackPrepared:{stackId:'custom',root:preview.root,branch:preview.branch,
                 sha:preview.sha,remotePushed:keep,previewUrl:preview.url,at:preview.at},
               techStackCustomPreview:preview,
               techStackValidation:keep?current.techStackValidation:null,
               techStackApproval:keep?current.techStackApproval:null,
               techStackServerVerification:null});
+            if(keep)await recordStackActivity(projectId,'Install & Run / approval','Existing approved Git revision preserved.');
             activeProject=saved;
             await refreshDashboard();
             const frontend=String(result.frontendUrl||'');
@@ -10535,9 +10540,13 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           if(!latest||activeProject?.id!==projectId||latest.updatedAt!==current.updatedAt)
             throw Error('The active project or its settings changed during Save Stack. Review the stack selection and try again.');
           const archive=switching?await stackHistory.archiveProjectStackDocuments(projectFolder,oldId,{workspaceRoot,projectId,expectedPlan:archivePlan}):null;
+          // Saving the same verified checkout is idempotent. Never erase the
+          // Architect's handoff just because the Save Stack button was pressed.
+          const unchanged=!switching&&checkout.mode!=='local-origin-mismatch'&&
+            stackGate.sameSavedRevision(latest,detected,'custom','');
           let updated;
           try{
-            updated=await registry.update(projectId,{...latest,techStackId:'custom',techStackCompanionId:'',
+            updated=unchanged?latest:await registry.update(projectId,{...latest,techStackId:'custom',techStackCompanionId:'',
               techStackPrepared:null,techStackValidation:null,techStackServerVerification:null,techStackApproval:null,techStackCustomPreview:null});
           }catch(error){
             if(archive){
@@ -10547,7 +10556,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             throw error;
           }
           if(activeProject?.id===projectId)activeProject=updated;
-          await recordStackActivity(projectId,'Save Stack / complete','Custom Stack saved. Git SHA '+detected.sha+'; detected '+detected.targets.length+' target(s). No application scripts executed.');
+          await recordStackActivity(projectId,'Save Stack / complete','Custom Stack saved. Git SHA '+detected.sha+'; detected '+detected.targets.length+' target(s). '+(unchanged?'Existing revision evidence and approval preserved. ':'Changed or unsaved revision; approval must be verified. ')+'No application scripts executed.');
           const process=developerGit.localLogs();
           detected.running=!!(process.running&&detected.targets.some(item=>
             path.resolve(checkout.root,item.relative)===path.resolve(process.cwd||'')));
@@ -10560,7 +10569,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
                :checkout.mode==='initialized'?'Custom Stack saved. Git repository initialized or origin configured; existing files and commits preserved.'
                :checkout.mode==='local-origin-mismatch'?'Custom Stack saved. Local source and Git origin preserved. Remote operations require matching GitHub settings.'
                :switching?'Custom Stack saved on '+(detected.branch||'the current detached HEAD')+'. Checkout preserved and previous stack approval cleared.'
-               :'Custom Stack saved. Existing verified checkout preserved at '+checkout.root+'. Use Pull Repository to update its code.';
+               :'Custom Stack saved. Existing verified checkout preserved at '+checkout.root+'. '+(unchanged?'Existing approval and validation preserved. ':'')+'Use Pull Repository to update its code.';
             await dashboard?.webview.postMessage({type:'architectStackState',value:{message:status}});
             await dashboard?.webview.postMessage({type:'architectCustomScanResult',projectId,value:detected});
           }
