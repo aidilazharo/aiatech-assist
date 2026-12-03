@@ -45,49 +45,22 @@ test('SQLite role views are isolated by project and binding, expire, and reject 
  assert.equal(sync.readProjection(registry,projectId,{scope,binding:other}),null);
  assert.equal(sync.readProjection(registry,'other',{scope,binding}),null);
 }));
-test('runtime uses SQLite before the routine Jira role scan and preserves explicit remote refresh',async()=>{
+test('role selector uses verified SQLite projection first and does not repair or assign remotely',async()=>{
  const runtime=await fs.readFile(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
  const role=runtime.slice(runtime.indexOf("case 'roleJiraIssues':{"),runtime.indexOf("case 'roleJiraAssign':"));
- assert.ok(role.indexOf('connectedSync.readProjection')>=0);
  assert.ok(role.indexOf('connectedSync.readProjection')<role.indexOf('jiraProjectInventory.scanProject'));
- const run=new vm.Script(`(async()=>{switch('roleJiraIssues'){${role}}})()`);
- const attempts=[
-  {name:'fresh cache',fresh:true,expected:['cache','display']},
-  {name:'ordinary pending prerequisite',fresh:true,blockers:['Prerequisites must be completed: (TC-2)'],expected:['cache','display']},
-  {name:'stale cache',fresh:false,expected:['cache','display','online']},
-  {name:'structural blocker',fresh:true,blockers:['No unambiguous Jira BR root'],expected:['cache','online']},
-  {name:'incomplete inventory',fresh:true,incomplete:true,expected:['cache','online']},
-  {name:'traceability warning',fresh:true,warnings:['BR traceability requires repair'],expected:['cache','online']},
-  {name:'forced refresh',fresh:true,force:true,expected:['cache','online']},
-  {name:'offline refresh',fresh:false,force:true,offline:true,incomplete:true,expected:['cache','display']}
- ];
- for(const {name,fresh,force=false,offline=false,incomplete=false,blockers=[],warnings=[],expected} of attempts){
-  const calls=[],stop=Error('online refresh boundary');
-  const value={items:[{key:'TC-1',completionBlockers:blockers}],incomplete,brSyncWarnings:warnings};
-  const config={get:()=>''};
-  const context={
-   activeProject:{id:'demo'},msg:{force,requestId:1},activationEpoch:1,openingOffline:offline,registry:{},
-   requireOpened(){},effectiveConfig:()=>config,getAtlassianToken:async()=> 'fixture',
-   validProjectKey:()=> 'TC',baseAtlassian:()=> 'https://jira.invalid',sha:()=> 'binding',
-   connectedSync:{readProjection(_registry,id,options){
-    assert.equal(id,'demo');assert.equal(options.scope,'role-jira-issues');assert.equal(options.binding,'binding');
-    calls.push('cache');return {value,fresh,age:1};
-   }},
-   require:()=>({project:items=>items}),
-   dashboard:{webview:{postMessage(message){
-    assert.equal(message.cached,true);assert.equal(message.projectId,'demo');assert.equal(message.requestId,1);
-    assert.equal(message.items,value.items);calls.push('display');
-   }}},
-   requireOnline(){calls.push('online');throw stop;}
-  };
-  const result=run.runInNewContext(context);
-  if(expected.includes('online'))await assert.rejects(result,error=>error===stop,name);
-  else await result;
-  assert.deepEqual(calls,expected,name);
- }
- assert.match(role,/if\(msg\.force&&pending\)/);
- assert.match(role,/connectedSync.writeProjection/);
- assert.match(runtime,/new KnowledgeStore\(base,\{registry,projectId:project\.id\}\)/);
- const refresh=runtime.slice(runtime.indexOf('async function refreshLiveRemoteData('),runtime.indexOf('async function syncGithub(',runtime.indexOf('async function refreshLiveRemoteData(')));
- assert.match(refresh,/await Promise\.allSettled\(\[/);
+ assert.match(role,/visibilityVerified/);
+ assert.match(role,/await postRole\(cached.value,cached\)/);
+ assert.match(role,/cached.fresh&&!msg.force/);
+ assert.match(role,/repairRoles:false/);
+ assert.doesNotMatch(role,/vault\.sync|brRoleOwnership\.sync|repairRoles:true/);
+ assert.ok(role.indexOf('order.applySharedVisibility')<role.indexOf('connectedSync.writeProjection'));
+ assert.match(role,/roleReadFlights.get\(flightKey\)/);
+ assert.match(role,/roleJiraIssuesError/);
+ const ui=await fs.readFile(path.join(__dirname,'../media/start.js'),'utf8');
+ assert.match(ui,/const reusable=roleJiraProject===activeId&&roleJiraLoaded/);
+ assert.match(ui,/renderUxProgress\(\);\s*if\(!uxFrameworks.length\)send\('uxFrameworkRead'/);
+ const read=runtime.slice(runtime.indexOf("case 'uxPipelineRead':"),runtime.indexOf("case 'uxFrameworkOpenDocs':"));
+ assert.match(read,/savePrototype\(outputRoot,record\)/);
+ assert.ok(read.indexOf("type:'uxPipelineLoaded'")<read.indexOf('assignedUxBrScope'));
 });

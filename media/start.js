@@ -3574,7 +3574,7 @@ function setRoleBrPickerLoadState(role,state){
  select.replaceChildren(placeholder);select.value='';select.disabled=true;
  if(!loading)$(progress)?.removeAttribute('value');
  if(role==='ux-designer'){
-  renderUxTicketMenu();
+  renderUxProgress();renderUxTicketMenu();
   if(!uxPipelineBusy){$('uxGenerateUIUX').disabled=true;$('uxUploadReference').disabled=true;setUxStatus(placeholder.textContent);}
  }else if(role==='software-developer'){
   renderDeveloperBrRichPicker(select);
@@ -3612,7 +3612,7 @@ function renderRoleBrPicker(rows=roleJiraItems,incomplete=roleJiraIncomplete){
  const generic=!!selectedRole&&!['business-analyst','ux-designer','software-developer'].includes(selectedRole);
  panel.classList.toggle('hidden',!generic);panel.hidden=!generic;if(!generic)return;
  if(['loading','error'].includes(select.dataset?.brLoadState))return;
- const context=roleBrContext(),current=roleJiraProject===activeId&&roleJiraRole===selectedRole&&roleJiraLoaded&&!roleJiraLoading;
+ const context=roleBrContext(),current=roleJiraProject===activeId&&roleJiraRole===selectedRole&&roleJiraLoaded;
  const groups=current?visibleRoleBrRoots(rows):[];
  const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent=current?(groups.length?'Select a Business Requirement':'No available Business Requirements'):'Loading Business Requirements…';
  select.replaceChildren(placeholder);
@@ -4028,7 +4028,7 @@ window.addEventListener('message',event=>{
  // Ignore old project completion events for the visible workflow; cancel any queued retry when leaving scope.
  if(uxRecoveryJob&&!window.ATGVUxRecovery.sameScope(uxRecoveryJob,uxRecoveryContext())&&['waiting','reconciling'].includes(uxRecoveryJob.phase)){finishUxRecovery('Recovery paused: project or assignment changed.',true);uxPipelineBusy=false;}
  if(m.projectId!==activeId)return;
- if(m.type==='uxFrameworkLoaded'&&m.key===uxSelectedKey){renderUxFrameworkOptions(m.frameworks,m.value);renderUxFrameworkAvailability(m);$('uxFrameworkSync').disabled=false;$('uxFrameworkReactivate').disabled=false;renderUxActions();if(!uxFramework)setUxStatus(m.error||'No activated design framework. Pull and activate the SDLC Catalog in Settings.');}
+ if(m.type==='uxFrameworkLoaded'&&(m.key===uxSelectedKey||!m.key&&!uxFrameworks.length)){renderUxFrameworkOptions(m.frameworks,m.value);renderUxFrameworkAvailability(m);$('uxFrameworkSync').disabled=false;$('uxFrameworkReactivate').disabled=false;renderUxActions();if(!uxFramework)setUxStatus(m.error||'No activated design framework. Pull and activate the SDLC Catalog in Settings.');}
  if(m.type==='uxFrameworkCatalogChanged'){renderUxFrameworkOptions(m.frameworks,uxFramework);renderUxFrameworkAvailability(m);$('uxFrameworkSync').disabled=false;renderUxActions();}
  if(m.type==='uxFrameworkCatalogRefreshError'){$('uxFrameworkSync').disabled=false;const info=$('uxFrameworkSource');info.textContent='Catalog update unavailable: '+String(m.message||'Check your GitHub connection.').slice(0,320)+' · Using local design systems.';}
  if(m.type==='uxFrameworkCatalogueLoaded')renderUxFrameworkGuide(m);
@@ -4053,7 +4053,7 @@ window.addEventListener('message',event=>{
    else if(job.phase==='generating'||job.phase==='waiting')return;
   }
   uxPipeline=m.value;uxPipelineBusy=false;uxPipelineStopping=false;uxCanStop=true;uxPipelineStage=0;renderUxActions();renderUxVersionInfo();
-  setUxStatus(m.generated?'UI/UX v'+uxPipeline.revisionNumber+' generated. Select Preview UI/UX to review and approve.':m.reviewed?'UI/UX review decision recorded.':uxPipeline?.status==='rejected'?'Design disapproved. Generate UI/UX to create a new version.':'');
+  setUxStatus(m.outputWarning||((m.generated?'UI/UX v'+uxPipeline.revisionNumber+' generated. Select Preview UI/UX to review and approve.':m.reviewed?'UI/UX review decision recorded.':uxPipeline?.status==='rejected'?'Design disapproved. Generate UI/UX to create a new version.':'')+(m.outputPath?' · Saved in '+m.outputPath:'')));
   if(m.reviewed){if(uxPipeline.status==='rejected')showUxBuilder();else openUxPipelinePreview();}
   else if(uxPendingOpenKey===uxSelectedKey&&uxReadyForPreview()){uxPendingOpenKey='';openUxPipelinePreview();}
  }
@@ -4976,9 +4976,11 @@ function loadRoleJiraIssues(force=false){
  const same=roleJiraProject===activeId&&roleJiraRole===selectedRole;
  if(same&&roleJiraLoading)return;
  if(!force&&same&&roleJiraLoaded)return;
- if(!same){roleBrState=null;roleJiraItems=[];developerAssignedMine=[];}
- roleJiraProject=activeId;roleJiraRole=selectedRole;roleJiraLoaded=false;roleJiraLoading=true;
- setRoleBrPickerLoadState(selectedRole,'loading');
+ const reusable=roleJiraProject===activeId&&roleJiraLoaded;
+ if(!same&&!reusable){roleBrState=null;roleJiraItems=[];developerAssignedMine=[];}
+ roleJiraProject=activeId;roleJiraRole=selectedRole;roleJiraLoading=true;
+ if(reusable){setRoleBrPickerLoadState(selectedRole,'loaded');renderRoleJiraIssues(roleJiraItems,roleJiraIncomplete);}
+ else{roleJiraLoaded=false;setRoleBrPickerLoadState(selectedRole,'loading');}
  $('roleJiraStatus').textContent='Loading Jira issues…';send('roleJiraIssues',{roleId:selectedRole,requestId:++roleJiraRequest,force:!!force});
 }
 function jiraIssueLinkedBr(item){
@@ -5236,7 +5238,11 @@ function applyFocusedRoleLayout(roleId){
  roleWork.hidden=!showRelated;roleWork.inert=!showRelated;roleWork.setAttribute('aria-hidden',String(!showRelated));roleWork.classList.toggle('hidden',!showRelated);
  $('developerTaskDashboard').classList.toggle('hidden',roleId!=='software-developer');
  $('uxDesignWorkspace').classList.toggle('hidden',roleId!=='ux-designer');
- if(jiraRole){if(roleJiraLoaded&&roleJiraProject===activeId&&roleJiraRole===roleId)renderRoleJiraIssues(roleJiraItems,roleJiraIncomplete);else{loadRoleJiraIssues();if(roleId==='software-developer')showDeveloperAssignedTickets([]);if(roleId==='ux-designer')renderUxTickets([]);}}
+ if(roleId==='ux-designer'){
+  renderUxProgress();
+  if(!uxFrameworks.length)send('uxFrameworkRead',{key:uxSelectedKey||''});
+ }
+ if(jiraRole){if(roleJiraLoaded&&roleJiraProject===activeId&&roleJiraRole===roleId)renderRoleJiraIssues(roleJiraItems,roleJiraIncomplete);else loadRoleJiraIssues();}
  work.classList.toggle('role-progress-only',focused);
  // The old My Work circular steps are retained for unaffected roles.
  // Developer delivery progress belongs under Developer Tasks; Architect uses its stack steps.
@@ -10169,7 +10175,8 @@ window.addEventListener('message',event=>{
  }
  if(msg.type==='completionOrderPublished'&&msg.projectId===activeId){$('baJiraInventoryRefresh')?.click();loadRoleJiraIssues(true);}
  if(msg.projectId===activeId&&selectedRole==='ux-designer'&&(msg.type==='uxPipelineLoaded'&&(msg.generated||msg.reviewed)||msg.type==='uxPipelineStopped'||msg.type==='uxDesignError')){roleJiraRefreshAfterSave=true;if(!roleJiraLoading){roleJiraRefreshAfterSave=false;loadRoleJiraIssues(true);}}
- if(msg.type==='roleJiraIssues'&&msg.projectId===activeId&&msg.requestId===roleJiraRequest){roleJiraLoading=false;roleJiraLoaded=true;setRoleBrPickerLoadState(roleJiraRole,'loaded');if(msg.register){roleBrState=msg.register;developerBrSyncWarnings=msg.brSyncWarnings||[];}renderRoleJiraIssues(msg.items,msg.incomplete);if(msg.cached)$('roleJiraStatus').textContent='Cached SQLite data · '+Math.floor((Number(msg.cacheAge)||0)/1000)+'s since sync · '+$('roleJiraStatus').textContent;if(roleJiraRefreshAfterSave){roleJiraRefreshAfterSave=false;loadRoleJiraIssues(true);}}
+ if(msg.type==='roleJiraIssues'&&msg.projectId===activeId&&msg.requestId===roleJiraRequest){roleJiraLoading=!!msg.syncing;roleJiraLoaded=true;setRoleBrPickerLoadState(roleJiraRole,'loaded');if(msg.register){roleBrState=msg.register;developerBrSyncWarnings=msg.brSyncWarnings||[];}renderRoleJiraIssues(msg.items,msg.incomplete);if(msg.cached)$('roleJiraStatus').textContent='Cached SQLite data · '+Math.floor((Number(msg.cacheAge)||0)/1000)+'s since sync'+(msg.syncing?' · Synchronizing…':'')+' · '+$('roleJiraStatus').textContent;if(!msg.syncing&&roleJiraRefreshAfterSave){roleJiraRefreshAfterSave=false;loadRoleJiraIssues(true);}}
+ if(msg.type==='roleJiraIssuesError'&&msg.projectId===activeId&&msg.requestId===roleJiraRequest){roleJiraLoading=false;if(!roleJiraLoaded){setRoleBrPickerLoadState(roleJiraRole,'error');} $('roleJiraStatus').textContent=(roleJiraLoaded?'Showing local BRs; sync failed: ':'Unable to load BRs: ')+String(msg.message||'Check Jira connection.');}
  if(msg.type==='roleBrStarted'){
    const context=msg.projectId+'|'+msg.roleId;roleBrStarts.delete(context);
    roleBrMessages.set(context,msg.error?'Unable to start '+msg.brId+': '+msg.error:msg.brId+' · '+msg.count+' verified role tasks assigned. '+(msg.key?'Next eligible task selected automatically.':'No remaining ready task.'));
@@ -10214,7 +10221,7 @@ window.addEventListener('message',event=>{
  if(msg.type==='roleJiraAssignError'){$('roleJiraStatus').textContent='Assignment failed: '+(msg.message||'Check Jira permissions and refresh.');renderRoleJiraIssues(roleJiraItems,roleJiraIncomplete);$('roleJiraStatus').textContent='Assignment failed: '+(msg.message||'Check Jira permissions and refresh.');}
 
  if(msg.type==='devCopilotTasks'){assignedJiraLoading=false;assignedJiraLoaded=true;renderAssignedJiraTasks(msg.items,msg.incomplete);}
- if(msg.type==='notice'&&msg.error&&roleJiraLoading){roleJiraLoading=false;roleJiraLoaded=false;setRoleBrPickerLoadState(roleJiraRole,'error');$('roleJiraStatus').textContent='Unable to load Jira issues: '+String(msg.message||'Check Jira connection in Settings.');}
+ if(msg.type==='notice'&&msg.error&&roleJiraLoading){roleJiraLoading=false;if(!roleJiraLoaded)setRoleBrPickerLoadState(roleJiraRole,'error');$('roleJiraStatus').textContent='Unable to load Jira issues: '+String(msg.message||'Check Jira connection in Settings.');}
  if(msg.type==='notice'&&msg.error&&assignedJiraLoading){assignedJiraLoading=false;assignedJiraLoaded=false;if($('devAssignedJiraStatus'))$('devAssignedJiraStatus').textContent='Unable to load assigned Jira tasks: '+String(msg.message||'Check Jira connection in Settings.');}
  if(msg.type==='developerLocalState'){
   const info=msg.value||{},repo=info.repo||{};

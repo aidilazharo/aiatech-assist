@@ -8996,7 +8996,14 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       }
       case 'uxPipelineRead':{
         requireOpened();const key=developerArtifacts.safeKey(msg.key),projectId=activeProject.id;
-        const record=await uxDesignPipeline.read(aiRoot(),key);
+        const outputRoot=aiRoot(),record=await uxDesignPipeline.read(outputRoot,key);
+        // Restore missing output from the canonical saved local design, without AI.
+        let outputPath='',outputWarning='';
+        if(record.exists&&['review','approved'].includes(record.status))try{
+          outputPath=path.relative(outputRoot,await require('../../project-predevelopment-output').savePrototype(outputRoot,record)).replaceAll('\\','/');
+        }catch(error){outputWarning='Unable to restore design output: '+String(error.message||error).slice(0,300);report(outputWarning);}
+        // Publish the local design immediately; shared handoff recovery must not block preview.
+        if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'uxPipelineLoaded',projectId,key,value:record,outputPath,outputWarning});
         // Upgrade legacy local approvals or retry a failed upload; never
         // overwrite a newer shared decision just by opening a local record.
         if(record.status==='approved'&&record.sourceBrId&&!openingOffline)try{
@@ -9007,7 +9014,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          if(activeProject?.id===projectId&&!await store.read(scope)&&require('../../developer-design-handoff').matchesSnapshot(record,roleRegister,record.sourceBrId))
           await store.write(scope,shared.payload(record,roleRegister,record.sourceBrId,self.accountId),{onlyIfMissing:true});
         }catch(error){report('Approved UI/UX shared handoff recovery: '+String(error.message||error).slice(0,300));}
-        if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'uxPipelineLoaded',projectId,key,value:record});break;
+        break;
       }
       case 'uxFrameworkOpenDocs':{
         requireOpened();
@@ -9150,10 +9157,10 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const wire=await uxTicketDesigns.save(root,key,'wireframe',validatedWireframe,priorWireframe.revision,{...meta,actor:meta.designer});
           const mock=await uxTicketDesigns.save(root,key,'mockup',validatedMockup,priorMockup.revision,{...meta,actor:meta.designer});
           const result=await uxDesignPipeline.generate(root,key,{flow,wireframe:wire.design,mockup:mock.design},prior.revision,{...meta,wireframeRevision:wire.revision,mockupRevision:mock.revision});
-          await require('../../project-predevelopment-output').savePrototype(root,result);
+          const outputPath=path.relative(root,await require('../../project-predevelopment-output').savePrototype(root,result)).replaceAll('\\','/');
           await dashboard?.webview.postMessage({type:'uxDesignLoaded',projectId,value:wire});
           await dashboard?.webview.postMessage({type:'uxDesignLoaded',projectId,value:mock});
-          await dashboard?.webview.postMessage({type:'uxPipelineLoaded',projectId,key,value:result,generated:true});
+          await dashboard?.webview.postMessage({type:'uxPipelineLoaded',projectId,key,value:result,generated:true,outputPath});
         }catch(err){
           if(run.controller.signal.aborted){await dashboard?.webview.postMessage({type:'uxPipelineStopped',projectId,key});}
           else throw err;
@@ -9543,29 +9550,20 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         let cached=null;
         try{cached=connectedSync.readProjection(registry,projectId,{scope,binding});}
         catch(error){report('Role SQLite cache unavailable: '+String(error.message||error));}
+        // Only snapshots filtered by the last successful shared visibility check
+        // may be used for local display. Legacy unfiltered projections are ignored.
+        if(!cached?.value?.visibilityVerified||cached.value.incomplete)cached=null;
         const postRole=async(value,cache=null)=>{
-         const order=require('../../jira-completion-order');
-         const rows=await order.applySharedVisibility(config,token,value.items||[]);
-         if(sameRoleProject())await dashboard?.webview.postMessage({type:'roleJiraIssues',projectId,requestId,...value,items:order.project(rows,{complete:!value.incomplete}).filter(row=>!row.brHidden),...(cache?{cached:true,cacheAge:cache.age}: {})});
+         if(sameRoleProject())await dashboard?.webview.postMessage({type:'roleJiraIssues',projectId,requestId,...value,...(cache?{cached:true,cacheAge:cache.age,syncing:!openingOffline&&(msg.force||!cache.fresh)}:{})});
         };
-        if(openingOffline)throw Error('Connect online to verify shared BR visibility.');
-        // Shared visibility is live: do not render a stale role register or cached task list.
-        cached=null;
-        if(cached&&(!msg.force||openingOffline)){
-         // Do not short-circuit automatic repair with a fresh but structurally blocked cache.
-         const repairNeeded=cached.value.incomplete||(cached.value.items||[]).some(row=>(row.completionBlockers||[]).some(reason=>!/^(Prerequisites must be completed: )/.test(reason)))||(cached.value.brSyncWarnings||[]).some(w=>/snapshot read|completion.order|traceability/i.test(w));
-         if(openingOffline||cached.fresh&&!repairNeeded){await postRole(cached.value,cached);break;}
-         if(!repairNeeded)await postRole(cached.value,cached);
+        if(cached){
+         await postRole(cached.value,cached);
+         if(openingOffline||cached.fresh&&!msg.force)break;
         }
-        requireOnline();
+        if(openingOffline){await dashboard?.webview.postMessage({type:'roleJiraIssuesError',projectId,requestId,message:'No verified local BR inventory. Connect online to synchronize.'});break;}
         if(!sameRoleProject())break;
         let pending=roleReadFlights.get(flightKey);
-        // Explicit refresh following a write must not reuse an older in-flight scan.
-        if(msg.force&&pending){
-         await pending.catch(()=>{});
-         if(!sameRoleProject())break;
-         pending=roleReadFlights.get(flightKey);
-        }
+        // The read flight is shared across role navigation and refresh requests.
         if(!pending){
          const read=async()=>{
         const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
@@ -9592,35 +9590,12 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         if(!sameRoleProject()||result.cancelled)return;
         const inventory=require('../../role-jira-inventory');
         const warnings=[];
-        // Metadata repair runs after shared BR and role mapping recovery in refreshPublishedRoleRegister.
-        if(all.some(issue=>String(issue.type).toLowerCase()==='epic')){
-         if(!config.get('confluence.spaceKey'))warnings.push('Configure Confluence to retrieve shared approved BRs.');
-         else if(sourceVaultBusy)warnings.push('Shared BR synchronization is running. Refresh Jira tasks again after it finishes.');
-         else{
-          sourceVaultBusy=true;
-          try{
-           const vault=new ConfluenceSourceVault({registry,projectId,config,token});
-           const pulled=await vault.sync({mode:'pull'});
-           warnings.push(...(pulled.conflicts||[]),...(pulled.skipped?[pulled.skipped]:[]));
-           register=await brWorkflow.load(registry,projectId);
-           if(!sameRoleProject())return null;
-           for(const recoveryRole of ['software-developer','ux-designer']){
-            const known=new Set(inventory.enrich(all,register,self.accountId).filter(item=>item.mine&&item.taskRole===recoveryRole&&item.publishedSnapshotReady).map(item=>item.key));
-            if(all.some(issue=>issue.assigneeId===self.accountId&&/^(task|subtask|sub-task|sub task|story|user story)$/i.test(issue.type)&&!known.has(issue.key))){
-             const recovered=await confluenceBRRecovery.recoverAssigned({registry,projectId,config,token,issues:all,accountId:self.accountId,roleId:recoveryRole,
-              verify:(remote,p,live)=>verifyLinkedJiraIdentity(remote,config,p,live),shouldContinue:()=>sameRoleProject()});
-             warnings.push(...recovered.warnings);
-             register=await brWorkflow.load(registry,projectId);
-            }
-           }
-          }catch(error){warnings.push('Shared BR synchronization: '+String(error.message||error).slice(0,300));}
-          finally{sourceVaultBusy=false;}
-         }
-        }
+        // A selector is read-only: no vault pull, AI repair or assignment changes.
+        // Published snapshots are recovered by the read-only projection below.
         if(!sameRoleProject())return null;
         register=await brWorkflow.load(registry,projectId);
         let discoveryRegister=register;
-        const projection=await refreshPublishedRoleRegister(projectId,{config,token,register,items:all,accountId:self.accountId,complete:!result.truncated&&!result.cancelled,repairRoles:true});
+        const projection=await refreshPublishedRoleRegister(projectId,{config,token,register,items:all,accountId:self.accountId,complete:!result.truncated&&!result.cancelled,repairRoles:false});
         register=projection.register;warnings.unshift(...projection.warnings);
         const independentById=new Map((projection.independentRoots||[]).map(row=>[row.id,row]));
         // Use verified publication identity for role discovery even when a live snapshot is not yet ready.
@@ -9631,22 +9606,16 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         try{
           const store=new brRoleOwnership.Store(config,token,projectKey);
           const state=await store.read();roleRecords=state.documents;
-          if(!result.truncated&&!result.cancelled&&sameRoleProject()&&!baCompletionOrderFlights.has(projectId)){
-            const permissions=await requestJson(jiraSite+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+'&permissions=ASSIGN_ISSUES',auth);
-            if(pmJiraAssignment.canAssign(permissions)){
-              const synced=await brRoleOwnership.sync({store,records:roleRecords,register,items:all,projectKey,
-                shouldContinue:()=>sameRoleProject()&&!baCompletionOrderFlights.has(projectId),readIssue:key=>jiraReadIssue(config,token,key),
-                setAssignee:(key,accountId)=>requestJson(jiraSite+'/rest/api/3/issue/'+encodeURIComponent(key)+'/assignee',{...auth,method:'PUT',data:{accountId}})});
-              liveItems=all.map(row=>synced.changed.get(row.key)||row);warnings.push(...synced.warnings);
-            }
-          }
         }catch(error){warnings.push('Shared BR role ownership: '+String(error.message||error).slice(0,240));}
         if(!sameRoleProject())return null;
         let items=inventory.enrich(liveItems,register,self.accountId,{projectKey,discoveryRegister,verifyMarker:(id,issue)=>independentById.has(id)?issue.key===independentById.get(id).key&&issue.labels?.includes(independentById.get(id).marker):issue.labels?.includes(jiraScopedMarker(discoveryRegister,config,id))||issue.labels?.includes(jiraMarker(config,id))||issue.labels?.includes(jiraMarker(config,id,projectId))});
         if(roleRecords)items=brRoleOwnership.overlay(items,roleRecords,self.accountId,enabledRoles,register);
           if(!sameRoleProject())return null;
-          items=require('../../jira-completion-order').project(items,{complete:!result.truncated&&!result.cancelled});
-          const value={items,incomplete:!!result.truncated,register,brSyncWarnings:warnings.slice(0,5)};
+          const order=require('../../jira-completion-order');
+          // Verify visibility before saving or displaying the cache. Never cache hidden rows.
+          items=order.project(await order.applySharedVisibility(config,token,items),{complete:!result.truncated&&!result.cancelled}).filter(row=>!row.brHidden);
+          if(!sameRoleProject())return null;
+          const value={items,incomplete:!!result.truncated,register,brSyncWarnings:warnings.slice(0,5),visibilityVerified:true};
           if(!result.truncated&&!result.cancelled)try{
            connectedSync.writeProjection(registry,projectId,{scope,binding,value});
           }catch(error){report('Role SQLite cache save unavailable: '+String(error.message||error));}
@@ -9657,8 +9626,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         }
         try{const value=await pending;if(value)await postRole(value);}
         catch(error){
-         if(!cached||msg.force)throw error;
-         report('Role refresh deferred; retained SQLite display: '+String(error.message||error));
+         if(sameRoleProject())await dashboard?.webview.postMessage({type:'roleJiraIssuesError',projectId,requestId,retainedCache:!!cached,message:String(error.message||error).slice(0,400)});
+         report('Role refresh deferred: '+String(error.message||error));
         }
         break;
       }

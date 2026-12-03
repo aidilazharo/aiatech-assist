@@ -31,7 +31,7 @@ async function sourceBundle(root,dir,record){
   const file=path.join(sourceDir,...row.name.split('/'));
   await checkPath(root,file);
   let content=await fs.readFile(file,'utf8').catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
-  if(content===null){if(old)throw Error('Saved prototype source is missing: '+row.name);await write(root,file,generated.files[row.name]);content=await fs.readFile(file,'utf8');}
+  if(content===null){await write(root,file,generated.files[row.name]);content=await fs.readFile(file,'utf8');}
   if(digest(content)!==row.sha256)throw Error('Saved prototype source integrity mismatch: '+row.name);
   files.push({path:row.name,content});
  }
@@ -44,8 +44,11 @@ async function savePrototype(root,record){
  const html=path.join(dir,'index.html'),meta=path.join(dir,'design-reference.json');
  const data={schema:1,status:record.status,brId:record.sourceBrId||'',jiraKey:key,revision:record.revision,record};
  if(record.status==='review'||record.status==='approved'){
-  await sourceBundle(root,dir,record);
+  // Save the interactive preview before bundling native source. A source
+  // export error must not erase the successfully generated design.
   await write(root,html,exporter.render(record));
+  await write(root,meta,JSON.stringify(data,null,2)+'\n');
+  await sourceBundle(root,dir,record);
  }
  else{await checkPath(root,html);await fs.rm(html,{force:true});}
  await write(root,meta,JSON.stringify(data,null,2)+'\n');
