@@ -19,13 +19,15 @@ function fixture(){
 test('repair uses verified hierarchy, evidence and high-confidence AI, preserving ownership and other labels',async()=>{
  const {options,live,writes}=fixture();
  const result=await repair.repair(options);
- assert.deepEqual([...result.changed.keys()],['TC-3','TC-4']);
- assert.equal(result.pending,1);
+ assert.deepEqual([...result.changed.keys()],['TC-3','TC-4','TC-6']);
+ assert.equal(result.pending,0);
  assert.deepEqual(live.get('TC-3').fields.labels,['keep','atgv-role-security-engineer']);
  assert.equal(live.get('TC-3').fields.assignee.accountId,'user');
  assert.equal(live.get('TC-3').fields.status.name,'To Do');
  assert.deepEqual(live.get('TC-4').fields.labels,['keep','atgv-role-software-developer']);
- assert.equal(writes.some(w=>['TC-1','TC-2','TC-5','TC-6'].includes(w.key)),false);
+ assert.deepEqual(live.get('TC-6').fields.labels,['atgv-role-project-manager']);
+ assert.equal(live.get('TC-6').fields.assignee,null);
+ assert.equal(writes.some(w=>['TC-1','TC-2','TC-5'].includes(w.key)),false);
 });
 test('repair refuses a concurrent revision and does not edit without permission',async()=>{
  const {options,live,writes}=fixture();
@@ -37,4 +39,13 @@ test('repair refuses a concurrent revision and does not edit without permission'
 test('AI result cannot introduce a foreign issue or assign an unsupported role',()=>{
  assert.throws(()=>repair.parseProposal(JSON.stringify({roles:[{key:'TC-99',roleId:'software-developer',confidence:'high'}]}),new Set(['TC-3'])),/Unexpected/);
  assert.equal(repair.parseProposal(JSON.stringify({roles:[{key:'TC-3',roleId:'fake',confidence:'high'}]}),new Set(['TC-3'])).size,0);
+});
+
+test('PM fallback does not replace an existing assignment when classification is inconclusive',async()=>{
+ const {options,live}=fixture();
+ const result=await repair.repair({...options,classify:async()=>JSON.stringify({roles:[]})});
+ assert.equal(result.changed.has('TC-3'),false);
+ assert.equal(live.get('TC-3').fields.assignee.accountId,'user');
+ assert.deepEqual(live.get('TC-3').fields.labels,['keep']);
+ assert.deepEqual(live.get('TC-6').fields.labels,['atgv-role-project-manager']);
 });
