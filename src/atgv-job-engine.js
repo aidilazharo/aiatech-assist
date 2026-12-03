@@ -38,7 +38,7 @@ function category(command){
   /^(?:sync|refreshConnected)/.test(command)?'Workspace':'ATGV';
  if(/^(?:brJiraSync|brJiraApprove|brRoleTaskRepairPublish|architectPublish|architectCommit|architectApproveStack|architectResetStack|pmJiraSetAssignee|pmJiraAutoAssign|pmJiraTransition|pmApproveEffortBaseline|workspacePublishSync|uxPublishFrontend|uxPipelineDecide|designApprove|syncDocuments|sync|aiServiceProposalDecision)$/.test(command))
   return {role,kind:'write',retryable:false};
- if(/^(?:catalogPull|startupInstallModule|architectBootstrap|architectCustomRun|architectSaveStack|architectRunServer|developerBrRun|developerBrStartServer|architectTestStack|aiServiceInstall|architectPullStackUpdates|uxFrameworkSync)$/.test(command))
+ if(/^(?:catalogPull|startupInstallModule|architectBootstrap|architectCustomRun|architectSaveStack|architectRunServer|architectRunPrototype|developerBrRun|developerBrStartServer|architectTestStack|aiServiceInstall|architectPullStackUpdates|uxFrameworkSync)$/.test(command))
   return {role,kind:'install',retryable:false};
  if(/^(?:workspacePrepareSync|brJiraPreview|brJiraScanExternal|brJiraRefreshWorkStates|pmJiraAssignableUsers|architectCheckStackUpdates|architectCustomScan|catalogCheck|catalogTest|refreshConnectedSources|checkSoftwareUpdates|aiServiceRefresh)$/.test(command))
   return {role,kind:'read',retryable:true};
