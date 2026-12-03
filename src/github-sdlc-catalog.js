@@ -1172,6 +1172,18 @@ async function roleSkillChoices(workspace, roleId) {
     }
     return choices;
 }
+// Personas are read from the same activated Library snapshot as the role skill.
+async function rolePersona(workspace,roleId){
+    if(!idPattern.test(String(roleId||'')))throw Error('Invalid role persona ID.');
+    const raw=await activeFile(workspace,'roles/personas.json',{maxBytes:32768});
+    if(!raw)return '';
+    const data=JSON.parse(raw);
+    if(data.schema!==1||!data.personas||typeof data.personas!=='object')throw Error('Invalid role persona catalog.');
+    const persona=Object.hasOwn(data.personas,roleId)?data.personas[roleId]:null;
+    if(!persona)return '';
+    if(persona.skill!==`roles/${roleId}/SKILL.md`||['title','expertise','responsibility'].some(key=>typeof persona[key]!=='string'||!persona[key].trim()||persona[key].length>2000))throw Error('Invalid role persona record.');
+    return [persona.title,persona.expertise,persona.responsibility].join('\n');
+}
 async function roleSkill(workspace, roleId, selectedSkillId = '') {
     const choices = await roleSkillChoices(workspace, roleId);
     const selected = selectedSkillId ? choices.find(item => item.id === selectedSkillId) : choices.find(item => item.default);
@@ -1295,4 +1307,4 @@ async function stackAsset(workspace, id) {
         throw Error('Invalid technology stack ID.');
     return activeFile(workspace, `tech-stacks/${id}/stack.json`, { maxBytes: 16000 });
 }
-module.exports = { migrateLegacyLibraryCheckout, runCatalogGit, catalogGitExecutables, promoteStagedGitCatalog, retireLegacyCatalogAssets, gitCatalogFolder, gitCatalogState, syncGitCatalogCheckout, syncGitWorkspace, gitInstalled, activeRoot, activeManifest, activeTree, designFrameworks, designFrameworkAvailability, designColorPalette, designTemplate, designReference, designComponentCatalog, designComponentsReference, CANONICAL_REPO, activateWorkspace, pruneInactiveWorkspaceRevisions, activeFile, roleSkill, roleSkillChoices, designGuidance, stackAsset, DEFAULT_CONFIG, normalizeConfig, parseRepository, apiRoute, validPath, relevantPath, blobSha, parseSimpleYaml, inspectManifest, remoteInfo, remoteVersion, getTree, download, cached };
+module.exports = { migrateLegacyLibraryCheckout, runCatalogGit, catalogGitExecutables, promoteStagedGitCatalog, retireLegacyCatalogAssets, gitCatalogFolder, gitCatalogState, syncGitCatalogCheckout, syncGitWorkspace, gitInstalled, activeRoot, activeManifest, activeTree, designFrameworks, designFrameworkAvailability, designColorPalette, designTemplate, designReference, designComponentCatalog, designComponentsReference, CANONICAL_REPO, activateWorkspace, pruneInactiveWorkspaceRevisions, activeFile, rolePersona, roleSkill, roleSkillChoices, designGuidance, stackAsset, DEFAULT_CONFIG, normalizeConfig, parseRepository, apiRoute, validPath, relevantPath, blobSha, parseSimpleYaml, inspectManifest, remoteInfo, remoteVersion, getTree, download, cached };
