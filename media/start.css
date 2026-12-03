@@ -3722,14 +3722,20 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #workView .atgv-ux-br-field #uxTicketStatusPicker{width:100%;min-width:0}
 #workView #uxTicketStatusPicker>button{position:relative}
 #workView #uxTicketStatusPicker>button[aria-busy="true"]{padding-right:32px!important}
-#workView .developer-br-rich-trigger[aria-busy="true"]{padding-right:32px!important}
+#workView .developer-br-rich-trigger[aria-busy="true"]{position:relative;padding-right:32px!important}
+#workView #uxTicketStatusPicker>button[aria-busy="true"]:disabled,
+#workView .developer-br-rich-trigger[aria-busy="true"]:disabled{opacity:1}
+/* Render on the actual visible Developer button, not its hidden native select. */
+#workView .developer-br-rich-picker:has(>.developer-br-rich-trigger[aria-busy="true"]):after{content:none}
+#workView .developer-br-rich-picker:has(>select[aria-busy="true"]):before{content:none}
 #workView #uxTicketStatusPicker>button[aria-busy="true"]>.atgv-br-chevron{visibility:hidden}
 #workView .developer-br-picker-row:has(>select[aria-busy="true"]):after{content:none}
 #workView .developer-br-picker-row:has(>select[aria-busy="true"])>.developer-br-selected-label{display:none!important}
 #workView .developer-br-picker-row:has(>select[aria-busy="true"])>select{color:var(--vscode-dropdown-foreground,#f4f4f5)!important;background-image:none!important;padding-right:32px!important}
 #workView .atgv-br-field:has(>select[aria-busy="true"]:not([hidden])):after,
 #workView #uxTicketStatusPicker>button[aria-busy="true"]:after,
-#workView .developer-br-picker-row:has(>select[aria-busy="true"]):before{
+#workView .developer-br-rich-picker>.developer-br-rich-trigger[aria-busy="true"]:after,
+#workView .developer-br-picker-row:not(.developer-br-rich-picker):has(>select[aria-busy="true"]):before{
  content:'';position:absolute;right:12px;top:50%;width:14px;height:14px;box-sizing:border-box;
  border:2px solid rgba(33,150,243,.24);border-top-color:#2196f3;border-right-color:#2196f3;border-radius:50%;
  transform:translateY(-50%) rotate(0deg);animation:atgvBrSpinner .75s linear infinite;pointer-events:none;z-index:2
@@ -3738,7 +3744,8 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 @media(prefers-reduced-motion:reduce){
  #workView .atgv-br-field:has(>select[aria-busy="true"]:not([hidden])):after,
  #workView #uxTicketStatusPicker>button[aria-busy="true"]:after,
- #workView .developer-br-picker-row:has(>select[aria-busy="true"]):before{animation:none}
+#workView .developer-br-rich-picker>.developer-br-rich-trigger[aria-busy="true"]:after,
+ #workView .developer-br-picker-row:not(.developer-br-rich-picker):has(>select[aria-busy="true"]):before{animation:none}
 }
 #workView .atgv-br-picker-progress.atgv-br-loading{display:none!important}
 
