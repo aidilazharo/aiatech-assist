@@ -3719,13 +3719,15 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #workView .atgv-task-picker-line>.atgv-br-field{flex:1 1 0;width:auto}
 #workView .atgv-br-field>select{box-sizing:border-box;width:100%;min-width:0}
 #workView .atgv-br-field>select[aria-busy="true"]{appearance:none;-webkit-appearance:none;background-image:none!important;padding-right:32px!important}
+#workView .atgv-ux-br-field #uxTicketStatusPicker{width:100%;min-width:0}
 #workView #uxTicketStatusPicker>button{position:relative}
-#workView #uxTicketStatusPicker>button[aria-busy="true"]{padding-right:32px}
+#workView #uxTicketStatusPicker>button[aria-busy="true"]{padding-right:32px!important}
+#workView .developer-br-rich-trigger[aria-busy="true"]{padding-right:32px!important}
 #workView #uxTicketStatusPicker>button[aria-busy="true"]>.atgv-br-chevron{visibility:hidden}
 #workView .developer-br-picker-row:has(>select[aria-busy="true"]):after{content:none}
 #workView .developer-br-picker-row:has(>select[aria-busy="true"])>.developer-br-selected-label{display:none!important}
 #workView .developer-br-picker-row:has(>select[aria-busy="true"])>select{color:var(--vscode-dropdown-foreground,#f4f4f5)!important;background-image:none!important;padding-right:32px!important}
-#workView .atgv-br-field:has(>select[aria-busy="true"]):after,
+#workView .atgv-br-field:has(>select[aria-busy="true"]:not([hidden])):after,
 #workView #uxTicketStatusPicker>button[aria-busy="true"]:after,
 #workView .developer-br-picker-row:has(>select[aria-busy="true"]):before{
  content:'';position:absolute;right:12px;top:50%;width:14px;height:14px;box-sizing:border-box;
@@ -3734,7 +3736,7 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 }
 @keyframes atgvBrSpinner{to{transform:translateY(-50%) rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){
- #workView .atgv-br-field:has(>select[aria-busy="true"]):after,
+ #workView .atgv-br-field:has(>select[aria-busy="true"]:not([hidden])):after,
  #workView #uxTicketStatusPicker>button[aria-busy="true"]:after,
  #workView .developer-br-picker-row:has(>select[aria-busy="true"]):before{animation:none}
 }
