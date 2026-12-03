@@ -3724,3 +3724,6 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 @media(prefers-reduced-motion:reduce){#workView .atgv-br-picker-progress.atgv-br-loading:after{animation:none;left:32%}}
 #workView #baBrLoadingProgressWrap{display:block;min-width:0;width:100%;margin-top:5px}
 #workView #baBrLoadingProgressWrap[hidden]{display:none!important}
+
+/* Do not display an indeterminate completion bar after BR loading ends. */
+.atgv-br-picker-progress[hidden]{display:none!important}

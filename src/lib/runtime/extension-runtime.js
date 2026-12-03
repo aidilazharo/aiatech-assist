@@ -458,6 +458,22 @@ async function recordStartupDiagnostic(entry){
  }
  catch(error){report('Startup diagnostic write failed: '+error.message);return null;}
 }
+// Workflow tracing records local metadata without triggering repair or network calls.
+function workflowDiagnostic(entry){
+ if(!context?.globalStorageUri?.fsPath)return Promise.resolve();
+ return startupDiagnostics.append(context.globalStorageUri.fsPath,entry).catch(error=>report('Workflow diagnostic write failed: '+String(error.message||error)));
+}
+function workflowTrace(command,{projectId='',roleId='',brId='',key=''}={}){
+ const operationId=require('node:crypto').randomUUID(),started=Date.now();
+ let previous=started;
+ const role=/^ux/.test(command)?'ux-designer':/^(developer|devCopilot)/.test(command)?'software-developer':/^architect/.test(command)?'solution-architect':/^pm/.test(command)?'project-manager':/^uat/.test(command)?'uat-tester':roleId;
+ const base={stage:'sdlc-workflow',tool:command,operationId,projectId,roleId:role,brId:/^BR-\d+$/i.test(brId)?brId:'',jiraKey:/^[A-Z][A-Z0-9_]*-\d+$/.test(key)?key:''};
+ return (phase,status='progress',extra={})=>{
+  const now=Date.now(),durationMs=phase==='finish'?now-started:now-previous;previous=now;
+  return workflowDiagnostic({...base,phase,status,durationMs,...extra});
+ };
+}
+function workflowError(error){return {detail:startupDiagnostics.safe(String(error?.message||error||'Unknown failure')).slice(0,1200),errorCode:String(error?.code||error?.name||'').slice(0,80)};}
 async function exportStartupDiagnostics(){
  const content=await startupDiagnostics.report(context.globalStorageUri.fsPath);
  const uri=await vscode.window.showSaveDialog({
@@ -6777,7 +6793,8 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
  const run={projectId,brId,revision:br.approvedRevision,approvalSha:approval.sha,repositorySource:roleRepository.identity(repositoryReference),abort,worktree:'',branch:'',files:[],evidence:[],previewUrl:'',checksPassed:false,previewOnly:true,initial,baseSha:previewBase,status:'running',summary:''};
  developerBrRun=run;
  const check=()=>{if(abort.signal.aborted||activeProject?.id!==projectId)throw Error('Draft preview stopped or project changed.');};
- const progress=async(stage,message,extra={})=>{check();await dashboard?.webview.postMessage({type:'developerBrProgress',projectId,brId,stage,message,previewOnly:true,initial,preDevelopment,...extra});};
+ const runTrace=workflowTrace('developerDraftWorkflow',{projectId,brId});void runTrace('start','started');
+ const progress=async(stage,message,extra={})=>{check();await runTrace(String(stage),'progress',{detail:startupDiagnostics.safe(message).slice(0,500),itemCount:Array.isArray(extra.files)?extra.files.length:undefined});await dashboard?.webview.postMessage({type:'developerBrProgress',projectId,brId,stage,message,previewOnly:true,initial,preDevelopment,...extra});};
  try{
   let handoff=await loadCurrentDeveloperHandoff(projectId,register,brId,br.approvedRevision,config,token);
   const design=draft.requireApprovedHandoff(handoff);
@@ -6965,6 +6982,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   run.previewSourceReady=true;
   await launchUntestedDraftServer(run,project,progress,check);
   await preOutput.markRunning(outputRoot,output,run);
+  await runTrace('output-saved','complete',{outputPath:path.relative(outputRoot,output.dir).split(path.sep).join('/'),itemCount:run.files.length});
   if(preDevelopment)await sandbox.recordCompletion(outputRoot,br,{approvalSha:approval.sha,mockRuntime:!!run.mockRuntime},'untested-preview');
   try{if(run.previewUrl)await vscode.env.openExternal(vscode.Uri.parse(run.previewUrl));if(preDevelopment&&run.apiUrl&&developerBRServer.localhostUrl(run.apiUrl))await vscode.env.openExternal(vscode.Uri.parse(run.apiUrl));}catch(error){report('Draft preview browser: '+error.message);}
  }catch(error){
@@ -6972,6 +6990,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   const logs=developerGit.localLogs();
   if(logs.running&&developerBRServer.insideWorktree(run.worktree,logs.cwd))await developerGit.stopLocal();
   await dashboard?.webview.postMessage({type:'developerBrFailed',projectId,brId,stage:run.status,previewOnly:true,preDevelopment,message:'Untested local preview: '+String(error.message||error).slice(0,980),worktree:run.worktree,branch:run.branch,files:run.files,evidence:[],serverLogs:logs.logs.slice(-6500),canRetry:run.previewSourceReady===true&&!abort.signal.aborted});
+  await runTrace('failure',run.status,workflowError(error));
   return {status:run.status,error:abort.signal.aborted?Object.assign(Error('Draft preview cancelled.'),{name:'AbortError'}):error};
  }finally{if(developerBrRun===run)developerBrRun=null;}
 }
@@ -7032,7 +7051,8 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  const abort=new AbortController();
  const run={projectId,brId,revision:br.approvedRevision,approvalSha:approval.sha,abort,worktree:'',files:[],evidence:[],previewUrl:'',branch:'',status:'running',checksPassed:false};
  developerBrRun=run;
- const progress=async(stage,message,extra={})=>{if(activeProject?.id!==projectId)throw Error('Active project changed during generation.');await dashboard?.webview.postMessage({type:'developerBrProgress',projectId,brId,stage,message,...extra});};
+ const runTrace=workflowTrace('developerFullWorkflow',{projectId,brId});void runTrace('start','started');
+ const progress=async(stage,message,extra={})=>{if(activeProject?.id!==projectId)throw Error('Active project changed during generation.');await runTrace(String(stage),'progress',{detail:startupDiagnostics.safe(message).slice(0,500),itemCount:Array.isArray(extra.files)?extra.files.length:undefined});await dashboard?.webview.postMessage({type:'developerBrProgress',projectId,brId,stage,message,...extra});};
  const check=()=>{if(abort.signal.aborted)throw Error('Stopped by user. Generated worktree is retained for review.');if(activeProject?.id!==projectId)throw Error('Active project changed; stopped to protect project isolation.');};
  let record=null;
  try{
@@ -7901,6 +7921,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
     await progress('complete','BR verified locally. Release not published or requires reconciliation: '+String(error.message||error).slice(0,500));
    }}
  }catch(error){
+  await runTrace('failure',abort.signal.aborted?'cancelled':'failed',workflowError(error));
   const attention=!abort.signal.aborted&&error?.code==='TDD_REPAIR_BLOCKED';
   run.status=abort.signal.aborted?'stopped':attention?'needs-attention':'failed';developerBrLast={...run,abort:null};
   if(record){
@@ -8313,6 +8334,9 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
   if(hostJob)activeHostProcesses.set(hostJob,{projectId:activeProject.id,command:msg.command,startedAt:Date.now()});
   const baAction=isBAProcessCommand(msg.command),baStarted=Date.now(),baCommand=String(msg.command);
   let atgvJobError=null;
+  const traced=/^(?:roleJira|roleBr|roleHandoff|ux|developer|devCopilot|architect|pm|uat|qa|roleAi|roleTask)/i.test(msg.command)||isLongRunningHostProcess(msg.command);
+  const trace=traced?workflowTrace(msg.command,{projectId:activeProject?.id||'',roleId:String(msg.roleId||''),brId:String(msg.brId||''),key:String(msg.key||'')}):null;
+  if(trace)void trace('start','started');
   let baFailure='',stackBefore=null,stackProjectId='';
   try{
     await ready;
@@ -9064,6 +9088,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const [issue,self]=await Promise.all([requestJson(`${baseAtlassian(config)}/rest/api/3/issue/${encodeURIComponent(key)}?fields=summary,description,status,assignee,project,updated,parent,labels,issuetype`,auth),requestJson(`${baseAtlassian(config)}/rest/api/3/myself`,auth)]);
           await dashboard?.webview.postMessage({type:'uxPipelineWorking',projectId,key,stage:1,message:'Verifying the selected Business Requirement…',canStop:true});
           const roleRegister=await currentPublishedRoleRegister(projectId,{targetEpic:key,accountId:self?.accountId||''});
+          await trace?.('selected-br-verification','complete',{dataSource:'jira/confluence',itemCount:roleRegister.brs?.length||0});
           const prior=await uxDesignPipeline.read(root,key);
           if(prior.revision!==String(msg.expectedRevision||''))throw Error('UI/UX generation status changed. Reload before regenerating.');
           if(prior.exists&&prior.status!=='rejected'&&msg.regenerate!==true)throw Error('Select Generate New Version to regenerate the current design without deleting its history.');
@@ -9072,6 +9097,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const sharedManifest=await require('../../project-ux-prototype').reconcileExisting(root);
           const existingProjectScreens=require('../../project-ux-prototype').combined(sharedManifest).screens.filter(screen=>screen.jiraKey!==key).map(screen=>({name:screen.name,jiraKey:screen.jiraKey,storyKey:screen.storyKey,purpose:screen.purpose,components:screen.components,interactions:screen.interactions}));
           const repositoryReference=await uxDesignRepository(projectId,{reference:reference.exists,existing:existingProjectScreens.length>0||prior.exists&&prior.status!=='rejected'});
+          await trace?.('design-source','complete',{dataSource:String(repositoryReference.mode||'requirements'),detail:'Existing design: '+!!repositoryReference.hasDesign});
           const target=await activeAiTarget();
           const savedFramework=context.workspaceState.get(uxFrameworkKey(projectId,key),'aia-qi');
           const workspace=getWorkspace()?.uri.fsPath;
@@ -9117,7 +9143,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const sourceStoryKey=key;
           const visualNotes=await uxDesignReferences.visualContext(vscode,target,reference,{signal:run.controller.signal,verified:target.kind==='vscode'&&verifiedVisionModels.get(modelIdentity(target.model))?.status==='verified'});
           const referenceNotes=visualNotes+'\n'+uxDesignReferences.promptContext(reference);
-          const progress=async(stage,message)=>{checkStop();await dashboard?.webview.postMessage({type:'uxPipelineWorking',projectId,key,stage,message,canStop:true});};
+          const progress=async(stage,message)=>{checkStop();await trace?.('ux-stage-'+stage,'progress',{detail:message});await dashboard?.webview.postMessage({type:'uxPipelineWorking',projectId,key,stage,message,canStop:true});};
           await progress(1,'Design source: '+(repositoryReference.mode==='output'?'existing output application':repositoryReference.mode==='uploaded-reference'?'uploaded reference':repositoryReference.mode==='output-prototype'?'existing output prototype':repositoryReference.hasDesign?'committed repository copied into output':'new requirements-based design'));
           await progress(2,'Generating user flow diagram…');
           const flowRaw=await aiAnswer(target,uxDesignPipeline.flowPrompt(ticket,approved,guide,referenceNotes,repositoryGuide),30000,{json:true,signal:run.controller.signal});
@@ -9159,11 +9185,12 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const mock=await uxTicketDesigns.save(root,key,'mockup',validatedMockup,priorMockup.revision,{...meta,actor:meta.designer});
           const result=await uxDesignPipeline.generate(root,key,{flow,wireframe:wire.design,mockup:mock.design},prior.revision,{...meta,wireframeRevision:wire.revision,mockupRevision:mock.revision});
           const outputPath=path.relative(root,await require('../../project-predevelopment-output').savePrototype(root,result)).replaceAll('\\','/');
+          await trace?.('output-saved','complete',{outputPath,itemCount:result.prototype?.screens?.length||0});
           await dashboard?.webview.postMessage({type:'uxDesignLoaded',projectId,value:wire});
           await dashboard?.webview.postMessage({type:'uxDesignLoaded',projectId,value:mock});
           await dashboard?.webview.postMessage({type:'uxPipelineLoaded',projectId,key,value:result,generated:true,outputPath});
         }catch(err){
-          if(run.controller.signal.aborted){await dashboard?.webview.postMessage({type:'uxPipelineStopped',projectId,key});}
+          if(run.controller.signal.aborted){atgvJobError=Object.assign(Error('UI/UX generation cancelled.'),{name:'AbortError'});await dashboard?.webview.postMessage({type:'uxPipelineStopped',projectId,key});}
           else throw err;
         }finally{uxPipelineRunning.delete(runningId);uxPipelineControllers.delete(runningId);}
         break;
@@ -9554,6 +9581,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         // Only snapshots filtered by the last successful shared visibility check
         // may be used for local display. Legacy unfiltered projections are ignored.
         if(!cached?.value?.visibilityVerified||cached.value.incomplete)cached=null;
+        await trace?.('sqlite-projection',cached?'cache-hit':'cache-miss',{dataSource:'sqlite',itemCount:cached?.value?.items?.length||0,detail:cached?'Cache age '+cached.age+' ms; fresh='+cached.fresh:'No verified complete projection'});
         const postRole=async(value,cache=null)=>{
          if(sameRoleProject())await dashboard?.webview.postMessage({type:'roleJiraIssues',projectId,requestId,...value,...(cache?{cached:true,cacheAge:cache.age,syncing:!openingOffline&&(msg.force||!cache.fresh)}:{})});
         };
@@ -9561,9 +9589,10 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          await postRole(cached.value,cached);
          if(openingOffline||cached.fresh&&!msg.force)break;
         }
-        if(openingOffline){await dashboard?.webview.postMessage({type:'roleJiraIssuesError',projectId,requestId,message:'No verified local BR inventory. Connect online to synchronize.'});break;}
+        if(openingOffline){atgvJobError=Error('No verified local BR inventory while offline.');await dashboard?.webview.postMessage({type:'roleJiraIssuesError',projectId,requestId,message:'No verified local BR inventory. Connect online to synchronize.'});break;}
         if(!sameRoleProject())break;
         let pending=roleReadFlights.get(flightKey);
+        await trace?.('remote-sync',pending?'joined':'started',{dataSource:'jira/confluence'});
         // The read flight is shared across role navigation and refresh requests.
         if(!pending){
          const read=async()=>{
@@ -9584,6 +9613,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
                 metadata:{key:issue.key,status:issue.status,kind:'issue'}}))});
              }catch(error){report('Jira SQLite cache unavailable: '+String(error.message||error));}
           }});
+        await trace?.('jira-project-scan',result.cancelled?'cancelled':result.truncated?'partial':'complete',{dataSource:'jira',itemCount:all.length});
         if(!result.cancelled)try{
           jiraLocalStore.finishScan(registry,projectId,{site:jiraSite,projectKey,count:result.count,completed:!result.truncated});
             connectedSync.checkpoint(registry,projectId,{provider:'jira',origin:jiraSite,scope:projectKey,count:result.count,complete:!result.truncated});
@@ -9598,6 +9628,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         let discoveryRegister=register;
         const projection=await refreshPublishedRoleRegister(projectId,{config,token,register,items:all,accountId:self.accountId,complete:!result.truncated&&!result.cancelled,repairRoles:false});
         register=projection.register;warnings.unshift(...projection.warnings);
+        await trace?.('published-br-verification','complete',{dataSource:'jira/confluence',itemCount:register.brs?.length||0,detail:projection.warnings.map(w=>startupDiagnostics.safe(w).slice(0,200)).slice(0,3).join(' | ')});
         const independentById=new Map((projection.independentRoots||[]).map(row=>[row.id,row]));
         // Use verified publication identity for role discovery even when a live snapshot is not yet ready.
         try{jiraLocalStore.saveMappings(registry,projectId,{site:jiraSite,register});}
@@ -9616,6 +9647,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           // Verify visibility before saving or displaying the cache. Never cache hidden rows.
           items=order.project(await order.applySharedVisibility(config,token,items),{complete:!result.truncated&&!result.cancelled}).filter(row=>!row.brHidden);
           if(!sameRoleProject())return null;
+          await trace?.('shared-visibility','complete',{dataSource:'jira/confluence',itemCount:items.length});
           const value={items,incomplete:!!result.truncated,register,brSyncWarnings:warnings.slice(0,5),visibilityVerified:true};
           if(!result.truncated&&!result.cancelled)try{
            connectedSync.writeProjection(registry,projectId,{scope,binding,value});
@@ -9625,8 +9657,9 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          pending=read().finally(()=>{if(roleReadFlights.get(flightKey)===pending)roleReadFlights.delete(flightKey);});
          roleReadFlights.set(flightKey,pending);
         }
-        try{const value=await pending;if(value)await postRole(value);}
+        try{const value=await pending;if(value){await postRole(value);await trace?.('dropdown-delivered','complete',{dataSource:'remote',itemCount:value.items?.length||0});}else await trace?.('dropdown-delivered','cancelled');}
         catch(error){
+         atgvJobError=error;
          if(sameRoleProject())await dashboard?.webview.postMessage({type:'roleJiraIssuesError',projectId,requestId,retainedCache:!!cached,message:String(error.message||error).slice(0,400)});
          report('Role refresh deferred: '+String(error.message||error));
         }
@@ -10970,7 +11003,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          const choice=await uiWarning('Start NEW development for '+String(msg.brId||'')+' from AC-01? Previous passing code will not be resumed. Saved repair history will be retained.',{modal:true},'Start New Development');
          if(choice!=='Start New Development'){await dashboard?.webview.postMessage({type:'developerBrCancelled',projectId:activeProject.id,brId:String(msg.brId||''),message:'New development cancelled. Existing checkpoint and repair history remain untouched.'});break;}
         }
-        await runDeveloperBrAutomation(String(msg.brId||''),{restartFresh,fromInitial:msg.fromInitial===true});break;
+        await runDeveloperBrAutomation(String(msg.brId||''),{restartFresh,fromInitial:msg.fromInitial===true});
+        if(developerBrLast?.projectId===activeProject?.id&&developerBrLast?.brId===String(msg.brId||'')&&['failed','needs-attention','stopped'].includes(developerBrLast.status))atgvJobError=Object.assign(Error('Development '+developerBrLast.status+'; see workflow stage diagnostics.'),{name:developerBrLast.status==='stopped'?'AbortError':'Error'});break;
       }
       case 'developerBrRetryLocal':
       case 'developerBrStartServer':{
@@ -11004,6 +11038,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             await dashboard?.webview.postMessage({type:'developerBrBrowserOpened',projectId,brId:run.brId,opened,url:run.previewUrl});
           }
         }catch(error){
+          atgvJobError=error;
           run.status=abort.signal.aborted?'stopped':'failed';developerBrLast={...run,abort:null};
           const log=developerGit.localLogs();
           if(log.running&&developerBRServer.insideWorktree(run.worktree,log.cwd))await developerGit.stopLocal();
@@ -14998,6 +15033,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       else void refreshSharedStackStatus(stackProjectId,{seed:true});
      }catch(error){report('Stack status synchronization deferred: '+String(error.message||error));await notice('Local stack updated, but shared project status could not be synchronized. Refresh and review the shared status.',true);}
     }
+    if(trace)await trace('finish',atgvJobError?(atgvJobError.name==='AbortError'?'cancelled':'failed'):'handler-returned',atgvJobError?workflowError(atgvJobError):{});
     if(baAction)await recordBAProcess({stage:'action',action:baCommand,status:baFailure?'failed':'finished',
       details:baFailure?baFailure.slice(0,400):'',durationMs:Date.now()-baStarted});
   }

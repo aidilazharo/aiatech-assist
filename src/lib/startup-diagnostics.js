@@ -4,7 +4,7 @@
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const os=require('node:os');
-const MAX_BYTES=256*1024;
+const MAX_BYTES=2*1024*1024;
 const FILE='atgv-startup-unified-diagnostics.log';
 let appendChain=Promise.resolve();
 function safe(value){
@@ -14,13 +14,17 @@ function safe(value){
   .replace(/(https?:\/\/)([^/\s:@]+):([^@\s/]+)@/gi,'$1[REDACTED]@')
   .replace(/\b(?:github_pat_[A-Za-z0-9_]{12,}|gh[pousr]_[A-Za-z0-9]{12,}|ATATT[A-Za-z0-9._-]{12,})\b/g,'[REDACTED_CREDENTIAL]')
   .replace(/\bBearer\s+[A-Za-z0-9._~+\/=-]+/gi,'Bearer [REDACTED]')
+  .replace(/-----BEGIN [^-\r\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)/g,'[REDACTED_PRIVATE_KEY]')
+  .replace(/\b(?:sk-(?:proj-)?[A-Za-z0-9_-]{12,}|xox[baprs]-[A-Za-z0-9-]{12,})\b/g,'[REDACTED_CREDENTIAL]')
+  .replace(/(["']?(?:authorization|token|password|secret|apikey|api[_ -]?key|client_secret)["']?\s*[:=]\s*)["'][^"'\r\n]*["']/gi,'$1[REDACTED]')
   .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,'[REDACTED_EMAIL]')
   .replace(/(https?:\/\/[^\s?]+)\?[^\s]+/gi,'$1?[REDACTED_QUERY]')
   .slice(0,12000);
 }
 function normalize(entry={}){
- const allowed=['stage','tool','status','command','detail','output','exitCode','signal','detectedVersion','detectionSource','projectId','durationMs'];
- const result={time:new Date().toISOString(),extensionVersion:require('../../package.json').version,platform:process.platform};
+ const allowed=['stage','tool','status','command','detail','output','exitCode','signal','detectedVersion','detectionSource','projectId','durationMs','operationId','roleId','brId','jiraKey','phase','dataSource','retryCount','itemCount','outputPath','errorCode'];
+ const manifest=require('../../package.json'),build=manifest.atgvBuild||{};
+ const result={time:new Date().toISOString(),extensionVersion:manifest.version,platform:process.platform,sourceSha:/^[a-f0-9]{40}$/.test(String(build.sourceSha||''))?build.sourceSha:'unavailable',buildContentSha256:/^[a-f0-9]{64}$/.test(String(build.contentSha256||''))?build.contentSha256:'unavailable'};
  for(const key of allowed)if(entry[key]!==undefined&&entry[key]!==null)
   result[key]=typeof entry[key]==='number'?entry[key]:safe(entry[key]);
  return result;
@@ -57,7 +61,8 @@ async function report(base){
   'ATGV AIATECH Assist — Unified Startup, Prerequisite, Project Opening and BA Publication Diagnostics',
   'Exported: '+new Date().toISOString(),
   'Platform: '+process.platform+' / '+os.release(),
-  'Includes install attempts, environment detection, project opening, connections and BA workflow/publication stages.',
+  'Includes startup, connections, BA publication, shared role inventory, UI/UX, Developer and other SDLC workflow stages.',
+  'Installed source SHA: '+normalize().sourceSha+' · content SHA256: '+normalize().buildContentSha256,
   'Secrets are not collected. Review the report before sharing.',
   ''
  ];

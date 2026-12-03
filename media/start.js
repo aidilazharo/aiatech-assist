@@ -3557,6 +3557,7 @@ function setBrLoadingProgress(id,loading){
  const wrap=$(id+'Wrap'),bar=$(id),label=$(id+'Text');
  if(!wrap||!bar)return;
  wrap.classList.toggle('atgv-br-loading',loading);
+ wrap.hidden=!loading;
  wrap.setAttribute('aria-busy',String(loading));
  if(loading){bar.removeAttribute('value');bar.setAttribute('aria-label','Loading Business Requirements');if(label)label.textContent='';wrap.title='Loading Business Requirements…';}
  else{bar.setAttribute('aria-label','Shared BR completion');wrap.title='Shared BR completion';if(label)label.textContent='—';}
@@ -3589,7 +3590,8 @@ function renderSharedBrProgress(id,root,rows,incomplete){
  const keys=new Set(Object.values(root?.roleScopes||{}).flatMap(scope=>scope.keys||[]));
  const tasks=rows.filter(row=>keys.has(row.key)&&!row.brRoot);
  const verified=!!root&&!incomplete&&keys.size>0&&tasks.length===keys.size&&tasks.every(row=>row.roleMappingVerified===true);
- if(!verified){bar.removeAttribute('value');text.textContent='—';wrap.title='Shared BR completion not yet verified';return;}
+ if(!verified){bar.value=0;text.textContent='—';wrap.hidden=true;wrap.title='Shared BR completion not yet verified';return;}
+ wrap.hidden=false;
  const done=tasks.filter(row=>uxTicketState(row)==='Completed').length,pct=Math.floor(done/tasks.length*100);
  bar.value=pct;text.textContent=pct+'%';wrap.title=done+' of '+tasks.length+' role tasks completed across this BR';
 }
