@@ -1807,12 +1807,14 @@ async function resolveDeveloperProjectApproval(projectId,project=null){
  if(!developerGit.matchesGithubRepo(checkout.remote,owner,name))throw Error('Local checkout does not match the approved GitHub repository.');
  // Check local selection before fetching; do not replace a different baseline.
  portable.recoveryPatch(project,h,record.id,root);
- const coordinator=require('../../git-handoff-coordinator');
- if(await coordinator.remoteSha(root,h.remoteBranch)!==h.sha)throw Error('Published Solution Architect handoff branch no longer matches its approved SHA.');
+ const githubToken=await getGithubToken(project);
+ if(!githubToken)throw Error('Connect GitHub in ATGV Settings to verify the shared Solution Architect handoff.');
+ const transport=await require('../../github-handoff-auth').remote(root,{owner,name,token:githubToken});
+ if(await transport.sha(h.remoteBranch)!==h.sha)throw Error('Published Solution Architect handoff branch no longer matches its approved SHA.');
  try{await developerBR.runGit(root,'cat-file','-e',h.sha+'^{commit}');}
- catch{await developerBR.runGit(root,'fetch','--no-tags','origin','refs/heads/'+h.remoteBranch);await developerBR.runGit(root,'cat-file','-e',h.sha+'^{commit}');}
+ catch{await transport.fetch(h.remoteBranch);await developerBR.runGit(root,'cat-file','-e',h.sha+'^{commit}');}
  const live=await client.snapshot();
- if(live.state.records.STACK?.id!==record.id||await coordinator.remoteSha(root,h.remoteBranch)!==h.sha)
+ if(live.state.records.STACK?.id!==record.id||await transport.sha(h.remoteBranch)!==h.sha)
   throw Error('Shared approval changed during verification. Retry without replacing local files.');
  let latest=await registry.read(projectId);
  if(activeProject?.id!==projectId||latest.updatedAt!==project.updatedAt)throw Error('Project changed during approval recovery. Retry.');
@@ -11157,8 +11159,13 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const latestConfig=effectiveConfig(activeProject);
         if(activeProject?.id!==projectId||latestConfig.get('github.owner')!==owner||latestConfig.get('github.repo')!==name||
            !developerGit.matchesGithubRepo(currentRevision.remote,owner,name))throw Error('GitHub repository identity changed during approval. No handoff published.');
+        const githubToken=await getGithubToken(project);
+        if(!githubToken)throw Error('Connect GitHub in ATGV Settings with project repository write access before approving the Developer handoff.');
+        if(activeProject?.id!==projectId)throw Error('Project changed before GitHub publication.');
+        await recordStackActivity(projectId,'Custom Stack development handoff','Publishing the approved Git SHA using configured GitHub authentication.');
         const published=await require('../../git-handoff-coordinator').publishApprovedStack({
-          root,stackId:'custom',generation:Number(project.techStackGeneration||1),sha:validation.sha});
+          root,stackId:'custom',generation:Number(project.techStackGeneration||1),sha:validation.sha,
+          credentials:{owner,name,token:githubToken}});
         const signoff=handoff.approval(project,validation,actor,published);
         if(activeProject?.id!==projectId)throw Error('The active project changed. Remote revision was published but local approval not recorded; reconcile before retrying.');
         const latest=await registry.read(projectId);

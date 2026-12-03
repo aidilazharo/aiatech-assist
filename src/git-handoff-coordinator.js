@@ -11,27 +11,31 @@ const checkSha=s=>{if(!SHA.test(String(s||'')))throw Error('A complete approved 
 async function assertRepo(root){const p=path.resolve(await fs.realpath(root)),top=path.resolve(await git(p,'rev-parse','--show-toplevel'));if(p!==top)throw Error('Select the Git repository root.');
  if(!await git(p,'remote','get-url','origin').catch(()=>''))throw Error('Git origin remote is not configured.');return p;}
 async function remoteSha(root,ref){const out=await git(root,'ls-remote','--heads','origin','refs/heads/'+ref);const matched=out.split(/\s+/)[0]||'';return SHA.test(matched)?matched:'';}
-async function publishApprovedStack({root,stackId,generation=1,sha}){
+async function publishApprovedStack({root,stackId,generation=1,sha,credentials=null}){
  checkSha(sha);if(!/^[a-z][a-z0-9-]{0,48}$/.test(stackId)||!Number.isInteger(generation)||generation<0||generation>9999)throw Error('Invalid approved technology stack.');
  const repo=await assertRepo(root),ref=`tech-stack/${stackId}-v${generation}`;
  if(await git(repo,'cat-file','-t',sha)!=='commit')throw Error('Approved stack SHA is not a local commit.');
- const existing=await remoteSha(repo,ref);
+ const transport=credentials?await require('./github-handoff-auth').remote(repo,credentials):null;
+ const read=branch=>transport?transport.sha(branch):remoteSha(repo,branch);
+ const existing=await read(ref);
  // A previous stack generation may already own the conventional branch.
  // Never update or force-push it. Bind this approved commit to a unique,
  // deterministic revision-pinned alias instead so retries are idempotent.
  const resolved=existing&&existing!==sha?ref+'-'+sha.slice(0,12):ref;
- const remoteBefore=resolved===ref?existing:await remoteSha(repo,resolved);
+ const remoteBefore=resolved===ref?existing:await read(resolved);
  if(remoteBefore&&remoteBefore!==sha)
   throw Error('The revision-pinned approved stack branch '+resolved+' exists at another commit. No remote branches were overwritten.');
  if(!remoteBefore){
-  try{await git(repo,'push','origin',sha+':refs/heads/'+resolved);}
-  catch(error){
-   // A racing publisher may have created the exact same branch. Adopt it
-   // only after verifying the remote SHA, otherwise preserve both branches.
-   if(await remoteSha(repo,resolved)!==sha)throw error;
+  try{
+   if(transport)await transport.publish(resolved,sha);
+   else await git(repo,'push','--force-with-lease=refs/heads/'+resolved+':','origin',sha+':refs/heads/'+resolved);
+  }catch(error){
+   // Adopt only the identical SHA if another publisher created the branch.
+   // Preserve the original actionable error if remote verification fails too.
+   if(await read(resolved).catch(()=>null)!==sha)throw error;
   }
  }
- if(await remoteSha(repo,resolved)!==sha)throw Error('Remote approved stack SHA could not be verified.');
+ if(await read(resolved)!==sha)throw Error('Remote approved stack SHA could not be verified.');
  return {branch:resolved,sha,remoteVerified:true,reused:!!remoteBefore,renamed:resolved!==ref,previousBranch:resolved!==ref?ref:null};
 }
 async function approvedBase(root,sha){
