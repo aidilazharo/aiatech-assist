@@ -27,3 +27,24 @@ test('designer preview uses theme-adaptive chrome and width-safe gallery',()=>{
  assert.match(css,/\.ux-flow-viewport\{height:clamp\(240px,52vh,460px\)/);
  assert.match(css,/\.ux-visual-image\{[^}]*background:#e8eef7/);
 });
+
+test('UI/UX and Developer use one workspace shell, progress panel and BR control contract',()=>{
+ const html=read('src/lib/webview/dashboard-html.js');
+ const developer=html.slice(html.indexOf('<section id="developerTaskDashboard"'),html.indexOf('<div id="developerManualTickets"'));
+ const ux=html.slice(html.indexOf('<section id="uxDesignWorkspace"'),html.indexOf('<section id="roleJiraWork"'));
+ for(const role of [developer,ux]){
+  for(const cls of ['atgv-role-workspace','atgv-role-workspace-heading','atgv-role-progress-panel','atgv-role-progress-heading','atgv-role-stepper','atgv-role-controls','atgv-role-br-field'])assert.ok(role.includes(cls),cls);
+ }
+ assert.match(developer,/<label for="developerBrSelect">Business Requirement<\/label>/);
+ assert.equal((developer.match(/id="developerRoleJiraRefresh"/g)||[]).length,1);
+ assert.ok(developer.indexOf('id="developerBrSelect"')<developer.indexOf('id="developerRoleJiraRefresh"'));
+ assert.ok(developer.indexOf('id="developerRoleJiraRefresh"')<developer.indexOf('class="developer-br-actions"'));
+ assert.equal((developer.match(/data-number="[1-9]"/g)||[]).length,9);
+ assert.match(ux,/aria-label="UI\/UX design process: six steps"/);
+ assert.match(shared,/\.atgv-role-progress-panel,\s*#workView \.atgv-role-workspace \.atgv-role-controls\{/);
+ assert.match(shared,/\.atgv-role-stepper\.developer-br-steps\{grid-template-columns:repeat\(9,minmax\(78px,1fr\)\)/);
+ assert.match(shared,/\.atgv-role-stepper\.ux-design-workflow\{grid-template-columns:repeat\(6,minmax\(78px,1fr\)\)/);
+ assert.match(shared,/\.atgv-role-workspace \.atgv-task-picker-line>\.atgv-br-picker-progress\{display:none!important\}/);
+ assert.match(shared,/\.atgv-role-controls[^\n]*\{\s*box-sizing:border-box;min-width:0;width:100%;height:var\(--atgv-ui-control-height\)/);
+ assert.match(css,/@keyframes atgvBrSpinner/);
+});
