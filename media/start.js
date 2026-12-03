@@ -3478,6 +3478,11 @@ function scheduleUxRecovery(job,message){
   uxRecoveryTimer=setTimeout(()=>{if(uxRecoveryJob===job&&job.phase==='reconciling'){finishUxRecovery('Saved design verification timed out.',true);uxPipelineBusy=false;renderUxActions();setUxStatus('AI recovery paused: saved design verification timed out.');}},15000);
  },Math.min(10000,1000*Math.pow(2,Math.min(job.attempt,3))));
 }
+// Selection is independent of cached Jira eligibility; the host revalidates before generation.
+function uxGenerateActionDisabled({key,option,waiting,busy,stopping,canStop}){
+ if(busy)return !key||stopping||!canStop;
+ return !key||!option||option.disabled||waiting;
+}
 function renderUxActions(){
  const state=$('uxDesignState');
  if(state){
@@ -3489,7 +3494,6 @@ function renderUxActions(){
  const button=$('uxGenerateUIUX');
  button.textContent=uxPipelineBusy?(uxPipelineStopping?'Stopping UI/UX…':'Stop UI/UX'):(uxReadyForPreview()?'Preview UI/UX':'Generate UI/UX');
  button.classList.toggle('ux-stop-action',uxPipelineBusy);
- button.disabled=!uxSelectedKey||(!uxPipelineBusy&&!uxReadyForPreview()&&!uxFramework)||(uxPipelineBusy&&(!uxCanStop||uxPipelineStopping));
  const previewRegenerate=$('uxPreviewRegenerate');
  previewRegenerate.disabled=!uxSelectedKey||!uxPipeline?.exists||!uxFramework||uxPipelineBusy;
  // The preview owns its own visible regeneration action; do not inherit
@@ -3499,10 +3503,10 @@ function renderUxActions(){
  $('uxUploadReference').disabled=!uxSelectedKey||uxPipelineBusy;
  const uxBrWaiting=['loading','error'].includes($('uxSelectedTicket').dataset?.brLoadState);
  $('uxSelectedTicket').disabled=uxPipelineBusy||uxBrWaiting;
- if(uxBrWaiting&&!uxPipelineBusy){button.disabled=true;$('uxUploadReference').disabled=true;}
+ if(uxBrWaiting&&!uxPipelineBusy)$('uxUploadReference').disabled=true;
  const selectedTicket=Array.from($('uxSelectedTicket').options).find(o=>o.value===uxSelectedKey);
- if(selectedTicket?.dataset?.state==='Completed'&&!uxReadyForPreview()&&!uxPipelineBusy)button.disabled=true;
- if((selectedTicket?.disabled||selectedTicket?.dataset?.canStart==='false'&&!uxReadyForPreview())&&!uxPipelineBusy)button.disabled=true;
+ button.disabled=uxGenerateActionDisabled({key:uxSelectedKey,option:selectedTicket,waiting:uxBrWaiting,busy:uxPipelineBusy,stopping:uxPipelineStopping,canStop:uxCanStop});
+ button.title=uxPipelineBusy?'':uxBrWaiting?'Wait for the BR list to finish loading':!uxSelectedKey?'Select a Business Requirement':!uxPipeline||!uxFramework?'Loading saved design and design systems; generation will verify the selected BR': 'Generate or preview UI/UX for the selected BR';
  renderUxTicketMenu();
  renderRoleTaskPrerequisites('ux-designer',uxSelectedKey,roleJiraItems);
  renderSharedBrProgress('uxBrOverallProgress',roleJiraItems.find(row=>row.brRoot&&row.key===uxSelectedKey),roleJiraItems,roleJiraIncomplete||roleJiraProject!==activeId||roleJiraRole!=='ux-designer');
@@ -3973,9 +3977,12 @@ function beginUxGeneration(regenerate=false){
   if(uxRecoveryJob&&['waiting','reconciling'].includes(uxRecoveryJob.phase)){finishUxRecovery('Stopped by designer.',true);uxPipelineBusy=false;renderUxActions();setUxStatus('AI recovery stopped.');return;}
   uxPipelineStopping=true;renderUxActions();setUxStatus('Stopping UI/UX generation…');send('uxPipelineStop',{key:uxSelectedKey});return;
  }
+ const picker=$('uxSelectedTicket'),option=Array.from(picker.options).find(item=>item.value===uxSelectedKey);
+ if(uxGenerateActionDisabled({key:uxSelectedKey,option,waiting:['loading','error'].includes(picker.dataset?.brLoadState),busy:false})){setUxStatus('Wait for Business Requirements to load and select a BR.');return;}
+ if(!uxPipeline){loadUxDrafts();setUxStatus('Loading the saved UI/UX design. Select Generate UI/UX again after loading completes.');return;}
  if(uxReadyForPreview()&&!regenerate){openUxPipelinePreview();return;}
  if(regenerate&&!uxPipeline?.exists)return;
- if(!uxFramework){setUxStatus('Select an available design system before generating UI/UX.');return;}
+ if(!uxFramework){send('uxFrameworkRead',{key:uxSelectedKey});setUxStatus('Loading design systems. Select an available design system before generating UI/UX.');return;}
  const context=uxRecoveryContext();
  if(!context.eligible||!window.ATGVUxRecovery){setUxStatus('Refresh verified UI/UX assignments before generating.');return;}
  const job={...context,revision:uxPipeline?.revision||'',revisionNumber:uxPipeline?.revisionNumber||0,regenerate,attempt:0,furthest:1,phase:'starting'};

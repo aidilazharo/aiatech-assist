@@ -21,10 +21,10 @@ test('blocked prerequisite includes order, status, role and optional assignee',(
  assert.equal(api.uxPrerequisiteText([blocked],[{...prerequisite,assigneeId:'',assignee:''}])[0],'prerequisite : BR-001-A3 (In Progress) UI/UX Designer');
  assert.equal(api.uxPrerequisiteText([blocked],[{...prerequisite,statusCategory:'done',completionBlocked:false}]).length,0);
 });
-test('owned and available UI/UX work share the same prerequisite gate',()=>{
+test('UI/UX discovery preserves availability metadata and host revalidates the scope',()=>{
  const select=source.slice(source.indexOf('function renderUxTickets('),source.indexOf('function loadUxDrafts('));
  assert.match(select,/scoped\.some\(item=>uxTicketState\(item\)!=='Completed'&&\(item\.completionBlocked!==false/);
- assert.match(select,/option\.disabled=!eligible&&!active/);
+ assert.match(select,/option\.disabled=false/);
  const host=fs.readFileSync(path.join(root,'src/lib/runtime/extension-runtime.js'),'utf8');
  const generation=host.slice(host.indexOf("case 'uxPipelineGenerate':"),host.indexOf("case 'uxPublishFrontend':"));
  assert.ok(generation.indexOf('order.liveRows(config,token)')<generation.indexOf('claim:true'));
@@ -40,4 +40,23 @@ test('UI/UX BR discovery lists Jira-only Epics and identifies duplicate BR numbe
  assert.equal(result[1].duplicate,true);assert.equal(result[2].duplicate,true);
  assert.match(source,/Jira BR exists; verified publication mapping required/);
  assert.match(source,/No ready Business Requirements/);
+});
+
+test('Generate UI/UX stays available for a selected BR regardless of stale completion metadata',()=>{
+ const start=source.indexOf('function uxGenerateActionDisabled('),end=source.indexOf('\n}',start);
+ const disabled=vm.runInNewContext(source.slice(start,end+2)+'\nuxGenerateActionDisabled');
+ const base={key:'TC-10',option:{disabled:false,dataset:{canStart:'false',state:'Completed'}},waiting:false,busy:false,stopping:false,canStop:true};
+ assert.equal(disabled(base),false);
+ assert.equal(disabled({...base,option:{disabled:false,dataset:{canStart:'true'}}}),false);
+ assert.equal(disabled({...base,key:''}),true);
+ assert.equal(disabled({...base,option:null}),true);
+ assert.equal(disabled({...base,waiting:true}),true);
+ assert.equal(disabled({...base,busy:true}),false);
+ assert.equal(disabled({...base,busy:true,stopping:true}),true);
+ assert.equal(disabled({...base,busy:true,canStop:false}),true);
+ const actions=source.slice(source.indexOf('function renderUxActions('),source.indexOf('function uxTicketState('));
+ assert.doesNotMatch(actions,/dataset\?\.canStart|dataset\?\.state==='Completed'/);
+ const begin=source.slice(source.indexOf('function beginUxGeneration('),source.indexOf("$('uxGenerateUIUX').addEventListener"));
+ assert.match(begin,/if\(!uxPipeline\)\{loadUxDrafts\(\)/);
+ assert.match(begin,/if\(!uxFramework\)\{send\('uxFrameworkRead'/);
 });

@@ -9065,9 +9065,11 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const existingProjectScreens=require('../../project-ux-prototype').combined(sharedManifest).screens.filter(screen=>screen.jiraKey!==key).map(screen=>({name:screen.name,jiraKey:screen.jiraKey,storyKey:screen.storyKey,purpose:screen.purpose,components:screen.components,interactions:screen.interactions}));
           const repositoryReference=await uxDesignRepository(projectId,{reference:reference.exists,existing:existingProjectScreens.length>0||prior.exists&&prior.status!=='rejected'});
           const target=await activeAiTarget();
-          const designFramework=context.workspaceState.get(uxFrameworkKey(projectId,key),'aia-qi');
+          const savedFramework=context.workspaceState.get(uxFrameworkKey(projectId,key),'aia-qi');
           const workspace=getWorkspace()?.uri.fsPath;
           const availableFrameworks=await sdlcCatalog.designFrameworks(workspace);
+          // Match the same activated fallback returned by uxFrameworkRead.
+          const designFramework=availableFrameworks.some(item=>item.id===savedFramework)?savedFramework:(availableFrameworks.find(item=>item.id==='aia-qi')||availableFrameworks[0])?.id||'';
           const selectedFramework=availableFrameworks.find(item=>item.id===designFramework);
           if(!selectedFramework||designFramework!==String(msg.framework||''))throw Error('Selected framework is not active or has changed. Pull Library, reload the ticket and retry.');
           // Revalidate every incomplete designer task against the complete live
