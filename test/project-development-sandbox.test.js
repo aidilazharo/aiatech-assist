@@ -51,3 +51,55 @@ test('stack runtime copy rejects external dependency links', {skip:process.platf
   await assert.rejects(fs.lstat(path.join(target,'node_modules','unsafe')),{code:'ENOENT'});
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
+
+test('initial startup audit repairs once and retries; successful startup never repairs',async()=>{
+ const calls=[];
+ const launch=async()=>{calls.push('launch');if(calls.length===1)throw Error('missing module');return {url:'http://localhost:5173/'};};
+ const proof=await sandbox.auditApplication({launch,stop:async()=>calls.push('stop'),repair:async()=>{calls.push('repair');return {restored:1,runtime:true};}});
+ assert.equal(proof.url,'http://localhost:5173/');
+ assert.deepEqual(calls,['launch','stop','repair','launch']);
+ const result=await sandbox.auditApplication({launch:async()=>42,stop:async()=>assert.fail('stop'),repair:async()=>assert.fail('repair')});
+ assert.equal(result,42);
+});
+test('audit reports failure after the bounded retry and does not claim success',async()=>{
+ let launches=0,stops=0,repairs=0;
+ await assert.rejects(sandbox.auditApplication({launch:async()=>{launches++;throw Error('server failed');},stop:async()=>{stops++;},repair:async()=>{repairs++;return {restored:0,runtime:false};}}),/audit failed after automatic recovery/);
+ assert.deepEqual([launches,stops,repairs],[2,2,1]);
+});
+test('recovery restores missing approved source and ignored dependencies without replacing edits or Git metadata',async()=>{
+ const base=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'atgv-stack-audit-')));
+ const repo=path.join(base,'repo'),root=path.join(base,'project');
+ const git=(cwd,...args)=>require('node:child_process').execFileSync('git',['-C',cwd,...args],{encoding:'utf8'}).trim();
+ try{
+  await fs.mkdir(repo);await fs.mkdir(root);git(repo,'init','-q');
+  await fs.writeFile(path.join(repo,'.gitignore'),'node_modules/\n.env.local\n');
+  await fs.writeFile(path.join(repo,'app.js'),'approved');
+  await fs.writeFile(path.join(repo,'config.js'),'approved config');
+  git(repo,'add','.');git(repo,'-c','user.name=ATGV Test','-c','user.email=test@example.invalid','commit','-qm','baseline');
+  const approval={root:repo,sha:git(repo,'rev-parse','HEAD'),stackId:'custom'};
+  await fs.mkdir(path.join(repo,'node_modules','demo'),{recursive:true});
+  await fs.writeFile(path.join(repo,'node_modules','demo','index.js'),'dependency');
+  await fs.writeFile(path.join(repo,'.env.local'),'private');
+  const {worktree}=await sandbox.prepare(root,repo,approval);
+  const gitMetadata=await fs.readFile(path.join(worktree,'.git'),'utf8');
+  await fs.writeFile(path.join(worktree,'app.js'),'developer edits');
+  await fs.rm(path.join(worktree,'config.js'));
+  await fs.rm(path.join(worktree,'node_modules'),{recursive:true,force:true});
+  const result=await sandbox.recoverMissingStackFiles(root,repo,approval);
+  assert.equal(result.restored,1);assert.equal(result.runtime,true);
+  assert.equal(await fs.readFile(path.join(worktree,'config.js'),'utf8'),'approved config');
+  assert.equal(await fs.readFile(path.join(worktree,'app.js'),'utf8'),'developer edits');
+  assert.equal(await fs.readFile(path.join(worktree,'node_modules','demo','index.js'),'utf8'),'dependency');
+  assert.equal(await fs.readFile(path.join(worktree,'.git'),'utf8'),gitMetadata);
+  await assert.rejects(fs.lstat(path.join(worktree,'.env.local')),{code:'ENOENT'});
+  assert.equal(git(worktree,'rev-parse','HEAD'),approval.sha);
+ }finally{await fs.rm(base,{recursive:true,force:true});}
+});
+test('Initial Development audits output before source scan and automatically launches after generation',()=>{
+ const host=require('node:fs').readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+ const flow=host.slice(host.indexOf('async function runDeveloperDraftPreview('),host.indexOf('async function runDeveloperBrAutomation('));
+ assert.ok(flow.indexOf('await auditOutput(true)')>=0);
+ assert.ok(flow.indexOf('await auditOutput(true)')<flow.indexOf('const scanner=require'));
+ assert.match(flow,/if\(initial\)await auditOutput\(false\)/);
+ assert.doesNotMatch(flow,/Run Application before Full Development/);
+});
