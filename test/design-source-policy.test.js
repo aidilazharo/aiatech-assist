@@ -29,5 +29,6 @@ test('host uses reference policy for UX and Developer generation',()=>{
  assert.match(host,/designReferenceHash/);
  assert.match(host,/guardVisualFiles\(candidate.files,designSource\)/);
  assert.match(host,/Independent AI design is disabled/);
- assert.match(host,/User-uploaded design reference and committed project repository loaded/);
+ assert.match(host,/Design source:/);
+ assert.match(policy.UX_RULE,/create a new coherent/);
 });
