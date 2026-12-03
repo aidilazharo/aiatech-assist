@@ -3612,8 +3612,8 @@ function developerPartialScope(){return false;}
 let developerPartialKey='',developerPartialBr='',developerPartialPending=false;
 const roleBrSelections=new Map(),roleBrStarts=new Set(),roleBrMessages=new Map();
 function roleBrContext(){return activeId+'|'+selectedRole;}
-// Every visible BR is selectable, regardless of role assignment or task status.
-function visibleRoleBrRoots(rows){return (rows||[]).filter(row=>!row.brHidden&&(row.brRoot||/^(?:epic|br|business requirements?)$/i.test(String(row.type||row.issueType||''))&&/^\s*BR-\d+\b/i.test(String(row.summary||'')))).map(row=>({...row,brId:row.brId||/^\s*(BR-\d+)\b/i.exec(String(row.summary||''))?.[1]?.toUpperCase()})).filter(row=>row.brId).sort((a,b)=>a.brId.localeCompare(b.brId,undefined,{numeric:true})||String(a.key).localeCompare(String(b.key)));}
+// Only BRs with an actual task for the selected role are discoverable; start eligibility is separate.
+function visibleRoleBrRoots(rows,role){return ATGVBAJiraEpics.visibleRoleBrRoots(rows,role);}
 function renderRoleBrPicker(rows=roleJiraItems,incomplete=roleJiraIncomplete){
  const panel=$('roleBrWorkspace'),select=$('roleBrSelect'),start=$('roleBrStart'),note=$('roleBrStatus'),progress=$('roleBrProgress'),details=$('roleBrDetails');
  if(!panel||!select||!start||!note||!progress||!details)return;
@@ -3621,7 +3621,7 @@ function renderRoleBrPicker(rows=roleJiraItems,incomplete=roleJiraIncomplete){
  panel.classList.toggle('hidden',!generic);panel.hidden=!generic;if(!generic)return;
  if(['loading','error'].includes(select.dataset?.brLoadState))return;
  const context=roleBrContext(),current=roleJiraProject===activeId&&roleJiraRole===selectedRole&&roleJiraLoaded;
- const groups=current?visibleRoleBrRoots(rows):[];
+ const groups=current?visibleRoleBrRoots(rows,selectedRole):[];
  const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent=current?(groups.length?'Select a Business Requirement':'No available Business Requirements'):'Loading Business Requirements…';
  select.replaceChildren(placeholder);
  for(const root of groups){
@@ -3639,7 +3639,7 @@ function renderRoleBrPicker(rows=roleJiraItems,incomplete=roleJiraIncomplete){
  note.textContent=roleBrMessages.get(context)||(!chosen?'Select a published BR to view your role progress.':completed+' of '+scope.length+' role tasks completed'+(incomplete?' · Refresh the full Jira inventory.':!eligible?' · Role assignment or mapping requires verification.':' · Jira is the source of truth.'));
 }
 $('roleBrSelect')?.addEventListener('change',()=>{const context=roleBrContext();roleBrSelections.set(context,$('roleBrSelect').value);roleBrMessages.delete(context);renderRoleBrPicker();});
-$('roleBrStart')?.addEventListener('click',()=>{const context=roleBrContext(),root=visibleRoleBrRoots(roleJiraItems).find(row=>row.key===$('roleBrSelect').value);if(!root||$('roleBrStart').disabled)return;roleBrStarts.add(context);roleBrMessages.delete(context);renderRoleBrPicker();send('roleBrStart',{brId:root.brId,roleId:selectedRole});});
+$('roleBrStart')?.addEventListener('click',()=>{const context=roleBrContext(),root=visibleRoleBrRoots(roleJiraItems,selectedRole).find(row=>row.key===$('roleBrSelect').value);if(!root||$('roleBrStart').disabled)return;roleBrStarts.add(context);roleBrMessages.delete(context);renderRoleBrPicker();send('roleBrStart',{brId:root.brId,roleId:selectedRole});});
 function roleTaskDetailLink(key,label){
  const button=document.createElement('button');button.type='button';button.className='jira-issue-inline-link atgv-prerequisite-link';
  button.textContent=label||key;button.title='View Jira '+key+' details';
@@ -3653,7 +3653,7 @@ function renderRoleTaskPrerequisites(role,selected,rows){
  details.disabled=true;details.onclick=null;
  details.title='View Jira task details';details.setAttribute('aria-label',details.title);
  if(roleJiraProject!==activeId||roleJiraRole!==role||!Array.isArray(rows))return;
- const roots=visibleRoleBrRoots(rows);
+ const roots=visibleRoleBrRoots(rows,role);
  const current=roots.find(row=>ux?row.key===selected:row.brId===selected);
  const target=current;
  if(!target)return;
@@ -3723,7 +3723,7 @@ function renderUxTicketMenu(){
 function uxBrCandidates(rows,register,projectKey){
  const byId=new Map((register?.brs||[]).map(br=>[br.id,br]));
  const prefix=String(projectKey||'').toUpperCase(),found=[];
- for(const root of visibleRoleBrRoots(rows)){
+ for(const root of visibleRoleBrRoots(rows,'ux-designer')){
   if(!prefix||!String(root.key||'').startsWith(prefix+'-'))continue;
   const id=root.brId;
   if(!id)continue;
@@ -3731,7 +3731,7 @@ function uxBrCandidates(rows,register,projectKey){
   found.push({br,root});
  }
  const counts=new Map();for(const {br} of found)counts.set(br.id,(counts.get(br.id)||0)+1);
- return found.map(entry=>({...entry,duplicate:counts.get(entry.br.id)>1})).sort((a,b)=>a.br.id.localeCompare(b.br.id,undefined,{numeric:true})||a.root.key.localeCompare(b.root.key));
+ return found.map(entry=>({...entry,duplicate:entry.root.duplicate===true||counts.get(entry.br.id)>1})).sort((a,b)=>a.br.id.localeCompare(b.br.id,undefined,{numeric:true})||a.root.key.localeCompare(b.root.key));
 }
 function renderUxTickets(rows){
  const picker=$('uxSelectedTicket');if(['loading','error'].includes(picker.dataset?.brLoadState)){renderUxTicketMenu();return;}
@@ -4475,11 +4475,10 @@ function renderDeveloperBrChoices(){
  if(developerBrProjectId!==activeId){developerBrProjectId=activeId;developerBrSelected='';resetDeveloperBr();}
  if(['loading','error'].includes(select.dataset?.brLoadState)){renderDeveloperBrRichPicker(select);return;}
  const currentInventory=roleJiraLoaded&&roleJiraProject===activeId&&roleJiraRole==='software-developer';
- const activeSelection=developerBrBusy||developerBrServerBusy||developerBrAssignmentBusy||developerPartialPending||developerAiBusy||developerBrDone;
- const roots=currentInventory?visibleRoleBrRoots(roleJiraItems):[];
+ const activeSelection=developerBrBusy||developerBrServerBusy||developerBrServerRunning||developerBrAssignmentBusy||developerPartialPending||developerAiBusy;
+ const roots=currentInventory?visibleRoleBrRoots(roleJiraItems,'software-developer'):[];
  const registerById=new Map(((roleBrState||brState)?.brs||[]).map(br=>[br.id,br]));
  const eligible=[...new Map(roots.map(root=>[root.brId,registerById.get(root.brId)||{id:root.brId,title:root.summary,status:root.status}])).values()];
- if(activeSelection&&developerBrSelected&&!eligible.some(br=>br.id===developerBrSelected)&&registerById.has(developerBrSelected))eligible.push(registerById.get(developerBrSelected));
  const emptyText=currentInventory?'No available Business Requirements':'Loading Business Requirements…';
  const previous=developerBrSelected;
  select.replaceChildren();
@@ -4492,11 +4491,12 @@ function renderDeveloperBrChoices(){
   if(option.dataset.uxReady==='true'&&typeof HTMLElement.prototype.showPopover!=='function')option.textContent+=' · UI/UX Ready';
   option.disabled=false;select.append(option);
  }
- developerBrSelected=eligible.some(br=>br.id===previous)?previous:'';
+ // Preserve the active run identity for stop/recovery; do not add taskless BRs to the menu.
+ developerBrSelected=eligible.some(br=>br.id===previous)||activeSelection?previous:'';
  select.value=developerBrSelected;
  const chosen=eligible.find(x=>x.id===developerBrSelected);
- if(!chosen)setCurrentDeveloperJira();
- else if(!developerBrJiraCriterion&&!developerBrJiraKey)setCurrentDeveloperJira({epicJiraKey:(roleBrState||brState)?.synced?.[chosen.id]?.key||''});
+ if(!chosen&&!activeSelection)setCurrentDeveloperJira();
+ else if(chosen&&!developerBrJiraCriterion&&!developerBrJiraKey)setCurrentDeveloperJira({epicJiraKey:(roleBrState||brState)?.synced?.[chosen.id]?.key||''});
  updateDeveloperBrChangeBadge(chosen);
  select.title=chosen?'Approved '+chosen.id+' · '+$('developerBrChangeBadge').textContent:'Select approved Business Requirement';
  syncDeveloperBrJira();renderDeveloperBrAssignment();renderDeveloperBrStages();

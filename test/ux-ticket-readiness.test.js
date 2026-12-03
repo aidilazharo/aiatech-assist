@@ -33,11 +33,12 @@ test('UI/UX discovery preserves availability metadata and host revalidates the s
 
 test('UI/UX BR discovery lists Jira-only Epics and identifies duplicate BR numbers without treating them as ready',()=>{
  const start=source.indexOf('function uxBrCandidates('),end=source.indexOf('function renderUxTickets(',start);
- const list=vm.runInNewContext(source.slice(start,end)+'\nuxBrCandidates');
+ const api=require('../media/ba-jira-epics');
+ const list=vm.runInNewContext(source.slice(start,end)+'\nuxBrCandidates',{visibleRoleBrRoots:api.visibleRoleBrRoots});
  const rows=[{key:'TC-1',type:'Epic',summary:'BR-020: Audit history'},{key:'TC-2',type:'Epic',summary:'BR-019: Access'},{key:'TC-3',type:'Task',summary:'BR-018: Task'},{key:'OTHER-1',type:'Epic',summary:'BR-017: Other'},{key:'TC-4',type:'Epic',summary:'BR-020: Duplicate'}];
+ rows.push({key:'TC-10',type:'UI/UX Design',parentKey:'TC-1'},{key:'TC-11',type:'UI/UX Design',parentKey:'TC-4'},{key:'TC-12',type:'Development Task',parentKey:'TC-2'});
  const result=list(rows,{brs:[]},'TC');
- assert.equal(result.length,3);assert.equal(result[0].br.id,'BR-019');
- assert.equal(result[1].duplicate,true);assert.equal(result[2].duplicate,true);
+ assert.equal(result.length,2);assert.equal(result[0].br.id,'BR-020');assert.equal(result[0].duplicate,true);assert.equal(result[1].duplicate,true);
  assert.match(source,/Jira BR exists; verified publication mapping required/);
  assert.match(source,/No ready Business Requirements/);
 });

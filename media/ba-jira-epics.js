@@ -183,5 +183,44 @@
  function roleRows(rows,roleId){const keys=new Set(),byKey=new Map(rows.map(r=>[r.key,r]));for(const r of rows){if(r.taskRole===roleId||resolveIssueRole(r).id===roleId||r.roleScopes?.[roleId]?.count>0){keys.add(r.key);for(const key of r.roleScopes?.[roleId]?.keys||[])keys.add(key);}}
 const queue=[...keys];for(let i=0;i<queue.length;i++){const r=byKey.get(queue[i]);if(!r)continue;for(const key of [r.parentKey,r.sourceStoryKey,r.publishedRootKey,...(r._brRefs||[]).map(ref=>ref.rootKey)])if(byKey.has(key)&&!keys.has(key)){keys.add(key);queue.push(key);}}
 return rows.filter(r=>keys.has(r.key));}
- return {brFromSummary,unlinkedEpics,combine,roleFromType,resolveIssueRole,roleName,displayRoles,projectRows,activeGroups,roleRows};
+ function visibleRoleBrRoots(rows,roleId){
+  const visible=(Array.isArray(rows)?rows:[]).filter(row=>row&&!row.brHidden&&row.key);
+  const hiddenKeys=new Set((Array.isArray(rows)?rows:[]).filter(row=>row?.brHidden).map(row=>row.key));
+  const byKey=new Map(visible.map(row=>[row.key,row]));
+  const isRoot=row=>!!row&&(row.brRoot||/^(?:epic|br|business requirements?)$/i.test(String(row.type||row.issueType||'')));
+  const roots=visible.filter(isRoot).map(row=>({...row,brId:row.brId||brFromSummary(row.summary)})).filter(row=>/^BR-\d+$/i.test(row.brId||''));
+  const rootByKey=new Map(roots.map(row=>[row.key,row]));
+  const duplicates=new Map(),scoped=new Map(),found=new Set();
+  if(!Object.hasOwn(roles,roleId))return [];
+  for(const root of roots){
+   duplicates.set(root.brId,(duplicates.get(root.brId)||0)+1);
+   for(const key of root.roleScopes?.[roleId]?.keys||[]){
+    if(!scoped.has(key))scoped.set(key,new Set());
+    scoped.get(key).add(root.key);
+   }
+  }
+  for(const task of visible){
+   if(isRoot(task))continue;
+   const resolved=resolveIssueRole(task);
+   if(resolved.status==='conflict'||(resolved.id?resolved.id!==roleId:!(task.roleMappingVerified===true&&task.taskRole===roleId)))continue;
+   const linked=new Set(),seen=new Set([task.key]),queue=[task.parentKey,task.sourceStoryKey].filter(Boolean);
+   let hiddenAncestor=false;
+   for(let i=0;i<queue.length;i++){
+    const key=queue[i];if(seen.has(key))continue;seen.add(key);
+    const parent=byKey.get(key);if(!parent){if(hiddenKeys.has(key))hiddenAncestor=true;continue;}
+    if(isRoot(parent)){linked.add(key);continue;}
+    queue.push(...[parent.parentKey,parent.sourceStoryKey].filter(Boolean));
+   }
+   // Published identity and canonical task scopes can recover incomplete parent chains;
+   // contradictory roots or hidden ancestors never qualify.
+   if(hiddenAncestor)continue;
+   if(task.publishedRootKey)linked.add(task.publishedRootKey);
+   for(const key of scoped.get(task.key)||[])linked.add(key);
+   if(linked.size!==1)continue;
+   const root=rootByKey.get([...linked][0]);
+   if(root&&(!task.brId||task.brId===root.brId))found.add(root.key);
+  }
+  return roots.filter(root=>found.has(root.key)).map(root=>({...root,duplicate:(duplicates.get(root.brId)||0)>1})).sort((a,b)=>a.brId.localeCompare(b.brId,undefined,{numeric:true})||a.key.localeCompare(b.key));
+ }
+ return {brFromSummary,unlinkedEpics,combine,roleFromType,resolveIssueRole,roleName,displayRoles,projectRows,activeGroups,roleRows,visibleRoleBrRoots};
 });

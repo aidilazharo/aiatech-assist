@@ -6,7 +6,7 @@ const order=fs.readFileSync(path.join(root,'src/jira-completion-order.js'),'utf8
 function element(tag){return {tag,children:[],hidden:false,disabled:false,textContent:'',append(...x){this.children.push(...x)},replaceChildren(){this.children=[]},get childElementCount(){return this.children.length},setAttribute(k,v){this[k]=v},addEventListener(k,v){this[k]=v}};}
 function harness(){
  const nodes=Object.fromEntries(['uxPrerequisiteLinks','uxTaskDetailsButton','developerBrPrerequisiteLinks','developerBrTaskDetailsButton'].map(id=>[id,element('div')]));
- const events=[],ctx={activeId:'p',roleJiraProject:'p',roleJiraRole:'ux-designer',$:id=>nodes[id],document:{createElement:element},openJiraIssueModal:key=>events.push(key)};
+ const events=[],ctx={ATGVBAJiraEpics:require('../media/ba-jira-epics'),activeId:'p',roleJiraProject:'p',roleJiraRole:'ux-designer',$:id=>nodes[id],document:{createElement:element},openJiraIssueModal:key=>events.push(key)};
  vm.createContext(ctx);
  const api=vm.runInContext(ui.slice(ui.indexOf('function uxTicketState('),ui.indexOf('function uxPrerequisiteText('))+'\n({roleTaskPrerequisites,renderRoleTaskPrerequisites,roleBrAvailable})',ctx);
  return {nodes,events,ctx,api};
@@ -14,8 +14,8 @@ function harness(){
 const ux='ux-designer',dev='software-developer';
 const rows=[
  {key:'TC-100',brRoot:true,brId:'BR-012',roleScopes:{[ux]:{count:1,available:true,keys:['TC-101']},[dev]:{count:1,mine:true,keys:['TC-102']}}},
- {key:'TC-101',brId:'BR-012',unassigned:true,taskRole:ux,completionBlocked:true,completionWaitingDependencies:['TC-99','TC-98'],completionBlockers:['Prerequisites must be completed: (TC-99)','BA mapping needs repair']},
- {key:'TC-102',brId:'BR-012',mine:true,taskRole:dev,completionBlocked:true,completionWaitingDependencies:['TC-101']},
+ {key:'TC-101',brId:'BR-012',unassigned:true,taskRole:ux,roleMappingVerified:true,completionBlocked:true,completionWaitingDependencies:['TC-99','TC-98'],completionBlockers:['Prerequisites must be completed: (TC-99)','BA mapping needs repair']},
+ {key:'TC-102',brId:'BR-012',mine:true,taskRole:dev,roleMappingVerified:true,completionBlocked:true,completionWaitingDependencies:['TC-101']},
  {key:'TC-99',summary:'Prepare design',status:'In Progress',roleName:'BA',assigneeId:'a',assignee:'Owner'},
  {key:'TC-98',status:'Done',completionBlocked:true}
 ];
@@ -25,7 +25,7 @@ test('exact unfinished prerequisites are deduplicated without dropping other blo
  assert.equal(api.roleTaskPrerequisites([{completionBlocked:true,completionDependencies:['TC-98']}],[{key:'TC-98',status:'Done',completionBlocked:false}]).links.length,0);
 });
 test('blocked UI/UX work keeps details accessible without rendering prerequisite lists',()=>{
- const {nodes,events,api}=harness();api.renderRoleTaskPrerequisites(ux,'',rows);
+ const {nodes,events,api}=harness();api.renderRoleTaskPrerequisites(ux,'TC-100',rows);
  assert.equal(nodes.uxPrerequisiteLinks.children.length,0);nodes.uxTaskDetailsButton.onclick();assert.equal(events.pop(),'TC-101');
 });
 test('developer details resolve to the current role task and stale project data is rejected',()=>{
