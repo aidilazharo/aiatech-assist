@@ -143,6 +143,7 @@ async function recoverSelectedRoot({register,items,projectKey,verifyMarker,readI
   const prior=previous?.[targetEpic],id=prior?.brId,mapping=prior?.synced?.[id];
   const deleted=(register.deletedRequirements||[]).some(row=>row.id===id||row.epicKey===targetEpic);
   const conflict=(independentRoots||[]).some(row=>row.key===targetEpic||row.id===id)||
+   roots.some(row=>row.id===id&&row.key!==targetEpic)||
    Object.entries(register.synced||{}).some(([path,row])=>path===id||row?.key===targetEpic);
   const priorValid=/^BR-[0-9]{1,8}$/.test(id||'')&&prior.epic===targetEpic&&
    String(prior.issueId)===direct.id&&mapping?.key===targetEpic&&String(mapping.issueId)===direct.id&&
