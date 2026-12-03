@@ -6672,7 +6672,7 @@ async function committedUxDesignRepository(projectId){
  try{return await roleRepository.capture(root,{owner,name,role:'ux-designer',driver:developerGit,allowLocal:true,integration:owner&&name?await cumulativeRoleSource(projectId,config,root):null});}
  catch(error){if(['ROLE_REPOSITORY_ORIGIN','ROLE_REPOSITORY_UNBORN'].includes(error.code))return roleRepository.requirementsOnly();throw error;}
 }
-async function uxDesignRepository(projectId,{reference=false,existing=false,initialize=true}={}){
+async function uxDesignRepository(projectId,{reference=false,existing=false,initialize=true,selectedMode=''}={}){
  if(activeProject?.id!==projectId)throw Error('Active project changed; design source blocked.');
  const root=aiRoot(),project=await registry.read(projectId);
  const stack=require('../../architect-stack-approval');
@@ -6680,11 +6680,11 @@ async function uxDesignRepository(projectId,{reference=false,existing=false,init
   const approval=stack.requireDeveloperApproval(project);
   await require('../../project-development-sandbox').prepare(root,approval.root,approval);
  }:null;
- return require('../../project-ux-output').resolve(root,{reference,existing,prepare,repository:()=>committedUxDesignRepository(projectId)});
+ return require('../../project-ux-output').resolve(root,{reference,existing,prepare,selectedMode,repository:()=>committedUxDesignRepository(projectId)});
 }
 async function requireSameUxDesignRepository(projectId,source){
  if(!source?.sha&&!['requirements-only','uploaded-reference','output-prototype'].includes(source?.mode))throw Error('This design has no verified source context. Disapprove and regenerate.');
- const latest=await uxDesignRepository(projectId,{reference:source.mode==='uploaded-reference',existing:source.mode==='output-prototype',initialize:false});
+ const latest=await uxDesignRepository(projectId,{selectedMode:['uploaded-reference','output-prototype'].includes(source.mode)?source.mode:'',initialize:false});
  if((latest.mode||'committed')!==(source.mode||'committed')||latest.repository!==source.repository||latest.sha!==source.sha||latest.branch!==source.branch)throw Error('Design source changed. Select Generate New Version using the current requirements and repository context.');
  return latest;
 }
