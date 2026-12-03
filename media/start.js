@@ -2053,7 +2053,7 @@ function renderBAJiraInventory(){
  brPicker.value=combined.refs.some(ref=>ref.scopeId===oldBr)?oldBr:'';
  const brLoading=inScope&&jiraInventoryRunning;
  if(brLoading){if(oldBr)brPicker.dataset.previousBr=oldBr;allBr.textContent='Loading Business Requirements…';brPicker.value='';}
- else {delete brPicker.dataset.previousBr;}
+ else {delete brPicker.dataset.previousBr;if(inScope&&jiraInventoryError&&!liveItems.length)allBr.textContent='Unable to load Business Requirements';}
  brPicker.disabled=brLoading;brPicker.setAttribute('aria-busy',String(brLoading));
  updateBAJiraFilterOptions($('baJiraTypeFilter'),combined.rows.map(item=>item.type),'All types');
  updateBAJiraFilterOptions($('baJiraStatusFilter'),combined.rows.map(item=>item.status),'All statuses');
@@ -2272,7 +2272,12 @@ function renderPMDashboard(){
  pmOptionList('pmStatusFilter',items.map(x=>x.status),'All statuses');
  pmOptionList('pmPriorityFilter',items.map(x=>x.priority),'All priorities');
  pmOptionList('pmRoleFilter',items.map(x=>x.roleName),'All roles');
+ const pmBrPicker=$('pmBrFilter'),pmBrLoading=scoped&&jiraInventoryRunning;
+ const pmBrPrevious=pmBrPicker.dataset.previousBr||pmBrPicker.value;
  pmOptionList('pmBrFilter',items.flatMap(x=>(x._brRefs||[]).map(ref=>ref.label)),'All BRs');
+ if(pmBrLoading){if(pmBrPrevious)pmBrPicker.dataset.previousBr=pmBrPrevious;pmBrPicker.options[0].textContent='Loading Business Requirements…';pmBrPicker.value='';}
+ else{pmBrPicker.options[0].textContent=scoped&&jiraInventoryError&&!items.length?'Unable to load Business Requirements':'All BRs';if(Array.from(pmBrPicker.options).some(o=>o.value===pmBrPrevious))pmBrPicker.value=pmBrPrevious;delete pmBrPicker.dataset.previousBr;}
+ pmBrPicker.disabled=pmBrLoading;pmBrPicker.setAttribute('aria-busy',String(pmBrLoading));
  const typeFilter=$('pmTypeFilter').value,assignee=$('pmAssigneeFilter').value,status=$('pmStatusFilter').value,priority=$('pmPriorityFilter').value,due=$('pmDueFilter').value,term=$('pmJiraFilter').value.trim().toLowerCase();
  const roleFilter=$('pmRoleFilter').value,brFilter=$('pmBrFilter').value;
  const matches=summary.items.filter(item=>(!roleFilter||item.roleName===roleFilter)&&(!brFilter||item._brRefs.some(ref=>ref.label===brFilter))&&(!typeFilter||pmJiraIssueType(item.type)===typeFilter)&&(!assignee||(item.assignee||'Unassigned')===assignee)&&(!status||item.status===status)&&(!priority||item.priority===priority)&&
@@ -3572,9 +3577,10 @@ function setRoleBrPickerLoadState(role,state){
  const ids=roleBrPickerIds(role);if(!ids)return;
  const [id,progress]=ids,select=$(id);if(!select)return;
  select.dataset.brLoadState=state;
- const loading=state==='loading',waiting=loading||state==='error';
- select.setAttribute('aria-busy',String(loading));
- setBrLoadingProgress(progress,loading);
+ const loading=state==='loading',waiting=loading||state==='error',busy=loading||state==='refreshing';
+ select.setAttribute('aria-busy',String(busy));
+ // Cached BRs remain selectable during background synchronization.
+ if(state!=='refreshing'||$(progress+'Wrap')?.classList?.contains?.('atgv-br-loading'))setBrLoadingProgress(progress,loading);
  if(!waiting)return;
  const placeholder=document.createElement('option');placeholder.value='';
  placeholder.textContent=loading?'Loading Business Requirements…':'Unable to load Business Requirements';
@@ -3621,6 +3627,7 @@ function renderRoleBrPicker(rows=roleJiraItems,incomplete=roleJiraIncomplete){
  panel.classList.toggle('hidden',!generic);panel.hidden=!generic;if(!generic)return;
  if(['loading','error'].includes(select.dataset?.brLoadState))return;
  const context=roleBrContext(),current=roleJiraProject===activeId&&roleJiraRole===selectedRole&&roleJiraLoaded;
+ if(!current&&activeId){setRoleBrPickerLoadState(selectedRole,'loading');return;}
  const groups=current?visibleRoleBrRoots(rows,selectedRole):[];
  const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent=current?(groups.length?'Select a Business Requirement':'No available Business Requirements'):'Loading Business Requirements…';
  select.replaceChildren(placeholder);
@@ -3704,7 +3711,7 @@ function renderUxTicketMenu(){
   if(arrow){const chevron=document.createElement('span');chevron.className='atgv-br-chevron';chevron.textContent='⌄';chevron.setAttribute('aria-hidden','true');element.append(chevron);}
  };
  trigger.replaceChildren();content(trigger,selected,true);trigger.disabled=picker.disabled;
- trigger.setAttribute('aria-busy',String(picker.dataset?.brLoadState==='loading'));
+ trigger.setAttribute('aria-busy',String(['loading','refreshing'].includes(picker.dataset?.brLoadState)));
  list.replaceChildren();
  for(const option of Array.from(picker.options)){
   if(!option.value)continue;
@@ -4460,7 +4467,7 @@ function renderDeveloperBrRichPicker(select){
  if(list.matches(':popover-open'))list.hidePopover();
  const current=select.selectedOptions[0];
  trigger.replaceChildren(...createLabel(current));trigger.disabled=select.disabled;
- trigger.setAttribute('aria-busy',String(select.dataset?.brLoadState==='loading'));
+ trigger.setAttribute('aria-busy',String(['loading','refreshing'].includes(select.dataset?.brLoadState)));
  trigger.setAttribute('aria-label','Select an approved Business Requirement: '+(current?.textContent||'')+(current?.dataset.uxReady==='true'?' · UI/UX Ready':''));
  const status=$('developerBrChangeBadge');
  if(select.dataset?.brLoadState!=='loading'&&status&&!status.classList.contains('hidden')&&status.textContent){const badge=status.cloneNode(true);badge.removeAttribute('id');trigger.append(badge);}
@@ -4475,6 +4482,7 @@ function renderDeveloperBrChoices(){
  if(developerBrProjectId!==activeId){developerBrProjectId=activeId;developerBrSelected='';resetDeveloperBr();}
  if(['loading','error'].includes(select.dataset?.brLoadState)){renderDeveloperBrRichPicker(select);return;}
  const currentInventory=roleJiraLoaded&&roleJiraProject===activeId&&roleJiraRole==='software-developer';
+ if(!currentInventory&&activeId&&selectedRole==='software-developer'){setRoleBrPickerLoadState('software-developer','loading');return;}
  const activeSelection=developerBrBusy||developerBrServerBusy||developerBrServerRunning||developerBrAssignmentBusy||developerPartialPending||developerAiBusy;
  const roots=currentInventory?visibleRoleBrRoots(roleJiraItems,'software-developer'):[];
  const registerById=new Map(((roleBrState||brState)?.brs||[]).map(br=>[br.id,br]));
@@ -4988,7 +4996,7 @@ function loadRoleJiraIssues(force=false){
  const reusable=roleJiraProject===activeId&&roleJiraLoaded;
  if(!same&&!reusable){roleBrState=null;roleJiraItems=[];developerAssignedMine=[];}
  roleJiraProject=activeId;roleJiraRole=selectedRole;roleJiraLoading=true;
- if(reusable){setRoleBrPickerLoadState(selectedRole,'loaded');renderRoleJiraIssues(roleJiraItems,roleJiraIncomplete);}
+ if(reusable){setRoleBrPickerLoadState(selectedRole,'refreshing');renderRoleJiraIssues(roleJiraItems,roleJiraIncomplete);}
  else{roleJiraLoaded=false;setRoleBrPickerLoadState(selectedRole,'loading');}
  $('roleJiraStatus').textContent='Loading Jira issues…';send('roleJiraIssues',{roleId:selectedRole,requestId:++roleJiraRequest,force:!!force});
 }
@@ -10180,8 +10188,8 @@ window.addEventListener('message',event=>{
  if(msg.type==='completionOrderPublished'&&msg.projectId===activeId){$('baJiraInventoryRefresh')?.click();loadRoleJiraIssues(true);}
  // Refresh only after a successful mutation; a design read/generation failure must not reload the BR selector.
  if(msg.projectId===activeId&&selectedRole==='ux-designer'&&msg.type==='uxPipelineLoaded'&&(msg.generated||msg.reviewed)){roleJiraRefreshAfterSave=true;if(!roleJiraLoading){roleJiraRefreshAfterSave=false;loadRoleJiraIssues(true);}}
- if(msg.type==='roleJiraIssues'&&msg.projectId===activeId&&msg.requestId===roleJiraRequest){roleJiraLoading=!!msg.syncing;roleJiraLoaded=true;setRoleBrPickerLoadState(roleJiraRole,'loaded');if(msg.register){roleBrState=msg.register;developerBrSyncWarnings=msg.brSyncWarnings||[];}renderRoleJiraIssues(msg.items,msg.incomplete);if(msg.cached)$('roleJiraStatus').textContent='Cached SQLite data · '+Math.floor((Number(msg.cacheAge)||0)/1000)+'s since sync'+(msg.syncing?' · Synchronizing…':'')+' · '+$('roleJiraStatus').textContent;if(!msg.syncing&&roleJiraRefreshAfterSave){roleJiraRefreshAfterSave=false;loadRoleJiraIssues(true);}}
- if(msg.type==='roleJiraIssuesError'&&msg.projectId===activeId&&msg.requestId===roleJiraRequest){roleJiraLoading=false;if(!roleJiraLoaded){setRoleBrPickerLoadState(roleJiraRole,'error');} $('roleJiraStatus').textContent=(roleJiraLoaded?'Showing local BRs; sync failed: ':'Unable to load BRs: ')+String(msg.message||'Check Jira connection.');}
+ if(msg.type==='roleJiraIssues'&&msg.projectId===activeId&&msg.requestId===roleJiraRequest){roleJiraLoading=!!msg.syncing;roleJiraLoaded=true;setRoleBrPickerLoadState(roleJiraRole,msg.syncing?'refreshing':'loaded');if(msg.register){roleBrState=msg.register;developerBrSyncWarnings=msg.brSyncWarnings||[];}renderRoleJiraIssues(msg.items,msg.incomplete);if(msg.cached)$('roleJiraStatus').textContent='Cached SQLite data · '+Math.floor((Number(msg.cacheAge)||0)/1000)+'s since sync'+(msg.syncing?' · Synchronizing…':'')+' · '+$('roleJiraStatus').textContent;if(!msg.syncing&&roleJiraRefreshAfterSave){roleJiraRefreshAfterSave=false;loadRoleJiraIssues(true);}}
+ if(msg.type==='roleJiraIssuesError'&&msg.projectId===activeId&&msg.requestId===roleJiraRequest){roleJiraLoading=false;setRoleBrPickerLoadState(roleJiraRole,roleJiraLoaded?'loaded':'error');if(roleJiraLoaded)renderRoleJiraIssues(roleJiraItems,roleJiraIncomplete); $('roleJiraStatus').textContent=(roleJiraLoaded?'Showing local BRs; sync failed: ':'Unable to load BRs: ')+String(msg.message||'Check Jira connection.');}
  if(msg.type==='roleBrStarted'){
    const context=msg.projectId+'|'+msg.roleId;roleBrStarts.delete(context);
    roleBrMessages.set(context,msg.error?'Unable to start '+msg.brId+': '+msg.error:msg.brId+' · '+msg.count+' verified role tasks assigned. '+(msg.key?'Next eligible task selected automatically.':'No remaining ready task.'));
@@ -10226,7 +10234,7 @@ window.addEventListener('message',event=>{
  if(msg.type==='roleJiraAssignError'){$('roleJiraStatus').textContent='Assignment failed: '+(msg.message||'Check Jira permissions and refresh.');renderRoleJiraIssues(roleJiraItems,roleJiraIncomplete);$('roleJiraStatus').textContent='Assignment failed: '+(msg.message||'Check Jira permissions and refresh.');}
 
  if(msg.type==='devCopilotTasks'){assignedJiraLoading=false;assignedJiraLoaded=true;renderAssignedJiraTasks(msg.items,msg.incomplete);}
- if(msg.type==='notice'&&msg.error&&roleJiraLoading){roleJiraLoading=false;if(!roleJiraLoaded)setRoleBrPickerLoadState(roleJiraRole,'error');$('roleJiraStatus').textContent='Unable to load Jira issues: '+String(msg.message||'Check Jira connection in Settings.');}
+ if(msg.type==='notice'&&msg.error&&roleJiraLoading){roleJiraLoading=false;setRoleBrPickerLoadState(roleJiraRole,roleJiraLoaded?'loaded':'error');if(roleJiraLoaded)renderRoleJiraIssues(roleJiraItems,roleJiraIncomplete);$('roleJiraStatus').textContent='Unable to load Jira issues: '+String(msg.message||'Check Jira connection in Settings.');}
  if(msg.type==='notice'&&msg.error&&assignedJiraLoading){assignedJiraLoading=false;assignedJiraLoaded=false;if($('devAssignedJiraStatus'))$('devAssignedJiraStatus').textContent='Unable to load assigned Jira tasks: '+String(msg.message||'Check Jira connection in Settings.');}
  if(msg.type==='developerLocalState'){
   const info=msg.value||{},repo=info.repo||{};
