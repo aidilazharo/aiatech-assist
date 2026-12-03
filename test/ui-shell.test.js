@@ -1,5 +1,6 @@
 'use strict';
 const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');
+const vm=require('node:vm');
 const {renderDashboardHtml}=require('./fixtures/render-dashboard-html');
 const root=path.resolve(__dirname,'..');
 const source=fs.readFileSync(path.join(root,'test/generated/extension-source.txt'),'utf8');
@@ -33,6 +34,34 @@ test('roles are consolidated to one left navigation item and moved into the cont
   assert.doesNotMatch(html,/id="workDiscovery"/);
   assert.match(script,/textContent='Open Business Requirement'/);
   const ids=new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]));
+  // The independent BR header mounts its transfer button when it renders a workflow.
+  assert.match(html,/<button id="baNewRequirement"/);
+  const headerStart=script.indexOf('let atgvIndependentBRHeaderOriginal');
+  const headerEnd=script.indexOf('function atgvIndependentBRHeaderAction(',headerStart);
+  assert.ok(headerStart>=0&&headerEnd>headerStart,'Missing independent BR header renderer');
+  const mounted=new Map();
+  const newRequirement={
+    getAttribute(){return null;},
+    setAttribute(){},
+    after(control){mounted.set(control.id,control);}
+  };
+  const renderHeader=vm.runInNewContext(script.slice(headerStart,headerEnd)+'\natgvIndependentBRHeader',{
+    $:id=>id==='baNewRequirement'?newRequirement:mounted.get(id),
+    document:{
+      createElement(tagName){return {tagName,dataset:{},setAttribute(){},addEventListener(){}};}
+    }
+  });
+  const workflow={mine:true,publicationComplete:true,writable:true};
+  const transferAction=[{action:'transfer'}];
+  renderHeader(workflow,transferAction);
+  const transfer=mounted.get('baIndependentTransferOwnership');
+  assert.equal(transfer?.tagName,'button','The independent BR header must mount its transfer button');
+  assert.equal(transfer.hidden,false);
+  assert.equal(transfer.disabled,false);
+  renderHeader({...workflow,mine:false},transferAction);
+  assert.equal(transfer.hidden,true);
+  assert.equal(transfer.disabled,true);
+  ids.add(transfer.id);
   for(const found of script.matchAll(/\$\('([^']+)'\)/g)){const removed=new Set(['devSecondaryWorkspace','developerWorkbench','workGithub','devAssignedJiraStatus','devAssignedJiraList','devJiraKey','devRepoStatus','devTarget','devJiraInfo','devTransitionSelect','opsBranch','devExecutionStatus','processActivityRows','roleProcessRows']);assert.ok(ids.has(found[1])||removed.has(found[1]),'Missing webview element '+found[1]);}
   assert.deepEqual(require('../package.json').contributes.commands.map(c=>c.title),['ATGV: Start','ATGV: Workspace','ATGV: AI','ATGV: Refresh Shared Project Artifacts','ATGV: Restart','ATGV: Reset','ATGV: Report an Issue']);
 });
