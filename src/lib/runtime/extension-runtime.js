@@ -155,8 +155,8 @@ async function refreshPublishedRoleRegister(projectId,{config,token,register,ite
  try{jiraLocalStore.publishedSnapshots(registry,projectId,{site,projectKey,snapshots:result.snapshots});}catch(error){report('Published BR SQLite save unavailable: '+error.message);}
  return {register:livePublishedBR.project(register,result.snapshots.filter(s=>!hiddenKeys.has(s.epic))),warnings:[...repairWarnings,...independentWarnings,...result.warnings],independentRoots};
 }
-async function currentPublishedRoleRegister(projectId){
- return (await refreshPublishedRoleRegister(projectId)).register;
+async function currentPublishedRoleRegister(projectId,options={}){
+ return (await refreshPublishedRoleRegister(projectId,options)).register;
 }
 
 // Take a single verified role task at the explicit start action, never the entire BR.
@@ -9062,7 +9062,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           if(!token)throw Error('Connect Jira in Settings before generating UI/UX.');
           const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
           const [issue,self]=await Promise.all([requestJson(`${baseAtlassian(config)}/rest/api/3/issue/${encodeURIComponent(key)}?fields=summary,description,status,assignee,project,updated,parent,labels,issuetype`,auth),requestJson(`${baseAtlassian(config)}/rest/api/3/myself`,auth)]);
-          const roleRegister=await currentPublishedRoleRegister(projectId);
+          await dashboard?.webview.postMessage({type:'uxPipelineWorking',projectId,key,stage:1,message:'Verifying the selected Business Requirement…',canStop:true});
+          const roleRegister=await currentPublishedRoleRegister(projectId,{targetEpic:key,accountId:self?.accountId||''});
           const prior=await uxDesignPipeline.read(root,key);
           if(prior.revision!==String(msg.expectedRevision||''))throw Error('UI/UX generation status changed. Reload before regenerating.');
           if(prior.exists&&prior.status!=='rejected'&&msg.regenerate!==true)throw Error('Select Generate New Version to regenerate the current design without deleting its history.');
@@ -9144,7 +9145,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           uxDesignPipeline.buildPrototype(validatedMockup);
           await progress(6,'Preparing developer handoff draft…');
           if(activeProject?.id!==projectId)throw Error('The selected project changed during UI/UX generation. Retry in the original project.');
-          const latestRegister=await currentPublishedRoleRegister(projectId);
+          const latestRegister=await currentPublishedRoleRegister(projectId,{targetEpic:key,accountId:self?.accountId||''});
           const latestIssue=await jiraReadIssue(config,token,key);
           const latestBR=(await assignedUxBrScope({register:latestRegister,key,issue:latestIssue,self,config,token})).approved;
           if(latestBR.hash!==approved.hash)throw Error('Approved Business Requirements changed while generating. Retry with the current BR.');
@@ -14942,7 +14943,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
     if(msg.command==='saveDiagram')await dashboard?.webview.postMessage({type:'diagramSaveError',message:e.message});
     if(['designDelete','designOpenMockupBrowser'].includes(msg.command))await dashboard?.webview.postMessage({type:'designActionError',message:e.message});
     if(msg.command.startsWith('delivery'))await dashboard?.webview.postMessage({type:'deliveryOperationError',message:e.message});
-    if(String(msg.command||'').startsWith('uxDesign')||String(msg.command||'').startsWith('uxPipeline')||String(msg.command||'').startsWith('uxFramework')||msg.command==='uxPrototypeOpenBrowser')await dashboard?.webview.postMessage({type:'uxDesignError',projectId:activeProject?.id,message:e.message});
+    if(String(msg.command||'').startsWith('uxDesign')||String(msg.command||'').startsWith('uxPipeline')||String(msg.command||'').startsWith('uxFramework')||msg.command==='uxPrototypeOpenBrowser')await dashboard?.webview.postMessage({type:'uxDesignError',projectId:activeProject?.id,key:String(msg.key||''),command:msg.command,message:e.message});
     if(activeProject?.id&&/^architect(?:SaveStack|Custom|TestStack|RunServer|StopServer|ApproveStack)/.test(msg.command||''))await recordStackActivity(activeProject.id,'Technology Stack / error',String(e.stack||e.message||e));
     const architectLogKinds={architectPublishLocalStack:'save',architectSaveStack:'save',architectResetStack:'reset',architectTestStack:'test',architectRunServer:'server',architectStopServer:'server',architectServerStatus:'server',architectApproveStack:'approval',architectApproveCustomStack:'approval',architectCheckStackUpdates:'catalog',architectPullStackUpdates:'catalog'};
     if(architectLogKinds[msg.command]&&activeProject?.id){

@@ -3753,7 +3753,8 @@ function renderUxTickets(rows){
  uxSelectedKey=ready.some(item=>item.key===previous)?previous:(ready.find(item=>picker.options&&Array.from(picker.options).some(o=>o.value===item.key&&o.dataset.state!=='Completed'))||ready[0])?.key||'';picker.value=uxSelectedKey;
  if(!uxSelectedKey){uxPipeline=null;uxDrafts={wireframe:null,mockup:null};setUxStatus(candidatesBR.length?candidatesBR.length+' Jira BR(s) found; '+[...blockedReasons].join(' · '):developerBrSyncWarnings.length?developerBrSyncWarnings.join(' · '):mine.length?'Assigned UI/UX tasks found. Refresh Jira.':available.length?'Available UI/UX tasks will be assigned when generation starts.':'No eligible UI/UX tasks found in this project.');$('uxDesignVersionInfo').replaceChildren();$('uxReferenceInfo').textContent='';$('uxReferencePreview').replaceChildren();$('uxReferencePreview').classList.add('hidden');$('uxDesignFramework').value=uxFramework||'';showUxBuilder();renderUxActions();send('uxFrameworkRead',{key:''});return;}
  if(previous!==uxSelectedKey){uxPipeline=null;uxReferenceAvailable=false;uxDrafts={wireframe:null,mockup:null};uxFramework='';$('uxDesignFramework').value=uxFramework;showUxBuilder();}
- renderUxActions();loadUxDrafts();
+ // Inventory refresh must never restart reads or replace an active design for the same BR.
+ renderUxActions();if(!uxPipelineBusy&&(previous!==uxSelectedKey||!uxPipeline))loadUxDrafts();
 }
 function loadUxDrafts(){
  if(!activeId)return;
@@ -4059,7 +4060,9 @@ window.addEventListener('message',event=>{
  }
  if(m.type==='uxPrototypeBrowserOpened'&&m.key===uxSelectedKey){$('uxOpenPrototypeBrowser').disabled=false;$('uxPrototypeBrowserStatus').textContent='Interactive prototype opened in your external browser.';}
  if(m.type==='uxDesignError'&&selectedRole==='ux-designer'){
+  if(m.key&&m.key!==uxSelectedKey)return;
   const job=uxRecoveryJob;
+  if(uxPipelineBusy&&m.command&&['uxPipelineRead','uxDesignRead','uxDesignReferenceRead','uxFrameworkRead'].includes(m.command)){return;}
   if(job&&m.key&&m.key!==job.key)return;
   if(job&&job.project===activeId&&job.key===uxSelectedKey&&(!m.key||m.key===job.key)){
    const retry=job.phase==='generating'&&!uxPipelineStopping&&window.ATGVUxRecovery.sameScope(job,uxRecoveryContext())&&window.ATGVUxRecovery.classify(m.message)==='retry'&&job.attempt<6;
@@ -5006,7 +5009,7 @@ function renderRoleJiraIssues(items,incomplete=false){
  roleJiraItems=rows;roleJiraIncomplete=incomplete;
  renderRoleBrPicker(rows,incomplete);
  if(selectedRole==='software-developer')showDeveloperAssignedTickets(rows);
- if(selectedRole==='ux-designer')renderUxTickets(rows);
+ if(selectedRole==='ux-designer'&&!uxPipelineBusy)renderUxTickets(rows);
  const visibleRows=ATGVBAJiraEpics.roleRows(ATGVBAJiraEpics.displayRoles(rows),selectedRole);
  $('roleJiraStatus').textContent=`${visibleRows.length} related Jira item(s)${incomplete?' · results truncated':''} · Take a ready task to assign it to your account. Shared BR ownership stays unchanged.`+(developerBrSyncWarnings.length?' · '+developerBrSyncWarnings.join(' · '):'');
  // Keep role selectors, ownership checks and refresh state above intact, but
@@ -10174,7 +10177,8 @@ window.addEventListener('message',event=>{
    }
  }
  if(msg.type==='completionOrderPublished'&&msg.projectId===activeId){$('baJiraInventoryRefresh')?.click();loadRoleJiraIssues(true);}
- if(msg.projectId===activeId&&selectedRole==='ux-designer'&&(msg.type==='uxPipelineLoaded'&&(msg.generated||msg.reviewed)||msg.type==='uxPipelineStopped'||msg.type==='uxDesignError')){roleJiraRefreshAfterSave=true;if(!roleJiraLoading){roleJiraRefreshAfterSave=false;loadRoleJiraIssues(true);}}
+ // Refresh only after a successful mutation; a design read/generation failure must not reload the BR selector.
+ if(msg.projectId===activeId&&selectedRole==='ux-designer'&&msg.type==='uxPipelineLoaded'&&(msg.generated||msg.reviewed)){roleJiraRefreshAfterSave=true;if(!roleJiraLoading){roleJiraRefreshAfterSave=false;loadRoleJiraIssues(true);}}
  if(msg.type==='roleJiraIssues'&&msg.projectId===activeId&&msg.requestId===roleJiraRequest){roleJiraLoading=!!msg.syncing;roleJiraLoaded=true;setRoleBrPickerLoadState(roleJiraRole,'loaded');if(msg.register){roleBrState=msg.register;developerBrSyncWarnings=msg.brSyncWarnings||[];}renderRoleJiraIssues(msg.items,msg.incomplete);if(msg.cached)$('roleJiraStatus').textContent='Cached SQLite data · '+Math.floor((Number(msg.cacheAge)||0)/1000)+'s since sync'+(msg.syncing?' · Synchronizing…':'')+' · '+$('roleJiraStatus').textContent;if(!msg.syncing&&roleJiraRefreshAfterSave){roleJiraRefreshAfterSave=false;loadRoleJiraIssues(true);}}
  if(msg.type==='roleJiraIssuesError'&&msg.projectId===activeId&&msg.requestId===roleJiraRequest){roleJiraLoading=false;if(!roleJiraLoaded){setRoleBrPickerLoadState(roleJiraRole,'error');} $('roleJiraStatus').textContent=(roleJiraLoaded?'Showing local BRs; sync failed: ':'Unable to load BRs: ')+String(msg.message||'Check Jira connection.');}
  if(msg.type==='roleBrStarted'){
