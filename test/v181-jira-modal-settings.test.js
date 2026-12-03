@@ -7,6 +7,7 @@ const os=require('node:os');
 const vm=require('node:vm');
 const {getRoleSettings,saveRoleSettings,loadProjectRoles}=require('../src/sdlc-catalog');
 const catalog=require('../src/github-sdlc-catalog');
+const jiraFieldValues=require('../src/jira-field-values');
 const projectReadCache=require('../src/project-read-cache');
 const read=file=>require('node:fs').readFileSync(path.join(__dirname,'..',file),'utf8');
 
@@ -38,22 +39,41 @@ test('Jira detail requests are project-scoped, read-only, and do not leak creden
  assert.match(section,/requestId:msg\.requestId/);
  assert.doesNotMatch(section,/token:token|value:token|jiraToken:token/);
 
- const config={};
+ const config={get:key=>key==='jira.projectKey'?'TC':''};
  const token='fixture-credential';
- const request={key:'TC-1',requestId:17};
+ const request={key:'TC-1',roleId:'software-developer',requestId:17};
  let opened=false;
- let cached={savedAt:100,value:{key:request.key,summary:'Cached issue',coreEditable:{summary:true},editors:[{id:'summary'}],transitions:[{id:'1'}]}};
- const readCache=t.mock.fn(()=>cached);
- const readJira=t.mock.fn(async()=>{throw Error('Unexpected Jira request while offline');});
+ let visibilityUnavailable=true;
+ let issueProject='OTHER';
+ const readCache=t.mock.fn(()=>({savedAt:100,value:{key:request.key,summary:'Cached issue'}}));
+ const saveCache=t.mock.fn();
+ const readVisibility=t.mock.fn(async()=>{
+  if(visibilityUnavailable)throw Error('Shared BR visibility inventory incomplete.');
+  return [];
+ });
+ const assertVisible=t.mock.fn(async()=>{});
+ const readIssue=t.mock.fn(async()=>({fields:{project:{key:issueProject},summary:'Live issue',authorization:token}}));
+ const readMetadata=t.mock.fn(async()=>[{id:'summary'},{id:'environment',schema:{type:'string'}}]);
+ const readTransitions=t.mock.fn(async()=>[{id:'1'}]);
  const postMessage=t.mock.fn();
- const loadDetails=vm.runInNewContext(`(async msg=>{switch('roleJiraIssueDetails'){${section}}})`,{
+ const context={
   activeProject:{id:'demo'},activationEpoch:1,openingOffline:true,
   requireOpened:()=>{if(!opened)throw Error('Open an ATGV project first.');},
+  require:moduleId=>{assert.equal(moduleId,'./jira-completion-order');return {assertVisible};},
   developerGit:{jiraKey:key=>key},effectiveConfig:()=>config,getAtlassianToken:async()=>token,
-  readRemoteView:readCache,projectReadCache,jiraReadIssueAllFields:readJira,
-  jiraIssueFieldMetadata:readJira,jiraAvailableTransitions:readJira,
-  isConnectivityFailure:()=>false,dashboard:{webview:{postMessage}}
- });
+  sharedBRVisibility:readVisibility,readRemoteView:readCache,saveRemoteView:saveCache,
+  projectReadCache,jiraFieldValues,jiraReadIssueAllFields:readIssue,
+  jiraIssueFieldMetadata:readMetadata,jiraAvailableTransitions:readTransitions,
+  baseAtlassian:()=>'https://example.atlassian.net',validProjectKey:key=>key,
+  registry:{},brWorkflow:{load:async()=>({synced:{}})},dashboard:{webview:{postMessage}}
+ };
+ const loadDetails=vm.runInNewContext(`(async msg=>{switch('roleJiraIssueDetails'){${section}}})`,context);
+ const lastReply=()=>postMessage.mock.calls.at(-1)?.arguments[0];
+ const assertRejected=message=>{
+  assert.deepEqual({...lastReply()},{type:'roleJiraIssueDetailsError',projectId:'demo',key:request.key,requestId:request.requestId,message});
+  assert.equal(readCache.mock.callCount(),0);
+  assert.equal(saveCache.mock.callCount(),0);
+ };
 
  await assert.rejects(()=>loadDetails(request),/Open an ATGV project first/);
  assert.equal(readCache.mock.callCount(),0);
@@ -61,27 +81,49 @@ test('Jira detail requests are project-scoped, read-only, and do not leak creden
 
  opened=true;
  await loadDetails(request);
- assert.deepEqual([...readCache.mock.calls[0].arguments],['demo',config,token,'jira-detail-tc-1']);
- const [reply]=postMessage.mock.calls[0].arguments;
+ assertRejected('Connect online to verify shared BR visibility.');
+ assert.equal(readVisibility.mock.callCount(),0);
+ assert.equal(assertVisible.mock.callCount(),0);
+ assert.equal(readIssue.mock.callCount(),0);
+ assert.equal(readMetadata.mock.callCount(),0);
+ assert.equal(readTransitions.mock.callCount(),0);
+
+ context.openingOffline=false;
+ await loadDetails(request);
+ assertRejected('Shared BR visibility inventory incomplete.');
+ assert.equal(readVisibility.mock.callCount(),1);
+ assert.equal(assertVisible.mock.callCount(),0);
+ assert.equal(readIssue.mock.callCount(),0);
+ assert.equal(readMetadata.mock.callCount(),0);
+ assert.equal(readTransitions.mock.callCount(),0);
+
+ visibilityUnavailable=false;
+ await loadDetails(request);
+ assertRejected('This ticket belongs to a different Jira project.');
+ assert.equal(readTransitions.mock.callCount(),0);
+
+ issueProject='TC';
+ await loadDetails(request);
+ const reply=lastReply();
  assert.equal(reply.type,'roleJiraIssueDetails');
  assert.equal(reply.projectId,'demo');
  assert.equal(reply.key,request.key);
  assert.equal(reply.requestId,request.requestId);
- assert.equal(reply.value.summary,'Cached issue');
- assert.equal(reply.value.cached,true);
- assert.equal(reply.value.cachedAt,100);
- assert.deepEqual(reply.value.coreEditable,{summary:false,description:false});
- assert.deepEqual(reply.value.editors,[]);
- assert.deepEqual(reply.value.transitions,[]);
+ assert.equal(reply.value.summary,'Live issue');
+ assert.equal(reply.value.coreEditable.summary,true);
+ assert.equal(reply.value.editors.length,1);
+ assert.equal(reply.value.transitions.length,1);
  assert.ok(!JSON.stringify(reply).includes(token));
-
- cached=null;
- await loadDetails(request);
- const [miss]=postMessage.mock.calls[1].arguments;
- assert.equal(miss.type,'roleJiraIssueDetailsError');
- assert.equal(miss.requestId,request.requestId);
- assert.match(miss.message,/No synchronized issue details/);
- assert.equal(readJira.mock.callCount(),0);
+ assert.equal(assertVisible.mock.callCount(),2);
+ assert.deepEqual([...assertVisible.mock.calls[1].arguments],[config,token,request.key]);
+ assert.equal(saveCache.mock.callCount(),1);
+ const [projectId,savedConfig,savedToken,scope,projection]=saveCache.mock.calls[0].arguments;
+ assert.deepEqual([projectId,savedConfig,savedToken,scope],['demo',config,token,'jira-detail-tc-1']);
+ assert.equal(projection.cached,true);
+ assert.deepEqual(projection.coreEditable,{summary:false,description:false});
+ assert.deepEqual(projection.editors,[]);
+ assert.deepEqual(projection.transitions,[]);
+ assert.ok(!JSON.stringify(projection).includes(token));
 });
 
 test('User role order survives serialization and adjusts the enabled My Work role order',async()=>{

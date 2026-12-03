@@ -1,5 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const vm=require('node:vm');
 test('Run Server immediately follows Save Stack, and removed controls have no live DOM references',()=>{
  const html=fs.readFileSync(path.join(__dirname,'../src/lib/webview/dashboard-html.js'),'utf8');
  const js=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
@@ -10,6 +11,52 @@ test('Run Server immediately follows Save Stack, and removed controls have no li
   assert.ok(!html.includes('id="'+id+'"'),id);
   assert.ok(!js.includes("$('"+id+"')"),id);
  }
- assert.match(js,/running\?'Stop Server':'Run Server'/);
- assert.match(js,/toggle.disabled=architectServerBusy\|\|architectActionBusy\|\|!saved/);
+ const start=js.indexOf('function updateArchitectServerControls(saved){');
+ const end=js.indexOf('function architectServerAction(',start);
+ assert.ok(start>=0&&end>start);
+ const elements=new Map();
+ const element=id=>{
+  if(!elements.has(id))elements.set(id,{dataset:{},classList:{toggle(){}},setAttribute(){}});
+  return elements.get(id);
+ };
+ const context={
+  $:element,updateArchitectPrototypeControls(){},activeId:'demo',projects:[{id:'demo',techStackId:'react'}],
+  architectServerBusy:false,architectActionBusy:false,architectCustomBusy:false,
+  architectServerSnapshotProjectId:'demo',architectServerSnapshot:{running:false},architectCustomRuntime:{},
+  architectCustomOperation:'Installing',architectCustomLastError:''
+ };
+ const update=vm.runInNewContext(js.slice(start,end)+'\nupdateArchitectServerControls',context);
+ const toggle=element('architectServerToggle');
+ const stack=element('architectStackSelect');
+ stack.value='react';
+ update(false);
+ assert.equal(toggle.disabled,true,'an unsaved standard stack cannot start');
+ update(true);
+ assert.equal(toggle.disabled,false);
+ assert.equal(toggle.textContent,'Run Server');
+ for(const busy of ['architectServerBusy','architectActionBusy']){
+  context[busy]=true;
+  update(true);
+  assert.equal(toggle.disabled,true,busy);
+  context[busy]=false;
+ }
+ stack.value='custom';
+ update(true);
+ assert.equal(toggle.disabled,true,'the selected Custom Stack has not been saved');
+ context.projects[0].techStackId='custom';
+ update(false);
+ assert.equal(toggle.disabled,false,'a saved Custom Stack can start');
+ context.architectCustomBusy=true;
+ update(false);
+ assert.equal(toggle.disabled,true,'a busy Custom Stack cannot start again');
+ context.architectCustomBusy=false;
+ context.projects[0].techStackId='react';
+ context.architectCustomRuntime={projectId:'demo',running:true};
+ update(false);
+ assert.equal(toggle.disabled,false,'an already running Custom Stack can still be stopped');
+ assert.equal(toggle.textContent,'Stop Server');
+ context.activeId='other';
+ update(false);
+ assert.equal(toggle.disabled,true,'another project cannot stop the server');
+ assert.equal(toggle.textContent,'Run Server');
 });

@@ -3,6 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
+const vm=require('node:vm');
 const {select}=require('../media/atgv-datatables');
 const root=path.resolve(__dirname,'..');
 const host=fs.readFileSync(path.join(root,'test/generated/extension-source.txt'),'utf8');
@@ -26,7 +27,23 @@ test('Business Analyst overview displays the project Jira DataTable beside resum
 test('BA DataTable reuses project-scoped paginated Jira inventory and opens existing Jira details',()=>{
  assert.match(ui,/function ensureBAJiraInventory\(/);
  assert.match(ui,/projectConnectionsSnapshot\.jira\?\.key/);
- assert.match(ui,/send\('searchProjectJiraInventory',\{projectId:activeId,requestId:jiraInventoryRequest\}\)/);
+ const start=ui.indexOf('function searchJiraInventory(){');
+ const end=ui.indexOf('function openJiraInventory(){',start);
+ assert.ok(start>=0&&end>start);
+ const requests=[];
+ const context={
+  activeId:'demo',selectedRole:'business-analyst',view:'baOverview',
+  jiraInventoryRequest:10,jiraInventoryRunning:false,
+  projectConnectionsSnapshot:{jira:{key:'TC'}},$:()=>({}),
+  renderJiraInventory(){},renderBAJiraInventory(){},renderPMDashboard(){},
+  send:(command,payload)=>requests.push([command,{...payload}])
+ };
+ const ensureInventory=vm.runInNewContext(ui.slice(start,end)+'\nensureBAJiraInventory',context);
+ ensureInventory(true);
+ ensureInventory(true);
+ assert.deepEqual(requests,[['searchProjectJiraInventory',{
+  projectId:'demo',roleId:'business-analyst',requestId:11
+ }]]);
  assert.match(host,/jiraProjectInventory\.scanProject/);
  assert.match(ui,/baJiraTableInstance=ATGVDataTables\.mount\(root,rows/);
  const table=ui.slice(ui.indexOf('baJiraTableInstance=ATGVDataTables.mount(root,rows'),ui.indexOf('// Project Manager My Work shares'));

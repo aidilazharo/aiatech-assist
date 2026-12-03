@@ -3,6 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
+const vm=require('node:vm');
 const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
 const html=read('src/lib/webview/dashboard-html.js');
 const ui=read('media/start.js');
@@ -80,7 +81,33 @@ test('Role Workspace can still be reached from AI task action without a sidebar 
  assert.match(snippet,/detail\.projectId!==activeId\|\|detail\.roleId!==selectedRole/);
  assert.match(snippet,/if\(!\['role-workspace','discovery','project-settings'\]\.includes\(target\)\)return/);
  assert.match(snippet,/navigate\(target\)/);
- assert.match(ui,/const openWorkspace=destination==='role-workspace'\|\|keepingWorkspace/);
+ const start=ui.indexOf('function navigate(destination){');
+ const end=ui.indexOf("\nfor(const nav of document.querySelectorAll('.sidebar [data-nav]'))",start);
+ assert.ok(start>=0&&end>start);
+ let openTask;
+ const context={
+  window:{addEventListener(name,handler){assert.equal(name,'atgv:mywork-open-task');openTask=handler;}},
+  document:{querySelectorAll:()=>[]},SDLC_WORKSPACE_VIEWS:new Set(),
+  activeId:'demo',selectedRole:'software-developer',view:'myWork',workspaceOpened:true,
+  visibleRoles:()=>[{id:'software-developer'},{id:'business-analyst'}],
+  roleSettingsDirty:false,roleTimelineDirty:false,usedRoleIds:new Set(),
+  send(){},renderSidebarRole(){},renderRoleWork(){},renderRoleTimeline(){},
+  ensurePMJiraInventory(){},ensureBAJiraInventory(){},requestRoleConnectionAccess(){},
+  renderRoleCredentialBanner(){},renderBAUncompleted(){},setView:next=>{context.view=next;}
+ };
+ vm.runInNewContext(ui.slice(start,end)+'\n'+snippet,context);
+ const detail={target:'role-workspace',projectId:'demo',roleId:'software-developer'};
+ for(const stale of [{projectId:'other'},{roleId:'business-analyst'}]){
+  openTask({detail:{...detail,...stale}});
+  assert.equal(context.view,'myWork');
+ }
+ openTask({detail});
+ assert.equal(context.view,'work');
+ assert.equal(context.selectedNav,'sdlc-roles');
+ context.navigate('business-analyst');
+ assert.equal(context.view,'myWork');
+ openTask({detail:{...detail,roleId:'business-analyst'}});
+ assert.equal(context.view,'baOverview');
 });
 test('chat has sidebar-matched clearance inside the scroll viewport and waveform stays clipped in header',()=>{
  const root=css.match(/#myWorkView > #atgvMyWorkAi,[\s\S]*?#myWorkView > #atgvMyWorkAi\.atgv-mywork-ai\{([^}]+)\}/)?.[1]||'';
