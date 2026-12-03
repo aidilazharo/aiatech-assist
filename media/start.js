@@ -9704,7 +9704,31 @@ window.addEventListener('message',event=>{
  architectErrorLogCount=Math.max(Number(msg.events)||0,Number(msg.errorCount)||0);
  updateArchitectFailureLogButtons();
 });
+let architectPrototypeBusy=false,architectPrototypeRunning=false,architectPrototypeProject='';
+function updateArchitectPrototypeControls(){
+ const button=$('architectRunPrototype');if(!button)return;
+ const project=projects.find(p=>p.id===activeId);
+ const same=architectPrototypeProject===activeId;
+ const selected=$('architectStackSelect').value;
+ button.disabled=!!(!activeId||!selected||architectActionBusy||architectCustomBusy||architectServerBusy||(same&&architectPrototypeBusy)||!(project?.techStackId===selected||sharedArchitectEvidence(selected)?.approved));
+ button.textContent=same&&architectPrototypeBusy?'Preparing Prototype…':same&&architectPrototypeRunning?'Stop Prototype':'Run Prototype';
+}
+$('architectRunPrototype').addEventListener('click',()=>{
+ if($('architectRunPrototype').disabled)return;
+ architectPrototypeProject=activeId;architectPrototypeBusy=true;updateArchitectPrototypeControls();
+ send('architectRunPrototype',{projectId:activeId});
+});
+window.addEventListener('message',event=>{
+ const m=event.data||{};if(m.type!=='architectPrototypeState'||m.projectId!==activeId)return;
+ architectPrototypeProject=m.projectId;architectPrototypeBusy=!!m.value?.busy;
+ if(!architectPrototypeBusy)architectPrototypeRunning=!!m.value?.running;
+ $('architectBootstrapStatus').textContent=m.value?.message||'Prototype stopped.';
+ architectLastMessage=$('architectBootstrapStatus').textContent;
+ if(m.value?.logAvailable)architectRecordErrorLog({...m,logAvailable:true});
+ updateArchitectPrototypeControls();
+});
 function updateArchitectServerControls(saved){
+ updateArchitectPrototypeControls();
  const toggle=$('architectServerToggle');
  const custom=$('architectStackSelect').value==='custom';
  const project=projects.find(p=>p.id===activeId);
