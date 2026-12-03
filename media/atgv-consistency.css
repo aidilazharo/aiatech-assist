@@ -960,3 +960,83 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
 #baRequirementsOverview #baCompletionOrderProgress[data-phase="error"] .ba-completion-order-feedback{color:var(--vscode-errorForeground)}
 @keyframes baOrderReviewSweep{from{transform:translateX(-100%)}to{transform:translateX(313%)}}
 @media(prefers-reduced-motion:reduce){#baRequirementsOverview .ba-completion-order-spinner,#baRequirementsOverview #baCompletionOrderProgress[data-busy="true"] .ba-completion-order-meter::after{animation:none!important}}
+
+/* Shared My Work workspace shell: UI/UX and Developer differ only in their
+   workflow stages and actions, not in layout, chrome or control styling. */
+#workView :is(#developerTaskDashboard,#uxDesignWorkspace).atgv-role-workspace{
+ box-sizing:border-box;width:100%;min-width:0;margin:12px 0!important;padding:16px!important;
+ border:1px solid var(--atgv-ui-line)!important;border-radius:var(--atgv-ui-card-radius)!important;
+ background:var(--atgv-ui-background)!important;box-shadow:none!important
+}
+#workView #developerBrWorkspace{margin:0!important;padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important;border-radius:0!important}
+#workView .atgv-role-workspace .atgv-role-workspace-heading{
+ display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;margin:0 0 16px!important;min-width:0
+}
+#workView .atgv-role-workspace .atgv-role-workspace-heading h2{font-size:var(--atgv-ui-title)!important;font-weight:700;line-height:1.35;margin:0!important;letter-spacing:normal}
+#workView .atgv-role-workspace .atgv-role-progress-panel,
+#workView .atgv-role-workspace .atgv-role-controls{
+ box-sizing:border-box;min-width:0;padding:12px 14px!important;margin:0 0 12px!important;
+ background:var(--atgv-ui-surface)!important;border:1px solid var(--atgv-ui-line)!important;border-radius:var(--atgv-ui-card-radius)!important
+}
+#workView .atgv-role-workspace .atgv-role-progress-heading{
+ display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 10px;margin:0 0 12px!important;padding:0;border:0
+}
+#workView .atgv-role-progress-heading>strong{font-size:var(--atgv-ui-subtitle)!important;line-height:1.35;font-weight:700}
+#workView .atgv-role-progress-heading>.muted{font-size:var(--atgv-ui-caption)!important;line-height:1.35;color:var(--atgv-ui-muted)}
+#workView .atgv-role-progress-heading #developerBrRingDetail{margin-right:auto}
+#workView .atgv-role-workspace .atgv-role-stepper{
+ display:grid;align-items:start;gap:0!important;margin:0!important;padding:0 0 5px!important;
+ overflow-x:auto!important;overflow-y:hidden;scrollbar-width:thin;min-width:0
+}
+#workView .atgv-role-stepper.developer-br-steps{grid-template-columns:repeat(9,minmax(78px,1fr))!important}
+#workView .atgv-role-stepper.ux-design-workflow{grid-template-columns:repeat(6,minmax(78px,1fr))!important}
+#workView .atgv-role-stepper.ux-design-workflow::before{display:none!important}
+#workView .atgv-role-stepper :is(.developer-br-stage,.ux-workflow-step){
+ position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px!important;padding:0 4px!important;min-height:0!important;min-width:0
+}
+#workView .atgv-role-stepper :is(.developer-br-stage>strong,.ux-workflow-label){
+ display:block;min-height:32px!important;margin:0!important;font-size:var(--atgv-step-label)!important;font-weight:650!important;line-height:1.3!important
+}
+#workView .atgv-role-stepper :is(.developer-br-stage>small,.ux-workflow-state){
+ display:block;min-height:15px;margin:0;font-size:var(--atgv-ui-caption)!important;line-height:1.3!important
+}
+#workView .atgv-role-stepper .developer-br-stage:not(:last-child)::after,
+#workView .atgv-role-stepper .ux-workflow-step:not(:last-child)::before{
+ content:"";display:block!important;position:absolute;top:calc((var(--atgv-step-diameter) - var(--atgv-step-connector))/2)!important;
+ left:calc(50% + var(--atgv-step-diameter)/2)!important;width:calc(100% - var(--atgv-step-diameter))!important;
+ height:var(--atgv-step-connector)!important;background:var(--atgv-step-idle)!important;pointer-events:none
+}
+#workView .atgv-role-stepper .developer-br-stage.complete:not(:last-child)::after,
+#workView .atgv-role-stepper .ux-workflow-step.complete:not(:last-child)::before{background:var(--atgv-step-green)!important}
+#workView .atgv-role-workspace .atgv-role-br-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+#workView .atgv-role-workspace .atgv-role-br-field>label,
+#workView .atgv-role-workspace .ux-design-field>label{font-size:var(--atgv-ui-label)!important;line-height:1.3;font-weight:600!important;color:var(--atgv-ui-muted)}
+#workView .atgv-role-workspace .atgv-task-picker-line{display:flex;align-items:center;gap:6px;min-width:0;width:100%}
+#workView .atgv-role-workspace .atgv-task-picker-line>.atgv-br-picker-progress{display:none!important}
+#workView .atgv-role-controls :is(#uxTicketStatusPicker>button,.developer-br-rich-trigger,#developerBrSelect,#uxSelectedTicket,#uxDesignFramework){
+ box-sizing:border-box;min-width:0;width:100%;height:var(--atgv-ui-control-height)!important;min-height:var(--atgv-ui-control-height)!important;
+ border:1px solid var(--vscode-dropdown-border,var(--atgv-ui-line))!important;border-radius:var(--atgv-ui-control-radius)!important;
+ background-color:var(--vscode-dropdown-background,var(--atgv-ui-surface))!important;color:var(--vscode-dropdown-foreground,var(--atgv-ui-text));
+ font-size:var(--atgv-ui-body)!important;line-height:1.3!important
+}
+#workView .atgv-role-controls :is(.atgv-task-detail-button,#developerRoleJiraRefresh,#uxUploadReference,#uxFrameworkSync){
+ box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;flex:0 0 var(--atgv-ui-control-height);
+ width:var(--atgv-ui-control-height)!important;min-width:var(--atgv-ui-control-height)!important;height:var(--atgv-ui-control-height)!important;
+ min-height:var(--atgv-ui-control-height)!important;padding:0!important;border-radius:var(--atgv-ui-control-radius)!important
+}
+#workView .atgv-role-controls :is(.developer-br-actions,.ux-design-actions)>button{
+ box-sizing:border-box;height:var(--atgv-ui-control-height)!important;min-height:var(--atgv-ui-control-height)!important;
+ font-size:var(--atgv-ui-body)!important;border-radius:var(--atgv-ui-control-radius)!important;padding:4px 10px!important
+}
+#workView .atgv-role-controls.developer-br-topbar{display:grid;grid-template-columns:minmax(0,1fr) auto!important;align-items:end;gap:10px!important;overflow:visible!important}
+#workView .atgv-role-controls .developer-br-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px}
+#workView .atgv-role-controls .developer-br-actions.hidden{display:none!important}
+#workView .atgv-role-controls .ux-design-reference-row{gap:10px!important;align-items:end}
+#workView .atgv-role-controls .ux-framework-picker{min-height:var(--atgv-ui-control-height)!important;gap:6px}
+#workView .atgv-role-controls :is(#uxTicketStatusPicker>button,.developer-br-rich-trigger)[aria-busy="true"]{padding-right:32px!important;opacity:1}
+@media(max-width:760px){
+ #workView :is(#developerTaskDashboard,#uxDesignWorkspace).atgv-role-workspace{padding:12px!important}
+ #workView .atgv-role-controls.developer-br-topbar{grid-template-columns:minmax(0,1fr)!important}
+ #workView .atgv-role-controls .developer-br-actions{justify-content:flex-start}
+ #workView .atgv-role-controls .developer-br-actions>button{width:auto!important}
+}
