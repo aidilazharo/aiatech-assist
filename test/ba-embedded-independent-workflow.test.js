@@ -85,8 +85,8 @@ test('AI decision resolution is automatically dispatched before review and bound
  const root=path.join(__dirname,'..'),ui=fs.readFileSync(path.join(root,'media/start.js'),'utf8'),host=fs.readFileSync(path.join(root,'src/ba-independent-cycle-workspace.js'),'utf8');
  assert.match(ui,/if\(w\.writable&&w\.autoResolve&&autoResolve\)sendAnswer\(autoResolve\.index\)/);
  assert.match(host,/autoDecisionAttempts\.add\(row\.pageId\+':'\+row\.revision\)/);
- assert.match(host,/decisionResolution\.apply\(raw,row\.state\.answers,source\)/);
- assert.match(host,/store\.save\(row\.pageId,row\.revision,'generalize-decisions',\{answers:result\.answers,decisionDraft:result\.decisionDraft\},actor\)/);
+ assert.match(host,/decisionResolution\.binding\(answers\)/);
+ assert.match(host,/commit\('generalize-decisions',\{answers,decisionDraft\}\)/);
 });
 
 test('generalized decisions allow draft preparation without a separate policy prompt while preserving policy safeguards',()=>{
@@ -107,3 +107,14 @@ test('normal BR preparation does not prompt for intermediate human approval',()=
  assert.doesNotMatch(ui,/button\('Review business policies'|button\('Edit remaining decisions'/);
  assert.doesNotMatch(host,/confirm\('Confirm the current AI Review/);
 });
+
+ test('automatic preparation does not wait for whole-document AI review or decision recovery',()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../src/ba-independent-cycle-workspace.js'),'utf8');
+ const local=host.slice(host.indexOf(' async function review('),host.indexOf(' async function generate('));
+ assert.doesNotMatch(local,/baAiRecovery\.request|await ai\(/);
+ assert.match(local,/not an independent AI review or business approval/);
+ assert.match(local,/decisionResolution\.canDraft\(row\.state\)/);
+ assert.match(local,/decisionResolution\.binding\(answers\)/);
+ assert.match(host,/phase\('Generating individual BRs'/);
+ assert.match(host,/await checkpoint\.save\(next\)/);
+ });
