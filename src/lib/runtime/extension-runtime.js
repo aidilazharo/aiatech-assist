@@ -1761,22 +1761,31 @@ function refreshSharedStackStatus(projectId,{seed=false}={}){
 // Local-first Developer gate: recover only a real, current Architect-authored
 // handoff, from the configured repository and exact published Git commit.
 // Restore missing project directories before SA execution; never initialize over user files.
-async function recoverArchitectProjectFolders(projectId,config){
+async function recoverArchitectProjectFolders(projectId,config,{refresh=false,onProgress=async()=>{}}={}){
  const projectRoot=aiRoot();
  await require('../../project-artifacts').ensure(projectRoot,['solution-architect']);
  const owner=config.get('github.owner'),name=config.get('github.repo');
  const options={projectRoot,githubOwner:owner,githubRepo:name,githubBranch:config.get('github.branch'),catalogRepositoryUrl:catalogConfig().repositoryUrl,token:await getGithubToken(activeProject)};
+ const catalog=String(options.catalogRepositoryUrl||'').replace(/\.git\/?$/i,'').replace(/\/$/,'');
+ if(catalog.toLowerCase()===('https://github.com/'+owner+'/'+name).toLowerCase())throw Error('The Library is not a project repository.');
+ const check=()=>{if(activeProject?.id!==projectId)throw Error('Project changed during repository recovery.');};
  let root;
  try{root=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{...options,allowLocalOrigin:true});}
  catch(error){
-  if(!String(error.message).startsWith('The GitHub repository is configured, but no local checkout is selected.'))throw error;
+  if(!/no usable project Git checkout|no local checkout is selected/i.test(String(error.message)))throw error;
  }
- if(!root){
-  const checkout=await architectRepository.ensureCustom(context.workspaceState,projectId,developerGit,options);
-  root=checkout.root;
- }
- if(activeProject?.id!==projectId)throw Error('Project changed during repository recovery.');
- return root;
+ check();
+ const local=root?await developerGit.repository(root):null;
+ if(local&&!local.remote&&(await registry.read(projectId))?.techStackId!=='custom')return root;
+ if(root&&local?.remote&&developerGit.matchesGithubRepo(local.remote,owner,name)&&!refresh)return root;
+ const selected=root||context.workspaceState.get('atgvAssist.localRepo.'+projectId)||context.workspaceState.get('atgvAssist.bootstrapRepo.'+projectId);
+ const result=await require('../../architect-startup-recovery').recoverRepository({
+  projectRoot,selected,owner,name,branch:options.githubBranch,driver:developerGit,check,onProgress,refresh,
+  clone:(parent,owner,name,branch)=>developerGit.cloneConfigured(parent,owner,name,branch,{token:options.token,allowExistingEmpty:true}),
+  pull:require('../../architect-custom-pull').pull});
+ check();await architectRepository.selectLocal(context.workspaceState,projectId,result.root);
+ await context.workspaceState.update('atgvAssist.selectedRepositoryFolder.'+projectId,result.root);
+ return result.root;
 }
 async function resolveDeveloperProjectApproval(projectId,project=null){
  project=project||await registry.read(projectId);
@@ -10310,12 +10319,12 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             message:'Extension host received Install & Run. Verifying the configured Git checkout before asking for approval.'});
           if(msg.projectId!==projectId)throw Error('Project changed. Reopen the Custom Stack workflow.');
           const conf=effectiveConfig(activeProject);
-          const root=await recoverArchitectProjectFolders(projectId,conf);
+          let root=await recoverArchitectProjectFolders(projectId,conf);
           const stack=require('../../architect-custom-stack');
           await recordStackActivity(projectId,'Install & Run / preflight','Checking repository manifests, application targets, Git SHA and clean checkout.');
           await dashboard?.webview.postMessage({type:'architectCustomProgress',projectId,percent:3,phase:'preflight',
             message:'Scanning manifests and verifying Git SHA and local checkout; approval has not been requested yet.'});
-          const inspected=await stack.scan(root);
+          let inspected=await stack.scan(root);
           if(msg.expectedSha&&msg.expectedSha!==inspected.sha)
             throw Error('Local Git revision has changed. Refresh and retry without overwriting any files.');
           // Dirty checkouts are runnable in-place, without Git reset/stash/commit.
@@ -10382,7 +10391,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             await dashboard?.webview.postMessage({type:'architectCustomBaselineResult',projectId,value:updated});
             return committed.sha;
           }:null;
-          const result=await workflow.installAndRun(root,{
+          const runOptions={
             expectedSha:inspected.sha,prepareBaseline,
             relative:typeof msg.relative==='string'?msg.relative:undefined,
             previewUrl:String(msg.previewUrl||''),fullStackMode,
@@ -10417,6 +10426,17 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
               if(activeProject?.id===projectId)await dashboard?.webview.postMessage({
                 type:'architectCustomProgress',projectId,percent:entry.percent,
                 step:entry.step,ai:entry.ai===true,message:entry.message});
+            }
+          };
+          const result=await require('../../architect-startup-recovery').retryOnce({
+            check:()=>{if(activeProject?.id!==projectId)throw Error('Project changed during startup recovery.');},
+            onProgress:async message=>{await recordStackActivity(projectId,'Install & Run / recovery',message);await dashboard?.webview.postMessage({type:'architectCustomProgress',projectId,percent:4,message});},
+            launch:retry=>workflow.installAndRun(root,{...runOptions,expectedSha:inspected.sha,prepareBaseline:retry?null:prepareBaseline}),
+            recover:async()=>{
+              if(initialReview)throw Error('Initial commit recovery requires review.');
+              root=await recoverArchitectProjectFolders(projectId,conf,{refresh:true,onProgress:message=>recordStackActivity(projectId,'Install & Run / recovery',message)});
+              inspected=await stack.scan(root);
+              if(!workflow.selectPreviewTarget(inspected,String(msg.relative||'')))throw Error('No runnable frontend after repository recovery.');
             }
           });
           if(activeProject?.id===projectId){
