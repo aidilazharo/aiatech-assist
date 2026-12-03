@@ -77,12 +77,17 @@ async function copyRepository(root,source){
  const evidence=summarize(rows);
  return {...source,...evidence,sha:source.sha,mode:'committed',snapshot:path.relative(root,dir).split(path.sep).join('/')};
 }
-async function resolve(root,{reference=false,existing=false,repository,prepare}={}){
- // Only initialize from an approved stack, preserving its native folder layout.
- if(prepare)await prepare();
- const current=await local(root);
- if(current)return current;
- if(reference||existing)return {...require('./project-role-repository').requirementsOnly(),mode:reference?'uploaded-reference':'output-prototype'};
+async function resolve(root,{reference=false,existing=false,repository,prepare,selectedMode=''}={}){
+ // Existing local work wins; initialize a native approved-stack checkout only
+ // after checking whether uploaded or prototype evidence already exists.
+ let current=await local(root);
+ if(!selectedMode&&current)return current;
+ if(reference||existing||selectedMode){
+  if(prepare)await prepare();
+  current=await local(root);
+  return {...require('./project-role-repository').requirementsOnly(),mode:selectedMode||(reference?'uploaded-reference':'output-prototype'),sha:current?.sha||''};
+ }
+ if(prepare){await prepare();current=await local(root);if(current)return current;}
  const source=await repository();
  if(source.hasDesign)return copyRepository(root,source);
  return {...source,hasDesign:false};
