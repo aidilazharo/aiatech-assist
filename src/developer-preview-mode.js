@@ -282,6 +282,7 @@ async function recoverySource(worktree,name,{scan,git=require('./developer-br-pi
   if(!scan.eligiblePaths.includes(name))throw Error('Recovery source was not eligible for the initial source scan.');
   if(scan.sourceDigests?.[name]&&require('node:crypto').createHash('sha256').update(content).digest('hex')!==scan.sourceDigests[name])throw Error('Recovery source changed after the initial scan. Retry Initial Development.');
   scan.context[name]=content;
+  if(scan.previewFirst&&scan.sourceDigests)scan.sourceDigests[name]=require('node:crypto').createHash('sha256').update(content).digest('hex');
  }
  return content;
 }

@@ -75,3 +75,17 @@ test('model switch is sticky after recovery and exhausted batches fall back to l
  assert.equal(bad.requests,2);assert.equal(bad.aiBatches,0);assert.ok(bad.context['src/a.ts']);assert.ok(bad.findings.some(x=>x.includes('locally indexed only')));
  assert.throws(()=>assertInspected([{path:'src/b.ts'}],{...bad,context:{}}),/without full source/);
 });
+
+test('preview context inventories all names but reads only essential full source; post-preview index makes no AI requests',async()=>{
+ const files=Object.fromEntries(Array.from({length:100},(_,i)=>['src/module'+i+'.ts','export const v=1;']));
+ const f=fixture(files),reads=[];
+ const git=async(root,...args)=>args[0]==='ls-files'?Object.keys(files).join('\0')+'\0':f.git(root,...args);
+ const {previewContext}=require('../src/developer-initial-source-scan');
+ const result=await previewContext('/project-worktree',{sha,git,requiredPaths:['src/module99.ts'],candidatePaths:['src/module0.ts'],read:async name=>{reads.push(name);return files[name];}});
+ assert.deepEqual(reads,['src/module99.ts','src/module0.ts']);
+ assert.equal(result.paths.length,100);assert.equal(result.scanned,2);
+ assertInspected([{path:'src/module99.ts'},{path:'src/new.ts'}],result);
+ assert.throws(()=>assertInspected([{path:'src/module1.ts'}],result),/without full source/);
+ const index=await scan('/project-worktree',{sha,git,indexOnly:true,analyze:async()=>{throw Error('No AI allowed in local index');}});
+ assert.equal(index.scanned,100);assert.equal(index.requests,0);
+});

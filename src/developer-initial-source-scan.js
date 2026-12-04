@@ -65,8 +65,8 @@ function splitBatch(batch){
  const middle=Math.ceil(part.content.length/2);
  return [[{...part,content:part.content.slice(0,middle)}],[{...part,offset:part.offset+middle,content:part.content.slice(middle)}]];
 }
-async function scan(worktree,{sha,git=pipeline.runGit,analyze,onProgress=async()=>{},check=()=>{},requiredPaths=[],priorityText='',workingSource=false,checkpointRoot='',checkpointIdentity='',terminal=()=>false,targeted=false,indexRoot='',indexIdentity='',maxRequests=20,maxFiles=40,modelCount=1,onFailure=async()=>{}}){
- if(!/^[a-f0-9]{40}$/i.test(sha)||typeof analyze!=='function')throw Error('A pinned project commit and AI source analyzer are required.');
+async function scan(worktree,{sha,git=pipeline.runGit,analyze,onProgress=async()=>{},check=()=>{},requiredPaths=[],priorityText='',workingSource=false,checkpointRoot='',checkpointIdentity='',terminal=()=>false,targeted=false,indexOnly=false,indexRoot='',indexIdentity='',maxRequests=20,maxFiles=40,modelCount=1,onFailure=async()=>{}}){
+ if(!/^[a-f0-9]{40}$/i.test(sha)||(!indexOnly&&typeof analyze!=='function'))throw Error('A pinned project commit and AI source analyzer are required.');
  if(await git(worktree,'rev-parse','HEAD')!==sha)throw Error('Initial development branch does not match the selected project source.');
  const root=workingSource?await fs.realpath(worktree):'';
  const entries=workingSource?(await git(worktree,'ls-files','--cached','--others','--exclude-standard','-z')).split('\0').filter(Boolean).map(name=>({name})):(await git(worktree,'ls-tree','-r','-l',sha)).split('\n').flatMap(line=>{const m=line.match(/^100(?:644|755) blob [a-f0-9]+\s+(\d+)\t(.+)$/i);return m?[{name:m[2],size:Number(m[1])}]:[];});
@@ -89,7 +89,7 @@ async function scan(worktree,{sha,git=pipeline.runGit,analyze,onProgress=async()
  }
  // Index every eligible file locally. Hash current bytes before trusting persistent metadata.
  const sources=new Map(),skipped=[];let total=0,order=[],indexStats={reused:0,updated:0,persistent:false};
- const localIndex=targeted?await require('./developer-source-index').openIndex(indexRoot,indexIdentity):null;
+ const localIndex=targeted||indexOnly?await require('./developer-source-index').openIndex(indexRoot,indexIdentity):null;
  try{
   let indexed=0;
   for(const name of ranked){
@@ -101,6 +101,7 @@ async function scan(worktree,{sha,git=pipeline.runGit,analyze,onProgress=async()
   if(localIndex){localIndex.prune();indexStats=localIndex.stats();}
  }finally{localIndex?.close();}
  if(!total)throw Error('No readable application source found in the project repository.');
+ if(indexOnly)return {paths,scanned:sources.size,skipped,indexStats,batches:total,aiBatches:0,requests:0};
  const allBatches=total,cache=await checkpointStore(checkpointRoot,checkpointIdentity),selected=new Set(),findings=[],localOnly=new Set(),deferred=[];
  let completed=0,reused=0,requests=0,attemptCursor=0,findingsBytes=0,omittedFindings=0,aiBatches=0,consecutiveFailures=0,preferredModel=0;
  const limit=targeted?Math.max(1,Math.min(60,Number(maxRequests)||20)):Infinity;
@@ -184,9 +185,29 @@ async function scan(worktree,{sha,git=pipeline.runGit,analyze,onProgress=async()
  }
  return {paths,scanned:sources.size,skipped,findings,context,eligiblePaths:[...sources.keys()],sourceDigests:Object.fromEntries([...sources].map(([name,info])=>[name,info.digest])),batches:allBatches,targetedFiles:planned.length,aiBatches,localOnlyBatches:allBatches-aiBatches,reused,requests,omittedFindings,indexStats};
 }
+// Preview-first context: inventory filenames, read only essential existing files.
+async function previewContext(worktree,{sha,git=pipeline.runGit,requiredPaths=[],candidatePaths=[],check=()=>{},read}){
+ if(!/^[a-f0-9]{40}$/i.test(sha)||await git(worktree,'rev-parse','HEAD')!==sha)throw Error('Preview source baseline changed.');
+ if(typeof read!=='function')throw Error('A guarded full-source reader is required.');
+ const paths=[...new Set((await git(worktree,'ls-files','--cached','--others','--exclude-standard','-z')).split('\0').filter(Boolean))];
+ const eligiblePaths=paths.filter(name=>{
+  try{return sourceExt.test(name)&&!excluded.test(name)&&pipeline.safeRelative(name)===name;}catch{return false;}
+ });
+ const eligible=new Set(eligiblePaths),context=Object.create(null),sourceDigests=Object.create(null),skipped=[];
+ let budget=CONTEXT_BUDGET;
+ for(const name of new Set([...requiredPaths,...candidatePaths.slice(0,12)])){
+  check();if(!eligible.has(name))continue;
+  let content;
+  try{content=await read(name);}catch(error){check();skipped.push(name);continue;}
+  check();if(!validSource(content)||Buffer.byteLength(content,'utf8')>MAX_FILE_BYTES){skipped.push(name);continue;}
+  const size=bytes({[name]:content});if(size>budget)continue;
+  context[name]=content;sourceDigests[name]=hash(content);budget-=size;
+ }
+ return {paths,eligiblePaths,context,sourceDigests,skipped,scanned:Object.keys(context).length,previewFirst:true,findings:['Pre-development: limited full-source context; repository-wide indexing is deferred until after browser preview. Existing files not supplied in full must be retrieved before modification.']};
+}
 function assertInspected(files,scan){
  const known=new Set(scan.paths.map(p=>p.toLowerCase()));
  const missing=files.map(f=>f.path).filter(p=>known.has(p.toLowerCase())&&!Object.hasOwn(scan.context,p));
  if(missing.length)throw Error('AI attempted to replace existing files without full source context: '+missing.join(', ')+'. Refine the source analysis before retrying.');
 }
-module.exports={scan,assertInspected,BATCH_BYTES};
+module.exports={scan,previewContext,assertInspected,BATCH_BYTES};

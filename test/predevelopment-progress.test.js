@@ -20,3 +20,12 @@ test('pre-development explicitly skips five TDD stages and retains real runtime 
  assert.match(flow,/await launchUntestedDraftServer/);
  assert.doesNotMatch(flow,/await developerTdd\.runTests|await developerBR\.runChecks/);
 });
+
+test('Pre-development opens preview before optional full local index and does not gate on AI scan',()=>{
+ const flow=host.slice(host.indexOf('async function runDeveloperDraftPreview('),host.indexOf('async function runDeveloperBrAutomation('));
+ assert.match(flow,/if\(preDevelopment\)\{\s*const scanner=.*\n\s*initialScan=await scanner\.previewContext/);
+ assert.match(flow,/\}else if\(initial\)\{\s*const scanner=/);
+ assert.ok(flow.indexOf('await vscode.env.openExternal(vscode.Uri.parse(run.previewUrl))')<flow.indexOf('indexOnly:true'));
+ assert.match(flow,/Post-preview indexing deferred; running preview retained/);
+ assert.match(flow,/assertInspected\(manifest.files,initialScan\)/);
+});
