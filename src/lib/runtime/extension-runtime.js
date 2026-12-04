@@ -9208,9 +9208,9 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
        }
        case 'projectArtifactsList':
        case 'projectArtifactPreview':
-       case 'projectArtifactOpen':{
+       case 'projectArtifactThumbnail':{
         const projectId=String(msg.projectId||''),requestId=msg.requestId,panel=dashboard,epoch=activationEpoch;
-        const type=msg.command==='projectArtifactsList'?'projectArtifactsResult':msg.command==='projectArtifactPreview'?'projectArtifactPreviewResult':'projectArtifactOpenResult';
+        const type=msg.command==='projectArtifactsList'?'projectArtifactsResult':msg.command==='projectArtifactPreview'?'projectArtifactPreviewResult':'projectArtifactThumbnailResult';
         const current=()=>activeProject?.id===projectId&&activationEpoch===epoch&&dashboard===panel;
         const respond=async data=>{if(current())await panel?.webview.postMessage({type,projectId,requestId,...data});};
         try{
@@ -9222,15 +9222,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          }else if(msg.command==='projectArtifactPreview'){
           const value=await browser.preview(root,String(msg.path||''));await respond({value});
          }else{
-          const resolved=await browser.resolve(root,String(msg.path||''));
-          if(!current())break;
-          const uri=vscode.Uri.file(resolved.file);
-          // Never execute or launch active document content in the privileged webview.
-          if(/\.(?:html?|svg|js|jsx|ts|tsx|mjs|cjs|xml|py|java|cs|kt|swift|vue)$/i.test(resolved.file)){
-           const doc=await vscode.workspace.openTextDocument(uri);
-           if(current())await vscode.window.showTextDocument(doc,{preview:true,viewColumn:vscode.ViewColumn.Beside});
-          }else await vscode.commands.executeCommand('vscode.open',uri);
-          await respond({success:true});
+          const value=await browser.thumbnail(root,String(msg.path||''));await respond({value});
          }
         }catch(error){await respond({error:String(error.message||error).slice(0,300)});}
         break;

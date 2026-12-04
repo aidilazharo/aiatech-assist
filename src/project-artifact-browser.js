@@ -65,6 +65,10 @@ async function preview(root,relative){
   const f=await fs.open(file,'r');
   try{const check=await f.stat();if(!check.isFile()||check.ino!==s.ino||check.dev!==s.dev||check.nlink!==1||check.size>MAX_IMAGE)throw Error('Artifact changed before preview.');const bytes=await f.readFile();return {kind:'image',data:'data:'+IMAGE.get(ext)+';base64,'+bytes.toString('base64')};}finally{await f.close();}
  }
- return {kind:'file',message:'Open the file in VS Code to view this format.'};
+ return {kind:'file',message:IMAGE.has(ext)?'This image exceeds the 5 MB preview limit.':'In-app preview is not supported for this file format.'};
 }
-module.exports={list,resolve,preview};
+async function thumbnail(root,relative){
+ if(!IMAGE.has(p.extname(String(relative||'')).toLowerCase()))throw Error('Only supported raster images can be previewed as thumbnails.');
+ return preview(root,relative);
+}
+module.exports={list,resolve,preview,thumbnail};

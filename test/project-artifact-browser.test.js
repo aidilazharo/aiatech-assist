@@ -32,3 +32,16 @@ test('artifact browser rejects symbolic links and oversized image previews',asyn
  await fs.writeFile(path.join(base,'references','large.png'),Buffer.alloc(6*1024*1024));
  assert.equal((await browser.preview(root,'references/large.png')).kind,'file');
 });
+
+test('thumbnails are read-only raster image previews and reject other file types',async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-artifact-thumbnail-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const base=await artifacts.ensure(root),png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jPZkAAAAASUVORK5CYII=','base64');
+ await fs.writeFile(path.join(base,'references','image.png'),png);await fs.writeFile(path.join(base,'references','doc.txt'),'text');
+ const value=await browser.thumbnail(root,'references/image.png');assert.equal(value.kind,'image');assert.equal(value.data,'data:image/png;base64,'+png.toString('base64'));
+ await assert.rejects(browser.thumbnail(root,'references/doc.txt'),/raster images/);await assert.rejects(browser.thumbnail(root,'references/../image.png'));
+});
+test('artifact UI previews in a modal and has no open-file route',()=>{
+ const read=f=>require('node:fs').readFileSync(path.join(__dirname,'..',f),'utf8');
+ const ui=read('media/start.js'),html=read('src/lib/webview/dashboard-html.js');
+ assert.match(html,/<dialog id="projectArtifactPreview"/);assert.match(ui,/dialog\.showModal\(\)/);assert.match(ui,/projectArtifactThumbnailResult/);assert.doesNotMatch(ui,/projectArtifactOpen/);
+});
