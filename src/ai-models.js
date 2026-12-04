@@ -122,7 +122,7 @@ async function scheduledTargets(target,vscodeApi,prompt,system){
  let targets=[target];
  if(target.kind==='vscode'&&target.selectionMode==='automatic'&&target.allowModelFallback!==false){
   const all=await vscodeApi.lm.selectChatModels();
-  const candidates=(Array.isArray(all)?all:[]).filter(m=>m&&(m.id||m.name)&&typeof m.sendRequest==='function'&&(!target.preferredVendor||modelVendor(m).toLowerCase()===target.preferredVendor.toLowerCase()));
+  const candidates=(Array.isArray(all)?all:[]).filter(m=>m&&(m.id||m.name)&&typeof m.sendRequest==='function'&&modelVendor(m).toLowerCase()===String(target.preferredVendor||target.vendor).toLowerCase());
   const seen=new Set();
   targets=candidates.sort(compareModels).filter(m=>{const id=modelIdentity(m);if(seen.has(id))return false;seen.add(id);return true;}).map(model=>({...target,model,name:modelLabel(model),vendor:modelVendor(model),label:modelLabel(model)+' ('+modelVendor(model)+')'}));
   // Context capacity is a soft capability filter; unknown limits remain eligible.
