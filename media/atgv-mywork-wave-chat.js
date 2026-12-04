@@ -3,16 +3,18 @@
 // Startup prerequisite visual: local pointer interaction only, never AI activity or progress.
 (function initStartupCursorWave(){
  const card=document.getElementById('startupComputerCard'),gate=document.getElementById('gateView'),details=document.getElementById('startupPrerequisiteDetails');
- if(!card||!gate||!details||document.getElementById('startupCursorWave'))return;
+ const summary=details?.querySelector('summary');
+ if(!card||!gate||!summary||document.getElementById('startupCursorWave'))return;
  const canvas=document.createElement('canvas');
  canvas.id='startupCursorWave';canvas.setAttribute('aria-hidden','true');
- Object.assign(canvas.style,{display:'block',width:'100%',height:'64px',flex:'0 0 64px',pointerEvents:'none',margin:'0'});
+ Object.assign(canvas.style,{display:'block',position:'absolute',inset:'0',width:'100%',height:'100%',pointerEvents:'none'});
  const ctx=canvas.getContext('2d');if(!ctx)return;
- card.insertBefore(canvas,details);
+ summary.prepend(canvas);
+ summary.classList.add('atgv-startup-circular-wave');
  const motion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
  const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
  const colors=[[211,17,69],[0,219,230],[230,36,187],[249,212,58],[110,125,143]];
- let w=1,h=1,dpr=1,frame=0,last=0,phase=0,x=.5,y=0,tx=.5,ty=0,energy=0,target=0,active=false;
+ let w=1,h=1,dpr=1,frame=0,last=0,phase=0,x=0,y=0,tx=0,ty=0,energy=0,target=0,active=false;
  const visible=()=>!document.hidden&&canvas.isConnected&&canvas.getClientRects().length>0;
  function measure(){
   const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return false;
@@ -23,30 +25,32 @@
  }
  function draw(){
   ctx.clearRect(0,0,w,h);
-  const center=h*.5+y*h*.17;
+  const size=Math.min(w,h),cx=w/2,cy=h/2;
   const blend=motion?.matches?0:clamp(energy,0,1);
+  const pointerAngle=Math.atan2(y,x),pointerStrength=clamp(Math.hypot(x,y),0,1);
   for(let j=0;j<5;j++){
    const color=colors[j].map((v,i)=>Math.round(colors[0][i]+(v-colors[0][i])*blend));
-   const grad=ctx.createLinearGradient(0,0,w,0);
+   const grad=ctx.createLinearGradient(0,0,w,h);
    const tint=(a)=>'rgba('+color.join(',')+','+a+')';
-   grad.addColorStop(0,tint(0));grad.addColorStop(.18,tint(.45));grad.addColorStop(.5,tint(.9));grad.addColorStop(.82,tint(.45));grad.addColorStop(1,tint(0));
+   grad.addColorStop(0,tint(.35));grad.addColorStop(.5,tint(.93));grad.addColorStop(1,tint(.45));
    ctx.strokeStyle=grad;ctx.lineWidth=j===0?1.8:1;
    ctx.beginPath();
-   const steps=Math.max(30,Math.min(180,Math.ceil(w/4)));
+   const steps=160;
    for(let i=0;i<=steps;i++){
-    const p=i/steps,edge=Math.sin(Math.PI*p)**2;
-    const focus=Math.exp(-((p-x)**2)/.048);
-    const amp=motion?.matches?0:2+energy*(4+19*focus);
-    const dy=edge*amp*(Math.sin(p*(15+j*2)-phase+j*.9)*.68+Math.sin(p*29+phase*.65+j)*.32);
-    const cy=clamp(center+dy,2,h-2);
-    if(i===0)ctx.moveTo(0,cy);else ctx.lineTo(p*w,cy);
+    const a=i/steps*Math.PI*2;
+    const focus=Math.pow((1+Math.cos(a-pointerAngle))/2,5)*pointerStrength;
+    const amp=motion?.matches?0:size*(.007+energy*(.017+.035*focus));
+    const wave=Math.sin(a*(5+j)-phase+j*.8)*.68+Math.sin(a*9+phase*.65+j)*.32;
+    const radius=size*(.415+j*.007)+amp*wave;
+    const px=cx+Math.cos(a)*radius,py=cy+Math.sin(a)*radius;
+    if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
    }
    ctx.stroke();
   }
  }
  function stop(){
   if(frame)cancelAnimationFrame(frame);
-  frame=0;last=0;active=false;target=0;energy=0;x=tx=.5;y=ty=0;
+  frame=0;last=0;active=false;target=0;energy=0;x=tx=0;y=ty=0;
  }
  function tick(now){
   frame=0;if(!visible()){stop();return;}
@@ -62,14 +66,14 @@
  function reset(){stop();if(visible()&&measure())draw();}
  function move(event){
   if(event.pointerType==='touch'||motion?.matches||!visible())return;
-  const rect=gate.getBoundingClientRect();
+  const rect=canvas.getBoundingClientRect();
   if(!rect.width||!rect.height)return;
-  const nx=clamp((event.clientX-rect.left)/rect.width,0,1),ny=clamp((event.clientY-rect.top)/rect.height*2-1,-1,1);
+  const nx=clamp((event.clientX-rect.left-rect.width/2)/(rect.width/2),-1,1),ny=clamp((event.clientY-rect.top-rect.height/2)/(rect.height/2),-1,1);
   const distance=active?Math.hypot(nx-tx,ny-ty):.12;
   tx=nx;ty=ny;active=true;target=clamp(target+distance*5+.08,0,1);
   schedule();
  }
- function leave(){active=false;tx=.5;ty=0;target=0;schedule();}
+ function leave(){active=false;tx=0;ty=0;target=0;schedule();}
  gate.addEventListener('pointermove',move,{passive:true});
  gate.addEventListener('pointerleave',leave,{passive:true});
  window.addEventListener('blur',reset);
