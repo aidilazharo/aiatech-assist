@@ -12,6 +12,8 @@ const jiraPreview=require('./ba-independent-jira-preview');
 const jiraPreflight=require('./ba-independent-jira-preflight');
 const publicationIntent=require('./ba-independent-publication-intent');
 const publisher=require('./ba-independent-publisher');
+const localSQLite=require('./ba-local-sqlite');
+const remoteActions=require('./remote-actions');
 const numberLedger=require('./ba-shared-number-ledger');
 const registrySetup=require('./ba-number-registry-setup');
 const {verifyIdentity}=require('./ba-independent-intake');
@@ -195,6 +197,21 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  const queueRoot=path.dirname(registry.fileFor(projectId));
  const queueScope=row=>['private',crypto.createHash('sha256').update(String(actor)).digest('hex'),'business-requirements',row.state.id];
  const queueIdentity=row=>({project:sharedId,cycle:row.state.id,source:row.state.source.checksum,actor});
+ const saveLocalPlan=row=>localSQLite.savePlan(queueRoot,queueScope(row),row,jiraPreview.prepare(row.state));
+ async function inspectJiraStructure(row,verify,progress){
+  progress.report({message:'Checking Jira issue types, hierarchy and required fields before BR processing'});
+  await guard();verify();
+  const types=await remoteActions.jiraIssueTypes(config,token),fields=[];
+  for(const type of types){
+   verify();const metadata=await remoteActions.jiraIssueFieldMetadata(config,token,{issueTypeId:type.id});
+   fields.push({issueTypeId:String(type.id),name:type.name,subtask:!!type.subtask,hierarchyLevel:type.hierarchyLevel??null,fields:metadata});
+  }
+  verify();
+  if(!types.length)throw Error('No Jira issue types available for the selected project.');
+  const snapshot={site:jiraSite,projectId:String(remoteProject.id),projectKey:jiraKey,source:row.state.source.checksum,checkedAt:new Date().toISOString(),types:fields};
+  localSQLite.put(queueRoot,queueScope(row),'jira-schema-'+row.state.source.checksum,snapshot);
+  return snapshot;
+ }
  function queueProgress(progress,state){
   const current=state.items.find(item=>item.status==='running');
   progress.report({message:state.completed.length+'/'+state.total+' BRs ready'+(current?' · '+current.label+' · attempt '+current.attempts:''),
@@ -206,7 +223,8 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   const key=JSON.stringify([row.state.id,row.state.source.checksum]);
   if(sourceCache.has(key))return sourceCache.get(key);
   await guard();verify();
-  const bytes=await store.original(row);verify();
+  const bytes=localSQLite.source(queueRoot,queueScope(row),row.state.source.checksum)||await store.original(row);verify();
+  localSQLite.saveSource(queueRoot,queueScope(row),row.state.source.checksum,row.state.source.name,bytes);
   const folder=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-br-scoped-'));
   try{
    const file=path.join(folder,'source'+path.extname(row.state.source.attachment));
@@ -320,6 +338,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    await guard({force:true});verify();
    const base=await store.read(baseRow.pageId);verify();
    if(base.revision!==baseRow.revision||base.state.ownerId!==actor||base.state.transfer||base.state.archivedAt||base.state.publicationJournal||!base.state.source)throw Error('BR changed or is not writable. Reopen the current record.');
+   await inspectJiraStructure(base,verify,progress);
    const checkpoint=await brQueue.preparationCheckpoint({root:queueRoot,scope:queueScope(base),identity:{...queueIdentity(base),pageId:base.pageId,revision:base.revision,baseHash:brQueue.hash(base.state)}});
    const actions=checkpoint.actions;
    let local={...base,state:applyPreparation(base.state,actor,actions)};
@@ -328,7 +347,9 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     const next=[...actions,{action,payload}];
     const state=applyPreparation(base.state,actor,next);
     await checkpoint.save(next);actions.push({action,payload});
-    local={...base,state};verify();return local;
+    local={...base,state};
+    localSQLite.put(queueRoot,queueScope(base),'local-state-'+base.state.source.checksum,state);
+    verify();return local;
    }};
    const phase=async(name,work)=>{
     verify();const started=Date.now();
@@ -344,6 +365,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    if(!local.state.requirements.length)await phase('Generating individual BRs',()=>generate(local,operation));
    if(!local.state.automaticGeneralization)await operation.commit('enable-automatic-generalization',{});
    const plan=jiraPreview.prepare(local.state);
+   localSQLite.savePlan(queueRoot,queueScope(local),local,plan);
    if(!plan.assessment.eligible)progress.report({message:'Local requirements ready; Jira plan has validation findings.'});
    else progress.report({message:'Local preparation complete. Synchronizing to Confluence…',percent:100});
    verify();await guard({force:true});verify();
@@ -357,7 +379,10 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   await guard();const file=picked[0].fsPath,stat=await fs.lstat(file);
   if(!stat.isFile()||stat.isSymbolicLink()||stat.size>12*1024*1024)throw Error('Select a regular source file of 12 MB or less.');
   const saved=await busy('Uploading source document',async({verify})=>{
-   const bytes=await fs.readFile(file);verify();return store.attach(row.pageId,row.revision,path.basename(file),bytes,actor,{replace});
+   const bytes=await fs.readFile(file);verify();
+   const digest=crypto.createHash('sha256').update(bytes).digest('hex');
+   localSQLite.saveSource(queueRoot,queueScope(row),digest,path.basename(file),bytes);
+   return store.attach(row.pageId,row.revision,path.basename(file),bytes,actor,{replace});
   },0);
   await mirrorArtifacts(saved);
   await notify('BR source verified: '+saved.state.id);
@@ -521,6 +546,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
         return registrySetup.reserveIndependent({...ledgerOptions,store,pageId:current.pageId,revision:current.revision,expectedActor:actor,identity:guard,updatePage:storeOptions.updatePage,readFloor,projectId:String(remoteProject.id),projectKey:jiraKey,check:verify});
        },
        verifyReservations:async roots=>numberLedger.assignmentsFor((await numberLedger.inspect({...ledgerOptions,check:verify})).state,roots),
+       onCheckpoint:saveLocalPlan,
        onPhase:async phase=>{publicationPhase=phase;await logPublication('started','Publication stage started.');},
        onProgress:(n,total)=>progress.report({message:'Verified '+n+'/'+total+' Business Requirements',percent:total?100*n/total:0})})}),4);
       publicationPhase='Approved and Publish';

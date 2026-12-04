@@ -2,6 +2,7 @@
 // Durable sequential BA work queue; only read/AI work may run under deadlines.
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
 const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const sqlite=require('./ba-local-sqlite');
 // Cold-start allowance only; subsequent BRs use the last successful elapsed
 // time for this stage. The floor prevents near-zero cached work from causing
 // immediate timeouts; the ceiling bounds runaway retries and host timers.
@@ -50,6 +51,7 @@ async function sourceFiles(root,sourceDigest,units,scope=[]){
   const name=sourceDigest+'-BR-'+String(unit.brIndex).padStart(3,'0')+'-part-'+unit.partIndex+'-'+unit.digest+'.txt';
   const file=path.join(dir,name),old=await checkedRead(file);
   if(old===null)await atomic(file,unit.text);else if(old!==unit.text)throw Error('BR source artifact changed.');
+  sqlite.put(root,scope,'source-unit-'+unit.digest,{brIndex:unit.brIndex,partIndex:unit.partIndex,text:unit.text,digest:unit.digest});
   files.push({brIndex:unit.brIndex,partIndex:unit.partIndex,file:name,digest:unit.digest});
  }
  await atomic(path.join(dir,sourceDigest+'-source-'+hash(files)+'.json'),JSON.stringify({schema:1,sourceDigest,files},null,2)+'\n');
@@ -71,11 +73,12 @@ async function run({root,scope=[],stage,identity,tasks,signal,work,progress=asyn
  if(timeouts!==undefined&&(!Array.isArray(timeouts)||timeouts.length!==MAX_ROUNDS||timeouts.some(t=>!validMs(t))))throw Error('Invalid BR attempt budgets.');
  const dir=await directory(root,scope),fingerprint=hash({stage,identity,tasks:tasks.map(t=>({id:t.id,input:t.input}))});
  const file=path.join(dir,stage+'-'+fingerprint+'.json');
- const raw=await checkedRead(file);
+ const saved=sqlite.get(root,scope,stage+'-'+fingerprint);
+ const raw=saved===null?await checkedRead(file):JSON.stringify(saved);
  const state=raw===null?{schema:1,stage,fingerprint,items:tasks.map(t=>({id:t.id,label:t.label||t.id,status:'pending',attempts:0,history:[]}))}:JSON.parse(raw);
  if(state.schema!==1||state.fingerprint!==fingerprint||JSON.stringify(state.items.map(x=>x.id))!==JSON.stringify(tasks.map(t=>t.id)))throw Error('Invalid BR queue checkpoint.');
  const benchmark=await benchmarkStore(root,stage,scope);
- const save=()=>atomic(file,JSON.stringify(state,null,2)+'\n');
+ const save=async()=>{if(!sqlite.put(root,scope,stage+'-'+fingerprint,state))await atomic(file,JSON.stringify(state,null,2)+'\n');};
  const notify=()=>progress({stage,benchmarkMs:benchmark.value,completed:state.items.filter(x=>x.status==='completed').map(x=>x.label),items:state.items.map(({id,label,status,attempts,history,budgetMs})=>({id,label,status,attempts,history,budgetMs})),total:tasks.length});
  for(const item of state.items){
   if(item.status==='completed'&&(!Object.hasOwn(item,'result')||item.resultHash!==hash(item.result)))throw Error('Invalid completed BR checkpoint.');
@@ -126,11 +129,13 @@ async function run({root,scope=[],stage,identity,tasks,signal,work,progress=asyn
 // the exact canonical base revision; a changed remote draft cannot reuse them.
 async function preparationCheckpoint({root,scope,identity}){
  const fingerprint=hash(identity),file=path.join(await directory(root,scope),'preparation-'+fingerprint+'.json');
- const raw=await checkedRead(file),saved=raw===null?{schema:1,fingerprint,actions:[]}:JSON.parse(raw);
+ const local=sqlite.get(root,scope,'preparation-'+fingerprint);
+ const raw=local===null?await checkedRead(file):null,saved=local??(raw===null?{schema:1,fingerprint,actions:[]}:JSON.parse(raw));
  if(saved.schema!==1||saved.fingerprint!==fingerprint||!Array.isArray(saved.actions)||saved.actions.length>6)throw Error('Invalid local BR preparation checkpoint.');
  return {actions:structuredClone(saved.actions),async save(actions){
   if(!Array.isArray(actions)||actions.length>6)throw Error('Invalid local BR preparation actions.');
-  await atomic(file,JSON.stringify({schema:1,fingerprint,actions},null,2)+'\n');
+  const value={schema:1,fingerprint,actions};
+  if(!sqlite.put(root,scope,'preparation-'+fingerprint,value))await atomic(file,JSON.stringify(value,null,2)+'\n');
  }};
 }
 module.exports={run,sourceFiles,benchmarkStore,nextBudget,INITIAL_BENCHMARK_MS,MIN_BENCHMARK_MS,MAX_BENCHMARK_MS,MAX_ROUNDS,hash,preparationCheckpoint};

@@ -65,7 +65,7 @@ async function persistCheckpoint({store,row,actor,transition,verify=async()=>{}}
   }
  }
 }
-async function publish({row,store,actor,config,token,site,auth,projectId,projectKey,reserve,verifyReservations,request,guard,check=()=>{},onProgress=()=>{},onPhase=async()=>{},loadMetadata=remote.jiraIssueFieldMetadata,createIssue=remote.jiraCreateIssue,inspect=preflight.inspect,readMarkers=preflight.readMarkers,readReservedRootCandidates=preflight.readReservedRootCandidates,scanLegacyRoot=preflight.scanLegacyRoot,scanLegacyChild=preflight.scanLegacyChild}){
+async function publish({row,store,actor,config,token,site,auth,projectId,projectKey,reserve,verifyReservations,request,guard,check=()=>{},onProgress=()=>{},onPhase=async()=>{},onCheckpoint=async()=>{},loadMetadata=remote.jiraIssueFieldMetadata,createIssue=remote.jiraCreateIssue,inspect=preflight.inspect,readMarkers=preflight.readMarkers,readReservedRootCandidates=preflight.readReservedRootCandidates,scanLegacyRoot=preflight.scanLegacyRoot,scanLegacyChild=preflight.scanLegacyChild}){
  const verify=async()=>{check();await guard();check();};
  await onPhase('Verify BR ownership');
  await verify();
@@ -94,7 +94,8 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
   }});
  }
  await onPhase('Validate saved journal and reservations');
- const checkpoint=async transition=>{row=await persistCheckpoint({store,row,actor,transition,verify});return row;};
+ await onCheckpoint(row);
+ const checkpoint=async transition=>{row=await persistCheckpoint({store,row,actor,transition,verify});await onCheckpoint(row);return row;};
  const state=row.state,intent=intentModule.validate(state,state.publicationIntent),journal=journalModule.validate(intent,state.publicationJournal);
  if(intent.projectId!==projectId||intent.projectKey!==projectKey||intent.actor!==actor)throw Error('Publication target changed.');
  // An attempted create is reconciled by independently verified marker identity below; never blindly retry.
