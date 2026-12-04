@@ -1,5 +1,86 @@
 'use strict';
 // Canvas-only waveform. The AI instructions are constructed in the extension host.
+// Startup prerequisite visual: local pointer interaction only, never AI activity or progress.
+(function initStartupCursorWave(){
+ const card=document.getElementById('startupComputerCard'),gate=document.getElementById('gateView'),details=document.getElementById('startupPrerequisiteDetails');
+ if(!card||!gate||!details||document.getElementById('startupCursorWave'))return;
+ const canvas=document.createElement('canvas');
+ canvas.id='startupCursorWave';canvas.setAttribute('aria-hidden','true');
+ Object.assign(canvas.style,{display:'block',width:'100%',height:'64px',flex:'0 0 64px',pointerEvents:'none',margin:'0'});
+ const ctx=canvas.getContext('2d');if(!ctx)return;
+ card.insertBefore(canvas,details);
+ const motion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+ const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
+ const colors=[[211,17,69],[0,219,230],[230,36,187],[249,212,58],[110,125,143]];
+ let w=1,h=1,dpr=1,frame=0,last=0,phase=0,x=.5,y=0,tx=.5,ty=0,energy=0,target=0,active=false;
+ const visible=()=>!document.hidden&&canvas.isConnected&&canvas.getClientRects().length>0;
+ function measure(){
+  const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return false;
+  w=rect.width;h=rect.height;dpr=Math.min(window.devicePixelRatio||1,2);
+  const px=Math.round(w*dpr),py=Math.round(h*dpr);
+  if(canvas.width!==px||canvas.height!==py){canvas.width=px;canvas.height=py;}
+  ctx.setTransform(dpr,0,0,dpr,0,0);return true;
+ }
+ function draw(){
+  ctx.clearRect(0,0,w,h);
+  const center=h*.5+y*h*.17;
+  const blend=motion?.matches?0:clamp(energy,0,1);
+  for(let j=0;j<5;j++){
+   const color=colors[j].map((v,i)=>Math.round(colors[0][i]+(v-colors[0][i])*blend));
+   const grad=ctx.createLinearGradient(0,0,w,0);
+   const tint=(a)=>'rgba('+color.join(',')+','+a+')';
+   grad.addColorStop(0,tint(0));grad.addColorStop(.18,tint(.45));grad.addColorStop(.5,tint(.9));grad.addColorStop(.82,tint(.45));grad.addColorStop(1,tint(0));
+   ctx.strokeStyle=grad;ctx.lineWidth=j===0?1.8:1;
+   ctx.beginPath();
+   const steps=Math.max(30,Math.min(180,Math.ceil(w/4)));
+   for(let i=0;i<=steps;i++){
+    const p=i/steps,edge=Math.sin(Math.PI*p)**2;
+    const focus=Math.exp(-((p-x)**2)/.048);
+    const amp=motion?.matches?0:2+energy*(4+19*focus);
+    const dy=edge*amp*(Math.sin(p*(15+j*2)-phase+j*.9)*.68+Math.sin(p*29+phase*.65+j)*.32);
+    const cy=clamp(center+dy,2,h-2);
+    if(i===0)ctx.moveTo(0,cy);else ctx.lineTo(p*w,cy);
+   }
+   ctx.stroke();
+  }
+ }
+ function stop(){
+  if(frame)cancelAnimationFrame(frame);
+  frame=0;last=0;active=false;target=0;energy=0;x=tx=.5;y=ty=0;
+ }
+ function tick(now){
+  frame=0;if(!visible()){stop();return;}
+  const dt=last?clamp((now-last)/1000,0,.05):.016;last=now;
+  const k=1-Math.exp(-dt*11);
+  x+=(tx-x)*k;y+=(ty-y)*k;energy+=(target-energy)*k;target*=Math.exp(-dt*3);
+  phase+=dt*(.25+energy*6);
+  draw();
+  if(energy>.008||target>.008||Math.abs(tx-x)>.002||Math.abs(ty-y)>.002)schedule();
+  else{last=0;energy=target=0;draw();}
+ }
+ function schedule(){if(!frame&&visible()&&!motion?.matches)frame=requestAnimationFrame(tick);}
+ function reset(){stop();if(visible()&&measure())draw();}
+ function move(event){
+  if(event.pointerType==='touch'||motion?.matches||!visible())return;
+  const rect=gate.getBoundingClientRect();
+  if(!rect.width||!rect.height)return;
+  const nx=clamp((event.clientX-rect.left)/rect.width,0,1),ny=clamp((event.clientY-rect.top)/rect.height*2-1,-1,1);
+  const distance=active?Math.hypot(nx-tx,ny-ty):.12;
+  tx=nx;ty=ny;active=true;target=clamp(target+distance*5+.08,0,1);
+  schedule();
+ }
+ function leave(){active=false;tx=.5;ty=0;target=0;schedule();}
+ gate.addEventListener('pointermove',move,{passive:true});
+ gate.addEventListener('pointerleave',leave,{passive:true});
+ window.addEventListener('blur',reset);
+ document.addEventListener('visibilitychange',reset);
+ motion?.addEventListener?.('change',reset);
+ window.addEventListener('resize',reset);
+ window.addEventListener('atgv:viewchange',reset);
+ if(typeof ResizeObserver==='function')new ResizeObserver(reset).observe(canvas);
+ reset();
+})();
+
 (function(){
  const get=id=>document.getElementById(id),panel=get('atgvMyWorkAi'),canvas=get('atgvMyWorkAiOrb');
  if(!panel||!canvas||panel.dataset.waveInitialized)return;
