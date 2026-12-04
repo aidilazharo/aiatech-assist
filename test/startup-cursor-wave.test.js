@@ -1,0 +1,54 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const source=fs.readFileSync(path.join(__dirname,'../media/atgv-mywork-wave-chat.js'),'utf8');
+const start=source.indexOf('(function initStartupCursorWave(){');
+const end=source.indexOf('\n})();',start);
+assert.ok(start>=0&&end>start);
+const script=source.slice(start,end+6);
+function fixture(reduced=false){
+ const events={},frames=new Map(),draws=[],nodes={};
+ let next=0,now=0,visible=true;
+ const media={matches:reduced,addEventListener(type,fn){events['motion:'+type]=fn;}};
+ const ctx={setTransform(){},clearRect(){draws.push([]);},createLinearGradient(){return {addColorStop(){}};},beginPath(){},moveTo(x,y){draws.at(-1).push([x,y]);},lineTo(x,y){draws.at(-1).push([x,y]);},stroke(){}};
+ const canvas={style:{},isConnected:true,width:0,height:0,setAttribute(k,v){this[k]=v;},getContext(){return ctx;},getClientRects(){return visible?[{}]:[];},getBoundingClientRect(){return {left:0,top:0,width:600,height:64};}};
+ nodes.gateView={getBoundingClientRect(){return {left:0,top:0,width:600,height:300};},addEventListener(type,fn){events[type]=fn;}};
+ nodes.startupPrerequisiteDetails={};
+ nodes.startupComputerCard={insertBefore(node,ref){assert.equal(ref,nodes.startupPrerequisiteDetails);nodes[node.id]=node;}};
+ const document={hidden:false,getElementById:id=>nodes[id],createElement:()=>canvas,addEventListener(type,fn){events[type]=fn;}};
+ const window={devicePixelRatio:2,matchMedia:()=>media,addEventListener(type,fn){events[type]=fn;}};
+ vm.runInNewContext(script,{document,window,requestAnimationFrame(fn){frames.set(++next,fn);return next;},cancelAnimationFrame(id){frames.delete(id);}});
+ return {canvas,events,frames,draws,media,hide(){visible=false;},step(){const queued=[...frames.values()];frames.clear();now+=16;queued.forEach(fn=>fn(now));}};
+}
+test('startup wave responds to pointer and settles without an endless animation loop',()=>{
+ const f=fixture();
+ assert.equal(f.canvas.id,'startupCursorWave');
+ assert.equal(f.canvas['aria-hidden'],'true');
+ assert.equal(f.canvas.style.pointerEvents,'none');
+ assert.equal(f.canvas.width,1200);
+ const initial=JSON.stringify(f.draws.at(-1));
+ f.events.pointermove({clientX:540,clientY:240,pointerType:'mouse'});
+ assert.equal(f.frames.size,1);
+ for(let i=0;i<12;i++)f.step();
+ assert.notEqual(JSON.stringify(f.draws.at(-1)),initial);
+ f.events.pointerleave();
+ for(let i=0;i<300&&f.frames.size;i++)f.step();
+ assert.equal(f.frames.size,0);
+});
+test('reduced motion, touch, hidden startup and blur do not keep scheduling animation',()=>{
+ const r=fixture(true);
+ r.events.pointermove({clientX:540,clientY:240,pointerType:'mouse'});
+ assert.equal(r.frames.size,0);
+ const f=fixture();
+ f.events.pointermove({clientX:540,clientY:240,pointerType:'touch'});
+ assert.equal(f.frames.size,0);
+ f.events.pointermove({clientX:540,clientY:240,pointerType:'mouse'});
+ f.events.blur();
+ assert.equal(f.frames.size,0);
+ f.events.pointermove({clientX:540,clientY:240,pointerType:'mouse'});
+ f.hide();f.step();
+ assert.equal(f.frames.size,0);
+});
