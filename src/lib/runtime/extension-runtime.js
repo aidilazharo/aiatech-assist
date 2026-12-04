@@ -10869,6 +10869,14 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const id=String(msg.stackId||''),stackGate=require('../../architect-stack-approval');
         await recordStackActivity(activeProject.id,'Save Stack','Selected '+id+'. Checking settings and configured Git repository.');
         stackGate.selection(id,'');
+        const approvalProjectId=activeProject.id;
+        const localApproval=sharedStack.snapshot(await registry.read(approvalProjectId));
+        if(localApproval.approved&&localApproval.stackId!==id)throw Error('The approved technology stack is locked.');
+        // A shared approval also locks selection when the local checkout is not yet prepared.
+        const approvalConfig=effectiveConfig(activeProject),approvalToken=await getAtlassianToken(activeProject);
+        const cachedApproval=readRemoteView(approvalProjectId,approvalConfig,approvalToken,'shared-stack-status')?.value;
+        if(cachedApproval?.approved&&cachedApproval.stackId!==id)throw Error('The shared approved technology stack is locked.');
+        if(activeProject?.id!==approvalProjectId)throw Error('Project changed during stack selection.');
         if(id==='custom'){
           // Save only the Custom Stack selection and recover a missing/empty
           // Git checkout. No catalog skeleton, package installation, project

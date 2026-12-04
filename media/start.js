@@ -3009,19 +3009,26 @@ $('architectPackageToggle')?.addEventListener('click',()=>{
 // A saved but unapproved stack is not an automatic selection. Preserve
 // deliberate user choices during preparation, not across project sessions.
 let architectStackDraft={projectId:'',stackId:'',manual:false};
+function approvedArchitectStackId(project){
+ const state=architectSharedStatus;
+ const shared=state?.projectId===activeId&&!state.cached&&!state.error?state.value:null;
+ const prepared=project?.techStackPrepared,approval=project?.techStackApproval;
+ if(shared?.approved===true&&shared.stackId)return shared.stackId;
+ return prepared?.sha&&approval?.status==='approved'&&approval.stackId===project?.techStackId&&prepared.stackId===approval.stackId&&approval.sha===prepared.sha?approval.stackId:'';
+}
 function architectStackSelection(project){
  if(architectStackDraft.projectId!==activeId)
   architectStackDraft={projectId:activeId,stackId:'',manual:false};
  const known=id=>id==='custom'||techStacks.some(stack=>stack.id===id);
+ const approvedId=approvedArchitectStackId(project);
+ if(approvedId){
+  architectStackDraft={projectId:activeId,stackId:approvedId,manual:false};
+  return approvedId;
+ }
  if(architectStackDraft.manual||architectActionBusy||architectCustomBusy)
   return known(architectStackDraft.stackId)?architectStackDraft.stackId:'';
- const state=architectSharedStatus;
- const shared=state?.projectId===activeId&&!state.cached&&!state.error?state.value:null;
- const prepared=project?.techStackPrepared,approval=project?.techStackApproval;
- const localApproved=!!(prepared?.sha&&approval?.status==='approved'&&approval.stackId===project?.techStackId&&prepared.stackId===approval.stackId&&approval.sha===prepared.sha);
- const candidate=shared?shared.approved===true?shared.stackId:'':localApproved?approval.stackId:'';
- architectStackDraft.stackId=known(candidate)?candidate:'';
- return architectStackDraft.stackId;
+ architectStackDraft.stackId='';
+ return '';
 }
 function refreshArchitectStageClasses(project){
  const stackId=$('architectStackSelect').value,prepared=project?.techStackPrepared,shared=sharedArchitectEvidence(stackId);
@@ -3049,7 +3056,13 @@ function refreshArchitectStageClasses(project){
 }
 function customStackForPublish(stackId,prepared){return !stackId||stackId==='custom'||!!prepared?.remotePushed||prepared?.stackId!==stackId;}
 function syncArchitectStackButtons(project){
- const stackId=$('architectStackSelect').value;
+ const picker=$('architectStackSelect'),approvedId=approvedArchitectStackId(project);
+ if(approvedId){
+  if(picker.options&&![...picker.options].some(option=>option.value===approvedId)){const option=document.createElement('option');option.value=approvedId;option.textContent=approvedId==='custom'?'Custom Stack':approvedId;picker.append(option);}
+  picker.value=approvedId;architectStackDraft={projectId:activeId,stackId:approvedId,manual:false};architectSaveSelectionChanged=false;
+ }
+ picker.disabled=!!approvedId;picker.title=approvedId?'Technology stack is approved and locked.':'Select a technology stack';
+ const stackId=picker.value;
  const prepared=project?.techStackPrepared;
  const savedStackId=prepared?.stackId||project?.techStackId;
  const switching=!!(stackId&&savedStackId&&savedStackId!==stackId&&(prepared?.stackId||stackId==='custom'));
@@ -5394,7 +5407,7 @@ function renderRoleWork(){
     const picker=$('architectStackSelect');picker.replaceChildren();
     const empty=document.createElement('option');empty.value='';empty.textContent='Select a technology stack';picker.append(empty);
     for(const stack of techStacks){const option=document.createElement('option');option.value=stack.id;option.textContent=stack.name;picker.append(option);}
-    const customOption=document.createElement('option');customOption.value='custom';customOption.textContent='Custom Stack (scan existing repository)';picker.append(customOption);
+    const customOption=document.createElement('option');customOption.value='custom';customOption.textContent='Custom Stack';picker.append(customOption);
     picker.value=architectStackSelection(project);
     renderArchitectCustomPanel();
     // Restore all action buttons (including Save) after Reset or Save completes.
@@ -10179,6 +10192,8 @@ window.addEventListener('message',event=>{
 });
 
 $('architectStackSelect').addEventListener('change',event=>{
+ const approvedId=approvedArchitectStackId(projects.find(p=>p.id===activeId));
+ if(approvedId){event.target.value=approvedId;return;}
  architectSaveSelectionProjectId=activeId;architectSaveSelectionChanged=true;
  architectStackDraft={projectId:activeId,stackId:event.target.value,manual:true};
  architectChecklistSession(event.target.value);

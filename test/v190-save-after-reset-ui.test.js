@@ -20,7 +20,7 @@ function mock(){
   architectSaveSelectionProjectId:'project-a',architectSaveSelectionChanged:false,
   $:id=>controls[id]
  });
- vm.runInContext(extract('architectStackSelection')+'\n'+extract('syncArchitectStackButtons'),context);
+ vm.runInContext(extract('approvedArchitectStackId')+'\n'+extract('architectStackSelection')+'\n'+extract('syncArchitectStackButtons'),context);
  return {controls,context,call(name,project){return vm.runInContext(name+'(project)',vm.createContext({...context,project}));}};
 }
 test('unapproved saved stack and reset both default to the empty placeholder',()=>{
@@ -46,7 +46,7 @@ test('only current verified shared approval defaults the picker and manual selec
  assert.equal(select(),'');
  context.architectSharedStatus.cached=false;
  context.architectStackDraft={projectId:'project-a',stackId:'angular',manual:true};
- assert.equal(select(),'angular');
+ assert.equal(select(),'custom');
  context.activeId='project-b';
  assert.equal(select(),'');
 });
@@ -101,4 +101,16 @@ test('dashboard render and response handlers recalculate Save state after reset'
  assert.match(source,/architectActionBusy=false;renderRoleWork\(\);/);
  assert.match(source,/architectStackSelect'\)\.addEventListener\('change'/);
  assert.match(source,/if\(msg\.type==='architectStackCancelled'\|\|msg\.type==='architectStackError'\)[\s\S]*?syncArchitectStackButtons/);
+});
+
+test('approved local or live shared stack locks selection, unapproved stack remains selectable',()=>{
+ const {controls,context}=mock(),sha='a'.repeat(40);
+ context.project={techStackId:'react',techStackPrepared:{stackId:'react',sha},techStackApproval:{status:'approved',stackId:'react',sha}};
+ controls.architectStackSelect.value='angular';
+ vm.runInContext('syncArchitectStackButtons(project)',context);
+ assert.equal(controls.architectStackSelect.value,'react');assert.equal(controls.architectStackSelect.disabled,true);
+ context.project={};vm.runInContext('syncArchitectStackButtons(project)',context);assert.equal(controls.architectStackSelect.disabled,false);
+ context.architectSharedStatus={projectId:'project-a',value:{approved:true,stackId:'react'}};
+ controls.architectStackSelect.value='angular';vm.runInContext('syncArchitectStackButtons(project)',context);
+ assert.equal(controls.architectStackSelect.value,'react');assert.equal(controls.architectStackSelect.disabled,true);
 });
