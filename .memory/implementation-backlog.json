@@ -54,7 +54,8 @@
     "2026-12-04: Added 18 dedicated Library personas and extension activated-snapshot loading with built-in fallback, independent BA persona integration, normalized generated task role fallback to PM, version-3 independent plans preserving v2 publication hashes, and verified-scope historical PM fallback for unassigned/unstarted/unlabeled tasks. Added source-level regression tests; execution and live verification remain pending. The 72-item upload checklist is owned by existing work packages and BA-READINESS-001; no unverified task is removed.",
     "2026-12-04: User-authorized closure policy is task-specific local headless VS Code acceptance only; no live UAT or production confirmation is required. Historical source notes remain evidence, not closure requirements. Local fixture tests must still enforce all actual runtime security/approval/release safeguards. Existing installer provides tooling but task-specific runner and closure integration are outstanding (HEADLESS-001). No previous item is marked complete by this policy change.",
     "2026-12-04: Added independent per-task commit tracking; backfilled 16 task-to-commit associations from inspected main-branch history and changed source filenames. These are known implementation contributions, not exhaustive latest-commit audits or verified completion. Remaining entries are unaudited (null); no existing task status or acceptance criteria changed.",
-    "2026-12-04: Split implementation and verification tracking. Existing commit metadata, IDs, priority, legacy status, acceptance criteria and dependencies are retained. Initial classifications use explicit outstanding implementation work and recorded commit evidence: PERSONA-001 has implementation recorded and verification-only acceptance; HEADLESS-001 is documented as not implemented; ambiguous remaining tasks are unknown pending audit. No qualifying headless acceptance results are recorded, so all verification statuses are pending. No task closed."
+    "2026-12-04: Split implementation and verification tracking. Existing commit metadata, IDs, priority, legacy status, acceptance criteria and dependencies are retained. Initial classifications use explicit outstanding implementation work and recorded commit evidence: PERSONA-001 has implementation recorded and verification-only acceptance; HEADLESS-001 is documented as not implemented; ambiguous remaining tasks are unknown pending audit. No qualifying headless acceptance results are recorded, so all verification statuses are pending. No task closed.",
+    "2026-12-04: AIA-only dual-branch discovery, branch-specific Library selection and Git checkout support committed. Local headless acceptance and full release regression remain pending."
   ],
   "tasks": [
     {
@@ -1676,18 +1677,19 @@
       "priority": "P1",
       "area": "release",
       "title": "Reconcile release artifacts and simplify packaging and updates",
-      "status": "pending",
-      "implementationStatus": "unknown",
-      "codeCommitted": null,
-      "gitHash": null,
-      "commitDateTime": null,
-      "commitRepository": null,
+      "status": "in_progress",
+      "implementationStatus": "partial",
+      "codeCommitted": true,
+      "gitHash": "7c2cce569e761d91edc24c082d70a089e0433ebc",
+      "commitDateTime": "2026-12-04T00:52:26Z",
+      "commitRepository": "aidilazharo/aiatech-assist",
       "verificationStatus": "pending",
       "verificationDateTime": null,
       "verificationGitHash": null,
       "acceptance": [
         "Use authoritative published release metadata and checksums; reconcile tracked release artifacts with current policy without unintentionally staging generated files.",
-        "Generate meaningful release notes from actual changes and gate coverage; consolidate redundant packaging and extension/Library update paths while preserving the dedicated shell release workflow. No version bump for direct development pushes."
+        "Generate meaningful release notes from actual changes and gate coverage; consolidate redundant packaging and extension/Library update paths while preserving the dedicated shell release workflow. No version bump for direct development pushes.",
+        "Verify AIA-only main/development version checks, missing branch fallback, approved Git Library branch selection and unchanged public upstream release checks in local headless VS Code; retain verified VSIX package requirements."
       ],
       "dependsOn": [
         "BUILD-001"

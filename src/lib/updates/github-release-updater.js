@@ -150,7 +150,7 @@ async function latestRelease({version,repositoryUrl=DEFAULT_RELEASE_URL,request=
 async function latestAcrossRepositories({version,request=getBytes,includeCurrent=true,verifyAccess=false,exactVersion='',excludeRepository='',installedManifest=null}={}){
  const [results,branchCheck]=await Promise.all([Promise.allSettled(RELEASE_REPOSITORIES.map(repository=>fetchReleaseList({repositoryUrl:`https://github.com/${repository}/releases/latest`,request}))),aiaBranches.inspect(REPO,request)]);
  const errors=results.flatMap((result,index)=>result.status==='rejected'?[RELEASE_REPOSITORIES[index]+': '+String(result.reason?.message||result.reason)]:[]);
- if(errors.length===results.length)throw network.aggregate('extension',results,errors);
+ if(errors.length===results.length&&!branchCheck.branches.length)throw network.aggregate('extension',results,errors);
  const found=[];
  for(const result of results.filter(x=>x.status==='fulfilled')){
   const {repo,releases}=result.value;

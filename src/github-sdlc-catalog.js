@@ -912,7 +912,9 @@ async function gitInstalled(workspace, config) {
         const stat = await fs.lstat(target);
         if (!stat.isDirectory() || stat.isSymbolicLink()) return null;
         const actualSha = await runCatalogGit(target, ['rev-parse', 'HEAD'], process.env);
-        if (actualSha !== state.sha) {
+        const actualRef = await runCatalogGit(target, ['branch','--show-current'], process.env);
+        if (!require('./lib/updates/aiamalaysia-branches').allowed(state.repository,actualRef)) throw Error('Unexpected active Library branch.');
+        if (actualSha !== state.sha || actualRef !== state.ref) {
             // A user may also run `git pull` directly in the stable directory.
             // Refresh the recorded revision so the UI never shows a stale SHA.
             const latest = await inspectGitCheckout(target, state.repository);

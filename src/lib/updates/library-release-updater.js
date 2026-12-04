@@ -55,7 +55,7 @@ async function latest({repository=REPO,request=updater.getBytes}={}){
 async function latestAcrossRepositories({request=updater.getBytes}={}){
  const [results,branchCheck]=await Promise.all([Promise.allSettled(RELEASE_REPOSITORIES.map(repository=>fetchReleaseList({repository,request}))),aiaBranches.inspect(REPO,request)]);
  const errors=results.flatMap((result,index)=>result.status==='rejected'?[RELEASE_REPOSITORIES[index]+': '+String(result.reason?.message||result.reason)]:[]);
- if(errors.length===results.length)throw network.aggregate('Library',results,errors);
+ if(errors.length===results.length&&!branchCheck.branches.length)throw network.aggregate('Library',results,errors);
  const found=[];
  results.forEach((result,index)=>{
   if(result.status!=='fulfilled')return;

@@ -1124,7 +1124,7 @@ async function checkLibraryRelease({prompt=false,interactive=false,forcePrompt=f
   const request=releaseUpdater.authorizedRequest(await githubIssueAccessToken());
   const checked=await libraryReleaseUpdater.latestAcrossRepositories({request});
   libraryRelease=checked.release;libraryLatest=checked.latest;libraryReleaseWarnings=[...checked.errors,...(checked.branchWarnings||[])];
-  if(!libraryLatest)throw Error('No ATGV Library release was found.');
+  if(!libraryLatest)throw Error('No ATGV Library release or branch version was found.');
   // A distribution mirror is not a main-branch source. Never replace the
   // verified catalogue commit/version with a mirror's older release tag.
   catalogLastCheck=new Date().toISOString();catalogLastError='';libraryUpdateError='';
@@ -1134,11 +1134,15 @@ async function checkLibraryRelease({prompt=false,interactive=false,forcePrompt=f
   const {remote:source}=await resolveLibrarySource(config,{interactive:false});
   catalogRemote={sha:source.sha,repository:source.repository,private:source.private,version:source.version,ref:source.ref||'main'};
   libraryReleaseWarnings.push(...(source.branchWarnings||[]));
-  if(libraryRelease&&source?.sha&&source.version===libraryRelease.version)libraryRelease={...libraryRelease,sha:source.sha,sourceRepository:source.repository};
+  const aiaSource=require('../updates/aiamalaysia-branches').REPOSITORIES.includes(source.repository)&&/^[a-f0-9]{40}$/.test(source.sha||'');
+  if(aiaSource&&(!libraryRelease||releaseUpdater.compareVersion(source.version,libraryRelease.version)>=0)&&libraryUpdateVersion.compareInstalledSource(installedCatalog,source).available){
+   libraryRelease={version:source.version,repository:source.repository,sourceRepository:source.repository,sha:source.sha,ref:source.ref,publishedAt:source.committedAt||'',sourceOnly:true};
+   libraryLatest={...libraryRelease,installable:true,url:'https://github.com/'+source.repository+'/tree/'+source.ref};
+  }else if(libraryRelease&&source?.sha&&source.version===libraryRelease.version)libraryRelease={...libraryRelease,sha:source.sha,sourceRepository:source.repository};
   libraryReleaseAvailable=!!libraryRelease&&libraryUpdateVersion.compareInstalledRelease(installedCatalog,libraryRelease).available;
   if(!libraryReleaseAvailable)return null;
-  if(!source?.sha||source.version!==libraryRelease.version)throw Error('Library update unavailable: configured main does not match the published release version.');
-  await releaseUpdater.assertReleaseAccessible(libraryRelease,{request});
+  if(!source?.sha||source.version!==libraryRelease.version)throw Error('Library update unavailable: the selected verified branch does not match the advertised update version.');
+  if(!libraryRelease.sourceOnly)await releaseUpdater.assertReleaseAccessible(libraryRelease,{request});
   const remote=libraryRelease.version;
   if(prompt)await promptLibraryRelease(libraryRelease,{force:forcePrompt});
   return remote;
