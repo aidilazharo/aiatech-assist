@@ -106,6 +106,6 @@ async function saveApplication(root,output,run,check){
 async function markRunning(root,output,run){
  const file=path.join(output.dir,'manifest.json');await checkPath(root,file);
  const manifest=JSON.parse(await fs.readFile(file,'utf8'));
- await write(root,file,JSON.stringify({...manifest,status:'untested-running',application:'../../../application',frontendUrl:run.previewUrl,backendUrl:run.apiUrl||'',mockRuntime:!!run.mockRuntime,previewWarnings:run.previewWarnings||[],testsRun:false,buildRun:false},null,2)+'\n');
+ await write(root,file,JSON.stringify({...manifest,status:'untested-running',application:'../../../application',frontendUrl:run.previewUrl,backendUrl:run.apiUrl||'',mockRuntime:!!run.mockRuntime,previewWarnings:run.previewWarnings||[],...(run.preDevelopment?{designSource:run.designSource||'linked-design-reference',designerApproved:false,designParityVerified:false}:{}),testsRun:false,buildRun:false},null,2)+'\n');
 }
 module.exports={savePrototype,begin,saveApplication,markRunning,allowedSource,sourceBundle};

@@ -7,12 +7,12 @@ const proposals=require('./design-proposals');
 const uxPipeline=require('./ux-design-pipeline');
 const {safeKey}=require('./developer-task-artifacts');
 const SUPPORTED=new Set(['design','mockup','prototype','ux']);
-function forBr(register,brId,revision){
+function forBr(register,brId,revision,{scopedOnly=false}={}){
  const results=[];
  for(const [kind,versions] of Object.entries(register?.designs||{})){
   if(!SUPPORTED.has(kind)||!Array.isArray(versions))continue;
   const matching=versions.filter(item=>item.status==='approved'&&item.design&&
-   Array.isArray(item.sourceBusinessRequirements)&&item.sourceBusinessRequirements.some(link=>
+   Array.isArray(item.sourceBusinessRequirements)&&(!scopedOnly||item.sourceBusinessRequirements.every(link=>link.id===brId&&Number(link.revision)===Number(revision)))&&item.sourceBusinessRequirements.some(link=>
     link.id===brId&&Number(link.revision)===Number(revision)));
   const selected=matching.at(-1);
   if(!selected)continue;
@@ -107,7 +107,7 @@ async function ticketDesignsForBr(root,register,brId,{approvedHash='',sharedReco
 }
 async function loadForBr(registry,projectId,brId,revision,options={}){
  const register=await proposals.load(registry,projectId);
- const normal=forBr(register,brId,revision)||[];
+ const normal=forBr(register,brId,revision,{scopedOnly:options.scopedOnly===true})||[];
  const ticket=options.root?await ticketDesignsForBr(options.root,options.brRegister||{},brId,options):[];
  const combined=[...normal,...ticket];
  return combined.length?combined:null;

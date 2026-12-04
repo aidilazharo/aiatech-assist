@@ -34,8 +34,9 @@ test('pre-development requires BR source integration before server launch withou
  const flow=host.slice(host.indexOf('async function runDeveloperDraftPreview('),host.indexOf('async function runDeveloperBrAutomation('));
  assert.match(flow,/review=await draft\.inspectPreDevelopment\(run\.worktree,handoff,\{files:manifest\.files,before,frontendRoots,check\}\)/);
  assert.match(flow,/if\(!review\.passed\|\|review\.skipped\)throw Error/);
- assert.match(flow,/preDevelopmentIntegrationVersion:preDevelopment\?2:undefined/);
+ assert.match(flow,/preDevelopmentIntegrationVersion:preDevelopment\?3:undefined/);
  assert.match(flow,/PREDEVELOPMENT_IMPLEMENTATION_RULE/);
  assert.ok(flow.indexOf('review=await draft.inspectPreDevelopment')<flow.lastIndexOf('await launchUntestedDraftServer'));
- assert.doesNotMatch(flow,/Pre-development design review warning \(not a gate\)/);
+ assert.match(flow,/Pre-development design review warning \(not a gate\)/);
+ assert.match(flow,/if\(initial\|\|preDevelopment\)await auditOutput\(false\)/);
 });

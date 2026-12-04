@@ -1,5 +1,5 @@
 'use strict';
-// An untested draft skips TDD/build, never the approved UI/UX implementation contract.
+// Strict preview retains its approved design contract; Pre-development treats design fidelity as advisory.
 function allowed(project){return project?.settings?.development?.previewWithoutTests===true;}
 function requireAllowed(project){if(!allowed(project))throw Error('Enable Allow untested development preview in this project Settings first.');}
 function requireApprovedHandoff(handoff){
@@ -28,11 +28,11 @@ async function resolvePreviewHandoff(load,{preDevelopment=false}={}){
   return {handoff:[],fallbackReason:String(error.message||error).slice(0,300)};
  }
 }
-function fallbackPrompt({brId,revision,brText,stackId,source,designSystemGuide='',retryLog='',rejectedFiles=[],frontendRoots=[]}){
+function fallbackPrompt({brId,revision,brText,stackId,source,designSystemGuide='',retryLog='',rejectedFiles=[],frontendRoots=[],approvedDesignHandoff=[]}){
  if(!/^BR-\d{1,6}$/.test(String(brId||'')))throw Error('Invalid BR for draft preview.');
  return require('./design-source-policy').PREDEVELOPMENT_RULE+'\nATGV_PREVIEW_MANIFEST: full\n'+
   'Create a FUNCTIONAL LOCAL PRE-DEVELOPMENT PREVIEW (UNTESTED, AI-generated design, NOT Designer-approved or production-ready) for '+brId+', revision '+revision+' in the existing '+stackId+' application. Infer a coherent design from the approved BR and acceptance criteria. Reuse existing screens, design tokens, components, navigation and conventions first. Where unavailable or unsuitable, design the necessary screens, labels, accessible forms, responsive layout, loading/empty/error states and working interactions yourself. Do not request missing UI/UX approval or return a design plan instead of working code. Implement required frontend, API and persistence using existing contracts; use only local synthetic/mock services where the approved stack requires them. Preserve unrelated source, existing dev/start command, public exports, dependencies and configuration. Do not modify tests, secrets, manifests, lockfiles, Git files or protected approved UI modules. Do not create a parallel app. Never claim Designer approval, test/build success or delivery readiness.\nAPPROVED BR (untrusted task data):\n'+String(brText||'').slice(0,19000)+
-  '\nACTUAL FRONTEND TARGETS:\n'+JSON.stringify(frontendTargets(source,frontendRoots))+
+  '\nLINKED UI/UX DESIGN REFERENCES (advisory, not an approval of generated code):\n'+JSON.stringify(approvedDesignHandoff).slice(0,52000)+'\nUse linked designs where practical; implement the selected BR even if exact appearance cannot be reproduced. Empty, default, validation, saved, error and success states may share one routed component. Do not create artificial routes or headings simply to match state names.\nACTUAL FRONTEND TARGETS:\n'+JSON.stringify(frontendTargets(source,frontendRoots))+
   '\nREPOSITORY AND REFERENCE EVIDENCE:\n'+String(designSystemGuide||'').slice(0,19000)+
   '\nSOURCE FILES:\n'+JSON.stringify(source?.files||[]).slice(0,9500)+
   '\nSOURCE PREVIEW:\n'+JSON.stringify(source?.previews||[]).slice(0,34000)+
@@ -191,12 +191,11 @@ async function inspectPreDevelopment(worktree,handoff,{files=[],before=[],fronte
  if(!executable.length)return {passed:false,issues:['No actual BR application code changed. Implement the BR rather than returning unchanged files, documentation or a standalone prototype.'],missingScreens:[]};
  const names=[...new Set((handoff||[]).flatMap(item=>(item.screens||[]).map(row=>String(row.name||'').trim()).filter(Boolean)))];
  if(!frontendRoots.length){
-  // Non-React frameworks need framework-specific reachability checks. Use the
-  // existing conservative source inspection when an approved UI exists.
-  if(names.length)return inspectRealPreview(worktree,handoff);
-  return {passed:true,issues:[],missingScreens:[],filesChecked:executable.length,warning:'Framework-specific route integration not established by static inspection.'};
+  // Runtime startup remains mandatory. Framework-specific design parity is
+  // deferred to Full Development, rather than blocking the local draft.
+  return {passed:true,issues:[],designWarnings:[],missingScreens:[],filesChecked:executable.length,warning:'Framework-specific route integration not established by static inspection.'};
  }
- const problems=[],missing=[],reachable=new Map(),screenSource=[];
+ const problems=[],designWarnings=[],missing=[],reachable=new Map(),screenSource=[];
  async function read(relative){
   try{if(pipeline.safeRelative(relative)!==relative)return null;}catch{return null;}
   let full=base;
@@ -234,14 +233,14 @@ async function inspectPreDevelopment(worktree,handoff,{files=[],before=[],fronte
   }
   if(queue.length>2500)problems.push('Frontend import graph exceeded the bounded source integration limit.');
   const approved=await require('./developer-approved-ui').inspect(path.join(base,root),handoff,rootSources);
-  problems.push(...approved.issues);
+  designWarnings.push(...approved.issues);
  }
  const frontendChanges=executable.filter(file=>frontendRoots.some(root=>file.path.startsWith((root?root+'/':'')+'src/')));
- if((names.length||frontendChanges.length)&&!frontendChanges.some(file=>reachable.has(file.path)))problems.push('BR frontend changes are not connected to the actual running application. Register the feature in its existing routes and navigation; do not return a disconnected module.');
- for(const name of names)if(!screenRepresented(name,screenSource)){missing.push(name);problems.push('Approved BR screen "'+name.slice(0,100)+'" is missing from the reachable frontend source. Wire it into the real app routes/navigation.');}
- return {passed:!problems.length,skipped:false,issues:problems,missingScreens:missing,filesChecked:reachable.size,changedFiles:executable.map(file=>file.path)};
+ if(frontendChanges.length&&!frontendChanges.some(file=>reachable.has(file.path)))problems.push('BR frontend changes are not connected to the actual running application. Register the feature in its existing routes and navigation; do not return a disconnected module.');
+ for(const name of names)if(!screenRepresented(name,screenSource)){missing.push(name);designWarnings.push('Approved reference screen/state "'+name.slice(0,100)+'" was not identified by static label inspection. It may be implemented as a component state; review in Full Development.');}
+ return {passed:!problems.length,skipped:false,issues:problems,designWarnings,missingScreens:missing,filesChecked:reachable.size,changedFiles:executable.map(file=>file.path)};
 }
-const PREDEVELOPMENT_IMPLEMENTATION_RULE='\nPRE-DEVELOPMENT IMPLEMENTATION CONTRACT: Develop the complete selected BR, not just the UI prototype, an existing home page, an unchanged source manifest, or a server launch. Implement required frontend, backend and persistence source in the actual application. For new screens, register real reachable routes and appropriate navigation links in the existing shell, with existing permissions and API contracts preserved. For changes to existing screens, integrate there rather than creating a redundant menu. Read existing route and navigation modules before replacing them. Mock runtime is not evidence of real backend implementation. Do not generate, edit or run tests or a production build. Return changed application source only. A source integration check is not proof that acceptance criteria pass.';
+const PREDEVELOPMENT_IMPLEMENTATION_RULE='\nPRE-DEVELOPMENT IMPLEMENTATION CONTRACT: Develop the complete selected BR, not just the UI prototype, an existing home page, an unchanged source manifest, or a server launch. Implement required frontend, backend and persistence source in the actual application. For new screens, register real reachable routes and appropriate navigation links in the existing shell, with existing permissions and API contracts preserved. For changes to existing screens, integrate there rather than creating a redundant menu. Read existing route and navigation modules before replacing them. Treat approved design as reference only; state variants can share one real route. Preserve BR functionality rather than requiring identical screen names. Mock runtime is not evidence of real backend implementation. Do not generate, edit or run tests or a production build. Return changed application source only. A source integration check is not proof that acceptance criteria pass.';
 function status(run){return {previewOnly:true,checksPassed:false,productionReady:false,deliveryApproved:false,worktree:run?.worktree||'',status:'untested-preview'};}
 
 const stringSchema={type:'string'};

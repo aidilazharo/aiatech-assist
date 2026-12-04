@@ -28,3 +28,26 @@ test('fallback output is explicitly unapproved and contains no approved prototyp
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(result.dir,'design-reference.json'),'utf8')),[]);
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
+
+test('linked design states are advisory in Pre-development, but disconnected source still fails',async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-preview-states-'));
+ try{
+  await fs.mkdir(path.join(root,'src'),{recursive:true});
+  await fs.writeFile(path.join(root,'src/main.tsx'),"import {App} from './App'; App();");
+  const app={path:'src/App.tsx',content:"export function App(){return <main><h1>Product List</h1><button>Create Product</button></main>}"};
+  await fs.writeFile(path.join(root,app.path),app.content);
+  const handoff=[{kind:'design',screens:[{name:'Product List — Empty State'},{name:'Create Product — Validation Errors'}]}];
+  let result=await draft.inspectPreDevelopment(root,handoff,{files:[app],frontendRoots:['']});
+  assert.equal(result.passed,true);assert.equal(result.issues.length,0);assert.equal(result.designWarnings.length,2);
+  const detached={path:'src/Detached.tsx',content:'export function Detached(){return null;}'};
+  await fs.writeFile(path.join(root,detached.path),detached.content);
+  result=await draft.inspectPreDevelopment(root,handoff,{files:[detached],frontendRoots:['']});
+  assert.equal(result.passed,false);assert.match(result.issues.join(';'),/not connected/);
+  result=await draft.inspectPreDevelopment(root,handoff,{files:[app],before:[{relative:app.path,exists:true,content:app.content}],frontendRoots:['']});
+  assert.equal(result.passed,false);assert.match(result.issues.join(';'),/No actual BR application code changed/);
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});
+test('Pre-development prompt includes linked design as reference, not a fidelity gate',()=>{
+ const prompt=draft.fallbackPrompt({brId:'BR-026',revision:1,brText:'Create product records',stackId:'custom',source:{files:['src/App.tsx']},approvedDesignHandoff:[{screens:[{name:'Product List — Empty State'}]}]});
+ assert.match(prompt,/Product List — Empty State/);assert.match(prompt,/advisory/);assert.match(prompt,/share one routed component/);
+});
