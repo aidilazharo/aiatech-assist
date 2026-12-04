@@ -470,6 +470,7 @@ async function createViteMockOverlay(repoRoot,cwd,port,mockDatabase=false,brMock
 let activeProcess = null;
 let lastProcess = null;
 async function runLocal(root, { relative = '', env = {}, previewUrl = '', apiPort = null, mockPreview = false, mockDatabase = false, brMockContract = null, brMockStore = '' } = {}) {
+    if(require('./br-mock-standalone').running())throw Error('Stop the standalone BR mock API before starting another application.');
     if (require('./architect-custom-fullstack').hasManagedSession())throw Error('Stop the full-stack session before starting another application.');
     if (activeProcess && activeProcess.child.exitCode === null)
         throw Error('An application is already running. Stop it before starting another.');
@@ -529,6 +530,7 @@ async function runLocal(root, { relative = '', env = {}, previewUrl = '', apiPor
 // Run only ATGV-generated, localhost-only synthetic API fixtures from a reviewed
 // local fix branch. Reuse the normal managed-process tracker so Stop and Status work.
 async function runMockServices(root,{relative='',previewUrl=''}={}){
+    if(require('./br-mock-standalone').running())throw Error('Stop the standalone BR mock API first.');
     if(require('./architect-custom-fullstack').hasManagedSession())throw Error('Stop the real full-stack session before starting a mock API.');
     if(activeProcess&&activeProcess.child.exitCode===null&&activeProcess.child.signalCode===null)
         throw Error('An ATGV-managed application is already running.');
@@ -574,6 +576,7 @@ async function runMockServices(root,{relative='',previewUrl=''}={}){
     return {pid:child.pid,relative,previewUrl:url,mockPreview:true};
 }
 async function stopLocal() {
+ const standalone=require('./br-mock-standalone');if(standalone.running())return standalone.stop();
  const fullstack=require('./architect-custom-fullstack');
  if(fullstack.hasManagedSession())return fullstack.stop();
  if (!activeProcess)
@@ -602,6 +605,7 @@ if(entry.child.exitCode===null&&entry.child.signalCode===null)
 if(activeProcess===entry)activeProcess=null;
 return { stopped: true, logs: entry.logs }; }
 function localLogs() {
+ const standalone=require('./br-mock-standalone');if(standalone.running())return standalone.logs();
  const fullstack=require('./architect-custom-fullstack');
  if(fullstack.hasManagedSession())return fullstack.log();
  const entry=activeProcess||lastProcess;return entry ? { running: !!activeProcess&&entry.child.exitCode === null && entry.child.signalCode === null, pid:entry.child.pid, logs: entry.logs, cwd: entry.cwd, relative: entry.relative, head: entry.head, command:entry.command, previewUrl:entry.previewUrl, apiPort:entry.apiPort, instanceId:entry.instanceId, mockPreview:entry.mockPreview===true, exitCode:entry.exitCode, signal:entry.signal } : { running: false, pid:null, logs: '' }; }
