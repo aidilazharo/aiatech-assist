@@ -59,9 +59,9 @@ async function removeOverviewRecord({store,actor,request,confirm,deletePublished
  return {archived:true,pageId:row.pageId};
 }
 async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,openPageId='',deleteRecord=null,visibilityRecord=null,confirmDelete=async()=>false,deletePublished,remember=async()=>{},lastPage='',notify=async()=>{},diagnostic=async()=>{},onPublished=null,onBusy=()=>{}}){
- let ui;
+ let ui,backgroundPublication=false;
  const actor=verifyIdentity(await identity());
- const guard=async(options)=>{if(ui?.closed)throw Error('BR webview closed.');check();const live=await identity(options);if(verifyIdentity(live)!==actor)throw Error('Account changed while opening independent BRs.');return live;};
+ const guard=async(options)=>{if(ui?.closed&&!backgroundPublication)throw Error('BR webview closed.');check();const live=await identity(options);if(verifyIdentity(live)!==actor)throw Error('Account changed while opening independent BRs.');return live;};
  const {getConfluenceSpace,baseAtlassian,baseConfluence,requestJson,getConfluencePage,writeConfluence}=clients;
  const space=await getConfluenceSpace(config,token);check();
  const base=baseConfluence(config).replace(/\/$/,'');
@@ -185,13 +185,13 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    });
   }catch(error){await logBA('project-artifacts','mirror-cycle','failed','Local artifact mirror deferred; canonical BR remains intact.');}
  };
- const busy=(title,work,section)=>ui.runProgress(title,section,async({signal,progress})=>{
-  const verify=()=>{signal.throwIfAborted();if(ui.closed)throw Error('BR webview closed.');check();};
-  const started=Date.now();onBusy(true);await logBA('ba-workflow',title,'started','Operation started.');
+ const busy=(title,work,section,{background=false}={})=>ui.runProgress(title,section,async({signal,progress})=>{
+  const verify=()=>{signal.throwIfAborted();if(ui.closed&&!background)throw Error('BR webview closed.');check();};
+  const started=Date.now();backgroundPublication=background;onBusy(true);await logBA('ba-workflow',title,'started','Operation started.');
   try{verify();const result=await work({signal,verify,progress});await logBA('ba-workflow',title,'complete','Operation completed.',Date.now()-started);return result;}
   catch(error){await logBA('ba-workflow',title,signal.aborted?'cancelled':'failed',String(error.message||error).slice(0,1500),Date.now()-started);throw error;}
-  finally{onBusy(false);}
- });
+  finally{backgroundPublication=false;onBusy(false);}
+ },{background});
  // Keep generated drafts in the same private artifact namespace as the verified
  // cycle mirror; the remote cycle remains authoritative and owner-checked.
  const queueRoot=path.dirname(registry.fileFor(projectId));
@@ -462,7 +462,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    else if(s.transfer?.to===actor){items.unshift({label:s.transfer.acceptedAt?'Resume ownership transfer':'Accept transfer',action:'accept'});if(!s.transfer.acceptedAt)items.unshift({label:'Reject transfer',action:'reject'});}
    const stage=publicationComplete?4:!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;
    const ownerName=await ownerDisplayName(s.ownerId);
-   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,mine:own,transferPending:!!s.transfer,transferAccepted:!!s.transfer?.acceptedAt,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan&&!s.transfer?jiraPreview.markdown(s,jiraPreview.prepare(publicationComplete?{...s,ownerId:s.publicationJournal.actor,transfer:null}:s,{validateArchived:!!s.archivedAt})):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',autoPublish:canPublish&&!autoPublishAttempts.has(row.pageId),completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
+   const choice=canPublish&&!autoPublishAttempts.has(row.pageId)?{action:'jira-publish'}:await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,mine:own,transferPending:!!s.transfer,transferAccepted:!!s.transfer?.acceptedAt,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan&&!s.transfer?jiraPreview.markdown(s,jiraPreview.prepare(publicationComplete?{...s,ownerId:s.publicationJournal.actor,transfer:null}:s,{validateArchived:!!s.archivedAt})):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',autoPublish:canPublish&&!autoPublishAttempts.has(row.pageId),completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
    if(ui.stopRequested)return;
@@ -548,7 +548,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
        verifyReservations:async roots=>numberLedger.assignmentsFor((await numberLedger.inspect({...ledgerOptions,check:verify})).state,roots),
        onCheckpoint:saveLocalPlan,
        onPhase:async phase=>{publicationPhase=phase;await logPublication('started','Publication stage started.');},
-       onProgress:(n,total)=>progress.report({message:'Verified '+n+'/'+total+' Business Requirements',percent:total?100*n/total:0})})}),4);
+       onProgress:(n,total)=>progress.report({message:'Verified '+n+'/'+total+' Business Requirements',percent:total?100*n/total:0})})}),4,{background:true});
       publicationPhase='Approved and Publish';
       await logPublication('complete',publisher.completedRequirements(row.state).length+' BRs verified.');
       await notify('Approved and Publish completed: '+publisher.completedRequirements(row.state).length+' verified BRs.');
@@ -764,7 +764,7 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
   finish(msg.value);
  });
  function close(notify){
-  if(closed)return;closed=true;operation?.controller.abort();pending?.finish(undefined);listener.dispose();onClose.dispose();activeDashboardSessions.delete(panel);
+  if(closed)return;closed=true;if(!operation?.background)operation?.controller.abort();pending?.finish(undefined);listener.dispose();onClose.dispose();activeDashboardSessions.delete(panel);
   if(notify)void Promise.resolve(panel.webview.postMessage({type:'atgvIndependentBRClosed',session,projectId})).catch(()=>{});
  }
  function ask(mode,title,data={}){
@@ -783,10 +783,10 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
   get activePageId(){return activePageId;},
   setActivePage(pageId){activePageId=String(pageId||'');},
   // Only one cancellable operation can publish progress for this session.
-  async runProgress(title,section,work){
+  async runProgress(title,section,work,{background=false}={}){
    if(stopRequested)throw Object.assign(Error('BR preparation stopped.'),{name:'AbortError'});
    if(closed||operation)throw Error('BR workspace is closed or busy.');
-   const current={id:++operationSequence,controller:new AbortController()};operation=current;
+   const current={id:++operationSequence,controller:new AbortController(),background};operation=current;
    const send=(update)=>{if(closed||operation!==current)return;void Promise.resolve(panel.webview.postMessage({type:'atgvIndependentBRProgress',session,projectId,operationId:current.id,title,section,...update})).catch(()=>{});};
    const progress={report({message='',percent=null,brQueue=null}={}){send({running:true,message:String(message||title).replace(/[\r\n]+/g,' ').slice(0,180),percent:typeof percent==='number'&&Number.isFinite(percent)?Math.max(0,Math.min(100,percent)):null,...(brQueue?{brQueue}:{})});}};
    send({running:true,percent:null});
