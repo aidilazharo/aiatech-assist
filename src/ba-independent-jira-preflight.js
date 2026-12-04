@@ -100,6 +100,32 @@ async function scanLegacyRoot({request,site,auth,projectKey,projectId,brId,entry
  }
  throw Error('Legacy recovery inventory exceeds the page limit.');
 }
+// Parent/type inventory bypasses the label index for unresolved descendants.
+// A matching summary is only a candidate: confirmation still requires a direct GET.
+async function scanLegacyChild({request,site,auth,projectKey,projectId,parentKey,summary,entry,check=()=>{}}){
+ const key=validProjectKey(projectKey);
+ if(!ID.test(String(projectId))||!entry.parent||!ID.test(entry.issueTypeId)||!MARKER.test(entry.marker)||!issueKey.test(parentKey)||!parentKey.startsWith(key+'-')||typeof summary!=='string'||!summary)throw Error('Invalid child recovery scope.');
+ const candidates=[],seen=new Set(),tokens=new Set();
+ let token='';
+ for(let page=0;page<200;page++){
+  check();const data={jql:'project = "'+key+'" AND parent = "'+parentKey+'" AND issuetype = '+entry.issueTypeId,maxResults:100,fields:['project','summary','issuetype','parent','labels','reporter']};
+  if(token)data.nextPageToken=token;
+  const result=await request(site+'/rest/api/3/search/jql',{...auth,method:'POST',data});check();
+  if(!Array.isArray(result?.issues)||result.issues.length>100)throw Error('Invalid child recovery inventory.');
+  for(const issue of result.issues){
+   const f=issue?.fields,k=String(issue?.key||'');
+   if(!issueKey.test(k)||!k.startsWith(key+'-')||String(f?.project?.id)!==String(projectId)||f?.project?.key!==key||String(f?.issuetype?.id)!==entry.issueTypeId||f?.parent?.key!==parentKey||!Array.isArray(f.labels)||seen.has(k))throw Error('Unverified child recovery inventory row.');
+   seen.add(k);
+   const markerMatch=f.labels.includes(entry.marker);
+   if(markerMatch||String(f.summary||'')===summary)candidates.push({key:k,markerMatch});
+  }
+  if(result.isLast===true){if(result.nextPageToken)throw Error('Contradictory child recovery pagination.');return candidates;}
+  if(!result.nextPageToken){if(result.isLast===false||result.issues.length===100)throw Error('Incomplete child recovery inventory.');return candidates;}
+  if(typeof result.nextPageToken!=='string'||tokens.has(result.nextPageToken))throw Error('Repeated child recovery pagination token.');
+  token=result.nextPageToken;tokens.add(token);
+ }
+ throw Error('Child recovery inventory exceeds the page limit.');
+}
 async function inspect({state,config,token,projectId,expectedActor,check=()=>{},request=requestJson,loadTypes=jiraIssueTypes,loadMetadata=jiraIssueFieldMetadata,onProgress=()=>{}}){
  const plan=preview.prepare(state);
  if(!plan.assessment.eligible||state.jiraPlan?.binding!==plan.binding||state.jiraPlanApproval?.binding!==plan.binding||state.jiraPlanApproval.actor!==expectedActor||state.ownerId!==expectedActor)throw Error('An approved current logical Jira plan owned by the signed-in BA is required.');
@@ -174,4 +200,4 @@ function markdown(report){
  }
  return out.join('\n');
 }
-module.exports={inspect,readMarkers,readReservedRootCandidates,scanLegacyRoot,markdown};
+module.exports={inspect,readMarkers,readReservedRootCandidates,scanLegacyRoot,scanLegacyChild,markdown};

@@ -414,7 +414,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    if(!deleteBlocked)items.push({label:'Delete',action:'delete-overview'});
    if(canPublish)items.unshift({label:'Approved and Publish',action:'jira-publish'});
    if(own&&publicationComplete&&!s.archivedAt&&!s.transfer)items.unshift({label:'Transfer ownership',action:'transfer'});
-   if(own&&s.publicationJournal){items.unshift({label:'View publication recovery journal',action:'journal-view'});if(canPublish)items.unshift({label:'Resume BR',action:'resume-preparation'});if(canPublish&&publicationErrors.has(row.pageId)&&s.publicationJournal.items.some(i=>i.parent===null&&['in-flight','uncertain'].includes(i.status)&&!i.observedKey))items.push({label:'Recover unresolved Jira write',action:'legacy-recovery'});}
+   if(own&&s.publicationJournal){items.unshift({label:'View publication recovery journal',action:'journal-view'});if(canPublish)items.unshift({label:'Resume BR',action:'resume-preparation'});if(canPublish&&publicationErrors.has(row.pageId)&&s.publicationJournal.items.some(i=>['in-flight','uncertain'].includes(i.status)&&!i.observedKey&&(i.parent===null||s.publicationJournal.items.some(p=>p.path===i.parent&&p.status==='confirmed'))))items.push({label:'Recover unresolved Jira write',action:'legacy-recovery'});}
    if(writable){
     if(!s.source)items.unshift({label:'Upload business document',action:'upload'});
     else{

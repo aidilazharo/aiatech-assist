@@ -92,3 +92,30 @@ test('legacy prepared BR publication is dispatched automatically after preparati
  assert.match(preparation,/!signal\.aborted/);
  assert.match(preparation,/ready\.preview\?\.revision===prepared\?\.revision/);
 });
+
+test('child recovery scans verified parent/type across pages without relying on the label index',async()=>{
+ const {scanLegacyChild}=require('../src/ba-independent-jira-preflight');
+ const marker='atgv-'+'b'.repeat(24),entry={parent:'root/F-1',issueTypeId:'3',marker};
+ const issue=(key,summary,labels,parent='TC-10')=>({key,fields:{project:{key:'TC',id:'1'},issuetype:{id:'3'},parent:{key:parent},summary,labels}});
+ const args={site:'https://example.atlassian.net',auth:{},projectKey:'TC',projectId:'1',parentKey:'TC-10',summary:'BR-013 Story 1',entry};
+ const found=await scanLegacyChild({...args,request:async(_url,opts)=>{
+  assert.match(opts.data.jql,/parent = "TC-10"/);assert.match(opts.data.jql,/issuetype = 3/);assert.doesNotMatch(opts.data.jql,/labels|summary/);
+  return opts.data.nextPageToken?{isLast:true,issues:[issue('TC-13','BR-013 Story 1',[])]}:{isLast:false,nextPageToken:'next',issues:[issue('TC-11','Renamed story',[marker]),issue('TC-12','Unrelated',[])]};
+ }});
+ assert.deepEqual(found,[{key:'TC-11',markerMatch:true},{key:'TC-13',markerMatch:false}]);
+ await assert.rejects(scanLegacyChild({...args,request:async()=>({isLast:true,issues:[issue('TC-11','Story',[marker],'TC-99')]})}),/Unverified child/);
+ await assert.rejects(scanLegacyChild({...args,request:async()=>({isLast:false,issues:[]})}),/Incomplete/);
+});
+test('an uncertain child can only be released by explicit recovery evidence matching its confirmed parent',()=>{
+ const {transition}=require('../src/ba-independent-write-journal');
+ const marker='atgv-'+'b'.repeat(24),attemptId='attempt-child-12345678',path='root/F-1/S-1';
+ const journal={schema:1,actor:'me',projectKey:'TC',assignments:[{root:'root',brId:'BR-013'}],items:[{path:'root/F-1',status:'confirmed',key:'TC-10'},{path,parent:'root/F-1',status:'uncertain',attemptId,marker}]};
+ const evidence={authorized:true,actor:'me',attemptId,marker,brId:'BR-013',parentKey:'TC-10'};
+ const args={action:'authorize-legacy-retry',path,actor:'me',attemptId};
+ assert.throws(()=>transition(journal,{...args,evidence:{...evidence,parentKey:'TC-99'}}),/authorization required/);
+ assert.throws(()=>transition(journal,{...args,evidence:{...evidence,authorized:false}}),/authorization required/);
+ const result=transition(journal,{...args,evidence});
+ assert.equal(result.items[0].status,'confirmed');assert.equal(result.items[1].status,'pending');assert.equal(result.items[1].attemptId,undefined);
+ journal.items[1].observedKey='TC-11';
+ assert.throws(()=>transition(journal,{...args,evidence}),/authorization required/);
+});
