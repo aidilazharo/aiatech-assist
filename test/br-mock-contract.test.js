@@ -42,3 +42,11 @@ test('mock contract identifies query URLs without requiring unrelated existing e
  const original={content:"fetch('/api/v1/existing')"};
  assert.equal(m.assertSource(m.parse(spec),[original,{content:"fetch('/api/v1/products')"}],[original]).resources.length,1);
 });
+
+test('mock recovery normalizes safe descriptors, rotates models, and does not regenerate source',async()=>{
+ const row={...spec.resources[0],fields:{id:{type:'uuid'},name:{type:'string',required:true},count:'integer'},seed:[{id:'ignored',name:'Synthetic',count:1}]};
+ const normalized=m.parse([row]);assert.equal(normalized.resources[0].fields.count.type,'number');assert.equal(normalized.resources[0].fields.name.default,null);assert.equal(Object.hasOwn(normalized.resources[0].fields,'id'),false);
+ const calls=[];const result=await m.recover({prompt:'contract',files:[{content:"fetch('/api/v1/products')"}],models:['one','two'],request:async(model,prompt)=>{calls.push({model,prompt});return model==='one'?'{}':JSON.stringify(spec);}});
+ assert.equal(result.resources.length,1);assert.deepEqual(calls.map(x=>x.model),['one','two']);assert.match(calls[1].prompt,/Invalid bounded BR mock resource contract/);
+ assert.throws(()=>m.parse([{...row,fields:{password:'string'},seed:[]}]),/protected/);
+});

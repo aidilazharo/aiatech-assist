@@ -9,8 +9,30 @@ function validPath(p){
  return typeof p==='string'&&/^\/api\/v1\/[a-z0-9][a-z0-9-]*(?:\/[a-z0-9][a-z0-9-]*){0,5}$/.test(p)&&p.length<=160&&
  !/^\/api\/v1\/(?:auth|me|health|users|roles|permissions|admin|access|session|tokens|approval-tasks|approval-instances|approval-workflows|approval-rule-sets|portfolios|trm)(?:\/|$)/.test(p)&&!/(?:^|\/)(?:auth|password|credentials|tokens|secrets)(?:\/|$)/.test(p);
 }
+// Normalize harmless schema variations without changing allowed routes or field safety.
+function normalize(value){
+ if(Array.isArray(value))value={resources:value};
+ if(value&&Array.isArray(value.resources))return {...value,resources:value.resources.map(r=>{
+  if(!r||typeof r!=='object'||Array.isArray(r)||!r.fields||typeof r.fields!=='object'||Array.isArray(r.fields))return r;
+  const fields=Object.create(null),required=Array.isArray(r.required)?r.required:[];
+  for(const [key,entry] of Object.entries(r.fields)){
+   if(key===r.idField)continue;
+   const def=typeof entry==='string'?{type:entry}:entry;
+   if(!def||typeof def!=='object'||Array.isArray(def)){fields[key]=def;continue;}
+   const type=def.type==='integer'?'number':['uuid','date','date-time'].includes(def.type)?'string':def.type;
+   fields[key]={...def,type,required:typeof def.required==='boolean'?def.required:required.includes(key),default:Object.hasOwn(def,'default')?def.default:null};
+  }
+  return {...r,fields,seed:Array.isArray(r.seed)?r.seed.map(row=>{
+   if(!row||typeof row!=='object'||Array.isArray(row)||!Object.hasOwn(row,r.idField))return row;
+   return Object.fromEntries(Object.entries(row).filter(([k])=>k!==r.idField));
+  }):r.seed,recordKey:r.recordKey??'',createStatus:r.createStatus??201,deleteStatus:r.deleteStatus??204};
+ })};
+ return value;
+}
 function parse(raw){
  let value;try{value=typeof raw==='string'?JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'')):raw;}catch{throw Error('BR mock contract must be valid JSON.');}
+ if(JSON.stringify(value||null).length>65536)throw Error('Invalid bounded BR mock resource contract.');
+ value=normalize(value);
  if(!value||!Array.isArray(value.resources)||value.resources.length>12||JSON.stringify(value).length>65536)throw Error('Invalid bounded BR mock resource contract.');
  const seen=new Set(),resources=[];
  for(const r of value.resources){
@@ -21,7 +43,7 @@ function parse(raw){
   if(!r.fields||typeof r.fields!=='object'||Array.isArray(r.fields)||Object.keys(r.fields).length<1||Object.keys(r.fields).length>24)throw Error('Invalid BR mock fields.');
   const fields=Object.create(null);
   for(const [key,def] of Object.entries(r.fields)){
-   if(!safeKey(key)||sensitive(key)||key===r.idField||!def||!['string','number','boolean'].includes(def.type)||typeof def.required!=='boolean'||!scalar(def.default)||def.default!==null&&typeof def.default!==def.type)throw Error('Invalid BR mock field descriptor.');
+   if(!safeKey(key)||sensitive(key)||key===r.idField||!def||!['string','number','boolean'].includes(def.type)||typeof def.required!=='boolean'||!scalar(def.default)||def.default!==null&&typeof def.default!==def.type)throw Error('Invalid BR mock field descriptor at resource '+resources.length+', field '+(safeKey(key)&&!sensitive(key)?key:'[protected]')+'. Expected string, number or boolean; boolean required; scalar or null default.');
    fields[key]={type:def.type,required:def.required,default:def.default};
   }
   if(!Array.isArray(r.seed)||r.seed.length>12)throw Error('Invalid synthetic BR seed records.');
@@ -42,7 +64,7 @@ function parse(raw){
 }
 function prompt({brId,brText,files,context}){
  const source=files.map(f=>({path:f.path,content:f.content}));
- return 'Return ONLY a JSON data contract for the isolated ATGV mock API for '+brId+'. This is NOT application source, test generation or a real backend. Use the actual selected BR frontend request URLs, request field names/types and response shapes in the supplied source. Define only new or changed BR collection routes (not existing auth/session, TRM or administrative endpoints). Use literal /api/v1/... paths and realistic fictional seed values, never actual data, credentials, external URLs or executable code. For each collection specify GET and only the POST, PUT, PATCH, DELETE operations required by the BR (detail operations use /:id). List response listKey is "array" for a raw array, otherwise the exact key for records, with page/pageSize/total metadata. recordKey is "" for a raw record or the exact envelope key. idField and idKind must match frontend. Fields are scalar string, number, boolean with nullable defaults. Seed 3 fictional records when applicable. If no new API is needed return {"resources":[]} ONLY if the implementation uses no new network endpoints. Do not invent a route the frontend does not use. Example shape: {"resources":[{"path":"/api/v1/products","methods":["GET","POST"],"idField":"id","idKind":"uuid","listKey":"items","recordKey":"","fields":{"name":{"type":"string","required":true,"default":""}},"seed":[{"name":"Sample product"}],"createStatus":201,"deleteStatus":204}]}. APPROVED BR (data): '+String(brText).slice(0,19000)+'\nGENERATED APPLICATION SOURCE (data): '+JSON.stringify(source).slice(0,150000)+'\nEXISTING FULL SOURCE (data): '+JSON.stringify(context||{}).slice(0,70000);
+ return 'Return ONLY a JSON data contract for the isolated ATGV mock API for '+brId+'. This is NOT application source, test generation or a real backend. Use the actual selected BR frontend request URLs, request field names/types and response shapes in the supplied source. Define only new or changed BR collection routes (not existing auth/session, TRM or administrative endpoints). Use literal /api/v1/... paths and realistic fictional seed values, never actual data, credentials, external URLs or executable code. For each collection specify GET and only the POST, PUT, PATCH, DELETE operations required by the BR (detail operations use /:id). List response listKey is "array" for a raw array, otherwise the exact key for records, with page/pageSize/total metadata. recordKey is "" for a raw record or the exact envelope key. idField and idKind must match frontend. Every fields entry must be an object with type exactly string, number or boolean, required as a JSON boolean and default as a matching scalar or null. Never include idField in fields or seed; runtime generates it. Return exactly a top-level resources array inside an object. No nested fields or executable code. Seed 3 fictional records when applicable. If no new API is needed return {"resources":[]} ONLY if the implementation uses no new network endpoints. Do not invent a route the frontend does not use. Example shape: {"resources":[{"path":"/api/v1/products","methods":["GET","POST"],"idField":"id","idKind":"uuid","listKey":"items","recordKey":"","fields":{"name":{"type":"string","required":true,"default":""}},"seed":[{"name":"Sample product"}],"createStatus":201,"deleteStatus":204}]}. APPROVED BR (data): '+String(brText).slice(0,19000)+'\nGENERATED APPLICATION SOURCE (data): '+JSON.stringify(source).slice(0,150000)+'\nEXISTING FULL SOURCE (data): '+JSON.stringify(context||{}).slice(0,70000);
 }
 // Evidence is deliberately conservative; dynamically computed URLs need the
 // model to supply a literal endpoint in the implementation before acceptance.
@@ -125,4 +147,23 @@ async function verify(base,contract,httpRequest=fetch){
   if(!Array.isArray(rows)||rows.some(row=>!row||!Object.hasOwn(row,r.idField)))throw Error('BR mock list response does not match '+r.path+'.');
  }
 }
-module.exports={parse,prompt,assertSource,prepareStore,createApi,verify};
+async function recover({prompt:requestPrompt,files,before=[],models,request,check=()=>{},terminal=()=>false,onAttempt=async()=>{}}){
+ if(!Array.isArray(models)||!models.length)throw Error('No authorized BR mock model.');
+ let feedback='',last;
+ for(let i=0;i<3;i++){
+  check();const model=models[i%models.length];
+  await onAttempt({attempt:i+1,model,status:'retrying',reason:feedback||'Generate mock contract only'});
+  try{
+   const raw=await request(model,requestPrompt+(feedback?'\nPrevious mock contract error: '+feedback+'\nCorrect the JSON contract only; do not return application code.':''));
+   check();const result=assertSource(parse(raw),files,before);
+   await onAttempt({attempt:i+1,model,status:'verified',reason:'Mock contract accepted'});return result;
+  }catch(error){
+   check();if(terminal(error))throw error;
+   last=error;const message=String(error?.message||'');
+   feedback=/^(?:Invalid|Unsafe|Unsupported|Unexpected|BR mock|Generated BR)/.test(message)?message.slice(0,240):'Mock request failed; return exact JSON schema.';
+   await onAttempt({attempt:i+1,model,status:'failed',reason:feedback});
+  }
+ }
+ throw Error('BR mock contract unavailable after three independent attempts. Application source retained.',{cause:last});
+}
+module.exports={parse,prompt,assertSource,prepareStore,createApi,verify,recover};
