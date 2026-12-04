@@ -24,7 +24,7 @@ function fixture(reduced=false){
  vm.runInNewContext(script,{document,window,requestAnimationFrame(fn){frames.set(++next,fn);return next;},cancelAnimationFrame(id){frames.delete(id);}});
  return {canvas,summary,events,frames,draws,media,hide(){visible=false;},step(){const queued=[...frames.values()];frames.clear();now+=16;queued.forEach(fn=>fn(now));}};
 }
-test('startup wave responds to pointer and settles without an endless animation loop',()=>{
+test('startup wave stays circular and slowly orbits while visible at idle',()=>{
  const f=fixture();
  assert.equal(f.canvas.id,'startupCursorWave');
  assert.equal(f.canvas['aria-hidden'],'true');
@@ -38,24 +38,39 @@ test('startup wave responds to pointer and settles without an endless animation 
  assert.ok(points.every(([x,y])=>x>=0&&x<=300&&y>=0&&y<=300),'ring stays inside the canvas');
  assert.ok(points.every(([x,y])=>Math.hypot(x-150,y-150)>110),'center remains clear for live status');
  const initial=JSON.stringify(f.draws.at(-1));
- f.events.pointermove({clientX:540,clientY:240,pointerType:'mouse'});
  assert.equal(f.frames.size,1);
- for(let i=0;i<12;i++)f.step();
+ for(let i=0;i<20;i++)f.step();
  assert.notEqual(JSON.stringify(f.draws.at(-1)),initial);
- f.events.pointerleave();
- for(let i=0;i<300&&f.frames.size;i++)f.step();
- assert.equal(f.frames.size,0);
+ assert.equal(f.draws.at(-1).length,805,'idle is only five circular strands');
+ assert.equal(f.frames.size,1);
 });
-test('reduced motion, touch, hidden startup and blur do not keep scheduling animation',()=>{
+test('faster pointer movement reveals AIA crest and idle fades back to orbit',()=>{
+ const f=fixture();
+ f.events.pointermove({clientX:100,clientY:100,pointerType:'mouse',timeStamp:0});
+ f.events.pointermove({clientX:103,clientY:100,pointerType:'mouse',timeStamp:100});
+ for(let i=0;i<20;i++)f.step();
+ assert.equal(f.draws.at(-1).length,805,'slow movement stays abstract');
+ for(let i=0;i<30;i++){
+  f.events.pointermove({clientX:i%2?270:40,clientY:150,pointerType:'mouse',timeStamp:120+i*16});f.step();
+ }
+ assert.ok(f.draws.at(-1).length>805,'fast movement reveals the emblem strokes');
+ f.events.pointerleave();
+ for(let i=0;i<400;i++)f.step();
+ assert.equal(f.draws.at(-1).length,805,'emblem dissolves back to five strands');
+ assert.equal(f.frames.size,1,'gentle orbit continues');
+});
+test('reduced motion, touch, hidden startup and blur respect animation lifecycle',()=>{
  const r=fixture(true);
- r.events.pointermove({clientX:540,clientY:240,pointerType:'mouse'});
+ r.events.pointermove({clientX:540,clientY:240,pointerType:'mouse',timeStamp:100});
  assert.equal(r.frames.size,0);
  const f=fixture();
- f.events.pointermove({clientX:540,clientY:240,pointerType:'touch'});
- assert.equal(f.frames.size,0);
+ f.events.pointermove({clientX:540,clientY:240,pointerType:'touch',timeStamp:100});
+ assert.equal(f.frames.size,1,'only idle orbit is scheduled');
  f.events.pointermove({clientX:540,clientY:240,pointerType:'mouse'});
  f.events.blur();
  assert.equal(f.frames.size,0);
+ f.events.focus();
+ assert.equal(f.frames.size,1);
  f.events.pointermove({clientX:540,clientY:240,pointerType:'mouse'});
  f.hide();f.step();
  assert.equal(f.frames.size,0);
