@@ -55,7 +55,7 @@ async function repository(root) {
     const top = await git(real, 'rev-parse', '--show-toplevel').catch(() => null);
     if (!top)
         throw Error('The selected folder does not contain a Git repository.');
-    if (path.resolve(top) !== path.resolve(real))
+    if (path.relative(real, await fs.realpath(top)) !== '')
         throw Error('Select the repository root, not a nested directory.');
     const status = await git(real, 'status', '--porcelain');
     const branch = await git(real, 'symbolic-ref', '--quiet', '--short', 'HEAD').catch(() => '');

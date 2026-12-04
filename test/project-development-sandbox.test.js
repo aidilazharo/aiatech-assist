@@ -107,3 +107,48 @@ test('Initial Development audits output before source scan and automatically lau
  assert.match(flow,/if\(initial\)await auditOutput\(false\)/);
  assert.doesNotMatch(flow,/Run Application before Full Development/);
 });
+
+test('output identity accepts Windows drive casing and separators, not different directories',()=>{
+ assert.equal(sandbox.samePath('C:\\ATGV\\projects\\demo','c:/atgv/projects/demo','win32'),true);
+ assert.equal(sandbox.samePath('C:\\ATGV\\projects\\demo','D:\\ATGV\\projects\\demo','win32'),false);
+ assert.equal(sandbox.samePath('C:\\ATGV\\projects\\demo','C:\\ATGV\\projects\\demo-other','win32'),false);
+ assert.equal(sandbox.samePath('/tmp/Demo','/tmp/demo','linux'),false);
+});
+test('missing output baseline is recovered only from verified detached worktree; edits and dependencies survive',async()=>{
+ const base=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'atgv-baseline-recovery-')));
+ const repo=path.join(base,'repo'),root=path.join(base,'project');
+ const git=(cwd,...args)=>require('node:child_process').execFileSync('git',['-C',cwd,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+ try{
+  await fs.mkdir(repo);await fs.mkdir(root);git(repo,'init','-q');
+  await fs.writeFile(path.join(repo,'app.js'),'approved');
+  git(repo,'add','.');git(repo,'-c','user.name=ATGV Test','-c','user.email=test@example.invalid','commit','-qm','baseline');
+  const approval={root:repo,sha:git(repo,'rev-parse','HEAD'),stackId:'custom'};
+  const {worktree}=await sandbox.prepare(root,repo,approval);
+  const baseline=path.join(root,'artifacts','output','baseline.json');
+  await fs.writeFile(path.join(worktree,'app.js'),'developer edits');
+  await fs.rm(baseline);
+  await sandbox.prepare(root,repo,approval);
+  assert.equal(JSON.parse(await fs.readFile(baseline,'utf8')).sha,approval.sha);
+  assert.equal(await fs.readFile(path.join(worktree,'app.js'),'utf8'),'developer edits');
+  await fs.rm(baseline);
+  git(worktree,'switch','-c','wrong-branch');
+  await assert.rejects(sandbox.prepare(root,repo,approval),/pinned detached/);
+  await assert.rejects(fs.lstat(baseline),{code:'ENOENT'});
+  assert.equal(await fs.readFile(path.join(worktree,'app.js'),'utf8'),'developer edits');
+ }finally{await fs.rm(base,{recursive:true,force:true});}
+});
+test('output preparation rejects a junction or symbolic link without touching its target',async()=>{
+ const base=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'atgv-output-link-')));
+ const repo=path.join(base,'repo'),root=path.join(base,'project'),outside=path.join(base,'outside');
+ const git=(cwd,...args)=>require('node:child_process').execFileSync('git',['-C',cwd,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+ try{
+  await fs.mkdir(repo);await fs.mkdir(outside);
+  await fs.mkdir(path.dirname(sandbox.appPath(root)),{recursive:true});
+  git(repo,'init','-q');await fs.writeFile(path.join(repo,'app.js'),'approved');
+  git(repo,'add','.');git(repo,'-c','user.name=ATGV Test','-c','user.email=test@example.invalid','commit','-qm','baseline');
+  await fs.writeFile(path.join(outside,'keep.txt'),'preserve');
+  await fs.symlink(outside,sandbox.appPath(root),process.platform==='win32'?'junction':'dir');
+  await assert.rejects(sandbox.prepare(root,repo,{root:repo,sha:git(repo,'rev-parse','HEAD'),stackId:'custom'}),/Unsafe output application folder/);
+  assert.equal(await fs.readFile(path.join(outside,'keep.txt'),'utf8'),'preserve');
+ }finally{await fs.rm(base,{recursive:true,force:true});}
+});

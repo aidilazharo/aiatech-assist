@@ -11,6 +11,33 @@ const {allowedSource}=require('./project-predevelopment-output');
 const developer=require('./developer-git');
 const stat=async p=>fs.lstat(p).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
 const appPath=root=>path.resolve(root,'artifacts','output','application');
+// Compare native paths without treating Windows drive-letter casing or separators
+// as a change of identity. Actual directory validation still rejects links.
+function samePath(a,b,platform=process.platform){
+ if(typeof a!=='string'||!a||typeof b!=='string'||!b)return false;
+ const api=platform==='win32'?path.win32:path.posix;
+ return api.isAbsolute(a)&&api.isAbsolute(b)&&api.relative(a,b)==='';
+}
+async function commonGitDirectory(root){
+ return fs.realpath(await git(root,'rev-parse','--path-format=absolute','--git-common-dir'));
+}
+async function verifiedOutputDirectory(root,app){
+ // The sentinel is the linked worktree's regular .git file. checkPath walks
+ // every descendant component from the project root, rejecting junctions.
+ await checkPath(root,path.join(app,'.git'));
+ const entry=await stat(app);
+ if(!entry?.isDirectory()||entry.isSymbolicLink())throw Error('Unsafe output application folder: expected a normal directory, not a file or link.');
+ const real=await fs.realpath(app);
+ const expected=appPath(await fs.realpath(root));
+ if(!samePath(real,expected))throw Error('Unsafe output application folder: resolved outside the expected project output path.');
+ return real;
+}
+async function verifyCheckout(root,app,repo,approval){
+ const real=await verifiedOutputDirectory(root,app);
+ const actual=await developer.repository(real);
+ if(!samePath(actual.root,real)||actual.sha!==approval.sha||actual.branch||!samePath(await commonGitDirectory(real),await commonGitDirectory(repo.root)))throw Error('Output application is not the pinned detached project checkout.');
+ return real;
+}
 async function write(root,file,data){
  await checkPath(root,file);await fs.mkdir(path.dirname(file),{recursive:true,mode:0o700});await checkPath(root,file);
  const tmp=file+'.'+crypto.randomUUID()+'.tmp';
@@ -26,7 +53,7 @@ function runtimeAllowed(name){
 function inside(root,file){const rel=path.relative(root,file);return rel!==''&&!path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep);}
 async function copyStackRuntime(source,target,tracked=new Set()){
  source=await fs.realpath(source);target=await fs.realpath(target);
- if(source===target)throw Error('Stack runtime source and destination must differ.');
+ if(samePath(source,target))throw Error('Stack runtime source and destination must differ.');
  const links=[];
  async function walk(relative=''){
   const fromDir=path.join(source,relative),toDir=path.join(target,relative);
@@ -35,7 +62,7 @@ async function copyStackRuntime(source,target,tracked=new Set()){
    if(!runtimeAllowed(name)||tracked.has(name))continue;
    const from=path.join(source,name),to=path.join(target,name);
    // A project can contain its own output; never recurse into the destination.
-   if(from===target||inside(target,from))continue;
+   if(samePath(from,target)||inside(target,from))continue;
    const existing=await stat(to);
    if(entry.isDirectory()){
     if(existing&&(!existing.isDirectory()||existing.isSymbolicLink()))continue;
@@ -62,12 +89,12 @@ async function copyStackRuntime(source,target,tracked=new Set()){
 async function hydrateRuntime(repo,approval,app){
  const preview=require('./architect-preview-worktree').previewLocation(repo.root,approval.sha);
  const candidates=approval.stackId==='custom'?[repo.root,preview]:[preview,repo.root];
- const common=await git(repo.root,'rev-parse','--path-format=absolute','--git-common-dir');
+ const common=await commonGitDirectory(repo.root);
  for(const candidate of candidates){
   const s=await stat(candidate);
-  if(!s?.isDirectory()||s.isSymbolicLink()||await fs.realpath(candidate)!==candidate)continue;
+  if(!s?.isDirectory()||s.isSymbolicLink()||!samePath(await fs.realpath(candidate),candidate))continue;
   if(await git(candidate,'rev-parse','HEAD').catch(()=>'')!==approval.sha||
-     await git(candidate,'rev-parse','--path-format=absolute','--git-common-dir').catch(()=>'')!==common||
+     !samePath(await commonGitDirectory(candidate).catch(()=>''),common)||
      await git(candidate,'status','--porcelain','--untracked-files=no').catch(()=>'invalid'))continue;
   const tracked=new Set((await git(candidate,'ls-files','-z')).split('\0').filter(Boolean));
   await copyStackRuntime(candidate,app,tracked);
@@ -78,30 +105,37 @@ async function hydrateRuntime(repo,approval,app){
  return false;
 }
 async function prepare(root,repository,approval){
- const base=await ensure(root),app=appPath(root),metadata=path.join(base,'output','baseline.json');
+ await ensure(root);root=await fs.realpath(root);
+ const base=path.join(root,'artifacts'),app=appPath(root),metadata=path.join(base,'output','baseline.json');
  const repo=await developer.repository(repository);
- if(!/^[a-f0-9]{40}$/.test(approval.sha)||path.resolve(approval.root)!==repo.root)throw Error('Approved technology stack identity is invalid.');
+ if(!/^[a-f0-9]{40}$/.test(approval.sha)||!samePath(await fs.realpath(approval.root).catch(()=>''),repo.root))throw Error('Approved technology stack identity is invalid.');
  await git(repo.root,'cat-file','-e',approval.sha+'^{commit}');
  await checkPath(root,metadata);
- let current=await stat(app);
- // Empty application directories are safe to remove before creating the pinned worktree.
- // Do not remove a populated application or silently discard baseline metadata.
- if(current?.isDirectory()&&!current.isSymbolicLink()&&!(await fs.readdir(app)).length&&!await stat(metadata)){
-  await fs.rmdir(app);current=null;
- }
- let saved;
+ const metadataStat=await stat(metadata);
+ if(metadataStat&&metadataStat.nlink!==1)throw Error('Unsafe output baseline metadata: hard-linked file.');
+ let current=await stat(app),saved;
+ const newBaseline=()=>({schema:1,repository:repo.root,sha:approval.sha,sourceBranch:repo.branch,createdAt:new Date().toISOString()});
  if(current){
-  if(!current.isDirectory()||current.isSymbolicLink()||await fs.realpath(app)!==app)throw Error('Unsafe output application folder.');
-  saved=JSON.parse(await fs.readFile(metadata,'utf8'));
-  if(saved.sha!==approval.sha||saved.repository!==repo.root)throw Error('Output contains development based on a different stack. Preserve it and review migration before continuing.');
- }else{
-  if(await stat(metadata))throw Error('Output baseline metadata exists but application is missing. Recover the output folder before continuing.');
-  await git(repo.root,'worktree','add','--quiet','--detach',app,approval.sha);
-  saved={schema:1,repository:repo.root,sha:approval.sha,sourceBranch:repo.branch,createdAt:new Date().toISOString()};
-  await write(root,metadata,saved);
+  if(!current.isDirectory()||current.isSymbolicLink())throw Error('Unsafe output application folder: expected a normal directory, not a file or link.');
+  await verifiedOutputDirectory(root,app);
+  // Only an empty, unbound directory may be removed. Never discard development.
+  if(!(await fs.readdir(app)).length&&!metadataStat){await fs.rmdir(app);current=null;}
  }
- const actual=await developer.repository(app);
- if(actual.sha!==approval.sha||actual.branch||await git(app,'rev-parse','--path-format=absolute','--git-common-dir')!==await git(repo.root,'rev-parse','--path-format=absolute','--git-common-dir'))throw Error('Output application is not the pinned detached project checkout.');
+ if(current){
+  if(metadataStat){
+   saved=JSON.parse(await fs.readFile(metadata,'utf8'));
+   if(saved.schema!==1||saved.sha!==approval.sha||!samePath(saved.repository,repo.root))throw Error('Output contains development based on a different stack. Preserve it and review migration before continuing.');
+  }
+  await verifyCheckout(root,app,repo,approval);
+  // A crash between worktree creation and baseline persistence is recoverable
+  // only after verifying the exact detached commit and shared Git directory.
+  if(!saved){saved=newBaseline();await write(root,metadata,saved);}
+ }else{
+  if(metadataStat)throw Error('Output baseline metadata exists but application is missing. Recover the output folder before continuing.');
+  await git(repo.root,'worktree','add','--quiet','--detach',app,approval.sha);
+  await verifyCheckout(root,app,repo,approval);
+  saved=newBaseline();await write(root,metadata,saved);
+ }
  if(!saved.runtimeCopied&&await hydrateRuntime(repo,approval,app))await write(root,metadata,{...saved,runtimeCopied:true});
  return {worktree:app,branch:'',baseSha:approval.sha};
 }
@@ -109,7 +143,7 @@ async function prepare(root,repository,approval){
 // preserving the entire worktree and associated output evidence in a backup.
 async function rebuildPrototype(root,repository,approval,{check=()=>{},onProgress=async()=>{}}={}){
  const repo=await developer.repository(repository),app=appPath(root);
- if(path.relative(repo.root,approval.root)!==''||!/^[a-f0-9]{40}$/.test(approval.sha))throw Error('Approved prototype source identity is invalid.');
+ if(!samePath(await fs.realpath(approval.root).catch(()=>''),repo.root)||!/^[a-f0-9]{40}$/.test(approval.sha))throw Error('Approved prototype source identity is invalid.');
  await git(repo.root,'cat-file','-e',approval.sha+'^{commit}');
  const recovery=require('./architect-startup-recovery');
  const base=await ensure(root),output=path.join(base,'output');
@@ -117,7 +151,7 @@ async function rebuildPrototype(root,repository,approval,{check=()=>{},onProgres
  let backup='';
  if(await stat(app)){
   const actual=await developer.repository(app).catch(()=>null);
-  const same=actual&&path.relative(actual.root,app)===''&&await git(app,'rev-parse','--path-format=absolute','--git-common-dir').catch(()=>'')===await git(repo.root,'rev-parse','--path-format=absolute','--git-common-dir');
+  const same=actual&&samePath(actual.root,await fs.realpath(app))&&samePath(await commonGitDirectory(app).catch(()=>''),await commonGitDirectory(repo.root));
   // Move a valid linked worktree using Git, not a raw filesystem rename.
   backup=await recovery.backupFolder(root,app,'prototype',same?{move:(from,to)=>git(repo.root,'worktree','move',from,to)}:{});
   await onProgress('Failed prototype removed from active output; backup: '+backup);
@@ -179,7 +213,7 @@ async function auditApplication({launch,stop,repair,check=()=>{},onProgress=asyn
  }
 }
 async function assertOutput(root,worktree,repository,approval){
- if(path.resolve(worktree)!==appPath(root))throw Error('Saved development is not in the shared project output. Start a fresh run or recover old source manually.');
+ if(!samePath(path.resolve(worktree),appPath(root))&&!samePath(path.resolve(worktree),appPath(await fs.realpath(root))))throw Error('Saved development is not in the shared project output. Start a fresh run or recover old source manually.');
  return prepare(root,repository,approval);
 }
 function releaseSource(name){
@@ -263,4 +297,4 @@ async function releaseIfComplete({root,repository,approval,requirements,owner,na
   return state;
  }catch(error){await write(root,file,{...state,status:'failed-or-reconcile',error:String(error.message||error).slice(0,1000)}).catch(()=>{});throw error;}
 }
-module.exports={appPath,prepare,rebuildPrototype,copyStackRuntime,recoverMissingStackFiles,auditApplication,assertOutput,releaseSource,recordCompletion,releaseIfComplete};
+module.exports={appPath,samePath,prepare,rebuildPrototype,copyStackRuntime,recoverMissingStackFiles,auditApplication,assertOutput,releaseSource,recordCompletion,releaseIfComplete};
