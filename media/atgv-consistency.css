@@ -1140,3 +1140,6 @@ body :is(button[aria-haspopup="listbox"],button[role="combobox"]){align-items:ce
 @media(max-width:650px){
  #baRequirementsOverview #baIndependentResumePanel .ba-document-group-heading{grid-template-columns:minmax(0,1fr) 32px 32px 32px;grid-template-areas:"copy view resume delete" "progress progress progress progress";gap:6px}
 }
+
+/* Review problems stay visually distinct without affecting other role tables. */
+#baJiraInventoryTable tr.ba-jira-review-problem :is(td,td button,td small,td span,td time){color:var(--vscode-errorForeground,#f85149)!important}

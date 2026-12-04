@@ -213,3 +213,11 @@ test('scoped AI repairs duplicate and missing labels without changing another BR
  const large=rows.concat(Array.from({length:510},(_,i)=>({key:'OTHER-'+i,type:'Bug',labels:[]})));
  assert.equal(order.scopedRepairContexts(large).length,2);
 });
+
+test('inverted aggregate labels are repaired deterministically using existing slots',()=>{
+ const rows=[mk('TC-1211','Epic','BR-001-A1','new','','2026-12-01T10:00:00Z','BR-001: Example'),mk('TC-1212','Task','BR-001-A2','new','TC-1211')];
+ assert.match(order.orderProblems(rows)['TC-1211'].join(' '),/Aggregate parent/);
+ const plan=order.repairOrderPlan(rows);assert.deepEqual(plan,[{key:'TC-1212',label:'BR-001-A1',rootKey:'TC-1211'},{key:'TC-1211',label:'BR-001-A2',rootKey:'TC-1211'}]);
+ const updated=rows.map(row=>({...row,labels:[plan.find(p=>p.key===row.key).label]}));
+ assert.deepEqual(order.validatePlan(updated,[]),[]);assert.deepEqual(order.orderProblems(updated),{});
+});

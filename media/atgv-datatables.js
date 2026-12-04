@@ -36,6 +36,8 @@
   container.append(bar,overflow,pager);
   function render(){const result=select(state.rows,options.preserveOrder?{...state,sortKey:''}:state);state.page=result.page;tbody.replaceChildren();
    for(const item of result.rows){const row=doc.createElement('tr');
+    if(typeof options.rowClass==='function'){const className=options.rowClass(item);if(className)row.classList.add(className);}
+    if(typeof options.rowTitle==='function'){const title=options.rowTitle(item);if(title)row.setAttribute('title',title);}
     if(typeof options.onRowClick==='function'){
       row.classList.add('atgv-datatable-clickable-row');row.tabIndex=0;row.setAttribute('role','button');row.setAttribute('aria-label','View '+String(item.key||item.summary||'record')+' details');
       row.addEventListener('click',event=>{if(event.target.closest?.('button,a,input,select,textarea'))return;options.onRowClick(item);});

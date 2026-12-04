@@ -305,6 +305,39 @@ function validatePlan(rows,proposal,dependencies=[]){
 
 // Recover only order labels whose position is established by the verified Jira scope.
 // Preserve existing qualified labels, dependencies, statuses and assignment metadata.
+// Existing unique labels may still encode an invalid hierarchy. Reuse the
+// exact set of scoped slots and stably topologically order verified members.
+// Never change BR prefixes, issue relationships, dependencies or assignments.
+function aggregateOrderRepair(group,index){
+ const state=inspectGroup(group,index);
+ if(![...state.issues.values()].some(reason=>reason.startsWith('Aggregate parent ')))return null;
+ const slots=group.rows.map(row=>labels(row));
+ if(slots.some((ls,i)=>ls.length!==1||parse(ls[0])?.prefix!==group.prefix||legacyLabels(group.rows[i]).length))return null;
+ const ordered=group.rows.slice().sort((a,b)=>compare(labels(a)[0],labels(b)[0]));
+ const names=ordered.map(row=>labels(row)[0]);
+ if(new Set(names).size!==names.length)return null;
+ const members=new Set(ordered.map(row=>row.key)),position=new Map(ordered.map((row,i)=>[row.key,i]));
+ const prerequisites=new Map(ordered.map(row=>[row.key,new Set(directDependencies(row).filter(key=>members.has(key)))]));
+ for(const [parent,children] of state.children)for(const child of children)prerequisites.get(parent).add(child.key);
+ const remaining=new Set(members),result=[];
+ while(remaining.size){
+  const next=[...remaining].filter(key=>[...prerequisites.get(key)].every(dep=>!remaining.has(dep))).sort((a,b)=>position.get(a)-position.get(b))[0];
+  if(!next)return null;
+  remaining.delete(next);result.push(next);
+ }
+ return new Map(result.map((key,i)=>[key,names[i]]).filter(([key,label])=>labels(index.byKey.get(key))[0]!==label));
+}
+function orderProblems(rows){
+ const {index,states,errors,unresolved}=inspectOrder(rows),out={};
+ const add=(key,reason)=>{if(reason)(out[key]||(out[key]=[])).push(reason);};
+ for(const row of index.all){
+  const group=index.groups.get(index.membership.get(row.key));
+  add(row.key,index.errors.get(row.key));add(row.key,group?.error);
+  add(row.key,states.get(group?.root.key)?.issues.get(row.key));add(row.key,errors.get(row.key));
+  if(unresolved.has(row.key))add(row.key,'Circular or conflicting Jira completion order');
+ }
+ return out;
+}
 function repairOrderPlan(rows){
  const index=scopeIndex(rows),repairs=[];
  for(const group of index.ordered){
@@ -322,6 +355,7 @@ function repairOrderPlan(rows){
    if(!p||legacy.length)proposed.set(row.key,label);
   }
   if(unsafe)continue;
+  if(!missing.length&&!proposed.size){const hierarchy=aggregateOrderRepair(group,index);if(hierarchy)for(const [key,label] of hierarchy)proposed.set(key,label);}
   // A sole missing slot in a contiguous phase is forced by the retained labels.
   // An unlabeled aggregate root must close after its entire hierarchy.
   if(missing.length===1){
@@ -360,8 +394,9 @@ function scopedRepairContexts(rows){
   const state=inspectGroup(group,index);if(!state.issues.size)continue;
   const counts=new Map();
   for(const row of group.rows)for(const label of labels(row))counts.set(label,(counts.get(label)||0)+1);
+  const hierarchyConflict=[...state.issues.values()].some(reason=>reason.startsWith('Aggregate parent '));
   const context=group.rows.map(row=>{
-   const ls=labels(row),legacy=legacyLabels(row),locked=ls.length===1&&counts.get(ls[0])===1&&parse(ls[0])?.prefix===group.prefix?ls[0]:'';
+   const ls=labels(row),legacy=legacyLabels(row),locked=!hierarchyConflict&&ls.length===1&&counts.get(ls[0])===1&&parse(ls[0])?.prefix===group.prefix?ls[0]:'';
    return {key:row.key,type:row.type,summary:row.summary,brRoot:group.root.key,brPrefix:group.prefix,parentKeys:parentKeys(row),dependsOn:directDependencies(row),labels:ls,legacyLabels:legacy,lockedLabel:locked,needsLabel:!locked||legacy.length>0};
   });
   if(context.some(row=>row.needsLabel))out.push({rootKey:group.root.key,context});
@@ -533,4 +568,4 @@ async function publish(config,token,rows,proposal,shouldContinue=()=>true,depend
  if(updates.some(u=>labels(observed.get(u.key)||{}).join()!==u.label)||approved.some(d=>!rawLabels(observed.get(d.blockedKey)||{}).includes(d.label)))throw Error('Jira publication needs reconciliation. Refresh Jira.');
  validatePlan(after,[]);return updates.length;
 }
-module.exports={setVisibilityReader,applySharedVisibility,assertVisible,scopedRepairContexts,validateScopedRepair,repairOrderPlan,repairMissingOrder,normalizeProposal,reviewWithRetry,rootRepairPlan,repairMissingRoots,tracked,labels,legacyLabels,needsLabel,done,parse,compare,scopeIndex,planContext,lifecycleRank,lifecycleConflicts,directDependencies,validateDependencies,inspectOrder,project,validatePlan,liveRows,assertReady,assertRoleContributionReady,assertRoleContribution,executionTransition,completionTransition,assertTransitionReady,publish};
+module.exports={orderProblems,setVisibilityReader,applySharedVisibility,assertVisible,scopedRepairContexts,validateScopedRepair,repairOrderPlan,repairMissingOrder,normalizeProposal,reviewWithRetry,rootRepairPlan,repairMissingRoots,tracked,labels,legacyLabels,needsLabel,done,parse,compare,scopeIndex,planContext,lifecycleRank,lifecycleConflicts,directDependencies,validateDependencies,inspectOrder,project,validatePlan,liveRows,assertReady,assertRoleContributionReady,assertRoleContribution,executionTransition,completionTransition,assertTransitionReady,publish};

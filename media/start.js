@@ -1734,15 +1734,12 @@ let baJiraView='list';
 const baCompletionOrderProgressByProject=new Map();
 let baCompletionOrderRequest=0;
 function renderBACompletionOrderProgress(){
- const panel=$('baCompletionOrderProgress'),button=$('baCompletionOrder'),meter=$('baCompletionOrderMeter');
- if(!panel||!button||!meter)return;
+ const panel=$('baCompletionOrderProgress'),meter=$('baCompletionOrderMeter');
+ if(!panel||!meter)return;
  const state=baCompletionOrderProgressByProject.get(activeId);
  panel.hidden=!state;
  panel.dataset.phase=state?.phase||'idle';
  panel.dataset.busy=String(!!state?.busy);
- button.dataset.reviewRunning=String(!!state?.busy);
- button.disabled=!!state?.busy||!activeId||!projectConnectionsSnapshot.jira?.key||jiraInventoryRunning||!jiraInventoryLoaded||jiraInventoryTruncated;
- button.setAttribute('aria-busy',String(!!state?.busy));
  $('baCompletionOrderProgressText').textContent=state?.message||'';
  if(state?.phase==='complete')meter.setAttribute('aria-valuenow','100');
  else meter.removeAttribute('aria-valuenow');
@@ -2032,8 +2029,6 @@ function renderBAJiraInventory(){
  root.classList.add('ba-jira-project-table','atgv-jira-common-table');
  $('baJiraInventoryTitle').textContent='All Jira Project Items'+(key?' · '+key:'');
  $('baJiraInventoryRefresh').disabled=!activeId||!key||jiraInventoryRunning;
- const orderButton=$('baCompletionOrder');
- const missing=jiraInventoryItems.filter(row=>/^(br|business requirements?|epic|features?|(?:user )?stor(?:y|ies)|tasks?|sub[- ]?tasks?)$/i.test(row.type||'')&&(!(row.labels||[]).some(l=>/^BR-[0-9]{3,8}-[A-Z][1-9][0-9]{0,3}$/.test(l))||(row.labels||[]).some(l=>/^[A-Z][1-9][0-9]{0,3}$/.test(l))));orderButton.hidden=!jiraInventoryItems.some(row=>/^(br|business requirements?|epic|features?|(?:user )?stor(?:y|ies)|tasks?|sub[- ]?tasks?)$/i.test(row.type||''));orderButton.textContent='Create Order & Dependencies';orderButton.disabled=orderButton.dataset?.reviewRunning==='true'||!activeId||!key||jiraInventoryRunning||!jiraInventoryLoaded||jiraInventoryTruncated;orderButton.title='Create or review order and dependencies; clear all assigned SDLC work items in this Jira project after approval.';
  const hasDeleted=!!(brState?.deletedRequirements||[]).some(t=>t.remoteRecordsPreserved===true&&Array.isArray(t.jiraIssues)&&t.jiraIssues.some(i=>i.key));
  $('baReviewDeletedJira').classList.toggle('hidden',!hasDeleted);$('baReviewDeletedJira').disabled=!activeId||!key||jiraInventoryRunning;
  if(!activeId||!key){statusNode.textContent='Configure and test the Jira Project Key using the Jira card on Overview to list issues.';}
@@ -2042,7 +2037,6 @@ function renderBAJiraInventory(){
  else if(jiraInventoryRunning){statusNode.textContent='Loading Jira '+key+' · '+jiraInventoryItems.length+' issues received; more pages may follow…';}
  else if(jiraInventoryLoaded){statusNode.textContent=jiraInventoryItems.length+' Jira items from '+key+(jiraInventoryTruncated?' · 20,000-item safety limit reached.':' · Search complete.');}
  else {statusNode.textContent='Loading Jira project '+key+'…';}
- if(jiraInventoryLoaded&&missing.length&&!jiraInventoryTruncated)statusNode.textContent+=' · '+missing.length+' missing or legacy completion-order labels. Select Create Order & Dependencies.';
  const brPicker=$('baJiraBrFilter'),oldBr=brPicker.dataset?.previousBr||brPicker.value;
  const inScope=jiraInventoryProject===activeId&&jiraInventoryKey===key;
  const allGroups=activeId?ATGVCompletedBRHistory.group(completedBARecords()):[];
@@ -2078,6 +2072,11 @@ function renderBAJiraInventory(){
   const rootKey=(item._brRefs||[]).map(ref=>ref.rootKey).find(key=>epicOwners.has(key))||
    (String(item.type||'').toLowerCase()==='epic'?item.key:'');
   item.brOwner=rootKey?epicOwners.get(rootKey)||'':'';
+  const reasons=Array.isArray(item.completionOrderProblems)?[...item.completionOrderProblems]:[];
+  if(item._brRefs.some(ref=>ref.kind==='jira'))reasons.push('Jira only · no local BR evidence');
+  if(complete&&item._brRoots.length>1)reasons.push('Multiple BR mappings for one Jira root');
+  item.baReviewProblem=[...new Set(reasons)].join(' · ');
+  item.completionOrder=(item.labels||[]).filter(l=>/^BR-[0-9]{3,8}-[A-Z][1-9][0-9]{0,3}$/.test(l)).join(', ');
  }
 
  const treeView=baJiraView==='tree';
@@ -2101,7 +2100,7 @@ function renderBAJiraInventory(){
  };
  baJiraTableInstance=ATGVDataTables.mount(root,rows,[
   {key:'brLabel',label:'Business Requirement',render:brCell},{key:'key',label:'Jira key',render:keyLink},{key:'type',label:'Type'},{key:'completionOrder',label:'Order',render:item=>(item.labels||[]).filter(l=>/^BR-[0-9]{3,8}-[A-Z][1-9][0-9]{0,3}$/.test(l)).join(', ')||'—'},
-  {key:'summary',label:'Summary'},{key:'roleName',label:'Role'},{key:'assignee',label:'Assignee',render:item=>item.assignee||'Unassigned'},{key:'priority',label:'Priority',render:item=>item.priority||'—'},{key:'status',label:'Status',render:item=>{
+  {key:'assignee',label:'Assignee',render:item=>item.assignee||'Unassigned'},{key:'status',label:'Status',render:item=>{
     const el=document.createElement('span');el.textContent=item.status||'Unknown';
     if(String(item.type||'').toLowerCase()==='epic'){
       const children=jiraInventoryItems.filter(child=>child.parentKey===item.key);
@@ -2110,7 +2109,7 @@ function renderBAJiraInventory(){
     }
     return el;
    }},
-  {key:'dueDate',label:'Due Date',render:item=>item.dueDate||'—'},{key:'updated',label:'Updated',render:item=>jiraCompactDate(item.updated)},
+  {key:'updated',label:'Updated',render:item=>jiraCompactDate(item.updated)},
   {key:'brOwner',label:'BR owner',render:item=>{
     const roots=(item._brRefs||[]).map(ref=>ref.rootKey).filter(Boolean);
     const epic=String(item.type||'').toLowerCase()==='epic'&&roots.includes(item.key)?item:
@@ -2120,7 +2119,7 @@ function renderBAJiraInventory(){
     return node;
    }},
   {key:'created',label:'Created',render:item=>{const stamp=document.createElement('time');const raw=String(item.created||'');const parsed=new Date(raw.replace(/([+-]\d{2})(\d{2})$/,'$1:$2'));stamp.title=raw;stamp.dateTime=Number.isNaN(parsed.getTime())?'':parsed.toISOString();stamp.textContent=Number.isNaN(parsed.getTime())?raw:(new Intl.DateTimeFormat(undefined,{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'})).format(parsed);return stamp;}}
- ],{label:'All Jira items and Business Requirements for '+(key||'project'),pageSize:5,sortKey:'',onRowClick:item=>{if(item._isJiraIssue===false)openBARequirementModal(item._brRoots[0]);else openJiraIssueModal(item.key);}});
+ ],{label:'All Jira items and Business Requirements for '+(key||'project'),pageSize:5,sortKey:'completionOrder',pinFirst:item=>!!item.baReviewProblem,rowClass:item=>item.baReviewProblem?'ba-jira-review-problem':'',rowTitle:item=>item.baReviewProblem,onRowClick:item=>{if(item._isJiraIssue===false)openBARequirementModal(item._brRoots[0]);else openJiraIssueModal(item.key);}});
 }
 // Project Manager My Work shares the exact paginated, project-scoped Jira scan with BA and Overview.
 // Calculations are based on Jira's real assignee, priority, status, and due date fields.
@@ -2362,13 +2361,7 @@ $('baJiraInventoryRefresh').addEventListener('click',()=>{
  searchJiraInventory();
  if(jiraInventoryRunning)jiraLinkReconcileAfterRefreshRequest=jiraInventoryRequest;
 });
-$('baCompletionOrder').addEventListener('click',()=>{
- if(!activeId||$('baCompletionOrder').disabled||baCompletionOrderProgressByProject.get(activeId)?.busy)return;
- const requestId=++baCompletionOrderRequest;
- baCompletionOrderProgressByProject.set(activeId,{requestId,phase:'loading',message:'Starting completion-order review',busy:true});
- renderBACompletionOrderProgress();
- send('baCompletionOrder',{projectId:activeId,requestId});
-});
+
 
 function resetBATransferPanel(){
  baTransferRequest++;
@@ -2540,8 +2533,9 @@ window.addEventListener('message',event=>{
  if(msg.type==='jiraInventoryCompleted'){
     const reviewStaleLinks=jiraLinkReconcileAfterRefreshRequest===msg.requestId;
     if(reviewStaleLinks)jiraLinkReconcileAfterRefreshRequest=0;
-    const syncedSources=msg.sourceDocuments||{};
+    const syncedSources=msg.sourceDocuments||{},orderProblems=msg.completionOrderProblems||{};
     for(const issue of jiraInventoryItems){
+      issue.completionOrderProblems=orderProblems[issue.key]||[];
       if(Object.prototype.hasOwnProperty.call(syncedSources,issue.key))issue.sourceDocument=syncedSources[issue.key];
     }
     jiraInventoryRunning=false;jiraInventoryLoaded=true;jiraInventoryLastChecked=Date.now();jiraInventoryTruncated=!!msg.truncated;

@@ -8607,6 +8607,10 @@ async function runBACompletionOrder({projectId,requestId,automatic=false,publish
           const repaired=await order.repairMissingOrder(config,token,rows,{shouldContinue:()=>activeProject?.id===projectId&&activationEpoch===epoch,report,ask:automaticOrderProposal,maxRepairs:500,maxAiScopes:500});
           rows=repaired.rows;check();
           await progress('analysis','Verified '+repaired.repaired+' historical order repairs; reviewing all remaining items and dependencies');
+        }else{
+          await progress('analysis','Repairing verified Jira hierarchy and invalid order labels');
+          const repaired=await order.repairMissingOrder(config,token,rows,{shouldContinue:()=>activeProject?.id===projectId&&activationEpoch===epoch,report,ask:automaticOrderProposal,maxRepairs:500,maxAiScopes:500});
+          rows=repaired.rows;check();
         }
         const missing=rows.filter(order.needsLabel),orderContext=order.planContext(rows);
         if(!missing.length)order.validatePlan(rows,[]);
@@ -12340,7 +12344,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
               sourceDocuments=await confluenceBRRecovery.readSourceMetadata({registry,projectId,config,token,issues:completeItems});
             }catch(error){report('BR source metadata unavailable: '+String(error.message||error).slice(0,250));}
             if(activeProject?.id===projectId&&jiraInventoryCurrentRequest===requestId)
-              await dashboard?.webview.postMessage({type:'jiraInventoryCompleted',projectId,requestId,...result,sourceDocuments});
+              await dashboard?.webview.postMessage({type:'jiraInventoryCompleted',projectId,requestId,...result,sourceDocuments,completionOrderProblems:!result.cancelled&&!result.truncated?require('../../jira-completion-order').orderProblems(completeItems):{}});
           }
         } catch(error){
           if(jiraInventoryCurrentRequest===requestId)

@@ -43,7 +43,7 @@ test('BR cards are hosted in an accessible details modal within the combined Jir
 });
 
 test('combined table keeps BR links and filters without redundant row-action buttons',()=>{
- assert.match(read('src/lib/webview/dashboard-html.js'),/<button id="baCompletionOrder"[^>]*\bhidden\b[^>]*\bdisabled\b/);
+ assert.doesNotMatch(read('src/lib/webview/dashboard-html.js'),/<button id="baCompletionOrder"/);
  const ui=read('media/start.js'),from=ui.indexOf('function renderBADocumentGroups('),to=ui.indexOf('// Project Manager My Work',from);assert.ok(from>=0&&to>from);
  const helpersFrom=ui.indexOf('function brElement('),helpersTo=ui.indexOf('// Render a single viewport-level tooltip',helpersFrom);assert.ok(helpersFrom>=0&&helpersTo>helpersFrom);
  const iconFrom=ui.indexOf('function sourceActionIcon('),iconTo=ui.indexOf('function renderSourceDocuments(',iconFrom);assert.ok(iconFrom>=0&&iconTo>iconFrom);
@@ -75,14 +75,13 @@ test('combined table keeps BR links and filters without redundant row-action but
   [prelude,ui.slice(helpersFrom,helpersTo),ui.slice(iconFrom,iconTo),ui.slice(from,to),'return renderBAJiraInventory;'].join('\n'));
  const render=make({createElement:element,createElementNS:(_namespace,tag)=>element(tag)},id=>nodes[id],model,history,tables,data,records,(ref,answers)=>opened.push([ref.scopeId,!!answers]),id=>filters.push(id),id=>jira.push(id));
  render();
- assert.equal(nodes.baCompletionOrder.hidden,false);
- assert.equal(nodes.baCompletionOrder.disabled,false);
- assert.equal(nodes.baCompletionOrder.textContent,'Create Order & Dependencies');
+ assert.equal(capture.options.pinFirst(capture.rows.find(row=>row.key==='TC-9')),true);
+ assert.equal(capture.options.rowClass(capture.rows.find(row=>row.key==='TC-9')),'ba-jira-review-problem');
  assert.deepEqual(capture.rows.map(row=>row.key).sort(),['TC-1','TC-2','TC-4','TC-9']);
  assert.deepEqual(nodes.baJiraBrFilter.options.map(option=>option.value),['','BR-001','BR-002','jira:TC-9']);
  assert.match(nodes.baJiraInventoryStatus.textContent,/1 unavailable BR\(s\) hidden; local history retained/);
  assert.deepEqual(records,savedRecords);
- assert.ok(capture.columns.some(column=>column.key==='roleName'));assert.ok(capture.columns.some(column=>column.key==='assignee'));
+ assert.ok(!capture.columns.some(column=>['summary','roleName','priority','dueDate'].includes(column.key)));assert.ok(capture.columns.some(column=>column.key==='assignee'));
  const brColumn=capture.columns.find(column=>column.key==='brLabel');assert.ok(brColumn);
  const all=node=>[node,...node.children.flatMap(all)],linked=brColumn.render(capture.rows.find(row=>row.key==='TC-1'));
  const ownerGroup=nodes.baDocumentGroupsList.children.find(node=>node.tagName==='DETAILS'&&
