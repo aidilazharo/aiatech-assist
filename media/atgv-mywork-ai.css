@@ -286,3 +286,29 @@ body.atgv-global-ai-active:not(.gate-mode) #topNotification #myWorkHeaderWave.my
 #atgvMyWorkAi .developer-chat-status[data-state=warning]{background:#42331d;color:#f3d39a}
 
 #atgvMyWorkAi .developer-chat-tools-message{background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0}
+
+
+/* Startup: circular cursor waveform surrounds the live prerequisite status. */
+body.gate-mode #gateView #startupSetup:has(.atgv-startup-circular-wave){
+  background:#000!important;
+}
+#startupPrerequisiteDetails > .atgv-startup-circular-wave{
+  position:relative;isolation:isolate;box-sizing:border-box;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  width:min(100%,300px);aspect-ratio:1;margin:0 auto;padding:0;gap:6px;
+  text-align:center;color:#fff;background:#000!important;
+}
+#startupPrerequisiteDetails > .atgv-startup-circular-wave > :not(canvas){
+  position:relative;z-index:1;flex-shrink:0;
+}
+#startupPrerequisiteDetails > .atgv-startup-circular-wave .atgv-prerequisite-summary-copy{
+  max-width:56%;align-items:center;line-height:1.4;
+}
+#startupPrerequisiteDetails > .atgv-startup-circular-wave .atgv-prerequisite-chevron{
+  line-height:1;
+}
+#startupCursorWave{z-index:0;pointer-events:none}
+@media(max-width:360px){
+  #startupPrerequisiteDetails > .atgv-startup-circular-wave{gap:3px;font-size:11px}
+  #startupPrerequisiteDetails > .atgv-startup-circular-wave .atgv-prerequisite-summary-copy{max-width:60%}
+}
