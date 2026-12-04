@@ -9,7 +9,7 @@ const css=fs.readFileSync(path.join(root,'media/start.css'),'utf8');
 const js=fs.readFileSync(path.join(root,'media/start.js'),'utf8');
 test('UI/UX Designer My Work groups a compact revision header and an accessible six-stage progress panel',()=>{
  const start=host.indexOf('<section id="uxDesignWorkspace"');
- const end=host.indexOf('<aside id="uxFrameworkRightPane"',start);
+ const end=host.indexOf('<dialog id="uxFrameworkRightPane"',start);
  const body=host.slice(start,end);
  assert.ok(start>=0&&end>start);
  for(const id of ['uxDesignVersionInfo','uxDesignProgressSummary','uxProgressSteps','uxSelectedTicket','uxDesignFramework','uxGenerateUIUX']){
@@ -47,7 +47,7 @@ test('UI/UX framework, approval and reference actions are preserved',()=>{
 
 test('Design Workspace replaces destructive footer control with unified diagnostic download',()=>{
  const start=host.indexOf('<section id="uxDesignWorkspace"');
- const end=host.indexOf('<aside id="uxFrameworkRightPane"',start);
+ const end=host.indexOf('<dialog id="uxFrameworkRightPane"',start);
  assert.ok(start>=0&&end>start);
  const body=host.slice(start,end);
  assert.doesNotMatch(body,/id="uxDeleteEntireDesign"|Delete Entire Design/);

@@ -3401,7 +3401,18 @@ function renderUxFrameworkAvailability(data={}){
 
 // All reference metadata is untrusted. Only textContent and locally authored
 // styles are used; no GitHub HTML/CSS/JS is injected or executed in the webview.
-let uxGuideData=null,uxGuideFilter='',uxGuideSection='all';
+let uxGuideData=null,uxGuideFilter='',uxGuideSection='all',uxGuideRequest=0,uxGuidePending='';
+function closeUxFrameworkGuide(){
+ ++uxGuideRequest;uxGuidePending='';uxGuideData=null;const dialog=$('uxFrameworkRightPane');if(dialog.open)dialog.close();
+}
+function openUxFrameworkGuide(framework){
+ if(!activeId||!uxFrameworks.some(item=>item.id===framework))return;
+ uxGuidePending=framework;uxGuideData=null;const dialog=$('uxFrameworkRightPane');
+ $('uxGuideTitle').textContent=(uxFrameworks.find(x=>x.id===framework)?.label||framework)+' · Components';
+ $('uxGuideSource').textContent='';$('uxGuideNotice').textContent='Loading component catalogue…';$('uxGuideCount').textContent='';$('uxGuideCanvas').replaceChildren();$('uxGuideSearch').value='';$('uxGuideCategory').replaceChildren();
+ if(!dialog.open)dialog.showModal();$('uxGuideClose').focus();
+ send('uxFrameworkOpenDocs',{framework,requestId:++uxGuideRequest});
+}
 function uxGuideNode(tag,cls='',content=''){
  const el=document.createElement(tag);
  if(cls)el.className=cls;
@@ -3449,13 +3460,15 @@ function uxGuidePreview(item,framework,primary){
 function renderUxFrameworkGuide(message){
  const framework=String(message.framework||'');
  if(!['aia-qi','bootstrap-5.3'].includes(framework)&&!/^[a-z][a-z0-9-]{0,48}$/.test(framework))return;
- if(!message.catalog||!Array.isArray(message.catalog.components))return;
+ if(message.requestId!==uxGuideRequest||framework!==uxGuidePending||!$('uxFrameworkRightPane').open)return;
+ if(message.error){$('uxGuideNotice').textContent=message.error;return;}
+ if(!message.catalog||!Array.isArray(message.catalog.components)){$('uxGuideNotice').textContent='Component catalogue unavailable.';return;}
  uxGuideData={...message,components:message.catalog.components.slice(0,200).filter(x=>x&&typeof x.name==='string'&&typeof x.category==='string')};
  uxGuideFilter='';uxGuideSection='all';$('uxGuideSearch').value='';
- $('uxDesignWorkspace').classList.add('ux-guide-open');$('uxFrameworkRightPane').classList.remove('hidden');
+
  $('uxGuideTitle').textContent=String(message.label||framework)+' · Visual Style Guide';
  $('uxGuideSource').textContent=`Active SDLC Catalogue v${message.source?.version||'unknown'} · Framework Kit v${message.source?.kitVersion||message.catalog.version||'unknown'} · Git SHA ${String(message.source?.sha||'').slice(0,12)} · ${message.source?.repository||'SDLC Catalog'} / ${message.source?.ref||'main'}`;
- $('uxGuideNotice').textContent=framework==='aia-qi'?'Independent Qi-inspired starter — not the official AIA Qi component library. Visual samples are illustrative, using approved catalogue tokens.':'Bootstrap component examples based on the pinned catalogue. Interactive Bootstrap JavaScript is not executed in this reference pane.';
+ $('uxGuideNotice').textContent=framework==='aia-qi'?'Independent Qi-inspired starter — not the official AIA Qi component library. Visual samples are illustrative, using approved catalogue tokens.':'Bootstrap component examples based on the pinned catalogue. Interactive Bootstrap JavaScript is not executed in this modal.';
  $('uxGuideCount').textContent=uxGuideData.components.length+' components';
  const categories=[...new Set(uxGuideData.components.map(x=>String(x.category||'other').toLowerCase()))].sort();
  const select=$('uxGuideCategory');select.replaceChildren();const all=uxGuideNode('option','', 'All categories');all.value='all';select.append(all);
@@ -3574,13 +3587,6 @@ function uxGenerateActionDisabled({key,option,waiting,busy,stopping,canStop}){
  return !key||!option||option.disabled||waiting;
 }
 function renderUxActions(){
- const state=$('uxDesignState');
- if(state){
-  const status=uxPipelineBusy?'generating':uxPipeline?.status||'not-started';
-  const text={generating:uxPipelineStopping?'Stopping':uxRecoveryJob?.phase==='waiting'||uxRecoveryJob?.phase==='reconciling'?'AI recovering':'Generating',review:'Awaiting approval',approved:'Approved',rejected:'Disapproved','not-started':uxSelectedKey?'Ready to generate':'Not started'};
-  state.textContent=text[status]||'Not started';
-  state.dataset.status=status;
- }
  const button=$('uxGenerateUIUX');
  button.textContent=uxPipelineBusy?(uxPipelineStopping?'Stopping UI/UX…':'Stop UI/UX'):(uxReadyForPreview()?'Preview UI/UX':'Generate UI/UX');
  button.classList.toggle('ux-stop-action',uxPipelineBusy);
@@ -3605,6 +3611,7 @@ function renderUxActions(){
  renderSharedBrProgress('uxBrOverallProgress',roleJiraItems.find(row=>row.brRoot&&row.key===uxSelectedKey),roleJiraItems,roleJiraIncomplete||roleJiraProject!==activeId||roleJiraRole!=='ux-designer');
  // Framework availability is workspace-wide, not gated by Jira assignment.
  $('uxDesignFramework').disabled=!uxFrameworks.length||uxPipelineBusy;
+ $('uxFrameworkPreview').disabled=!uxFramework||!uxFrameworks.length;
  renderUxProgress();
 }
 // Jira category, not the existence of a local design, determines completion.
@@ -3907,22 +3914,6 @@ function openUxDesignForIssue(key){
  showUxBuilder();renderUxActions();loadUxDrafts();
  $('uxDesignWorkspace').scrollIntoView({behavior:'smooth',block:'start'});picker.focus();
 }
-function uxRevisionComparisonElement(record){
- const comparison=record?.comparison;
- if(!comparison||!Number.isSafeInteger(comparison.from)||!Number.isSafeInteger(comparison.to)||comparison.to!==record.revisionNumber)return null;
- const details=document.createElement('details');details.className='ux-revision-comparison';
- const summary=document.createElement('summary');summary.textContent='Compare Revisions · v'+comparison.from+' → v'+comparison.to;details.append(summary);
- const notice=document.createElement('p');notice.className='muted';
- notice.textContent=comparison.available?(comparison.verified?'Previous design digest verified.':'Legacy snapshot · integrity digest unavailable.'):(comparison.reason||'Previous revision is unavailable.');details.append(notice);
- if(!comparison.available)return details;
- const list=document.createElement('ul');
- const group=(label,items)=>{if(!Array.isArray(items)||!items.length)return;const li=document.createElement('li');const title=document.createElement('strong');title.textContent=label+': ';li.append(title,document.createTextNode(items.map(x=>String(x)).join(', ')));list.append(li);};
- group('Added screens',comparison.added);group('Removed screens',comparison.removed);
- group('Updated screens',(Array.isArray(comparison.changed)?comparison.changed:[]).map(x=>String(x.name)+' ('+(Array.isArray(x.fields)?x.fields.join(', '):'updated')+')'));
- group('Changed design sections',comparison.sections);
- if(list.childElementCount)details.append(list);else{const unchanged=document.createElement('p');unchanged.textContent='No changes detected in the compared design fields.';details.append(unchanged);}
- return details;
-}
 function renderUxVersionInfo(){
  const root=$('uxDesignVersionInfo');root.replaceChildren();if(!uxPipeline?.exists)return;
  const current=document.createElement('div');current.className='ux-revision-current';
@@ -3937,7 +3928,7 @@ function renderUxVersionInfo(){
  const generatedLabel=Number.isNaN(generated.valueOf())?'Date unavailable':generated.toLocaleString();
  meta.textContent='Generated '+generatedLabel+' · Designer: '+String(uxPipeline.designer||'Not recorded');
  meta.title=meta.textContent;root.append(meta);
- const comparison=uxRevisionComparisonElement(uxPipeline);if(comparison)root.append(comparison);
+
  if(uxPipeline.history?.length){
   const details=document.createElement('details');const summary=document.createElement('summary');summary.textContent='Previous versions ('+uxPipeline.history.length+')';details.append(summary);
   for(const item of [...uxPipeline.history].reverse()){
@@ -4045,22 +4036,27 @@ $('uxSelectedTicket').addEventListener('change',()=>{
 });
 $('uxDesignFramework').addEventListener('change',()=>{
  if(uxPipelineBusy)return;
+ const selected=$('uxDesignFramework').value;
+ if(!uxFrameworks.some(item=>item.id===selected))return;
  if(uxPipeline?.exists&&uxPipeline.status!=='rejected'){
-  // Read-only reviewed/approved designs cannot switch frameworks silently.
+  // Preview any catalogue framework, without altering the reviewed design.
   $('uxDesignFramework').value=uxFramework;
-  setUxStatus('This design is locked to '+(uxFrameworks.find(x=>x.id===uxFramework)?.label||uxFramework)+'. Disapprove it before changing the design system.');
-  return;
+ }else{
+  uxFramework=selected;
+  if(uxSelectedKey)send('uxFrameworkSave',{key:uxSelectedKey,framework:uxFramework});
  }
- uxFramework=$('uxDesignFramework').value;
- if(uxSelectedKey)send('uxFrameworkSave',{key:uxSelectedKey,framework:uxFramework});
+ openUxFrameworkGuide(selected);
 });
+$('uxFrameworkPreview').addEventListener('click',()=>openUxFrameworkGuide(uxFramework));
 $('uxFrameworkSync').addEventListener('click',()=>{
  $('uxFrameworkSync').disabled=true;
  $('uxFrameworkSource').textContent='Refreshing design systems from GitHub main…';
  send('uxFrameworkSync',{key:uxSelectedKey||''});
 });
 $('uxFrameworkReactivate').addEventListener('click',()=>{send('uxFrameworkReactivate',{key:uxSelectedKey||''});});
-$('uxGuideClose').addEventListener('click',()=>{$('uxDesignWorkspace').classList.remove('ux-guide-open');$('uxFrameworkRightPane').classList.add('hidden');$('uxDesignFramework').focus();});
+$('uxGuideClose').addEventListener('click',closeUxFrameworkGuide);
+$('uxFrameworkRightPane').addEventListener('cancel',event=>{event.preventDefault();closeUxFrameworkGuide();});
+window.addEventListener('atgv:viewchange',()=>{if(view!=='work'||selectedRole!=='ux-designer')closeUxFrameworkGuide();});
 $('uxGuideSearch').addEventListener('input',()=>{uxGuideFilter=$('uxGuideSearch').value.toLowerCase().trim().slice(0,80);uxGuideDraw();});
 $('uxGuideCategory').addEventListener('change',()=>{uxGuideSection=$('uxGuideCategory').value;uxGuideDraw();});
 $('uxUploadReference').addEventListener('click',()=>{if(!uxSelectedKey||uxPipelineBusy)return;send('uxDesignReferenceUpload',{key:uxSelectedKey});});

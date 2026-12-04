@@ -9459,17 +9459,17 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         break;
       }
       case 'uxFrameworkOpenDocs':{
-        requireOpened();
-        const framework=String(msg.framework||'');
-        const workspace=getWorkspace()?.uri.fsPath;
-        const frameworks=await sdlcCatalog.designFrameworks(workspace);
-        const selected=frameworks.find(item=>item.id===framework);
-        if(!selected)throw Error('Framework is not available in the activated GitHub catalog. Pull the catalog first.');
-        const [catalog,snapshot,palette]=await Promise.all([sdlcCatalog.designComponentCatalog(workspace,framework),sdlcCatalog.activeRoot(workspace),sdlcCatalog.designColorPalette(workspace,framework)]);
-        // Render in the existing ATGV webview right pane. Treat catalog strings as
-        // untrusted data; the webview creates DOM nodes using textContent and does
-        // not execute downloaded framework CSS, scripts or HTML.
-        await dashboard?.webview.postMessage({type:'uxFrameworkCatalogueLoaded',projectId:activeProject.id,framework,label:selected.label,catalog,source:{repository:snapshot.repository,ref:snapshot.ref,sha:snapshot.sha,version:snapshot.version,kitVersion:selected.kitVersion},palette});
+        const projectId=activeProject?.id,framework=String(msg.framework||''),requestId=msg.requestId,epoch=activationEpoch;
+        if(!projectId||!Number.isSafeInteger(requestId)||requestId<1)break;
+        const respond=async data=>{if(activeProject?.id===projectId&&activationEpoch===epoch)await dashboard?.webview.postMessage({type:'uxFrameworkCatalogueLoaded',projectId,framework,requestId,...data});};
+        try{
+          requireOpened();
+          const workspace=getWorkspace()?.uri.fsPath,frameworks=await sdlcCatalog.designFrameworks(workspace);
+          const selected=frameworks.find(item=>item.id===framework);
+          if(!selected)throw Error('Framework is not available in the activated GitHub catalog. Pull the catalog first.');
+          const [catalog,snapshot,palette]=await Promise.all([sdlcCatalog.designComponentCatalog(workspace,framework),sdlcCatalog.activeRoot(workspace),sdlcCatalog.designColorPalette(workspace,framework)]);
+          await respond({label:selected.label,catalog,source:{repository:snapshot.repository,ref:snapshot.ref,sha:snapshot.sha,version:snapshot.version,kitVersion:selected.kitVersion},palette});
+        }catch(error){await respond({error:String(error.message||error).slice(0,300)});}
         break;
       }
       case 'uxPrototypeOpenBrowser':{

@@ -65,13 +65,15 @@ test('framework dropdown selection save keeps its full options, and stale SHA ca
  assert.match(ui,/renderUxFrameworkAvailability\(m\)/);
  assert.match(ui,/uxFrameworkCatalogChanged/);
 });
-test('catalogue style guide opens embedded in work view without creating a VS Code tab or running downloaded code',()=>{
+test('catalogue style guide opens in a modal within the work view without creating a VS Code tab or running downloaded code',()=>{
  const handler=host.slice(host.indexOf("case 'uxFrameworkOpenDocs':{"),host.indexOf("case 'uxPrototypeOpenBrowser':{"));
  assert.match(handler,/uxFrameworkCatalogueLoaded/);
  assert.doesNotMatch(handler,/createWebviewPanel|executeCommand|openExternal|enableScripts/);
  assert.match(host,/id="uxFrameworkRightPane"/);
  assert.match(host,/id="uxGuideSearch"/);
- assert.match(css,/#workView #uxDesignWorkspace\.ux-guide-open/);
+ assert.match(css,/#workView #uxFrameworkRightPane::backdrop/);
+ assert.match(ui,/dialog\.showModal\(\)/);
+ assert.match(ui,/openUxFrameworkGuide\(selected\)/);
  assert.match(ui,/function renderUxFrameworkGuide/);
  assert.match(ui,/function uxGuideDraw/);
  assert.match(ui,/function uxGuidePreview/);

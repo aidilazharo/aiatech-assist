@@ -682,10 +682,9 @@ button:focus-visible{outline:2px solid var(--vscode-focusBorder,#649ed2);outline
 @media(max-width:640px){#workView .ux-design-reference-row .ux-framework-picker{max-width:100%}}
 
 /* v0.2.41: embedded, safe visual framework style guide in the ATGV right pane. */
-#workView #uxDesignWorkspace.ux-guide-open{display:grid!important;grid-template-columns:minmax(360px,1fr) minmax(390px,48%);gap:14px;align-items:start}
-#workView #uxDesignWorkspace.ux-guide-open #uxDesignBuilder{min-width:0}
-#workView #uxFrameworkRightPane{position:sticky;top:12px;min-width:0;max-height:calc(100vh - 90px);overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--atgv-line);border-radius:11px;background:#f8f9fb;color:#222b36;padding:20px;box-sizing:border-box;box-shadow:0 8px 28px #0003;--ux-guide-primary:#d31145}
-#workView #uxFrameworkRightPane.hidden{display:none!important}
+#workView #uxFrameworkRightPane{position:fixed;inset:0;margin:auto;width:min(1100px,calc(100vw - 32px));min-width:0;max-height:calc(100vh - 32px);overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--atgv-line);border-radius:11px;background:#f8f9fb;color:#222b36;padding:20px;box-sizing:border-box;box-shadow:0 8px 28px #0003;--ux-guide-primary:#d31145}
+#workView #uxFrameworkRightPane:not([open]){display:none!important}
+#workView #uxFrameworkRightPane::backdrop{background:rgba(0,0,0,.65)}
 #workView #uxFrameworkRightPane .ux-guide-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;border-bottom:1px solid #dde3e9;padding-bottom:12px}
 #workView #uxFrameworkRightPane h3{font-size:21px;margin:5px 0;color:#1b2632}
 #workView #uxFrameworkRightPane .ux-guide-eyebrow{font-size:10px;letter-spacing:1px;font-weight:700;color:#586474}
