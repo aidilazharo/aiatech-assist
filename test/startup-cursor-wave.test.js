@@ -14,21 +14,29 @@ function fixture(reduced=false){
  let next=0,now=0,visible=true;
  const media={matches:reduced,addEventListener(type,fn){events['motion:'+type]=fn;}};
  const ctx={setTransform(){},clearRect(){draws.push([]);},createLinearGradient(){return {addColorStop(){}};},beginPath(){},moveTo(x,y){draws.at(-1).push([x,y]);},lineTo(x,y){draws.at(-1).push([x,y]);},stroke(){}};
- const canvas={style:{},isConnected:true,width:0,height:0,setAttribute(k,v){this[k]=v;},getContext(){return ctx;},getClientRects(){return visible?[{}]:[];},getBoundingClientRect(){return {left:0,top:0,width:600,height:64};}};
+ const canvas={style:{},isConnected:true,width:0,height:0,setAttribute(k,v){this[k]=v;},getContext(){return ctx;},getClientRects(){return visible?[{}]:[];},getBoundingClientRect(){return {left:0,top:0,width:300,height:300};}};
  nodes.gateView={getBoundingClientRect(){return {left:0,top:0,width:600,height:300};},addEventListener(type,fn){events[type]=fn;}};
- nodes.startupPrerequisiteDetails={};
- nodes.startupComputerCard={insertBefore(node,ref){assert.equal(ref,nodes.startupPrerequisiteDetails);nodes[node.id]=node;}};
+ const summary={classList:{add(name){this.name=name;}},prepend(node){nodes[node.id]=node;}};
+ nodes.startupPrerequisiteDetails={querySelector(tag){assert.equal(tag,'summary');return summary;}};
+ nodes.startupComputerCard={};
  const document={hidden:false,getElementById:id=>nodes[id],createElement:()=>canvas,addEventListener(type,fn){events[type]=fn;}};
  const window={devicePixelRatio:2,matchMedia:()=>media,addEventListener(type,fn){events[type]=fn;}};
  vm.runInNewContext(script,{document,window,requestAnimationFrame(fn){frames.set(++next,fn);return next;},cancelAnimationFrame(id){frames.delete(id);}});
- return {canvas,events,frames,draws,media,hide(){visible=false;},step(){const queued=[...frames.values()];frames.clear();now+=16;queued.forEach(fn=>fn(now));}};
+ return {canvas,summary,events,frames,draws,media,hide(){visible=false;},step(){const queued=[...frames.values()];frames.clear();now+=16;queued.forEach(fn=>fn(now));}};
 }
 test('startup wave responds to pointer and settles without an endless animation loop',()=>{
  const f=fixture();
  assert.equal(f.canvas.id,'startupCursorWave');
  assert.equal(f.canvas['aria-hidden'],'true');
  assert.equal(f.canvas.style.pointerEvents,'none');
- assert.equal(f.canvas.width,1200);
+ assert.equal(f.canvas.width,600);
+ assert.equal(f.canvas.height,600);
+ assert.equal(f.summary.classList.name,'atgv-startup-circular-wave');
+ assert.equal(f.canvas.style.position,'absolute');
+ const points=f.draws.at(-1);
+ assert.ok(Math.hypot(points[0][0]-points[160][0],points[0][1]-points[160][1])<.001,'first strand forms a closed ring');
+ assert.ok(points.every(([x,y])=>x>=0&&x<=300&&y>=0&&y<=300),'ring stays inside the canvas');
+ assert.ok(points.every(([x,y])=>Math.hypot(x-150,y-150)>110),'center remains clear for live status');
  const initial=JSON.stringify(f.draws.at(-1));
  f.events.pointermove({clientX:540,clientY:240,pointerType:'mouse'});
  assert.equal(f.frames.size,1);
