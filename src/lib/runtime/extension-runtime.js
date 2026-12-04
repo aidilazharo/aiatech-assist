@@ -7107,7 +7107,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   designSystemGuide+=prototypeSourceGuide;
   await progress('plan',fallback?'AI-generated design fallback: using the BR, existing application and available references. No tests or builds will run.':`Preview Draft: loaded ${design.count} approved UI/UX handoff(s), ${design.screens} screen(s) and ${design.framework||'the approved design system'}. No tests or builds will run.`,{designHandoff:design.revisions,designFramework:design.framework,previewOnly:true});
   const previewCheckpointKey='developer.previewCheckpoint.'+projectId+'.'+brId;
-  const previewIdentity=atgvJobHash({projectId,brId,revision:br.approvedRevision,approvalSha:approval.sha,account:self?.accountId,repository:run.repositorySource,design:designSource.fingerprint,publication,initial,preDevelopment,worktree:run.worktree});
+  const previewIdentity=atgvJobHash({projectId,brId,revision:br.approvedRevision,approvalSha:approval.sha,account:self?.accountId,repository:run.repositorySource,design:designSource.fingerprint,publication,initial,preDevelopment,worktree:run.worktree,preDevelopmentIntegrationVersion:preDevelopment?2:undefined});
   const savedPreview=context.workspaceState.get(previewCheckpointKey);
   const resumePreview=savedPreview?.identity===previewIdentity&&(!rerun||savedPreview.status!=='complete');
   if(resumePreview){
@@ -7127,7 +7127,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
    const scanner=require('../../developer-initial-source-scan');
    initialScan=await scanner.previewContext(run.worktree,{
     sha:run.baseSha,check,requiredPaths:frontendTargets.entryFiles,
-    candidatePaths:source.previews.map(file=>file.path),
+    candidatePaths:[...new Set([...source.files.filter(name=>/(?:^|\/)(?:routes?|router|nav-items|navigation|sidebar|app-shell|layout)\.[cm]?[jt]sx?$/i.test(name)),...source.previews.map(file=>file.path)])],
     read:name=>draft.recoverySource(run.worktree,name)
    });
    await progress('plan','Pre-development: '+initialScan.scanned+' essential full-source files loaded; repository indexing deferred until after browser preview.');
@@ -7165,7 +7165,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
    const focused=!fallback&&attempt>0&&focusNext&&rejectedFiles.length>0&&frontendRoots.length>0&&frontendTargets.entryFiles.length>0;
    const contextSource=initialScan?.context||currentSource.previews;
    if(focused)await progress('code',pendingComplement?'Retrying complementary API/persistence implementation from the preserved frontend candidate.':'Targeted frontend repair: '+frontendTargets.entryFiles.join(', '));
-   const prompt=(fallback?draft.fallbackPrompt({brId,revision:br.approvedRevision,brText:brWorkflow.asMarkdown(br),stackId:project.techStackId,source:currentSource,designSystemGuide,retryLog:designFailure,rejectedFiles,frontendRoots}):focused?draft.frontendRepairPrompt({brId,brText:brWorkflow.asMarkdown(br),handoff,targets:frontendTargets,context:contextSource,candidate:rejectedFiles,feedback:designFailure,designSystemGuide}):draft.draftPrompt({brId,revision:br.approvedRevision,brText:brWorkflow.asMarkdown(br),stackId:project.techStackId,source:currentSource,approvedDesignHandoff:handoff,designSystemGuide,retryLog:designFailure,rejectedFiles,frontendRoots})+'\n'+designSource.guide+'\nFINAL SOURCE OUTPUT CONTRACT: '+draft.MANIFEST_CONTRACT)+(initialScan?'\nPROJECT SOURCE ANALYSIS (BR-targeted AI summaries and local candidate paths; not exhaustive AI review): '+JSON.stringify(initialScan.findings)+'\nFULL EXISTING FILES AVAILABLE FOR UPDATE: '+JSON.stringify(initialScan.context)+'\nModify only existing files supplied in full, or add new files when required. Preserve all unrelated project code.':'')+(approvedUiFiles.length?sharedUi.guidance(handoff):'');
+   const prompt=(fallback?draft.fallbackPrompt({brId,revision:br.approvedRevision,brText:brWorkflow.asMarkdown(br),stackId:project.techStackId,source:currentSource,designSystemGuide,retryLog:designFailure,rejectedFiles,frontendRoots}):focused?draft.frontendRepairPrompt({brId,brText:brWorkflow.asMarkdown(br),handoff,targets:frontendTargets,context:contextSource,candidate:rejectedFiles,feedback:designFailure,designSystemGuide}):draft.draftPrompt({brId,revision:br.approvedRevision,brText:brWorkflow.asMarkdown(br),stackId:project.techStackId,source:currentSource,approvedDesignHandoff:handoff,designSystemGuide,retryLog:designFailure,rejectedFiles,frontendRoots})+'\n'+designSource.guide+'\nFINAL SOURCE OUTPUT CONTRACT: '+draft.MANIFEST_CONTRACT)+(initialScan?'\nPROJECT SOURCE ANALYSIS (BR-targeted AI summaries and local candidate paths; not exhaustive AI review): '+JSON.stringify(initialScan.findings)+'\nFULL EXISTING FILES AVAILABLE FOR UPDATE: '+JSON.stringify(initialScan.context)+'\nModify only existing files supplied in full, or add new files when required. Preserve all unrelated project code.':'')+(approvedUiFiles.length?sharedUi.guidance(handoff):'')+(preDevelopment?draft.PREDEVELOPMENT_IMPLEMENTATION_RULE:'');
    let raw='',manifest,hasComplement=!focused||candidateHasComplement;
    try{
     raw=focused&&pendingComplement?JSON.stringify({summary:'Preserved guarded frontend candidate',files:rejectedFiles}):await requestDeveloperAI(attemptModel,prompt,850000,{...recoveryOptions,json:true,signal:abort.signal,diagnosticRole:'software-developer',diagnostics:true});check();
@@ -7231,9 +7231,10 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
    try{
     const written=await developerBR.writeGenerated(run.worktree,manifest.files);
     if(preDevelopment){
-     // Design parity is advisory for the untested sandbox; formal TDD/delivery still enforces it.
-     try{review=await draft.inspectRealPreview(run.worktree,handoff);}catch(error){review={passed:false,issues:[String(error.message||error)]};}
-     if(!review.passed||review.skipped){run.previewWarnings=[...(run.previewWarnings||[]),String(review.issues?.join('; ')||review.reason||'Design inspection not verified.').slice(0,900)];await progress('code','Pre-development design review warning (not a gate): '+run.previewWarnings.at(-1).slice(0,350));}
+     // Require actual BR source integration, not design parity or executed tests.
+     review=await draft.inspectPreDevelopment(run.worktree,handoff,{files:manifest.files,before,frontendRoots,check});
+     if(!review.passed||review.skipped)throw Error(review.issues?.join('; ')||'BR source integration is incomplete.');
+     if(review.warning)run.previewWarnings=[...(run.previewWarnings||[]),review.warning];
     }else{
      review=await draft.inspectRealPreview(run.worktree,handoff);
      if(!review.passed||review.skipped)throw Error(review.issues?.join('; ')||review.reason||'Approved UI/UX application inspection was skipped.');
@@ -7241,7 +7242,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
     run.files=[...new Set([...approvedUiFiles,...written])];run.summary=String(manifest.summary||(fallback?'Draft generated using AI design from the BR.':'Draft generated from approved UI/UX design.')).slice(0,900);
     run.designHandoff=design.revisions;run.designFramework=design.framework;
     designVerified=true;
-    await progress('code',preDevelopment?'Application source generated. Design review is advisory; preview remains untested.':`Approved UI/UX structure inspected in the runnable application (${review.filesChecked} source files). Preview remains untested.`,{designHandoff:design.revisions,designFramework:design.framework,previewOnly:true});
+    await progress('code',preDevelopment?'BR application source integrated. No tests or production build executed; preview remains untested.':`Approved UI/UX structure inspected in the runnable application (${review.filesChecked} source files). Preview remains untested.`,{designHandoff:design.revisions,designFramework:design.framework,previewOnly:true});
     break;
    }catch(error){
     await developerTdd.restoreChanges(before); // rejected design cannot become a runnable preview

@@ -29,3 +29,13 @@ test('Pre-development opens preview before optional full local index and does no
  assert.match(flow,/Post-preview indexing deferred; running preview retained/);
  assert.match(flow,/assertInspected\(manifest.files,initialScan\)/);
 });
+
+test('pre-development requires BR source integration before server launch without executing tests',()=>{
+ const flow=host.slice(host.indexOf('async function runDeveloperDraftPreview('),host.indexOf('async function runDeveloperBrAutomation('));
+ assert.match(flow,/review=await draft\.inspectPreDevelopment\(run\.worktree,handoff,\{files:manifest\.files,before,frontendRoots,check\}\)/);
+ assert.match(flow,/if\(!review\.passed\|\|review\.skipped\)throw Error/);
+ assert.match(flow,/preDevelopmentIntegrationVersion:preDevelopment\?2:undefined/);
+ assert.match(flow,/PREDEVELOPMENT_IMPLEMENTATION_RULE/);
+ assert.ok(flow.indexOf('review=await draft.inspectPreDevelopment')<flow.lastIndexOf('await launchUntestedDraftServer'));
+ assert.doesNotMatch(flow,/Pre-development design review warning \(not a gate\)/);
+});

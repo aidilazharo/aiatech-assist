@@ -28,6 +28,13 @@ async function inspectReact(root,approvedDesignHandoff){
  const react=!!(pkg.dependencies?.react||pkg.devDependencies?.react);
  if(!react)return {passed:true,skipped:true,issues:[],designCount:designs.length,reason:'Non-React project: framework-specific runtime validation required'};
  const sources=[];
+ // Inspect actual entry files first, independently of the bounded traversal.
+ for(const relative of mainCandidates){
+  const file=path.join(root,relative),parent=await fs.lstat(path.join(root,'src')).catch(()=>null);
+  if(!parent?.isDirectory()||parent.isSymbolicLink())break;
+  const stat=await fs.lstat(file).catch(()=>null);
+  if(stat?.isFile()&&!stat.isSymbolicLink()&&stat.nlink===1&&stat.size<=200000)sources.push({path:relative,content:await fs.readFile(file,'utf8')});
+ }
  async function walk(base,prefix=''){
   const entries=await fs.readdir(base,{withFileTypes:true}).catch(e=>e.code==='ENOENT'?[]:Promise.reject(e));
   for(const entry of entries){
@@ -36,7 +43,7 @@ async function inspectReact(root,approvedDesignHandoff){
    if(entry.isDirectory()){
     if(relative.split('/').length<=6)await walk(path.join(base,entry.name),relative);
    }else if(entry.isFile()&&realSource('src/'+relative)){
-    if(sources.length>=150)continue;
+    if(sources.length>=150||sources.some(file=>file.path==='src/'+relative))continue;
     const full=path.join(base,entry.name),stat=await fs.stat(full);
     if(stat.size<=200000)sources.push({path:'src/'+relative,content:await fs.readFile(full,'utf8')});
    }

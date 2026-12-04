@@ -180,6 +180,68 @@ async function inspectRealPreview(worktree,handoff){
   problems.push('Approved AIA QI design system is not referenced by the application components or styles.');
  return {...result,passed:problems.length===0,skipped:false,issues:problems,screenNamesChecked:names.length,inspectedPaths,missingScreens:missing};
 }
+// Source integration guard, not TDD, browser testing or visual approval.
+// Follow static imports from the real browser entry so disconnected new files
+// are not counted as a successful BR implementation.
+async function inspectPreDevelopment(worktree,handoff,{files=[],before=[],frontendRoots=[],check=()=>{}}={}){
+ const fs=require('node:fs/promises'),path=require('node:path'),pipeline=require('./developer-br-pipeline');
+ const base=await fs.realpath(worktree),prior=new Map(before.map(row=>[row.relative,row]));
+ const changed=files.filter(file=>!prior.get(file.path)?.exists||prior.get(file.path).content!==file.content);
+ const executable=changed.filter(file=>/\.(?:[cm]?[jt]sx?|vue|svelte|py|cs|java|go|php|rb|rs|kt|swift|sql|html)$/i.test(file.path)&&!/(?:^|\/)(?:atgv-design|atgv-approved|docs?|examples?|fixtures?)(?:\/|$)/i.test(file.path));
+ if(!executable.length)return {passed:false,issues:['No actual BR application code changed. Implement the BR rather than returning unchanged files, documentation or a standalone prototype.'],missingScreens:[]};
+ const names=[...new Set((handoff||[]).flatMap(item=>(item.screens||[]).map(row=>String(row.name||'').trim()).filter(Boolean)))];
+ if(!frontendRoots.length){
+  // Non-React frameworks need framework-specific reachability checks. Use the
+  // existing conservative source inspection when an approved UI exists.
+  if(names.length)return inspectRealPreview(worktree,handoff);
+  return {passed:true,issues:[],missingScreens:[],filesChecked:executable.length,warning:'Framework-specific route integration not established by static inspection.'};
+ }
+ const problems=[],missing=[],reachable=new Map(),screenSource=[];
+ async function read(relative){
+  try{if(pipeline.safeRelative(relative)!==relative)return null;}catch{return null;}
+  let full=base;
+  for(const [i,part] of relative.split('/').entries()){
+   full=path.join(full,part);const st=await fs.lstat(full).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
+   if(!st||st.isSymbolicLink()||(i<relative.split('/').length-1?!st.isDirectory():!st.isFile()||st.nlink!==1||st.size>200000))return null;
+  }
+  const content=await fs.readFile(full,'utf8');
+  return content.includes('\u0000')||content.includes('\ufffd')?null:content;
+ }
+ const clean=content=>content.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm,' ');
+ const ext=['.tsx','.ts','.jsx','.js','.mts','.mjs','.cts','.cjs','.vue','.svelte','.json'];
+ for(const root of frontendRoots){
+  check();const prefix=root?root+'/':'',html=await read(prefix+'index.html');
+  const declared=[...(html||'').matchAll(/<script\b[^>]*\bsrc\s*=\s*['"]([^'"]+)['"]/gi)].map(m=>m[1].replace(/^\.?\//,'')).filter(x=>/^src\/[\w./-]+\.[cm]?[jt]sx?$/.test(x));
+  const entryNames=[...new Set([...declared,'src/main.tsx','src/main.jsx','src/main.ts','src/main.js','src/index.tsx','src/index.jsx','src/index.ts','src/index.js'])];
+  let entry=null;
+  for(const name of entryNames){const source=await read(prefix+name);if(source!==null){entry={path:prefix+name,content:source};break;}}
+  if(!entry){problems.push('Actual browser entry not found in '+(root||'.')+'; repair the existing frontend, not a parallel application.');continue;}
+  const queue=[entry],attempted=new Set([entry.path]),rootSources=[];
+  for(let cursor=0;cursor<queue.length&&cursor<2500;cursor++){
+   check();const file=queue[cursor];reachable.set(file.path,file.content);
+   rootSources.push({path:file.path.slice(prefix.length),content:file.content});
+   const code=clean(file.content);
+   if(!/\.json$/i.test(file.path))screenSource.push(code);
+   for(const m of code.matchAll(/(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)['"](\.[^'"]+|@\/[^'"]+)['"]/g)){
+    const spec=m[1],target=spec.startsWith('@/')?prefix+'src/'+spec.slice(2):path.posix.normalize(path.posix.join(path.posix.dirname(file.path),spec));
+    if(!target.startsWith(prefix+'src/')||target.includes('/../'))continue;
+    const bare=target.replace(/\.[cm]?[jt]sx?$/,'');
+    for(const candidate of [...new Set([target,...ext.map(x=>bare+x),...ext.map(x=>target+'/index'+x)])]){
+     if(attempted.has(candidate))continue;attempted.add(candidate);
+     const content=await read(candidate);if(content!==null){queue.push({path:candidate,content});break;}
+    }
+   }
+  }
+  if(queue.length>2500)problems.push('Frontend import graph exceeded the bounded source integration limit.');
+  const approved=await require('./developer-approved-ui').inspect(path.join(base,root),handoff,rootSources);
+  problems.push(...approved.issues);
+ }
+ const frontendChanges=executable.filter(file=>frontendRoots.some(root=>file.path.startsWith((root?root+'/':'')+'src/')));
+ if((names.length||frontendChanges.length)&&!frontendChanges.some(file=>reachable.has(file.path)))problems.push('BR frontend changes are not connected to the actual running application. Register the feature in its existing routes and navigation; do not return a disconnected module.');
+ for(const name of names)if(!screenRepresented(name,screenSource)){missing.push(name);problems.push('Approved BR screen "'+name.slice(0,100)+'" is missing from the reachable frontend source. Wire it into the real app routes/navigation.');}
+ return {passed:!problems.length,skipped:false,issues:problems,missingScreens:missing,filesChecked:reachable.size,changedFiles:executable.map(file=>file.path)};
+}
+const PREDEVELOPMENT_IMPLEMENTATION_RULE='\nPRE-DEVELOPMENT IMPLEMENTATION CONTRACT: Develop the complete selected BR, not just the UI prototype, an existing home page, an unchanged source manifest, or a server launch. Implement required frontend, backend and persistence source in the actual application. For new screens, register real reachable routes and appropriate navigation links in the existing shell, with existing permissions and API contracts preserved. For changes to existing screens, integrate there rather than creating a redundant menu. Read existing route and navigation modules before replacing them. Mock runtime is not evidence of real backend implementation. Do not generate, edit or run tests or a production build. Return changed application source only. A source integration check is not proof that acceptance criteria pass.';
 function status(run){return {previewOnly:true,checksPassed:false,productionReady:false,deliveryApproved:false,worktree:run?.worktree||'',status:'untested-preview'};}
 
 const stringSchema={type:'string'};
@@ -287,4 +349,4 @@ async function recoverySource(worktree,name,{scan,git=require('./developer-br-pi
  return content;
 }
 
-module.exports={resolvePreviewHandoff,fallbackPrompt,publicationIdentity,assertPublicationIdentity,recoverySource,MANIFEST_SCHEMA,PLAN_SCHEMA,manifestMode,recoverSourceManifest,allowed,requireAllowed,requireApprovedHandoff,draftPrompt,inspectRealPreview,status,manifestFeedback,MANIFEST_CONTRACT,frontendTargets,mergeCandidate,isFrontendFile,frontendRepairPrompt,complementaryPrompt};
+module.exports={inspectPreDevelopment,PREDEVELOPMENT_IMPLEMENTATION_RULE,resolvePreviewHandoff,fallbackPrompt,publicationIdentity,assertPublicationIdentity,recoverySource,MANIFEST_SCHEMA,PLAN_SCHEMA,manifestMode,recoverSourceManifest,allowed,requireAllowed,requireApprovedHandoff,draftPrompt,inspectRealPreview,status,manifestFeedback,MANIFEST_CONTRACT,frontendTargets,mergeCandidate,isFrontendFile,frontendRepairPrompt,complementaryPrompt};
