@@ -4673,6 +4673,7 @@ ${row.message||''}`).join('\n\n')||info.lastError||'No repair attempts recorded.
   if(msg.preDevelopment===true){developerBrPreMode=true;developerBrPreAttempted=true;}
   if(msg.initial===true)developerBrInitial=true;
   if(msg.stage==='initial-ready'||msg.stage==='complete'&&msg.initial===true)developerBrInitialReady=true;
+  if(msg.stage==='partial'){developerBrPreviewVerified=false;developerBrDraftReady=false;}
   if(msg.stage==='complete'&&msg.initial===true&&msg.previewOnly===true&&msg.previewUrl)developerBrPreviewVerified=true;
  if(developerBrPreviewOnly){
    // Backend preview events track real work without pretending TDD gates ran.

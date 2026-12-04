@@ -7146,7 +7146,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   const resumePreview=savedPreview?.identity===previewIdentity&&savedPreview.result?.brFrontendReady!==false&&(!rerun||savedPreview.status!=='complete');
   if(resumePreview){
    await developerTdd.verifyCheckpoint(run.worktree,savedPreview.checkpoint);
-   Object.assign(run,savedPreview.result);
+   Object.assign(run,savedPreview.result);run.checkpoint=savedPreview.checkpoint;
    run.previewSourceReady=true;
    await progress('code','Resuming verified generated source checkpoint. Skipping completed AI analysis and code generation.',{files:run.files,worktree:run.worktree});
   }else{
@@ -7314,7 +7314,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   }
   if(!designVerified)throw Error((preDevelopment?'Pre-development could not generate valid integrated BR application source after three guarded attempts. ':'Preview Draft could not generate a valid implementation of the linked approved UI/UX design after three guarded attempts; no generic preview was opened. ')+designFailure.slice(0,600));
   if(initialScan)run.initialSourceScan={tracked:initialScan.paths.length,scanned:initialScan.scanned,oversized:initialScan.skipped.length,previewFirst:!!initialScan.previewFirst};
-  const sourceCheckpoint=await developerTdd.captureCheckpoint(run.worktree,run.files);
+  const sourceCheckpoint=await developerTdd.captureCheckpoint(run.worktree,run.files);run.checkpoint=sourceCheckpoint;
   await context.workspaceState.update(previewCheckpointKey,{identity:previewIdentity,status:'source-ready',checkpoint:sourceCheckpoint,result:{files:run.files,summary:run.summary,designHandoff:run.designHandoff,designFramework:run.designFramework,designSourceFingerprint:run.designSourceFingerprint,previewWarnings:run.previewWarnings||[],initialSourceScan:run.initialSourceScan,brPreviewRoute:run.brPreviewRoute,brFrontendReady:run.brFrontendReady,brMockPriorRoutes:run.brMockPriorRoutes,brMockContract:run.brMockContract,brMockScope:run.brMockScope}});
   run.previewSourceReady=true;
   }
@@ -11593,7 +11593,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const repo=await developerGit.repository(prior.worktree);
         if(repo.root!==await fs.realpath(prior.worktree)||repo.branch!==prior.branch)throw Error('The generated BR worktree or branch changed. Review it before retrying.');
         if(prior.initial){await developerTdd.verifyCheckpoint(prior.worktree,prior.checkpoint);const token=await getAtlassianToken(activeProject),cfg=effectiveConfig(activeProject);if(!token)throw Error('Connect Jira before running initial development.');const self=await requestJson(`${baseAtlassian(cfg)}/rest/api/3/myself`,{token,basicEmail:String(cfg.get('jira.email')||'').trim()});await require('../../br-ownership').verifyOwner({register:await currentPublishedRoleRegister(projectId),brId:prior.brId,projectKey:validProjectKey(cfg.get('jira.projectKey')),accountId:self?.accountId,readIssue:key=>jiraReadIssue(cfg,token,key)});}
-        if(prior.preDevelopment&&prior.partialPreview){const outcome=await runDeveloperDraftPreview(prior.brId,{initial:true,preDevelopment:true,rerun:false});if(outcome?.error)atgvJobError=outcome.error;break;}
+        if(prior.preDevelopment&&(prior.partialPreview||prior.previewSourceReady&&(!prior.brMockContract||prior.brFrontendReady===false))){const outcome=await runDeveloperDraftPreview(prior.brId,{initial:true,preDevelopment:true,rerun:false});if(outcome?.error)atgvJobError=outcome.error;break;}
         const abort=new AbortController(),run={...prior,abort,status:'running',previewUrl:''};
         developerBrRun=run;
         const check=()=>{if(abort.signal.aborted||activeProject?.id!==projectId)throw Error('Stopped: the BR project changed or the user requested stop.');};

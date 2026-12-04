@@ -20,7 +20,7 @@ function normalize(value){
    const def=typeof entry==='string'?{type:entry}:entry;
    if(!def||typeof def!=='object'||Array.isArray(def)){fields[key]=def;continue;}
    const type=def.type==='integer'?'number':['uuid','date','date-time'].includes(def.type)?'string':def.type;
-   fields[key]={...def,type,required:typeof def.required==='boolean'?def.required:required.includes(key),default:Object.hasOwn(def,'default')?def.default:null};
+   fields[key]={...def,type,required:Object.hasOwn(def,'required')?def.required:required.includes(key),default:Object.hasOwn(def,'default')?def.default:null};
   }
   return {...r,fields,seed:Array.isArray(r.seed)?r.seed.map(row=>{
    if(!row||typeof row!=='object'||Array.isArray(row)||!Object.hasOwn(row,r.idField))return row;
