@@ -3721,3 +3721,7 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 .gate-search-footer .atgv-unified-log-control{margin-right:auto}
 #baDocumentGroupsSection .atgv-unified-log-control,#uxDesignWorkspace .atgv-unified-log-control,#workView .architect-simple-fields .atgv-unified-log-control,#workView .developer-br-output-tabs .atgv-unified-log-control{margin-left:auto}
 #workView .developer-br-output-tabs .atgv-unified-log-control .developer-br-download-diagnostics{margin-left:0!important}
+
+/* Flat startup wizard: one outer surface, without nested card borders or backgrounds. */
+#startupSetup>#startupComputerCard,#startupSetup>#startupConnectionForm{background:transparent;border:0;border-radius:0;box-shadow:none;padding:0}
+#startupSetup #startupComputerCard>.atgv-startup-section-title{justify-content:flex-end;margin:0}
