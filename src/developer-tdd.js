@@ -763,7 +763,7 @@ async function lastCompletedRecord(base,projectId,brId,beforeRevision){
 async function captureCheckpoint(worktree,files){
  const root=await fs.realpath(worktree),hashes={};
  const unique=[...new Set((files||[]).filter(Boolean).map(x=>pipeline.safeRelative(x)))];
- if(unique.length>400)throw Error('TDD checkpoint has too many source files.');
+ if(unique.length>2000)throw Error('TDD checkpoint has too many source files.');
  for(const relative of unique){
   const full=path.join(root,relative),stat=await fs.lstat(full).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
   if(!stat||!stat.isFile()||stat.isSymbolicLink()||stat.size>700000)throw Error('TDD checkpoint source file is absent, unsafe or oversized: '+relative);
@@ -779,7 +779,7 @@ async function captureCheckpoint(worktree,files){
 async function verifyCheckpoint(worktree,checkpoint){
  if(!checkpoint||!checkpoint.files||typeof checkpoint.files!=='object')throw Error('No verified source checkpoint is available; a clean development run is required.');
  const entries=Object.entries(checkpoint.files);
- if(!entries.length||entries.length>400)throw Error('Invalid TDD recovery checkpoint.');
+ if(!entries.length||entries.length>2000)throw Error('Invalid TDD recovery checkpoint.');
  const current=await captureCheckpoint(worktree,entries.map(([name])=>name));
  const different=entries.filter(([name,expected])=>current.files[name]!==expected).map(([name])=>name);
  if(different.length)throw Error('TDD recovery checkpoint changed: '+different.slice(0,7).join(', ')+'. Inspect the worktree; ATGV will not overwrite these changes.');
