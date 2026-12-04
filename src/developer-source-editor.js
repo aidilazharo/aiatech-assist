@@ -37,16 +37,16 @@ async function extensionRoot(root){
  if(pkg.name!=='atgv-aiatech-assist'||pkg.publisher!=='aia-my'||pkg.main!=='./src/extension.js')throw Error('Unexpected ATGV Extension manifest.');
  return root;
 }
-function launchArgs(extension,workspace,entry){
- if(![extension,workspace,entry].every(x=>typeof x==='string'&&path.isAbsolute(x)))throw Error('Development launch paths must be absolute.');
- return ['--new-window','--extensionDevelopmentPath='+extension,'--',workspace,entry];
+function launchArgs(extension,workspace){
+ if(![extension,workspace].every(x=>typeof x==='string'&&path.isAbsolute(x)))throw Error('Development launch paths must be absolute.');
+ return ['--new-window','--extensionDevelopmentPath='+extension,'--',workspace];
 }
-async function launch(vscode,extension,workspace,entry,{execute=run,platform=process.platform,env=process.env}={}){
+async function launch(vscode,extension,workspace,{execute=run,platform=process.platform,env=process.env}={}){
  if(vscode.env.remoteName||vscode.env.uiKind===vscode.UIKind?.Web)throw Error('Extension Development Host requires local desktop VS Code.');
  await extensionRoot(extension);
  const appRoot=vscode.env.appRoot;
  if(!appRoot||!path.isAbsolute(appRoot))throw Error('Cannot locate the installed VS Code CLI.');
- const args=launchArgs(extension,workspace,entry),childEnv={...env};
+ const args=launchArgs(extension,workspace),childEnv={...env};
  delete childEnv.ELECTRON_RUN_AS_NODE;delete childEnv.VSCODE_IPC_HOOK_CLI;delete childEnv.VSCODE_CWD;
  if(platform==='win32'){
   const exe=path.resolve(appRoot,'..','..','Code.exe'),cli=path.join(appRoot,'out','cli.js');
@@ -62,4 +62,11 @@ async function openEditor(vscode,entry){
  await vscode.window.showTextDocument(document,{viewColumn:vscode.ViewColumn.Beside,preview:false,preserveFocus:false});
  return uri;
 }
-module.exports={isDevelopment,sourceEntry,extensionRoot,launchArgs,launch,openEditor};
+async function openFolder(vscode,root){
+ const real=await fs.realpath(root),stat=await fs.lstat(root);
+ if(!stat.isDirectory()||stat.isSymbolicLink()||path.resolve(root)!==real)throw Error('Unsafe source checkout.');
+ const uri=vscode.Uri.file(real);
+ await vscode.commands.executeCommand('vscode.openFolder',uri,{forceNewWindow:true});
+ return uri;
+}
+module.exports={isDevelopment,sourceEntry,extensionRoot,launchArgs,launch,openEditor,openFolder};

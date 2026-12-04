@@ -1137,3 +1137,9 @@ body :is(button[aria-haspopup="listbox"],button[role="combobox"]){align-items:ce
 @media(max-width:650px){
  #baRequirementsOverview #baIndependentResumePanel .ba-document-group-heading{grid-template-columns:minmax(0,1fr) auto 32px 32px;grid-template-areas:"copy view resume delete" "progress progress progress progress";gap:6px}
 }
+
+/* Developer source folder disclosure: hidden children must remain hidden despite shared button/grid rules. */
+#developerSourceTargets[hidden]{display:none!important}
+#developerSourceTargets:not([hidden]){display:grid;gap:2px;min-width:0;padding-inline-start:12px}
+#developerSourceTargets>.nav-item{width:100%;text-align:left}
+#developerSourceToggle>span:last-child{margin-inline-start:auto}

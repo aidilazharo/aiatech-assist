@@ -4,7 +4,7 @@ const source=require('../src/developer-source-editor');
 const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
 test('verified source launch arguments preserve spaced paths without a shell',()=>{
  const root=path.resolve('fixture with spaces');
- assert.deepEqual(source.launchArgs(root,root,path.join(root,'src','extension.js')),['--new-window','--extensionDevelopmentPath='+root,'--',root,path.join(root,'src','extension.js')]);
+ assert.deepEqual(source.launchArgs(root,root),['--new-window','--extensionDevelopmentPath='+root,'--',root]);
  assert.equal(source.isDevelopment({ExtensionMode:{Development:2}},{extensionMode:2}),true);
  assert.equal(source.isDevelopment({ExtensionMode:{Development:2}},{extensionMode:1}),false);
  assert.throws(()=>source.launchArgs('relative',root,root),/absolute/);
@@ -25,7 +25,11 @@ test('Developer source menu and actual development-mode banner are host guarded'
  for(const target of ['extension','library','project'])assert.ok(html.includes('data-developer-source="'+target+'"'));
  assert.match(client,/sourceNav.hidden=!\(workspaceOpened&&canUseLibraryStudio\(\)\)/);
  assert.match(host,/msg.roleId!=='software-developer'/);
- assert.match(host,/developerSourceEditor\.launch\(vscode,extension,workspace,entry\)/);
+ assert.match(host,/developerSourceEditor\.launch\(vscode,extension,workspace\)/);
+ assert.match(host,/developerSourceEditor\.openFolder\(vscode,root\)/);
+ assert.match(html,/id="developerSourceToggle"[^>]*aria-expanded="false"[^>]*aria-controls="developerSourceTargets"/);
+ assert.match(html,/id="developerSourceTargets" hidden/);
+ assert.match(client,/setDeveloperSourceExpanded/);
  assert.match(html,/context.extensionMode===vscode.ExtensionMode.Development/);
  assert.match(html,/EXTENSION DEVELOPMENT/);
 });
@@ -37,4 +41,14 @@ test('live BA progress is green, View BR does not dispatch stop or resume',()=>{
  assert.ok(start>=0&&end>start);const handler=client.slice(start,end);
  assert.match(handler,/navigate\('discovery'\)/);assert.doesNotMatch(handler,/atgvIndependentBRHeaderAction|atgvIndependentBRStop|atgvIndependentBRDispatch\(/);
  assert.match(css,/#baRequirementsOverview #baIndependentResumeProgress::-webkit-progress-value\{background:var\(--atgv-step-green\)/);
+});
+
+test('source folder opens the entire real checkout, never a text document',async t=>{
+ const temp=await fsp.mkdtemp(path.join(os.tmpdir(),'atgv-source-folder-'));t.after(()=>fsp.rm(temp,{recursive:true,force:true}));
+ const root=await fsp.realpath(temp),calls=[];
+ const vscode={Uri:{file:x=>x},commands:{executeCommand:async(...args)=>calls.push(args)}};
+ assert.equal(await source.openFolder(vscode,root),root);
+ assert.deepEqual(calls,[['vscode.openFolder',root,{forceNewWindow:true}]]);
+ const file=path.join(root,'entry.js');await fsp.writeFile(file,'');
+ await assert.rejects(source.openFolder(vscode,file),/Unsafe/);
 });
