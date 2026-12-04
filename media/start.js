@@ -3030,6 +3030,54 @@ function architectStackSelection(project){
  architectStackDraft.stackId='';
  return '';
 }
+
+let architectEvidenceScope='',architectEvidenceRequest=0,architectEvidenceBusy=false,architectEvidenceData=null;
+const architectEvidenceSections=['system','database','api','security','deployment','readiness'];
+function resetArchitectEvidence(project){
+ const scope=activeId+'|'+(project?.techStackPrepared?.sha||'')+'|'+(project?.techStackId||'');
+ if(scope===architectEvidenceScope)return;
+ architectEvidenceScope=scope;architectEvidenceRequest++;architectEvidenceBusy=false;architectEvidenceData=null;
+ $('architectBootstrap').querySelectorAll('details.architect-workspace-section').forEach(node=>{node.open=false;});
+ renderArchitectEvidence();
+}
+function loadArchitectEvidence(force=false){
+ if(!activeId||selectedRole!=='solution-architect'||architectEvidenceBusy||(!force&&architectEvidenceData))return;
+ architectEvidenceBusy=true;renderArchitectEvidence();
+ send('architectArchitectureEvidence',{projectId:activeId,requestId:++architectEvidenceRequest});
+}
+function architectEvidenceText(tag,text,cls=''){const el=document.createElement(tag);el.textContent=String(text||'');if(cls)el.className=cls;return el;}
+function renderArchitectEvidence(){
+ const project=projects.find(p=>p.id===activeId),data=architectEvidenceData;
+ for(const id of architectEvidenceSections){
+  const body=$('architectEvidence-'+id),statusNode=$('architectArchitectureWorkspace').querySelector('[data-architecture-status="'+id+'"]');
+  body.replaceChildren();statusNode.textContent=architectEvidenceBusy?'Scanning…':data?.error?'Unavailable':data?'Source evidence':'Not scanned';
+  if(!data){body.append(architectEvidenceText('p',architectEvidenceBusy?'Inspecting repository revision…':'Expand to inspect the local project repository.','muted'));continue;}
+  if(data.error){body.append(architectEvidenceText('p',data.error,'muted'));}else{
+   body.append(architectEvidenceText('p','Source revision '+data.sha.slice(0,12)+' · '+(data.clean?'Clean checkout':'Local edits excluded')+' · static evidence, not runtime verification','muted'));
+   if(id==='system'&&data.components.length){
+    const graph=document.createElement('div');graph.className='architect-component-map';graph.setAttribute('aria-label','Detected application components; relationships not verified');
+    for(const component of data.components){const node=document.createElement('div');node.append(architectEvidenceText('strong',component.name),architectEvidenceText('small',component.path+' · '+component.role,'muted'));graph.append(node);}body.append(graph);
+    body.append(architectEvidenceText('p','Component inventory only; connections are not inferred.','muted'));
+   }
+   const items=data.sections?.[id]||[];
+   if(items.length){const list=document.createElement('ul');for(const item of items)list.append(architectEvidenceText('li',item));body.append(list);}
+   else body.append(architectEvidenceText('p','No matching evidence detected in the scanned revision. This does not prove absence.','muted'));
+   if(data.truncated)body.append(architectEvidenceText('p','Evidence list is bounded; additional files may exist.','muted'));
+  }
+  const kind={system:'architecture',database:'database',api:'api'}[id];
+  if(kind){
+   const latest=(designState?.designs?.[kind]||[]).at(-1);
+   if(latest){const action=architectEvidenceText('button','View '+(latest.status==='approved'?'approved':'draft')+' design','secondary');action.type='button';action.addEventListener('click',()=>{navigate('planning');if(view==='planning')openDesignPreview(kind,latest.id);});body.append(action);}
+   else{const action=architectEvidenceText('button','Open Solution Designs','secondary');action.type='button';action.addEventListener('click',()=>navigate('planning'));body.append(action);}
+  }
+  if(id==='readiness'&&project){body.append(architectEvidenceText('p','Stack: '+(project.techStackId||'Not selected')+' · '+(approvedArchitectStackId(project)?'Approval recorded':'Approval pending')+'. Runtime, build and integration checks are separate.','muted'));}
+  const refresh=architectEvidenceText('button','Refresh evidence','secondary');refresh.type='button';refresh.disabled=architectEvidenceBusy;refresh.addEventListener('click',()=>loadArchitectEvidence(true));body.append(refresh);
+ }
+}
+for(const panel of $('architectArchitectureWorkspace').querySelectorAll('details.architect-evidence-section'))panel.addEventListener('toggle',()=>{if(panel.open)loadArchitectEvidence();});
+window.addEventListener('atgv:viewchange',()=>{if(view!=='work'||selectedRole!=='solution-architect')$('architectBootstrap').querySelectorAll('details.architect-workspace-section').forEach(node=>{node.open=false;});});
+window.addEventListener('message',event=>{const m=event.data||{};if(m.type!=='architectArchitectureEvidenceResult'||m.projectId!==activeId||m.requestId!==architectEvidenceRequest)return;architectEvidenceBusy=false;architectEvidenceData=m.error?{error:m.error}:m.value;renderArchitectEvidence();});
+
 function refreshArchitectStageClasses(project){
  const stackId=$('architectStackSelect').value,prepared=project?.techStackPrepared,shared=sharedArchitectEvidence(stackId);
  const saved=shared?shared.saved:!!(stackId&&prepared?.stackId===stackId&&project?.techStackId===stackId);
@@ -5404,6 +5452,7 @@ function renderRoleWork(){
   const project=projects.find(p=>p.id===activeId);
   $('architectBootstrap').classList.toggle('hidden',role.id!=='solution-architect');
   if(role.id==='solution-architect'){
+    resetArchitectEvidence(project);
     const picker=$('architectStackSelect');picker.replaceChildren();
     const empty=document.createElement('option');empty.value='';empty.textContent='Select a technology stack';picker.append(empty);
     for(const stack of techStacks){const option=document.createElement('option');option.value=stack.id;option.textContent=stack.name;picker.append(option);}

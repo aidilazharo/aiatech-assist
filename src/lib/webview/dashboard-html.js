@@ -728,8 +728,8 @@ function html(webview,{resumeLibrary=false}={}){
     </section>
     <section id="roleChecklist" class="work-section atgv-retired-work" role="tabpanel" aria-label="Selected role deliverables"><div class="section-title"><div><h2 id="roleChecklistHeading">Delivery checklist</h2><p id="roleChecklistHint" class="muted">Open or create documents, then mark each item complete. Progress is stored locally in this project.</p></div></div>
      <div id="taskList" class="task-list"></div></section>
-    <div id="architectBootstrap" class="hidden"><section class="architect-simple-flow" aria-label="Solution Architect technology stack approval">
-      <div class="architect-simple-top">
+    <div id="architectBootstrap" class="hidden"><details class="architect-simple-flow architect-workspace-section" aria-label="Solution Architect technology stack approval">
+      <summary class="architect-simple-top">
         <h2>Technology Stack</h2>
         <div class="architect-catalog-tools" aria-label="Technology stack catalog">
           <span id="architectCatalogStatus" class="muted" role="status" aria-live="polite">Checking catalog status…</span>
@@ -737,8 +737,7 @@ function html(webview,{resumeLibrary=false}={}){
           
         </div>
         <span id="architectStackStatusBadge" class="architect-state-chip">Not configured</span>
-        
-      </div>
+      </summary>
       <div class="architect-gated-progress" aria-label="Technology stack process and readiness">
         <div class="architect-gated-stages architect-stepper" role="list" aria-label="Technology stack workflow">
           <span role="listitem" id="architectSaveStage" data-number="1">Save Stack</span>
@@ -781,7 +780,16 @@ function html(webview,{resumeLibrary=false}={}){
       </div>
       <div class="architect-simple-actions"><button type="button" id="architectApproveStack" disabled>Approve for Developers</button><p id="architectApprovalStatus" class="muted" role="status" aria-live="polite"></p></div>
       <p id="architectBootstrapStatus" class="muted" role="status" aria-live="polite"></p>
-    </section></div>
+    </details>
+      <div id="architectArchitectureWorkspace" aria-label="Project architecture evidence">
+        <details class="architect-workspace-section architect-evidence-section" data-architecture-section="system"><summary><strong>System Architecture</strong><span class="architect-evidence-state muted" data-architecture-status="system">Not scanned</span></summary><div class="architect-evidence-body" id="architectEvidence-system"><p class="muted">Expand to inspect project evidence.</p></div></details>
+        <details class="architect-workspace-section architect-evidence-section" data-architecture-section="database"><summary><strong>Database Architecture</strong><span class="architect-evidence-state muted" data-architecture-status="database">Not scanned</span></summary><div class="architect-evidence-body" id="architectEvidence-database"><p class="muted">Expand to inspect project evidence.</p></div></details>
+        <details class="architect-workspace-section architect-evidence-section" data-architecture-section="api"><summary><strong>API &amp; Integration</strong><span class="architect-evidence-state muted" data-architecture-status="api">Not scanned</span></summary><div class="architect-evidence-body" id="architectEvidence-api"><p class="muted">Expand to inspect project evidence.</p></div></details>
+        <details class="architect-workspace-section architect-evidence-section" data-architecture-section="security"><summary><strong>Security Architecture</strong><span class="architect-evidence-state muted" data-architecture-status="security">Not scanned</span></summary><div class="architect-evidence-body" id="architectEvidence-security"><p class="muted">Expand to inspect project evidence.</p></div></details>
+        <details class="architect-workspace-section architect-evidence-section" data-architecture-section="deployment"><summary><strong>Deployment Architecture</strong><span class="architect-evidence-state muted" data-architecture-status="deployment">Not scanned</span></summary><div class="architect-evidence-body" id="architectEvidence-deployment"><p class="muted">Expand to inspect project evidence.</p></div></details>
+        <details class="architect-workspace-section architect-evidence-section" data-architecture-section="readiness"><summary><strong>Technical Readiness</strong><span class="architect-evidence-state muted" data-architecture-status="readiness">Not scanned</span></summary><div class="architect-evidence-body" id="architectEvidence-readiness"><p class="muted">Expand to inspect project evidence.</p></div></details>
+      </div>
+    </div>
     <section id="developerTaskDashboard" class="developer-task-dashboard atgv-role-workspace hidden" aria-label="Developer tasks and implementation delivery">
       <div class="developer-task-heading atgv-role-workspace-heading"><h2>Developer Tasks</h2><div class="developer-task-right"><span id="developerBrProgressCount" class="developer-progress-count" aria-live="polite">0 of 9 steps</span></div></div>
       <section id="developerBrWorkspace" class="developer-br-workspace" aria-label="Business Requirement autonomous development">

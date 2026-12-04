@@ -11233,6 +11233,22 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const safe=require('../../architect-custom-stack').loopbackPreview(endpoint);
         await vscode.env.openExternal(vscode.Uri.parse(safe));break;
       }
+      case 'architectArchitectureEvidence':{
+        const projectId=activeProject?.id,requestId=msg.requestId,epoch=activationEpoch;
+        if(!projectId||msg.projectId!==projectId||!Number.isSafeInteger(requestId)||requestId<1)break;
+        const current=()=>activeProject?.id===projectId&&activationEpoch===epoch;
+        try{
+          requireOpened();const project=await registry.read(projectId),conf=effectiveConfig(activeProject);
+          const root=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{projectRoot:aiRoot(),githubOwner:conf.get('github.owner'),githubRepo:conf.get('github.repo'),allowLocalOrigin:true});
+          const value=await require('../../architect-workspace-evidence').inspect(root,{developerGit});
+          if(current()){
+            const projectRoot=path.dirname(registry.fileFor(projectId));
+            await require('../../project-artifacts').saveArchitectureEvidence(projectRoot,value);
+            if(current())await dashboard?.webview.postMessage({type:'architectArchitectureEvidenceResult',projectId,requestId,value});
+          }
+        }catch(error){if(current())await dashboard?.webview.postMessage({type:'architectArchitectureEvidenceResult',projectId,requestId,error:'Architecture evidence unavailable. Verify the local project checkout and retry.'});report('SA architecture evidence: '+String(error.message||error).slice(0,200));}
+        break;
+      }
       case 'architectSharedStackStatus':{requireOpened();await refreshSharedStackStatus(activeProject.id,{seed:true});break;}
       case 'architectServerStatus':{
         requireOpened();const projectId=activeProject.id,serial=architectServerOperationSerial;

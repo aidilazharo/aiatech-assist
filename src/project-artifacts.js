@@ -189,4 +189,8 @@ async function diagnosticContext(root,projectId,{role='shared',baEvents=[],stack
   JSON.stringify({projectId,role:selectedRole,events,stackErrorSignatures});
 }
 
-module.exports={ensure,indexCanonical,indexHub,locateProject,mirrorJobs,appendDiagnostic,contextDocument,diagnosticContext,roleId,relative};
+async function saveArchitectureEvidence(root,value){
+ if(!/^[a-f0-9]{40}$/.test(String(value?.sha||'')))throw Error('Verified Git revision required.');
+ const base=await ensure(root);return atomic(base,'roles/solution-architect/architecture-'+value.sha+'.json',value);
+}
+module.exports={saveArchitectureEvidence,ensure,indexCanonical,indexHub,locateProject,mirrorJobs,appendDiagnostic,contextDocument,diagnosticContext,roleId,relative};
