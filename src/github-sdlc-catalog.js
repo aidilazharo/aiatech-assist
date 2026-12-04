@@ -41,7 +41,7 @@ function normalizeConfig(input = {}) {
         throw Error('Invalid Library configuration.');
     const repositoryUrl = String(input.repositoryUrl ?? '').trim();
     const parsed = parseRepository(repositoryUrl);
-    const ref = 'main'; // Catalog assets always come from main.
+    const ref = parsed&&require('./lib/updates/aiamalaysia-branches').allowed(parsed.owner+'/'+parsed.repo,input.ref)?input.ref:'main';
     if (!ref || ref.length > 150 || !/^[-a-zA-Z0-9_./]+$/.test(ref) || ref.includes('..') || ref.includes('//') || ref.startsWith('/') || ref.endsWith('/') || ref.endsWith('.lock'))
         throw Error('Invalid catalog branch or release tag.');
     const authentication = String(input.authentication ?? 'github');
@@ -175,11 +175,11 @@ async function remoteInfo(config, token, request = requestJson) {
     const sha = String(commit?.sha || ''), treeSha = String(commit?.commit?.tree?.sha || '');
     if (!/^[a-f0-9]{40}$/.test(sha) || !/^[a-f0-9]{40}$/.test(treeSha))
         throw Error('GitHub returned an invalid catalog commit.');
-    return { route, sha, treeSha, private: !!repo.private, repository: repo.full_name };
+    return { route, sha, treeSha, private: !!repo.private, repository: repo.full_name, ref:normalized.ref, committedAt:commit.commit?.committer?.date||'' };
 }
 // Read both version declarations from the same immutable GitHub commit.
 // Do not trust the branch name alone when comparing an uploaded ZIP.
-async function remoteVersion(config,token,request=requestJson){
+async function remoteVersionAt(config,token,request=requestJson){
     const remote=await remoteInfo(config,token,request);
     const options={token,headers:API_HEADERS};
     async function read(name,limit){
@@ -198,6 +198,17 @@ async function remoteVersion(config,token,request=requestJson){
     if(manifest.schema!==1||manifest.version!==version)
         throw Error('GitHub VERSION and catalog.json version do not match.');
     return {...remote,version};
+}
+// Always compare both approved AIA branches; other origins remain main-only.
+async function remoteVersion(config,token,request=requestJson){
+    const normalized=normalizeConfig(config),parsed=parseRepository(normalized.repositoryUrl);
+    const policy=require('./lib/updates/aiamalaysia-branches');
+    const refs=policy.branches(parsed?.owner+'/'+parsed?.repo);
+    if(refs.length===1)return remoteVersionAt(normalized,token,request);
+    const results=await Promise.allSettled(refs.map(ref=>remoteVersionAt({...normalized,ref},token,request)));
+    const candidates=results.filter(r=>r.status==='fulfilled').map(r=>r.value);
+    if(!candidates.length)throw results[0].reason;
+    return {...policy.newest(candidates),branchWarnings:results.flatMap((r,i)=>r.status==='rejected'?['AIA '+refs[i]+' Library branch unavailable.']:[])};
 }
 async function getTree(config, token, request = requestJson) {
     const remote = await remoteInfo(config, token, request);
@@ -524,7 +535,9 @@ async function inspectGitCheckout(root, expectedRepository) {
     const manifest = inspectManifest(content, paths, yaml ? 'yaml' : 'json');
     const sha = await runCatalogGit(root, ['rev-parse', 'HEAD'], process.env);
     if (!/^[a-f0-9]{40}$/.test(sha)) throw Error('Invalid Git catalog revision.');
-    return { sha, repository: expectedRepository, ref:'main', version: manifest.version,
+    const ref=await runCatalogGit(root, ['branch','--show-current'], process.env);
+    if(!require('./lib/updates/aiamalaysia-branches').allowed(expectedRepository,ref))throw Error('Unexpected Library checkout branch.');
+    return { sha, repository: expectedRepository, ref, version: manifest.version,
         roles: manifest.roles, techStacks: manifest.techStacks, designSystems: manifest.designSystems,
         roleCount: manifest.roles.length, stackCount: manifest.techStacks.length,
         workflows: manifest.workflows, templates: manifest.templates, fileCount: paths.size,
@@ -538,14 +551,14 @@ function sameGitRemote(a, b) {
     return String(a || '').trim().replace(/\.git\/?$/i, '').replace(/\/$/, '').toLowerCase()
         === String(b || '').trim().replace(/\.git\/?$/i, '').replace(/\/$/, '').toLowerCase();
 }
-async function verifiedExistingCatalog(target, remoteUrl, repository, expectedSha, git) {
+async function verifiedExistingCatalog(target, remoteUrl, repository, expectedSha, git, ref='main') {
     const meta = await fs.lstat(target).catch(error => error.code === 'ENOENT' ? null : Promise.reject(error));
     if (!meta) return null;
     if (!meta.isDirectory() || meta.isSymbolicLink()) throw Error('Existing library is not a safe directory. No files were overwritten.');
     const origin = await git(target, ['remote', 'get-url', 'origin']).catch(() => '');
     const branch = await git(target, ['branch', '--show-current']).catch(() => '');
     const sha = await git(target, ['rev-parse', 'HEAD']).catch(() => '');
-    if (!sameGitRemote(origin, remoteUrl) || branch !== 'main' || sha !== expectedSha)
+    if (!sameGitRemote(origin, remoteUrl) || branch !== ref || sha !== expectedSha)
         throw Error('An existing library checkout differs from the validated main-branch clone. No files were overwritten.');
     const dirty = await git(target, ['status', '--porcelain', '--untracked-files=all']);
     if (dirty) throw Error('Existing library has local edits. No files were overwritten.');
@@ -566,7 +579,7 @@ async function promoteStagedGitCatalog(stage, target, remoteUrl, repository, sna
         } catch (error) {
             if (!TRANSIENT_CATALOG_FS_ERRORS.has(error.code)) throw error;
             lastError = error;
-            const already = await verifiedExistingCatalog(target, remoteUrl, repository, snapshot.sha, git);
+            const already = await verifiedExistingCatalog(target, remoteUrl, repository, snapshot.sha, git, snapshot.ref);
             if (already) return { action: 'adopted' };
             if (attempt<5) await pause([125,250,400,600,900][attempt]);
         }
@@ -580,7 +593,7 @@ async function promoteStagedGitCatalog(stage, target, remoteUrl, repository, sna
             createdTarget = true;
         } catch (error) {
             if (error.code !== 'EEXIST') throw error;
-            const already = await verifiedExistingCatalog(target, remoteUrl, repository, snapshot.sha, git);
+            const already = await verifiedExistingCatalog(target, remoteUrl, repository, snapshot.sha, git, snapshot.ref);
             if (already) return { action: 'adopted' };
             throw error;
         }
@@ -597,7 +610,7 @@ async function promoteStagedGitCatalog(stage, target, remoteUrl, repository, sna
                 throw Error('Unsafe staged catalog entry: ' + item.name);
             await copyEntry(path.join(stage, item.name), path.join(target, item.name));
         }
-        const installed = await verifiedExistingCatalog(target, remoteUrl, repository, snapshot.sha, git);
+        const installed = await verifiedExistingCatalog(target, remoteUrl, repository, snapshot.sha, git, snapshot.ref);
         if (!installed || installed.version !== snapshot.version || installed.fileCount !== snapshot.fileCount)
             throw Error('Copied Library failed verification.');
         return { action: 'copied' };
@@ -612,7 +625,7 @@ async function promoteStagedGitCatalog(stage, target, remoteUrl, repository, sna
 // A previous failed Windows promotion leaves a validated .library-clone
 // behind. Reuse only a matching, clean main-branch checkout and fast-forward
 // it before activation. Never delete or adopt unrelated staged directories.
-async function recoverStagedGitCatalog(root, remoteUrl, repository, git) {
+async function recoverStagedGitCatalog(root, remoteUrl, repository, git, ref='main') {
     const entries = (await fs.readdir(root, { withFileTypes:true }))
         .filter(item => item.isDirectory() && /^\.(?:library|sdlc-catalog)-clone-[0-9a-f-]{36}$/i.test(item.name));
     const candidates = [];
@@ -627,10 +640,10 @@ async function recoverStagedGitCatalog(root, remoteUrl, repository, git) {
             const origin = await git(candidate, ['remote', 'get-url', 'origin']);
             const branch = await git(candidate, ['branch', '--show-current']);
             const dirty = await git(candidate, ['status', '--porcelain', '--untracked-files=all']);
-            if (!sameGitRemote(origin, remoteUrl) || branch !== 'main' || dirty) continue;
+            if (!sameGitRemote(origin, remoteUrl) || branch !== ref || dirty) continue;
             // A preserved clone can have an older commit if the remote changed.
             // Require successful fast-forward synchronization before reuse.
-            await git(candidate, ['pull', '--ff-only', 'origin', 'main']);
+            await git(candidate, ['pull', '--ff-only', 'origin', ref]);
             await inspectGitCheckout(candidate, repository);
             return candidate;
         } catch { /* Retain the candidate for manual recovery; try the next. */ }
@@ -641,7 +654,8 @@ async function recoverStagedGitCatalog(root, remoteUrl, repository, git) {
 // preserve the WHOLE checkout (including its .git history and untracked files)
 // before activating a clean verified main. No stash, reset --hard or deletion of
 // the user's checkout is performed. Backups are outside the active catalog.
-async function preserveDirtyGitCatalog({workspace,root,target,remoteUrl,repository,git,token,originalSha,options={},originalRemoteUrl=remoteUrl,sourceSwitch=false}) {
+async function preserveDirtyGitCatalog({workspace,root,target,remoteUrl,repository,git,token,originalSha,options={},originalRemoteUrl=remoteUrl,sourceSwitch=false,originalRef='main'}) {
+    const ref=options.ref||'main';
     const report=async(percent,title,message)=>{
         if(typeof options.onProgress==='function'){
             // A disposed webview must never make an otherwise verified library
@@ -653,19 +667,19 @@ async function preserveDirtyGitCatalog({workspace,root,target,remoteUrl,reposito
     const existingBackupRoot=await fs.lstat(backupRoot).catch(error=>error.code==='ENOENT'?null:Promise.reject(error));
     if(existingBackupRoot&&(!existingBackupRoot.isDirectory()||existingBackupRoot.isSymbolicLink()))
         throw Error('Unsafe catalog-local-backups path. No library changes were made.');
-    const reusedStage=await recoverStagedGitCatalog(root,remoteUrl,repository,git);
+    const reusedStage=await recoverStagedGitCatalog(root,remoteUrl,repository,git,ref);
     const stage=reusedStage||path.join(root,'.library-clone-'+crypto.randomUUID());
     let validated=false,movedOriginal=false,activated=false,backupPath='';
     try{
         await report(54,'Preparing clean library checkout','Downloading and inspecting GitHub main without touching the existing catalog.');
-        if(!reusedStage)await git(root,['clone','--single-branch','--branch','main','--',remoteUrl,stage]);
+        if(!reusedStage)await git(root,['clone','--single-branch','--branch',ref,'--',remoteUrl,stage]);
         const snapshot=await inspectGitCheckout(stage,repository);
         if(options.expectedSha&&snapshot.sha!==options.expectedSha)
             throw Error('GitHub main changed after version verification. No local catalog was moved; check updates again.');
         const origin=await git(stage,['remote','get-url','origin']);
         const branch=await git(stage,['branch','--show-current']);
         const dirty=await git(stage,['status','--porcelain','--untracked-files=all']);
-        if(!sameGitRemote(origin,remoteUrl)||branch!=='main'||dirty)
+        if(!sameGitRemote(origin,remoteUrl)||branch!==ref||dirty)
             throw Error('The new Library checkout did not pass Git origin, main branch or cleanliness checks.');
         validated=true;
         // Recheck the original after the network operation. Never silently
@@ -674,7 +688,7 @@ async function preserveDirtyGitCatalog({workspace,root,target,remoteUrl,reposito
         if(!current.isDirectory()||current.isSymbolicLink())
             throw Error('The original Library folder changed while the new catalog was prepared.');
         if(!sameGitRemote(await git(target,['remote','get-url','origin']),originalRemoteUrl)||
-           await git(target,['branch','--show-current'])!=='main'||
+           await git(target,['branch','--show-current'])!==originalRef||
            await git(target,['rev-parse','HEAD'])!==originalSha)
             throw Error('The original catalog revision or branch changed during download. Retry the update.');
         const status=await git(target,['status','--porcelain','--untracked-files=all']);
@@ -690,7 +704,7 @@ async function preserveDirtyGitCatalog({workspace,root,target,remoteUrl,reposito
         await report(68,'Activating verified library','Installing the clean GitHub main checkout. The original remains in its backup folder.');
         await promoteStagedGitCatalog(stage,target,remoteUrl,repository,snapshot,git,options);
         activated=true;
-        const installed=await verifiedExistingCatalog(target,remoteUrl,repository,snapshot.sha,git);
+        const installed=await verifiedExistingCatalog(target,remoteUrl,repository,snapshot.sha,git,snapshot.ref);
         if(!installed||installed.version!==snapshot.version)
             throw Error('The new Library checkout failed final verification.');
         await writeGitCatalogState(workspace,installed);
@@ -722,6 +736,8 @@ async function preserveDirtyGitCatalog({workspace,root,target,remoteUrl,reposito
     }
 }
 async function syncGitCatalogCheckout(workspace, remoteUrl, repository, token='', options={}) {
+    const ref=options.ref||'main',policy=require('./lib/updates/aiamalaysia-branches');
+    if(!policy.allowed(repository,ref))throw Error('Unapproved Library branch.');
     await migrateLegacyLibraryCheckout(workspace);
     const root = path.join(workspace, '.atgv');
     const dirStat = await fs.lstat(root);
@@ -731,12 +747,12 @@ async function syncGitCatalogCheckout(workspace, remoteUrl, repository, token=''
         const git = (cwd, args) => runCatalogGit(cwd, args, env, token);
         let existing = await fs.lstat(target).catch(e => e.code === 'ENOENT' ? null : Promise.reject(e));
         if (!existing) {
-            const reusedStage = await recoverStagedGitCatalog(root, remoteUrl, repository, git);
+            const reusedStage = await recoverStagedGitCatalog(root, remoteUrl, repository, git,ref);
             const stage = reusedStage || path.join(root, '.library-clone-' + crypto.randomUUID());
             let validated = false, promoted = false;
             try {
                 if (!reusedStage) {
-                    try { await git(root, ['clone', '--single-branch', '--branch', 'main', '--', remoteUrl, stage]); }
+                    try { await git(root, ['clone', '--single-branch', '--branch', ref, '--', remoteUrl, stage]); }
                     catch (error) {
                         if (/Remote branch main not found in upstream origin/i.test(String(error?.message || error)))
                             throw Error('Library GitHub repository has no main branch. The SDLC Library requires main; verify the configured library URL and initialize or publish main before pulling. No existing library files were replaced.');
@@ -744,12 +760,13 @@ async function syncGitCatalogCheckout(workspace, remoteUrl, repository, token=''
                     }
                 }
                 const snapshot = await inspectGitCheckout(stage, repository);
+                if(snapshot.ref!==ref||options.expectedSha&&snapshot.sha!==options.expectedSha)throw Error('Library branch changed after version verification; no files replaced.');
                 const stagedOrigin = await git(stage, ['remote', 'get-url', 'origin']);
                 if (!sameGitRemote(stagedOrigin, remoteUrl)) throw Error('Cloned Library origin does not match the configured repository.');
                 validated = true;
                 await promoteStagedGitCatalog(stage, target, remoteUrl, repository, snapshot, git, options);
                 promoted = true;
-                const installed = await verifiedExistingCatalog(target, remoteUrl, repository, snapshot.sha, git);
+                const installed = await verifiedExistingCatalog(target, remoteUrl, repository, snapshot.sha, git, snapshot.ref);
                 if (!installed) throw Error('Library checkout is missing after activation.');
                 await writeGitCatalogState(workspace, installed);
                 return { ...installed, checkout: target, action: reusedStage ? 'recovered' : 'cloned' };
@@ -772,19 +789,19 @@ async function syncGitCatalogCheckout(workspace, remoteUrl, repository, token=''
                 const saved=await gitInstalled(workspace,{repositoryUrl:sameGitRemote(origin,fallback.PRIMARY)?fallback.PRIMARY:fallback.FALLBACK});
                 const branch=await git(target,['branch','--show-current']);
                 const originalSha=await git(target,['rev-parse','HEAD']);
-                if(!saved?.checkout||saved.sha!==originalSha||branch!=='main')throw Error('Original Library checkout could not be verified. No files changed.');
-                return preserveDirtyGitCatalog({workspace,root,target,remoteUrl,repository,git,token,originalSha,options,originalRemoteUrl:origin,sourceSwitch:true});
+                if(!saved?.checkout||saved.sha!==originalSha||saved.ref!==branch||!policy.allowed(saved.repository,branch))throw Error('Original Library checkout could not be verified. No files changed.');
+                return preserveDirtyGitCatalog({workspace,root,target,remoteUrl,repository,git,token,originalSha,options,originalRemoteUrl:origin,sourceSwitch:true,originalRef:branch});
             }
             throw Error('Library remote does not match the configured GitHub repository. No files changed.');
         }
         const branch = await git(target, ['branch', '--show-current']);
-        if (branch !== 'main') throw Error('Library must remain on the main branch. No files changed.');
+        if (!policy.allowed(repository,branch)) throw Error('Library must remain on an approved branch. No files changed.');
         const dirty = await git(target, ['status', '--porcelain', '--untracked-files=all']);
         const before = await git(target, ['rev-parse', 'HEAD']);
-        if (dirty) return preserveDirtyGitCatalog({workspace,root,target,remoteUrl,repository,git,token,originalSha:before,options});
+        if (branch!==ref||dirty) return preserveDirtyGitCatalog({workspace,root,target,remoteUrl,repository,git,token,originalSha:before,options,originalRef:branch,sourceSwitch:branch!==ref});
         let pulled = false;
         try {
-            await git(target, ['pull', '--ff-only', 'origin', 'main']);
+            await git(target, ['pull', '--ff-only', 'origin', ref]);
             pulled = true;
             const snapshot = await inspectGitCheckout(target, repository);
             if(options.expectedSha&&snapshot.sha!==options.expectedSha)
@@ -804,7 +821,7 @@ async function writeGitCatalogState(workspace, snapshot) {
     const target = gitCatalogState(workspace);
     const temp = target + '.' + crypto.randomUUID() + '.tmp';
     try {
-        await fs.writeFile(temp, JSON.stringify({ schema:1, sha:snapshot.sha, repository:snapshot.repository, ref:'main',
+        await fs.writeFile(temp, JSON.stringify({ schema:1, sha:snapshot.sha, repository:snapshot.repository, ref:snapshot.ref,
             version:snapshot.version, roleCount:snapshot.roleCount, stackCount:snapshot.stackCount,
             roles:snapshot.roles, techStacks:snapshot.techStacks, installedAt:new Date().toISOString() }, null, 2) + '\n', { flag:'wx',mode:0o600 });
         // Windows can momentarily lock an existing state file. Retry rather
@@ -865,7 +882,8 @@ async function syncGitWorkspace(config, token, workspace, storeRoot=null, option
     const key = path.resolve(workspace);
     if (gitCatalogUpdates.has(key)) return gitCatalogUpdates.get(key);
     const action = (async () => {
-        const snapshot = await syncGitCatalogCheckout(workspace, normalized.repositoryUrl, repository, token, options);
+        const selected=require('./lib/updates/aiamalaysia-branches').branches(repository).length>1&&!options.expectedSha?await remoteVersion(normalized,token):null;
+        const snapshot = await syncGitCatalogCheckout(workspace, normalized.repositoryUrl, repository, token, {...options,ref:selected?.ref||normalized.ref,...(selected?{expectedSha:selected.sha}:{})});
         const cleanup = await retireLegacyCatalogAssets(workspace, storeRoot, repository);
         // Retire only an unchanged old ZIP snapshot after the real Git checkout
         // has been verified. Unknown/edited workspace files are never deleted.
@@ -888,7 +906,7 @@ async function gitInstalled(workspace, config) {
     const target = gitCatalogFolder(workspace);
     try {
         const state = JSON.parse(await fs.readFile(gitCatalogState(workspace), 'utf8'));
-        if (!/^[a-f0-9]{40}$/.test(String(state.sha || '')) || state.ref !== 'main') return null;
+        if (!/^[a-f0-9]{40}$/.test(String(state.sha || '')) || !require('./lib/updates/aiamalaysia-branches').allowed(state.repository,state.ref)) return null;
         const parsed = parseRepository(normalizeConfig(config).repositoryUrl);
         if (!parsed || state.repository.toLowerCase() !== (parsed.owner+'/'+parsed.repo).toLowerCase()) return null;
         const stat = await fs.lstat(target);
@@ -982,7 +1000,7 @@ async function pruneInactiveWorkspaceRevisions(workspace, storeRoot, repository,
                 // Retirement is only allowed after a verified stable Git checkout
                 // has been installed for this workspace.
                 const state = JSON.parse(await fs.readFile(gitCatalogState(workspace), 'utf8'));
-                if (state.ref !== 'main' || !/^[a-f0-9]{40}$/.test(state.sha) || state.repository?.toLowerCase() !== `${parsed.owner}/${parsed.repo}`.toLowerCase())
+                if (!require('./lib/updates/aiamalaysia-branches').allowed(state.repository,state.ref) || !/^[a-f0-9]{40}$/.test(state.sha) || state.repository?.toLowerCase() !== `${parsed.owner}/${parsed.repo}`.toLowerCase())
                     throw Error('Cannot retire legacy catalog before a trusted Git checkout exists');
             } else if (pointer.sha !== activeSha) throw Error('Active revision changed');
             await fs.rm(stale, { recursive: true, force: false });
@@ -1091,7 +1109,7 @@ async function activeRoot(workspace) {
         const active = JSON.parse(gitState);
         const root = gitCatalogFolder(workspace);
         const stat = await fs.lstat(root);
-        if (!stat.isDirectory() || stat.isSymbolicLink() || active.ref !== 'main' || !/^[a-f0-9]{40}$/.test(active.sha))
+        if (!stat.isDirectory() || stat.isSymbolicLink() || !require('./lib/updates/aiamalaysia-branches').allowed(active.repository,active.ref) || !/^[a-f0-9]{40}$/.test(active.sha))
             throw Error('Unsafe active Library Git checkout.');
         const current = await gitInstalled(workspace, { repositoryUrl: 'https://github.com/' + active.repository });
         return { root, ...(current || active) };

@@ -10,6 +10,7 @@ const path=require('node:path');
 const {URL}=require('node:url');
 const buildIdentity=require('./extension-build-identity');
 const network=require('./release-network');
+const aiaBranches=require('./aiamalaysia-branches');
 
 const REPO='aiamalaysia/my-fow-technology-app-techassists-dev-sdlc';
 // Fixed release sources; never derive these from the project or logged-in owner.
@@ -92,7 +93,7 @@ function getBytesOnce(url,{maxBytes=MAX_JSON,accept='application/vnd.github+json
   const headers={'User-Agent':'atgv-aiatech-assist-updater','Accept':accept,'X-GitHub-Api-Version':'2022-11-28'};
   // Send existing credentials only to approved GitHub repository release APIs.
   const allowed=[...RELEASE_REPOSITORIES,'aiamalaysia/my-fow-technology-app-techassists-enterprise-skills','aidilazharo/tech-stacks-skills'];
-  if(token&&u.hostname==='api.github.com'&&allowed.some(repo=>u.pathname==='/repos/'+repo+'/releases'||u.pathname.startsWith('/repos/'+repo+'/releases/')))headers.Authorization='Bearer '+token;
+  if(token&&u.hostname==='api.github.com'&&allowed.some(repo=>u.pathname==='/repos/'+repo+'/releases'||u.pathname.startsWith('/repos/'+repo+'/releases/'))||token&&u.hostname==='api.github.com'&&aiaBranches.REPOSITORIES.some(repo=>['/commits/main','/commits/development','/contents/package.json','/contents/VERSION','/contents/catalog.json'].some(s=>u.pathname==='/repos/'+repo+s)))headers.Authorization='Bearer '+token;
   if(probe)headers.Range='bytes=0-3';
   let transport;try{transport=network.optionsFor(u);}catch(error){reject(error);return;}
   const request=https.get(u,{...transport,headers,timeout:15000,rejectUnauthorized:true},response=>{
@@ -142,10 +143,12 @@ async function fetchReleaseList({repositoryUrl=DEFAULT_RELEASE_URL,request=getBy
 }
 async function latestRelease({version,repositoryUrl=DEFAULT_RELEASE_URL,request=getBytes,includeCurrent=false}={}){
  const {repo,releases}=await fetchReleaseList({repositoryUrl,request});
- return selectRelease(releases,version,repo.url,{includeCurrent});
+ const checked=await aiaBranches.inspect(repo.repository,request);
+ const release=selectRelease(releases,version,repo.url,{includeCurrent});
+ return aiaBranches.annotate({release,latest:release},checked).release;
 }
 async function latestAcrossRepositories({version,request=getBytes,includeCurrent=true,verifyAccess=false,exactVersion='',excludeRepository='',installedManifest=null}={}){
- const results=await Promise.allSettled(RELEASE_REPOSITORIES.map(repository=>fetchReleaseList({repositoryUrl:`https://github.com/${repository}/releases/latest`,request})));
+ const [results,branchCheck]=await Promise.all([Promise.allSettled(RELEASE_REPOSITORIES.map(repository=>fetchReleaseList({repositoryUrl:`https://github.com/${repository}/releases/latest`,request}))),aiaBranches.inspect(REPO,request)]);
  const errors=results.flatMap((result,index)=>result.status==='rejected'?[RELEASE_REPOSITORIES[index]+': '+String(result.reason?.message||result.reason)]:[]);
  if(errors.length===results.length)throw network.aggregate('extension',results,errors);
  const found=[];
@@ -159,7 +162,7 @@ async function latestAcrossRepositories({version,request=getBytes,includeCurrent
  }
  found.sort((a,b)=>compareVersion(b.version,a.version)||releaseTime(b.row)-releaseTime(a.row)||b.build-a.build||RELEASE_REPOSITORIES.indexOf(a.repository)-RELEASE_REPOSITORIES.indexOf(b.repository));
  const newest=found[0];
- if(!newest)return {release:null,latest:null,errors};
+ if(!newest)return aiaBranches.annotate({release:null,latest:null,errors},branchCheck);
  let release=selectRelease([newest.row],version,newest.releaseUrl,{includeCurrent});
  if(verifyAccess){
   release=null;const seen=new Set(),sameVersionBuilds=[];
@@ -186,7 +189,7 @@ async function latestAcrossRepositories({version,request=getBytes,includeCurrent
    release={...selected.release,buildIdentity:selected.build};
   }
  }
- return {release,latest:{version:newest.version,tag:newest.tag,url:newest.url,repository:newest.repository,publishedAt:newest.publishedAt,installable:!!release&&release.repository===newest.repository&&release.tag===newest.tag},errors};
+ return aiaBranches.annotate({release,latest:{version:newest.version,tag:newest.tag,url:newest.url,repository:newest.repository,publishedAt:newest.publishedAt,installable:!!release&&release.repository===newest.repository&&release.tag===newest.tag},errors},branchCheck);
 }
 function verifyChecksum(checksumBytes,assetBytes,filename){
  const lines=checksumBytes.toString('utf8').split(/\r?\n/);

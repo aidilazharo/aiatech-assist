@@ -831,7 +831,7 @@ async function catalogCheck({interactive=false}={}){
  try{
   // Verified read-only check can discover the fallback without changing installed files.
   const {remote:info}=await resolveLibrarySource(config,{interactive});
-  catalogRemote={sha:info.sha,repository:info.repository,private:info.private,version:info.version||''};
+  catalogRemote={sha:info.sha,repository:info.repository,private:info.private,version:info.version||'',ref:info.ref||'main'};
   catalogLastCheck=new Date().toISOString();
   const workspace=getWorkspace()?.uri.fsPath;
   if(workspace){
@@ -1035,7 +1035,7 @@ async function checkExtensionRelease({prompt=false,interactive=false,forcePrompt
   const buildIdentity=require('../updates/extension-build-identity');
   const request=releaseUpdater.authorizedRequest(await githubIssueAccessToken());
   const checked=await releaseUpdater.latestAcrossRepositories({version:installed,includeCurrent:true,request,verifyAccess:true,installedManifest:manifest});
-  const result=checked.release;extensionReleaseWarnings=checked.errors;
+  const result=checked.release;extensionReleaseWarnings=[...checked.errors,...(checked.branchWarnings||[])];
   extensionLatest=checked.latest;extensionRelease=null;
   const comparison=result?releaseUpdater.compareVersion(result.version,installed):null;
   if(comparison>0)extensionRelease=result;
@@ -1123,7 +1123,7 @@ async function checkLibraryRelease({prompt=false,interactive=false,forcePrompt=f
   if(catalogBusy){pendingLibraryReleaseCheck=true;libraryRelease=null;libraryReleaseAvailable=false;libraryUpdateError='Library update check queued until the current catalog operation finishes.';return null;}
   const request=releaseUpdater.authorizedRequest(await githubIssueAccessToken());
   const checked=await libraryReleaseUpdater.latestAcrossRepositories({request});
-  libraryRelease=checked.release;libraryLatest=checked.latest;libraryReleaseWarnings=checked.errors;
+  libraryRelease=checked.release;libraryLatest=checked.latest;libraryReleaseWarnings=[...checked.errors,...(checked.branchWarnings||[])];
   if(!libraryLatest)throw Error('No ATGV Library release was found.');
   // A distribution mirror is not a main-branch source. Never replace the
   // verified catalogue commit/version with a mirror's older release tag.
@@ -1132,7 +1132,8 @@ async function checkLibraryRelease({prompt=false,interactive=false,forcePrompt=f
   // Compare verified source main even when the semantic version is unchanged.
   const config=catalogConfig();
   const {remote:source}=await resolveLibrarySource(config,{interactive:false});
-  catalogRemote={sha:source.sha,repository:source.repository,private:source.private,version:source.version};
+  catalogRemote={sha:source.sha,repository:source.repository,private:source.private,version:source.version,ref:source.ref||'main'};
+  libraryReleaseWarnings.push(...(source.branchWarnings||[]));
   if(libraryRelease&&source?.sha&&source.version===libraryRelease.version)libraryRelease={...libraryRelease,sha:source.sha,sourceRepository:source.repository};
   libraryReleaseAvailable=!!libraryRelease&&libraryUpdateVersion.compareInstalledRelease(installedCatalog,libraryRelease).available;
   if(!libraryReleaseAvailable)return null;
@@ -13042,20 +13043,20 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             const {config,token,remote}=resolved;
             if(!remote?.sha||!remote?.version)throw Error('Cannot verify the GitHub Library main branch.');
             const newer=!installed||libraryUpdateVersion.compareInstalledRemote(installed.version,remote.version).available||libraryUpdateVersion.compareInstalledSource(installed,remote).available;
-            const sourceSwitch=!!installed?.repository&&installed.repository.toLowerCase()!==remote.repository.toLowerCase();
+            const sourceSwitch=!!installed?.repository&&(installed.repository.toLowerCase()!==remote.repository.toLowerCase()||!!installed.ref&&installed.ref!==(remote.ref||'main'));
             const repairSameVersion=(sourceSwitch||msg.requiredLibrary===true&&!verified)&&installed?.version===remote.version;
             if(!newer&&!repairSameVersion){
               if(!verified)throw Error('The active Library is invalid and the selected source does not provide an equal or newer verified version.');
               return {upToDate:true,message:'Active Library v'+installed.version+' is equal to or newer than available v'+remote.version+'. No downgrade was performed.'};
             }
-            await progress('running',55,'Pulling verified Library main','Cloning or fast-forwarding the selected source after verifying its commit and manifest.');
+            await progress('running',55,'Pulling verified Library '+(remote.ref||'main'),'Cloning or fast-forwarding the selected source after verifying its commit and manifest.');
             await sdlcCatalog.syncGitWorkspace(config,token,workspace,context.globalStorageUri.fsPath,{expectedSha:remote.sha,allowApprovedFallback:resolved.fallback||sourceSwitch});
             const active=await sdlcCatalog.activeRoot(workspace);
             if(active.version!==remote.version||active.sha!==remote.sha||!await verifiedActiveLibrary(workspace,active))throw Error('Pulled Library does not match the verified main commit. Review local changes.');
             return {active};
           }});
           config=resolved.config;const {remote}=resolved;
-          catalogRemote={repository:remote.repository,version:remote.version,sha:remote.sha};
+          catalogRemote={repository:remote.repository,version:remote.version,sha:remote.sha,ref:remote.ref||'main'};
           if(resolved.accepted.upToDate){
             const message=resolved.accepted.message;
             await dashboard?.webview.postMessage({type:'catalogAction',action:'pull',success:true,message});

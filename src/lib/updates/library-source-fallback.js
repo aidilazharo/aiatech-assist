@@ -10,7 +10,7 @@ function accessFailure(error){
 }
 function selectedConfig(saved,normalize){
  if(saved?.repositoryUrl===FALLBACK&&saved.authentication==='public')return normalize({...saved,repositoryUrl:FALLBACK,ref:'main',authentication:'public'});
- if(saved?.repositoryUrl===PRIMARY)return normalize({...saved,repositoryUrl:PRIMARY,ref:'main'});
+ if(saved?.repositoryUrl===PRIMARY)return normalize({...saved,repositoryUrl:PRIMARY,ref:saved.ref==='development'?'development':'main'});
  return normalize({...saved,repositoryUrl:PREFERRED,ref:'main',authentication:'public'});
 }
 // Resolve the public upstream first, even when the saved checkout uses the mirror.
@@ -39,8 +39,7 @@ async function resolve(config,{tokenFor,remoteVersion,normalize=x=>x,onFallback=
     if(remote?.repository?.toLowerCase()!==expected||isPublic&&remote.private!==false||!/^[a-f0-9]{40}$/.test(String(remote?.sha||''))||!remote?.version)
      throw Error('Library source identity or commit could not be verified.');
     // Preserve approval for a switch between the two verified origins.
-    const result={config:candidate,token,remote,fallback:!isPublic||candidate.repositoryUrl!==config.repositoryUrl};
-    if(accept)result.accepted=await accept(result);
+    const result={config:normalize({...candidate,ref:remote.ref||candidate.ref}),token,remote,fallback:!isPublic||candidate.repositoryUrl!==config.repositoryUrl};
     return result;
    }catch(error){
     last=error;
@@ -50,16 +49,22 @@ async function resolve(config,{tokenFor,remoteVersion,normalize=x=>x,onFallback=
   }
   throw last;
  }
- try{return await attempt(publicConfig);}
- catch(error){
-  if(!retryBoth&&!denied(error))throw error;
-  await onFallback();
-  try{return await attempt(privateConfig);}
-  catch(other){
-   if(!retryBoth)throw other;
-   throw Error('Both approved Library sources failed. First attempt (aidilazharo): '+safeMessage(error)+'; alternative attempt (aiamalaysia): '+safeMessage(other));
-  }
+ const [upstream,corporate]=await Promise.allSettled([attempt(publicConfig),attempt(privateConfig)]);
+ if(upstream.status==='rejected'&&!retryBoth&&!denied(upstream.reason))throw upstream.reason;
+ const choices=[upstream,corporate].filter(r=>r.status==='fulfilled').map(r=>r.value);
+ const compare=require('../../library-semver').compareVersions;
+ choices.sort((a,b)=>compare(b.remote.version,a.remote.version)||Number(b.config.repositoryUrl===config.repositoryUrl)-Number(a.config.repositoryUrl===config.repositoryUrl));
+ if(!choices.length){
+  if(!retryBoth)throw corporate.reason||upstream.reason;
+  throw Error('Both approved Library sources failed. First attempt (aidilazharo): '+safeMessage(upstream.reason)+'; alternative attempt (aiamalaysia): '+safeMessage(corporate.reason));
  }
+ let failure;
+ for(const choice of choices){
+  if(choice.config.repositoryUrl!==PREFERRED)await onFallback();
+  try{if(accept)choice.accepted=await accept(choice);return choice;}
+  catch(error){failure=error;if(!retryBoth&&!denied(error))throw error;}
+ }
+ throw failure;
 }
 function safeMessage(error){
  return String(error?.message||error||'Unknown error')
