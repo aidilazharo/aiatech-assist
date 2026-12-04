@@ -129,6 +129,7 @@
           "default": "",
           "description": "Optional vendor preference (e.g. openai, anthropic, copilot) for Auto model selection. Blank searches all accessible VS Code model providers."
         },
+        "atgvAssist.ai.roleModels": {"type":"object","default":{},"additionalProperties":{"type":"string"},"description":"Optional role-specific VS Code model identities. Use auto for automatic assignment; absent roles inherit the header model selection. Supported keys include business-analyst, ux-designer and software-developer."},
         "atgvAssist.ai.selectedModel": {
           "type": "string",
           "default": "",

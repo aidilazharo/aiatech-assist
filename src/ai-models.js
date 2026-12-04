@@ -4,6 +4,7 @@ const { validateUrl } = require('./utils');
 const { requestJson } = require('./clients');
 const { executeCodex } = require('./ai-provider-runtime');
 const {memoryForPrompt}=require('./decision-memory');
+const {scheduler,classify}=require('./ai-model-scheduler');
 function modelLabel(model) { return String(model?.name || model?.id || model?.model || 'AI model'); }
 function modelVendor(model) { return String(model?.vendor || model?.provider || 'VS Code'); }
 function modelIdentity(model) { return JSON.stringify({ vendor: modelVendor(model), id: String(model?.id || model?.model || model?.name || '') }); }
@@ -56,7 +57,7 @@ async function resolveAiTarget({ vscodeApi, config = {}, secret = '', request = 
             throw Error('The manually selected AI model is not currently accessible. Click the model name in the header to select another model or switch to Auto.');
         if (!chosen)
             throw Error(config.preferredVendor ? `No accessible models for provider "${config.preferredVendor}". Clear the preferred vendor or enable an approved model in VS Code.` : 'No accessible AI models. Open Chat: Manage Language Models, connect an approved provider, or configure Ollama / an OpenAI-compatible endpoint.');
-        return { kind: 'vscode', name: modelLabel(chosen), vendor: modelVendor(chosen), model: chosen, allowModelFallback: !selected, label: `${modelLabel(chosen)} (${modelVendor(chosen)})` };
+        return { kind: 'vscode', name: modelLabel(chosen), vendor: modelVendor(chosen), model: chosen, selectionMode:selected?'manual':'automatic', preferredVendor:config.preferredVendor||'', allowModelFallback: !selected, label: `${modelLabel(chosen)} (${modelVendor(chosen)})` };
     }
     if (provider === 'codex')
         return { kind: 'codex', name: 'Codex agent', vendor: 'OpenAI', runtimeRoot, projectDirectory, transport: config.codexTransport || 'https', modelId: String(config.model || '').trim(), label: 'OpenAI Codex (local agent)' };
@@ -116,7 +117,42 @@ async function structuredRequest(send,data,format){
  catch(error){if(!schemaUnsupported(error))throw error;return send(data);}
 }
 function chatFormat(outputSchema){return outputSchema?{response_format:{type:'json_schema',json_schema:{name:outputSchema.name,schema:outputSchema.schema,strict:true}}}:null;}
-async function sendAiTextOnce({ vscodeApi, target, prompt, system = '', maxChars = 60000, json = false, outputSchema, request = requestJson, signal, timeoutMs = 25000 } = {}) {
+async function scheduledTargets(target,vscodeApi,prompt,system){
+ if(!target)throw Error('An AI model must be selected first.');
+ let targets=[target];
+ if(target.kind==='vscode'&&target.selectionMode==='automatic'&&target.allowModelFallback!==false){
+  const all=await vscodeApi.lm.selectChatModels();
+  const candidates=(Array.isArray(all)?all:[]).filter(m=>m&&(m.id||m.name)&&typeof m.sendRequest==='function'&&(!target.preferredVendor||modelVendor(m).toLowerCase()===target.preferredVendor.toLowerCase()));
+  const seen=new Set();
+  targets=candidates.sort(compareModels).filter(m=>{const id=modelIdentity(m);if(seen.has(id))return false;seen.add(id);return true;}).map(model=>({...target,model,name:modelLabel(model),vendor:modelVendor(model),label:modelLabel(model)+' ('+modelVendor(model)+')'}));
+  // Context capacity is a soft capability filter; unknown limits remain eligible.
+  const needed=Math.ceil((String(prompt||'').length+String(system||'').length)/3);
+  const fitting=targets.filter(t=>!t.model.maxInputTokens||Number(t.model.maxInputTokens)>=needed);
+  if(fitting.length)targets=fitting;
+ }
+ return targets.map(t=>{
+  const providerKey=t.kind==='vscode'?'vscode:'+modelVendor(t.model).toLowerCase():'endpoint:'+t.kind+':'+String(t.endpoint||'local');
+  return {target:t,providerKey,key:providerKey+':'+(t.kind==='vscode'?modelIdentity(t.model):String(t.modelId||t.name||''))};
+ });
+}
+async function sendAiTextOnce(options={}){
+ const {target,vscodeApi,signal,priority=2,onModelAssigned}=options;
+ // Retry one transient allowance/timeout interruption through the same scheduler.
+ // Provider-wide cooldown prevents rotating sibling models to evade a shared quota.
+ for(let attempt=0;;attempt++){
+  signal?.throwIfAborted();
+  const candidates=await scheduledTargets(target,vscodeApi,options.prompt,options.system);
+  const lease=await scheduler.acquire(candidates,{signal,priority});
+  let failure;
+  try{
+   signal?.throwIfAborted();
+   await onModelAssigned?.(lease.target);
+   return await sendAiTextDirect({...options,target:lease.target});
+  }catch(error){failure=error;if(attempt>=1||signal?.aborted||!classify(error))throw error;}
+  finally{lease.release(failure);}
+ }
+}
+async function sendAiTextDirect({ vscodeApi, target, prompt, system = '', maxChars = 60000, json = false, outputSchema, request = requestJson, signal, timeoutMs = 25000 } = {}) {
     if (!target)
         throw Error('An AI model must be selected first.');
     if (signal?.aborted)
@@ -203,7 +239,7 @@ async function sendAiTextOnce({ vscodeApi, target, prompt, system = '', maxChars
 // output plus bounded per-file recovery before the host sees a manifest.
 async function previewTargets(options){
  const target=options.target;
- if(target?.kind!=='vscode')return [target];
+ if(target?.kind!=='vscode'||target.selectionMode==='manual')return [target];
  const supplied=Array.isArray(options.recoveryTargets)?options.recoveryTargets:null;
  if(!supplied&&target.allowModelFallback!==true)return [target];
  const eligible=supplied||await require('./developer-model-recovery').candidates(target,options.vscodeApi);

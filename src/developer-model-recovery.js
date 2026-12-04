@@ -28,7 +28,7 @@ function classification(error,raw){
  return 'provider request failed';
 }
 async function candidates(primary,vscodeApi){
- if(primary?.kind!=='vscode'||!vscodeApi?.lm?.selectChatModels)return [primary];
+ if(primary?.kind!=='vscode'||primary.selectionMode==='manual'||!vscodeApi?.lm?.selectChatModels)return [primary];
  let all;try{all=await vscodeApi.lm.selectChatModels();}catch{return [primary];}
  const seen=new Set([models.modelIdentity(primary.model)]);
  const pending=(Array.isArray(all)?all:[]).filter(m=>m&&models.modelVendor(m)===primary.vendor&&typeof m.sendRequest==='function'&&(m.id||m.name));
