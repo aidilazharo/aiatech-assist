@@ -6671,16 +6671,42 @@ function approvedCustomMock(project){
 async function launchOutputCustomMock(run,project,progress,check){
  const custom=require('../../architect-custom-stack'),scan=await custom.scan(run.worktree);
  const selected=scan.targets.find(t=>t.relative===project.techStackCustomPreview?.relative&&t.mockable)||scan.targets.find(t=>t.mockable);
- if(!selected)throw Error('Approved custom mock frontend is missing from output.');
  const existing=developerGit.localLogs();
- if(existing.running&&developerBRServer.insideWorktree(project.techStackPrepared.root,existing.cwd))await developerGit.stopLocal();
+ if(existing.running&&(developerBRServer.insideWorktree(project.techStackPrepared.root,existing.cwd)||developerBRServer.insideWorktree(run.worktree,existing.cwd)))await developerGit.stopLocal();
  const brMock=run.preDevelopment?require('../../br-mock-contract'):null;
- if(brMock&&!run.brMockContract)throw Error('BR mock contract missing. Run Pre-development again to generate its local data.');
- const brMockContract=brMock?brMock.parse(run.brMockContract):null;
- const brMockStore=brMockContract?.resources.length?await brMock.prepareStore(path.join(context.globalStorageUri.fsPath,'developer-br-mock'),run.brMockScope):'';
- const result=await custom.run(run.worktree,{sha:scan.sha,relative:selected.relative,previewUrl:project.techStackPrepared.previewUrl||selected.previewUrl,mock:true,mockDatabase:true,brMockContract,brMockStore,onProgress:message=>progress('local',message)});
- check();run.previewUrl=result.url;run.apiUrl=new URL('/api/v1/health',result.url).toString();run.mockRuntime=true;
- return {url:run.previewUrl,pid:developerGit.localLogs().pid,apiVerified:false,serverLogs:developerGit.localLogs().logs};
+ const brMockContract=brMock&&run.brMockContract?brMock.parse(run.brMockContract):null;
+ let brMockStore='',mockIssue=run.preDevelopment&&!brMockContract?'BR mock contract unavailable.':'';
+ if(brMockContract?.resources.length)try{brMockStore=await brMock.prepareStore(path.join(context.globalStorageUri.fsPath,'developer-br-mock'),run.brMockScope);}catch(error){check();mockIssue='BR mock SQLite storage unavailable.';}
+ const canMock=!!brMockContract&&(!brMockContract.resources.length||!!brMockStore);
+ let result,frontendIssue='';
+ if(selected&&run.brFrontendReady!==false){
+  try{
+   result=await custom.run(run.worktree,{sha:scan.sha,relative:selected.relative,previewUrl:project.techStackPrepared.previewUrl||selected.previewUrl,mock:true,mockDatabase:true,brMockContract:canMock?brMockContract:null,brMockStore,allowPartialMock:!!run.preDevelopment,onProgress:message=>progress('local',message)});
+  }catch(error){
+   check();if(!run.preDevelopment)throw error;
+   frontendIssue='Frontend startup failed.';
+   // Retry the existing isolated base mock if the new mock runtime failed to start.
+   if(canMock&&brMockContract.resources.length)try{
+    const state=developerGit.localLogs();if(state.running&&developerBRServer.insideWorktree(run.worktree,state.cwd))await developerGit.stopLocal();
+    result=await custom.run(run.worktree,{sha:scan.sha,relative:selected.relative,previewUrl:project.techStackPrepared.previewUrl||selected.previewUrl,mock:true,mockDatabase:true,allowPartialMock:true,onProgress:message=>progress('local',message)});
+    frontendIssue='';mockIssue='BR mock runtime failed; base mock frontend retained.';
+   }catch(error){check();}
+  }
+ }else frontendIssue='BR frontend source or runnable frontend unavailable.';
+ check();
+ if(result){
+  run.previewUrl=result.url;run.apiUrl=new URL('/api/v1/health',result.url).toString();run.mockRuntime=true;run.previewKind='frontend';
+  run.partialPreview=!!(mockIssue||result.mockIssue);run.partialReason=[mockIssue,result.mockIssue].filter(Boolean).join(' ');
+  return {url:run.previewUrl,pid:developerGit.localLogs().pid,apiVerified:false,serverLogs:developerGit.localLogs().logs};
+ }
+ if(!run.preDevelopment||!canMock||!brMockContract.resources.length)throw Error(frontendIssue+' '+(mockIssue||'No standalone BR mock API contract available.'));
+ const state=developerGit.localLogs();if(state.running&&developerBRServer.insideWorktree(run.worktree,state.cwd))await developerGit.stopLocal();
+ if(developerGit.localLogs().running)throw Error('Another application is running; cannot start isolated BR API.');
+ const standalone=require('../../br-mock-standalone'),api=await standalone.start(run.worktree,{contract:brMockContract,storeFile:brMockStore});
+ try{await brMock.verify(api.url,brMockContract);check();}catch(error){await standalone.stop();throw error;}
+ run.previewKind='mock-api';run.partialPreview=true;run.partialReason=frontendIssue+' Showing standalone synthetic BR API; real backend is not verified.';
+ run.previewUrl=api.url;run.apiUrl=api.url;run.mockRuntime=true;
+ return {url:api.url,pid:null,apiVerified:false,serverLogs:standalone.logs().logs};
 }
 async function launchGeneratedBrServer(run,project,progress,check){
  let proof;
@@ -6727,15 +6753,15 @@ async function launchGeneratedBrServer(run,project,progress,check){
 }
 async function launchUntestedDraftServer(run,project,progress,check,{auditOnly=false}={}){
  const draft=require('../../developer-preview-mode');
- if(run.preDevelopment&&!auditOnly&&run.brPreviewRoute!==draft.brPreviewRoute(run.brId))throw Error('BR preview route is missing or stale. Run Pre-development again.');
+ if(run.preDevelopment&&!auditOnly&&run.brFrontendReady!==false&&run.brPreviewRoute!==draft.brPreviewRoute(run.brId))throw Error('BR preview route is missing or stale. Run Pre-development again.');
  if(approvedCustomMock(project)){
   await progress('verify','Preparing local frontend and synthetic API readiness checks only.');
   const proof=await launchOutputCustomMock(run,project,progress,check);if(auditOnly)return proof;
-  if(run.preDevelopment)run.previewUrl=draft.brPreviewUrl(proof.url,run.brId,run.brPreviewRoute);
+  if(run.preDevelopment&&run.previewKind!=='mock-api')run.previewUrl=draft.brPreviewUrl(proof.url,run.brId,run.brPreviewRoute);
   if(run.initial)run.checkpoint=await developerTdd.captureCheckpoint(run.worktree,run.files);
-  run.status='untested-preview';run.previewOnly=true;run.checksPassed=false;developerBrLast={...run,abort:null};
+  run.status=run.partialPreview?'partial-preview':'untested-preview';run.previewOnly=true;run.checksPassed=false;developerBrLast={...run,abort:null};
   if(run.initial)await context.workspaceState.update('developer.initial.'+run.projectId+'.'+run.brId,developerBrLast);
-  await progress('complete','UNTESTED PREVIEW: '+(run.preDevelopment?run.brId+' at '+run.previewUrl+' · ':'')+'frontend and mock API running from output.'+(run.preDevelopment?' '+run.brMockContract.resources.length+' BR mock collections ready.':'')+' Real backend, tests and build are unverified.',{previewOnly:true,initial:!!run.initial,files:run.files,evidence:[],worktree:run.worktree,branch:run.branch,previewUrl:run.previewUrl,serverLogs:proof.serverLogs,summary:run.summary});return;
+  await progress(run.partialPreview?'partial':'complete',run.partialPreview?'PARTIAL UNTESTED PREVIEW: '+run.partialReason:'UNTESTED PREVIEW: '+(run.preDevelopment?run.brId+' at '+run.previewUrl+' · ':'')+'frontend and mock API running from output.'+(run.preDevelopment?' '+(run.brMockContract?.resources.length||0)+' BR mock collections ready.':'')+' Real backend, tests and build are unverified.',{partialPreview:!!run.partialPreview,previewOnly:true,initial:!!run.initial,files:run.files,evidence:[],worktree:run.worktree,branch:run.branch,previewUrl:run.previewUrl,serverLogs:proof.serverLogs,summary:run.summary,canRetry:!!run.partialPreview});return;
  }
  const stacks=await listStacks(getWorkspace()?.uri.fsPath);
  const stack=stacks.find(item=>item.id===project.techStackId);
@@ -7115,9 +7141,9 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   designSystemGuide+=prototypeSourceGuide;
   await progress('plan',fallback?'AI-generated design fallback: using the BR, existing application and available references. No tests or builds will run.':`Preview Draft: loaded ${design.count} approved UI/UX handoff(s), ${design.screens} screen(s) and ${design.framework||'the approved design system'}. No tests or builds will run.`,{designHandoff:design.revisions,designFramework:design.framework,previewOnly:true});
   const previewCheckpointKey='developer.previewCheckpoint.'+projectId+'.'+brId;
-  const previewIdentity=atgvJobHash({projectId,brId,revision:br.approvedRevision,approvalSha:approval.sha,account:self?.accountId,repository:run.repositorySource,design:designSource.fingerprint,publication,initial,preDevelopment,worktree:run.worktree,preDevelopmentIntegrationVersion:preDevelopment?5:undefined});
+  const previewIdentity=atgvJobHash({projectId,brId,revision:br.approvedRevision,approvalSha:approval.sha,account:self?.accountId,repository:run.repositorySource,design:designSource.fingerprint,publication,initial,preDevelopment,worktree:run.worktree,preDevelopmentIntegrationVersion:preDevelopment?6:undefined});
   const savedPreview=context.workspaceState.get(previewCheckpointKey);
-  const resumePreview=savedPreview?.identity===previewIdentity&&(!rerun||savedPreview.status!=='complete');
+  const resumePreview=savedPreview?.identity===previewIdentity&&savedPreview.result?.brFrontendReady!==false&&(!rerun||savedPreview.status!=='complete');
   if(resumePreview){
    await developerTdd.verifyCheckpoint(run.worktree,savedPreview.checkpoint);
    Object.assign(run,savedPreview.result);
@@ -7241,16 +7267,26 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
     if(preDevelopment){
      // Require actual BR source integration, not design parity or executed tests.
      review=await draft.inspectPreDevelopment(run.worktree,handoff,{files:manifest.files,before,frontendRoots,check,brId});
-     if(!review.passed||review.skipped)throw Error(review.issues?.join('; ')||'BR source integration is incomplete.');
-     run.brPreviewRoute=review.previewRoute;
-     if(approvedCustomMock(project)){
-      const mock=require('../../br-mock-contract');
-      await progress('code','Generating synthetic API data contract from the selected BR implementation.');
-      const rawMock=await aiAnswer(attemptModel,mock.prompt({brId,brText:brWorkflow.asMarkdown(br),files:manifest.files,context:initialScan?.context}),65000,{json:true,signal:abort.signal,diagnosticRole:'software-developer',diagnostics:true});check();
-      run.brMockContract=mock.assertSource(mock.parse(rawMock),manifest.files,before);
-      run.brMockScope=require('node:crypto').createHash('sha256').update(JSON.stringify({projectId,brId,revision:br.approvedRevision,account:self?.accountId,repository:run.repositorySource,output:path.resolve(outputRoot)})).digest('hex');
-      await progress('code','Prepared '+run.brMockContract.resources.length+' isolated BR mock collections; local SQLite storage will be opened at startup.');
+     if(!review.passed||review.skipped){
+      if(attempt===2&&approvedCustomMock(project)){
+       const detected=await require('../../architect-custom-stack').scan(run.worktree);
+       const backendRoots=detected.targets.filter(x=>x.role==='backend'&&x.relative).map(x=>x.relative+'/');
+       const backendFiles=manifest.files.filter(file=>backendRoots.some(root=>file.path.startsWith(root))&&/\.[cm]?[jt]s$/.test(file.path)&&(!before.find(x=>x.relative===file.path)?.exists||before.find(x=>x.relative===file.path)?.content!==file.content));
+       if(backendFiles.length){
+        const keep=new Set(backendFiles.map(x=>x.path));
+        await developerTdd.restoreChanges(before.filter(row=>!keep.has(row.relative)));
+        run.files=backendFiles.map(x=>x.path);run.summary='Backend source retained; frontend integration incomplete.';
+        run.brFrontendReady=false;run.brPreviewRoute='';run.designHandoff=design.revisions;run.designFramework=design.framework;
+        run.brMockPriorRoutes=[];designVerified=true;
+        await progress('code','Frontend integration incomplete; retaining generated backend source and attempting standalone mock API.');
+        break;
+       }
+      }
+      throw Error(review.issues?.join('; ')||'BR source integration is incomplete.');
      }
+     run.brPreviewRoute=review.previewRoute;
+     run.brFrontendReady=true;
+     run.brMockPriorRoutes=before.flatMap(row=>[...String(row.content||'').matchAll(/['"\x60](\/api\/v1\/[a-z0-9][a-z0-9/-]*)/g)].map(match=>match[1].replace(/\/$/,''))).slice(0,300);
      await progress('code','BR preview route and navigation registered: '+run.brPreviewRoute);
      if(review.warning)run.previewWarnings=[...(run.previewWarnings||[]),review.warning];
      if(review.designWarnings?.length){
@@ -7279,8 +7315,24 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   if(!designVerified)throw Error((preDevelopment?'Pre-development could not generate valid integrated BR application source after three guarded attempts. ':'Preview Draft could not generate a valid implementation of the linked approved UI/UX design after three guarded attempts; no generic preview was opened. ')+designFailure.slice(0,600));
   if(initialScan)run.initialSourceScan={tracked:initialScan.paths.length,scanned:initialScan.scanned,oversized:initialScan.skipped.length,previewFirst:!!initialScan.previewFirst};
   const sourceCheckpoint=await developerTdd.captureCheckpoint(run.worktree,run.files);
-  await context.workspaceState.update(previewCheckpointKey,{identity:previewIdentity,status:'source-ready',checkpoint:sourceCheckpoint,result:{files:run.files,summary:run.summary,designHandoff:run.designHandoff,designFramework:run.designFramework,designSourceFingerprint:run.designSourceFingerprint,previewWarnings:run.previewWarnings||[],initialSourceScan:run.initialSourceScan,brPreviewRoute:run.brPreviewRoute,brMockContract:run.brMockContract,brMockScope:run.brMockScope}});
+  await context.workspaceState.update(previewCheckpointKey,{identity:previewIdentity,status:'source-ready',checkpoint:sourceCheckpoint,result:{files:run.files,summary:run.summary,designHandoff:run.designHandoff,designFramework:run.designFramework,designSourceFingerprint:run.designSourceFingerprint,previewWarnings:run.previewWarnings||[],initialSourceScan:run.initialSourceScan,brPreviewRoute:run.brPreviewRoute,brFrontendReady:run.brFrontendReady,brMockPriorRoutes:run.brMockPriorRoutes,brMockContract:run.brMockContract,brMockScope:run.brMockScope}});
   run.previewSourceReady=true;
+  }
+  // Mock contract recovery is independent of the source checkpoint.
+  if(preDevelopment&&approvedCustomMock(project)&&!run.brMockContract){
+   const mock=require('../../br-mock-contract'),files=[];
+   try{
+    for(const name of run.files){check();const content=await draft.recoverySource(run.worktree,name);if(content!==null)files.push({path:name,content});}
+    const before=(run.brMockPriorRoutes||[]).map(route=>({content:JSON.stringify(route)}));
+    await progress('code','Generating synthetic API data contract from retained BR source.');
+    run.brMockContract=await mock.recover({prompt:mock.prompt({brId,brText:brWorkflow.asMarkdown(br),files,context:initialScan?.context}),files,before,models:previewModels,check,terminal:error=>previewModelRecovery.terminal(error,abort.signal),request:async(model,prompt)=>{const selected={...model,allowModelFallback:false};aiDiagnosticProjects.set(selected,projectId);return aiAnswer(selected,prompt,65000,{json:true,signal:abort.signal,diagnosticRole:'software-developer',diagnostics:true});},onAttempt:event=>progress('code','BR mock contract · '+previewModelRecovery.label(event.model)+' · '+event.attempt+'/3 · '+event.status+' · '+event.reason)});
+    run.brMockScope=require('node:crypto').createHash('sha256').update(JSON.stringify({projectId,brId,revision:br.approvedRevision,account:self?.accountId,repository:run.repositorySource,output:path.resolve(outputRoot)})).digest('hex');
+    const saved=context.workspaceState.get(previewCheckpointKey);
+    if(saved?.identity===previewIdentity)await context.workspaceState.update(previewCheckpointKey,{...saved,result:{...saved.result,brMockContract:run.brMockContract,brMockScope:run.brMockScope}});
+   }catch(error){
+    check();if(previewModelRecovery.terminal(error,abort.signal))throw error;
+    await progress('code','BR mock contract unavailable; successful application source retained. Attempting available preview.');
+   }
   }
   // Display the normal TDD sequence without executing its validation stages.
   if(preDevelopment){
@@ -7299,9 +7351,9 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   else await launchUntestedDraftServer(run,project,progress,check);
   await preOutput.markRunning(outputRoot,output,run);
   const verifiedPreview=context.workspaceState.get(previewCheckpointKey);
-  if(verifiedPreview?.identity===previewIdentity)await context.workspaceState.update(previewCheckpointKey,{...verifiedPreview,status:'complete'});
+  if(verifiedPreview?.identity===previewIdentity)await context.workspaceState.update(previewCheckpointKey,{...verifiedPreview,status:run.partialPreview?'source-ready':'complete'});
   await runTrace('output-saved','complete',{outputPath:path.relative(outputRoot,output.dir).split(path.sep).join('/'),itemCount:run.files.length});
-  if(preDevelopment)await sandbox.recordCompletion(outputRoot,br,{approvalSha:approval.sha,mockRuntime:!!run.mockRuntime},'untested-preview');
+  if(preDevelopment)await sandbox.recordCompletion(outputRoot,br,{approvalSha:approval.sha,mockRuntime:!!run.mockRuntime},run.partialPreview?'partial-preview':'untested-preview');
   try{if(run.previewUrl)await vscode.env.openExternal(vscode.Uri.parse(run.previewUrl));}catch(error){report('Draft preview browser: '+error.message);}
   // Preview is already published locally and open in the browser. Indexing is
   // advisory and cannot invalidate the completed preview or stop its server.
@@ -11541,6 +11593,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const repo=await developerGit.repository(prior.worktree);
         if(repo.root!==await fs.realpath(prior.worktree)||repo.branch!==prior.branch)throw Error('The generated BR worktree or branch changed. Review it before retrying.');
         if(prior.initial){await developerTdd.verifyCheckpoint(prior.worktree,prior.checkpoint);const token=await getAtlassianToken(activeProject),cfg=effectiveConfig(activeProject);if(!token)throw Error('Connect Jira before running initial development.');const self=await requestJson(`${baseAtlassian(cfg)}/rest/api/3/myself`,{token,basicEmail:String(cfg.get('jira.email')||'').trim()});await require('../../br-ownership').verifyOwner({register:await currentPublishedRoleRegister(projectId),brId:prior.brId,projectKey:validProjectKey(cfg.get('jira.projectKey')),accountId:self?.accountId,readIssue:key=>jiraReadIssue(cfg,token,key)});}
+        if(prior.preDevelopment&&prior.partialPreview){const outcome=await runDeveloperDraftPreview(prior.brId,{initial:true,preDevelopment:true,rerun:false});if(outcome?.error)atgvJobError=outcome.error;break;}
         const abort=new AbortController(),run={...prior,abort,status:'running',previewUrl:''};
         developerBrRun=run;
         const check=()=>{if(abort.signal.aborted||activeProject?.id!==projectId)throw Error('Stopped: the BR project changed or the user requested stop.');};
@@ -11631,8 +11684,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const state=developerGit.localLogs();
         const matching=prior&&prior.projectId===activeProject.id&&prior.brId===String(msg.brId||'');
         const owned=matching&&developerBRServer.insideWorktree(prior.worktree,state.cwd);
-        const verified=!!(owned&&state.running&&['verified','untested-preview'].includes(prior.status)&&developerBR.allowedPreviewUrl(prior.previewUrl));
-        await dashboard?.webview.postMessage({type:'developerBrLogState',projectId:activeProject.id,brId:String(msg.brId||''),running:verified,previewUrl:verified?prior.previewUrl:'',worktree:matching?prior.worktree:'',branch:matching?prior.branch:'',files:matching?prior.files:[],evidence:matching?prior.evidence:[],summary:matching?prior.summary||'':'',architecture:matching&&prior.worktree?await developerBRArchitecture.inspect(prior.worktree,prior.files):null,canRetry:!!(matching&&prior.checksPassed),previewOnly:!!(matching&&prior.previewOnly),preDevelopment:!!(matching&&prior.preDevelopment),preDevelopmentAttempted:!!attempted,previewVerified,initial:!!(matching&&prior.initial),initialReady:!!(matching&&prior.initial&&prior.checkpoint),serverLogs:owned?state.logs.slice(-6500):'No running server belongs to the selected generated BR worktree.'});break;
+        const verified=!!(owned&&state.running&&['verified','untested-preview','partial-preview'].includes(prior.status)&&developerBR.allowedPreviewUrl(prior.previewUrl));
+        await dashboard?.webview.postMessage({type:'developerBrLogState',projectId:activeProject.id,brId:String(msg.brId||''),running:verified,previewUrl:verified?prior.previewUrl:'',worktree:matching?prior.worktree:'',branch:matching?prior.branch:'',files:matching?prior.files:[],evidence:matching?prior.evidence:[],summary:matching?prior.summary||'':'',architecture:matching&&prior.worktree?await developerBRArchitecture.inspect(prior.worktree,prior.files):null,canRetry:!!(matching&&(prior.checksPassed||prior.partialPreview)),partialPreview:!!(matching&&prior.partialPreview),partialReason:matching?prior.partialReason||'':'',previewOnly:!!(matching&&prior.previewOnly),preDevelopment:!!(matching&&prior.preDevelopment),preDevelopmentAttempted:!!attempted,previewVerified,initial:!!(matching&&prior.initial),initialReady:!!(matching&&prior.initial&&prior.checkpoint),serverLogs:owned?state.logs.slice(-6500):'No running server belongs to the selected generated BR worktree.'});break;
       }
       case 'developerBrStop':{
         if(developerBrRun&&developerBrRun.projectId===activeProject.id)developerBrRun.abort.abort();
@@ -11650,10 +11703,10 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       }
       case 'developerBrOpenPreview':{
         requireOpened();const prior=developerBrLast;
-        if(!prior||prior.projectId!==activeProject.id||!(['verified','untested-preview'].includes(prior.status))||prior.status==='untested-preview'&&!prior.initial&&!require('../../developer-preview-mode').allowed(await registry.read(activeProject.id))||!developerBR.allowedPreviewUrl(prior.previewUrl))throw Error('No permitted local application preview URL is available.');
+        if(!prior||prior.projectId!==activeProject.id||!(['verified','untested-preview','partial-preview'].includes(prior.status))||prior.status==='untested-preview'&&!prior.initial&&!require('../../developer-preview-mode').allowed(await registry.read(activeProject.id))||!developerBR.allowedPreviewUrl(prior.previewUrl))throw Error('No permitted local application preview URL is available.');
         const state=developerGit.localLogs();if(!state.running||!developerBRServer.insideWorktree(prior.worktree,state.cwd))throw Error('The generated BR local server is no longer running. Use Retry Local Server.');
         if(msg.brId&&String(msg.brId)!==prior.brId)throw Error('The selected BR preview is not running. Start its Pre-development first.');
-        const url=prior.preDevelopment?require('../../developer-preview-mode').brPreviewUrl(prior.previewUrl,prior.brId,prior.brPreviewRoute):prior.previewUrl;
+        const url=prior.preDevelopment&&prior.previewKind!=='mock-api'?require('../../developer-preview-mode').brPreviewUrl(prior.previewUrl,prior.brId,prior.brPreviewRoute):prior.previewUrl;
         await vscode.env.openExternal(vscode.Uri.parse(url));break;
       }
       case 'devCopilotStart':{

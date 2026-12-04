@@ -34,7 +34,7 @@ test('pre-development requires BR source integration before server launch withou
  const flow=host.slice(host.indexOf('async function runDeveloperDraftPreview('),host.indexOf('async function runDeveloperBrAutomation('));
  assert.match(flow,/review=await draft\.inspectPreDevelopment\(run\.worktree,handoff,\{files:manifest\.files,before,frontendRoots,check,brId\}\)/);
  assert.match(flow,/if\(!review\.passed\|\|review\.skipped\)throw Error/);
- assert.match(flow,/preDevelopmentIntegrationVersion:preDevelopment\?5:undefined/);
+ assert.match(flow,/preDevelopmentIntegrationVersion:preDevelopment\?6:undefined/);
  assert.match(flow,/PREDEVELOPMENT_IMPLEMENTATION_RULE/);
  assert.ok(flow.indexOf('review=await draft.inspectPreDevelopment')<flow.lastIndexOf('await launchUntestedDraftServer'));
  assert.match(flow,/Pre-development design review warning \(not a gate\)/);
@@ -49,4 +49,13 @@ test('Pre-development opens the selected BR route for automatic and manual previ
  assert.match(host,/run\.previewUrl=draft\.brPreviewUrl\(proof\.url,run\.brId,run\.brPreviewRoute\)/);
  assert.match(host,/run\.preDevelopment\?draft\.brPreviewUrl\(proof\.url,run\.brId,run\.brPreviewRoute\):proof\.url/);
  assert.doesNotMatch(flow,/openExternal\(vscode\.Uri\.parse\(run\.apiUrl\)\)/);
+});
+
+test('mock recovery happens after durable source checkpoint and partial preview remains openable',()=>{
+ const flow=host.slice(host.indexOf('async function runDeveloperDraftPreview('),host.indexOf('async function runDeveloperBrAutomation('));
+ assert.ok(flow.indexOf('const sourceCheckpoint=await developerTdd.captureCheckpoint')<flow.indexOf('run.brMockContract=await mock.recover'));
+ assert.match(flow,/run\.partialPreview\?'source-ready':'complete'/);
+ assert.match(host,/run\.previewKind='mock-api'/);
+ assert.match(host,/run\.partialPreview\?'partial':'complete'/);
+ assert.match(host,/prior\.previewKind!=='mock-api'/);
 });
