@@ -24,13 +24,13 @@ test('existing output application is primary and preserves native paths',()=>fix
  assert.ok(current.files.includes('frontend/src/App.vue'));
  assert.equal(current.sha.length,64);
 }));
-test('upload or prototype wins before repository fallback and initializes native stack',()=>fixture(async root=>{
- const current=await ux.resolve(root,{reference:true,prepare:()=>app(root),repository:()=>{throw Error('repository fallback must not run');}});
- assert.equal(current.mode,'uploaded-reference');
- assert.equal((await ux.resolve(root,{selectedMode:current.mode})).sha,current.sha);
+test('uploaded reference cannot override native application created from approved stack',()=>fixture(async root=>{
+ const current=await ux.resolve(root,{reference:true,prepare:()=>app(root),repository:async()=>({mode:'requirements-only',hasDesign:false})});
+ assert.equal(current.mode,'output');
+ assert.equal((await ux.resolve(root,{selectedMode:'uploaded-reference'})).sha,current.sha);
 }));
-test('prototype wins without uploaded reference',()=>fixture(async root=>{
- assert.equal((await ux.resolve(root,{existing:true,repository:()=>{throw Error('repository fallback must not run');}})).mode,'output-prototype');
+test('prototype is fallback only when existing application and repository have no design',()=>fixture(async root=>{
+ assert.equal((await ux.resolve(root,{existing:true,repository:async()=>({mode:'requirements-only',hasDesign:false})})).mode,'output-prototype');
 }));
 test('greenfield design is permitted when no design evidence exists',()=>fixture(async root=>{
  const source=await ux.resolve(root,{repository:async()=>({mode:'requirements-only',hasDesign:false})});
@@ -45,7 +45,7 @@ test('committed design copied byte for byte with native paths',()=>fixture(async
  execFileSync('git',['-C',repo,'add','.']);
  execFileSync('git',['-C',repo,'-c','user.name=ATGV','-c','user.email=atgv@example.invalid','commit','-qm','fixture']);
  const sha=execFileSync('git',['-C',repo,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
- const result=await ux.resolve(root,{repository:async()=>({root:repo,sha,hasDesign:true,repository:'example/repo',branch:'main'})});
+ const result=await ux.resolve(root,{reference:true,existing:true,selectedMode:'uploaded-reference',repository:async()=>({root:repo,sha,hasDesign:true,repository:'example/repo',branch:'main'}),prepare:()=>{throw Error('do not initialize a generic stack over existing repository design');}});
  assert.equal(await fs.readFile(path.join(root,result.snapshot,'frontend','src','App.vue'),'utf8'),body);
  assert.equal(result.hasDesign,true);
 }));
