@@ -40,3 +40,10 @@ test('preview persists accepted source before dependencies and resumes without g
  assert.match(flow,/verifyCheckpoint\(run.worktree,savedPreview.checkpoint\)/);
  assert.match(flow,/if\(resumePreview\)/);
 });
+
+test('development setup is checkpointed before AI planning, and final build checkpoint precedes runtime',()=>{
+ const flow=host.slice(host.indexOf('async function runDeveloperBrAutomation('),host.indexOf('async function runDeveloperDeliveryChecks('));
+ assert.match(flow,/record\.setupComplete=true;await save\('plan'\)/);
+ assert.match(flow,/if\(resuming&&failedCriterionIndex<0\)resuming=false/);
+ assert.match(flow,/record\.steps\.build=true;await capture\(\);await save\('local'\)/);
+});

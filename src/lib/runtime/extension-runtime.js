@@ -7297,7 +7297,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  if(path.resolve(repositoryReference.root)!==path.resolve(repoRoot))throw Error('Project repository changed before development.');
  let nextBaseSha=approval.sha;
  let failedCriterionIndex=require('../../developer-checkpoint-recovery').resumeIndex(storedTdd?.criteria);
- const hasFailedRecord=!!storedTdd&&storedTdd.status!=='complete'&&failedCriterionIndex>=0;
+ const hasFailedRecord=!!storedTdd&&storedTdd.status!=='complete'&&(failedCriterionIndex>=0||storedTdd.setupComplete===true);
  const resumeRequested=!restartFresh&&hasFailedRecord&&storedTdd?.checkpoint&&storedTdd.approvalSha===approval.sha&&storedTdd.revision===br.approvedRevision&&(!storedTdd.accountId||storedTdd.accountId===ownerSelf?.accountId)&&storedTdd.repositorySource?.sha===repositoryReference.sha;
  if(hasFailedRecord&&!resumeRequested&&!restartFresh&&storedTdd.checkpoint&&storedTdd.revision===br.approvedRevision&&storedTdd.approvalSha===approval.sha)throw Error('Saved development checkpoint identity changed. Existing work is preserved; explicit fresh development is required.');
  // Start Development is the explicit user action. When the saved checkpoint is
@@ -7348,7 +7348,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    run.worktree=record.worktree;run.branch=record.branch;run.files=[...new Set([...record.testFiles||[],...record.codeFiles||[]])];
    run.evidence=Array.isArray(record.evidence)?record.evidence.slice(-250):[];
    const resumingCriterion=record.criteria[failedCriterionIndex];
-   await progress('repair',`Resuming ${resumingCriterion?.id||'final validation/runtime'} from the verified checkpoint (${record.retryCount} retry). Prior repair errors and passing criteria are retained.`,{branch:run.branch,worktree:run.worktree,cycleIndex:failedCriterionIndex+1,cycleTotal:record.criteria.length,criterionId:resumingCriterion?.id||'',jiraKey:approvedJiraKeys.includes(resumingCriterion?.jiraKey)?resumingCriterion.jiraKey:'',epicJiraKey});
+   await progress('repair',`Resuming ${resumingCriterion?.id||(failedCriterionIndex<0?'development planning':'final validation/runtime')} from the verified checkpoint (${record.retryCount} retry). Prior repair errors and passing criteria are retained.`,{branch:run.branch,worktree:run.worktree,cycleIndex:failedCriterionIndex+1,cycleTotal:record.criteria.length,criterionId:resumingCriterion?.id||'',jiraKey:approvedJiraKeys.includes(resumingCriterion?.jiraKey)?resumingCriterion.jiraKey:'',epicJiraKey});
   }else{
    const workspace=await sandbox.prepare(aiRoot(),repoRoot,approval);
    run.worktree=workspace.worktree;run.branch=workspace.branch;
@@ -7535,6 +7535,9 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    throw Error('The Developer role skill changed since the saved TDD checkpoint. Restore its pinned version or start a fresh run; locked tests and source remain unchanged.');
   if(!resuming)record.harness=effectiveHarness;
   if(!resuming)record.roleSkillDigest=roleSkillDigest;
+  if(!resuming){await capture();record.setupComplete=true;await save('plan');}
+  // Setup-only checkpoints retain verified baseline and context but still need the AI plan.
+  if(resuming&&failedCriterionIndex<0)resuming=false;
   let criteria;
   if(resuming){
    criteria=record.criteria;
@@ -8098,7 +8101,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   record.evidence.push(...checked.evidence.map(e=>({...e,phase:'FINAL'})));await save('build');
   if(!checked.passed)throw Error('Final unit tests or production build failed after TDD. Review actual check results.');
   await developerTdd.assertLockedTests(lockedTests);
-  record.steps.build=true;await save('local');
+  record.steps.build=true;await capture();await save('local');
   run.checksPassed=true;run.summary=implementationSummary||`All ${alreadyImplemented} acceptance criteria verified as already implemented; no new feature code required.`;
   run.tdd=record;
   await progress('build','TDD tests and build passed with recorded RED, GREEN and REFACTOR evidence.',{files:run.files,evidence:run.evidence,summary:run.summary});check();
@@ -8208,7 +8211,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    await developerTdd.saveRecord(recoveryBase,record).catch(e=>report('TDD recovery save: '+e.message));
   }
   if(run.worktree){const log=developerGit.localLogs();const relative=path.relative(run.worktree,log.cwd||'');if(log.running&&(relative===''||relative&&!relative.startsWith('..')&&!path.isAbsolute(relative)))await developerGit.stopLocal();}
-  await dashboard?.webview.postMessage({type:'developerBrFailed',projectId,brId,stage:run.status,message:String(error.message||error).slice(0,1250),files:run.files,evidence:run.evidence,worktree:run.worktree,branch:run.branch,serverLogs:error.serverLogs||developerGit.localLogs().logs.slice(-6500),canRetry:!!record?.checkpoint||attention||run.checksPassed===true&&!['UI_VISUAL_MISMATCH','UI_VISUAL_UNAVAILABLE'].includes(error.code)});
+  await dashboard?.webview.postMessage({type:'developerBrFailed',projectId,brId,stage:run.status,message:String(error.message||error).slice(0,1250),files:run.files,evidence:run.evidence,worktree:run.worktree,branch:run.branch,serverLogs:error.serverLogs||developerGit.localLogs().logs.slice(-6500),canRetry:attention||run.checksPassed===true&&!['UI_VISUAL_MISMATCH','UI_VISUAL_UNAVAILABLE'].includes(error.code)});
  }finally{if(developerBrRun===run)developerBrRun=null;}
 }
 async function runDeveloperDeliveryChecks(key){
