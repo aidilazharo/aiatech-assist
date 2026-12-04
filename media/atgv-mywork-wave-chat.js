@@ -24,7 +24,7 @@
   [[.50,.76],[.50,.90]],
   [[.58,.87],[.62,.74],[.73,.84]],[[.60,.83],[.68,.80]]
  ];
- let w=1,h=1,dpr=1,frame=0,last=0,phase=0,x=0,y=0,tx=0,ty=0,energy=0,target=0,logoMix=0,logoTarget=0,previous=null,active=false;
+ let w=1,h=1,dpr=1,frame=0,last=0,phase=0,x=0,y=0,tx=0,ty=0,energy=0,target=0,logoMix=0,logoTarget=0,previous=null,active=false,focused=true,idleAngle=0;
  const visible=()=>!document.hidden&&canvas.isConnected&&canvas.getClientRects().length>0;
  function measure(){
   const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return false;
@@ -43,7 +43,8 @@
    const color=colors[j].map((v,i)=>Math.round(colors[0][i]+(v-colors[0][i])*blend));
    const grad=ctx.createLinearGradient(0,0,w,h);
    const tint=(a)=>'rgba('+color.join(',')+','+a+')';
-   grad.addColorStop(0,tint(.35));grad.addColorStop(.5,tint(.93));grad.addColorStop(1,tint(.45));
+   const brightness=.52+.48*Math.max(blend,morph);
+   grad.addColorStop(0,tint(.35*brightness));grad.addColorStop(.5,tint(.93*brightness));grad.addColorStop(1,tint(.45*brightness));
    ctx.strokeStyle=grad;ctx.lineWidth=j===0?1.8:1;
    ctx.beginPath();
    const steps=160;
@@ -51,7 +52,8 @@
     const a=i/steps*Math.PI*2;
     const focus=Math.pow((1+Math.cos(a-pointerAngle))/2,5)*pointerStrength;
     const amp=motion?.matches?0:size*(.007+energy*(.017+.035*focus))*(1-.86*morph);
-    const wave=Math.sin(a*(5+j)-phase+j*.8)*.68+Math.sin(a*9+phase*.65+j)*.32;
+    const orbit=a-idleAngle;
+    const wave=Math.sin(orbit*(5+j)-phase+j*.8)*.68+Math.sin(orbit*9+phase*.65+j)*.32;
     const radius=size*(.415+j*.007*(1-.78*morph))+amp*wave;
     const px=cx+Math.cos(a)*radius,py=cy+Math.sin(a)*radius;
     if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
@@ -83,21 +85,25 @@
   frame=0;last=0;active=false;target=0;energy=0;logoMix=logoTarget=0;previous=null;x=tx=0;y=ty=0;
  }
  function tick(now){
-  frame=0;if(!visible()){stop();return;}
-  const dt=last?clamp((now-last)/1000,0,.05):.016;last=now;
+  frame=0;if(!visible()||!focused||motion?.matches){stop();return;}
+  const idle=energy<.02&&target<.02&&logoMix<.02&&logoTarget<.02;
+  if(idle&&last&&now-last<33){schedule();return;}
+  const dt=last?clamp((now-last)/1000,0,.08):.016;last=now;
   const k=1-Math.exp(-dt*11);
   x+=(tx-x)*k;y+=(ty-y)*k;energy+=(target-energy)*k;target*=Math.exp(-dt*3);
   logoMix+=(logoTarget-logoMix)*(1-Math.exp(-dt*(logoTarget>logoMix?9:3)));
   logoTarget*=Math.exp(-dt*1.9);
-  phase+=dt*(.25+energy*6);
-  draw();
-  if(energy>.008||target>.008||logoMix>.008||logoTarget>.008||Math.abs(tx-x)>.002||Math.abs(ty-y)>.002)schedule();
-  else{last=0;energy=target=logoMix=logoTarget=0;draw();}
+  // Gentle clockwise orbit persists after the AIA silhouette dissolves.
+  idleAngle=(idleAngle+dt*.19)%(Math.PI*2);
+  phase+=dt*(.08+energy*5.5);
+  if(energy<.002&&target<.002)energy=target=0;
+  if(logoMix<.002&&logoTarget<.002)logoMix=logoTarget=0;
+  draw();schedule();
  }
- function schedule(){if(!frame&&visible()&&!motion?.matches)frame=requestAnimationFrame(tick);}
- function reset(){stop();if(visible()&&measure())draw();}
+ function schedule(){if(!frame&&focused&&visible()&&!motion?.matches)frame=requestAnimationFrame(tick);}
+ function reset(){stop();if(visible()&&measure()){draw();schedule();}}
  function move(event){
-  if(event.pointerType==='touch'||motion?.matches||!visible())return;
+  if(event.pointerType==='touch'||motion?.matches||!visible()||!focused)return;
   const rect=canvas.getBoundingClientRect();
   if(!rect.width||!rect.height)return;
   const nx=clamp((event.clientX-rect.left-rect.width/2)/(rect.width/2),-1,1),ny=clamp((event.clientY-rect.top-rect.height/2)/(rect.height/2),-1,1);
@@ -115,7 +121,8 @@
  function leave(){active=false;previous=null;tx=0;ty=0;target=logoTarget=0;schedule();}
  gate.addEventListener('pointermove',move,{passive:true});
  gate.addEventListener('pointerleave',leave,{passive:true});
- window.addEventListener('blur',reset);
+ window.addEventListener('blur',()=>{focused=false;reset();});
+ window.addEventListener('focus',()=>{focused=true;reset();});
  document.addEventListener('visibilitychange',reset);
  motion?.addEventListener?.('change',reset);
  window.addEventListener('resize',reset);
