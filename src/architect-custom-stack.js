@@ -68,7 +68,7 @@ async function scan(root,{driver=developer,fsApi=fs}={}){
  return {root:found.repo.root,sha:String(found.repo.sha||''),branch:String(found.repo.branch||''),clean:found.repo.clean===true,
   targets:entries,recognized:entries.length,ready:entries.some(entry=>entry.runnable)};
 }
-async function run(root,{sha,relative='',previewUrl,mock=false,mockDatabase=false,dependenciesVerified=false,onProgress=async()=>{},driver=developer,helper=dependencies,bootstrapApi=bootstrap,httpRequest=fetch}={}){
+async function run(root,{sha,relative='',previewUrl,mock=false,mockDatabase=false,brMockContract=null,brMockStore='',dependenciesVerified=false,onProgress=async()=>{},driver=developer,helper=dependencies,bootstrapApi=bootstrap,httpRequest=fetch}={}){
  const check=await scan(root,{driver});
  if(!/^[a-f0-9]{40}$/.test(String(sha||''))||check.sha!==sha)throw Error('Project Git revision changed after the scan. Scan the Custom Stack again.');
  const selected=check.targets.find(t=>t.relative===relative);
@@ -95,7 +95,7 @@ async function run(root,{sha,relative='',previewUrl,mock=false,mockDatabase=fals
  await onProgress('Starting '+selected.framework+' from '+(selected.relative||'repository root')+'…');
  let started=false;
  try{
-  await driver.runLocal(root,{relative:selected.relative,previewUrl:url,...(mock?{mockPreview:true,mockDatabase:!!mockDatabase}:{})});started=true;
+  await driver.runLocal(root,{relative:selected.relative,previewUrl:url,...(mock?{mockPreview:true,mockDatabase:!!mockDatabase,...(brMockContract?{brMockContract,brMockStore}:{})}:{})});started=true;
   await onProgress('Verifying localhost health at '+url+'…');
   await bootstrapApi.waitForHttp(url,()=>driver.localLogs().running,60000,driver.localLogs().instanceId||'');
   if(mock){
@@ -113,6 +113,7 @@ async function run(root,{sha,relative='',previewUrl,mock=false,mockDatabase=fals
    const state=await api.json();
    if(state.status!=='mock'||state.database!=='simulated')
     throw Error('Frontend API did not return verified synthetic health. Production services were not used.');
+   if(brMockContract){await onProgress('Checking selected BR synthetic collection endpoints (read-only startup readiness)…');await require('./br-mock-contract').verify(url,require('./br-mock-contract').parse(brMockContract),httpRequest);}
   }
   const current=driver.localLogs();
   if(!current.running||path.resolve(current.cwd||'')!==path.resolve(cwd))throw Error('The custom application stopped or switched during health verification.');

@@ -6674,7 +6674,11 @@ async function launchOutputCustomMock(run,project,progress,check){
  if(!selected)throw Error('Approved custom mock frontend is missing from output.');
  const existing=developerGit.localLogs();
  if(existing.running&&developerBRServer.insideWorktree(project.techStackPrepared.root,existing.cwd))await developerGit.stopLocal();
- const result=await custom.run(run.worktree,{sha:scan.sha,relative:selected.relative,previewUrl:project.techStackPrepared.previewUrl||selected.previewUrl,mock:true,mockDatabase:true,onProgress:message=>progress('local',message)});
+ const brMock=run.preDevelopment?require('../../br-mock-contract'):null;
+ if(brMock&&!run.brMockContract)throw Error('BR mock contract missing. Run Pre-development again to generate its local data.');
+ const brMockContract=brMock?brMock.parse(run.brMockContract):null;
+ const brMockStore=brMockContract?.resources.length?await brMock.prepareStore(path.join(context.globalStorageUri.fsPath,'developer-br-mock'),run.brMockScope):'';
+ const result=await custom.run(run.worktree,{sha:scan.sha,relative:selected.relative,previewUrl:project.techStackPrepared.previewUrl||selected.previewUrl,mock:true,mockDatabase:true,brMockContract,brMockStore,onProgress:message=>progress('local',message)});
  check();run.previewUrl=result.url;run.apiUrl=new URL('/api/v1/health',result.url).toString();run.mockRuntime=true;
  return {url:run.previewUrl,pid:developerGit.localLogs().pid,apiVerified:false,serverLogs:developerGit.localLogs().logs};
 }
@@ -6731,7 +6735,7 @@ async function launchUntestedDraftServer(run,project,progress,check,{auditOnly=f
   if(run.initial)run.checkpoint=await developerTdd.captureCheckpoint(run.worktree,run.files);
   run.status='untested-preview';run.previewOnly=true;run.checksPassed=false;developerBrLast={...run,abort:null};
   if(run.initial)await context.workspaceState.update('developer.initial.'+run.projectId+'.'+run.brId,developerBrLast);
-  await progress('complete','UNTESTED PREVIEW: '+(run.preDevelopment?run.brId+' at '+run.previewUrl+' · ':'')+'frontend and mock API running from output. Real backend, tests and build are unverified.',{previewOnly:true,initial:!!run.initial,files:run.files,evidence:[],worktree:run.worktree,branch:run.branch,previewUrl:run.previewUrl,serverLogs:proof.serverLogs,summary:run.summary});return;
+  await progress('complete','UNTESTED PREVIEW: '+(run.preDevelopment?run.brId+' at '+run.previewUrl+' · ':'')+'frontend and mock API running from output.'+(run.preDevelopment?' '+run.brMockContract.resources.length+' BR mock collections ready.':'')+' Real backend, tests and build are unverified.',{previewOnly:true,initial:!!run.initial,files:run.files,evidence:[],worktree:run.worktree,branch:run.branch,previewUrl:run.previewUrl,serverLogs:proof.serverLogs,summary:run.summary});return;
  }
  const stacks=await listStacks(getWorkspace()?.uri.fsPath);
  const stack=stacks.find(item=>item.id===project.techStackId);
@@ -7111,7 +7115,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   designSystemGuide+=prototypeSourceGuide;
   await progress('plan',fallback?'AI-generated design fallback: using the BR, existing application and available references. No tests or builds will run.':`Preview Draft: loaded ${design.count} approved UI/UX handoff(s), ${design.screens} screen(s) and ${design.framework||'the approved design system'}. No tests or builds will run.`,{designHandoff:design.revisions,designFramework:design.framework,previewOnly:true});
   const previewCheckpointKey='developer.previewCheckpoint.'+projectId+'.'+brId;
-  const previewIdentity=atgvJobHash({projectId,brId,revision:br.approvedRevision,approvalSha:approval.sha,account:self?.accountId,repository:run.repositorySource,design:designSource.fingerprint,publication,initial,preDevelopment,worktree:run.worktree,preDevelopmentIntegrationVersion:preDevelopment?4:undefined});
+  const previewIdentity=atgvJobHash({projectId,brId,revision:br.approvedRevision,approvalSha:approval.sha,account:self?.accountId,repository:run.repositorySource,design:designSource.fingerprint,publication,initial,preDevelopment,worktree:run.worktree,preDevelopmentIntegrationVersion:preDevelopment?5:undefined});
   const savedPreview=context.workspaceState.get(previewCheckpointKey);
   const resumePreview=savedPreview?.identity===previewIdentity&&(!rerun||savedPreview.status!=='complete');
   if(resumePreview){
@@ -7239,6 +7243,14 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
      review=await draft.inspectPreDevelopment(run.worktree,handoff,{files:manifest.files,before,frontendRoots,check,brId});
      if(!review.passed||review.skipped)throw Error(review.issues?.join('; ')||'BR source integration is incomplete.');
      run.brPreviewRoute=review.previewRoute;
+     if(approvedCustomMock(project)){
+      const mock=require('../../br-mock-contract');
+      await progress('code','Generating synthetic API data contract from the selected BR implementation.');
+      const rawMock=await aiAnswer(attemptModel,mock.prompt({brId,brText:brWorkflow.asMarkdown(br),files:manifest.files,context:initialScan?.context}),65000,{json:true,signal:abort.signal,diagnosticRole:'software-developer',diagnostics:true});check();
+      run.brMockContract=mock.assertSource(mock.parse(rawMock),manifest.files);
+      run.brMockScope=require('node:crypto').createHash('sha256').update(JSON.stringify({projectId,brId,revision:br.approvedRevision,account:self?.accountId,repository:run.repositorySource,output:path.resolve(outputRoot)})).digest('hex');
+      await progress('code','Prepared '+run.brMockContract.resources.length+' isolated BR mock collections; local SQLite storage will be opened at startup.');
+     }
      await progress('code','BR preview route and navigation registered: '+run.brPreviewRoute);
      if(review.warning)run.previewWarnings=[...(run.previewWarnings||[]),review.warning];
      if(review.designWarnings?.length){
@@ -7267,7 +7279,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   if(!designVerified)throw Error((preDevelopment?'Pre-development could not generate valid integrated BR application source after three guarded attempts. ':'Preview Draft could not generate a valid implementation of the linked approved UI/UX design after three guarded attempts; no generic preview was opened. ')+designFailure.slice(0,600));
   if(initialScan)run.initialSourceScan={tracked:initialScan.paths.length,scanned:initialScan.scanned,oversized:initialScan.skipped.length,previewFirst:!!initialScan.previewFirst};
   const sourceCheckpoint=await developerTdd.captureCheckpoint(run.worktree,run.files);
-  await context.workspaceState.update(previewCheckpointKey,{identity:previewIdentity,status:'source-ready',checkpoint:sourceCheckpoint,result:{files:run.files,summary:run.summary,designHandoff:run.designHandoff,designFramework:run.designFramework,designSourceFingerprint:run.designSourceFingerprint,previewWarnings:run.previewWarnings||[],initialSourceScan:run.initialSourceScan,brPreviewRoute:run.brPreviewRoute}});
+  await context.workspaceState.update(previewCheckpointKey,{identity:previewIdentity,status:'source-ready',checkpoint:sourceCheckpoint,result:{files:run.files,summary:run.summary,designHandoff:run.designHandoff,designFramework:run.designFramework,designSourceFingerprint:run.designSourceFingerprint,previewWarnings:run.previewWarnings||[],initialSourceScan:run.initialSourceScan,brPreviewRoute:run.brPreviewRoute,brMockContract:run.brMockContract,brMockScope:run.brMockScope}});
   run.previewSourceReady=true;
   }
   // Display the normal TDD sequence without executing its validation stages.

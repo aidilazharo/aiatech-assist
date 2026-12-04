@@ -434,7 +434,7 @@ async function previewCommand(cmd,target,cwd,previewUrl,proxyOverlay=null){
 }
 // Mock Preview installs only a transient Vite config. It does not modify the
 // application's source files, use production API credentials, or launch a DB.
-async function createViteMockOverlay(repoRoot,cwd,port,mockDatabase=false){
+async function createViteMockOverlay(repoRoot,cwd,port,mockDatabase=false,brMockContract=null,brMockStore=''){
  if(!Number.isInteger(port)||port<1||port>65535)throw Error('Mock Preview needs a localhost port.');
  const configFile=(await Promise.all(['vite.config.ts','vite.config.mts','vite.config.js','vite.config.mjs'].map(async name=>
    await fs.lstat(path.join(cwd,name)).then(st=>st.isFile()&&!st.isSymbolicLink()?name:null,()=>null)))).find(Boolean);
@@ -463,13 +463,13 @@ async function createViteMockOverlay(repoRoot,cwd,port,mockDatabase=false){
  }
  const file='vite.config.atgv-mock-runtime-'+crypto.randomUUID()+'.mts',location=path.join(cwd,file);
  const contractStudy=await require('./mock-contract-study').study(repoRoot);
- const config=require('./stack-mock-preview').render({source:configFile,port,mockDatabase,profile,contractResponses:contractStudy.responses});
+ const config=require('./stack-mock-preview').render({source:configFile,port,mockDatabase,profile,contractResponses:contractStudy.responses,brMockContract,brMockStore});
  await fs.writeFile(location,config,{flag:'wx',mode:0o600});
  return {file,location,kind:'mock'};
 }
 let activeProcess = null;
 let lastProcess = null;
-async function runLocal(root, { relative = '', env = {}, previewUrl = '', apiPort = null, mockPreview = false, mockDatabase = false } = {}) {
+async function runLocal(root, { relative = '', env = {}, previewUrl = '', apiPort = null, mockPreview = false, mockDatabase = false, brMockContract = null, brMockStore = '' } = {}) {
     if (require('./architect-custom-fullstack').hasManagedSession())throw Error('Stop the full-stack session before starting another application.');
     if (activeProcess && activeProcess.child.exitCode === null)
         throw Error('An application is already running. Stop it before starting another.');
@@ -487,7 +487,7 @@ async function runLocal(root, { relative = '', env = {}, previewUrl = '', apiPor
     const viteSource=await fs.readFile(path.join(cwd,'vite.config.ts'),'utf8').catch(()=>'');
     if(mockPreview){
         if(!previewUrl||target.kind!=='npm'||selectedApiPort!==null)throw Error('Mock Preview needs a selected local Vite application and its preview URL.');
-        runtimeProxy=await createViteMockOverlay(info.repo.root,cwd,port,!!mockDatabase);
+        runtimeProxy=await createViteMockOverlay(info.repo.root,cwd,port,!!mockDatabase,brMockContract,brMockStore);
     }else runtimeProxy=await createRuntimeProxyOverlay(info.repo.root,cwd,selectedApiPort,viteSource);
     try{
         cmd=mockPreview?npmCommand(['exec','--offline','--','vite','--host','127.0.0.1','--port',String(port),'--strictPort','--config',runtimeProxy.file]):
