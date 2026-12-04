@@ -65,7 +65,7 @@ function splitBatch(batch){
  const middle=Math.ceil(part.content.length/2);
  return [[{...part,content:part.content.slice(0,middle)}],[{...part,offset:part.offset+middle,content:part.content.slice(middle)}]];
 }
-async function scan(worktree,{sha,git=pipeline.runGit,analyze,onProgress=async()=>{},check=()=>{},requiredPaths=[],priorityText='',workingSource=false,checkpointRoot='',checkpointIdentity='',terminal=()=>false}){
+async function scan(worktree,{sha,git=pipeline.runGit,analyze,onProgress=async()=>{},check=()=>{},requiredPaths=[],priorityText='',workingSource=false,checkpointRoot='',checkpointIdentity='',terminal=()=>false,maxRequests=Infinity,onFailure=async()=>{}}){
  if(!/^[a-f0-9]{40}$/i.test(sha)||typeof analyze!=='function')throw Error('A pinned project commit and AI source analyzer are required.');
  if(await git(worktree,'rev-parse','HEAD')!==sha)throw Error('Initial development branch does not match the selected project source.');
  const root=workingSource?await fs.realpath(worktree):'';
@@ -91,42 +91,78 @@ async function scan(worktree,{sha,git=pipeline.runGit,analyze,onProgress=async()
  const sources=new Map(),skipped=[];let total=0;
  for(const name of ranked){check();const content=await readSource(name);if(content===null){skipped.push(name);continue;}const count=partsFor(name,content).length;sources.set(name,{digest:hash(content),count});total+=count;}
  if(!total)throw Error('No readable application source found in the project repository.');
- const cache=await checkpointStore(checkpointRoot,checkpointIdentity),selected=new Set(),findings=[];let completed=0,reused=0,requests=0,attemptCursor=0,findingsBytes=0,omittedFindings=0;
+ const cache=await checkpointStore(checkpointRoot,checkpointIdentity),selected=new Set(),findings=[],deferred=[],localOnly=new Set();let completed=0,reused=0,requests=0,attemptCursor=0,findingsBytes=0,omittedFindings=0,aiBatches=0,consecutiveFailures=0,failedBatches=0;
+ const budget=Number.isFinite(maxRequests)?Math.max(0,Math.floor(maxRequests)):Infinity;
+ const failureKind=error=>/invalid AI project source analysis JSON/i.test(error?.message||'')?'invalid JSON':/invalid AI project source analysis shape/i.test(error?.message||'')?'invalid response shape':/timeout|timed out/i.test(error?.message||'')?'provider timeout':/empty/i.test(error?.message||'')?'empty response':'provider request failed';
  async function processBatch(batch,index,depth=0){
   check();const key=jsonHash(batch);const saved=await cache.read(key,batch);
   if(saved){reused++;return saved;}
-  let last;
-  for(let attempt=0;attempt<2;attempt++){
-   check();try{
-    requests++;const raw=await analyze(batch,index,total,{attempt:attemptCursor++,retry:attempt,depth,bytes:bytes(batch)});check();
-    const result=validateResult(raw,batch);await cache.write(key,result);return result;
-   }catch(error){check();if(error?.name==='AbortError'||terminal(error))throw error;last=error;}
+  if(requests>=budget||consecutiveFailures>=3)return null;
+  for(let attempt=0;attempt<2&&requests<budget;attempt++){
+   check();let result;const meta={attempt:attemptCursor++,retry:attempt,depth,bytes:bytes(batch)};
+   try{
+    requests++;const raw=await analyze(batch,index,total,meta);check();
+    result=validateResult(raw,batch);
+   }catch(error){
+    check();if(error?.name==='AbortError'||terminal(error))throw error;
+    await onFailure({index,total,path:batch[0].path,reason:failureKind(error),...meta});
+    continue;
+   }
+   // Storage errors are not model failures. Never label an unwritten checkpoint successful.
+   await cache.write(key,result);return result;
   }
-  const halves=depth<4?splitBatch(batch):null;
-  if(!halves)throw Error('AI source batch '+index+'/'+total+' failed after bounded retries. Completed checkpoints retained; retry Initial Development to resume.',{cause:last});
+  const halves=depth<4&&requests<budget?splitBatch(batch):null;
+  if(!halves)return null;
   await onProgress(index,total,paths.length,{reused,requests,split:true,path:batch[0].path});
   const left=await processBatch(halves[0],index,depth+1),right=await processBatch(halves[1],index,depth+1);
+  if(!left||!right)return null;
   const combined=validateResult({summary:[left.summary,right.summary].join('\n'),paths:[...left.paths,...right.paths]},batch);
   await cache.write(key,combined);return combined;
  }
+ function recordResult(name,result){
+  aiBatches++;
+  for(const selectedPath of result.paths)selected.add(selectedPath);
+  const finding=name+': '+result.summary;
+  if(findingsBytes+bytes(finding)<=FINDINGS_BUDGET){findings.push(finding);findingsBytes+=bytes(finding);}else omittedFindings++;
+ }
  for(const [name,info] of sources){
   check();const content=await readSource(name);if(content===null||hash(content)!==info.digest)throw Error('Application source changed during analysis: '+name+'. Retry to reuse unchanged checkpoints.');
+  let partIndex=0;
   for(const batch of partsFor(name,content)){
-   const index=completed+1;await onProgress(index,total,paths.length,{reused,requests,path:name});
-   const result=await processBatch(batch,index);completed++;
-   for(const selectedPath of result.paths)selected.add(selectedPath);
-   const finding=name+': '+result.summary;
-   if(findingsBytes+bytes(finding)<=FINDINGS_BUDGET){findings.push(finding);findingsBytes+=bytes(finding);}else omittedFindings++;
+   const index=++completed,before=requests,position=partIndex++;
+   if(requests<budget&&consecutiveFailures<3||index===total||index%25===0)await onProgress(index,total,paths.length,{reused,requests,path:name,localOnly:requests>=budget||consecutiveFailures>=3});
+   const result=await processBatch(batch,index);
+   if(result){recordResult(name,result);if(requests>before)consecutiveFailures=0;continue;}
+   if(requests>before){
+    consecutiveFailures++;deferred.push({name,index,position});
+    await onProgress(index,total,paths.length,{reused,requests,path:name,deferred:true});
+   }else localOnly.add(name);
   }
  }
- if(omittedFindings)findings.push(omittedFindings+' lower-priority batch summaries omitted from the bounded prompt; all batches were analyzed. Request full existing files before editing.');
- const context=Object.create(null);let budget=CONTEXT_BUDGET;
- for(const name of new Set([...requiredPaths,...selected])){
+ // Retry a bounded number of failed batches after other work. A provider-wide outage
+ // opens the circuit for this run; cached summaries and local source remain usable.
+ for(const item of deferred){
+  check();let result=null;
+  if(requests<budget&&consecutiveFailures<3&&failedBatches<8){
+   const content=await readSource(item.name);
+   if(content===null||hash(content)!==sources.get(item.name).digest)throw Error('Application source changed during analysis: '+item.name+'. Retry to reuse unchanged checkpoints.');
+   const batch=partsFor(item.name,content)[item.position];
+   await onProgress(item.index,total,paths.length,{reused,requests,path:item.name,split:true});
+   result=await processBatch(batch,item.index);
+   if(result)consecutiveFailures=0;else consecutiveFailures++;
+  }
+  if(result)recordResult(item.name,result);else{failedBatches++;localOnly.add(item.name);}
+ }
+ if(omittedFindings)findings.push(omittedFindings+' lower-priority AI batch summaries omitted from the bounded prompt. Request full existing files before editing.');
+ if(aiBatches<total)findings.push('Coverage: '+aiBatches+'/'+total+' batches have AI summaries; '+(total-aiBatches)+' are locally indexed only (AI unavailable or request budget reached). Do not infer behavior from filenames. Locally indexed paths include: '+JSON.stringify([...localOnly].slice(0,60)).slice(0,6500)+'. Request and inspect full source before editing.');
+ const context=Object.create(null);let contextBudget=CONTEXT_BUDGET;
+ const fallbackPaths=[...localOnly].slice(0,16);
+ for(const name of new Set([...requiredPaths,...selected,...fallbackPaths])){
   const info=sources.get(name);if(!info)continue;const content=await readSource(name);
   if(content===null||hash(content)!==info.digest)throw Error('Application source changed after analysis: '+name+'. Retry Initial Development.');
-  const cost=bytes({[name]:content});if(cost>budget)continue;context[name]=content;budget-=cost;
+  const cost=bytes({[name]:content});if(cost>contextBudget)continue;context[name]=content;contextBudget-=cost;
  }
- return {paths,scanned:sources.size,skipped,findings,context,eligiblePaths:[...sources.keys()],sourceDigests:Object.fromEntries([...sources].map(([name,info])=>[name,info.digest])),batches:total,reused,requests,omittedFindings};
+ return {paths,scanned:sources.size,skipped,findings,context,eligiblePaths:[...sources.keys()],sourceDigests:Object.fromEntries([...sources].map(([name,info])=>[name,info.digest])),batches:total,reused,requests,omittedFindings,aiBatches,localOnlyBatches:total-aiBatches,failedBatches};
 }
 function assertInspected(files,scan){
  const known=new Set(scan.paths.map(p=>p.toLowerCase()));

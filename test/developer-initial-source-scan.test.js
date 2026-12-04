@@ -49,3 +49,23 @@ test('escaped multibyte input stays within serialized byte budget',async()=>{
  const f=fixture({'src/App.tsx':'\u0001你"'.repeat(15000)});
  await scan('/project-worktree',{sha,git:f.git,analyze:async batch=>{assert.ok(Buffer.byteLength(JSON.stringify(batch))<=BATCH_BYTES);return analyze(batch);}});
 });
+
+test('permanent nonterminal failure is deferred without blocking later source batches or caching fallback',async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-scan-defer-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const files={'src/a.ts':'export const a=1;','src/b.ts':'export const b=2;','src/c.ts':'export const c=3;'},f=fixture(files),seen=[],events=[];
+ const options={sha,git:f.git,checkpointRoot:root,checkpointIdentity:'defer',onFailure:async event=>events.push(event)};
+ const first=await scan('/project-worktree',{...options,analyze:async batch=>{seen.push(batch[0].path);if(batch[0].path==='src/b.ts')throw Error('timeout');return analyze(batch);}});
+ assert.ok(seen.includes('src/c.ts'));assert.equal(first.aiBatches,2);assert.equal(first.localOnlyBatches,1);assert.equal(first.failedBatches,1);
+ assert.ok(first.findings.some(x=>x.includes('locally indexed only')));assert.equal(first.context['src/b.ts'],files['src/b.ts']);
+ assert.ok(events.every(x=>x.reason==='provider timeout'));assert.equal(seen.filter(x=>x==='src/b.ts').length,4);
+ seen.length=0;const next=await scan('/project-worktree',{...options,analyze:async batch=>{seen.push(batch[0].path);return analyze(batch);}});
+ assert.deepEqual(seen,['src/b.ts']);assert.equal(next.reused,2);assert.equal(next.localOnlyBatches,0);
+});
+test('AI request cap and provider circuit preserve indexing without falsely claiming full analysis',async()=>{
+ const files=Object.fromEntries(Array.from({length:20},(_,i)=>['src/module'+i+'.ts','export const v=1;'])),f=fixture(files);
+ const limited=await scan('/project-worktree',{sha,git:f.git,maxRequests:2,analyze});
+ assert.equal(limited.requests,2);assert.equal(limited.aiBatches,2);assert.equal(limited.localOnlyBatches,18);assert.equal(limited.scanned,20);
+ const offline=await scan('/project-worktree',{sha,git:f.git,analyze:async()=>{throw Error('provider unavailable');}});
+ assert.equal(offline.requests,6);assert.equal(offline.aiBatches,0);assert.equal(offline.localOnlyBatches,20);
+ assert.throws(()=>assertInspected([{path:'src/module9.ts'}],{...offline,context:{}}),/without full source/);
+});
