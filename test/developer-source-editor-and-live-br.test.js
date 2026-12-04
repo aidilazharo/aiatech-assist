@@ -1,0 +1,40 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),fsp=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
+const source=require('../src/developer-source-editor');
+const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+test('verified source launch arguments preserve spaced paths without a shell',()=>{
+ const root=path.resolve('fixture with spaces');
+ assert.deepEqual(source.launchArgs(root,root,path.join(root,'src','extension.js')),['--new-window','--extensionDevelopmentPath='+root,'--',root,path.join(root,'src','extension.js')]);
+ assert.equal(source.isDevelopment({ExtensionMode:{Development:2}},{extensionMode:2}),true);
+ assert.equal(source.isDevelopment({ExtensionMode:{Development:2}},{extensionMode:1}),false);
+ assert.throws(()=>source.launchArgs('relative',root,root),/absolute/);
+});
+test('source entry is real local code, manifest identity is required',async t=>{
+ const root=await fsp.mkdtemp(path.join(os.tmpdir(),'atgv-source-editor-'));
+ t.after(()=>fsp.rm(root,{recursive:true,force:true}));
+ const real=await fsp.realpath(root);await fsp.mkdir(path.join(real,'src'));
+ await fsp.writeFile(path.join(real,'src','extension.js'),'module.exports={};');
+ await fsp.writeFile(path.join(real,'package.json'),JSON.stringify({name:'atgv-aiatech-assist',publisher:'aia-my',main:'./src/extension.js'}));
+ assert.equal(await source.sourceEntry(real,'extension'),path.join(real,'src','extension.js'));
+ assert.equal(await source.extensionRoot(real),real);
+ await fsp.writeFile(path.join(real,'package.json'),'{}');
+ await assert.rejects(source.extensionRoot(real),/Unexpected/);
+});
+test('Developer source menu and actual development-mode banner are host guarded',()=>{
+ const html=read('src/lib/webview/dashboard-html.js'),client=read('media/start.js'),host=read('src/lib/runtime/extension-runtime.js');
+ for(const target of ['extension','library','project'])assert.ok(html.includes('data-developer-source="'+target+'"'));
+ assert.match(client,/sourceNav.hidden=!\(workspaceOpened&&canUseLibraryStudio\(\)\)/);
+ assert.match(host,/msg.roleId!=='software-developer'/);
+ assert.match(host,/developerSourceEditor\.launch\(vscode,extension,workspace,entry\)/);
+ assert.match(html,/context.extensionMode===vscode.ExtensionMode.Development/);
+ assert.match(html,/EXTENSION DEVELOPMENT/);
+});
+test('live BA progress is green, View BR does not dispatch stop or resume',()=>{
+ const html=read('src/lib/webview/dashboard-html.js'),client=read('media/start.js'),css=read('media/atgv-consistency.css');
+ assert.match(html,/id="baIndependentResumeView"[^>]*>View BR/);
+ assert.match(html,/id="baIndependentResumePercent"/);
+ const start=client.indexOf("$('baIndependentResumeView')?.addEventListener"),end=client.indexOf("$('baIndependentResumeButton').addEventListener",start);
+ assert.ok(start>=0&&end>start);const handler=client.slice(start,end);
+ assert.match(handler,/navigate\('discovery'\)/);assert.doesNotMatch(handler,/atgvIndependentBRHeaderAction|atgvIndependentBRStop|atgvIndependentBRDispatch\(/);
+ assert.match(css,/#baRequirementsOverview #baIndependentResumeProgress::-webkit-progress-value\{background:var\(--atgv-step-green\)/);
+});

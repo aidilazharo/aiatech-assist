@@ -13,9 +13,8 @@ test('single-line native fields and custom BR dropdowns use the same shared cont
  assert.match(compact,/#uxTicketStatusPicker>button,\.developer-br-rich-trigger/);
 });
 test('dense workflow rows use compact ring-relative tracks without shrinking circles',()=>{
- assert.match(compact,/--atgv-step-dense-track:calc\(var\(--atgv-step-ring\) \+ 8px\)/);
  assert.match(compact,/--atgv-step-dense-min:calc\(var\(--atgv-step-ring\) \+ 2px\)/);
- assert.match(compact,/grid-template-columns:repeat\(var\(--atgv-dense-count\),minmax\(var\(--atgv-step-dense-min\),var\(--atgv-step-dense-track\)\)\)/);
+ assert.match(compact,/grid-template-columns:repeat\(var\(--atgv-dense-count\),minmax\(var\(--atgv-step-dense-min\),1fr\)\)/);
  assert.match(compact,/developer-br-steps\{--atgv-dense-count:9\}/);
  assert.match(compact,/discovery-workflow\{--atgv-dense-count:10\}/);
  assert.match(compact,/role-circle-steps:has\(>:nth-child\(6\)\)/);

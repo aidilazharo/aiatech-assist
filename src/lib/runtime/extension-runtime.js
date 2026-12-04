@@ -1014,6 +1014,7 @@ async function offerBrandedExtensionUpgrade(release){
  });
 }
 async function promptExtensionRelease(release,{force=false}={}){
+ if(developerSourceEditor.isDevelopment(vscode,context))return;
  if(!updatePreferences().promptForUpdates||!release||pendingExtensionUpgradeOffers.size||activeExtensionUpgradeInstall)return;
  const key='atgvAssist.updates.promptedRelease';
  const promptId=(release.repository||releaseUpdater.REPO)+'|'+(release.tag||'')+'|'+(release.buildIdentity?.contentSha256||release.asset?.digest||release.asset?.url||'');
@@ -1529,6 +1530,60 @@ async function aiSchedule(){if(aiServiceTimer){clearInterval(aiServiceTimer);aiS
 const confluenceSourceConflictNotices=new Map();
 
 const developerMyWorkGit=require('../../developer-my-work-git');
+
+const developerSourceEditor=require('../../developer-source-editor');
+let developerSourceEditorBusy=false;
+async function openDeveloperSourceEditor(msg){
+ requireOpened();
+ const projectId=activeProject?.id,workspace=getWorkspace()?.uri.fsPath,kind=String(msg.target||'');
+ if(!workspace||msg.projectId!==projectId||msg.roleId!=='software-developer'||!['extension','library','project'].includes(kind))throw Error('Select the Developer role in the active project.');
+ if(!(await workState(registry,projectId)).roles.some(x=>x.id==='software-developer'))throw Error('Developer role is not enabled for this project.');
+ if(vscode.workspace.isTrusted!==true)throw Error('Source development requires a trusted workspace.');
+ if(developerSourceEditorBusy)throw Error('Another source editor is opening.');
+ if(kind!=='project'&&(developerBrRun||architectInstallAbort||developerChatGitBusy))throw Error('Finish the active development or repository operation before reloading source.');
+ developerSourceEditorBusy=true;
+ try{
+  const check=()=>{if(activeProject?.id!==projectId||getWorkspace()?.uri.fsPath!==workspace)throw Error('Active workspace changed; retry the source editor action.');};
+  const managed=async target=>{
+   let selected=await developerChatRepository(projectId,target);check();
+   if(!selected.local&&selected.cloneReady&&selected.expectedRepo){
+    if(openingOffline)throw Error('Connect GitHub before cloning the missing '+target+' source.');
+    const token=await githubIssueAccessToken({interactive:false})||(target==='library'?await catalogToken(catalogConfig(),{interactive:false}):'');
+    check();
+    await developerMyWorkGit.pull({root:selected.root,repo:selected.expectedRepo,token,clone:true,confirm:async()=>{check();return true;}});
+    selected=await developerChatRepository(projectId,target);check();
+   }
+   if(!selected.local||!selected.repo)throw Error('No verified '+target+' source checkout. Use Developer Git Pull or review the existing managed folder; no files were overwritten.');
+   return selected.root;
+  };
+  let root,extension;
+  if(kind==='project'){
+   const project=await registry.read(projectId),config=effectiveConfig(project),name=String(config.get('github.repo')||'');
+   if(!/^[-.A-Za-z0-9_]{1,100}$/.test(name)||name==='.'||name==='..')throw Error('Configure a project GitHub repository first.');
+   const selected=(await developerMyWorkGit.projectFolders(aiRoot())).find(x=>x.label===name);
+   if(!selected)throw Error('The configured project repository folder is missing. Clone it in Settings first.');
+   root=selected.root;
+   const repo=await developerGit.repository(root);
+   if(repo.root!==root||repo.remote&&!developerGit.matchesGithubRepo(repo.remote,config.get('github.owner'),name))throw Error('Project repository identity does not match Settings.');
+  }else{
+   root=await managed(kind);
+   extension=await developerSourceEditor.extensionRoot(kind==='extension'?root:await managed('extension'));
+  }
+  check();
+  const entry=await developerSourceEditor.sourceEntry(root,kind,{list:async folder=>(await require('../../developer-br-pipeline').runGit(folder,'ls-files','-z')).split('\0').filter(Boolean)});
+  check();await developerSourceEditor.openEditor(vscode,entry);check();
+  if(kind==='project'){await notice('Project source opened in a new editor tab.');return;}
+  if(developerSourceEditor.isDevelopment(vscode,context)&&path.resolve(context.extensionUri.fsPath)===path.resolve(extension)){
+   if(vscode.workspace.textDocuments?.some(doc=>doc.isDirty)||vscode.window.tabGroups?.all?.some(group=>group.tabs.some(tab=>tab.isDirty)))throw Error('Save unsaved editors before refreshing the development host. Source tab remains open.');
+   await notice('Refreshing ATGV Extension Development Host from local source.');
+   await vscode.commands.executeCommand('workbench.action.reloadWindow');
+  }else{
+   await developerSourceEditor.launch(vscode,extension,workspace,entry);
+   await notice('Extension Development Host launch requested. The original installed-extension window is preserved.');
+  }
+ }finally{developerSourceEditorBusy=false;}
+}
+
 let developerChatGitBusy=false;
 const developerLogSyncs=new Map();
 const developerChatKey=(id,kind,repo)=>'atgvAssist.developerChat.'+id+'.'+kind+'.'+repo.name.toLowerCase();
@@ -8564,6 +8619,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
      }
     }
     switch(msg.command){
+      case 'developerOpenSourceEditor':await openDeveloperSourceEditor(msg);break;
       case 'baClaimDocumentOwnership':{
        try{await claimBADocumentOwnership(msg);}
        finally{await dashboard?.webview.postMessage({type:'baCycleTransferDone',projectId:msg.projectId});}
@@ -8917,6 +8973,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         await openLatestReleaseFile('library');break;
       }
       case 'installExtensionRelease':{
+        if(developerSourceEditor.isDevelopment(vscode,context))throw Error('Install VSIX updates in the normal installed-extension window, not the development host.');
         if(!extensionRelease)throw Error('No verified newer release is available.');
         // Manual installs use the same visible upgrade modal and verified progress
         // rather than silently downloading/installing and closing the UI.
@@ -15869,6 +15926,11 @@ async function reset(){
 
 async function installationStartup(){
   await ready;
+  // Source hosts do not close source tabs or enter the installed VSIX reload loop.
+  if(developerSourceEditor.isDevelopment(vscode,context)){
+    await vscode.commands.executeCommand('atgvAssist.start',{skipReload:true});
+    return;
+  }
   const pendingStart='atgvAssist.startAfterWindowReload';
   const pendingRestart='atgvAssist.restartAfterWindowReload';
   const pendingInstall='atgvAssist.pendingStartAfterReload';

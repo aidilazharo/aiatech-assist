@@ -1425,6 +1425,7 @@ function navigate(destination){
   }
 }
 for(const nav of document.querySelectorAll('.sidebar [data-nav]'))nav.addEventListener('click',()=>navigate(nav.dataset.nav));
+for(const nav of document.querySelectorAll('[data-developer-source]'))nav.addEventListener('click',()=>{if(workspaceOpened&&activeId&&canUseLibraryStudio())send('developerOpenSourceEditor',{projectId:activeId,roleId:selectedRole,target:nav.dataset.developerSource});});
 let projectArtifactRows=[],projectArtifactPage=0,projectArtifactRequest=0,projectArtifactPreviewRequest=0,projectArtifactTruncated=false;
 const projectArtifactPageSize=25;
 function clearProjectArtifactPreview(){
@@ -1588,6 +1589,7 @@ function renderSidebarRole(){
  $('sidebarRoleCurrent').textContent=active?visibleRoleLabel(active):'Choose role';
  applyRoleNavigationTheme(selectedRole);
  syncLibraryStudioVisibility();
+ const sourceNav=$('developerSourceNavigation');if(sourceNav)sourceNav.hidden=!(workspaceOpened&&canUseLibraryStudio());
  $('sidebarRoleTrigger').disabled=!workspaceOpened;
  if(!workspaceOpened)closeRoleMenu();
 }
@@ -11644,7 +11646,8 @@ function renderBAIndependentResume(){
  const p=atgvIndependentBRProgress;
  $('baIndependentResumeStatus').textContent=working&&p?.running?[p.title,p.message,Number.isFinite(p.percent)?Math.round(p.percent)+'%':''].filter(Boolean).join(' · '):(working?'Waiting for workflow response · ':'Paused · ')+(w?.status||'Business Requirements')+(w?' · Last saved '+w.progress+'%':'');
  $('baIndependentResumeSpinner').hidden=!(working&&p?.running);
- const resumeMeter=$('baIndependentResumeProgress');if(working&&p?.running&&Number.isFinite(p.percent))resumeMeter.value=p.percent;else if(working)resumeMeter.removeAttribute('value');else resumeMeter.value=Math.max(0,Math.min(100,Number(w?.progress)||0));
+ const resumeMeter=$('baIndependentResumeProgress'),percent=Math.max(0,Math.min(100,Math.round(working&&p?.running&&Number.isFinite(p.percent)?p.percent:Number(w?.progress)||0)));resumeMeter.value=percent;$('baIndependentResumePercent').textContent=percent+'%';
+ $('baIndependentResumeView').disabled=brDeletionBusy||!!baIndependentDeletePending;
  const resume=$('baIndependentResumeButton'),stop=working||atgvIndependentBRStopping;
  const label=atgvIndependentBRStopping?'Stopping BR':stop?'Stop BR':'Resume BR';
  resume.replaceChildren(sourceActionIcon(stop?'stop':'resume'));resume.title=label;resume.setAttribute('aria-label',label);resume.disabled=atgvIndependentBRStopping||brDeletionBusy||!!baIndependentDeletePending;
@@ -11655,6 +11658,10 @@ $('baIndependentResumeDelete')?.addEventListener('click',()=>{
  if($('baIndependentResumeDelete').disabled||!atgvIndependentBRDispatch||atgvIndependentBRSession?.projectId!==activeId||atgvIndependentBRLastWorkflow?.createdByMe!==true)return;
  const index=atgvIndependentBRSession.items?.findIndex(item=>item.action==='delete-overview');
  if(Number.isInteger(index)&&index>=0)atgvIndependentBRDispatch(index);
+});
+$('baIndependentResumeView')?.addEventListener('click',()=>{
+ if($('baIndependentResumeView').disabled||view!=='baOverview'||selectedRole!=='business-analyst'||atgvIndependentBRSession?.projectId!==activeId||atgvIndependentBRLastWorkflow?.createdByMe!==true)return;
+ navigate('discovery');
 });
 $('baIndependentResumeButton').addEventListener('click',()=>{
  if(!atgvIndependentBRSession||atgvIndependentBRSession.projectId!==activeId||brDeletionBusy||baIndependentDeletePending||atgvIndependentBRStopping)return;

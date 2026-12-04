@@ -1091,11 +1091,11 @@ body :is(button[aria-haspopup="listbox"],button[role="combobox"]){align-items:ce
 /* Dense step rows keep circles and their running orbits intact. Compact the
    track between adjacent circles instead of scaling the markers. Scroll only
    when the actual panel is too narrow to fit all readable steps. */
-:root{--atgv-step-dense-track:calc(var(--atgv-step-ring) + 8px);--atgv-step-dense-min:calc(var(--atgv-step-ring) + 2px)}
+:root{--atgv-step-dense-min:calc(var(--atgv-step-ring) + 2px)}
 #workView .atgv-role-stepper.developer-br-steps,#workView .atgv-role-stepper.ux-design-workflow,
 #discoveryView .discovery-workflow,#planningView .design-milestone-list,#roleStepButtons.role-circle-steps:has(>:nth-child(6)){
- --atgv-dense-count:6;display:grid;grid-template-columns:repeat(var(--atgv-dense-count),minmax(var(--atgv-step-dense-min),var(--atgv-step-dense-track)))!important;
- gap:0!important;justify-content:safe center!important;overflow-x:auto!important;overflow-y:hidden;scrollbar-width:thin;min-width:0;box-sizing:border-box;
+ --atgv-dense-count:6;display:grid;grid-template-columns:repeat(var(--atgv-dense-count),minmax(var(--atgv-step-dense-min),1fr))!important;
+ gap:0!important;justify-content:stretch!important;overflow-x:auto!important;overflow-y:hidden;scrollbar-width:thin;min-width:0;box-sizing:border-box;
  padding-inline:4px!important;padding-block:8px 5px!important;
 }
 #workView .atgv-role-stepper.developer-br-steps{--atgv-dense-count:9}
@@ -1118,3 +1118,22 @@ body :is(button[aria-haspopup="listbox"],button[role="combobox"]){align-items:ce
 #discoveryView .discovery-workflow:not(.ba-milestones-idle)>.workflow-step[data-status="success"]:not(:last-child)::after,
 #planningView .design-milestone-list>.design-milestone[data-status="success"]:not(:last-child)::after{background:var(--atgv-step-green)}
 #discoveryView .discovery-workflow>.workflow-step:last-child::after,#planningView .design-milestone-list>.design-milestone:last-child::after{display:none!important}
+
+/* Source-mode status is driven by ExtensionMode, not a client flag. */
+#atgvExtensionDevelopmentBanner{flex:0 0 auto;width:100%;min-height:24px;padding:3px 8px;box-sizing:border-box;background:#ffdf00;color:#000;text-align:center;font-size:12px;font-weight:800;line-height:18px;letter-spacing:.04em}
+#developerSourceNavigation[hidden]{display:none!important}
+#developerSourceNavigation:not([hidden]){display:grid;gap:2px;min-width:0}
+#developerSourceNavigation>.nav-item{width:100%;text-align:left}
+/* Active BR row mirrors the saved BR meter and keeps View separate from Stop/Resume. */
+#baRequirementsOverview #baIndependentResumePanel .ba-document-group-heading{
+ grid-template-columns:minmax(0,1fr) minmax(72px,1fr) auto 32px 32px;grid-template-areas:"copy progress view resume delete";
+}
+#baRequirementsOverview #baIndependentResumePanel .atgv-live-br-progress{grid-area:progress;display:flex;align-items:center;gap:8px;min-width:0;width:100%}
+#baRequirementsOverview #baIndependentResumeProgress{flex:1 1 0;width:100%;min-width:0;max-width:none;height:6px;accent-color:var(--atgv-step-green);appearance:none;border:0;border-radius:6px;background:var(--atgv-step-idle)}
+#baRequirementsOverview #baIndependentResumeProgress::-webkit-progress-bar{background:var(--atgv-step-idle);border-radius:6px}
+#baRequirementsOverview #baIndependentResumeProgress::-webkit-progress-value{background:var(--atgv-step-green);border-radius:6px}
+#baRequirementsOverview #baIndependentResumePercent{flex:0 0 auto;font-variant-numeric:tabular-nums}
+#baRequirementsOverview #baIndependentResumeView{grid-area:view;min-height:var(--atgv-ui-control-height);height:var(--atgv-ui-control-height);white-space:nowrap}
+@media(max-width:650px){
+ #baRequirementsOverview #baIndependentResumePanel .ba-document-group-heading{grid-template-columns:minmax(0,1fr) auto 32px 32px;grid-template-areas:"copy view resume delete" "progress progress progress progress";gap:6px}
+}
