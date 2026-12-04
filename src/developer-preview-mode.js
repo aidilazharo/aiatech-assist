@@ -280,6 +280,7 @@ async function recoverySource(worktree,name,{scan,git=require('./developer-br-pi
  if(content.includes('\u0000')||content.includes('\ufffd')||/-----BEGIN [^-]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_]{15,}|(?:api[_-]?key|client[_-]?secret|password|access[_-]?token)\s*[:=]\s*["'][^"'\n]{8,}["']/i.test(content))throw Error('Recovery source may contain sensitive or non-UTF-8 data.');
  if(scan){
   if(!scan.eligiblePaths.includes(name))throw Error('Recovery source was not eligible for the initial source scan.');
+  if(scan.sourceDigests?.[name]&&require('node:crypto').createHash('sha256').update(content).digest('hex')!==scan.sourceDigests[name])throw Error('Recovery source changed after the initial scan. Retry Initial Development.');
   scan.context[name]=content;
  }
  return content;
