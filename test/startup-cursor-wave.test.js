@@ -21,7 +21,7 @@ function fixture(reduced=false){
  nodes.startupComputerCard={};
  const document={hidden:false,getElementById:id=>nodes[id],createElement:()=>canvas,addEventListener(type,fn){events[type]=fn;}};
  const window={devicePixelRatio:2,matchMedia:()=>media,addEventListener(type,fn){events[type]=fn;}};
- vm.runInNewContext(script,{document,window,requestAnimationFrame(fn){frames.set(++next,fn);return next;},cancelAnimationFrame(id){frames.delete(id);}});
+ vm.runInNewContext(script,{document,window,performance:{now:()=>now},requestAnimationFrame(fn){frames.set(++next,fn);return next;},cancelAnimationFrame(id){frames.delete(id);}});
  return {canvas,summary,events,frames,draws,media,hide(){visible=false;},step(){const queued=[...frames.values()];frames.clear();now+=16;queued.forEach(fn=>fn(now));}};
 }
 test('startup wave stays circular and slowly orbits while visible at idle',()=>{
@@ -66,12 +66,12 @@ test('reduced motion, touch, hidden startup and blur respect animation lifecycle
  const f=fixture();
  f.events.pointermove({clientX:540,clientY:240,pointerType:'touch',timeStamp:100});
  assert.equal(f.frames.size,1,'only idle orbit is scheduled');
- f.events.pointermove({clientX:540,clientY:240,pointerType:'mouse'});
+ f.events.pointermove({clientX:540,clientY:240,pointerType:'mouse',timeStamp:100});
  f.events.blur();
  assert.equal(f.frames.size,0);
  f.events.focus();
  assert.equal(f.frames.size,1);
- f.events.pointermove({clientX:540,clientY:240,pointerType:'mouse'});
+ f.events.pointermove({clientX:540,clientY:240,pointerType:'mouse',timeStamp:100});
  f.hide();f.step();
  assert.equal(f.frames.size,0);
 });
