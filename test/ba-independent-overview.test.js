@@ -134,6 +134,10 @@ test('shared visibility is shown by default, owner may change published set only
  assert.equal(canViewCycle(hidden,'other'),false);
  assert.equal(canViewCycle(hidden,'me'),true);
  assert.equal(overviewRows([{pageId:'1',revision:1,state:hidden}], 'me')[0].visibility,'hide');
- assert.match(read('media/start.js'),/radio.name='br-visibility-'\+item.pageId/);
+ assert.doesNotMatch(read('media/start.js'),/radio.name='br-visibility-'\+item.pageId/);
+ assert.doesNotMatch(read('media/start.js'),/ba-overview-visibility/);
+ assert.doesNotMatch(read('media/start.css'),/ba-overview-visibility/);
+ assert.match(read('media/start.js'),/button\.append\(sourceActionIcon\(resumeDraft\?'resume':'view'\)\)/);
+ assert.match(read('media/start.js'),/button\.setAttribute\('aria-label',button\.title\+' — '\+name\)/);
  assert.match(read('src/jira-completion-order.js'),/Business Requirement is hidden by its owner/);
 });

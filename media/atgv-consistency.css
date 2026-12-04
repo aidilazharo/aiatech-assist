@@ -941,8 +941,8 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
 #baRequirementsOverview #baIndependentResumeDelete{grid-area:delete;justify-self:end}
 #baRequirementsOverview #baDocumentGroupsSection .ba-overview-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #baRequirementsOverview #baOverviewDownloadUnifiedLog{margin:0 0 0 auto!important;align-self:center;flex:0 0 32px}
-#baRequirementsOverview #baDocumentGroupsSection :is(.ba-overview-resume,#baOverviewDownloadUnifiedLog){display:inline-flex;align-items:center;justify-content:center;width:32px!important;min-width:32px!important;max-width:32px;height:32px;min-height:32px;padding:6px!important;border-radius:5px}
-#baRequirementsOverview #baDocumentGroupsSection :is(.ba-overview-resume,#baOverviewDownloadUnifiedLog) svg{width:17px;height:17px;flex:none}
+#baRequirementsOverview #baDocumentGroupsSection :is(.ba-overview-resume,.ba-overview-view,#baOverviewDownloadUnifiedLog){display:inline-flex;align-items:center;justify-content:center;width:32px!important;min-width:32px!important;max-width:32px;height:32px;min-height:32px;padding:6px!important;border-radius:5px}
+#baRequirementsOverview #baDocumentGroupsSection :is(.ba-overview-resume,.ba-overview-view,#baOverviewDownloadUnifiedLog) svg{width:17px;height:17px;flex:none}
 #baRequirementsOverview #baIndependentOverviewList .ba-overview-record .ba-overview-resume{justify-self:end}
 @media(max-width:450px){#baRequirementsOverview #baDocumentGroupsSection .ba-overview-toolbar{gap:6px}#baRequirementsOverview #baIndependentResumePanel .ba-document-group-heading{gap:6px}}
 #baRequirementsOverview #baDocumentGroupsSection>#baIndependentOverviewList:not(:empty)+#baDocumentGroupsList:not(:empty){margin-top:0}
@@ -1129,7 +1129,7 @@ body :is(button[aria-haspopup="listbox"],button[role="combobox"]){align-items:ce
 #developerSourceToggle>.developer-source-chevron{margin-inline-start:auto}
 /* Active BR row mirrors the saved BR meter and keeps View separate from Stop/Resume. */
 #baRequirementsOverview #baIndependentResumePanel .ba-document-group-heading{
- grid-template-columns:minmax(0,1fr) minmax(72px,1fr) auto 32px 32px;grid-template-areas:"copy progress view resume delete";
+ grid-template-columns:minmax(0,1fr) minmax(72px,1fr) 32px 32px 32px;grid-template-areas:"copy progress view resume delete";
 }
 #baRequirementsOverview #baIndependentResumePanel .atgv-live-br-progress{grid-area:progress;display:flex;align-items:center;gap:8px;min-width:0;width:100%}
 #baRequirementsOverview #baIndependentResumeProgress{flex:1 1 0;width:100%;min-width:0;max-width:none;height:6px;accent-color:var(--atgv-step-green);appearance:none;border:0;border-radius:6px;background:var(--atgv-step-idle)}
@@ -1138,5 +1138,5 @@ body :is(button[aria-haspopup="listbox"],button[role="combobox"]){align-items:ce
 #baRequirementsOverview #baIndependentResumePercent{flex:0 0 auto;font-variant-numeric:tabular-nums}
 #baRequirementsOverview #baIndependentResumeView{grid-area:view;min-height:var(--atgv-ui-control-height);height:var(--atgv-ui-control-height);white-space:nowrap}
 @media(max-width:650px){
- #baRequirementsOverview #baIndependentResumePanel .ba-document-group-heading{grid-template-columns:minmax(0,1fr) auto 32px 32px;grid-template-areas:"copy view resume delete" "progress progress progress progress";gap:6px}
+ #baRequirementsOverview #baIndependentResumePanel .ba-document-group-heading{grid-template-columns:minmax(0,1fr) 32px 32px 32px;grid-template-areas:"copy view resume delete" "progress progress progress progress";gap:6px}
 }

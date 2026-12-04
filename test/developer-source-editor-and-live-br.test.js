@@ -34,7 +34,8 @@ test('Developer source menu and actual development-mode banner are host guarded'
 });
 test('live BA progress is green, View BR does not dispatch stop or resume',()=>{
  const html=read('src/lib/webview/dashboard-html.js'),client=read('media/start.js'),css=read('media/atgv-consistency.css');
- assert.match(html,/id="baIndependentResumeView"[^>]*>View BR/);
+ assert.match(html,/id="baIndependentResumeView"[^>]*title="View BR"[^>]*aria-label="View BR"[^>]*><svg/);
+ assert.doesNotMatch(html,/id="baIndependentResumeView"[^>]*>View BR/);
  assert.match(html,/id="baIndependentResumePercent"/);
  const start=client.indexOf("$('baIndependentResumeView')?.addEventListener"),end=client.indexOf("$('baIndependentResumeButton').addEventListener",start);
  assert.ok(start>=0&&end>start);const handler=client.slice(start,end);

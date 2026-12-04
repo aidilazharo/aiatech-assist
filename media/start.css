@@ -3562,12 +3562,9 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 /* Saved BR overview: a responsive, compact full-width register. */
 #baDocumentGroupsSection .ba-overview-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0 12px}
 #baDocumentGroupsSection .ba-overview-toolbar>button{margin:0;min-height:32px;padding:6px 10px}
-#baDocumentGroupsSection .ba-overview-visibility{display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:var(--vscode-descriptionForeground);font-size:12px}
-#baDocumentGroupsSection .ba-overview-visibility label{display:inline-flex;align-items:center;gap:4px;cursor:pointer;margin:0}
-#baDocumentGroupsSection .ba-overview-visibility input[type=radio]{width:auto;min-width:0;margin:0;accent-color:var(--vscode-button-background)}
 #baIndependentOverviewList{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;width:100%;max-width:none;box-sizing:border-box;container-type:inline-size}
 #baIndependentOverviewList>.ba-overview-record{width:100%;max-width:none;box-sizing:border-box;margin:0;border:1px solid var(--atgv-line,var(--vscode-widget-border,#41454d));border-radius:7px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background))}
-#baIndependentOverviewList .ba-overview-record>.ba-document-group-heading{display:grid;grid-template-columns:12px minmax(0,1.3fr) minmax(0,1fr) minmax(100px,.85fr) 90px 32px;grid-template-areas:"arrow title meta progress action delete";gap:8px 12px;align-items:center;min-height:48px;padding:7px 10px;box-sizing:border-box;width:100%;margin:0}
+#baIndependentOverviewList .ba-overview-record>.ba-document-group-heading{display:grid;grid-template-columns:12px minmax(0,1.3fr) minmax(0,1fr) minmax(100px,.85fr) 32px 32px;grid-template-areas:"arrow title meta progress action delete";gap:8px 12px;align-items:center;min-height:48px;padding:7px 10px;box-sizing:border-box;width:100%;margin:0}
 #baIndependentOverviewList .ba-overview-record>.ba-document-group-heading::before{grid-area:arrow}
 #baIndependentOverviewList .ba-overview-record .ba-completed-br-title{grid-area:title;min-width:0;white-space:normal;overflow-wrap:anywhere;font-size:13px;font-weight:650}
 #baIndependentOverviewList .ba-overview-meta{grid-area:meta;display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;padding-inline-start:10px;border-inline-start:1px solid var(--atgv-line,var(--vscode-widget-border));color:var(--vscode-descriptionForeground);font-size:12px;min-width:0;overflow-wrap:anywhere}
@@ -3587,12 +3584,12 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #baIndependentOverviewList .ba-overview-delete:not(:disabled):hover{background:var(--vscode-list-hoverBackground);border-color:var(--vscode-errorForeground,#e56b75)}
 #baIndependentOverviewList .ba-overview-delete:focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:2px}
 @container (max-width:660px){
- #baIndependentOverviewList .ba-overview-record>.ba-document-group-heading{grid-template-columns:12px minmax(0,1fr) 65px 78px 32px;grid-template-areas:"arrow title title action delete" ". meta progress action delete";gap:4px 8px;padding:8px}
+ #baIndependentOverviewList .ba-overview-record>.ba-document-group-heading{grid-template-columns:12px minmax(0,1fr) 65px 32px 32px;grid-template-areas:"arrow title title action delete" ". meta progress action delete";gap:4px 8px;padding:8px}
  #baIndependentOverviewList .ba-overview-meta{padding:0;border:0}
 }
 @container (max-width:360px){
  #baIndependentOverviewList .ba-overview-record>.ba-document-group-heading{grid-template-columns:10px minmax(0,1fr) 60px 32px;grid-template-areas:"arrow title title delete" ". meta progress delete" ". action action delete"}
- #baIndependentOverviewList .ba-overview-record button[data-br-overview-open]{justify-self:start;width:auto;min-width:68px}
+ #baIndependentOverviewList .ba-overview-record button[data-br-overview-open]{justify-self:start;width:32px;min-width:32px}
 }
 
 /* BR preparation progress lives inside the ATGV webview, not native notifications. */
@@ -3636,7 +3633,7 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 .sidebar-scroll #workSkillSelect:focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:1px}
 
 /* Keep saved and active BR progress on the title row at compact widths. */
-@container (max-width:660px){#baIndependentOverviewList .ba-overview-record>.ba-document-group-heading{grid-template-columns:12px minmax(0,1fr) minmax(72px,.6fr) 78px 32px;grid-template-areas:"arrow title progress action delete" ". meta meta action delete"}}
+@container (max-width:660px){#baIndependentOverviewList .ba-overview-record>.ba-document-group-heading{grid-template-columns:12px minmax(0,1fr) minmax(72px,.6fr) 32px 32px;grid-template-areas:"arrow title progress action delete" ". meta meta action delete"}}
 @container (max-width:360px){#baIndependentOverviewList .ba-overview-record>.ba-document-group-heading{grid-template-columns:10px minmax(0,1fr) minmax(64px,.65fr) 32px;grid-template-areas:"arrow title progress delete" ". meta meta delete" ". action action delete"}}
 
 /* Embed PM's shared circular workflow directly under the cockpit title without a second panel. */
