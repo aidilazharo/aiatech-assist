@@ -13,8 +13,18 @@
  summary.classList.add('atgv-startup-circular-wave');
  const motion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
  const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
- const colors=[[211,17,69],[0,219,230],[230,36,187],[249,212,58],[110,125,143]];
- let w=1,h=1,dpr=1,frame=0,last=0,phase=0,x=0,y=0,tx=0,ty=0,energy=0,target=0,active=false;
+ const colors=[[211,17,69],[240,31,79],[176,12,50],[255,63,103],[123,8,36]];
+ // Loosely traced from the bundled atgv-mark.png: mountain crest and AIA lettering.
+ // The middle is deliberately left empty for the actual prerequisite status.
+ const emblem=[
+  [[.19,.28],[.28,.20],[.32,.23],[.36,.24],[.43,.16],[.48,.13],[.52,.09],[.56,.14],[.65,.18],[.70,.24],[.81,.28]],
+  [[.22,.30],[.30,.26],[.34,.27],[.39,.24],[.45,.19],[.49,.16],[.48,.20],[.44,.23],[.51,.26],[.54,.29]],
+  [[.52,.14],[.57,.19],[.60,.20],[.57,.21],[.63,.24],[.65,.28],[.72,.29],[.75,.27],[.79,.30]],
+  [[.27,.84],[.38,.74],[.42,.87]],[[.32,.80],[.40,.83]],
+  [[.50,.76],[.50,.90]],
+  [[.58,.87],[.62,.74],[.73,.84]],[[.60,.83],[.68,.80]]
+ ];
+ let w=1,h=1,dpr=1,frame=0,last=0,phase=0,x=0,y=0,tx=0,ty=0,energy=0,target=0,logoMix=0,logoTarget=0,previous=null,active=false;
  const visible=()=>!document.hidden&&canvas.isConnected&&canvas.getClientRects().length>0;
  function measure(){
   const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return false;
@@ -27,6 +37,7 @@
   ctx.clearRect(0,0,w,h);
   const size=Math.min(w,h),cx=w/2,cy=h/2;
   const blend=motion?.matches?0:clamp(energy,0,1);
+  const morph=motion?.matches?0:logoMix;
   const pointerAngle=Math.atan2(y,x),pointerStrength=clamp(Math.hypot(x,y),0,1);
   for(let j=0;j<5;j++){
    const color=colors[j].map((v,i)=>Math.round(colors[0][i]+(v-colors[0][i])*blend));
@@ -39,28 +50,49 @@
    for(let i=0;i<=steps;i++){
     const a=i/steps*Math.PI*2;
     const focus=Math.pow((1+Math.cos(a-pointerAngle))/2,5)*pointerStrength;
-    const amp=motion?.matches?0:size*(.007+energy*(.017+.035*focus));
+    const amp=motion?.matches?0:size*(.007+energy*(.017+.035*focus))*(1-.86*morph);
     const wave=Math.sin(a*(5+j)-phase+j*.8)*.68+Math.sin(a*9+phase*.65+j)*.32;
-    const radius=size*(.415+j*.007)+amp*wave;
+    const radius=size*(.415+j*.007*(1-.78*morph))+amp*wave;
     const px=cx+Math.cos(a)*radius,py=cy+Math.sin(a)*radius;
     if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
    }
    ctx.stroke();
   }
+  // High velocity gathers the red wave strands into a recognizable emblem,
+  // with a subtle residual ripple rather than a rigid logo overlay.
+  if(morph>.005){
+   const opacity=morph*morph;
+   for(let strand=0;strand<3;strand++){
+    ctx.strokeStyle='rgba(211,17,69,'+(opacity*(strand===0?.88:.29))+')';
+    ctx.lineWidth=strand===0?1.9:1;
+    for(const points of emblem){
+     ctx.beginPath();
+     for(let i=0;i<points.length;i++){
+      const [u,v]=points[i];
+      const offset=(1-morph)*size*.022*Math.sin(i*1.4+phase+strand);
+      const px=cx+(u-.5)*size+offset,py=cy+(v-.5)*size+offset*.65;
+      if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
+     }
+     ctx.stroke();
+    }
+   }
+  }
  }
  function stop(){
   if(frame)cancelAnimationFrame(frame);
-  frame=0;last=0;active=false;target=0;energy=0;x=tx=0;y=ty=0;
+  frame=0;last=0;active=false;target=0;energy=0;logoMix=logoTarget=0;previous=null;x=tx=0;y=ty=0;
  }
  function tick(now){
   frame=0;if(!visible()){stop();return;}
   const dt=last?clamp((now-last)/1000,0,.05):.016;last=now;
   const k=1-Math.exp(-dt*11);
   x+=(tx-x)*k;y+=(ty-y)*k;energy+=(target-energy)*k;target*=Math.exp(-dt*3);
+  logoMix+=(logoTarget-logoMix)*(1-Math.exp(-dt*(logoTarget>logoMix?9:3)));
+  logoTarget*=Math.exp(-dt*1.9);
   phase+=dt*(.25+energy*6);
   draw();
-  if(energy>.008||target>.008||Math.abs(tx-x)>.002||Math.abs(ty-y)>.002)schedule();
-  else{last=0;energy=target=0;draw();}
+  if(energy>.008||target>.008||logoMix>.008||logoTarget>.008||Math.abs(tx-x)>.002||Math.abs(ty-y)>.002)schedule();
+  else{last=0;energy=target=logoMix=logoTarget=0;draw();}
  }
  function schedule(){if(!frame&&visible()&&!motion?.matches)frame=requestAnimationFrame(tick);}
  function reset(){stop();if(visible()&&measure())draw();}
@@ -69,11 +101,18 @@
   const rect=canvas.getBoundingClientRect();
   if(!rect.width||!rect.height)return;
   const nx=clamp((event.clientX-rect.left-rect.width/2)/(rect.width/2),-1,1),ny=clamp((event.clientY-rect.top-rect.height/2)/(rect.height/2),-1,1);
+  const stamp=Number.isFinite(event.timeStamp)?event.timeStamp:performance.now();
+  const speed=previous?Math.hypot(event.clientX-previous.x,event.clientY-previous.y)/Math.max(8,stamp-previous.t):0;
+  previous={x:event.clientX,y:event.clientY,t:stamp};
   const distance=active?Math.hypot(nx-tx,ny-ty):.12;
-  tx=nx;ty=ny;active=true;target=clamp(target+distance*5+.08,0,1);
+  tx=nx;ty=ny;active=true;
+  target=Math.max(target,clamp(distance*3+speed*.24+.06,0,1));
+  // CSS pixels per millisecond: slow motion stays abstract, fast motion
+  // converges toward the AIA emblem. No event-count dependence.
+  logoTarget=Math.max(logoTarget,clamp((speed-.22)/1.65,0,1));
   schedule();
  }
- function leave(){active=false;tx=0;ty=0;target=0;schedule();}
+ function leave(){active=false;previous=null;tx=0;ty=0;target=logoTarget=0;schedule();}
  gate.addEventListener('pointermove',move,{passive:true});
  gate.addEventListener('pointerleave',leave,{passive:true});
  window.addEventListener('blur',reset);
