@@ -7247,7 +7247,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
       const mock=require('../../br-mock-contract');
       await progress('code','Generating synthetic API data contract from the selected BR implementation.');
       const rawMock=await aiAnswer(attemptModel,mock.prompt({brId,brText:brWorkflow.asMarkdown(br),files:manifest.files,context:initialScan?.context}),65000,{json:true,signal:abort.signal,diagnosticRole:'software-developer',diagnostics:true});check();
-      run.brMockContract=mock.assertSource(mock.parse(rawMock),manifest.files);
+      run.brMockContract=mock.assertSource(mock.parse(rawMock),manifest.files,before);
       run.brMockScope=require('node:crypto').createHash('sha256').update(JSON.stringify({projectId,brId,revision:br.approvedRevision,account:self?.accountId,repository:run.repositorySource,output:path.resolve(outputRoot)})).digest('hex');
       await progress('code','Prepared '+run.brMockContract.resources.length+' isolated BR mock collections; local SQLite storage will be opened at startup.');
      }

@@ -46,14 +46,15 @@ function prompt({brId,brText,files,context}){
 }
 // Evidence is deliberately conservative; dynamically computed URLs need the
 // model to supply a literal endpoint in the implementation before acceptance.
-function assertSource(contract,files){
+function assertSource(contract,files,before=[]){
  const text=files.map(f=>f.content).join('\n');
  for(const r of contract.resources){
   const suffix=r.path.slice('/api/v1'.length);
   if(!text.includes(r.path)&&!text.includes(suffix))throw Error('BR mock route is not referenced by generated source: '+r.path);
  }
- const candidates=new Set([...text.matchAll(/['"\x60](\/api\/v1\/[a-z0-9][a-z0-9/-]*)['"\x60]/g)].map(m=>m[1]).filter(validPath));
- for(const p of candidates)if(!contract.resources.some(r=>p===r.path||p.startsWith(r.path+'/')))throw Error('Generated BR endpoint has no mock contract: '+p);
+ const literals=code=>new Set([...code.matchAll(/['"\x60](\/api\/v1\/[a-z0-9][a-z0-9/-]*)(?=['"\x60?]|\$\{)/g)].map(m=>m[1].replace(/\/$/,'')).filter(validPath));
+ const prior=literals(before.map(row=>String(row.content||'')).join('\n'));
+ for(const p of literals(text))if(!prior.has(p)&&!contract.resources.some(r=>p===r.path||p.startsWith(r.path+'/')))throw Error('Generated BR endpoint has no mock contract: '+p);
  return contract;
 }
 async function prepareStore(root,scope){

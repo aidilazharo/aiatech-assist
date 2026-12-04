@@ -36,3 +36,9 @@ test('mock collection readiness rejects missing endpoint and wrong response enve
  await assert.rejects(m.verify('http://127.0.0.1:5173/',contract,async()=>({ok:true,headers,json:async()=>({data:[]})})),/does not match/);
  await m.verify('http://127.0.0.1:5173/',contract,async()=>({ok:true,headers,json:async()=>({items:[{id:'mock'}]})}));
 });
+
+test('mock contract identifies query URLs without requiring unrelated existing endpoints',()=>{
+ assert.throws(()=>m.assertSource(m.parse({resources:[]}),[{content:"fetch('/api/v1/products?q=1')"}]),/no mock contract/);
+ const original={content:"fetch('/api/v1/existing')"};
+ assert.equal(m.assertSource(m.parse(spec),[original,{content:"fetch('/api/v1/products')"}],[original]).resources.length,1);
+});
