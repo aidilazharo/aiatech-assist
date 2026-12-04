@@ -1077,3 +1077,44 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
 #workView .atgv-task-picker-line>.atgv-br-picker-progress{display:none!important}
 .atgv-br-picker-progress[hidden]{display:none!important}
 
+
+/* Shared single-line controls: one border-box height across all dashboard views.
+   Multiline inputs, listboxes, file pickers, toggles and sliders retain native sizing. */
+body :is(input:not([type]),input[type="text"],input[type="search"],input[type="password"],input[type="email"],input[type="url"],input[type="tel"],input[type="number"],input[type="date"],input[type="datetime-local"],input[type="time"],input[type="month"],input[type="week"],select:not([multiple]):is(:not([size]),[size="1"]),button[aria-haspopup="listbox"],button[role="combobox"]){
+ box-sizing:border-box!important;height:var(--atgv-ui-control-height)!important;min-height:var(--atgv-ui-control-height)!important;max-height:var(--atgv-ui-control-height)!important;
+ padding-block:0!important;line-height:normal!important;border-radius:var(--atgv-ui-control-radius)!important;min-width:0;
+}
+body :is(button[aria-haspopup="listbox"],button[role="combobox"]){align-items:center;white-space:nowrap}
+#workView .atgv-role-controls :is(#uxTicketStatusPicker>button,.developer-br-rich-trigger,#developerBrSelect,#uxSelectedTicket,#uxDesignFramework){
+ max-height:var(--atgv-ui-control-height)!important;padding-block:0!important;
+}
+/* Dense step rows keep circles and their running orbits intact. Compact the
+   track between adjacent circles instead of scaling the markers. Scroll only
+   when the actual panel is too narrow to fit all readable steps. */
+:root{--atgv-step-dense-track:calc(var(--atgv-step-ring) + 8px);--atgv-step-dense-min:calc(var(--atgv-step-ring) + 2px)}
+#workView .atgv-role-stepper.developer-br-steps,#workView .atgv-role-stepper.ux-design-workflow,
+#discoveryView .discovery-workflow,#planningView .design-milestone-list,#roleStepButtons.role-circle-steps:has(>:nth-child(6)){
+ --atgv-dense-count:6;display:grid;grid-template-columns:repeat(var(--atgv-dense-count),minmax(var(--atgv-step-dense-min),var(--atgv-step-dense-track)))!important;
+ gap:0!important;justify-content:safe center!important;overflow-x:auto!important;overflow-y:hidden;scrollbar-width:thin;min-width:0;box-sizing:border-box;
+ padding-inline:4px!important;padding-block:8px 5px!important;
+}
+#workView .atgv-role-stepper.developer-br-steps{--atgv-dense-count:9}
+#discoveryView .discovery-workflow{--atgv-dense-count:10}
+#roleStepButtons.role-circle-steps:has(>:nth-child(6)){--atgv-dense-count:var(--role-step-count,6)}
+/* Shared tracks are replaced by per-stage connectors in dense BA/planning rows,
+   so lines cannot stretch across unused panel space or the scroll viewport. */
+#discoveryView .discovery-workflow::before,#discoveryView .discovery-workflow::after,
+#planningView .design-milestone-list::before,#planningView .design-milestone-list::after{display:none!important}
+#discoveryView .discovery-workflow>.workflow-step,#planningView .design-milestone-list>.design-milestone{
+ position:relative;min-width:0!important;padding-inline:2px!important;overflow-wrap:anywhere;
+}
+#discoveryView .discovery-workflow>.workflow-step::before,#planningView .design-milestone-list>.design-milestone::before{display:none!important}
+#discoveryView .discovery-workflow>.workflow-step:not(:last-child)::after,
+#planningView .design-milestone-list>.design-milestone:not(:last-child)::after{
+ content:"";display:block!important;position:absolute;top:calc((var(--atgv-step-diameter) - var(--atgv-step-connector))/2)!important;
+ left:calc(50% + var(--atgv-step-diameter)/2)!important;width:max(0px,calc(100% - var(--atgv-step-diameter)))!important;
+ height:var(--atgv-step-connector)!important;background:var(--atgv-step-idle);border-radius:2px;pointer-events:none;z-index:0;
+}
+#discoveryView .discovery-workflow:not(.ba-milestones-idle)>.workflow-step[data-status="success"]:not(:last-child)::after,
+#planningView .design-milestone-list>.design-milestone[data-status="success"]:not(:last-child)::after{background:var(--atgv-step-green)}
+#discoveryView .discovery-workflow>.workflow-step:last-child::after,#planningView .design-milestone-list>.design-milestone:last-child::after{display:none!important}

@@ -7,5 +7,11 @@
     "wireframe",
     "ux"
   ],
-  "decisions": []
+  "decisions": [
+    {
+      "id": "UI-FIELD-HEIGHT-DENSE-STEPS-0001",
+      "status": "accepted",
+      "decision": "All single-line text fields and native or custom single-select dropdowns across the extension must use the shared 32px border-box control-height token, including BR loading/disabled states. Multiline textareas, file pickers, listboxes, checkboxes, radio buttons and sliders retain their appropriate sizes. For six or more workflow circles shorten the connecting track rather than shrinking circles; preserve state semantics, existing blue running orbit, green completion and readable labels. Use horizontal scrolling only where the panel cannot fit the compact row. Centralize styling in media/atgv-consistency.css; do not introduce role-specific conflicting height overrides."
+    }
+  ]
 }
