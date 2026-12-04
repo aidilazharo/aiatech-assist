@@ -4,6 +4,19 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { ensureWorkspaceLibrary, scaffoldProject } = require('./tech-stacks');
 
+// Inspect the selected folder without creating, deleting or changing any files.
+async function assertStartupFolder(workspace) {
+    if (!workspace) throw Error('ATGV Start requires an open folder. Open an empty folder or an existing folder containing .atgv.');
+    const entries = await fs.readdir(workspace, { withFileTypes: true });
+    if (entries.length === 0) return 'empty';
+    const marker = entries.find(entry => entry.name === '.atgv');
+    if (marker && marker.isDirectory() && !marker.isSymbolicLink()) {
+        const stat = await fs.lstat(path.join(workspace, '.atgv'));
+        if (stat.isDirectory() && !stat.isSymbolicLink()) return 'existing';
+    }
+    throw Error('ATGV Start blocked: the selected folder is not empty and does not contain a real .atgv directory. Open an empty folder or an existing ATGV workspace. Existing files were not changed.');
+}
+
 // Initializes the workspace and library folders, optionally scaffolding existing projects.
 async function initializeWorkspaceFolders(workspace, registry, { scaffoldProjects = true } = {}) {
     if (!workspace || !registry) {
@@ -33,6 +46,7 @@ async function prepareStartupWorkspace(
         return { initialized: false, library: 'skipped' };
     }
 
+    await assertStartupFolder(workspace);
     await initialize(workspace, registry, { scaffoldProjects: false });
 
     if (await verified(workspace)) {
@@ -70,6 +84,7 @@ function lifecycleAction(signature, lastSignature, pendingStart) {
 }
 
 module.exports = {
+    assertStartupFolder,
     initializeWorkspaceFolders,
     prepareStartupWorkspace,
     installationSignature,

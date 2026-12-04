@@ -15,7 +15,7 @@ const {ProjectRegistry,projectConfig,normalizeExtensionSettings,normalizeProject
 const {OpeningFlow}=require('../../opening-flow');
 const {workspaceForFolder,within}=require('../../project-discovery');
 const {listStacks,ensureWorkspaceLibrary,scaffoldProject,removeManagedWorkspaceLibrary}=require('../../tech-stacks');
-const {initializeWorkspaceFolders,prepareStartupWorkspace,installationSignature,lifecycleAction}=require('../../bootstrap');
+const {assertStartupFolder,initializeWorkspaceFolders,prepareStartupWorkspace,installationSignature,lifecycleAction}=require('../../bootstrap');
 const catalogVendorLibraries=require('../../catalog-vendor-libraries');
 const libraryUpdateVersion=require('../../library-update-version');
 const liveRemoteRefresh=require('../../live-remote-refresh');
@@ -3132,6 +3132,7 @@ async function finishManualProjectDiscovery(sequence){
 }
 async function restart(){
   await ready;
+  await validateStartupFolder();
   const key='atgvAssist.restartAfterWindowReload';
   await context.workspaceState.update(key,true);
   try{await vscode.commands.executeCommand('workbench.action.reloadWindow');}
@@ -3207,8 +3208,16 @@ async function ensureStartupLibrary({onProgress=()=>{}}={}){
   return {ready:false,message:'SDLC Library installation failed: '+message+' Select Next to retry.'};
  }
 }
+async function validateStartupFolder(){
+  // Validate the folder the user actually opened, not just an inferred parent.
+  const selected=vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  await assertStartupFolder(selected);
+  const effective=getWorkspace()?.uri.fsPath;
+  if(effective&&path.resolve(effective)!==path.resolve(selected))await assertStartupFolder(effective);
+}
 async function start(options={}){
   await ready;
+  await validateStartupFolder();
   startupSessionVerified=false;startupVerifiedSignature='';startupSessionProceedApproved=false;
   ++startupReadinessSequence;
   if(!options.skipReload){
@@ -16101,6 +16110,7 @@ async function installationStartup(){
   const signature=await installationSignature(context.extensionUri.fsPath,require('../../../package.json').version);
   if(context.workspaceState.get(pendingRestart,false)){
     await context.workspaceState.update(pendingRestart,undefined);
+    await validateStartupFolder();
     // Reloading the window is not a destructive Reset: preserve tabs, files,
     // project identity, settings and secrets, then reopen the ATGV dashboard.
     await context.globalState.update('atgvAssist.installationSignature',signature);
@@ -16113,6 +16123,13 @@ async function installationStartup(){
   const action=lifecycleAction(signature,context.globalState.get(signatureKey,''),pending);
   const dirty=()=>vscode.workspace.textDocuments?.some(document=>document.isDirty)||vscode.window.tabGroups?.all?.some(group=>group.tabs.some(tab=>tab.isDirty));
   if(action==='none'&&!pendingFromStart)return;
+  // An automatic install/update must not reload or close editors in an unrelated folder.
+  try{await validateStartupFolder();}catch(error){
+    report('ATGV automatic startup skipped: '+error.message);
+    await context.globalState.update(pendingInstall,undefined);
+    await context.workspaceState.update(pendingStart,undefined);
+    return;
+  }
   // Save the upgrade fingerprint only after a safe reload or successful startup.
   // Unsaved editors must never be discarded by installing or updating ATGV.
   if(dirty()){
