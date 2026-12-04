@@ -65,7 +65,7 @@ function splitBatch(batch){
  const middle=Math.ceil(part.content.length/2);
  return [[{...part,content:part.content.slice(0,middle)}],[{...part,offset:part.offset+middle,content:part.content.slice(middle)}]];
 }
-async function scan(worktree,{sha,git=pipeline.runGit,analyze,onProgress=async()=>{},check=()=>{},requiredPaths=[],priorityText='',workingSource=false,checkpointRoot='',checkpointIdentity='',terminal=()=>false,targeted=false,indexOnly=false,indexRoot='',indexIdentity='',maxRequests=20,maxFiles=40,modelCount=1,onFailure=async()=>{}}){
+async function scan(worktree,{sha,git=pipeline.runGit,analyze,onProgress=async()=>{},check=()=>{},requiredPaths=[],priorityText='',workingSource=false,checkpointRoot='',checkpointIdentity='',terminal=()=>false,targeted=false,indexOnly=false,indexRoot='',indexIdentity='',maxRequests=20,maxFiles=40,modelCount=1,onFailure=async()=>{},onCooldown=async()=>{},delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))}){
  if(!/^[a-f0-9]{40}$/i.test(sha)||(!indexOnly&&typeof analyze!=='function'))throw Error('A pinned project commit and AI source analyzer are required.');
  if(await git(worktree,'rev-parse','HEAD')!==sha)throw Error('Initial development branch does not match the selected project source.');
  const root=workingSource?await fs.realpath(worktree):'';
@@ -103,7 +103,7 @@ async function scan(worktree,{sha,git=pipeline.runGit,analyze,onProgress=async()
  if(!total)throw Error('No readable application source found in the project repository.');
  if(indexOnly)return {paths,scanned:sources.size,skipped,indexStats,batches:total,aiBatches:0,requests:0};
  const allBatches=total,cache=await checkpointStore(checkpointRoot,checkpointIdentity),selected=new Set(),findings=[],localOnly=new Set(),deferred=[];
- let completed=0,reused=0,requests=0,attemptCursor=0,findingsBytes=0,omittedFindings=0,aiBatches=0,consecutiveFailures=0,preferredModel=0;
+ let completed=0,reused=0,requests=0,attemptCursor=0,findingsBytes=0,omittedFindings=0,aiBatches=0,consecutiveFailures=0,preferredModel=0,cooldowns=0;
  const limit=targeted?Math.max(1,Math.min(60,Number(maxRequests)||20)):Infinity;
  const models=Math.max(1,Math.min(32,Number(modelCount)||1));
  const failureKind=error=>/invalid AI project source analysis JSON/i.test(error?.message||'')?'invalid JSON':/invalid AI project source analysis shape/i.test(error?.message||'')?'invalid response shape':/timeout|timed out/i.test(error?.message||'')?'provider timeout':/empty/i.test(error?.message||'')?'empty response':'provider request failed';
@@ -121,7 +121,14 @@ async function scan(worktree,{sha,git=pipeline.runGit,analyze,onProgress=async()
    }catch(error){
     check();if(error?.name==='AbortError'||terminal(error))throw error;
     await onFailure({index,total,path:batch[0].path,reason:failureKind(error),...meta});
-    preferredModel=(preferredModel+1)%models;continue;
+    preferredModel=(preferredModel+1)%models;
+    // Bounded recovery only for genuine transient provider limits/timeouts;
+    // malformed JSON is repaired immediately and terminal/cancelled runs still stop.
+    if(cooldowns<2&&requests<limit&&/timeout|timed out|rate.limit|allowance|quota|too many requests|\b429\b/i.test(String(error?.code||'')+' '+String(error?.message||''))){
+     cooldowns++;await onCooldown({index,total,seconds:60});check();
+     for(let elapsed=0;elapsed<60000;elapsed+=1000){await delay(1000);check();}
+    }
+    continue;
    }
    // Keep the successful model for the next request; checkpoint storage errors are not model failures.
    await cache.write(key,result);return result;

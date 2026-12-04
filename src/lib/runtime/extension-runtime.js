@@ -7181,6 +7181,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
     targeted:true,maxFiles:40,maxRequests:20,modelCount:previewModels.length,
     indexRoot:path.join(context.globalStorageUri.fsPath,'developer-repository-index'),
     indexIdentity:JSON.stringify({projectId,account:String(self?.accountId||''),workspace:path.resolve(outputRoot),repository:repositoryReference.root}),
+    onCooldown:async event=>progress('analyze','AI provider temporarily limited; pausing source batch '+event.index+'/'+event.total+' for 60 seconds, then resuming saved checkpoints.'),
     onFailure:async event=>{
      check();const detail='Source analysis · '+previewModelRecovery.label(previewModels[event.modelIndex])+' · '+event.reason+' · switching model if available';
      await projectDiagnosticArtifacts.appendDiagnostic(path.dirname(registry.fileFor(projectId)),projectId,'software-developer',{stage:'source-scan',action:'source-batch-attempt',status:'failed',details:detail}).catch(()=>{});
@@ -9521,7 +9522,15 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const roleRegister=await currentPublishedRoleRegister(projectId,{targetEpic:key,accountId:self?.accountId||''});
           await trace?.('selected-br-verification','complete',{dataSource:'jira/confluence',itemCount:roleRegister.brs?.length||0});
           const prior=await uxDesignPipeline.read(root,key);
-          if(prior.revision!==String(msg.expectedRevision||''))throw Error('UI/UX generation status changed. Reload before regenerating.');
+          if(prior.revision!==String(msg.expectedRevision||'')){
+           // Refresh the exact current ticket record rather than asking for a window reload.
+           // Never silently regenerate over a newer approved revision or another user's draft.
+           if(activeProject?.id!==projectId)throw Error('Project changed before UI/UX revision synchronization.');
+           await trace?.('revision-reconciliation','complete',{detail:'Stale UI/UX generation request; latest saved revision returned without modifying the design.'});
+           await dashboard?.webview.postMessage({type:'uxPipelineLoaded',projectId,key,value:prior,revisionConflict:true});
+           atgvJobError=Error('Stale UI/UX revision refreshed; generation was not performed.');
+           break;
+          }
           if(prior.exists&&prior.status!=='rejected'&&msg.regenerate!==true)throw Error('Select Generate New Version to regenerate the current design without deleting its history.');
           if(msg.regenerate===true&&!prior.exists)throw Error('No existing design revision found. Reload before generating.');
           const reference=require('../../design-source-policy').optionalReference(await uxDesignReferences.readBundle(root,key,{includePreview:true}));

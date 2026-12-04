@@ -3523,7 +3523,7 @@ function renderUxActions(){
  const selectedTicket=Array.from($('uxSelectedTicket').options).find(o=>o.value===uxSelectedKey);
  const repairing=uxBrRepairBusy(),repair=$('uxRepairBrMapping');
  if(repair){repair.disabled=!uxSelectedKey||!selectedTicket||uxPipelineBusy||repairing;repair.title=repairing?'Repairing BR mapping…':'Repair BR Mapping';repair.setAttribute('aria-busy',String(repairing));}
- button.disabled=repairing||uxGenerateActionDisabled({key:uxSelectedKey,option:selectedTicket,waiting:uxBrWaiting,busy:uxPipelineBusy,stopping:uxPipelineStopping,canStop:uxCanStop});
+ button.disabled=repairing||(!uxPipelineBusy&&(!uxPipeline||!uxFramework))||uxGenerateActionDisabled({key:uxSelectedKey,option:selectedTicket,waiting:uxBrWaiting,busy:uxPipelineBusy,stopping:uxPipelineStopping,canStop:uxCanStop});
  if(repairing){previewRegenerate.disabled=true;$('uxUploadReference').disabled=true;}
  button.title=uxPipelineBusy?'':uxBrWaiting?'Wait for the BR list to finish loading':!uxSelectedKey?'Select a Business Requirement':!uxPipeline||!uxFramework?'Loading saved design and design systems; generation will verify the selected BR': 'Generate or preview UI/UX for the selected BR';
  renderUxTicketMenu();
@@ -4083,6 +4083,14 @@ window.addEventListener('message',event=>{
  if(m.type==='uxPipelineStopping'&&m.key===uxSelectedKey){uxPipelineStopping=true;renderUxActions();}
  if(m.type==='uxPipelineStopped'&&m.key===uxSelectedKey){finishUxRecovery('Stopped by designer.',true);uxPipelineBusy=false;uxPipelineStopping=false;uxCanStop=true;uxPipelineStage=0;setUxStatus('UI/UX generation stopped. No new design was saved.');renderUxActions();}
  if(m.type==='uxPipelineLoaded'&&m.key===uxSelectedKey){
+  if(m.revisionConflict){
+   finishUxRecovery('Saved revision refreshed; previous version retained.');
+   uxPipeline=m.value;uxPipelineBusy=false;uxPipelineStopping=false;uxCanStop=true;uxPipelineStage=0;
+   renderUxActions();renderUxVersionInfo();
+   setUxStatus('Latest saved design loaded automatically. '+(uxReadyForPreview()?'Select Preview UI/UX or Generate New Version.':'Select Generate UI/UX to continue.'));
+   if(view==='uxPreview'&&uxReadyForPreview())openUxPipelinePreview();
+   return;
+  }
   if(uxRecoveryJob?.project===activeId&&uxRecoveryJob.key===m.key){
    const job=uxRecoveryJob;
    if(job.phase==='reconciling'){
@@ -11571,7 +11579,7 @@ function atgvIndependentBRRender(message){
   w.requirements.forEach(r=>{const d=el('details',undefined,requirements);el('summary',r.title,d);el('p',r.objective,d);el('p',r.scope,d);el('p',r.acceptanceCriteria,d);});
   const jira=section('Jira Work Items','',w.planPrepared?'ready':'not-started',w.planPrepared?100:0);
   if(w.jiraDraftPreview)el('pre',w.jiraDraftPreview,jira);
-  const jiraActions=el('div',undefined,jira,'atgv-independent-toolbar');action('jira-preflight-saved',jiraActions);action('journal-view',jiraActions);action('legacy-recovery',jiraActions);
+  const jiraActions=el('div',undefined,jira,'atgv-independent-toolbar');action('jira-preflight-saved',jiraActions); // Recovery actions must remain accessible while sections are locked.
   if(w.jiraFieldMapping){el('h3','Jira field mapping',jira);el('pre',w.jiraFieldMapping,jira);}
   const historyPercent=w.requirementCount?Math.floor(100*(w.completedCount||0)/w.requirementCount):0;
   const history=section('Completed requirements','',w.publicationComplete?'completed':w.publicationBlocked?'blocked':w.autoPublish||w.journalExists||w.completedCount?'in-progress':'not-started',historyPercent);
@@ -11586,7 +11594,7 @@ function atgvIndependentBRRender(message){
   if(w.transferPending)el('p',w.transferAccepted?'Ownership transfer accepted · synchronizing Jira':'Ownership transfer pending recipient acceptance',ownership,'muted');
   action('cancel',ownership);action('accept',ownership,true);action('reject',ownership);action('restore',ownership);
   const actions=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-actions');
-  action('legacy-recovery',actions);
+  action('journal-view',actions);action('legacy-recovery',actions);
   // Publication is automatic; the footer is a status indicator, not a manual trigger.
   const publish=el('button',w.publicationComplete?'Approved and Published':'Approved and Publish',actions);publish.type='button';publish.disabled=true;publish.title=w.publicationComplete?'Jira publication verified.':w.publicationBlocked||'Automatic Jira publication pending or in progress.';
   const autoReview=get('review');

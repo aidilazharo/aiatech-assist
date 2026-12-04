@@ -5,6 +5,19 @@ const crypto = require('node:crypto');
 const { withLock } = require('./file-lock');
 const { accountIdentifier, identifier } = require('./ownership');
 const allowed = new Set(['claim', 'request-transfer']);
+// Windows antivirus/indexers can hold a short-lived handle on the destination.
+// Retry the same atomic rename under the existing transaction lock, never unlink
+// the destination or replay the ownership mutation.
+async function renameCacheWithRetry(from,to,{rename=fs.rename,delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
+    const delays=[80,180,350,700,1400];
+    for(let attempt=0;;attempt++){
+        try{return await rename(from,to);}
+        catch(error){
+            if(attempt>=delays.length||!['EPERM','EACCES','EBUSY'].includes(error?.code))throw error;
+            await delay(delays[attempt]);
+        }
+    }
+}
 function isConnectivityFailure(error) {
     let chain = error, text = '';
     for (let i = 0; i < 5 && chain; i++, chain = chain.cause)
@@ -48,10 +61,10 @@ class OfflineAtlassianOwnership {
             const tmp = this.file + '.' + crypto.randomUUID() + '.tmp';
             try {
                 await fs.writeFile(tmp, JSON.stringify(data), { mode: 0o600, flag: 'wx' });
-                await fs.rename(tmp, this.file);
+                await renameCacheWithRetry(tmp, this.file);
             }
             finally {
-                await fs.rm(tmp, { force: true });
+                await fs.rm(tmp, { force: true }).catch(()=>{});
             }
             return result;
         });

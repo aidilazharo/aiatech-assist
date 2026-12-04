@@ -226,7 +226,7 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
   }
   onProgress(completedRequirements(row.state).length,row.state.requirements.length);
  }
- if(!complete(row.state)){const outstanding=row.state.publicationJournal.items.filter(i=>i.status!=='confirmed');throw Error('Publication checkpoint saved: '+completedRequirements(row.state).length+'/'+row.state.requirements.length+' BRs verified; '+outstanding.length+' items remaining; '+[...blocked].slice(0,3).map(([path,reason])=>path.split('/').slice(1).join('/')+': '+reason).join('; ')+'. Uncertain items and their descendants were not recreated.');}
+ if(!complete(row.state)){const outstanding=row.state.publicationJournal.items.filter(i=>i.status!=='confirmed');throw Error('Publication checkpoint saved: '+completedRequirements(row.state).length+'/'+row.state.requirements.length+' BRs verified; '+outstanding.length+' items remaining; '+[...blocked].slice(0,3).map(([path,reason])=>path.split('/').slice(1).join('/')+': '+reason).join('; ')+'. Uncertain items and their descendants were not recreated. Open View publication recovery journal. If no response key or Jira candidate exists, the BR owner may use the one-item recovery action after verifying the live inventory and acknowledging duplicate risk.');}
  return row;
 }
 // Explicit last resort for a legacy root or descendant with no saved response key.
