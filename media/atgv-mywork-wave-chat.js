@@ -1,6 +1,5 @@
 'use strict';
 // Canvas-only waveform. The AI instructions are constructed in the extension host.
-// Startup prerequisite visual: local pointer interaction only, never AI activity or progress.
 (function initStartupCursorWave(){
  const card=document.getElementById('startupComputerCard'),gate=document.getElementById('gateView'),details=document.getElementById('startupPrerequisiteDetails');
  const summary=details?.querySelector('summary');
@@ -13,7 +12,6 @@
  summary.classList.add('atgv-startup-circular-wave');
  const motion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
  const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
- const colors=[[211,17,69],[240,31,79],[176,12,50],[255,63,103],[123,8,36]];
  // Loosely traced from the bundled atgv-mark.png: mountain crest and AIA lettering.
  // The middle is deliberately left empty for the actual prerequisite status.
  const emblem=[
@@ -24,7 +22,7 @@
   [[.50,.76],[.50,.90]],
   [[.58,.87],[.62,.74],[.73,.84]],[[.60,.83],[.68,.80]]
  ];
- let w=1,h=1,dpr=1,frame=0,last=0,phase=0,x=0,y=0,tx=0,ty=0,energy=0,target=0,logoMix=0,logoTarget=0,previous=null,active=false,focused=true,idleAngle=0;
+ let w=1,h=1,dpr=1,frame=0,last=0,phase=0,x=0,y=0,tx=0,ty=0,energy=0,target=0,logoMix=0,logoTarget=0,rainbowMix=0,rainbowTarget=0,previous=null,active=false,focused=true,idleAngle=0;
  const visible=()=>!document.hidden&&canvas.isConnected&&canvas.getClientRects().length>0;
  function measure(){
   const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return false;
@@ -33,71 +31,89 @@
   if(canvas.width!==px||canvas.height!==py){canvas.width=px;canvas.height=py;}
   ctx.setTransform(dpr,0,0,dpr,0,0);return true;
  }
+ // Each crest/letter stroke is sampled at equal arc length. Its source is a
+ // sector of the idle circle, not an independently faded-in logo overlay.
+ const steps=80,red=[211,17,69],spectrum=[[255,66,85],[255,179,65],[230,245,80],[61,237,153],[0,214,255],[106,111,255],[239,77,218]];
+ const arcSpecs=[[-Math.PI,-Math.PI*2/3],[-Math.PI*2/3,-Math.PI/3],[-Math.PI/3,0],[Math.PI,Math.PI*.8],[Math.PI*.8,Math.PI*.6],[Math.PI*.6,Math.PI*.4],[Math.PI*.4,Math.PI*.2],[Math.PI*.2,0]];
+ function sample(points,t){
+  const lengths=[0];for(let i=1;i<points.length;i++)lengths.push(lengths[i-1]+Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]));
+  const pos=t*lengths.at(-1);let i=1;while(i<lengths.length-1&&lengths[i]<pos)i++;
+  const f=(pos-lengths[i-1])/(lengths[i]-lengths[i-1]||1);
+  return [points[i-1][0]+(points[i][0]-points[i-1][0])*f,points[i-1][1]+(points[i][1]-points[i-1][1])*f];
+ }
+ const paths=emblem.map((points,j)=>Array.from({length:steps+1},(_,i)=>{
+  const t=i/steps,[u,v]=sample(points,t);
+  const theta=arcSpecs[j][0]+(arcSpecs[j][1]-arcSpecs[j][0])*t;
+  // Keep the mountain above the status and the lettering below it.
+  const py=j<3?Math.min(v,.235):Math.max(v,.765);
+  const px=u-.5,dy=py-.5;
+  let a=Math.atan2(dy,px);
+  while(a-theta>Math.PI)a-=Math.PI*2;while(a-theta<-Math.PI)a+=Math.PI*2;
+  return {theta,a,r:Math.hypot(px,dy)};
+ }));
  function draw(){
   ctx.clearRect(0,0,w,h);
   const size=Math.min(w,h),cx=w/2,cy=h/2;
-  const blend=motion?.matches?0:clamp(energy,0,1);
-  const morph=motion?.matches?0:logoMix;
-  const pointerAngle=Math.atan2(y,x),pointerStrength=clamp(Math.hypot(x,y),0,1);
-  for(let j=0;j<5;j++){
-   const color=colors[j].map((v,i)=>Math.round(colors[0][i]+(v-colors[0][i])*blend));
+  const e=motion?.matches?0:energy,m=motion?.matches?0:logoMix,rainbow=motion?.matches?0:rainbowMix;
+  const pointerAngle=Math.atan2(y,x),strength=clamp(Math.hypot(x,y),0,1);
+  function style(j){
    const grad=ctx.createLinearGradient(0,0,w,h);
-   const tint=(a)=>'rgba('+color.join(',')+','+a+')';
-   const brightness=.52+.48*Math.max(blend,morph);
-   grad.addColorStop(0,tint(.35*brightness));grad.addColorStop(.5,tint(.93*brightness));grad.addColorStop(1,tint(.45*brightness));
-   ctx.strokeStyle=grad;ctx.lineWidth=j===0?1.8:1;
-   ctx.beginPath();
-   const steps=160;
-   for(let i=0;i<=steps;i++){
-    const a=i/steps*Math.PI*2;
-    const focus=Math.pow((1+Math.cos(a-pointerAngle))/2,5)*pointerStrength;
-    const amp=motion?.matches?0:size*(.007+energy*(.017+.035*focus))*(1-.86*morph);
-    const orbit=a-idleAngle;
-    const wave=Math.sin(orbit*(5+j)-phase+j*.8)*.68+Math.sin(orbit*9+phase*.65+j)*.32;
-    const radius=size*(.415+j*.007*(1-.78*morph))+amp*wave;
-    const px=cx+Math.cos(a)*radius,py=cy+Math.sin(a)*radius;
+   for(let k=0;k<=6;k++){
+    const p=k/6,idx=(k+j+Math.floor(phase*.55))%spectrum.length,frac=(phase*.55)%1;
+    const rgb=red.map((v,i)=>Math.round(v+(spectrum[idx][i]*(1-frac)+spectrum[(idx+1)%spectrum.length][i]*frac-v)*rainbow));
+    grad.addColorStop(p,'rgba('+rgb.join(',')+','+(.33+.36*e+.16*rainbow)+')');
+   }
+   ctx.strokeStyle=grad;ctx.lineWidth=j===0?1.65:1.15;
+  }
+  function point(a,r,j,t){
+   const focus=Math.pow((1+Math.cos(a-pointerAngle))/2,5)*strength;
+   const wave=Math.sin((a-idleAngle)*(5+j%3)-phase+j*.8)*.68+Math.sin((a-idleAngle)*9+phase*.65+j)*.32;
+   const ripple=motion?.matches?0:(.006+e*(.014+.022*focus))*wave*(1-.65*m*t);
+   const radius=clamp(r+ripple,.245,.485)*size;
+   return [cx+Math.cos(a)*radius,cy+Math.sin(a)*radius];
+  }
+  // Two continuous perimeter strands preserve the circular enclosure.
+  for(let j=0;j<2;j++){
+   style(j);ctx.beginPath();
+   for(let i=0;i<=160;i++){
+    const a=i/160*Math.PI*2,[px,py]=point(a,.423+j*.012,j,0);
     if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
    }
    ctx.stroke();
   }
-  // High velocity gathers the red wave strands into a recognizable emblem,
-  // with a subtle residual ripple rather than a rigid logo overlay.
-  if(morph>.005){
-   const opacity=morph*morph;
-   for(let strand=0;strand<3;strand++){
-    ctx.strokeStyle='rgba(211,17,69,'+(opacity*(strand===0?.88:.29))+')';
-    ctx.lineWidth=strand===0?1.9:1;
-    for(const points of emblem){
-     ctx.beginPath();
-     for(let i=0;i<points.length;i++){
-      const [u,v]=points[i];
-      const offset=(1-morph)*size*.022*Math.sin(i*1.4+phase+strand);
-      const px=cx+(u-.5)*size+offset,py=cy+(v-.5)*size+offset*.65;
-      if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
-     }
-     ctx.stroke();
-    }
+  // The remaining eight strands physically travel from their circular arcs
+  // into the mountain and AIA strokes, and travel back along the same path.
+  for(let j=0;j<paths.length;j++){
+   style(j+2);ctx.beginPath();
+   for(let i=0;i<paths[j].length;i++){
+    const p=paths[j][i],a=p.theta+(p.a-p.theta)*m,r=.441+(p.r-.441)*m;
+    const [px,py]=point(a,r,j+2,1);
+    if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
    }
+   ctx.stroke();
   }
  }
  function stop(){
   if(frame)cancelAnimationFrame(frame);
-  frame=0;last=0;active=false;target=0;energy=0;logoMix=logoTarget=0;previous=null;x=tx=0;y=ty=0;
+  frame=0;last=0;active=false;target=0;energy=0;logoMix=logoTarget=rainbowMix=rainbowTarget=0;previous=null;x=tx=0;y=ty=0;
  }
  function tick(now){
   frame=0;if(!visible()||!focused||motion?.matches){stop();return;}
-  const idle=energy<.02&&target<.02&&logoMix<.02&&logoTarget<.02;
+  const idle=energy<.02&&target<.02&&logoMix<.02&&logoTarget<.02&&rainbowMix<.02&&rainbowTarget<.02;
   if(idle&&last&&now-last<33){schedule();return;}
   const dt=last?clamp((now-last)/1000,0,.08):.016;last=now;
   const k=1-Math.exp(-dt*11);
   x+=(tx-x)*k;y+=(ty-y)*k;energy+=(target-energy)*k;target*=Math.exp(-dt*3);
-  logoMix+=(logoTarget-logoMix)*(1-Math.exp(-dt*(logoTarget>logoMix?9:3)));
-  logoTarget*=Math.exp(-dt*1.9);
+  logoMix+=(logoTarget-logoMix)*(1-Math.exp(-dt*(logoTarget>logoMix?9:1.1)));
+  logoTarget*=Math.exp(-dt*.95);
+  rainbowMix+=(rainbowTarget-rainbowMix)*(1-Math.exp(-dt*(rainbowTarget>rainbowMix?12:4)));
+  rainbowTarget*=Math.exp(-dt*3.5);
   // Gentle clockwise orbit persists after the AIA silhouette dissolves.
   idleAngle=(idleAngle+dt*.19)%(Math.PI*2);
-  phase+=dt*(.08+energy*5.5);
+  phase+=dt*(.08+energy*8.5);
   if(energy<.002&&target<.002)energy=target=0;
   if(logoMix<.002&&logoTarget<.002)logoMix=logoTarget=0;
+  if(rainbowMix<.002&&rainbowTarget<.002)rainbowMix=rainbowTarget=0;
   draw();schedule();
  }
  function schedule(){if(!frame&&focused&&visible()&&!motion?.matches)frame=requestAnimationFrame(tick);}
@@ -116,9 +132,10 @@
   // CSS pixels per millisecond: slow motion stays abstract, fast motion
   // converges toward the AIA emblem. No event-count dependence.
   logoTarget=Math.max(logoTarget,clamp((speed-.22)/1.65,0,1));
+  rainbowTarget=Math.max(rainbowTarget,clamp((speed-.9)/1.6,0,1));
   schedule();
  }
- function leave(){active=false;previous=null;tx=0;ty=0;target=logoTarget=0;schedule();}
+ function leave(){active=false;previous=null;tx=0;ty=0;target=logoTarget=rainbowTarget=0;schedule();}
  gate.addEventListener('pointermove',move,{passive:true});
  gate.addEventListener('pointerleave',leave,{passive:true});
  window.addEventListener('blur',()=>{focused=false;reset();});
