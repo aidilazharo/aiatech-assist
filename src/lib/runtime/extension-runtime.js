@@ -1570,15 +1570,14 @@ async function openDeveloperSourceEditor(msg){
    extension=await developerSourceEditor.extensionRoot(kind==='extension'?root:await managed('extension'));
   }
   check();
-  const entry=await developerSourceEditor.sourceEntry(root,kind,{list:async folder=>(await require('../../developer-br-pipeline').runGit(folder,'ls-files','-z')).split('\0').filter(Boolean)});
-  check();await developerSourceEditor.openEditor(vscode,entry);check();
-  if(kind==='project'){await notice('Project source opened in a new editor tab.');return;}
+  await developerSourceEditor.openFolder(vscode,root);check();
+  if(kind==='project'){await notice('Project source folder opened in a new VS Code window.');return;}
   if(developerSourceEditor.isDevelopment(vscode,context)&&path.resolve(context.extensionUri.fsPath)===path.resolve(extension)){
-   if(vscode.workspace.textDocuments?.some(doc=>doc.isDirty)||vscode.window.tabGroups?.all?.some(group=>group.tabs.some(tab=>tab.isDirty)))throw Error('Save unsaved editors before refreshing the development host. Source tab remains open.');
+   if(vscode.workspace.textDocuments?.some(doc=>doc.isDirty)||vscode.window.tabGroups?.all?.some(group=>group.tabs.some(tab=>tab.isDirty)))throw Error('Save unsaved editors before refreshing the development host. Source folder remains open.');
    await notice('Refreshing ATGV Extension Development Host from local source.');
    await vscode.commands.executeCommand('workbench.action.reloadWindow');
   }else{
-   await developerSourceEditor.launch(vscode,extension,workspace,entry);
+   await developerSourceEditor.launch(vscode,extension,workspace);
    await notice('Extension Development Host launch requested. The original installed-extension window is preserved.');
   }
  }finally{developerSourceEditorBusy=false;}

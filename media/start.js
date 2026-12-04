@@ -1425,6 +1425,12 @@ function navigate(destination){
   }
 }
 for(const nav of document.querySelectorAll('.sidebar [data-nav]'))nav.addEventListener('click',()=>navigate(nav.dataset.nav));
+function setDeveloperSourceExpanded(expanded){
+ const toggle=$('developerSourceToggle'),targets=$('developerSourceTargets');if(!toggle||!targets)return;
+ toggle.setAttribute('aria-expanded',String(expanded));targets.hidden=!expanded;
+ const chevron=toggle.querySelector('.developer-source-chevron');if(chevron)chevron.textContent=expanded?'▾':'▸';
+}
+$('developerSourceToggle')?.addEventListener('click',()=>{if(workspaceOpened&&activeId&&canUseLibraryStudio())setDeveloperSourceExpanded($('developerSourceToggle').getAttribute('aria-expanded')!=='true');});
 for(const nav of document.querySelectorAll('[data-developer-source]'))nav.addEventListener('click',()=>{if(workspaceOpened&&activeId&&canUseLibraryStudio())send('developerOpenSourceEditor',{projectId:activeId,roleId:selectedRole,target:nav.dataset.developerSource});});
 let projectArtifactRows=[],projectArtifactPage=0,projectArtifactRequest=0,projectArtifactPreviewRequest=0,projectArtifactTruncated=false;
 const projectArtifactPageSize=25;
@@ -1589,7 +1595,7 @@ function renderSidebarRole(){
  $('sidebarRoleCurrent').textContent=active?visibleRoleLabel(active):'Choose role';
  applyRoleNavigationTheme(selectedRole);
  syncLibraryStudioVisibility();
- const sourceNav=$('developerSourceNavigation');if(sourceNav)sourceNav.hidden=!(workspaceOpened&&canUseLibraryStudio());
+ const sourceNav=$('developerSourceNavigation');if(sourceNav){sourceNav.hidden=!(workspaceOpened&&canUseLibraryStudio());if(sourceNav.hidden)setDeveloperSourceExpanded(false);}
  $('sidebarRoleTrigger').disabled=!workspaceOpened;
  if(!workspaceOpened)closeRoleMenu();
 }
