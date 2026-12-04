@@ -183,7 +183,38 @@ async function inspectRealPreview(worktree,handoff){
 // Source integration guard, not TDD, browser testing or visual approval.
 // Follow static imports from the real browser entry so disconnected new files
 // are not counted as a successful BR implementation.
-async function inspectPreDevelopment(worktree,handoff,{files=[],before=[],frontendRoots=[],check=()=>{}}={}){
+function brPreviewRoute(brId){
+ if(!/^BR-\d{1,6}$/.test(String(brId||'')))throw Error('Invalid BR preview identity.');
+ return '/'+brId.toLowerCase();
+}
+function brPreviewUrl(base,brId,route){
+ const expected=brPreviewRoute(brId);
+ if(route!==expected)throw Error('BR preview route is missing or stale. Run Pre-development again.');
+ const url=new URL(base);
+ if(!['http:','https:'].includes(url.protocol)||!['127.0.0.1','localhost','[::1]'].includes(url.hostname)||url.username||url.password)throw Error('Unsafe local BR preview URL.');
+ url.pathname=expected;url.search='';url.hash='';return url.toString();
+}
+// A literal route and navigation reference must occur in the reachable
+// frontend source. This is structural evidence, not browser testing.
+function brRouteEvidence(sources,route){
+ if(!/^\/br-\d{1,6}$/.test(route))throw Error('Invalid BR route.');
+ const registered=new RegExp('\\bpath\\s*[:=]\\s*([\\x22\\x27\\x60])/?'+route.slice(1)+'\\1(?=[\\s,/>}])','g');
+ const link=new RegExp('\\b(?:to|href)\\s*[:=]\\s*(?:\\{\\s*)?([\\x22\\x27\\x60])'+route+'\\1(?=[\\s,/>}])');
+ const clean=content=>String(content||'').replace(/\/\*[\s\S]*?\*\/|(?:^|\s)\/\/[^\r\n]*/gm,' ');
+ const routes=[],links=[];
+ for(const file of sources){
+  const code=clean(file.content);
+  for(const match of code.matchAll(registered)){
+   const tail=code.slice(match.index+match[0].length,match.index+match[0].length+1600);
+   const next=tail.search(/\bpath\s*[:=]\s*['"\x60]/);
+   const binding=next<0?tail:tail.slice(0,next);
+   if(/\b(?:element|Component|component|lazy|loadComponent)\s*[:=]/.test(binding)){routes.push(file.path);break;}
+  }
+  if(link.test(code))links.push(file.path);
+ }
+ return {route,registered:routes.length>0,linked:links.length>0,routeFiles:routes,navFiles:links};
+}
+async function inspectPreDevelopment(worktree,handoff,{files=[],before=[],frontendRoots=[],check=()=>{},brId=''}={}){
  const fs=require('node:fs/promises'),path=require('node:path'),pipeline=require('./developer-br-pipeline');
  const base=await fs.realpath(worktree),prior=new Map(before.map(row=>[row.relative,row]));
  const changed=files.filter(file=>!prior.get(file.path)?.exists||prior.get(file.path).content!==file.content);
@@ -191,11 +222,13 @@ async function inspectPreDevelopment(worktree,handoff,{files=[],before=[],fronte
  if(!executable.length)return {passed:false,issues:['No actual BR application code changed. Implement the BR rather than returning unchanged files, documentation or a standalone prototype.'],missingScreens:[]};
  const names=[...new Set((handoff||[]).flatMap(item=>(item.screens||[]).map(row=>String(row.name||'').trim()).filter(Boolean)))];
  if(!frontendRoots.length){
+  if(brId)return {passed:false,issues:['Cannot establish a BR-specific preview route for this frontend framework. Framework-specific route integration is required before opening the BR preview.'],missingScreens:[]};
   // Runtime startup remains mandatory. Framework-specific design parity is
   // deferred to Full Development, rather than blocking the local draft.
   return {passed:true,issues:[],designWarnings:[],missingScreens:[],filesChecked:executable.length,warning:'Framework-specific route integration not established by static inspection.'};
  }
- const problems=[],designWarnings=[],missing=[],reachable=new Map(),screenSource=[];
+ const problems=[],designWarnings=[],missing=[],reachable=new Map(),screenSource=[],routeEvidence=[];
+ const previewRoute=brId?brPreviewRoute(brId):'';
  async function read(relative){
   try{if(pipeline.safeRelative(relative)!==relative)return null;}catch{return null;}
   let full=base;
@@ -232,13 +265,15 @@ async function inspectPreDevelopment(worktree,handoff,{files=[],before=[],fronte
    }
   }
   if(queue.length>2500)problems.push('Frontend import graph exceeded the bounded source integration limit.');
+  if(previewRoute)routeEvidence.push(brRouteEvidence(rootSources,previewRoute));
   const approved=await require('./developer-approved-ui').inspect(path.join(base,root),handoff,rootSources);
   designWarnings.push(...approved.issues);
  }
  const frontendChanges=executable.filter(file=>frontendRoots.some(root=>file.path.startsWith((root?root+'/':'')+'src/')));
- if(frontendChanges.length&&!frontendChanges.some(file=>reachable.has(file.path)))problems.push('BR frontend changes are not connected to the actual running application. Register the feature in its existing routes and navigation; do not return a disconnected module.');
+ if((previewRoute||frontendChanges.length)&&!frontendChanges.some(file=>reachable.has(file.path)))problems.push('BR frontend changes are not connected to the actual running application. Register the feature in its existing routes and navigation; do not return a disconnected module.');
+ if(previewRoute&&!routeEvidence.some(e=>e.registered&&e.linked))problems.push('Missing BR preview entry '+previewRoute+'. Register a real route with its BR component and add a visible navigation link to the same path in the existing permission-aware application shell. Do not redirect to the generic home or reuse an unrelated page.');
  for(const name of names)if(!screenRepresented(name,screenSource)){missing.push(name);designWarnings.push('Approved reference screen/state "'+name.slice(0,100)+'" was not identified by static label inspection. It may be implemented as a component state; review in Full Development.');}
- return {passed:!problems.length,skipped:false,issues:problems,designWarnings,missingScreens:missing,filesChecked:reachable.size,changedFiles:executable.map(file=>file.path)};
+ return {passed:!problems.length,skipped:false,issues:problems,designWarnings,missingScreens:missing,filesChecked:reachable.size,changedFiles:executable.map(file=>file.path),previewRoute,routeEvidence};
 }
 const PREDEVELOPMENT_IMPLEMENTATION_RULE='\nPRE-DEVELOPMENT IMPLEMENTATION CONTRACT: Develop the complete selected BR, not just the UI prototype, an existing home page, an unchanged source manifest, or a server launch. Implement required frontend, backend and persistence source in the actual application. For new screens, register real reachable routes and appropriate navigation links in the existing shell, with existing permissions and API contracts preserved. For changes to existing screens, integrate there rather than creating a redundant menu. Read existing route and navigation modules before replacing them. Treat approved design as reference only; state variants can share one real route. Preserve BR functionality rather than requiring identical screen names. Mock runtime is not evidence of real backend implementation. Do not generate, edit or run tests or a production build. Return changed application source only. A source integration check is not proof that acceptance criteria pass.';
 function status(run){return {previewOnly:true,checksPassed:false,productionReady:false,deliveryApproved:false,worktree:run?.worktree||'',status:'untested-preview'};}
@@ -348,4 +383,4 @@ async function recoverySource(worktree,name,{scan,git=require('./developer-br-pi
  return content;
 }
 
-module.exports={inspectPreDevelopment,PREDEVELOPMENT_IMPLEMENTATION_RULE,resolvePreviewHandoff,fallbackPrompt,publicationIdentity,assertPublicationIdentity,recoverySource,MANIFEST_SCHEMA,PLAN_SCHEMA,manifestMode,recoverSourceManifest,allowed,requireAllowed,requireApprovedHandoff,draftPrompt,inspectRealPreview,status,manifestFeedback,MANIFEST_CONTRACT,frontendTargets,mergeCandidate,isFrontendFile,frontendRepairPrompt,complementaryPrompt};
+module.exports={brPreviewRoute,brPreviewUrl,brRouteEvidence,inspectPreDevelopment,PREDEVELOPMENT_IMPLEMENTATION_RULE,resolvePreviewHandoff,fallbackPrompt,publicationIdentity,assertPublicationIdentity,recoverySource,MANIFEST_SCHEMA,PLAN_SCHEMA,manifestMode,recoverSourceManifest,allowed,requireAllowed,requireApprovedHandoff,draftPrompt,inspectRealPreview,status,manifestFeedback,MANIFEST_CONTRACT,frontendTargets,mergeCandidate,isFrontendFile,frontendRepairPrompt,complementaryPrompt};
