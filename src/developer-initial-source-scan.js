@@ -141,9 +141,11 @@ async function scan(worktree,{sha,git=pipeline.runGit,analyze,onProgress=async()
  }
  // Retry a bounded number of failed batches after other work. A provider-wide outage
  // opens the circuit for this run; cached summaries and local source remain usable.
+ let deferredRetries=0;
  for(const item of deferred){
   check();let result=null;
-  if(requests<budget&&consecutiveFailures<3&&failedBatches<8){
+  if(requests<budget&&consecutiveFailures<3&&deferredRetries<8){
+   deferredRetries++;
    const content=await readSource(item.name);
    if(content===null||hash(content)!==sources.get(item.name).digest)throw Error('Application source changed during analysis: '+item.name+'. Retry to reuse unchanged checkpoints.');
    const batch=partsFor(item.name,content)[item.position];
@@ -156,7 +158,7 @@ async function scan(worktree,{sha,git=pipeline.runGit,analyze,onProgress=async()
  if(omittedFindings)findings.push(omittedFindings+' lower-priority AI batch summaries omitted from the bounded prompt. Request full existing files before editing.');
  if(aiBatches<total)findings.push('Coverage: '+aiBatches+'/'+total+' batches have AI summaries; '+(total-aiBatches)+' are locally indexed only (AI unavailable or request budget reached). Do not infer behavior from filenames. Locally indexed paths include: '+JSON.stringify([...localOnly].slice(0,60)).slice(0,6500)+'. Request and inspect full source before editing.');
  const context=Object.create(null);let contextBudget=CONTEXT_BUDGET;
- const fallbackPaths=[...localOnly].slice(0,16);
+ const fallbackPaths=[...new Set([...deferred.map(item=>item.name).filter(name=>localOnly.has(name)),...localOnly])].slice(0,16);
  for(const name of new Set([...requiredPaths,...selected,...fallbackPaths])){
   const info=sources.get(name);if(!info)continue;const content=await readSource(name);
   if(content===null||hash(content)!==info.digest)throw Error('Application source changed after analysis: '+name+'. Retry Initial Development.');
