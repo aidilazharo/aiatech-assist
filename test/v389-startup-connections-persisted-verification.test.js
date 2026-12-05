@@ -129,8 +129,14 @@ test('Verified settings still open the prerequisite page first and retain locked
  assert.equal(find('startupPrevious').disabled,true,'Previous is unavailable on the first screen');
  assert.equal(find('startupComputerCard').classList.contains('hidden'),false);
  assert.equal(find('startupConnectionForm').classList.contains('hidden'),true);
- assert.equal(find('startupTestSavedConnections').disabled,true);
- assert.equal(find('startupTestSavedConnections').classList.contains('hidden'),true);
+ assert.equal(find('startupTestSavedConnections').disabled,false);
+ assert.equal(find('startupTestSavedConnections').classList.contains('hidden'),false);
+ assert.equal(find('startupTestSavedConnections').textContent,'Rerun Test');
+ assert.equal(find('startupJiraUrl').value,setup.DEFAULTS.jiraUrl);
+ assert.equal(find('startupEmail').value,setup.DEFAULTS.email);
+ assert.equal(find('startupProjectRepository').value,setup.DEFAULTS.projectRepository);
+ assert.equal(find('startupAtlassianToken').value,'');
+ assert.equal(find('startupGithubToken').value,'');
  assert.equal(find('startupEditConnections').classList.contains('hidden'),false);
  assert.equal(find('startupTestConnections').disabled,true);
  assert.equal(find('startupTestConnections').classList.contains('hidden'),true);
