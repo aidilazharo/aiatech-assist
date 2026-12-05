@@ -23,6 +23,9 @@
   [[.58,.87],[.62,.74],[.73,.84]],[[.60,.83],[.68,.80]]
  ];
  let w=1,h=1,dpr=1,frame=0,last=0,phase=0,x=0,y=0,tx=0,ty=0,energy=0,target=0,logoMix=0,logoTarget=0,rainbowMix=0,rainbowTarget=0,previous=null,active=false,idleAngle=0;
+ const progressTrack=document.getElementById('startupScanToolTrack');
+ const scanProgress=()=>clamp(Number(progressTrack?.getAttribute('aria-valuenow')??100)/100,0,1);
+ let shownProgress=scanProgress();
  const visible=()=>!document.hidden&&canvas.isConnected&&canvas.getClientRects().length>0;
  function measure(){
   const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return false;
@@ -53,7 +56,7 @@
  }));
  function draw(){
   ctx.clearRect(0,0,w,h);
-  const size=Math.min(w,h),cx=w/2,cy=h/2;
+  const size=Math.min(w,h)*(.65+.35*shownProgress),cx=w/2,cy=h/2;
   const e=motion?.matches?0:energy,m=motion?.matches?0:logoMix,rainbow=motion?.matches?0:rainbowMix;
   const pointerAngle=Math.atan2(y,x),strength=clamp(Math.hypot(x,y),0,1);
   function style(j){
@@ -103,6 +106,9 @@
   if(idle&&last&&now-last<33){schedule();return;}
   const dt=last?clamp((now-last)/1000,0,.08):.016;last=now;
   const k=1-Math.exp(-dt*11);
+  const progress=scanProgress();
+  shownProgress+=(progress-shownProgress)*(1-Math.exp(-dt*8));
+  if(Math.abs(progress-shownProgress)<.001)shownProgress=progress;
   x+=(tx-x)*k;y+=(ty-y)*k;energy+=(target-energy)*k;target*=Math.exp(-dt*3);
   logoMix+=(logoTarget-logoMix)*(1-Math.exp(-dt*(logoTarget>logoMix?9:1.1)));
   logoTarget*=Math.exp(-dt*.95);
@@ -117,7 +123,7 @@
   draw();schedule();
  }
  function schedule(){if(!frame&&visible()&&!motion?.matches)frame=requestAnimationFrame(tick);}
- function reset(){stop();if(visible()&&measure()){draw();schedule();}}
+ function reset(){stop();shownProgress=scanProgress();if(visible()&&measure()){draw();schedule();}}
  function move(event){
   if(event.pointerType==='touch'||motion?.matches||!visible())return;
   const rect=canvas.getBoundingClientRect();
@@ -145,6 +151,10 @@
  window.addEventListener('resize',reset);
  window.addEventListener('atgv:viewchange',reset);
  if(typeof ResizeObserver==='function')new ResizeObserver(reset).observe(canvas);
+ if(progressTrack&&typeof MutationObserver==='function')new MutationObserver(()=>{
+  if(!visible())return;
+  if(motion?.matches){shownProgress=scanProgress();draw();}else schedule();
+ }).observe(progressTrack,{attributes:true,attributeFilter:['aria-valuenow']});
  reset();
 })();
 
