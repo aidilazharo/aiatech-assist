@@ -10758,17 +10758,33 @@ function renderStartupPage(){
  // The saved account proof is not an independent permission test for project keys.
  // For optional GitHub checks, never show green on an unknown or failed result.
  const savedChecks=renderStartupPage.savedChecks||{};
- const checked=id=>{const current=startupConnectionCheckResults.get(id)?.state;return current&&current!=='idle'?current==='ok':savedChecks[id]===true;};
+ const githubStatus=id=>{
+  if(!locked&&!startupVerifying&&!startupConnectionCheckPending)return 'hidden';
+  const current=startupConnectionCheckResults.get(id)?.state;
+  if(current==='ok')return 'ok';
+  if(current==='error'||current==='offline')return 'error';
+  if(busy)return 'hidden';
+  if(!startupConnectionVerified)return 'unknown';
+  return savedChecks[id]===true?'ok':savedChecks[id]===false?'error':'unknown';
+ };
  const accountReady=startupConnectionVerified&&!busy;
  const jiraReady=accountReady&&(startupConnectionCheckResults.get('jira')?.state!=='error');
  const confluenceReady=accountReady&&(startupConnectionCheckResults.get('confluence')?.state!=='error');
  const fieldTicks={startupJiraUrl:jiraReady,startupEmail:jiraReady,startupAtlassianToken:jiraReady&&confluenceReady,
-  startupGithubUrl:accountReady&&checked('github')&&checked('organization'),startupGithubToken:accountReady&&checked('github'),startupProjectRepository:accountReady&&checked('project'),
   overviewJiraProjectKey:jiraReady&&!!$('overviewJiraProjectKey')?.value,overviewConfluenceSpaceKey:confluenceReady&&!!$('overviewConfluenceSpaceKey')?.value};
  for(const [id,ok] of Object.entries(fieldTicks)){
   const tick=$(id+'Verified');if(!tick)continue;
   tick.classList.toggle('hidden',!ok);
   tick.title=id.startsWith('overview')?'Saved project key under verified account; project access is checked separately':'Saved verified connection';
+  tick.setAttribute('aria-label',tick.title);
+ }
+ for(const [id,check] of Object.entries({startupGithubUrl:'organization',startupGithubToken:'github',startupProjectRepository:'project'})){
+  const tick=$(id+'Verified');if(!tick)continue;
+  const state=githubStatus(check);
+  tick.classList.toggle('hidden',state==='hidden');
+  tick.classList.toggle('startup-field-error',state==='error');
+  tick.classList.toggle('startup-field-unknown',state==='unknown');
+  tick.title=state==='ok'?'Verified GitHub connection':state==='error'?'GitHub verification failed. Open Connection Logs or rerun the test.':state==='unknown'?'No verified GitHub result available. Rerun Test to check.':'Verification pending';
   tick.setAttribute('aria-label',tick.title);
  }
  $('startupProceedInfo').textContent=startupProceedMode?'Loading projects…':
@@ -10849,8 +10865,14 @@ function renderStartupConfig(config){
  }
  if(renderStartupConfig.savedSignature===undefined){const saved=config.saved||{},defaults=config.defaults||{};renderStartupConfig.savedSignature=JSON.stringify(Object.keys(startupFieldMap).map(key=>saved[key]??defaults[key]??''));}
  if(startupConnectionVerified&&!startupConnectionHealthError&&!startupConnectionCheckPending){
-  $('startupConnectionMessage').textContent='Jira, Confluence and GitHub connections already verified and saved.';
-  $('startupConnectionMessage').className='test-status success';
+  const checks=renderStartupPage.savedChecks||{};
+  const githubStates=['github','organization','project'].map(id=>{
+   const current=startupConnectionCheckResults.get(id)?.state;
+   return current==='ok'?true:current==='error'||current==='offline'?false:checks[id];
+  });
+  const allGithubVerified=githubStates.every(state=>state===true);
+  $('startupConnectionMessage').textContent=allGithubVerified?'Jira, Confluence and GitHub connections already verified and saved.':githubStates.includes(false)?'Jira and Confluence verified and saved. Some GitHub checks need attention.':'Jira and Confluence verified and saved. GitHub verification status unavailable.';
+  $('startupConnectionMessage').className=allGithubVerified?'test-status success':'test-status muted';
  }
  showStartupStep(required||startupReturnToConnections);
  if(required&&startupPage===0)requestStartupReadiness();
@@ -10974,7 +10996,7 @@ function invalidateStartupConnection(){
 function toggleStartupConnectionEdit(){
  if(startupVerifying||startupProceedMode||startupConnectionCheckPending)return;
  if(startupConnectionVerified||startupConnectionTestFinished){
-  startupConnectionEditSnapshot={fields:Object.fromEntries(Object.entries(startupFieldMap).map(([key,id])=>[key,$(id).value])),verified:startupConnectionVerified,finished:startupConnectionTestFinished,healthError:startupConnectionHealthError,draft:startupMappingDraft?{projectId:startupMappingDraft.projectId,values:{...startupMappingDraft.values}}:null};
+  startupConnectionEditSnapshot={fields:Object.fromEntries(Object.entries(startupFieldMap).map(([key,id])=>[key,$(id).value])),verified:startupConnectionVerified,finished:startupConnectionTestFinished,healthError:startupConnectionHealthError,checks:[...startupConnectionCheckResults],draft:startupMappingDraft?{projectId:startupMappingDraft.projectId,values:{...startupMappingDraft.values}}:null};
   startupConnectionHealthError=false;startupConnectionCheckSequence++;resetStartupConnectionChecks();
   startupConnectionVerified=false;startupConnectionTestFinished=false;
   $('startupConnectionMessage').textContent='Update the connection details, then test and save them.';
@@ -10985,6 +11007,8 @@ function toggleStartupConnectionEdit(){
   $('startupAtlassianToken').value='';$('startupGithubToken').value='';
   startupMappingDraft=snapshot.draft;
   startupConnectionVerified=snapshot.verified;startupConnectionTestFinished=snapshot.finished;startupConnectionHealthError=snapshot.healthError;
+  startupConnectionCheckResults.clear();for(const [id,check] of snapshot.checks||[])startupConnectionCheckResults.set(id,check);
+  renderStartupConnectionChecks();
   startupConnectionEditSnapshot=null;
   updateHeaderUserName(read('startupEmail'));
   $('startupConnectionMessage').textContent='Changes discarded.';
@@ -11135,6 +11159,7 @@ window.addEventListener('message',event=>{
    startupConnectionCheckResults.set(message.check.id,message.check);
    renderStartupConnectionChecks();
    if(message.check.state==='pending')$('startupConnectionMessage').textContent=message.check.id==='library-install'?message.check.message:'Checking '+message.check.label+'…';
+   renderStartupPage();
   }
  }
  if(message.type==='startupConnectionHealthResult'&&message.requestId===startupConnectionCheckSequence){

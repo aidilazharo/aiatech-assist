@@ -51,9 +51,9 @@ function pageFixture(){
 const config={required:true,verified:true,saved:{jiraUrl:'https://example.atlassian.net',email:'person@example.com',githubUrl:'https://github.com/aiamalaysia',projectRepository:'my-fow-technology-app-techassists'},defaults:setup.DEFAULTS};
 test('Verified connection settings expose a manual read-only test',()=>{
  const field=html.match(/<div class="field"><label for="startupGithubToken">[\s\S]*?<\/button><\/div><\/div>/)?.[0]||'';
- assert.match(field,/<div class="startup-token-input"><input[^>]*id="startupGithubToken"[^>]*><button[^>]*id="startupGithubTokenInfo"/);
+ assert.match(field,/<div class="startup-token-input startup-verified-input"><input[^>]*id="startupGithubToken"[^>]*><span id="startupGithubTokenVerified"[^]*?<\/span><button[^>]*id="startupGithubTokenInfo"/);
  assert.match(html,/<div class="atgv-startup-actions">[^\n]*id="startupEditConnections"/);
- assert.match(html,/<div class="startup-token-input"><input[^>]*id="startupAtlassianToken"[^>]*><button[^>]*id="startupAtlassianTokenInfo"/);
+ assert.match(html,/<div class="startup-token-input startup-verified-input"><input[^>]*id="startupAtlassianToken"[^>]*><span id="startupAtlassianTokenVerified"[^]*?<\/span><button[^>]*id="startupAtlassianTokenInfo"/);
  const {node,sent,page}=pageFixture();
  page.renderStartupConfig(config);page.showConnections();
  assert.equal(sent.length,0,'saved checks are only run on request');
@@ -323,10 +323,34 @@ test('connection actions align beneath fields and verification ticks follow save
  assert.equal(node('startupProceed').classList.contains('hidden'),true);
  assert.equal(node('startupGithubTokenVerified').classList.contains('hidden'),true);
 });
-test('unverified optional GitHub fields do not get green ticks',()=>{
+test('saved failed GitHub checks show red icons independently of successful organization check',()=>{
  const {node,page}=pageFixture();
  page.renderStartupConfig({...config,verifiedChecks:{github:false,organization:true,project:false}});page.showConnections();
  assert.equal(node('startupJiraUrlVerified').classList.contains('hidden'),false);
- assert.equal(node('startupGithubTokenVerified').classList.contains('hidden'),true);
- assert.equal(node('startupProjectRepositoryVerified').classList.contains('hidden'),true);
+ for(const id of ['startupGithubTokenVerified','startupProjectRepositoryVerified']){
+  assert.equal(node(id).classList.contains('hidden'),false);
+  assert.equal(node(id).classList.contains('startup-field-error'),true);
+ }
+ assert.equal(node('startupGithubUrlVerified').classList.contains('startup-field-error'),false);
+ assert.match(node('startupConnectionMessage').textContent,/GitHub checks need attention/);
+});
+test('legacy saved proofs show neutral unknown icons without automatically rerunning tests',()=>{
+ const {node,page,sent}=pageFixture();
+ page.renderStartupConfig(config);page.showConnections();
+ for(const id of ['startupGithubTokenVerified','startupGithubUrlVerified','startupProjectRepositoryVerified']){
+  assert.equal(node(id).classList.contains('hidden'),false);
+  assert.equal(node(id).classList.contains('startup-field-unknown'),true);
+ }
+ assert.match(node('startupConnectionMessage').textContent,/status unavailable/);
+ assert.equal(sent.length,0);
+});
+test('manual rerun changes error to success and leaves failed repository visible',()=>{
+ const {node,page,sent}=pageFixture();
+ page.renderStartupConfig({...config,verifiedChecks:{github:false,organization:true,project:false}});page.showConnections();
+ page.checkSavedStartupConnections();
+ const requestId=sent.at(-1).requestId;
+ page.receive({type:'startupConnectionHealthResult',requestId,success:true,checks:[{id:'github',state:'ok'},{id:'organization',state:'ok'},{id:'project',state:'error',label:'Project repository',message:'HTTP 404'}]});
+ assert.equal(node('startupGithubTokenVerified').classList.contains('startup-field-error'),false);
+ assert.equal(node('startupProjectRepositoryVerified').classList.contains('startup-field-error'),true);
+ assert.equal(node('startupProceed').disabled,false);
 });

@@ -1193,3 +1193,12 @@ body :is(button[aria-haspopup="listbox"],button[role="combobox"]){align-items:ce
 #startupSetup #startupCircleNextSlot #startupProceed:not(.hidden){display:inline-flex}
 #startupSetup #startupConnectionForm .atgv-startup-actions button.hidden,
 #startupSetup #startupCircleNextSlot #startupProceed.hidden{display:none!important}
+
+/* Center connection feedback and show individual GitHub verification outcomes. */
+#startupSetup #startupConnectionForm .startup-connection-feedback{width:100%;text-align:center}
+#startupSetup #startupConnectionForm #startupConnectionMessage{display:block;width:100%;text-align:center!important}
+#startupSetup #startupConnectionForm .startup-field-verified .startup-status-exclamation{display:none}
+#startupSetup #startupConnectionForm .startup-field-verified.startup-field-error{color:var(--vscode-errorForeground,#f44336)}
+#startupSetup #startupConnectionForm .startup-field-verified.startup-field-unknown{color:var(--vscode-descriptionForeground,#a0a0a0)}
+#startupSetup #startupConnectionForm .startup-field-verified:is(.startup-field-error,.startup-field-unknown) .startup-status-check{display:none}
+#startupSetup #startupConnectionForm .startup-field-verified:is(.startup-field-error,.startup-field-unknown) .startup-status-exclamation{display:inline}
