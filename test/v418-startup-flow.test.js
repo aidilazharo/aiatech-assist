@@ -15,7 +15,7 @@ function fixture(){
  };
  const create=new Function('$','send','launchFromGate','showStartupStep',[
   "let startupProceedMode='',startupPrereqRequested=false,startupFormInitialized=false,startupPage=0,startupScanComplete=true,startupVerifying=false,startupInstallingModule='',startupConnectionVerified=false,startupConnectionEditSnapshot=null,startupConnectionHealthError=false,startupConnectionCheckPending=false,startupReturnToConnections=false;",
-  "let startupConnectionTestFinished=false;",
+  "let startupConnectionTestFinished=false; const startupConnectionCheckResults=new Map();",
   "let gateBusy=false,gateError='',workspaceOpened=false,opening={phase:'search'}; const extensionSettings={};",
   "const startupFieldMap={githubUrl:'startupGithubUrl'};const startupPayload=()=>({email:'saved'});",
   "function renderStartupPage(){}function resetStartupConnectionChecks(){}function updateStartupRepositoryPreview(){}function updateHeaderUserName(){}function startupScanPercent(){}function renderStartupScanPlaceholders(){}",

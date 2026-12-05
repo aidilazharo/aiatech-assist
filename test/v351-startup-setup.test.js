@@ -51,7 +51,9 @@ test('start page and branded extension-update modal are separate surfaces',()=>{
  const html=read('src/lib/webview/dashboard-html.js');
  const ui=read('media/start.js');const css=read('media/start.css');
  assert.match(html,/id="startupSetup" class="atgv-startup-setup" aria-label="ATGV computer readiness and connection setup"/);
- assert.match(html,/id="startupProceed" disabled/);
+ const proceed=html.match(/<button\b[^>]*\sid="startupProceed"[^>]*>/)?.[0];
+ assert.ok(proceed,'Startup Next button must exist');
+ assert.match(proceed,/\sdisabled(?=[\s>])/,'Startup Next must be disabled initially');
  assert.match(html,/id="startupStackGrid"/);
  assert.match(html,/id="extensionUpgradeModal" class="modal-overlay hidden"/);
  assert.match(html,/atgv-upgrade-brand"><img src="\$\{brand\}"/);

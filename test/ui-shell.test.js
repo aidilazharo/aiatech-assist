@@ -22,7 +22,9 @@ test('roles are consolidated to one left navigation item and moved into the cont
   for(const id of ['business-analyst','project-manager','solution-architect','software-developer','qa-engineer','release-manager']){
     assert.ok(!html.includes('data-nav="'+id+'"'),id+' should not appear in left navigation');
   }
-  const left=html.match(/<aside class="sidebar"[\s\S]*?<\/aside>/)?.[0]||'';
+  const left=html.match(/<aside\b[^>]*\sid="atgvWorkspaceSidebar"[^>]*>[\s\S]*?<\/aside>/)?.[0];
+  assert.ok(left,'The workspace sidebar must exist');
+  assert.match(left,/^<aside\b[^>]*\sclass="sidebar"/);
   assert.deepEqual([...left.matchAll(/data-nav="([^"]+)"/g)].map(match=>match[1]),
     ['overview','sdlc-roles','flow','artifacts','library','settings']);
   assert.match(left,/data-nav="library"[^>]*\bhidden\b/);
