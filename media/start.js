@@ -1206,7 +1206,7 @@ setInterval(()=>{if(workspaceOpened)requestRoleConnectionAccess(true);},120000);
 function collapseExtensionSettings(){for(const details of document.querySelectorAll('#settingsView details.ext-settings-accordion'))details.open=false;}
 function collapseProjectSettings(){const panel=$('projectSettingsPanel');if(panel)panel.open=false;for(const details of document.querySelectorAll('#projectView details.ext-settings-accordion'))details.open=false;}
 function updateState(msg){
-  if(activeId!==msg.activeId){mappingResumeAvailable=false;mappingRetryAvailable=false;if(baRequirementModalTarget)closeBARequirementModal(false);brDeletionBusy=false;hideBRDeletionProgress();roleJiraRequest++;baResumeCardReady=baHasRecoverableBR(msg.brState);baViewedStep=null;baPreflightInfo=null;mappingFailurePhase='';if(pmJiraTableInstance){pmJiraTableInstance.destroy?.();pmJiraTableInstance=null;} jiraInventoryRequest++;jiraInventoryLastChecked=0;jiraInventoryRunning=false;jiraInventoryLoaded=false;jiraInventoryError="";jiraInventoryItems=[];jiraInventoryProject="";jiraInventoryKey="";jiraInventoryViewerId="";aiChangeResolutionView.receive({type:'aiChangeResolution/state',cases:[]});baShowChangeProposal=false;restoredMappingEpoch=null;discoveryImportProposal=null;discoveryImportQueue=[];brState=msg.brState||null;reviewStageState=null;reviewApplyRetry=null;reviewApplyRetryAvailable=false;deliveryInfo=null;deliveryDraftDirty=false;deliveryState={items:[]};sourceSelectedDigests=new Set(Array.isArray(msg.baSelectedSources)?msg.baSelectedSources:[]);opsOwnerDocs=[];opsOwnerLoaded=false;opsOwnerMe=null;opsOwnerBusy=false;handoffOwnerBusy=null;baOwnerState=null;selectedHandoffBrId=null;handoffOwnership={me:null,documents:[],scope:null};}
+  if(activeId!==msg.activeId){mappingResumeAvailable=false;mappingRetryAvailable=false;if(baRequirementModalTarget)closeBARequirementModal(false);brDeletionBusy=false;hideBRDeletionProgress();roleJiraRequest++;baResumeCardReady=baHasRecoverableBR(msg.brState);baViewedStep=null;baPreflightInfo=null;mappingFailurePhase='';if(pmJiraTableInstance){pmJiraTableInstance.destroy?.();pmJiraTableInstance=null;} jiraInventoryRequest++;jiraInventoryLastChecked=0;jiraInventoryRunning=false;jiraInventoryLoaded=false;jiraInventoryError="";jiraInventoryItems=[];jiraInventoryProject="";jiraInventoryKey="";jiraInventoryViewerId="";jiraInventoryCached=false;jiraInventoryScope="";aiChangeResolutionView.receive({type:'aiChangeResolution/state',cases:[]});baShowChangeProposal=false;restoredMappingEpoch=null;discoveryImportProposal=null;discoveryImportQueue=[];brState=msg.brState||null;reviewStageState=null;reviewApplyRetry=null;reviewApplyRetryAvailable=false;deliveryInfo=null;deliveryDraftDirty=false;deliveryState={items:[]};sourceSelectedDigests=new Set(Array.isArray(msg.baSelectedSources)?msg.baSelectedSources:[]);opsOwnerDocs=[];opsOwnerLoaded=false;opsOwnerMe=null;opsOwnerBusy=false;handoffOwnerBusy=null;baOwnerState=null;selectedHandoffBrId=null;handoffOwnership={me:null,documents:[],scope:null};}
   workspaceFolderAvailable=!!msg.workspace;
   if(msg.catalog?.startupProceedApproved===true)startupWizardCompletedThisSession=true;
   $('gateFolderAlert').classList.toggle('hidden',workspaceFolderAvailable);
@@ -1766,6 +1766,8 @@ for(const [id,kind] of [['overviewJiraProjectKey','jira'],['overviewConfluenceSp
 // A single project-scoped Jira scan powers Overview and Business Analyst My Work.
 // Both views share the same effective Jira project mapping and nextPageToken pagination.
 let jiraInventoryRequest=0,jiraInventoryProject='',jiraInventoryItems=[],jiraInventoryPage=0,jiraInventoryRunning=false,jiraInventoryLoaded=false,jiraInventoryKey='',jiraInventoryError='',jiraInventoryTruncated=false,jiraInventoryViewerId='',jiraInventoryLastChecked=0;
+let jiraInventoryCached=false,jiraInventoryScope='';
+const inventoryRoleScope=()=>selectedRole==='business-analyst'?'ba':'shared';
 let baJiraView='list';
 const baCompletionOrderProgressByProject=new Map();
 let baCompletionOrderRequest=0;
@@ -2069,12 +2071,13 @@ function renderBAJiraInventory(){
  $('baReviewDeletedJira').classList.toggle('hidden',!hasDeleted);$('baReviewDeletedJira').disabled=!activeId||!key||jiraInventoryRunning;
  if(!activeId||!key){statusNode.textContent='Configure and test the Jira Project Key using the Jira card on Overview to list issues.';}
  else if(jiraInventoryProject!==activeId||jiraInventoryKey!==key){statusNode.textContent='Project '+key+' · Select Refresh Jira Items to retrieve current issues.';}
+ else if(jiraInventoryCached){statusNode.textContent=jiraInventoryItems.length+' saved Jira items · SQLite · '+(jiraInventoryRunning?'Synchronizing…':jiraInventoryError?'Refresh unavailable: '+jiraInventoryError:'Last synchronized records');}
  else if(jiraInventoryError){statusNode.textContent='Jira '+key+' search failed: '+jiraInventoryError+' · '+jiraInventoryItems.length+' partial issue(s) available.';}
  else if(jiraInventoryRunning){statusNode.textContent='Loading Jira '+key+' · '+jiraInventoryItems.length+' issues received; more pages may follow…';}
  else if(jiraInventoryLoaded){statusNode.textContent=jiraInventoryItems.length+' Jira items from '+key+(jiraInventoryTruncated?' · 20,000-item safety limit reached.':' · Search complete.');}
  else {statusNode.textContent='Loading Jira project '+key+'…';}
  const brPicker=$('baJiraBrFilter'),oldBr=brPicker.dataset?.previousBr||brPicker.value;
- const inScope=jiraInventoryProject===activeId&&jiraInventoryKey===key;
+ const inScope=jiraInventoryProject===activeId&&jiraInventoryKey===key&&jiraInventoryScope==='ba';
  const allGroups=activeId?ATGVCompletedBRHistory.group(completedBARecords()):[];
  const liveItems=inScope?jiraInventoryItems:[];
  const complete=inScope&&jiraInventoryLoaded&&!jiraInventoryRunning&&!jiraInventoryError&&!jiraInventoryTruncated;
@@ -2210,7 +2213,7 @@ $('pmShowKanban').addEventListener('click',()=>setPMJiraView('kanban'));
 function renderPMDashboard(){
  const root=$('pmDailyCockpit');if(!root||selectedRole!=='project-manager'||view!=='work')return;
  const key=projectConnectionsSnapshot.jira?.key||'';
- const scoped=jiraInventoryProject===activeId&&jiraInventoryKey===key;
+ const scoped=jiraInventoryProject===activeId&&jiraInventoryKey===key&&jiraInventoryScope==='shared';
  const items=scoped?ATGVBAJiraEpics.projectRows(jiraInventoryItems,ATGVCompletedBRHistory.group(completedBARecords()),key):[];
  const epicOwners=new Map(items.filter(item=>String(item.type||'').toLowerCase()==='epic').map(item=>[item.key,item.reporter||'']));
  for(const item of items){const roots=(item._brRefs||[]).map(ref=>ref.rootKey).filter(Boolean);item.brOwner=roots.map(k=>epicOwners.get(k)).filter(Boolean).join(', ');}
@@ -2220,10 +2223,10 @@ function renderPMDashboard(){
   const kanbanRoot=$('pmKanbanBoard');
   if(pmJiraDisplayMode==='kanban'&&kanbanRoot&&window.ATGVKanban){
     window.ATGVKanban.render(kanbanRoot,items,{
-      busy:pmKanbanPending||jiraInventoryRunning,
+      busy:pmKanbanPending||jiraInventoryRunning||jiraInventoryCached,
       onOpen:item=>openJiraIssueModal(item.key),
       onMove:(item,target)=>{
-        if(pmKanbanPending)return;
+        if(pmKanbanPending||jiraInventoryCached)return;
         pmKanbanPending=true;
         $('pmKanbanStatus').textContent='Checking Jira transitions for '+item.key+' → '+target+'…';
         // Restore the server-authoritative column while Jira checks permissions
@@ -2235,12 +2238,13 @@ function renderPMDashboard(){
     if(!pmKanbanPending)$('pmKanbanStatus').textContent=jiraInventoryRunning?'Loading Jira issues…':'Drag a card or choose a status. Jira permission and confirmation are required.';
   }
  if(!activeId||!key)statusNode.textContent='Set and test the Jira Project Key using the Jira card on Overview to load PM delivery data.';
+ else if(jiraInventoryCached&&scoped)statusNode.textContent=items.length+' saved Jira items · SQLite · '+(jiraInventoryRunning?'Synchronizing…':jiraInventoryError||'Last synchronized records');
  else if(jiraInventoryError&&scoped)statusNode.textContent='Jira '+key+' retrieval failed: '+jiraInventoryError+'. Partial data may be displayed; do not treat it as complete.';
  else if(jiraInventoryRunning&&scoped)statusNode.textContent='Loading Jira '+key+' · '+items.length+' issues received… Metrics are provisional until the search completes.';
  else if(jiraInventoryLoaded&&scoped)statusNode.textContent=items.length+' Jira issues in '+key+(jiraInventoryTruncated?' · 20,000-item cap reached; report is incomplete.':' · Updated from Jira.');
  else statusNode.textContent='Jira '+key+' · Refresh to load current delivery data.';
  const cards=$('pmMetricCards');cards.replaceChildren();
- const ready=!!key&&scoped&&(jiraInventoryLoaded||jiraInventoryRunning||jiraInventoryError);
+ const ready=!!key&&scoped&&(jiraInventoryCached||jiraInventoryLoaded||jiraInventoryRunning||jiraInventoryError);
  const reviews=(deliveryState.items||[]).filter(x=>x.status==='in-review').length;
  for(const [label,value,hint] of [
   ['Open issues',ready?summary.open:'—','All non-completed issues'],
@@ -2345,7 +2349,7 @@ function ensurePMJiraInventory(force=false){
  if(view!=='work'||selectedRole!=='project-manager')return;
  renderPMDashboard();
  const key=projectConnectionsSnapshot.jira?.key||'';
- if(activeId&&key&&!jiraInventoryRunning&&(force||jiraInventoryProject!==activeId||jiraInventoryKey!==key||Date.now()-jiraInventoryLastChecked>=300000))searchJiraInventory();
+ if(activeId&&key&&(jiraInventoryScope!==inventoryRoleScope()||!jiraInventoryRunning&&(force||jiraInventoryProject!==activeId||jiraInventoryKey!==key||Date.now()-jiraInventoryLastChecked>=300000)))searchJiraInventory();
 }
 $('pmRefreshJira').addEventListener('click',searchJiraInventory);
 $('pmApproveEstimates').addEventListener('click',()=>send('pmApproveEffortBaseline',{projectId:activeId,overrides:pmEffortEdits}));
@@ -2359,7 +2363,10 @@ function searchJiraInventory(){
  const key=projectConnectionsSnapshot.jira?.key||'';
  if(!activeId||!key){renderBAJiraInventory();return;}
  jiraInventoryLastChecked=Date.now();
- jiraInventoryProject=activeId;jiraInventoryRequest++;jiraInventoryItems=[];jiraInventoryPage=0;jiraInventoryRunning=true;jiraInventoryLoaded=false;jiraInventoryError='';jiraInventoryTruncated=false;jiraInventoryViewerId='';
+ const same=jiraInventoryProject===activeId&&jiraInventoryKey===key&&jiraInventoryScope===inventoryRoleScope();
+ jiraInventoryProject=activeId;jiraInventoryScope=inventoryRoleScope();jiraInventoryRequest++;if(!same){jiraInventoryItems=[];jiraInventoryPage=0;jiraInventoryViewerId='';jiraInventoryCached=false;}else if(jiraInventoryLoaded||jiraInventoryCached)jiraInventoryCached=true;
+ jiraInventoryRunning=true;jiraInventoryLoaded=false;jiraInventoryError='';jiraInventoryTruncated=false;
+ setHeaderReadSync('jira',true,activeId);
  jiraInventoryKey=key;
  $('jiraInventoryModalTitle').textContent='Jira project '+jiraInventoryKey+' · All items';
  $('jiraInventoryStatus').textContent='Loading all visible issues from Jira '+jiraInventoryKey+'…';
@@ -2371,12 +2378,12 @@ function ensureBAJiraInventory(force=false){
  renderBAJiraInventory();
  const key=projectConnectionsSnapshot.jira?.key||'';
  if(!activeId||!key)return;
- if(!jiraInventoryRunning&&(force||jiraInventoryProject!==activeId||jiraInventoryKey!==key||Date.now()-jiraInventoryLastChecked>=300000))searchJiraInventory();
+ if(jiraInventoryScope!==inventoryRoleScope()||!jiraInventoryRunning&&(force||jiraInventoryProject!==activeId||jiraInventoryKey!==key||Date.now()-jiraInventoryLastChecked>=300000))searchJiraInventory();
 }
 function openJiraInventory(){
  if(!activeId||!projectConnectionsSnapshot.jira?.key){status('Configure a Jira Project Key in Project Connections first.',true);return;}
  $('jiraInventoryModal').classList.remove('hidden');$('jiraInventoryModal').setAttribute('aria-hidden','false');$('jiraInventoryClose').focus();
- if(jiraInventoryProject!==activeId||jiraInventoryKey!==projectConnectionsSnapshot.jira.key||!jiraInventoryRunning&&Date.now()-jiraInventoryLastChecked>=300000)searchJiraInventory();
+ if(jiraInventoryProject!==activeId||jiraInventoryScope!==inventoryRoleScope()||jiraInventoryKey!==projectConnectionsSnapshot.jira.key||!jiraInventoryRunning&&Date.now()-jiraInventoryLastChecked>=300000)searchJiraInventory();
  else {renderJiraInventory();$('jiraInventoryStatus').textContent=jiraInventoryRunning?'Scanning Jira '+jiraInventoryKey+'…':jiraInventoryItems.length+' Jira issues loaded.';}
 }
 function closeJiraInventory(){
@@ -2561,14 +2568,26 @@ window.addEventListener('message',event=>{
     jiraInventoryViewerId=String(msg.accountId||'');
     renderBAJiraInventory();renderPMDashboard();
  }
+ if(msg.type==='jiraInventoryCached'){
+    jiraInventoryCached=true;jiraInventoryItems=Array.isArray(msg.items)?msg.items:[];jiraInventoryViewerId=String(msg.accountId||'');
+    for(const issue of jiraInventoryItems){issue.completionOrderProblems=msg.completionOrderProblems?.[issue.key]||[];if(msg.sourceDocuments?.[issue.key])issue.sourceDocument=msg.sourceDocuments[issue.key];}
+    $('jiraInventoryStatus').textContent=jiraInventoryItems.length+' saved Jira items · SQLite'+(msg.syncing?' · Synchronizing…':'');
+    renderJiraInventory();renderBAJiraInventory();renderPMDashboard();return;
+ }
+ if(msg.type==='jiraInventoryVisibility'){
+    const hidden=new Set(msg.hiddenKeys||[]);jiraInventoryItems=jiraInventoryItems.filter(item=>!hidden.has(item.key));
+    renderJiraInventory();renderBAJiraInventory();renderPMDashboard();return;
+ }
  if(msg.type==='jiraInventoryBatch'){
-    jiraInventoryItems.push(...(msg.issues||[]));
+    if(!jiraInventoryCached)jiraInventoryItems.push(...(msg.issues||[]));
     $('jiraInventoryStatus').textContent='Scanning Jira '+jiraInventoryKey+' · '+jiraInventoryItems.length+' issues loaded across '+msg.page+' page(s)…';
     renderJiraInventory();renderBAJiraInventory();renderPMDashboard();
  }
  if(msg.type==='jiraInventoryCompleted'){
     const reviewStaleLinks=jiraLinkReconcileAfterRefreshRequest===msg.requestId;
     if(reviewStaleLinks)jiraLinkReconcileAfterRefreshRequest=0;
+    if(Array.isArray(msg.items))jiraInventoryItems=msg.items;
+    jiraInventoryCached=false;setHeaderReadSync('jira',false,activeId);
     const syncedSources=msg.sourceDocuments||{},orderProblems=msg.completionOrderProblems||{};
     for(const issue of jiraInventoryItems){
       issue.completionOrderProblems=orderProblems[issue.key]||[];
@@ -2583,10 +2602,10 @@ window.addEventListener('message',event=>{
  }
  if(msg.type==='jiraInventoryError'){
     if(jiraLinkReconcileAfterRefreshRequest===msg.requestId)jiraLinkReconcileAfterRefreshRequest=0;
-    jiraInventoryRunning=false;jiraInventoryError=msg.message||'Unknown error';
+    jiraInventoryRunning=false;jiraInventoryError=msg.message||'Unknown error';setHeaderReadSync('jira',false,activeId);
     if(jiraRoleAssignmentRefresh?.requestId===msg.requestId){jiraRoleAssignmentRefresh=null;jiraAssignmentLoading(false);const note=document.getElementById('jiraIssueAssigneeStatus');if(note)note.textContent='Assignment saved, but refresh failed. Refresh the Jira table and reopen the Epic.';}
     $('jiraInventoryRefresh').disabled=false;
-    $('jiraInventoryStatus').textContent='Jira search failed after '+jiraInventoryItems.length+' item(s): '+jiraInventoryError;
+    $('jiraInventoryStatus').textContent=(jiraInventoryCached?'Saved SQLite records retained: ':'Jira search failed after '+jiraInventoryItems.length+' item(s): ')+jiraInventoryError;
     renderJiraInventory();renderBAJiraInventory();renderPMDashboard();
  }
 });
@@ -5652,6 +5671,11 @@ function renderConnectedSyncState(message){
 window.addEventListener('message',({data})=>{
  if(data?.type==='connectedSyncState')renderConnectedSyncState(data);
 });
+function setHeaderReadSync(kind,running,projectId){
+ const jobs=renderHeaderSync.readJobs||(renderHeaderSync.readJobs=new Map());
+ if(running)jobs.set(kind,projectId);else if(jobs.get(kind)===projectId)jobs.delete(kind);
+ renderHeaderSync(renderHeaderSync.latest);
+}
 function renderHeaderSync(value){
  const track=$('atgvHeaderSync'),fill=$('atgvHeaderSyncFill');if(!track||!fill)return;
  renderHeaderSync.latest=value;
@@ -5660,6 +5684,13 @@ function renderHeaderSync(value){
   const {percent,label}=openingProgress;
   fill.style.width=percent+'%';track.setAttribute('aria-label','Project opening progress');track.setAttribute('aria-valuenow',String(percent));track.setAttribute('aria-valuetext',label+' · '+percent+'%');track.title=label+' · '+percent+'%';track.dataset.phase='opening';
   if(openingLabel){openingLabel.hidden=false;openingLabel.textContent=label+' '+percent+'%';}
+  return;
+ }
+ const reads=[...(renderHeaderSync.readJobs||[])].filter(([,project])=>project===activeId).map(([kind])=>kind);
+ if(reads.length){
+  const label='Synchronizing '+reads.map(kind=>kind==='jira'?'Jira items':'Business Requirements').join(' and ')+'…';
+  fill.style.width='35%';track.removeAttribute('aria-valuenow');track.setAttribute('aria-label','Background synchronization');track.setAttribute('aria-valuetext',label);track.title=label;track.dataset.phase='local-first-sync';
+  if(openingLabel){openingLabel.hidden=false;openingLabel.textContent=label;}
   return;
  }
  if(openingLabel){openingLabel.hidden=true;openingLabel.textContent='';}
@@ -11804,6 +11835,7 @@ window.addEventListener('atgv:viewchange',()=>{
  renderBAIndependentResume();
 });
 let baIndependentOverviewSequence=0,baIndependentDeleteSequence=0,baIndependentDeletePending=null;
+let baOverviewDisplayProject='',baOverviewDisplayCached=false;
 function syncBAIndependentOverviewActions(){
  const active=!!atgvIndependentBRSession||!!baIndependentDeletePending||brDeletionBusy;
  const root=$('baIndependentOverviewList');
@@ -11856,13 +11888,20 @@ function refreshBAIndependentOverview(){
  if(view!=='baOverview'||selectedRole!=='business-analyst'||!activeId)return;
  const root=$('baIndependentOverviewList');if(!root)return;
  renderBAIndependentResume();
- root.replaceChildren(brElement('p','muted','Loading saved Business Requirements…'));
+ if(baOverviewDisplayProject!==activeId){root.replaceChildren(brElement('p','muted','Loading saved Business Requirements…'));baOverviewDisplayProject='';}else{baOverviewDisplayCached=true;for(const button of root.querySelectorAll('button[data-br-overview-delete]')){button.dataset.canDelete='false';button.disabled=true;}}
+ setHeaderReadSync('br',true,activeId);
  send('baIndependentOverview',{projectId:activeId,roleId:'business-analyst',requestId:++baIndependentOverviewSequence});
 }
 function renderBAIndependentOverview(m){
  if(m.projectId!==activeId||m.requestId!==baIndependentOverviewSequence||view!=='baOverview'||selectedRole!=='business-analyst')return;
- const root=$('baIndependentOverviewList');root.replaceChildren();
- if(m.error){root.append(brElement('p','muted','Saved Business Requirements unavailable: '+m.error));return;}
+ const root=$('baIndependentOverviewList');
+ if(!m.cached)setHeaderReadSync('br',false,m.projectId);
+ if(m.error){
+  if(baOverviewDisplayProject!==m.projectId)root.replaceChildren();
+  root.querySelector('.ba-overview-cache-note')?.remove();root.prepend(brElement('p','muted ba-overview-cache-note',(baOverviewDisplayProject===m.projectId?'Saved records retained: ':'Saved Business Requirements unavailable: ')+m.error));return;
+ }
+ baOverviewDisplayProject=m.projectId;baOverviewDisplayCached=!!m.cached;root.replaceChildren();
+ if(m.cached)root.append(brElement('p','muted ba-overview-cache-note','Saved Business Requirements · SQLite'+(m.syncing?' · Synchronizing…':'')));
  const liveId=atgvIndependentBRSession?.projectId===activeId?atgvIndependentBRLastWorkflow?.id:'';
  const allRows=(Array.isArray(m.rows)?m.rows:[]).filter(row=>row.publicationComplete===true||row.mine===true);
  renderBADocumentGroups.independentProject=m.projectId;
@@ -11888,7 +11927,7 @@ function renderBAIndependentOverview(m){
   const button=brElement('button',resumeDraft?'secondary ba-overview-resume':'secondary ba-overview-view');button.type='button';button.dataset.brOverviewOpen='true';button.dataset.noActionIcon='true';
   button.append(sourceActionIcon(resumeDraft?'resume':'view'));button.title=resumeDraft?'Resume draft':'View BR';button.setAttribute('aria-label',button.title+' — '+name);
   button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();if(button.disabled||view!=='baOverview'||activeId!==m.projectId)return;send('baIndependentOpenRecord',{projectId:m.projectId,roleId:'business-analyst',pageId:item.pageId});});
-  const remove=brElement('button','secondary ba-overview-delete');remove.type='button';remove.dataset.brOverviewDelete='true';remove.dataset.brRecordId=item.id;remove.dataset.canDelete=String(item.canDelete===true);remove.dataset.noActionIcon='true';
+  const remove=brElement('button','secondary ba-overview-delete');remove.type='button';remove.dataset.brOverviewDelete='true';remove.dataset.brRecordId=item.id;remove.dataset.canDelete=String(!m.cached&&item.canDelete===true);remove.dataset.noActionIcon='true';
   remove.title=item.canDelete?'Delete':item.deleteBlocked||'This BR cannot be deleted.';remove.setAttribute('aria-label',remove.title+' — '+name);remove.append(sourceActionIcon('delete'));
   remove.addEventListener('click',event=>{
    event.preventDefault();event.stopPropagation();
@@ -11915,7 +11954,7 @@ function renderBAIndependentOverview(m){
 $('baIndependentOverviewRefresh').addEventListener('click',refreshBAIndependentOverview);
 
 $('baIndependentOverviewNew').addEventListener('click',()=>{if(!atgvIndependentBRSession&&!baIndependentDeletePending&&!brDeletionBusy&&view==='baOverview'&&activeId&&selectedRole==='business-analyst')beginNewBusinessRequirement();});
-window.addEventListener('atgv:viewchange',()=>{if(view==='baOverview')refreshBAIndependentOverview();else{baIndependentOverviewSequence++;$('baIndependentOverviewList')?.replaceChildren();}});
+window.addEventListener('atgv:viewchange',()=>{if(view==='baOverview')refreshBAIndependentOverview();else{baIndependentOverviewSequence++;setHeaderReadSync('br',false,activeId);}});
 window.addEventListener('message',event=>{
  const m=event.data;
  if(m?.type==='baIndependentOverviewResult')renderBAIndependentOverview(m);

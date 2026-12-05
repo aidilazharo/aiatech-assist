@@ -12350,13 +12350,28 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         await vscode.commands.executeCommand('revealFileInOS',vscode.Uri.file(dirname));break;
       }
       case 'searchProjectJiraInventory':{
-        const projectId=activeProject?.id||msg.projectId,requestId=msg.requestId;
+        const projectId=activeProject?.id||msg.projectId,requestId=msg.requestId,epoch=activationEpoch;
+        const currentRequest=()=>activeProject?.id===projectId&&activationEpoch===epoch&&jiraInventoryCurrentRequest===requestId;
+        let cached=null,binding='',scope='';
+        const scanStarted=Date.now();
         jiraInventoryCurrentRequest=requestId;
         try {
-          requireOpened();requireOnline();
+          requireOpened();
           if(activeProject.id!==msg.projectId)throw Error('Jira project changed. Refresh My Work for the current project.');
           const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
           const key=validProjectKey(config.get('jira.projectKey'));
+          // The raw Jira cache includes hidden records. Only an account/role-bound,
+          // complete, visibility-filtered display projection is eligible for local-first reads.
+          scope=msg.roleId==='business-analyst'?'ba-jira-inventory':'shared-jira-inventory';
+          binding=projectReadCache.binding(config,key,token);
+          try{cached=projectReadCache.read(registry,projectId,{scope,binding});}catch(error){report('Jira inventory SQLite read unavailable: '+error.message);}
+          if(!cached?.value?.visibilityVerified||!Array.isArray(cached.value.items))cached=null;
+          if(!currentRequest())break;
+          if(cached)await dashboard?.webview.postMessage({type:'jiraInventoryCached',projectId,requestId,...cached.value,cacheAge:cached.age,syncing:!openingOffline});
+          if(openingOffline){
+           await dashboard?.webview.postMessage({type:'jiraInventoryError',projectId,requestId,message:cached?'Offline; showing saved SQLite records.':'No verified saved Jira inventory. Reconnect to synchronize.'});break;
+          }
+          requireOnline();
           // Resolve the connected Jira account using the same credentials and project scope.
           // Identity lookup is read-only and optional: Jira search still works when /myself is unavailable.
           const viewer=await requestJson(`${baseAtlassian(config)}/rest/api/3/myself`,{
@@ -12364,8 +12379,11 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           }).catch(()=>null);
           if(activeProject?.id===projectId&&jiraInventoryCurrentRequest===requestId)
             await dashboard?.webview.postMessage({type:'jiraInventoryViewer',projectId,requestId,accountId:String(viewer?.accountId||'')});
+          if(!viewer?.accountId)throw Error('Jira identity could not be verified for the inventory.');
           const completeItems=[],jiraSite=baseAtlassian(config);
           const hiddenKeys=new Set((await sharedBRVisibility(config,token)).filter(item=>msg.roleId!=='business-analyst'||item.ownerId!==viewer?.accountId).map(item=>item.key));
+          if(!currentRequest())break;
+          await dashboard?.webview.postMessage({type:'jiraInventoryVisibility',projectId,requestId,hiddenKeys:[...hiddenKeys]});
           try{jiraLocalStore.saveMappings(registry,projectId,{site:jiraSite,register:await brWorkflow.load(registry,projectId)});}
           catch(error){report('Jira SQLite mapping index unavailable: '+String(error.message||error));}
           const result=await jiraProjectInventory.scanProject({config,token,projectKey:key,
@@ -12379,7 +12397,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
                   id:issue.id,revision:issue.updated||'',value:{key:issue.key,status:issue.status,updated:issue.updated},
                   metadata:{key:issue.key,status:issue.status,kind:'issue'}}))});
                }catch(error){report('Jira SQLite cache unavailable: '+String(error.message||error));}
-              await dashboard?.webview.postMessage({type:'jiraInventoryBatch',projectId,requestId,...batch,issues:visibleIssues});}}
+              if(!cached)await dashboard?.webview.postMessage({type:'jiraInventoryBatch',projectId,requestId,...batch,issues:visibleIssues});}}
           });
           if(!result.cancelled)try{
             jiraLocalStore.finishScan(registry,projectId,{site:jiraSite,projectKey:key,count:result.count,completed:!result.truncated});
@@ -12402,8 +12420,14 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             if(!result.cancelled)try{
               sourceDocuments=await confluenceBRRecovery.readSourceMetadata({registry,projectId,config,token,issues:completeItems});
             }catch(error){report('BR source metadata unavailable: '+String(error.message||error).slice(0,250));}
-            if(activeProject?.id===projectId&&jiraInventoryCurrentRequest===requestId)
-              await dashboard?.webview.postMessage({type:'jiraInventoryCompleted',projectId,requestId,...result,sourceDocuments,completionOrderProblems:!result.cancelled&&!result.truncated?require('../../jira-completion-order').orderProblems(completeItems):{}});
+            if(currentRequest()&&!result.cancelled){
+              const completionOrderProblems=!result.truncated?require('../../jira-completion-order').orderProblems(completeItems):{};
+              if(!result.truncated)try{
+               projectReadCache.save(registry,projectId,{scope,binding,now:scanStarted,value:{items:completeItems,accountId:String(viewer.accountId),sourceDocuments,completionOrderProblems,visibilityVerified:true}});
+              }catch(error){report('Jira inventory SQLite save unavailable: '+error.message);}
+              if(result.truncated&&cached){await dashboard?.webview.postMessage({type:'jiraInventoryError',projectId,requestId,message:'Jira scan incomplete; saved inventory retained.'});}
+              else await dashboard?.webview.postMessage({type:'jiraInventoryCompleted',projectId,requestId,...result,items:completeItems,sourceDocuments,completionOrderProblems});
+            }
           }
         } catch(error){
           if(jiraInventoryCurrentRequest===requestId)
@@ -14677,14 +14701,28 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         break;
       }
       case 'baIndependentOverview':{
-        const projectId=String(msg.projectId||''),requestId=msg.requestId;
+        const projectId=String(msg.projectId||''),requestId=msg.requestId,epoch=activationEpoch,started=Date.now();
         if(projectId!==activeProject?.id||msg.roleId!=='business-analyst')break;
+        const current=()=>activeProject?.id===projectId&&activationEpoch===epoch;
+        const post=async value=>{if(current())await dashboard?.webview.postMessage({type:'baIndependentOverviewResult',projectId,requestId,...value});};
         try{
+         requireOpened();
+         if(!(await getRoleSettings(registry,projectId)).enabled.includes('business-analyst'))throw Error('Business Analyst is disabled for this project.');
+         const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
+         const binding=projectReadCache.binding(config,validProjectKey(config.get('jira.projectKey')),token),scope='ba-independent-overview';
+         let cached=null;
+         try{cached=projectReadCache.read(registry,projectId,{scope,binding});}catch(error){report('BR overview SQLite read unavailable: '+error.message);}
+         if(cached?.value?.visibilityVerified&&Array.isArray(cached.value.rows))await post({...cached.value,cached:true,syncing:!openingOffline,cacheAge:cached.age});
+         else cached=null;
+         if(openingOffline){await post({error:cached?'Offline; showing saved SQLite records.':'No verified saved BR overview. Reconnect to synchronize.'});break;}
          const result=await openIndependentBACycles(projectId,{overviewOnly:true});
-         await dashboard?.webview.postMessage({type:'baIndependentOverviewResult',projectId,requestId,...result});
-        }catch(error){
-         await dashboard?.webview.postMessage({type:'baIndependentOverviewResult',projectId,requestId,error:String(error.message||error).slice(0,400)});
-        }
+         if(!current())break;
+         if(result.incomplete&&cached){await post({error:'Some remote BR records could not be read; saved overview retained.'});break;}
+         if(!result.incomplete)try{
+          projectReadCache.save(registry,projectId,{scope,binding,now:started,value:{...result,visibilityVerified:true}});
+         }catch(error){report('BR overview SQLite save unavailable: '+error.message);}
+         await post(result);
+        }catch(error){await post({error:String(error.message||error).slice(0,400)});}
         break;
       }
       case 'baIndependentVisibility':{

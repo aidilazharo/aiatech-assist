@@ -1224,3 +1224,8 @@ body.project-opening-mode #projectOpeningView{display:block;min-height:0}
 #landingView>#ganttChart .gantt .bar-label:not(.big){fill:#20242a}
 #landingView>#ganttFallback{width:100%;max-width:100%;max-height:240px;overflow:auto;margin:0 0 12px}
 #landingView>#ganttFallback td,#landingView>#ganttFallback th{padding:6px 9px;font-size:11px}
+
+/* An unknown remote total is an indeterminate header scan, not a fabricated percent. */
+#atgvHeaderSync[data-phase="local-first-sync"] #atgvHeaderSyncFill{width:35%;animation:atgv-local-read-sync 1.4s ease-in-out infinite;transition:none}
+@keyframes atgv-local-read-sync{from{transform:translateX(-100%)}to{transform:translateX(286%)}}
+@media(prefers-reduced-motion:reduce){#atgvHeaderSync[data-phase="local-first-sync"] #atgvHeaderSyncFill{animation:none;transform:none}}
