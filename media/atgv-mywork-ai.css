@@ -365,3 +365,19 @@ body.gate-mode #gateView #startupSetup:has(#startupComputerCard:not(.hidden)){
 }
 #startupCircleNextSlot #startupProceed:hover:not(:disabled){background:rgba(255,255,255,.12)!important}
 #startupCircleNextSlot #startupProceed:focus-visible{outline:2px solid #fff;outline-offset:3px}
+
+/* Connection setup shares the prerequisite screen's white outline action style. */
+#startupConnectionForm .atgv-startup-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}
+#startupConnectionNextSlot{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-left:auto}
+#startupConnectionForm .atgv-startup-actions button,#startupConnectionForm .atgv-connection-log-toolbar button{
+ background:transparent!important;color:#fff!important;border:1px solid #fff!important;
+ border-radius:5px;box-shadow:none;min-height:36px;height:36px;padding:7px 13px;width:auto;flex:0 0 auto;
+}
+#startupConnectionForm .atgv-startup-actions button:hover:not(:disabled),#startupConnectionForm .atgv-connection-log-toolbar button:hover:not(:disabled){background:rgba(255,255,255,.12)!important}
+#startupConnectionForm .atgv-startup-actions button.hidden,#startupTestSavedConnections.hidden{display:none!important}
+#startupConnectionForm .startup-connection-feedback{margin-top:10px}
+#startupConnectionForm .atgv-startup-connection-grid label{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:18px}
+#startupConnectionForm .startup-field-verified{display:inline-flex;color:#44db87;align-items:center;flex:none}
+#startupConnectionForm .startup-field-verified svg{width:16px;height:16px}
+#startupConnectionForm .startup-field-verified.hidden{display:none!important}
+#startupProceedInfo.hidden{display:none!important}
