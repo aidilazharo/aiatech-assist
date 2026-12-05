@@ -1212,7 +1212,7 @@ body.project-opening-mode #roleCredentialBanner{display:none!important}
 body.project-opening-mode #projectOpeningView{display:block;min-height:0}
 
 /* Overview schedule is a standalone chart, not a disclosure or an outer card. */
-#landingView>#ganttChart{width:100%;max-width:100%;min-width:0;min-height:0;max-height:390px;overflow:auto;margin:0 0 12px;padding:0;border:0;border-radius:0;background:transparent;--g-header-background:#282b31;--g-row-color:#272a30;--g-row-border-color:#3e434c;--g-bar-color:#fff;--g-bar-border:#fff;--g-progress-color:#c8d0df;--g-text-dark:#f5f6f8;--g-text-muted:#cad0da;--g-arrow-color:#ddd;--g-today-highlight:#D31145}
+#landingView>#ganttChart{width:100%;max-width:100%;min-width:0;min-height:0;max-height:none;overflow:visible;margin:0 0 12px;padding:0;border:0;border-radius:0;background:transparent;--g-header-background:#282b31;--g-row-color:#272a30;--g-row-border-color:#3e434c;--g-bar-color:#fff;--g-bar-border:#fff;--g-progress-color:#c8d0df;--g-text-dark:#f5f6f8;--g-text-muted:#cad0da;--g-arrow-color:#ddd;--g-today-highlight:#D31145}
 #landingView>#ganttChart:empty{margin:0}
 #landingView>#ganttFallback:empty{display:none}
 #landingView>#ganttChart .gantt-container{width:100%;max-width:100%;background:var(--atgv-surface)}
@@ -1222,10 +1222,31 @@ body.project-opening-mode #projectOpeningView{display:block;min-height:0}
 #landingView>#ganttChart .gantt .bar-progress{fill:#c8d0df}
 #landingView>#ganttChart .gantt .bar-label{fill:#f4f6fa;font-size:12px}
 #landingView>#ganttChart .gantt .bar-label:not(.big){fill:#20242a}
-#landingView>#ganttFallback{width:100%;max-width:100%;max-height:240px;overflow:auto;margin:0 0 12px}
+#landingView>#ganttFallback{width:100%;max-width:100%;max-height:none;overflow:visible;margin:0 0 12px}
 #landingView>#ganttFallback td,#landingView>#ganttFallback th{padding:6px 9px;font-size:11px}
 
 /* An unknown remote total is an indeterminate header scan, not a fabricated percent. */
 #atgvHeaderSync[data-phase="local-first-sync"] #atgvHeaderSyncFill{width:35%;animation:atgv-local-read-sync 1.4s ease-in-out infinite;transition:none}
 @keyframes atgv-local-read-sync{from{transform:translateX(-100%)}to{transform:translateX(286%)}}
 @media(prefers-reduced-motion:reduce){#atgvHeaderSync[data-phase="local-first-sync"] #atgvHeaderSyncFill{animation:none;transform:none}}
+
+/* Fit the full project schedule in the available width, with no internal scrollbars. */
+#landingView>#ganttChart{container-type:inline-size}
+#landingView>#ganttChart .atgv-fit-gantt{width:100%;min-width:0;color:#f5f6f8;font-size:12px;--gantt-name-width:clamp(115px,22%,280px)}
+#landingView>#ganttChart .atgv-fit-gantt-row{display:grid;grid-template-columns:minmax(0,var(--gantt-name-width)) minmax(0,1fr);min-height:32px;align-items:stretch;background:#272a30;border-bottom:1px solid #3e434c}
+#landingView>#ganttChart .atgv-fit-gantt-header{background:#282b31;min-height:42px;border-bottom:1px solid #495361}
+#landingView>#ganttChart .atgv-fit-gantt-name{position:relative;z-index:2;background:inherit;padding:7px 10px;align-content:center;color:#f5f6f8;overflow-wrap:anywhere;min-width:0;font-size:12px}
+#landingView>#ganttChart .atgv-fit-gantt-axis{position:relative;min-width:0;min-height:42px;margin-right:10px}
+#landingView>#ganttChart .atgv-fit-gantt-date{position:absolute;top:50%;transform:translate(-50%,-50%);color:#f5f6f8;font-size:10px;white-space:nowrap}
+#landingView>#ganttChart .atgv-fit-gantt-date.first{transform:translate(0,-50%)}
+#landingView>#ganttChart .atgv-fit-gantt-date.last{left:100%!important;transform:translate(-100%,-50%)}
+#landingView>#ganttChart .atgv-fit-gantt-body{position:relative}
+#landingView>#ganttChart .atgv-fit-gantt-lane{position:relative;min-width:0;margin-right:10px;background:#25282e;min-height:32px}
+#landingView>#ganttChart .atgv-fit-gantt-grid{position:absolute;top:0;bottom:0;width:1px;background:#3a404a;pointer-events:none}
+#landingView>#ganttChart .atgv-fit-gantt-today{position:absolute;top:0;bottom:0;width:1px;background:#D31145;z-index:1}
+#landingView>#ganttChart .atgv-fit-gantt-bar{position:absolute;top:50%;transform:translateY(-50%);height:15px;border-radius:3px;background:#f5f6f8;border:0;box-sizing:border-box;min-width:0;z-index:3;overflow:hidden;cursor:default}
+#landingView>#ganttChart .atgv-fit-gantt-done{display:block;height:100%;background:#47b981;border-radius:3px}
+#landingView>#ganttChart .atgv-fit-gantt-dependencies{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:hidden}
+#landingView>#ganttChart .atgv-fit-gantt-dependencies path{fill:none;stroke:#adb5c2;stroke-width:1.2;vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round}
+@container (max-width:520px){#landingView>#ganttChart .atgv-fit-gantt-date:not(.first):not(.last){display:none}#landingView>#ganttChart .atgv-fit-gantt-name{padding:5px 6px;font-size:11px}}
+#landingView>#ganttFallback table{table-layout:fixed;overflow-wrap:anywhere}

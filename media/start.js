@@ -5927,14 +5927,67 @@ $('bulkTimelineSave').addEventListener('click',()=>{
   bulkTimelineSaving=true;$('bulkTimelineSave').disabled=true;$('bulkTimelineStatus').textContent='Saving all role dates…';
   send('saveBulkRoleTimelines',{updates,revision:timelineData.revision});
 });
+// A fit-to-width, read-only overview timeline. Dates and progress remain authoritative.
+function overviewGanttLayout(tasks,schedule={},today=new Date().toISOString().slice(0,10)){
+ const day=value=>{const text=String(value||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(text))return NaN;const ms=Date.parse(text+'T00:00:00Z');return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===text?ms/86400000:NaN;};
+ const rows=(tasks||[]).map(task=>({...task,first:day(task.start),last:day(task.end)})).filter(task=>Number.isFinite(task.first)&&Number.isFinite(task.last)&&task.last>=task.first);
+ if(!rows.length)return null;
+ let start=Math.min(...rows.map(t=>t.first)),end=Math.max(...rows.map(t=>t.last+1));
+ const plannedStart=day(schedule.startDate),plannedEnd=day(schedule.endDate);
+ if(Number.isFinite(plannedStart))start=Math.min(start,plannedStart);
+ if(Number.isFinite(plannedEnd))end=Math.max(end,plannedEnd+1);
+ const span=Math.max(1,end-start),position=d=>Math.max(0,Math.min(100,(d-start)/span*100));
+ const date=d=>new Date(d*86400000).toISOString().slice(0,10);
+ const count=Math.min(5,span+1);
+ const marks=Array.from({length:count},(_,i)=>{const d=start+Math.round((span-1)*i/Math.max(1,count-1));return {date:date(d),position:position(d)};}).filter((t,i,all)=>i===0||t.date!==all[i-1].date);
+ const now=day(today);
+ return {rows:rows.map(t=>({...t,left:position(t.first),width:position(t.last+1)-position(t.first),done:Math.max(0,Math.min(100,Number(t.progress)||0)),deps:Array.isArray(t.dependencies)?t.dependencies.map(String):String(t.dependencies||'').split(',').map(x=>x.trim()).filter(Boolean)})),marks,today:Number.isFinite(now)&&now>=start&&now<end?position(now):null,start:date(start),end:date(end-1)};
+}
+function renderOverviewFitGantt(root,layout){
+ const make=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;};
+ const dateLabel=value=>new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(value+'T00:00:00Z'));
+ const chart=make('div','atgv-fit-gantt');
+ const header=make('div','atgv-fit-gantt-row atgv-fit-gantt-header');
+ header.append(make('div','atgv-fit-gantt-name','Role / work item'));
+ const axis=make('div','atgv-fit-gantt-axis');
+ layout.marks.forEach((mark,i)=>{const label=make('span','atgv-fit-gantt-date',dateLabel(mark.date));label.style.left=mark.position+'%';label.dataset.index=String(i);if(i===0)label.classList.add('first');if(i===layout.marks.length-1)label.classList.add('last');axis.append(label);});
+ header.append(axis);chart.append(header);
+ const body=make('div','atgv-fit-gantt-body'),bars=new Map();
+ for(const task of layout.rows){
+  const row=make('div','atgv-fit-gantt-row'),name=make('div','atgv-fit-gantt-name',String(task.name||task.id||'Work item'));
+  const lane=make('div','atgv-fit-gantt-lane');
+  for(const mark of layout.marks){const grid=make('span','atgv-fit-gantt-grid');grid.style.left=mark.position+'%';grid.setAttribute('aria-hidden','true');lane.append(grid);}
+  if(layout.today!==null){const now=make('span','atgv-fit-gantt-today');now.style.left=layout.today+'%';now.title='Today';now.setAttribute('aria-hidden','true');lane.append(now);}
+  const bar=make('div','atgv-fit-gantt-bar bar-wrapper');bar.style.left=task.left+'%';bar.style.width=task.width+'%';
+  const label=String(task.name||task.id||'Work item')+' · '+task.start+' – '+task.end+' · '+task.done+'%'+(task.deps.length?' · Depends on '+task.deps.join(', '):'');
+  bar.title=label;bar.setAttribute('role','img');bar.setAttribute('aria-label',label);
+  const fill=make('span','atgv-fit-gantt-done');fill.style.width=task.done+'%';bar.append(fill);lane.append(bar);row.append(name,lane);body.append(row);bars.set(String(task.id),bar);
+ }
+ chart.append(body);root.append(chart);
+ // Draw dependencies in the timeline area only, never over the task names.
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('class','atgv-fit-gantt-dependencies');svg.setAttribute('aria-hidden','true');body.append(svg);
+ const draw=()=>{
+  if(!body.isConnected)return;
+  svg.replaceChildren();
+  const bounds=body.getBoundingClientRect();if(!bounds.width||!bounds.height)return;
+  svg.setAttribute('viewBox','0 0 '+bounds.width+' '+bounds.height);
+  for(const task of layout.rows){const target=bars.get(String(task.id));if(!target)continue;const t=target.getBoundingClientRect();
+   for(const dep of task.deps){const source=bars.get(dep);if(!source||source===target)continue;const f=source.getBoundingClientRect(),x1=f.right-bounds.left,y1=f.top+f.height/2-bounds.top,x2=t.left-bounds.left,y2=t.top+t.height/2-bounds.top;
+    const mid=x1<=x2?(x1+x2)/2:Math.max(x2,x1-8);
+    const path=document.createElementNS(ns,'path');path.setAttribute('d','M '+x1+' '+y1+' H '+mid+' V '+y2+' H '+x2+' M '+(x2-4)+' '+(y2-3)+' L '+x2+' '+y2+' L '+(x2-4)+' '+(y2+3));svg.append(path);
+   }
+  }
+ };
+ draw();
+ if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(draw);observer.observe(body);root._atgvGanttObserver=observer;}
+}
 function renderGantt(timeline){
-  const root=$('ganttChart');if(view!=='landing'||!root)return;root.replaceChildren();$('ganttFallback').replaceChildren();
+  const root=$('ganttChart');if(view!=='landing'||!root)return;root._atgvGanttObserver?.disconnect();root._atgvGanttObserver=null;root.replaceChildren();$('ganttFallback').replaceChildren();
   const projectTasks=pmForecast&&!pmForecast.error&&!pmForecast.provisional&&jiraInventoryLoaded&&!jiraInventoryTruncated?pmForecast.tasks.map(row=>({id:row.key,name:row.key+' · '+row.summary,start:row.start,end:row.end,progress:row.progress,dependencies:row.dependencies.filter(dep=>pmForecast.tasks.some(t=>t.key===dep)).join(',')})):[];
   if(projectTasks.length)timeline={tasks:projectTasks};
-  if(typeof Gantt==='function' && timeline?.tasks?.length){
-    try{new Gantt('#ganttChart',timeline.tasks,{view_mode:'Week',readonly:true,bar_height:18,padding:10,column_width:64});return;}catch(e){console.warn('Frappe Gantt rendering error',e);}
-  }
-  const info=document.createElement('p');info.textContent=timeline?.tasks?.length?'Schedule table view (interactive Gantt unavailable).':'No role schedules are available. Configure role dates in Settings.';$('ganttFallback').append(info);
+  const layout=overviewGanttLayout(timeline?.tasks,projects.find(project=>project.id===activeId)?.schedule||{});
+  if(layout){renderOverviewFitGantt(root,layout);return;}
+  const info=document.createElement('p');info.textContent=timeline?.tasks?.length?'Schedule table view (valid timeline dates unavailable).':'No role schedules are available. Configure role dates in Settings.';$('ganttFallback').append(info);
   const table=document.createElement('table');const head=document.createElement('tr');
   for(const text of ['Stage','Start','End','Progress']){const th=document.createElement('th');th.textContent=text;head.append(th);}table.append(head);
   for(const t of timeline?.tasks||[]){const row=document.createElement('tr');for(const v of [t.name,t.start,t.end,t.progress+'%']){const td=document.createElement('td');td.textContent=v;row.append(td);}table.append(row);}$('ganttFallback').append(table);

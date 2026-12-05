@@ -243,8 +243,6 @@ function html(webview,{resumeLibrary=false}={}){
    </main>
    <main id="projectOpeningView" class="hidden" aria-label="Project workspace loading"></main>
    <main id="landingView" class="hidden">
-    <div id="ganttChart" class="gantt-chart" aria-label="Project Gantt chart"></div>
-    <div id="ganttFallback" class="muted" role="status" aria-live="polite"></div>
     <div class="overview-intro"><div class="overview-heading"><p id="overviewHealthDetail" class="muted overview-progress-detail">Progress is based on completed SDLC tasks</p></div><div class="overview-project-health" role="status" aria-live="polite"><span id="overviewStatus" class="project-health-badge neutral">Not Scheduled</span><small id="overviewSchedule">Set project dates in Settings</small></div></div>
     <div class="overview-phase-section" aria-label="Seven SDLC phases and local task progress">
       <div class="overview-phase-heading"><strong>SDLC phases</strong><span id="overviewPhaseSummary" class="muted" role="status">Loading phase progress...</span></div>
@@ -252,6 +250,8 @@ function html(webview,{resumeLibrary=false}={}){
       <p class="overview-phase-note muted">Based on local SDLC role checklists. This does not imply Jira approval, deployment, or completion of BR acceptance tests.</p>
     </div>
     <div class="overview-stat-grid"><div class="stat-tile"><strong id="overviewActive">None selected</strong></div><div class="stat-tile"><span>INDEXED DOCUMENTS</span><strong id="overviewDocs">0</strong></div><div class="stat-tile"><span>SDLC PROGRESS</span><strong id="overviewProgress">0 / 0</strong></div><div class="stat-tile"><span>PUBLISHED JIRA ISSUES</span><strong id="overviewJiraCount">0</strong><small id="overviewJiraBreakdown">No published issues</small></div></div>
+    <div id="ganttChart" class="gantt-chart" aria-label="Project Gantt chart"></div>
+    <div id="ganttFallback" class="muted" role="status" aria-live="polite"></div>
     <details id="overviewJiraDetails" class="overview-jira-details" hidden><summary>Jira issues <span id="overviewJiraDetailsCount" class="muted"></span></summary><div id="overviewJiraList" class="overview-jira-list"></div><small class="muted">Published issue records · Jira status is not live</small></details>
     <section id="overviewMyWorkUsers" aria-label="Shared My Work users and Jira tasks">
         <div class="overview-roster-heading"><h2>My Work Users</h2><button id="overviewUserRefresh" type="button" class="secondary">Refresh</button></div>
