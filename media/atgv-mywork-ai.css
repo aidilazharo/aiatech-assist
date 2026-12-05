@@ -349,3 +349,19 @@ body.gate-mode #gateView #startupSetup:has(#startupComputerCard:not(.hidden)){
 .gate-top .atgv-startup-header-controls button.guide-icon-button svg{width:21px;height:21px;pointer-events:none}
 #startupCircleNextSlot #startupProceed.hidden{display:none!important}
 @media(max-width:480px){.gate-top .gate-header-actions,.gate-top .atgv-startup-header-controls,.gate-top .atgv-startup-header-controls .atgv-unified-log-control{gap:2px}.gate-top .atgv-startup-header-controls button.guide-icon-button{width:28px;height:32px;min-width:28px;min-height:32px;flex-basis:28px;padding:4px}}
+
+/* The outer waveform is the scan progress indicator; retain only accessible percentage text. */
+#startupPrerequisiteDetails #startupScanToolTrack{
+ display:block;width:auto;height:auto;min-width:0;min-height:0;aspect-ratio:auto;
+ background:transparent!important;border:0!important;border-radius:0;box-shadow:none;
+ color:#fff;font-size:23px;font-weight:700;line-height:1.25;
+}
+#startupPrerequisiteDetails #startupScanToolFill{display:none!important}
+#startupPrerequisiteDetails #startupScanToolPercent{font-variant-numeric:tabular-nums}
+#startupPrerequisiteDetails .atgv-prerequisite-summary-copy{background:#000;position:relative}
+#startupCircleNextSlot #startupProceed{
+ background:transparent!important;color:#fff!important;border:1px solid #fff!important;
+ border-radius:5px;box-shadow:none;min-height:36px;padding:7px 14px;
+}
+#startupCircleNextSlot #startupProceed:hover:not(:disabled){background:rgba(255,255,255,.12)!important}
+#startupCircleNextSlot #startupProceed:focus-visible{outline:2px solid #fff;outline-offset:3px}
