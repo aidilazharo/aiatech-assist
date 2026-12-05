@@ -1173,3 +1173,23 @@ body :is(button[aria-haspopup="listbox"],button[role="combobox"]){align-items:ce
 #architectBootstrap .architect-component-map>div{border:1px solid var(--atgv-line,var(--vscode-panel-border));border-radius:6px;padding:12px;display:grid;gap:4px;min-width:0}
 
 #workView #architectBootstrap .architect-workspace-section:not([open])>:not(summary){display:none!important}
+
+/* Startup connection verification: keep the status inside the input and align action heights. */
+#startupSetup #startupConnectionForm .startup-verified-input{position:relative;display:block;min-width:0;width:100%}
+#startupSetup #startupConnectionForm .startup-verified-input>input{display:block;box-sizing:border-box;width:100%;min-width:0;margin:0}
+#startupSetup #startupConnectionForm .startup-verified-input:has(>.startup-field-verified:not(.hidden))>input{padding-right:30px!important}
+#startupSetup #startupConnectionForm .startup-verified-input>.startup-field-verified{position:absolute;inset:auto 9px auto auto;top:50%;transform:translateY(-50%);width:15px;height:15px;display:inline-flex;align-items:center;justify-content:center;color:var(--vscode-testing-iconPassed,#2be38a);pointer-events:none}
+#startupSetup #startupConnectionForm .startup-verified-input>.startup-field-verified.hidden{display:none!important}
+#startupSetup #startupConnectionForm .startup-field-verified>svg{display:block;width:100%;height:100%}
+#startupSetup #startupConnectionForm .startup-token-input:has(>.startup-field-verified:not(.hidden))>input{padding-right:64px!important}
+#startupSetup #startupConnectionForm .startup-token-input:has(>.startup-field-verified:not(.hidden))>.startup-token-info{right:29px}
+#startupSetup #startupConnectionForm .atgv-startup-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#startupSetup #startupConnectionForm #startupConnectionNextSlot{display:flex;align-items:center;gap:8px;margin-left:auto}
+#startupSetup #startupConnectionForm .atgv-startup-actions button,
+#startupSetup #startupConnectionForm .atgv-connection-log-toolbar button,
+#startupSetup #startupCircleNextSlot #startupProceed{box-sizing:border-box;height:34px!important;min-height:34px!important;max-height:34px!important;padding:0 10px!important;width:auto!important;min-width:0;flex:0 0 auto;align-self:center;align-items:center;justify-content:center;line-height:normal;white-space:nowrap}
+#startupSetup #startupConnectionForm .atgv-startup-actions button:not(.hidden),
+#startupSetup #startupConnectionForm .atgv-connection-log-toolbar button:not(.hidden),
+#startupSetup #startupCircleNextSlot #startupProceed:not(.hidden){display:inline-flex}
+#startupSetup #startupConnectionForm .atgv-startup-actions button.hidden,
+#startupSetup #startupCircleNextSlot #startupProceed.hidden{display:none!important}
