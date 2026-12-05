@@ -8866,14 +8866,14 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const state=workspace?context.workspaceState:context.globalState;
         try{
           // A saved scan is a historical display snapshot, not a new authorization proof.
+          let pending=startupReadinessPending.get(scope);
           const cached=state.get(cacheKey);
-          if(msg.force!==true&&cached?.scope===scope&&(cached.error||Array.isArray(cached.value?.stacks))){
+          if(!pending&&msg.force!==true&&cached?.scope===scope&&(cached.error||Array.isArray(cached.value?.stacks))){
             if(scan!==startupReadinessSequence)break;
             if(cached.permissions)await dashboard?.webview.postMessage({type:'startupPermissionsResult',value:cached.permissions});
             await dashboard?.webview.postMessage({type:'startupReadinessResult',...(cached.error?{error:cached.error}:{value:cached.value}),cached:true});
             break;
           }
-          let pending=startupReadinessPending.get(scope);
           if(!pending){
           pending=(async()=>{
           await dashboard?.webview.postMessage({type:'startupReadinessProgress',percent:0,completed:0,total:Object.keys(startupReadiness.TOOLS).length+1,message:'Checking technology stack prerequisites and project modules…'});
