@@ -12,6 +12,7 @@
 # Failure: one Codex repair, push verified source only, then exit. Keep the script outside both checkouts.
 # Routine same-base revisions skip full regression suites; design, package and identity checks remain mandatory.
 # Start full Extension and Library regression at 01:00 Malaysia time daily; retry until both pass.
+# Rebuild a verified same-version VSIX each weekend day after full tests pass, even on unchanged source.
 # A failed or interrupted daily attempt permits verified local packaging only until successful daily validation.
 # Advance the base only on an eligible weekday after that day's full tests pass.
 # A failed full test blocks the increment; verified issue repairs still require regression evidence.
@@ -236,15 +237,18 @@ print("Weekday version gate including unchanged source: PASS")
 # Exercise the daily gate independently of weekday, source and version changes.
 import os, stat
 daily_env = {'Path': Path, 'dt': dt, 'os': os, 'stat': stat}
-for name in ('daily_full_due','daily_full_blocked','read_checkpoint'):
+for name in ('daily_full_due','daily_full_blocked','weekend_package_due','read_checkpoint'):
     exec(compile(ast.Module(body=[release_nodes[name]], type_ignores=[]),'<daily-test-gate>','exec'),daily_env)
 with tempfile.TemporaryDirectory() as folder:
     marker = Path(folder)/'attempt'
     passed = Path(folder)/'passed'
+    packaged = Path(folder)/'weekend-package'
     for day in ('2026-12-04','2026-12-05','2026-12-06','2026-12-07'):
         early=dt.datetime.fromisoformat(day+'T00:59:00+08:00')
         due=dt.datetime.fromisoformat(day+'T01:00:00+08:00')
         assert not daily_env['daily_full_due']('auto',early,passed)
+        assert not daily_env['weekend_package_due'](early,passed,packaged)
+        assert not daily_env['weekend_package_due'](due,passed,packaged)
         assert daily_env['daily_full_due']('auto',due,passed)
         assert not daily_env['daily_full_due']('package',due,passed)
         marker.write_text(day+'\n')
@@ -255,13 +259,18 @@ with tempfile.TemporaryDirectory() as folder:
         passed.write_text(day+'\n')
         assert not daily_env['daily_full_blocked'](day,marker,passed)
         assert not daily_env['daily_full_due']('auto',due,passed)
+        assert daily_env['weekend_package_due'](due,passed,packaged)==(due.weekday()>=5)
+        packaged.write_text(day+'\n')
+        assert not daily_env['weekend_package_due'](due,passed,packaged)
 assert body.index("copy(published_checkpoint,BASE/'.atgv-last-published-sources')") < body.index('    post_release_issue_work(pkg, ext_source, lib_source)')
 assert 'return repair_user_issue(key, group, user_state, pkg, ext_source, lib_source)' in body
 assert 'VSIX_PRIORITY: optional issue investigations deferred' in body
 assert body.index('copy(attempt_checkpoint,attempt_marker)') < body.index('        before_version_increment()') < body.index('ext_source=advance_weekday(')
 assert body.index('    if daily_full_blocked(test_day,attempt_marker,passed_marker):') < body.index("    publish_verified_release(REPO,EXT,'extension'")
 assert body.index('ext_source=advance_weekday(') < body.index("copy(daily_checkpoint,BASE/'.atgv-last-full-test-day')")
-print("Calendar-day full test gate, weekend and package-only scenarios: PASS")
+assert "and not weekend_rebuild and read_checkpoint(BASE/'.atgv-last-published-sources')" in body
+assert body.index("publish_verified_release(REPO,EXT,'extension'") < body.index('copy(weekend_checkpoint,weekend_marker)')
+print("Calendar-day tests and weekend unchanged-source packaging gates: PASS")
 
 # Exercise the real mandatory design gate without executing Node or changing files.
 design_calls = []
@@ -1009,6 +1018,10 @@ def read_checkpoint(path):
 def daily_full_due(mode, now, passed_checkpoint):
     return mode!='package' and now.hour>=1 and read_checkpoint(passed_checkpoint)!=now.date().isoformat()
 
+def weekend_package_due(now, passed_checkpoint, packaged_checkpoint):
+    day=now.date().isoformat()
+    return now.weekday()>=5 and now.hour>=1 and read_checkpoint(passed_checkpoint)==day and read_checkpoint(packaged_checkpoint)!=day
+
 def daily_full_blocked(day, checkpoint, passed_checkpoint):
     # Keep an unresolved failed attempt held across midnight, including before 01:00.
     attempt=read_checkpoint(checkpoint)
@@ -1738,6 +1751,7 @@ try:
     test_day=test_now.date().isoformat()
     attempt_marker=BASE/'.atgv-last-full-test-attempt-day'
     passed_marker=BASE/'.atgv-last-full-test-day'
+    weekend_marker=BASE/'.atgv-last-weekend-vsix-day'
     local_marker=BASE/'.atgv-last-held-local-sources'
     daily_full=daily_full_due(BUILD_MODE,test_now,passed_marker)
     local_pair=test_day+' '+ext_source+' '+lib_source
@@ -1809,8 +1823,12 @@ try:
     else:
         log('SKIP_FULL_TESTS: package-only, before 01:00 Malaysia time, or daily full tests already passed.')
     version_advanced=ext_source!=before_source
-    # A daily test on an already published pair does not create duplicate releases.
-    if BUILD_MODE!='package' and read_checkpoint(BASE/'.atgv-last-published-sources')==ext_source+' '+lib_source:
+    # A successful Saturday/Sunday suite requires one fresh verified local VSIX,
+    # even for an already published pair. Retry packaging independently of tests.
+    weekend_rebuild=weekend_package_due(test_now,passed_marker,weekend_marker)
+    if weekend_rebuild:
+        log('WEEKEND_VSIX_REQUIRED: same-base VSIX rebuild after daily tests | '+test_day)
+    if BUILD_MODE!='package' and not weekend_rebuild and read_checkpoint(BASE/'.atgv-last-published-sources')==ext_source+' '+lib_source:
         log('NO NEW CODE: daily test status checked; both source revisions already published.')
         completed_release=True
         sys.exit(0)
@@ -1870,6 +1888,11 @@ try:
     published_checkpoint=RUN/'published-sources'
     published_checkpoint.write_text(ext_source+' '+lib_source+'\n',encoding='utf-8')
     copy(published_checkpoint,BASE/'.atgv-last-published-sources')
+    if weekend_rebuild:
+        weekend_checkpoint=RUN/'weekend-vsix-day'
+        weekend_checkpoint.write_text(test_day+'\n',encoding='utf-8')
+        copy(weekend_checkpoint,weekend_marker)
+        log('WEEKEND_VSIX_COMPLETE: '+test_day+' | base version '+pkg['version'])
     completed_release=True
     post_release_issue_work(pkg, ext_source, lib_source)
     # Retain diagnostic evidence until linked issue resolution.
