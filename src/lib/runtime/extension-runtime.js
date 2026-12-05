@@ -8971,13 +8971,13 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           await recordStartupDiagnostic({stage:'prerequisite-install',tool:id,status:'command-succeeded',command:plan.summary,detail:result.detail,output:result.output,exitCode:0});
           // A package-manager exit code alone is not evidence the tool exists.
           // Recheck its actual executable/version before showing Installed.
-          const checked=await startupReadiness.check();
+          const checked=await startupReadiness.check({toolIds:[id]});
           const found=checked.tools?.[id],requirements=checked.stacks.flatMap(stack=>stack.components).filter(c=>c.id===id&&c.required);
           const compatible=found?.installed&&requirements.every(component=>component.compatible);
           const verified=!!(found?.installed&&compatible);
           await recordStartupDiagnostic({stage:'post-install-verification',tool:id,status:verified?'verified':'not-detected',
-            detectedVersion:found?.version||'',detectionSource:found?.source||'',detail:verified?'Executable found and version checked.':'Installer returned success but the executable was not detected or does not meet the required version. Restart VS Code to refresh PATH, then press Refresh. The log contains installer output.'});
-          await dashboard?.webview.postMessage({type:'startupModuleProgress',id,status:verified?'verified':'unverified',detail:verified?`${id} installed and verified: ${found.version}.`:`${id} installer finished, but the executable could not be verified. See Unified Error Log; restart VS Code and Refresh.`});
+            detectedVersion:found?.version||'',detectionSource:found?.source||'',detail:verified?'Executable found and version checked.':'Installer returned success but the executable was not detected or does not meet the required version. Restart VS Code to refresh PATH, then press Rerun. The log contains installer output.'});
+          await dashboard?.webview.postMessage({type:'startupModuleProgress',id,status:verified?'verified':'unverified',detail:verified?`${id} installed and verified: ${found.version}.`:`${id} installer finished, but the executable could not be verified. See Unified Error Log; restart VS Code and select Rerun.`});
         }catch(error){
           await recordStartupDiagnostic({stage:'prerequisite-install',tool:id,status:'failed',detail:error.message,output:error.installOutput||'',exitCode:error.exitCode,signal:error.signal});
           await dashboard?.webview.postMessage({type:'startupModuleProgress',id,status:'error',detail:`${id} installation failed: ${error.message}. See Unified Error Log.`});
