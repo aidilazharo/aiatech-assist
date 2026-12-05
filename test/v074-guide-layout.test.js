@@ -10,9 +10,10 @@ test('flat icon is the final action in the app header and the start screen',()=>
  assert.ok(top&&top.includes('id="guideHelp"')&&top.indexOf('id="headerUserName"')<top.indexOf('id="guideHelp"'));
  assert.ok(top.includes('class="guide-icon-button"')&&top.includes('class="guide-help-icon"'));
  assert.ok(!top.includes(' Guide</span>'));
- const gate=markup.match(/<div class="gate-header-actions">(.*?)<\/div>/s)?.[1];
- assert.ok(gate&&gate.includes('id="gateGuideHelp"')&&!gate.includes('id="gateSettings"'));
- assert.ok(gate.includes('class="guide-icon-button"'));
+ const gate=markup.match(/<div class="gate-header-actions">([\s\S]*?)<\/div><\/div>\s*<div id="gateFolderAlert"/)?.[1];
+ assert.ok(gate&&!gate.includes('id="gateSettings"'));
+ const lastButton=gate.match(/<button\b[^>]*>/g)?.at(-1);
+ assert.ok(lastButton?.includes('id="gateGuideHelp"')&&lastButton.includes('class="guide-icon-button"'));
 });
 test('guide has header, start, and settings launch points but none in role pages',()=>{
  assert.equal((markup.match(/id="guideHelp"/g)||[]).length,1);

@@ -31,14 +31,14 @@ test('BA DataTable reuses project-scoped paginated Jira inventory and opens exis
  const end=ui.indexOf('function openJiraInventory(){',start);
  assert.ok(start>=0&&end>start);
  const requests=[];
+ const state=ui.slice(ui.indexOf('let jiraInventoryRequest='),ui.indexOf('let baJiraView='));
  const context={
   activeId:'demo',selectedRole:'business-analyst',view:'baOverview',
-  jiraInventoryRequest:10,jiraInventoryRunning:false,
   projectConnectionsSnapshot:{jira:{key:'TC'}},$:()=>({}),
-  renderJiraInventory(){},renderBAJiraInventory(){},renderPMDashboard(){},
+  renderJiraInventory(){},renderBAJiraInventory(){},renderPMDashboard(){},setHeaderReadSync(){},
   send:(command,payload)=>requests.push([command,{...payload}])
  };
- const ensureInventory=vm.runInNewContext(ui.slice(start,end)+'\nensureBAJiraInventory',context);
+ const ensureInventory=vm.runInNewContext(state+'\njiraInventoryRequest=10;\n'+ui.slice(start,end)+'\nensureBAJiraInventory',context);
  ensureInventory(true);
  ensureInventory(true);
  assert.deepEqual(requests,[['searchProjectJiraInventory',{
@@ -49,7 +49,15 @@ test('BA DataTable reuses project-scoped paginated Jira inventory and opens exis
  const table=ui.slice(ui.indexOf('baJiraTableInstance=ATGVDataTables.mount(root,rows'),ui.indexOf('// Project Manager My Work shares'));
  for(const label of ['Jira key','Type','Status','BR owner','Created'])assert.ok(table.includes(`label:'${label}'`),label);
  assert.match(table,/pageSize:5,sortKey:'completionOrder',pinFirst:/);
- assert.match(ui,/onRowClick:item=>openJiraIssueModal\(item\.key\)/);
+ const handler=table.match(/onRowClick:(item=>\{[^\n]*?\})\}\);/)?.[1];
+ assert.ok(handler,'BA table must handle row clicks');
+ const opened=[];
+ const click=vm.runInNewContext(handler,{
+  openJiraIssueModal:key=>opened.push(['jira',key]),
+  openBARequirementModal:br=>opened.push(['br',br])
+ });
+ click({key:'TC-1'});click({_isJiraIssue:false,_brRoots:['BR-001']});
+ assert.deepEqual(opened,[['jira','TC-1'],['br','BR-001']]);
  assert.match(ui,/jiraInventoryItems\.push\(\.\.\.\(msg\.issues\|\|\[\]\)\)/);
  assert.match(ui,/renderJiraInventory\(\);renderBAJiraInventory\(\)/);
  assert.match(ui,/\$\('baJiraInventoryRefresh'\)\.addEventListener\('click',\(\)=>\{/);

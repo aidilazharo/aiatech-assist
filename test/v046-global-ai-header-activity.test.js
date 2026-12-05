@@ -42,7 +42,8 @@ test('shared red/CMYK top waveform appears across all app pages only for real AI
   'body.atgv-global-ai-active:not(.gate-mode) #topNotification.top-notification',
   'body.atgv-global-ai-active:not(.gate-mode) #topNotification #myWorkHeaderWave.mywork-header-wave'
  ])assert.ok(css.includes(selector),selector);
- assert.match(ui,/document\.body\.classList\.contains\('atgv-global-ai-active'\)/);
+ assert.match(css,/body\.atgv-global-ai-active:not\(\.gate-mode\) #appHeader #myWorkHeaderWave\.mywork-header-wave\b[^{}]*\{\s*display:block/);
+ assert.match(ui,/window\.ATGVSyncMyWorkHeaderWaveHost=syncMyWorkHeaderWaveHost/);
  assert.match(wave,/msg\.type!=='atgvAiActivity'/);
  assert.match(wave,/classList\.toggle\('atgv-global-ai-active',next\)/);
  assert.match(wave,/window\.ATGVSyncMyWorkHeaderWaveHost\?\.\(\)/);
@@ -67,7 +68,7 @@ test('waveform remains on the main header while a global notification appears be
  const parent=name=>({name,appendChild(node){node.parentElement=this;}});
  nodes.appHeader=parent('appHeader');
  nodes.topNotification=parent('topNotification');
- nodes.myWorkHeaderWave={parentElement:nodes.appHeader};
+ nodes.myWorkHeaderWave={parentElement:nodes.topNotification};
  const doc={body:{classList:{contains:name=>name==='atgv-global-ai-active'}}};
  const make=new Function('$','document','window','topNoticeCurrent',ui.slice(start,end)+'return syncMyWorkHeaderWaveHost;');
  const fakeWindow={addEventListener(){}};

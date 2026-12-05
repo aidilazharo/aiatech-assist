@@ -19,7 +19,9 @@ function widget(id){
  };
 }
 test('sidebar has one SDLC Workspace and no Role Workspace or individual SDLC category items',()=>{
- const left=html.slice(html.indexOf('<aside class="sidebar"'),html.indexOf('</aside>',html.indexOf('<aside class="sidebar"')));
+ const left=html.match(/<aside\b[^>]*\sid="atgvWorkspaceSidebar"[^>]*>[\s\S]*?<\/aside>/)?.[0];
+ assert.ok(left,'workspace sidebar must exist');
+ assert.match(left,/^<aside\b[^>]*\sclass="sidebar"/);
  const items=[...left.matchAll(/data-nav="([^"]+)"/g)].map(x=>x[1]);
  assert.deepEqual(items,['overview','sdlc-roles','flow','artifacts','library','settings']);
  assert.match(left,/data-nav="flow"[^>]*>[\s\S]*?SDLC Workspace<\/button>/);
@@ -88,7 +90,7 @@ test('Role Workspace can still be reached from AI task action without a sidebar 
  const context={
   window:{addEventListener(name,handler){assert.equal(name,'atgv:mywork-open-task');openTask=handler;}},
   document:{querySelectorAll:()=>[]},SDLC_WORKSPACE_VIEWS:new Set(),
-  activeId:'demo',selectedRole:'software-developer',view:'myWork',workspaceOpened:true,
+  activeId:'demo',selectedRole:'software-developer',view:'myWork',workspaceOpened:true,gateBusy:false,
   visibleRoles:()=>[{id:'software-developer'},{id:'business-analyst'}],
   roleSettingsDirty:false,roleTimelineDirty:false,usedRoleIds:new Set(),
   send(){},renderSidebarRole(){},renderRoleWork(){},renderRoleTimeline(){},

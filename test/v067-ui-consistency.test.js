@@ -10,7 +10,7 @@ test('ATGV: Start immediately shows the prerequisites instead of an empty brande
  const html=read('src/lib/webview/dashboard-html.js');
  const js=read('media/start.js');
  assert.match(html,/<section id="startupSetup" class="atgv-startup-setup" aria-label="ATGV computer readiness and connection setup">/);
- assert.match(html,/<div id="startupComputerCard" class="atgv-startup-card">/);
+ assert.match(html,/<div id="startupComputerCard" class="atgv-startup-card" role="group" aria-label="Technology stack prerequisites">/);
  assert.match(html,/<section id="gateFinder" class="gate-finder hidden">/);
  const start=js.indexOf('function showGate(){'),end=js.indexOf('function gateOpeningPercent(',start);
  assert.ok(start>=0&&end>start);

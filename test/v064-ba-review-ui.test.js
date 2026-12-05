@@ -27,18 +27,26 @@ test('AI Review uses header buttons with Stop and Skip and no second confirmatio
  assert.doesNotMatch(html,/Continue without AI Review\?/);
 });
 test('Cancelled AI HTTP generation passes abort signal and refuses response',async()=>{
- const controller=new AbortController();let observed;
+ const controller=new AbortController();
+ const started=Promise.withResolvers();
  const pending=sendAiText({target:{kind:'ollama',endpoint:'http://localhost:11434',modelId:'test'},prompt:'review',signal:controller.signal,request:async(url,options)=>{
-  observed=options.signal;
+  started.resolve(options.signal);
   await new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>reject(Object.assign(new Error('Stopped'),{name:'AbortError'})),{once:true}));
   return {message:{content:'Ignored'}};
  }});
- assert.equal(observed,controller.signal);controller.abort();
+ assert.equal(await started.promise,controller.signal);controller.abort();
  await assert.rejects(pending,/Stopped/);
 });
 test('Cancelled VS Code model triggers model cancellation',async()=>{
  const controller=new AbortController();let cancelled=false;
+ const started=Promise.withResolvers(),response=Promise.withResolvers();
  const vscodeApi={CancellationTokenSource:class {constructor(){this.token={};}cancel(){cancelled=true;}dispose(){}},LanguageModelChatMessage:{User:content=>content}};
- const pending=sendAiText({vscodeApi,target:{kind:'vscode',model:{sendRequest:async()=>{await new Promise(resolve=>setImmediate(resolve));return {text:(async function*(){yield 'draft';})()};}}},prompt:'review',signal:controller.signal});
- controller.abort();await assert.rejects(pending,/stopped/i);assert.equal(cancelled,true);
+ const pending=sendAiText({vscodeApi,target:{kind:'vscode',model:{sendRequest:()=>{
+  started.resolve();
+  return response.promise;
+ }}},prompt:'review',signal:controller.signal});
+ await started.promise;
+ controller.abort();
+ response.resolve({text:(async function*(){yield 'draft';})()});
+ await assert.rejects(pending,/stopped/i);assert.equal(cancelled,true);
 });

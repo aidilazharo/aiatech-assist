@@ -73,6 +73,6 @@ test('BA waveform remains visible when idle and activates only for running prepa
  assert.match(wave,/colorMix=smooth\(colorMix,brActivity\|\|engaged\|\|idle<3\.9\?1:0/);
  assert.match(headerCss,/body\.atgv-ba-ai-active:not\(\.gate-mode\) #appHeader #myWorkHeaderWave/);
  assert.match(headerCss,/body\.atgv-ba-ai-active:not\(\.gate-mode\) #topNotification #myWorkHeaderWave/);
- assert.match(ui,/document\.body\.classList\.contains\('atgv-ba-ai-active'\)/);
+ assert.match(headerCss,/body\.atgv-ba-ai-active:not\(\.gate-mode\) #appHeader #myWorkHeaderWave\.mywork-header-wave\b[^{}]*\{\s*display:block/);
  assert.match(ui,/window\.ATGVSyncMyWorkHeaderWaveHost=syncMyWorkHeaderWaveHost/);
 });

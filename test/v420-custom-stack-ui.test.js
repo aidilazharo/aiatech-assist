@@ -39,7 +39,9 @@ test('UI has Custom Stack, requested roster controls, accessible icons and progr
  const html=fsSync.readFileSync(path.join(__dirname,'..','src/lib/webview/dashboard-html.js'),'utf8');
  const ui=fsSync.readFileSync(path.join(__dirname,'..','media/start.js'),'utf8');
  const host=fsSync.readFileSync(path.join(__dirname,'..','src/lib/runtime/extension-runtime.js'),'utf8');
- assert.match(ui,/Custom Stack \(scan existing repository\)/);
+ assert.match(ui,/customOption\.value='custom';customOption\.textContent='Custom Stack';picker\.append\(customOption\)/);
+ assert.match(ui,/\$\('architectCustomScan'\)\.textContent='Scan Repository'/);
+ assert.match(ui,/\$\('architectCustomScan'\)\.addEventListener\('click',[\s\S]*?send\('architectCustomScan',\{projectId:activeId,scanId:/);
  for(const id of ['architectCustomScan','architectSaveStack','architectStopInstall','architectCustomStop','startupUnifiedLog','architectDownloadUnifiedLog','overviewUserRows'])
   assert.ok(html.includes('id="'+id+'"'),id);
  assert.doesNotMatch(html,/id="architectCustomRun"/);

@@ -7,7 +7,7 @@ const vm=require('node:vm');
 const root=path.join(__dirname,'..');
 const html=fs.readFileSync(path.join(root,'test/generated/extension-source.txt'),'utf8');
 const start=fs.readFileSync(path.join(root,'media/start.js'),'utf8');
-const allViews=['gate','landing','settings','project','issueLogs','myWork','work','uxPreview','documents','documentEditor','planning','discovery','flow','operations','knowledge','artifacts','library'];
+const allViews=['gate','projectOpening','landing','settings','project','issueLogs','myWork','work','uxPreview','documents','documentEditor','planning','discovery','flow','operations','knowledge','artifacts','library'];
 const viewId=view=>view==='landing'?'landingView':view+'View';
 
 test('every workspace view including SDLC Readiness has valid id and hidden initial class',()=>{

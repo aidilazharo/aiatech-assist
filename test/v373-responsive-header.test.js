@@ -16,7 +16,9 @@ test('extension and library versions are beneath AIATECH ASSIST in both headers'
 });
 test('start removes settings, model picker follows the consolidated SDLC sidebar item',()=>{
  assert.doesNotMatch(markup,/id="gateSettings"/);
- const sidebar=markup.slice(markup.indexOf('<aside class="sidebar"'),markup.indexOf('</aside>'));
+ const sidebar=markup.match(/<aside\b[^>]*\sid="atgvWorkspaceSidebar"[^>]*>[\s\S]*?<\/aside>/)?.[0];
+ assert.ok(sidebar,'workspace sidebar must exist');
+ assert.match(sidebar,/^<aside\b[^>]*\sclass="sidebar"/);
  assert.ok(sidebar.indexOf('data-nav="flow"')>0);
  assert.ok(sidebar.indexOf('id="headerModel"')>sidebar.indexOf('data-nav="flow"'));
  assert.equal((markup.match(/id="headerModel"/g)||[]).length,1);

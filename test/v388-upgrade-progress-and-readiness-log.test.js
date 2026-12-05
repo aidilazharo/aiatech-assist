@@ -92,7 +92,7 @@ test('Host sends actual download, checksum, staging and install completion stage
  const end=host.indexOf('async function checkExtensionRelease(',begin);
  assert.ok(begin>=0&&end>begin);
  const posted=[],reports=[];
- let completeInstall,restarter=0;
+ let completeInstall,reloads=0;
  const waitForInstall=new Promise(resolve=>{completeInstall=resolve;});
  const fakeDashboard={webview:{postMessage:async value=>{posted.push(value);return true;}}};
  const fakeUpdater={authorizedRequest:token=>{assert.equal(token,'secret-PAT');return async()=>{};},downloadVerified:async(_release,{token,onProgress})=>{
@@ -105,16 +105,17 @@ test('Host sends actual download, checksum, staging and install completion stage
   assert.equal(file.fsPath,'/tmp/verified.vsix');
   await waitForInstall;
  }},window:{showErrorMessage:async()=>null},env:{openExternal:async()=>{}}};
- const setup=new Function('dashboard','vscode','path','releaseUpdater','report','restart','context','pendingExtensionUpgradeOffers','updatePreferences','crypto','require','githubIssueAccessToken','librarySourceFallback',host.slice(begin,end)+'\nreturn {performVerifiedExtensionInstall};');
- const api=setup(fakeDashboard,fakeVscode,path,fakeUpdater,x=>reports.push(x),async()=>{restarter++;},{globalStorageUri:{fsPath:'/tmp'}},new Map(),()=>({promptForUpdates:true}),{randomUUID:()=> 'upgrade-id'},()=>({version:'0.3.87'}),async()=> 'secret-PAT',require('../src/lib/updates/library-source-fallback'));
+ const setup=new Function('dashboard','vscode','path','releaseUpdater','report','reloadAfterUpgrade','context','pendingExtensionUpgradeOffers','updatePreferences','crypto','require','githubIssueAccessToken','librarySourceFallback',host.slice(begin,end)+'\nreturn {performVerifiedExtensionInstall};');
+ const api=setup(fakeDashboard,fakeVscode,path,fakeUpdater,x=>reports.push(x),async()=>{reloads++;},{globalStorageUri:{fsPath:'/tmp'}},new Map(),()=>({promptForUpdates:true}),{randomUUID:()=> 'upgrade-id'},()=>({version:'0.3.87'}),async()=> 'secret-PAT',require('../src/lib/updates/library-source-fallback'));
  const operation={requestId:'upgrade-id',release:{version:'0.3.88',url:'https://github.com/Acme/aia'},running:false};
  const action=api.performVerifiedExtensionInstall(operation);
  for(let i=0;i<40&&!posted.some(v=>v.stage==='installing');i++)await Promise.resolve();
  assert.ok(posted.some(v=>v.stage==='installing'),'installer must report live progress while unresolved');
  assert.equal(posted.some(v=>v.stage==='completed'),false,'do not close while VS Code installation is pending');
+ assert.equal(reloads,0);
  completeInstall();await action;
- assert.ok(posted.some(v=>v.stage==='completed'));
- assert.equal(restarter,1);
+ assert.deepEqual([...new Set(posted.map(v=>v.stage))],['downloading','verifying','staging','installing','completed']);
+ assert.equal(reloads,1);
  assert.equal(JSON.stringify(posted).includes('secret-PAT'),false);
  assert.equal(reports.length,0);
 });
@@ -122,29 +123,34 @@ test('Verified installer failures are reported to the open dialog without claimi
  const begin=host.indexOf('// Only the host can confirm that VSIX download');
  const end=host.indexOf('async function checkExtensionRelease(',begin);
  const posted=[],context={globalStorageUri:{fsPath:'/tmp'}};
- const setup=new Function('dashboard','vscode','path','releaseUpdater','report','restart','context','pendingExtensionUpgradeOffers','updatePreferences','crypto','require','githubIssueAccessToken','librarySourceFallback',host.slice(begin,end)+'\nreturn {performVerifiedExtensionInstall};');
+ let reloads=0;
+ const setup=new Function('dashboard','vscode','path','releaseUpdater','report','reloadAfterUpgrade','context','pendingExtensionUpgradeOffers','updatePreferences','crypto','require','githubIssueAccessToken','librarySourceFallback',host.slice(begin,end)+'\nreturn {performVerifiedExtensionInstall};');
  const api=setup({webview:{postMessage:async x=>{posted.push(x);return true;}}},
   {Uri:{file:x=>x},commands:{executeCommand:async()=>{throw Error('Install failed');}},window:{showErrorMessage:async()=>null},env:{openExternal:async()=>{}}},
-  path,{authorizedRequest:()=>async()=>{},downloadVerified:async()=>'/tmp/verified.vsix'},()=>{},async()=>{},context,new Map(),()=>({}),{randomUUID:()=> 'a'},()=>({version:'0.3.87'}),async()=> 'secret-PAT',require('../src/lib/updates/library-source-fallback'));
+  path,{authorizedRequest:()=>async()=>{},downloadVerified:async()=>'/tmp/verified.vsix'},()=>{},async()=>{reloads++;},context,new Map(),()=>({}),{randomUUID:()=> 'a'},()=>({version:'0.3.87'}),async()=> 'secret-PAT',require('../src/lib/updates/library-source-fallback'));
  const op={requestId:'upgrade-id',release:{url:'https://github.com/Acme/aia'},token:'token',running:false};
  await api.performVerifiedExtensionInstall(op);
  assert.equal(op.running,false);
  assert.equal(posted.at(-1).stage,'failed');
  assert.match(posted.at(-1).message,/Install failed/);
  assert.equal(posted.some(x=>x.stage==='completed'),false);
+ assert.equal(reloads,0);
 });
-test('Readiness diagnostic download sits at the left of the startup navigation row',()=>{
+test('Readiness diagnostic download is the first action in the startup header',()=>{
  const start=html.indexOf('id="startupComputerCard"');
  const end=html.indexOf('id="startupConnectionForm"',start);
  assert.ok(start>=0&&end>start);
  const markup=html.slice(start,end);
  assert.ok(!markup.includes('id="startupUnifiedLog"'));
- const footer=html.slice(html.indexOf('<div class="atgv-startup-footer">'),html.indexOf('</section>',end));
- assert.ok(footer.indexOf('id="startupUnifiedLog"')<footer.indexOf('id="startupProceedInfo"'));
+ const controls=html.match(/<div class="gate-header-actions">\s*<div id="startupHeaderControls"[^>]*>([\s\S]*?)<\/div>/)?.[1];
+ assert.ok(controls,'startup header controls must exist');
+ assert.match(controls,/^\s*<button\b[^>]*id="startupUnifiedLog"[^>]*aria-label="Download unified error log"/);
+ assert.equal((html.match(/id="startupUnifiedLog"/g)||[]).length,1);
+ assert.match(html,/<div id="startupFooter"[^>]*>\s*<p id="startupProceedInfo"/);
  assert.doesNotMatch(markup,/Includes installer status, verification and troubleshooting details\./);
  assert.match(css,/#startupComputerCard\{display:flex;flex-direction:column;row-gap:12px;\}/);
  assert.match(css,/#startupComputerCard>\.atgv-startup-section-title\{margin-bottom:4px;\}/);
- assert.match(css,/\.atgv-startup-footer #startupUnifiedLog,\.atgv-startup-footer #startupPrevious\{grid-column:1/);
+ assert.match(read('media/atgv-mywork-ai.css'),/\.gate-top \.atgv-startup-header-controls\{[^}]*display:inline-flex;align-items:center/);
  assert.match(ui,/unifiedLogIds=\['startupUnifiedLog','gateUnifiedLog'/);
  assert.match(host,/case 'startupExportUnifiedLog':/);
 });

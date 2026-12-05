@@ -39,7 +39,11 @@ test('Overview Gantt uses white schedule bars and full-width standard section',(
  assert.match(css,/#landingView\{max-width:none!important;width:100%/);
  assert.match(css,/#landingView \.overview-timeline\{width:100%;max-width:none;background:var\(--atgv-surface\)/);
  assert.match(css,/--g-bar-color:#fff/);
- assert.match(ui,/column_width:64/);
+ const shared=fs.readFileSync(path.join(dir,'media','atgv-consistency.css'),'utf8');
+ assert.match(shared,/#ganttChart \.atgv-fit-gantt\{width:100%/);
+ assert.match(shared,/#ganttChart \.atgv-fit-gantt-bar\{[^}]*background:#f5f6f8/);
+ assert.match(ui,/renderOverviewFitGantt\(root,layout\);return/);
+ assert.match(ui,/bar\.style\.width=task\.width\+'%'/);
  assert.match(webview,/id="overviewHealthDetail"[^>]*>Progress is based on completed SDLC tasks/);
  assert.ok(webview.indexOf('id="overviewHealthDetail"')<webview.indexOf('id="overviewStatus"'));
  assert.match(css,/\.sidebar-footer\{background:transparent\}/);
