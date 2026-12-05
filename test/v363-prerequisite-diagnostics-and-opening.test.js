@@ -58,7 +58,7 @@ test('host verifies installer output before reporting success and exposes downlo
  assert.match(host,/case 'startupExportUnifiedLog':/);
  assert.match(host,/await exportStartupDiagnostics\(\)/);
  assert.match(host,/startupDiagnostics\.append/);
- assert.match(host,/const checked=await startupReadiness\.check\(\)/);
+ assert.match(host,/const checked=await startupReadiness\.check\(\{toolIds:\[id\]\}\)/);
  assert.match(host,/status:verified\?'verified':'unverified'/);
  assert.match(host,/status:'failed',detail:error\.message,output:error\.installOutput/);
 });
