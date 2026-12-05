@@ -61,7 +61,7 @@ test('Verified connection settings expose a manual read-only test',()=>{
  assert.equal(node('startupConnectionProgress').children.length,0,'progress is hidden until a check starts');
  assert.equal(node('startupTestSavedConnections').classList.contains('hidden'),false);
  assert.equal(node('startupTestSavedConnections').disabled,false);
- assert.equal(node('startupTestSavedConnections').textContent,'Rerun Test');
+ assert.equal(node('startupTestSavedConnections').title,'Rerun Test');
  page.checkSavedStartupConnections();
  assert.equal(sent.at(-1).type,'startupCheckConnections');
  assert.equal(sent.at(-1).force,true);
@@ -77,7 +77,7 @@ test('Editing keeps draft values through stale state and failed tests return to 
  const staleRequest=0;
  page.toggleStartupConnectionEdit();
  assert.equal(page.isVerified(),false);
- assert.equal(node('startupProceed').disabled,false,'manual Next must work with unverified credentials');
+ assert.equal(node('startupProceed').disabled,true,'Next waits for verified connections');
  assert.equal(node('startupTestConnections').disabled,false);
  for(const id of ['startupJiraUrl','startupEmail','startupAtlassianToken','startupGithubUrl','startupProjectRepository','startupGithubToken'])assert.equal(node(id).disabled,false,id);
  node('startupJiraUrl').value='https://other.atlassian.net';node('startupAtlassianToken').value='temporary-atl';
@@ -96,7 +96,7 @@ test('Editing keeps draft values through stale state and failed tests return to 
  page.toggleStartupConnectionEdit();
  assert.equal(node('startupJiraUrl').value,'https://other.atlassian.net');
  assert.equal(node('startupJiraUrl').disabled,false);
- assert.equal(page.isVerified(),false);assert.equal(node('startupProceed').disabled,false);
+ assert.equal(page.isVerified(),false);assert.equal(node('startupProceed').disabled,true);
  assert.equal(sent.length,1,'editing does not repeat a network test');
 });
 test('Successful re-verification clears tokens and locks all edited fields',()=>{
