@@ -11145,7 +11145,7 @@ window.addEventListener('message',event=>{
   if(!message.success)startupConnectionVerified=false;
   startupConnectionHealthError=!message.success||!!message.checks?.some(check=>check.state==='offline'||check.state==='error');
   if(startupConnectionHealthError){
-   $('startupConnectionMessage').textContent=message.success?'Some GitHub checks need attention. Select Next to continue.':'Some connections need attention. You can select Next and configure them later in Settings.';
+   $('startupConnectionMessage').textContent=message.success?'Some GitHub checks need attention. Select Next to continue.':'Some connections need attention. Select Edit to update and verify them again.';
    $('startupConnectionMessage').className=message.success?'test-status muted':'test-status error';
   }else{$('startupConnectionMessage').textContent=message.message||'Connections verified.';$('startupConnectionMessage').className='test-status success';}
   renderStartupPage();
@@ -11180,6 +11180,7 @@ window.addEventListener('message',event=>{
  if(message.type==='startupProjectDiscovery'){
   const detail=String(message.message||'');
   $('startupProceedInfo').textContent=detail;
+  if(startupProceedMode){$('startupConnectionMessage').textContent=detail;$('startupConnectionMessage').className='test-status muted';}
   $('gateSearchMessage').textContent=detail;
  }
  if(message.type==='startupProceedResult'&&startupProceedMode){
