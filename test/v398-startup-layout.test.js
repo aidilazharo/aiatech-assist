@@ -21,12 +21,23 @@ test('Copilot setup dialog opens and restores focus after closing',()=>{
  const actions=build(document,id=>nodes[id]);actions.open();assert.equal(classes.has('hidden'),false);assert.equal(modal.attributes['aria-hidden'],'false');assert.equal(document.activeElement,close);
  actions.close();assert.equal(classes.has('hidden'),true);assert.equal(modal.attributes['aria-hidden'],'true');assert.equal(document.activeElement,prior);
 });
-test('unified error log is at the left of startup navigation and requested text is removed',()=>{
- const start=html.indexOf('<div class="atgv-startup-footer">'),end=html.indexOf('</section>',start),footer=html.slice(start,end);
- assert.ok(start>=0&&end>start);assert.ok(footer.indexOf('id="startupUnifiedLog"')<footer.indexOf('id="startupProceedInfo"'));
- assert.ok(footer.indexOf('id="startupProceedInfo"')<footer.indexOf('id="startupProceed"'));assert.match(ui,/\$\('startupUnifiedLog'\)\.classList\.toggle\('hidden',startupPage!==0\)/);
+test('unified error log leads startup header actions and requested text is removed',()=>{
+ const header=html.match(/<div class="gate-header-actions">[\s\S]*?(?=<div id="gateFolderAlert")/)?.[0];
+ assert.ok(header,'startup header actions must exist');
+ const controls=header.match(/^<div class="gate-header-actions">\s*<div id="startupHeaderControls"[^>]*>([\s\S]*?)<\/div>/)?.[1];
+ assert.ok(controls,'startup controls must lead the header actions');
+ assert.match(controls,/^\s*<button\b[^>]*id="startupUnifiedLog"[^>]*aria-label="Download unified error log"/);
+ assert.match(controls,/<button\b[^>]*id="startupRefresh"/);
+ assert.match(header,/<button\b[^>]*id="gateGuideHelp"/);
+ assert.equal([...html.matchAll(/id="startupUnifiedLog"/g)].length,1);
+ const footer=html.match(/<div id="startupFooter"[^>]*>[\s\S]*?<\/div>/)?.[0];
+ assert.ok(footer,'startup navigation footer must exist');
+ assert.match(footer,/id="startupProceedInfo"[\s\S]*?id="startupProceed"/);
+ assert.match(ui,/\$\('startupUnifiedLog'\)\.classList\.toggle\('hidden',startupPage!==0\)/);
+ assert.match(ui,/\$\('startupHeaderControls'\)\?\.classList\?\.toggle\('hidden',!required\|\|startupPage!==0\)/);
  assert.doesNotMatch(html,/Select a stack to open its required host tools and project modules/);
  assert.doesNotMatch(html,/Extension and SDLC Library checks run automatically, including at startup/);
  assert.doesNotMatch(html,/Installation is optional, validates GitHub's published SHA-256 checksum/);
- assert.match(css,/\.atgv-startup-footer #startupUnifiedLog,\.atgv-startup-footer #startupPrevious\{grid-column:1/);
+ const headerCss=read('media/atgv-mywork-ai.css');
+ assert.match(headerCss,/\.gate-top \.atgv-startup-header-controls\{[^}]*display:inline-flex;[^}]*align-items:center/);
 });
