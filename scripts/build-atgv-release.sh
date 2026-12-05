@@ -242,8 +242,9 @@ with tempfile.TemporaryDirectory() as folder:
         marker.write_text(day+'\n')
         assert not daily_env['daily_full_due']('auto',day,marker)
         assert not daily_env['daily_full_due']('full',day,marker)
-assert body.index('daily_full=daily_full_due(') < body.index('selected = None if pending_release')
-assert "if os.environ.get('ATGV_USER_ISSUES', '1') == '1' and not daily_full:" in body
+assert body.index("copy(published_checkpoint,BASE/'.atgv-last-published-sources')") < body.index('    post_release_issue_work(pkg, ext_source, lib_source)')
+assert 'return repair_user_issue(key, group, user_state, pkg, ext_source, lib_source)' in body
+assert 'VSIX_PRIORITY: optional issue investigations deferred' in body
 assert body.index('if daily_full:\n        before_version_increment()') < body.index('ext_source=advance_weekday(')
 assert body.index('ext_source=advance_weekday(') < body.index("copy(daily_checkpoint,BASE/'.atgv-last-full-test-day')")
 print("Calendar-day full test gate, weekend and package-only scenarios: PASS")
@@ -1643,6 +1644,56 @@ def repair_user_issue(key, reports, state, pkg, source, lib_source):
         return False
 
 
+# Optional issue work must not delay or invalidate a verified release.
+def post_release_issue_work(pkg, ext_source, lib_source):
+    global RUN
+    if os.environ.get('ATGV_USER_ISSUES', '1') != '1': return
+    original_run=RUN
+    try:
+        with tempfile.TemporaryDirectory(prefix='atgv-post-release-issue-') as folder:
+            RUN=Path(folder)
+            if not investigate_published_issues(pkg, ext_source, lib_source):
+                log('POST_RELEASE_ISSUE_DEFERRED: release remains verified.')
+    except Exception as error:
+        log('POST_RELEASE_ISSUE_DEFERRED: '+redact(str(error))[:500])
+    finally:
+        RUN=original_run
+
+def investigate_published_issues(pkg, ext_source, lib_source):
+    user_state = read_user_state()
+    close_released_user_issues(user_state)
+    reports = fetch_user_issues()
+    # Recover an interrupted push without indefinitely blocking unrelated issue repairs.
+    pending_release = False
+    pending_rows = [row for row in user_state.values() if isinstance(row, dict) and row.get('status') == 'PENDING_RELEASE']
+    released = official_release() if pending_rows else None
+    for row in pending_rows:
+        fix = row.get('commit', '')
+        if not isinstance(fix, str) or not re.fullmatch(r'[0-9a-f]{40}', fix):
+            log('USER_ISSUES: invalid pending fix reference; maintainer review required.')
+            continue
+        ancestry = capture('git', 'merge-base', '--is-ancestor', fix, ext_source, check=False)
+        if ancestry.returncode == 1:
+            row['status'] = 'ATTEMPTED'
+            save_user_state(user_state)
+            continue
+        if ancestry.returncode != 0:
+            log('USER_ISSUES: cannot verify pending fix ancestry; maintainer review required.')
+            continue
+        if not released or capture('git', 'merge-base', '--is-ancestor', fix, released[1], check=False).returncode != 0:
+            pending_release = True
+    # Publish verified fixes first; a closure permission error must not block unrelated issues.
+    selected = None if pending_release else choose_user_group(reports, user_state)
+    if pending_release:
+        log('USER_ISSUES: verified fixes awaiting release; prioritizing package publication.')
+    elif not selected:
+        log('USER_ISSUES: no eligible issue; check approval, retry cooldown, and attempt limit.')
+    if selected:
+        key, group = selected
+        log('USER_ISSUE_SELECTED: ' + key[:12] + ' | reports=' + str(len(group)))
+        return repair_user_issue(key, group, user_state, pkg, ext_source, lib_source)
+    return True
+
 # Convert a termination signal into a controlled shutdown.
 def on_term(signum, frame):
     raise KeyboardInterrupt('SIGTERM')
@@ -1676,41 +1727,7 @@ try:
     # cannot starve the scheduled calendar-day regression run.
     test_day=dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date().isoformat()
     daily_full=daily_full_due(BUILD_MODE,test_day,BASE/'.atgv-last-full-test-day')
-    if daily_full:
-        log('DAILY_FULL_TEST_PRIORITY: defer optional issue repair until daily tests complete.')
-    if os.environ.get('ATGV_USER_ISSUES', '1') == '1' and not daily_full:
-        user_state = read_user_state()
-        close_released_user_issues(user_state)
-        reports = fetch_user_issues()
-        # Recover an interrupted push without indefinitely blocking unrelated issue repairs.
-        pending_release = False
-        pending_rows = [row for row in user_state.values() if isinstance(row, dict) and row.get('status') == 'PENDING_RELEASE']
-        released = official_release() if pending_rows else None
-        for row in pending_rows:
-            fix = row.get('commit', '')
-            if not isinstance(fix, str) or not re.fullmatch(r'[0-9a-f]{40}', fix):
-                log('USER_ISSUES: invalid pending fix reference; maintainer review required.')
-                continue
-            ancestry = capture('git', 'merge-base', '--is-ancestor', fix, ext_source, check=False)
-            if ancestry.returncode == 1:
-                row['status'] = 'ATTEMPTED'
-                save_user_state(user_state)
-                continue
-            if ancestry.returncode != 0:
-                log('USER_ISSUES: cannot verify pending fix ancestry; maintainer review required.')
-                continue
-            if not released or capture('git', 'merge-base', '--is-ancestor', fix, released[1], check=False).returncode != 0:
-                pending_release = True
-        # Publish verified fixes first; a closure permission error must not block unrelated issues.
-        selected = None if pending_release else choose_user_group(reports, user_state)
-        if pending_release:
-            log('USER_ISSUES: verified fixes awaiting release; prioritizing package publication.')
-        elif not selected:
-            log('USER_ISSUES: no eligible issue; check approval, retry cooldown, and attempt limit.')
-        if selected:
-            key, group = selected
-            log('USER_ISSUE_SELECTED: ' + key[:12] + ' | reports=' + str(len(group)))
-            sys.exit(0 if repair_user_issue(key, group, user_state, pkg, ext_source, lib_source) else 1)
+    log('VSIX_PRIORITY: optional issue investigations deferred until verified release publication.')
     # The daily test schedule is independent of version changes or weekends.
     before_source=ext_source
     lib_result=None
@@ -1770,8 +1787,14 @@ try:
         log('EXTENSION BUILD FAILED: '+str(e))
         repair_once(REPO,EXT,ext_source,pkg,failure=e)
         sys.exit(1)
+    # Persist the verified VSIX/source archive before starting routine Library packaging.
+    failure_repository=EXT
+    failure_phase='package'
+    ext_assets,revision=save_verified_extension(pkg, ext_source, output)
+    log('VSIX_PRIORITY: verified extension artifacts saved locally.')
     if lib_result is None:
         failure_repository=LIB
+        failure_phase='build'
         try:
             lib_result=build_library(lib_source, full_tests=False)
         except BuildFailure as e:
@@ -1783,10 +1806,8 @@ try:
     failure_repository=LIB
     require_remote(LIB_REPO,lib_source)
     if checkout_git(LIB_REPO,'status','--porcelain','--untracked-files=all'): fail('Unexpected Library changes during successful build; no publication.')
-    failure_repository=EXT
-    failure_phase='package'
-    ext_assets,revision=save_verified_extension(pkg, ext_source, output)
     failure_repository=LIB
+    failure_phase='package'
     lib_assets=save_verified_library(lib_source, lib_result)
     failure_repository=EXT
     reports=tuple(REPO/'dist'/name for name in ('vsix-size-report.json','vsix-size-report.md'))
@@ -1797,8 +1818,6 @@ try:
     publish_verified_release(LIB_REPO,LIB,'library',lib_source,lib_result[0],lib_assets,test_evidence='full' if daily_full else 'package-only')
     failure_repository=EXT
     failure_phase='finalize'
-    if os.environ.get('ATGV_USER_ISSUES', '1') == '1':
-        close_released_user_issues(read_user_state())
     clean_legacy_packages()
     log('SUCCESS: both packages verified and GitHub releases published by shell script. Test mode: '+('full before version increment' if version_advanced else 'full; base version unchanged' if daily_full else 'package-only; regression suites skipped'))
     if REPAIR_STATE.is_file() and not REPAIR_STATE.is_symlink(): REPAIR_STATE.unlink()
@@ -1807,6 +1826,7 @@ try:
     published_checkpoint.write_text(ext_source+' '+lib_source+'\n',encoding='utf-8')
     copy(published_checkpoint,BASE/'.atgv-last-published-sources')
     completed_release=True
+    post_release_issue_work(pkg, ext_source, lib_source)
     # Retain diagnostic evidence until linked issue resolution.
     sys.exit(0)
 except KeyboardInterrupt:
