@@ -10746,8 +10746,11 @@ function renderStartupPage(){
  $('startupConnectionForm').classList.toggle('hidden',startupPage!==1);
  $('startupPrevious').classList.toggle('hidden',startupPage===0);
  $('startupUnifiedLog').classList.toggle('hidden',startupPage!==0);
+ $('startupHeaderControls')?.classList?.toggle('hidden',startupPage!==0);
  $('startupPrevious').disabled=startupPage===0||busy||!!startupInstallingModule;
- $('startupProceed').disabled=busy||!!startupInstallingModule;
+ const waitingForScan=startupPage===0&&!startupScanComplete;
+ $('startupProceed').classList.toggle('hidden',waitingForScan);
+ $('startupProceed').disabled=busy||!!startupInstallingModule||waitingForScan;
  $('startupProceed').textContent=startupPage===0?'Next →':'Next: Projects →';
  renderStartupMappings();
  $('startupProceedInfo').textContent=startupProceedMode?'Loading projects…':
@@ -10761,6 +10764,7 @@ function showStartupStep(required){
  if(!required&&startupOpenStackId)closeStartupStackModal();
  if(!required&&startupCopilotModalOpen)closeStartupCopilotModal();
  startupSetupRequired=required;
+ $('startupHeaderControls')?.classList?.toggle('hidden',!required||startupPage!==0);
  $('startupSetup').classList.toggle('hidden',!required);
  $('gateFinder').classList.toggle('hidden',required);
  if(required)renderStartupPage();
@@ -10769,6 +10773,9 @@ function showStartupStep(required){
 function requestStartupReadiness(){
  if(startupPrereqRequested)return;
  startupPrereqRequested=true;
+ startupScanComplete=false;
+ $('startupProceed')?.classList?.toggle('hidden',true);
+ $('startupProceed').disabled=true;
  startupScanPercent(0,'Loading prerequisite results…');
  $('startupRefresh').disabled=true;
  renderStartupScanPlaceholders();
@@ -10832,7 +10839,7 @@ function renderStartupStackReadiness(result){
  const grid=$('startupStackGrid');grid.replaceChildren();
  if(!result||!Array.isArray(result.stacks)){
   startupStackData=null;if(startupOpenStackId)closeStartupStackModal();
-  startupScanComplete=false;$('startupToolMessage').textContent='Unable to scan computer prerequisites. Select Rerun to retry.';
+  startupScanComplete=true;startupScanPercent(0,'Prerequisite scan failed.');$('startupToolMessage').textContent='Unable to scan computer prerequisites. Select Rerun to retry.';
   renderStartupPage();return;
  }
  startupStackData=result;startupScanComplete=true;
@@ -11044,6 +11051,7 @@ $('startupConnectionForm').addEventListener('submit',event=>{
 $('startupProceed').addEventListener('click',()=>{
  if(startupVerifying||startupInstallingModule||startupProceedMode)return;
  if(startupPage===0){
+  if(!startupScanComplete)return;
   startupPage=1;renderStartupPage();(startupConnectionVerified||startupConnectionTestFinished?$('startupEditConnections'):$('startupJiraUrl')).focus();return;
  }
  requestStartupProceed();
@@ -11066,7 +11074,7 @@ window.addEventListener('message',event=>{
  if(message.type==='startupPermissionsResult')renderStartupPermissions(message.value);
  if(message.type==='startupReadinessResult'){
   $('startupRefresh').disabled=false;
-  if(message.error){startupScanPercent(0,'Prerequisite scan failed.');startupScanComplete=false;$('startupToolMessage').textContent=message.error;renderStartupCopilotReadiness({unknown:true});setStartupInstallFeedback('Prerequisite scan failed. Download Unified Error Log for details.','error');renderStartupPage();}
+  if(message.error){startupScanPercent(0,'Prerequisite scan failed.');startupScanComplete=true;startupStackData=null;$('startupToolMessage').textContent=message.error;renderStartupCopilotReadiness({unknown:true});setStartupInstallFeedback('Prerequisite scan failed. Download Unified Error Log for details.','error');renderStartupPage();}
   else renderStartupStackReadiness(message.value);
  }
  if(message.type==='startupCopilotSetup')setStartupCopilotStatus(message.status,message.message||'Copilot SDK setup finished.');
@@ -11877,7 +11885,7 @@ installAtgvStageOrbits();
   const button=$(id);if(!button)continue;
   const wrapper=document.createElement('span');wrapper.className='atgv-unified-log-control';wrapper.dataset.logControl=id;
   button.before(wrapper);wrapper.append(button);
-  const toggle=document.createElement('button');toggle.type='button';toggle.className='secondary atgv-unified-log-toggle';unifiedLogIcon(toggle,'toggle');wrapper.append(toggle);
+  const toggle=document.createElement('button');toggle.type='button';toggle.className=id==='startupUnifiedLog'?'guide-icon-button atgv-unified-log-toggle':'secondary atgv-unified-log-toggle';unifiedLogIcon(toggle,'toggle');wrapper.append(toggle);
   unifiedLogControls.push({button,toggle});
   toggle.addEventListener('click',()=>{if(unifiedLogSending)return;unifiedLogMode=unifiedLogMode==='send'?'download':'send';renderUnifiedLogControls();});
   button.addEventListener('click',()=>{
