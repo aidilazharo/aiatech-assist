@@ -97,3 +97,17 @@ test('a fully verified connection result clears the active log but preserves uni
  const rows=await diagnostics.connectionEvents(dir);
  assert.equal(rows.length,1);assert.equal(rows[0].detail,'New failure');
 }));
+
+test('saved connection test requires an explicit Rerun request',async()=>{
+ const start=source.indexOf("      case 'startupCheckConnections':{");
+ const end=source.indexOf("      case 'startupProceed':{",start);
+ assert.ok(start>=0&&end>start);
+ let calls=0;const messages=[];
+ const run=new Function('testAndSaveStartupConnections','recordStartupDiagnostic','recordStartupConnectionResults','recordStartupConnectionError','dashboard','startupConnectionFailure','return async msg=>{switch(msg.command){'+source.slice(start,end)+'}}')(
+  async()=>{calls++;return {success:true,checks:[]};},async()=>{},async()=>{},async()=>{},
+  {webview:{postMessage:async message=>messages.push(message)}},error=>String(error));
+ await run({command:'startupCheckConnections'});
+ assert.equal(calls,0);
+ await run({command:'startupCheckConnections',force:true,requestId:1});
+ assert.equal(calls,1);assert.equal(messages.at(-1).success,true);
+});
