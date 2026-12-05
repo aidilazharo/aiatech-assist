@@ -335,3 +335,17 @@ body.gate-mode #gateView #startupSetup:has(#startupComputerCard:not(.hidden)){
 #startupComputerCard #startupInstallFeedback:empty{display:none;}
 #startupSetup>#startupFooter.hidden{display:none!important;}
 @media(max-width:360px){#startupPrerequisiteDetails > .atgv-tool-scan-status{padding-bottom:35px;gap:3px;}}
+
+/* Startup actions align with the interactive guide in the same header row. */
+.gate-top .atgv-startup-header-controls{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto}
+.gate-top .atgv-startup-header-controls.hidden{display:none!important}
+.gate-top .atgv-startup-header-controls .atgv-unified-log-control{display:inline-flex;align-items:center;gap:5px}
+.gate-top .atgv-startup-header-controls button.guide-icon-button{
+ width:36px;height:36px;min-width:36px;min-height:36px;flex:0 0 36px;
+ padding:6px;margin:0;border:0;border-radius:8px;background:transparent;
+ color:var(--vscode-foreground);display:inline-flex;align-items:center;justify-content:center;
+}
+.gate-top .atgv-startup-header-controls button.guide-icon-button:hover{background:var(--vscode-list-hoverBackground,rgba(145,156,177,.15))}
+.gate-top .atgv-startup-header-controls button.guide-icon-button svg{width:21px;height:21px;pointer-events:none}
+#startupCircleNextSlot #startupProceed.hidden{display:none!important}
+@media(max-width:480px){.gate-top .gate-header-actions,.gate-top .atgv-startup-header-controls,.gate-top .atgv-startup-header-controls .atgv-unified-log-control{gap:2px}.gate-top .atgv-startup-header-controls button.guide-icon-button{width:28px;height:32px;min-width:28px;min-height:32px;flex-basis:28px;padding:4px}}
