@@ -491,9 +491,10 @@ function syncMyWorkHeaderWaveHost(){
  const aiVisible=document.body.classList.contains('atgv-mywork-chat-mode')||
   document.body.classList.contains('atgv-ba-ai-active')||
   document.body.classList.contains('atgv-global-ai-active');
- // The permission strip must remain directly beneath the permanent app header.
- // Transient notifications occupy their own row below it, not the header slot.
- const host=header;
+ // During project opening the same canvas moves into the otherwise empty
+ // content pane. All other views keep the real header as its permanent host.
+ const loading=document.body.classList.contains('project-opening-mode');
+ const host=(loading&&$('projectOpeningView'))||header;
  if(wave.parentElement!==host)host.appendChild(wave);
 }
 if(typeof window!=='undefined'){
@@ -797,9 +798,11 @@ function showProjectOpeningShell(){
  const sidebar=$('atgvWorkspaceSidebar'),content=$('contentPane');
  if(sidebar)sidebar.inert=true;if(content)content.inert=true;
  if(view!=='projectOpening')setView('projectOpening');
+ else syncMyWorkHeaderWaveHost();
 }
 function finishProjectOpeningShell(){
  document.body.classList.remove('project-opening-mode');
+ syncMyWorkHeaderWaveHost();
  const sidebar=$('atgvWorkspaceSidebar'),content=$('contentPane');
  if(sidebar)sidebar.inert=false;if(content)content.inert=false;
 }

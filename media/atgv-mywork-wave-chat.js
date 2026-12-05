@@ -518,7 +518,9 @@
    }
   }
   const idle=(now-lastActivity)/1000;
-  const engaged=pending||thinking||!!writer||queue.length>0||idle<.8||globalAiActive;
+  // Project opening is a visual loading state, not a provider/AI request.
+  const projectOpening=document.body.classList.contains('project-opening-mode');
+  const engaged=pending||thinking||!!writer||queue.length>0||idle<.8||globalAiActive||projectOpening;
   let targetHeight=0,targetOpacity=0,targetSpeed=0,stage='SLEEPING';
   if(reduceMotion){
    targetOpacity=engaged?1:0;stage=engaged?'ACTIVE':'SLEEPING';
@@ -550,6 +552,11 @@
    // Only real AI activity switches to the CMYK processing animation.
    targetHeight=reduceMotion?0:Math.min(.13,7/Math.max(h,1));
    targetOpacity=.62;targetSpeed=reduceMotion?0:.32;stage='READY';
+  }
+  if(projectOpening){
+   // Use the full chat waveform in the loading pane, even with no AI job.
+   targetHeight=reduceMotion?0:.76;
+   targetOpacity=1;targetSpeed=reduceMotion?0:1.35;stage='ACTIVE';
   }
   const smooth=(a,b,k)=>a+(b-a)*(1-Math.exp(-k*dt));
   height=smooth(height,targetHeight,engaged?6:3);
