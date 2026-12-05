@@ -59,9 +59,13 @@ test('Verified connection settings expose a manual read-only test',()=>{
  assert.equal(sent.length,0,'saved checks are only run on request');
  assert.equal(node('startupConnectionChecks').children.length,0,'idle checks must not appear in the interface');
  assert.equal(node('startupConnectionProgress').children.length,0,'progress is hidden until a check starts');
- assert.equal(node('startupTestSavedConnections').classList.contains('hidden'),true);
+ assert.equal(node('startupTestSavedConnections').classList.contains('hidden'),false);
+ assert.equal(node('startupTestSavedConnections').disabled,false);
+ assert.equal(node('startupTestSavedConnections').textContent,'Rerun Test');
  page.checkSavedStartupConnections();
  assert.equal(sent.at(-1).type,'startupCheckConnections');
+ assert.equal(sent.at(-1).force,true);
+ assert.equal(node('startupTestSavedConnections').disabled,true);
  assert.deepEqual(Object.keys(sent.at(-1).settings).sort(),['email','githubUrl','jiraUrl','projectRepository']);
  assert.equal(node('startupEditConnections').textContent,'Edit');
  assert.equal(node('startupEditConnections').classList.contains('hidden'),false);

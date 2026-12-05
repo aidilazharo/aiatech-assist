@@ -10662,7 +10662,7 @@ function renderStartupConnectionLog(entries){
  root.replaceChildren();
  if(!rows.length){
   const empty=document.createElement('p');empty.className='muted';
-  empty.textContent='No connection checks or errors recorded yet.';root.append(empty);return;
+  empty.textContent='No outstanding connection logs.';root.append(empty);return;
  }
  for(const event of rows){
   const card=document.createElement('div');card.className='atgv-connection-log-entry';
@@ -10697,7 +10697,7 @@ function checkSavedStartupConnections(){
  startupConnectionHealthError=false;
  $('startupConnectionMessage').textContent='Checking saved Jira, Confluence and GitHub connections…';
  $('startupConnectionMessage').className='test-status';
- send('startupCheckConnections',{settings:startupPayload(),requestId:beginStartupConnectionChecks()});
+ send('startupCheckConnections',{force:true,settings:startupPayload(),requestId:beginStartupConnectionChecks()});
  renderStartupPage();
 }
 function renderStartupPermissionRows(checks){
@@ -10729,8 +10729,9 @@ function renderStartupPage(){
  $('startupTestConnections').disabled=busy||locked;
  $('startupTestConnections').classList.toggle('hidden',locked);
  $('startupTestConnections').textContent=startupVerifying?'Testing…':'Test & Save Connections';
- $('startupTestSavedConnections').disabled=true;
- $('startupTestSavedConnections').classList.toggle('hidden',true);
+ $('startupTestSavedConnections').disabled=busy||!startupConnectionVerified;
+ $('startupTestSavedConnections').classList.toggle('hidden',!startupConnectionVerified);
+ $('startupTestSavedConnections').textContent=startupConnectionCheckPending?'Testing…':'Rerun Test';
  for(const id of [...Object.values(startupFieldMap),'startupAtlassianToken','startupGithubToken'])
   $(id).disabled=busy||locked;
  const editButton=$('startupEditConnections');
@@ -11091,7 +11092,8 @@ window.addEventListener('message',event=>{
  }
  if(message.type==='startupConnectionLogResult'){
   renderStartupConnectionLog(message.entries);
-  $('startupConnectionLogMessage').textContent='Showing the latest locally saved checks.';
+  $('startupConnectionLogMessage').textContent=message.entries?.length?'Showing the latest locally saved checks.':'';
+  if(!message.entries?.length)$('startupConnectionLogPanel').open=false;
  }
  if(message.type==='startupConnectionLogSaved'){
   $('startupConnectionLogMessage').textContent=message.message||'Connection log exported.';

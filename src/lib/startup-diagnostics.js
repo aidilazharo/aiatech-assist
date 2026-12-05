@@ -79,6 +79,7 @@ async function report(base){
 // ledger. Never expose raw HTTP response bodies, request headers or PATs.
 const CONNECTION_STAGES=new Set(['connection-check','connection-result','connection-error']);
 async function connectionEvents(base,{limit=80}={}){
+ await appendChain.catch(()=>{});
  let raw;
  try{raw=await fs.readFile(filename(base),'utf8');}
  catch(error){if(error.code==='ENOENT')return [];throw error;}
@@ -87,6 +88,8 @@ async function connectionEvents(base,{limit=80}={}){
   if(!line.trim())continue;
   let item;try{item=JSON.parse(line);}catch{continue;}
   if(!CONNECTION_STAGES.has(item?.stage))continue;
+  // Successful verification clears the active connection log; the unified audit ledger remains intact.
+  if(item.stage==='connection-result'&&item.status==='verified'){found.length=0;continue;}
   const clean={
    time:safe(item.time).slice(0,40),tool:safe(item.tool||'Connections').slice(0,80),
    status:safe(item.status||'unknown').slice(0,35),
@@ -103,7 +106,7 @@ async function connectionReport(base){
  const header=['ATGV AIATECH Assist — Jira, Confluence & GitHub Connection Diagnostics',
   'Exported: '+new Date().toISOString(),
   'Only diagnostic metadata is recorded. Authentication tokens, passwords, headers, response bodies and account email are excluded.',
-  'Diagnostic events are retained locally in the rolling ATGV startup log.',
+  'Connection events since the last successful verification; earlier events remain in the unified startup log.',
   ''];
  for(const row of events)header.push(
   '['+row.time+'] '+row.tool+' | '+row.status.toUpperCase()+

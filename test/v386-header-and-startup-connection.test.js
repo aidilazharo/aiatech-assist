@@ -53,8 +53,9 @@ test('successful Test & Save hides and disables action, changes restore it, and 
  assert.equal(node('startupTestConnections').hiddenClasses.has('hidden'),true);
  assert.equal(node('startupProceed').disabled,false);
  assert.equal(node('startupPrevious').disabled,false);
- assert.equal(node('startupTestSavedConnections').disabled,true);
- assert.equal(node('startupTestSavedConnections').hiddenClasses.has('hidden'),true);
+ assert.equal(node('startupTestSavedConnections').disabled,false);
+ assert.equal(node('startupTestSavedConnections').hiddenClasses.has('hidden'),false);
+ assert.equal(node('startupTestSavedConnections').textContent,'Rerun Test');
  assert.match(node('startupProceedInfo').textContent,/Connections verified/);
 
  page.invalidateStartupConnection();

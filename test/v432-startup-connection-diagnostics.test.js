@@ -83,3 +83,31 @@ test('unified export includes BA publication failure and stage with credentials 
  assert.match(txt,/ba-publication/);assert.match(txt,/Reserve shared BR numbers/);assert.match(txt,/ledger not provisioned/);assert.doesNotMatch(txt,/example-secret/);
  assert.match(source,/diagnostic:entry=>startupDiagnostics\.append/);
 }));
+
+test('a fully verified connection result clears the active log but preserves unified diagnostics',()=>withDir(async dir=>{
+ await diagnostics.append(dir,{stage:'connection-check',tool:'Jira API',status:'error',detail:'HTTP 403'});
+ await diagnostics.append(dir,{stage:'connection-result',status:'needs-attention',detail:'Previous failure'});
+ assert.equal((await diagnostics.connectionEvents(dir)).length,2);
+ await diagnostics.append(dir,{stage:'connection-check',tool:'Jira API',status:'ok',detail:'Reachable'});
+ await diagnostics.append(dir,{stage:'connection-result',status:'verified',detail:'All checks passed'});
+ assert.deepEqual(await diagnostics.connectionEvents(dir),[]);
+ assert.doesNotMatch(await diagnostics.connectionReport(dir),/HTTP 403/);
+ assert.match(await diagnostics.report(dir),/HTTP 403/);
+ await diagnostics.append(dir,{stage:'connection-error',tool:'GitHub API',status:'failed',detail:'New failure'});
+ const rows=await diagnostics.connectionEvents(dir);
+ assert.equal(rows.length,1);assert.equal(rows[0].detail,'New failure');
+}));
+
+test('saved connection test requires an explicit Rerun request',async()=>{
+ const start=source.indexOf("      case 'startupCheckConnections':{");
+ const end=source.indexOf("      case 'startupProceed':{",start);
+ assert.ok(start>=0&&end>start);
+ let calls=0;const messages=[];
+ const run=new Function('testAndSaveStartupConnections','recordStartupDiagnostic','recordStartupConnectionResults','recordStartupConnectionError','dashboard','startupConnectionFailure','return async msg=>{switch(msg.command){'+source.slice(start,end)+'}}')(
+  async()=>{calls++;return {success:true,checks:[]};},async()=>{},async()=>{},async()=>{},
+  {webview:{postMessage:async message=>messages.push(message)}},error=>String(error));
+ await run({command:'startupCheckConnections'});
+ assert.equal(calls,0);
+ await run({command:'startupCheckConnections',force:true,requestId:1});
+ assert.equal(calls,1);assert.equal(messages.at(-1).success,true);
+});

@@ -27,3 +27,7 @@ The UI removes repeated help text and hides duplicate Library pull and API-key b
 - Project-specific connection overrides remain intentional isolation boundaries. The standalone background AI CLI still requires separately injected OS-managed credentials; it is not granted access to the VS Code vault key.
 
 Do not copy SQLite databases or credentials across workspaces or machines as a way to synchronize accounts. Test permissions for each repository and Atlassian target independently. A stored credential does not prove that a remote service currently authorizes it.
+
+## Startup connection reuse
+
+The startup form restores saved non-secret values from the initialized workspace's SQLite settings and project mappings. Tokens are resolved by the host from the encrypted credential vault; the form never redisplays them. An unchanged verified account configuration is reused without an automatic startup connection test. Select **Rerun Test** to explicitly check saved credentials, or **Edit** and **Test & Save Connections** to commit changed settings. The active Connection Logs view and its export clear after all connection checks succeed; failures and optional warnings remain available until resolved. Earlier events remain in the separate unified diagnostic ledger. Live permission checks for protected project operations are unchanged.
