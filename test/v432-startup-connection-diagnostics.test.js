@@ -83,3 +83,17 @@ test('unified export includes BA publication failure and stage with credentials 
  assert.match(txt,/ba-publication/);assert.match(txt,/Reserve shared BR numbers/);assert.match(txt,/ledger not provisioned/);assert.doesNotMatch(txt,/example-secret/);
  assert.match(source,/diagnostic:entry=>startupDiagnostics\.append/);
 }));
+
+test('a fully verified connection result clears the active log but preserves unified diagnostics',()=>withDir(async dir=>{
+ await diagnostics.append(dir,{stage:'connection-check',tool:'Jira API',status:'error',detail:'HTTP 403'});
+ await diagnostics.append(dir,{stage:'connection-result',status:'needs-attention',detail:'Previous failure'});
+ assert.equal((await diagnostics.connectionEvents(dir)).length,2);
+ await diagnostics.append(dir,{stage:'connection-check',tool:'Jira API',status:'ok',detail:'Reachable'});
+ await diagnostics.append(dir,{stage:'connection-result',status:'verified',detail:'All checks passed'});
+ assert.deepEqual(await diagnostics.connectionEvents(dir),[]);
+ assert.doesNotMatch(await diagnostics.connectionReport(dir),/HTTP 403/);
+ assert.match(await diagnostics.report(dir),/HTTP 403/);
+ await diagnostics.append(dir,{stage:'connection-error',tool:'GitHub API',status:'failed',detail:'New failure'});
+ const rows=await diagnostics.connectionEvents(dir);
+ assert.equal(rows.length,1);assert.equal(rows[0].detail,'New failure');
+}));
