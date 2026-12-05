@@ -85,8 +85,8 @@ async function findTrustedWindowsTool(name,{runner=run,env=process.env,fsApi=fs}
  }
  return null;
 }
-async function check({runner=run,platform=process.platform,env=process.env,fsApi=fs,onProgress=()=>{},onStackProgress=()=>{},loadCatalog=null}={}){
- const names=[...new Set(STACKS.flatMap(s=>[...s.required,...s.optional]))];
+async function check({runner=run,platform=process.platform,env=process.env,fsApi=fs,onProgress=()=>{},onStackProgress=()=>{},loadCatalog=null,toolIds=null}={}){
+ const names=Array.isArray(toolIds)?[...new Set(toolIds.filter(id=>Object.hasOwn(TOOLS,id)))]:[...new Set(STACKS.flatMap(s=>[...s.required,...s.optional]))];
  const total=names.length+(typeof loadCatalog==='function'?1:0);
  let completed=0;
  const finishedTools={},failedStacks=new Set();
