@@ -41,7 +41,7 @@ function pageFixture(){
   'function receive(message){',
   segment(" if(message.type==='startupConnectionCheck'", " if(message.type==='startupProceedResult'"),
   '}',
-  'return {renderStartupConfig,renderStartupPage,toggleStartupConnectionEdit,checkSavedStartupConnections,receive,isVerified:()=>startupConnectionVerified};'
+  'return {renderStartupConfig,renderStartupPage,toggleStartupConnectionEdit,checkSavedStartupConnections,receive,showConnections:()=>{startupPage=1;renderStartupPage();},isVerified:()=>startupConnectionVerified};'
  ].join('\n');
  const document={createElement:tag=>({tag,dataset:{},style:{},children:[],textContent:'',attributes:{},open:false,
   setAttribute(name,value){this.attributes[name]=value;},append(...children){this.children.push(...children);}})};
@@ -55,7 +55,7 @@ test('Verified connection settings expose a manual read-only test',()=>{
  assert.match(html,/<div class="atgv-startup-actions">[^\n]*id="startupEditConnections"/);
  assert.match(html,/<div class="startup-token-input"><input[^>]*id="startupAtlassianToken"[^>]*><button[^>]*id="startupAtlassianTokenInfo"/);
  const {node,sent,page}=pageFixture();
- page.renderStartupConfig(config);
+ page.renderStartupConfig(config);page.showConnections();
  assert.equal(sent.length,0,'saved checks are only run on request');
  assert.equal(node('startupConnectionChecks').children.length,0,'idle checks must not appear in the interface');
  assert.equal(node('startupConnectionProgress').children.length,0,'progress is hidden until a check starts');
@@ -73,7 +73,7 @@ test('Verified connection settings expose a manual read-only test',()=>{
 });
 test('Editing keeps draft values through stale state and failed tests return to Edit',()=>{
  const {node,sent,page}=pageFixture();
- page.renderStartupConfig(config);
+ page.renderStartupConfig(config);page.showConnections();
  const staleRequest=0;
  page.toggleStartupConnectionEdit();
  assert.equal(page.isVerified(),false);
@@ -82,7 +82,7 @@ test('Editing keeps draft values through stale state and failed tests return to 
  for(const id of ['startupJiraUrl','startupEmail','startupAtlassianToken','startupGithubUrl','startupProjectRepository','startupGithubToken'])assert.equal(node(id).disabled,false,id);
  node('startupJiraUrl').value='https://other.atlassian.net';node('startupAtlassianToken').value='temporary-atl';
  node('startupGithubToken').value='temporary-git';
- page.renderStartupConfig(config);
+ page.renderStartupConfig(config);page.showConnections();
  page.receive({type:'startupConnectionHealthResult',requestId:staleRequest,success:true});
  assert.equal(page.isVerified(),false);assert.equal(node('startupJiraUrl').value,'https://other.atlassian.net');
  node('startupConnectionForm').events.submit({preventDefault(){}});
@@ -100,7 +100,7 @@ test('Editing keeps draft values through stale state and failed tests return to 
  assert.equal(sent.length,1,'editing does not repeat a network test');
 });
 test('Successful re-verification clears tokens and locks all edited fields',()=>{
- const {node,sent,page}=pageFixture();page.renderStartupConfig(config);page.toggleStartupConnectionEdit();
+ const {node,sent,page}=pageFixture();page.renderStartupConfig(config);page.showConnections();page.toggleStartupConnectionEdit();
  node('startupEmail').value='new@example.com';node('startupAtlassianToken').value='new-secret';node('startupGithubToken').value='new-git';
  node('startupConnectionForm').events.submit({preventDefault(){}});
  const request=sent.at(-1);page.receive({type:'startupConnectionsResult',requestId:request.requestId,success:true,message:'Verified',checks:[]});
@@ -110,15 +110,15 @@ test('Successful re-verification clears tokens and locks all edited fields',()=>
  assert.equal(node('startupProceed').disabled,false);
 });
 test('A failed connection test remains visible across state refreshes',()=>{
- const {node,sent,page}=pageFixture();page.renderStartupConfig(config);page.checkSavedStartupConnections();
+ const {node,sent,page}=pageFixture();page.renderStartupConfig(config);page.showConnections();page.checkSavedStartupConnections();
  const request=sent.at(-1);page.receive({type:'startupConnectionHealthResult',requestId:request.requestId,success:false,checks:[{id:'confluence',label:'Confluence API',state:'error',message:'Server responded (HTTP 404).',url:'https://example.atlassian.net/wiki/api/v2/spaces'}]});
- page.renderStartupConfig(config);
+ page.renderStartupConfig(config);page.showConnections();
  assert.match(node('startupConnectionMessage').textContent,/connections need attention/i);
  assert.match(node('startupConnectionChecks').children[0].children[1].textContent,/HTTP 404/);
  assert.equal(node('startupConnectionChecks').children[0].children[0]._atgvProgress.number.textContent,'!');
 });
 test('checks display sequentially and each successful check disappears immediately',()=>{
- const {node,sent,page}=pageFixture();page.renderStartupConfig(config);page.checkSavedStartupConnections();
+ const {node,sent,page}=pageFixture();page.renderStartupConfig(config);page.showConnections();page.checkSavedStartupConnections();
  const request=sent.at(-1),receive=(check)=>page.receive({type:'startupConnectionCheck',requestId:request.requestId,check});
  const jira={id:'jira',label:'Jira API',state:'pending',message:'Checking…'};
  receive(jira);
@@ -306,4 +306,27 @@ test('personal project with a non-main branch verifies without requiring main',a
  const result=await h.context.testAndSaveStartupConnections({settings},{save:false});
  assert.equal(result.checks.find(row=>row.id==='project').state,'ok');
  assert.ok(!h.urls.some(url=>url.endsWith('/branches/main')));
+});
+
+test('connection actions align beneath fields and verification ticks follow saved evidence',()=>{
+ const {node,page}=pageFixture();
+ const verifiedChecks={jira:true,confluence:true,github:true,organization:true,project:true};
+ node('overviewJiraProjectKey').value='TC';node('overviewConfluenceSpaceKey').value='TC';
+ page.renderStartupConfig({...config,verifiedChecks});page.showConnections();
+ for(const id of ['startupJiraUrl','startupEmail','startupAtlassianToken','startupGithubUrl','startupProjectRepository','startupGithubToken','overviewJiraProjectKey','overviewConfluenceSpaceKey'])
+  assert.equal(node(id+'Verified').classList.contains('hidden'),false,id);
+ assert.equal(node('startupProceedInfo').textContent,'');
+ assert.equal(node('startupProceed').disabled,false);
+ assert.match(html,/<div class="atgv-startup-actions"><button[^>]*id="startupPrevious"[^]*?id="startupEditConnections"[^]*?id="startupConnectionNextSlot"/);
+ assert.match(html,/id="startupTestSavedConnections"[^>]*class="guide-icon-button hidden"/);
+ page.toggleStartupConnectionEdit();
+ assert.equal(node('startupProceed').classList.contains('hidden'),true);
+ assert.equal(node('startupGithubTokenVerified').classList.contains('hidden'),true);
+});
+test('unverified optional GitHub fields do not get green ticks',()=>{
+ const {node,page}=pageFixture();
+ page.renderStartupConfig({...config,verifiedChecks:{github:false,organization:true,project:false}});page.showConnections();
+ assert.equal(node('startupJiraUrlVerified').classList.contains('hidden'),false);
+ assert.equal(node('startupGithubTokenVerified').classList.contains('hidden'),true);
+ assert.equal(node('startupProjectRepositoryVerified').classList.contains('hidden'),true);
 });
