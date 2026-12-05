@@ -12,7 +12,13 @@ case "${1:-}" in
     '') ;;
     --check) MODE=check ;;
     --health-only) MODE=health ;;
-    *) printf 'Usage: %s [--check|--health-only]\n' "$0" >&2; exit 2 ;;
+    --build-full) MODE=full ;;
+    --build-package) MODE=package ;;
+    --headless) MODE=headless ;;
+    --br-upload) MODE=br ;;
+    --issues) MODE=issues ;;
+    --cleanup) MODE=cleanup ;;
+    *) printf 'Use run.sh --help for supported modes.\n' >&2; exit 2 ;;
 esac
 [[ $# -le 1 ]] || { printf 'Unexpected arguments.\n' >&2; exit 2; }
 
@@ -103,8 +109,7 @@ else
     exec 9>>"$LOCK"
 fi
 if ! flock -n 9; then log 'Already running; skipped.'; exit 0; fi
-health_check
-[[ "$MODE" != health ]] || exit 0
+if [[ "$MODE" =~ ^(run|check|full|package)$ ]]; then health_check; fi
 BUILD_LOCK="$BASE/.atgv-release.lock"
 [[ ! -L "$BUILD_LOCK" && ( ! -e "$BUILD_LOCK" || ( -f "$BUILD_LOCK" && -O "$BUILD_LOCK" ) ) ]] || fail 'Unsafe release lock.'
 exec 8>>"$BUILD_LOCK"
@@ -144,10 +149,53 @@ fetch_script() {
     chmod +x -- "$path" || fail "Cannot make $name executable."
     FETCHED_SCRIPT="$path"
 }
+export ATGV_SERVER_BASE="$BASE" ATGV_SERVER_REPO="$REPO" ATGV_SERVER_REVISION="$revision"
+[[ ! -L "$BASE/logs" ]] || fail 'Unsafe logs directory.'
+mkdir -p "$BASE/logs"
+[[ -O "$BASE/logs" ]] || fail 'Logs directory must be owned by the runner.'
+# The pinned helper receives only allowlisted mode names.
+run_module() {
+    local module="$1" session rc=0
+    fetch_script "$module"
+    session=$(mktemp "$BASE/logs/server-$MODE-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX.log")
+    # No connection secrets are inherited by local tests or filesystem cleanup.
+    env -u GH_TOKEN -u GITHUB_TOKEN -u GITHUB_PAT -u GITHUB_USER_EMAIL -u ATLASSIAN_USER_EMAIL -u ATLASSIAN_API_TOKEN -u JIRA_API_TOKEN -u OPENAI_API_KEY -u CODEX_API_KEY -u GIT_CONFIG_COUNT -u GIT_CONFIG_KEY_0 -u GIT_CONFIG_VALUE_0 -u GIT_CONFIG_KEY_1 -u GIT_CONFIG_VALUE_1 bash "$FETCHED_SCRIPT" 2>&1 | tee "$session" || rc=$?
+    printf '{"schema":1,"mode":"%s","revision":"%s","exit":%s,"log":"%s"}\n' "$MODE" "$revision" "$rc" "${session##*/}" > "$session.json"
+    return "$rc"
+}
+reconcile_issues() {
+    fetch_script server-log-issues.sh
+    bash "$FETCHED_SCRIPT"
+}
+case "$MODE" in
+    health) run_module server-health.sh; exit $? ;;
+    cleanup) run_module server-cleanup.sh; exit $? ;;
+    issues) reconcile_issues; exit $? ;;
+    headless|br)
+        rc=0
+        if [[ "$MODE" == headless ]]; then run_module server-headless.sh || rc=$?; else run_module server-br-upload.sh || rc=$?; fi
+        if [[ "${ATGV_SERVER_REPORT_ISSUES:-1}" == 1 ]]; then reconcile_issues || warn 'Issue reconciliation deferred; logs retained.'; fi
+        exit "$rc" ;;
+esac
 fetch_script build-atgv-release.sh
 TEMP_SCRIPT="$FETCHED_SCRIPT"
 bash "$TEMP_SCRIPT" --check || fail 'Embedded Python syntax validation failed.'
 log "Validated builder at $revision"
+
+# Explicit build modes share the same release builder and locks.
+if [[ "$MODE" == full || "$MODE" == package ]]; then
+    fetch_script "server-build-$MODE.sh"
+    wrapper="$FETCHED_SCRIPT"
+    flock -u 8
+    exec 8>&-
+    cd -- "$BASE"
+    export ATGV_SERVER_BUILDER="$TEMP_SCRIPT"
+    # Release builder owns the redacted log and source receipt.
+    rc=0
+    bash "$wrapper" || rc=$?
+    if [[ "${ATGV_SERVER_REPORT_ISSUES:-1}" == 1 ]]; then reconcile_issues || warn 'Issue reconciliation deferred; logs retained.'; fi
+    exit "$rc"
+fi
 
 # Scripts 2 and 3 prefer the pinned Git revision. Preserve previously configured
 # trusted local siblings only when no corresponding tracked script exists.
@@ -179,14 +227,22 @@ for slot in 2 3; do
     optional_scripts+=("$path")
     log "Script $slot: using existing local $name (not tracked on main)."
 done
-if [[ "$MODE" == check ]]; then log 'Check passed; no pipeline scripts executed.'; exit 0; fi
+if [[ "$MODE" == check ]]; then
+    for module in server-build-full.sh server-build-package.sh server-headless.sh server-br-upload.sh server-health.sh server-cleanup.sh server-log-issues.sh; do fetch_script "$module"; done
+    log 'Check passed; module shell syntax and embedded builder checks passed. No pipeline executed.'
+    exit 0
+fi
 
 # Release the legacy-lock probe so the builder may acquire its own lock; keep launcher lock throughout.
 flock -u 8
 exec 8>&-
 cd -- "$BASE"
 log '===== SCRIPT 1: ATGV release builder ====='
-if bash "$TEMP_SCRIPT" "$REPO"; then log 'Script 1 completed successfully.'; else rc=$?; log "Script 1 failed (exit $rc); subsequent scripts not run."; exit "$rc"; fi
+rc=0
+ATGV_BUILD_MODE=auto bash "$TEMP_SCRIPT" "$REPO" || rc=$?
+if [[ "${ATGV_SERVER_REPORT_ISSUES:-1}" == 1 ]]; then reconcile_issues || warn 'Issue reconciliation deferred; logs retained.'; fi
+if ((rc)); then log "Script 1 failed (exit $rc); subsequent scripts not run."; exit "$rc"; fi
+log 'Script 1 completed successfully.'
 for i in "${!optional_scripts[@]}"; do
     path="${optional_scripts[i]}"
     [[ -n "$path" ]] || continue

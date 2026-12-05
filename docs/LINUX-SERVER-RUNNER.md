@@ -1,0 +1,22 @@
+# Dedicated Linux ATGV server
+
+Install `scripts/run.sh` as `~/extension-library/run.sh` (outside both Git checkouts). It fetches the trusted extension main revision, validates and atomically updates `server-runner.sh`, then executes pinned modules. Existing cron invocations with no arguments retain scheduled release behavior.
+
+| Command | Purpose |
+|---|---|
+| `./run.sh --check` | Validate shell modules and existing embedded builder checks |
+| `./run.sh --health-only` | Resource, repository, native SQLite, npm, Xvfb and VS Code checks |
+| `./run.sh --cleanup` | Move positively identified legacy home files into a private `cleanup-archive/` with a restore manifest |
+| `./run.sh --build-full` | Full extension and library tests; existing weekday/source/release rules decide whether the base version advances |
+| `./run.sh --build-package` | Skip full regression suites, never advance base version or run AI source repair; retain mandatory design, catalog and package verification and existing verified-release publication |
+| `./run.sh --headless` | Isolated actual VS Code extension-host activation, command registration and native SQLite smoke |
+| `./run.sh --br-upload` | Import PDF/DOCX/XLSX files from `business-requirements/`, using production extraction and chunking without sending contents to AI or Jira |
+| `./run.sh --issues` | Create/deduplicate metadata-only GitHub issues for eligible new failed runs and remove exact linked logs only after GitHub marks those issues closed/completed |
+
+Create `credentials/` with mode 700 and `credentials/.env` with mode 600 outside both checkouts. Copy the four literal assignments from `scripts/credentials.env.example` and fill them locally. The launcher never sources or executes dotenv content; GitHub PAT is used for GitHub CLI and HTTPS Git. Atlassian credentials are loaded but are not used by offline tests. Do not upload credentials or raw logs to GitHub.
+
+Logs and machine-readable receipts are in `extension-library/logs/`. Existing fallback repair logs remain under their existing issue workflow; legacy logs without trusted receipts are preserved. Successful or skipped runs do not produce failure issues. Set `ATGV_SERVER_REPORT_ISSUES=0` to disable automatic issue reporting. The cleanup command is conservative: it moves files, never deletes source, and leaves ambiguous npm files or mixed directories in place for review. Stop other manually started jobs before consolidation. Global OS packages and isolated temporary profiles are not moved.
+
+The installer provides the non-root `atgv-test` account; headless tests use it when the launcher runs as root. Real headless smoke is not full visual or multi-user BR acceptance, and the BR import probe is not a live AI/Jira workflow. Do not close backlog items on this evidence alone.
+
+Existing scheduled release behavior remains dedicated-checkout-only and may discard local non-ignored uncommitted changes. Explicit build modes instead refuse dirty checkouts. Package-only may publish a verified same-base build through the existing release mechanism; it is not a full-test release.

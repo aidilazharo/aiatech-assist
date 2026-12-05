@@ -2,8 +2,8 @@
 # ATGV one-cycle release builder. Python 3.8+, Git, Node 22.13+ (24 LTS recommended), npm, gh, Codex.
 # Preflight validates runtime, SQLite, Git identity and GitHub CLI before testing.
 # Linux installation is separate: scripts/install-atgv-linux.sh (use --build-only for core tools).
-# Optional desktop VS Code, Xvfb, Electron and Playwright runtime tests are disabled.
-# ATGV_VSCODE_RUNTIME_TESTS=0 is the supported setting until a real runtime harness is implemented.
+# Desktop extension-host smoke is separate: run.sh --headless. Not a full release gate.
+# ATGV_VSCODE_RUNTIME_TESTS=0 keeps desktop testing outside this builder.
 # Configuration errors stop without AI repair or artifact cleanup.
 # Dedicated checkouts ONLY: uncommitted tracked and untracked work is discarded.
 # Sync both main branches, clean transient outputs/logs, and package the latest source.
@@ -295,6 +295,9 @@ import zipfile
 
 EXT = 'aidilazharo/aiatech-assist'
 LIB = 'aidilazharo/tech-stacks-skills'
+BUILD_MODE = os.environ.get('ATGV_BUILD_MODE', 'auto')
+if BUILD_MODE not in ('auto','full','package'): sys.exit('Invalid ATGV_BUILD_MODE.')
+if BUILD_MODE == 'package': os.environ['ATGV_USER_ISSUES'] = '0'
 BASE = Path(sys.argv[1]).resolve().parent
 REPO_INPUT = Path(sys.argv[2]).expanduser() if len(sys.argv) > 2 else BASE / 'aiatech-assist'
 LIB_REPO = BASE / 'tech-stacks-skills'
@@ -373,7 +376,11 @@ def merge_test_logs(attempt_log):
 with LOG.open('x', encoding='utf-8'): pass
 ENV = dict(os.environ, PYTHONUTF8='1', GIT_TERMINAL_PROMPT='0')
 # Never pass API keys to Codex: require a ChatGPT login instead.
-AI_ENV = {k:v for k,v in ENV.items() if k not in ('OPENAI_API_KEY','CODEX_API_KEY','GH_TOKEN','GITHUB_TOKEN','GITHUB_PAT','ATLASSIAN_API_TOKEN','JIRA_API_TOKEN')}
+SECRET_KEYS = {'OPENAI_API_KEY','CODEX_API_KEY','GH_TOKEN','GITHUB_TOKEN','GITHUB_PAT','GITHUB_USER_EMAIL','ATLASSIAN_USER_EMAIL','ATLASSIAN_API_TOKEN','JIRA_API_TOKEN'}
+AI_ENV = {k:v for k,v in ENV.items() if k not in SECRET_KEYS and not k.startswith('GIT_CONFIG_')}
+def child_env(args, env):
+    allowed = {'GH_TOKEN','GITHUB_TOKEN','GITHUB_PAT'} if args[0] in ('git','gh') else set()
+    return {k:v for k,v in env.items() if (k not in SECRET_KEYS or k in allowed) and (not k.startswith('GIT_CONFIG_') or args[0] in ('git','gh'))}
 
 # Write a timestamped message to the console and session log.
 def log(s):
@@ -396,7 +403,7 @@ def stop_group(p):
 
 # Run a bounded command and capture its output.
 def capture(*args, cwd=REPO, check=True, env=ENV):
-    p = subprocess.Popen(list(map(str,args)), cwd=cwd, env=env, text=True,
+    p = subprocess.Popen(list(map(str,args)), cwd=cwd, env=child_env(args,env), text=True,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, errors='replace',
         start_new_session=True, pass_fds=(lock_fd,))
     try:
@@ -424,7 +431,7 @@ def run(*args, cwd=REPO, file=None, env=ENV, stdin=None, timeout=None):
             f.write(redact(text));f.flush()
             if target != LOG: append_session(redact(text))
         if stdin is not None: input_file.write(stdin);input_file.seek(0)
-        p=subprocess.Popen(list(map(str,args)),cwd=cwd,env=env,stdin=input_file if stdin is not None else subprocess.DEVNULL,
+        p=subprocess.Popen(list(map(str,args)),cwd=cwd,env=child_env(args,env),stdin=input_file if stdin is not None else subprocess.DEVNULL,
             stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace',bufsize=1,start_new_session=True,pass_fds=(lock_fd,))
         expired=threading.Event()
         # Terminate the subprocess when its timeout expires.
@@ -528,6 +535,9 @@ def clean_legacy_packages():
 
 # Remove common credential patterns from diagnostic text.
 def redact(text):
+    for key in SECRET_KEYS:
+        value=ENV.get(key)
+        if value: text=text.replace(value,'[REDACTED]')
     text=re.sub(r'-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----','[REDACTED PRIVATE KEY]',text)
     text=re.sub(r'(?i)\b(Bearer|Basic)\s+[A-Za-z0-9+/_=.-]+',r'\1 [REDACTED]',text)
     text=re.sub(r'\b(?:gh[pousr]_|github_pat_|sk-|ATATT)[A-Za-z0-9_-]+','[REDACTED]',text)
@@ -561,6 +571,7 @@ def sync_main(checkout):
             must('git','branch',backup,local_sha,cwd=checkout)
             log('Local-only committed main history retained on '+backup+'; not pushed.')
     if checkout_git(checkout,'status','--porcelain','--untracked-files=all'):
+        if BUILD_MODE != 'auto': fail('Explicit build requires a clean checkout; local changes retained: '+str(checkout))
         log('Discarding uncommitted tracked/staged and non-ignored untracked changes in '+str(checkout)+'; no stash.')
         must('git','reset','--hard','HEAD',cwd=checkout)
         must('git','clean','-fd',cwd=checkout)
@@ -793,6 +804,9 @@ def verify_focused(checkout,failure,tests,paths):
 
 # Attempt one guarded source repair and push only verified changes.
 def repair_once(checkout,repository,source,pkg=None,failure=None,design=False):
+    if BUILD_MODE == 'package':
+        log('Package-only run: automatic source repair deferred.')
+        return False
     evidence=diagnostic_text(LOG)
     tests=list(DESIGN_TESTS) if design else failure_paths(checkout,evidence)
     try: scope=Path(failure.cwd).relative_to(checkout).as_posix()
@@ -1108,18 +1122,15 @@ def clean_generated():
         for f in root.iterdir():
             if f.is_file() and not f.is_symlink() and (re.fullmatch(r'(?:atgv-aiatech-assist[^/]*|ATGV-AIATECH-Assist-v[^/]*-Source|tech-stacks-skills[^/]*|vsix|source|library-source|build-atgv-release[^/]*)\.(?:vsix|zip|sha|sha256|log)',f.name)):
                 f.unlink();log('Deleted old generated artifact: '+str(f))
-    for f in LOGROOT.iterdir():
-        if f==LOG or f.is_symlink(): continue
-        if f.is_file() and re.fullmatch(r'build-atgv-release-.*\.(?:log|txt)', f.name):
-            f.unlink()
-        elif f.is_dir() and re.fullmatch(r'build-atgv-release-\d{8}-\d{6}-[A-Za-z0-9_-]+',f.name): shutil.rmtree(f)
+    # Prior diagnostic logs remain until linked issues are verified resolved.
+    # Starting a fresh build is not evidence of issue resolution.
     old=BASE/'.atgv-previous-vsix'
     if old.is_dir() and not old.is_symlink():
         for f in old.iterdir():
             if f.is_file() and not f.is_symlink() and f.suffix in ('.vsix','.zip','.sha','.sha256','.log'): f.unlink()
         if not any(old.iterdir()): old.rmdir()
     if STATE.is_file() and not STATE.is_symlink(): STATE.unlink()
-    log('Old generated artifacts and logs removed; one current session log remains.')
+    log('Old generated artifacts removed; diagnostic logs retained.')
 
 # Report actual test coverage in release notes; never claim skipped tests passed.
 def release_test_notes(mode):
@@ -1597,6 +1608,8 @@ def repair_user_issue(key, reports, state, pkg, source, lib_source):
 def on_term(signum, frame):
     raise KeyboardInterrupt('SIGTERM')
 signal.signal(signal.SIGTERM,on_term)
+completed_release=False
+ext_source=None
 try:
     log('ATGV single build session | '+str(LOG))
     pkg=None
@@ -1612,7 +1625,7 @@ try:
         log('DESIGN_AUDIT_FAILED: '+str(e))
         repaired=repair_once(REPO,EXT,ext_source,pkg,failure=e,design=True)
         # Never publish a stale snapshot; the next cycle pulls and validates the repair.
-        sys.exit(0 if repaired else 1)
+        sys.exit((0 if BUILD_MODE=='auto' else 3) if repaired else 1)
     if os.environ.get('ATGV_USER_ISSUES', '1') == '1':
         user_state = read_user_state()
         close_released_user_issues(user_state)
@@ -1669,12 +1682,16 @@ try:
         require_remote(REPO,ext_source);require_remote(LIB_REPO,lib_source)
         if checkout_git(LIB_REPO,'status','--porcelain','--untracked-files=all'): fail('Library changed during pre-version testing; version unchanged.')
         log('FULL_TEST_PASSED: version increment permitted.')
-    ext_source=advance_weekday(ext_source,before_version_increment)
+    if BUILD_MODE != 'package':
+        ext_source=advance_weekday(ext_source,before_version_increment)
     version_advanced=ext_source!=before_source
+    if BUILD_MODE == 'full' and not version_advanced:
+        before_version_increment()
+        log('FULL_TEST_PASSED: existing weekday/version rules retained base version.')
     pkg=preflight()
     # Routine builds skip regression suites, not artifact validation.
     try:
-        output=build_extension(pkg, full_tests=False, prepared=version_advanced)
+        output=build_extension(pkg, full_tests=False, prepared=version_advanced or BUILD_MODE=='full')
     except BuildFailure as e:
         log('EXTENSION BUILD FAILED: '+str(e))
         repair_once(REPO,EXT,ext_source,pkg,failure=e)
@@ -1692,20 +1709,32 @@ try:
     lib_assets=save_verified_library(lib_source, lib_result)
     reports=tuple(REPO/'dist'/name for name in ('vsix-size-report.json','vsix-size-report.md'))
     if not all(p.is_file() and p.stat().st_size>0 for p in reports): fail('Missing verified VSIX size reports.')
-    publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],ext_assets+reports,revision,test_evidence='pre-version' if version_advanced else 'package-only')
-    publish_verified_release(LIB_REPO,LIB,'library',lib_source,lib_result[0],lib_assets,test_evidence='full' if version_advanced else 'package-only')
+    publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],ext_assets+reports,revision,test_evidence='pre-version' if version_advanced else 'full' if BUILD_MODE=='full' else 'package-only')
+    publish_verified_release(LIB_REPO,LIB,'library',lib_source,lib_result[0],lib_assets,test_evidence='full' if version_advanced or BUILD_MODE=='full' else 'package-only')
     if os.environ.get('ATGV_USER_ISSUES', '1') == '1':
         close_released_user_issues(read_user_state())
     clean_legacy_packages()
-    log('SUCCESS: both packages verified and GitHub releases published by shell script. Test mode: '+('full before version increment' if version_advanced else 'package-only; regression suites skipped'))
+    log('SUCCESS: both packages verified and GitHub releases published by shell script. Test mode: '+('full before version increment' if version_advanced else 'full; base version unchanged' if BUILD_MODE=='full' else 'package-only; regression suites skipped'))
     if REPAIR_STATE.is_file() and not REPAIR_STATE.is_symlink(): REPAIR_STATE.unlink()
-    # Retain the current successful audit log; the next run cleans old ATGV logs.
+    completed_release=True
+    # Retain diagnostic evidence until linked issue resolution.
     sys.exit(0)
 except KeyboardInterrupt:
     log('Stopped by user; current log retained.');sys.exit(130)
 except Exception as e:
     log('STOPPED: '+redact(str(e)));sys.exit(1)
 finally:
+    error=sys.exc_info()[1]
+    rc=error.code if isinstance(error,SystemExit) and isinstance(error.code,int) else 1
+    if rc==0 and not completed_release: rc=3
+    source=ext_source or os.environ.get('ATGV_RUNNER_REVISION','')
+    if re.fullmatch(r'[a-f0-9]{40}',source or ''):
+        try:
+            with LOG.with_name(LOG.name+'.json').open('x',encoding='utf-8') as f:
+                json.dump({'schema':1,'mode':BUILD_MODE,'revision':source,'revisionKind':'source' if ext_source else 'launcher','exit':rc,'log':LOG.name},f)
+                f.write('\n')
+        except OSError:
+            log('Unable to record build receipt; session log retained.')
     WORK.cleanup()
     os.close(lock_fd)
 PY
