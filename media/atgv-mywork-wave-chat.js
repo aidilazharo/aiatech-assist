@@ -25,7 +25,7 @@
  let w=1,h=1,dpr=1,frame=0,last=0,phase=0,x=0,y=0,tx=0,ty=0,energy=0,target=0,logoMix=0,logoTarget=0,rainbowMix=0,rainbowTarget=0,previous=null,active=false,idleAngle=0;
  const progressTrack=document.getElementById('startupScanToolTrack');
  const scanProgress=()=>clamp(Number(progressTrack?.getAttribute('aria-valuenow')??100)/100,0,1);
- let shownProgress=scanProgress();
+ const progressStart=-Math.PI/2,fullTurn=Math.PI*2;
  const visible=()=>!document.hidden&&canvas.isConnected&&canvas.getClientRects().length>0;
  function measure(){
   const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return false;
@@ -56,8 +56,11 @@
  }));
  function draw(){
   ctx.clearRect(0,0,w,h);
-  const size=Math.min(w,h)*(.65+.35*shownProgress),cx=w/2,cy=h/2;
-  const e=motion?.matches?0:energy,m=motion?.matches?0:logoMix,rainbow=motion?.matches?0:rainbowMix;
+  const progress=scanProgress();
+  if(progress<=0)return;
+  const size=Math.min(w,h),cx=w/2,cy=h/2;
+  const progressEnd=progressStart+fullTurn*progress;
+  const e=motion?.matches?0:energy,m=motion?.matches||progress<1?0:logoMix,rainbow=motion?.matches?0:rainbowMix;
   const pointerAngle=Math.atan2(y,x),strength=clamp(Math.hypot(x,y),0,1);
   function style(j){
    const grad=ctx.createLinearGradient(0,0,w,h);
@@ -75,16 +78,36 @@
    const radius=clamp(r+ripple,.245,.485)*size;
    return [cx+Math.cos(a)*radius,cy+Math.sin(a)*radius];
   }
-  // Two continuous perimeter strands preserve the circular enclosure.
+  // Fixed diameter: actual scan progress controls clockwise arc length from 12 o'clock.
+  const segments=Math.max(1,Math.ceil(160*progress));
   for(let j=0;j<2;j++){
    style(j);ctx.beginPath();
-   for(let i=0;i<=160;i++){
-    const a=i/160*Math.PI*2,[px,py]=point(a,.423+j*.012,j,0);
+   for(let i=0;i<=segments;i++){
+    const a=progressStart+(progressEnd-progressStart)*i/segments,[px,py]=point(a,.423+j*.012,j,0);
     if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
    }
    ctx.stroke();
   }
-  // The remaining eight strands physically travel from their circular arcs
+  // During scanning, reveal only the portions of the decorative strands within
+  // the completed angular interval. Do not let cursor morphing obscure progress.
+  if(progress<1){
+   for(let j=0;j<arcSpecs.length;j++){
+    const low=Math.min(...arcSpecs[j]),high=Math.max(...arcSpecs[j]);
+    for(const offset of [-fullTurn,0,fullTurn]){
+     const from=Math.max(progressStart,low+offset),to=Math.min(progressEnd,high+offset);
+     if(to<=from)continue;
+     const n=Math.max(1,Math.ceil(steps*(to-from)/(high-low)));
+     style(j+2);ctx.beginPath();
+     for(let i=0;i<=n;i++){
+      const a=from+(to-from)*i/n,[px,py]=point(a,.441,j+2,1);
+      if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
+     }
+     ctx.stroke();
+    }
+   }
+   return;
+  }
+  // At completion, the remaining eight strands physically travel from their circular arcs
   // into the mountain and AIA strokes, and travel back along the same path.
   for(let j=0;j<paths.length;j++){
    style(j+2);ctx.beginPath();
@@ -106,9 +129,6 @@
   if(idle&&last&&now-last<33){schedule();return;}
   const dt=last?clamp((now-last)/1000,0,.08):.016;last=now;
   const k=1-Math.exp(-dt*11);
-  const progress=scanProgress();
-  shownProgress+=(progress-shownProgress)*(1-Math.exp(-dt*8));
-  if(Math.abs(progress-shownProgress)<.001)shownProgress=progress;
   x+=(tx-x)*k;y+=(ty-y)*k;energy+=(target-energy)*k;target*=Math.exp(-dt*3);
   logoMix+=(logoTarget-logoMix)*(1-Math.exp(-dt*(logoTarget>logoMix?9:1.1)));
   logoTarget*=Math.exp(-dt*.95);
@@ -123,7 +143,7 @@
   draw();schedule();
  }
  function schedule(){if(!frame&&visible()&&!motion?.matches)frame=requestAnimationFrame(tick);}
- function reset(){stop();shownProgress=scanProgress();if(visible()&&measure()){draw();schedule();}}
+ function reset(){stop();if(visible()&&measure()){draw();schedule();}}
  function move(event){
   if(event.pointerType==='touch'||motion?.matches||!visible())return;
   const rect=canvas.getBoundingClientRect();
@@ -153,7 +173,7 @@
  if(typeof ResizeObserver==='function')new ResizeObserver(reset).observe(canvas);
  if(progressTrack&&typeof MutationObserver==='function')new MutationObserver(()=>{
   if(!visible())return;
-  if(motion?.matches){shownProgress=scanProgress();draw();}else schedule();
+  draw();schedule();
  }).observe(progressTrack,{attributes:true,attributeFilter:['aria-valuenow']});
  reset();
 })();

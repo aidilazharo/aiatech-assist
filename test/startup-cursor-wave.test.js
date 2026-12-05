@@ -10,11 +10,11 @@ const end=source.indexOf('\n})();',start);
 assert.ok(start>=0&&end>start);
 const script=source.slice(start,end+6);
 function fixture(reduced=false,initialProgress=100){
- const events={},frames=new Map(),draws=[],colors=[],nodes={};
+ const events={},frames=new Map(),draws=[],colors=[],strokes=[],nodes={};
  let next=0,now=0,visible=true,progress=initialProgress,notifyProgress=null;
  nodes.startupScanToolTrack={getAttribute:()=>String(progress)};
  const media={matches:reduced,addEventListener(type,fn){events['motion:'+type]=fn;}};
- const ctx={setTransform(){},clearRect(){draws.push([]);colors.push([]);},createLinearGradient(){return {addColorStop(_p,v){colors.at(-1).push(v);}};},beginPath(){},moveTo(x,y){draws.at(-1).push([x,y]);},lineTo(x,y){draws.at(-1).push([x,y]);},stroke(){}};
+ const ctx={setTransform(){},clearRect(){draws.push([]);colors.push([]);strokes.push([]);},createLinearGradient(){return {addColorStop(_p,v){colors.at(-1).push(v);}};},beginPath(){strokes.at(-1).push([]);},moveTo(x,y){draws.at(-1).push([x,y]);strokes.at(-1).at(-1).push([x,y]);},lineTo(x,y){draws.at(-1).push([x,y]);strokes.at(-1).at(-1).push([x,y]);},stroke(){}};
  const canvas={style:{},isConnected:true,width:0,height:0,setAttribute(k,v){this[k]=v;},getContext(){return ctx;},getClientRects(){return visible?[{}]:[];},getBoundingClientRect(){return {left:0,top:0,width:300,height:300};}};
  nodes.gateView={getBoundingClientRect(){return {left:0,top:0,width:600,height:300};},addEventListener(type,fn){events[type]=fn;}};
  const summary={classList:{add(name){this.name=name;}},prepend(node){nodes[node.id]=node;}};
@@ -23,7 +23,7 @@ function fixture(reduced=false,initialProgress=100){
  const document={hidden:false,getElementById:id=>nodes[id],createElement:()=>canvas,addEventListener(type,fn){events[type]=fn;}};
  const window={devicePixelRatio:2,matchMedia:()=>media,addEventListener(type,fn){events[type]=fn;}};
  vm.runInNewContext(script,{document,window,performance:{now:()=>now},MutationObserver:class{constructor(fn){notifyProgress=fn;}observe(){}},requestAnimationFrame(fn){frames.set(++next,fn);return next;},cancelAnimationFrame(id){frames.delete(id);}});
- return {canvas,summary,events,frames,draws,colors,media,setProgress(value){progress=value;notifyProgress?.();},hide(){visible=false;},step(){const queued=[...frames.values()];frames.clear();now+=16;queued.forEach(fn=>fn(now));}};
+ return {canvas,summary,events,frames,draws,colors,strokes,media,setProgress(value){progress=value;notifyProgress?.();},hide(){visible=false;},step(){const queued=[...frames.values()];frames.clear();now+=16;queued.forEach(fn=>fn(now));}};
 }
 test('startup wave stays circular and slowly orbits while visible at idle',()=>{
  const f=fixture();
@@ -82,16 +82,36 @@ test('reduced motion, touch, hidden startup stops motion while blur preserves th
  assert.equal(f.frames.size,0);
 });
 
-test('waveform grows with live percentage and shrinks on rerun',()=>{
- const f=fixture(false,0),radius=()=>Math.max(...f.draws.at(-1).map(([x,y])=>Math.hypot(x-150,y-150)));
- const start=radius();
- f.setProgress(50);for(let i=0;i<120;i++)f.step();const half=radius();
- f.setProgress(100);for(let i=0;i<120;i++)f.step();const full=radius();
- assert.ok(start<half&&half<full,'radius grows with percentage');
- assert.ok(full>start*1.4);
- f.setProgress(0);for(let i=0;i<120;i++)f.step();assert.ok(radius()<full*.75);
+test('fixed-diameter progress grows clockwise by arc length and resets on rerun',()=>{
+ const f=fixture(true,0),points=()=>f.draws.at(-1),first=()=>f.strokes.at(-1)[0];
+ const near=(a,b)=>assert.ok(Math.abs(a-b)<.001,`expected ${a} near ${b}`);
+ assert.equal(points().length,0,'0% draws no completed arc');
+ const radius=300*.423;
+ for(const [percent,x,y] of [[25,150+radius,150],[50,150,150+radius],[75,150-radius,150],[100,150,150-radius]]){
+  f.setProgress(percent);
+  const arc=first(),begin=arc[0],finish=arc.at(-1);
+  near(begin[0],150);near(begin[1],150-radius);
+  near(finish[0],x);near(finish[1],y);
+  assert.equal(arc.length,160*percent/100+1);
+  for(const [px,py] of arc)near(Math.hypot(px-150,py-150),radius);
+  if(percent<100)for(const [px,py] of points()){
+   let theta=(Math.atan2(py-150,px-150)+Math.PI/2+Math.PI*2)%(Math.PI*2);
+   if(theta>Math.PI*2-.00001)theta=0;
+   assert.ok(theta<=Math.PI*2*percent/100+.00001,'decorative strands cannot exceed completed arc');
+  }
+ }
+ f.setProgress(0);assert.equal(points().length,0,'rerun clears the completed arc immediately');
+ assert.equal(f.frames.size,0,'reduced motion never schedules animation');
 });
-test('reduced motion updates progress size without continuous frames',()=>{
- const f=fixture(true,0),radius=()=>Math.max(...f.draws.at(-1).map(([x,y])=>Math.hypot(x-150,y-150)));
- const start=radius();f.setProgress(100);assert.ok(radius()>start*1.4);assert.equal(f.frames.size,0);
+test('animated progress updates immediately and keeps its clockwise extent under pointer motion',()=>{
+ const f=fixture(false,0);
+ assert.equal(f.draws.at(-1).length,0);
+ f.setProgress(25);assert.equal(f.strokes.at(-1)[0].length,41);
+ f.events.pointermove({clientX:40,clientY:150,pointerType:'mouse',timeStamp:100});
+ f.events.pointermove({clientX:270,clientY:150,pointerType:'mouse',timeStamp:116});
+ for(let i=0;i<70;i++)f.step();
+ for(const [x,y] of f.draws.at(-1))assert.ok(x>=150-.001&&y<=150+.001,'no waveform outside the first quadrant at 25%');
+ f.setProgress(50);assert.equal(f.strokes.at(-1)[0].length,81);
+ f.setProgress(100);assert.equal(f.strokes.at(-1)[0].length,161);
+ f.setProgress(0);assert.equal(f.draws.at(-1).length,0);
 });
