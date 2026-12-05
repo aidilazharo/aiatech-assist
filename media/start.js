@@ -10866,6 +10866,25 @@ function showStartupStep(required){
  if(required)renderStartupPage();
  if(typeof syncRequiredLibraryGate==='function')queueMicrotask(syncRequiredLibraryGate);
 }
+function replayCachedStartupReadiness(result){
+ // Replay saved results visually only: no prerequisite command or host probe.
+ if(replayCachedStartupReadiness.active||startupScanComplete)return;
+ const duration=5000,started=performance.now();
+ const replay={frame:null};replayCachedStartupReadiness.active=replay;
+ startupScanComplete=false;$('startupRefresh').disabled=true;
+ startupScanPercent(0,'Loading saved prerequisite results…');renderStartupPage();
+ const tick=()=>{
+  if(replayCachedStartupReadiness.active!==replay)return;
+  const elapsed=Math.max(0,performance.now()-started);
+  if(elapsed>=duration){
+   replayCachedStartupReadiness.active=null;$('startupRefresh').disabled=false;
+   renderStartupStackReadiness(result);return;
+  }
+  startupScanPercent(Math.min(99,Math.floor(elapsed*100/duration)),'Loading saved prerequisite results…');
+  replay.frame=requestAnimationFrame(tick);
+ };
+ replay.frame=requestAnimationFrame(tick);
+}
 function requestStartupReadiness(){
  if(startupPrereqRequested)return;
  startupPrereqRequested=true;
@@ -11179,6 +11198,8 @@ window.addEventListener('message',event=>{
  if(message.type==='startupPermissionProgress'&&message.check?.id){startupPermissionProgress.set(message.check.id,message.check);renderStartupPermissionRows([...startupPermissionProgress.values()]);}
  if(message.type==='startupPermissionsResult')renderStartupPermissions(message.value);
  if(message.type==='startupReadinessResult'){
+  if(message.cached===true&&!message.error&&Array.isArray(message.value?.stacks)){replayCachedStartupReadiness(message.value);return;}
+  // Fresh results (including a manual rerun) retain their real scan progress.
   $('startupRefresh').disabled=false;
   if(message.error){startupScanComplete=true;startupScanPercent(100,'Prerequisite scan failed.');startupStackData=null;$('startupToolMessage').textContent=message.error;renderStartupCopilotReadiness({unknown:true});setStartupInstallFeedback('Prerequisite scan failed. Download Unified Error Log for details.','error');renderStartupPage();}
   else renderStartupStackReadiness(message.value);
