@@ -264,7 +264,9 @@ with tempfile.TemporaryDirectory() as folder:
         assert not daily_env['weekend_package_due'](due,passed,packaged)
 assert body.index("copy(published_checkpoint,BASE/'.atgv-last-published-sources')") < body.index('    post_release_issue_work(pkg, ext_source, lib_source)')
 assert 'return repair_user_issue(key, group, user_state, pkg, ext_source, lib_source)' in body
-assert 'VSIX_PRIORITY: optional issue investigations deferred' in body
+assert 'VSIX_PRIORITY: local packaging before daily regression; optional issue investigations deferred' in body
+assert body.index('priority_output=build_extension(pkg, full_tests=False)') < body.index('save_verified_extension(pkg,ext_source,priority_output)') < body.index('        before_version_increment()')
+assert 'TEST_ONLY_REPAIR_REJECTED' in body and 'EXISTING_TEST_EDIT_REJECTED' in body
 assert body.index('copy(attempt_checkpoint,attempt_marker)') < body.index('        before_version_increment()') < body.index('ext_source=advance_weekday(')
 assert body.index('    if daily_full_blocked(test_day,attempt_marker,passed_marker):') < body.index("    publish_verified_release(REPO,EXT,'extension'")
 assert body.index('ext_source=advance_weekday(') < body.index("copy(daily_checkpoint,BASE/'.atgv-last-full-test-day')")
@@ -1768,6 +1770,7 @@ try:
             completed_release=True
             sys.exit(0)
     clean_generated()
+    failure_phase='design'
     try:
         design_consistency_gate()
     except BuildFailure as e:
