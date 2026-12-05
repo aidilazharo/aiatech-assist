@@ -10739,6 +10739,9 @@ function renderStartupPage(){
  editButton.textContent=locked?'Edit':'Cancel';
  editButton.setAttribute('aria-label',locked?'Edit Atlassian and GitHub connections':'Cancel editing connections');
  $('startupComputerCard').classList.toggle('hidden',startupPage!==0);
+ // Move the single real Next button outside the details summary, preserving native disclosure and keyboard behavior.
+ (startupPage===0?$('startupCircleNextSlot'):$('startupFooter'))?.append?.($('startupProceed'));
+ $('startupFooter')?.classList?.toggle('hidden',startupPage===0);
  $('startupConnectionForm').classList.toggle('hidden',startupPage!==1);
  $('startupPrevious').classList.toggle('hidden',startupPage===0);
  $('startupUnifiedLog').classList.toggle('hidden',startupPage!==0);
@@ -10747,7 +10750,7 @@ function renderStartupPage(){
  $('startupProceed').textContent=startupPage===0?'Next →':'Next: Projects →';
  renderStartupMappings();
  $('startupProceedInfo').textContent=startupProceedMode?'Loading projects…':
-  startupPage===0?(startupScanComplete?'Review available modules, then select Next.':'Checking computer prerequisites…'):
+  startupPage===0?'':
   startupConnectionCheckPending?'Testing saved connections…':
   startupConnectionCheckResults.get('library-install')?.state==='error'?'SDLC Library installation failed. Select Next to retry.':
    startupConnectionHealthError&&startupConnectionVerified?'GitHub checks need attention (optional). Select Next to continue.':
@@ -10765,7 +10768,8 @@ function showStartupStep(required){
 function requestStartupReadiness(){
  if(startupPrereqRequested)return;
  startupPrereqRequested=true;
- startupScanPercent(0,'Starting prerequisite scan…');
+ startupScanPercent(0,'Loading prerequisite results…');
+ $('startupRefresh').disabled=true;
  renderStartupScanPlaceholders();
  send('startupReadiness');
 }
@@ -10827,7 +10831,7 @@ function renderStartupStackReadiness(result){
  const grid=$('startupStackGrid');grid.replaceChildren();
  if(!result||!Array.isArray(result.stacks)){
   startupStackData=null;if(startupOpenStackId)closeStartupStackModal();
-  startupScanComplete=false;$('startupToolMessage').textContent='Unable to scan computer prerequisites. Select Refresh to retry.';
+  startupScanComplete=false;$('startupToolMessage').textContent='Unable to scan computer prerequisites. Select Rerun to retry.';
   renderStartupPage();return;
  }
  startupStackData=result;startupScanComplete=true;
@@ -10998,13 +11002,13 @@ $('startupCopilotSetup').addEventListener('click',()=>{
 });
 
 $('startupRefresh').addEventListener('click',()=>{
- if(startupInstallingModule)return;
+ if(startupInstallingModule||$('startupRefresh').disabled)return;
  startupPrereqRequested=true;
  startupPermissions=null;startupPermissionProgress.clear();renderStartupScanPlaceholders();
  startupScanComplete=false;updateStartupIssueSummary();
- startupScanPercent(0,'Refreshing local computer prerequisites…');
- $('startupToolMessage').textContent='Refreshing local computer prerequisites…';
- $('startupRefresh').disabled=true;renderStartupPage();send('startupReadiness');
+ startupScanPercent(0,'Rerunning local computer prerequisites…');
+ $('startupToolMessage').textContent='Rerunning local computer prerequisites…';
+ $('startupRefresh').disabled=true;renderStartupPage();send('startupReadiness',{force:true});
 });
 $('startupConnectionLogPanel').addEventListener('toggle',()=>{
  if($('startupConnectionLogPanel').open){
@@ -11074,10 +11078,11 @@ window.addEventListener('message',event=>{
    setStartupInstallFeedback(message.detail||'Installer finished. Download Unified Error Log for verification details.',status==='verified'?'success':status==='manual'?'muted':'error');
    startupInstallingModule='';
    if(status==='verified'||status==='complete'){
-    $('startupRefresh').disabled=true;startupScanComplete=false;startupPermissions=null;renderStartupScanPlaceholders();renderStartupPage();send('startupReadiness');
+    $('startupRefresh').disabled=false;renderStartupPage();
+    setStartupInstallFeedback('Installation verified. Select Rerun to update the saved prerequisite scan.','success');
    }else{
     $('startupRefresh').disabled=false;renderStartupPage();
-    $('startupToolMessage').textContent=message.detail||'Installation stopped. Review the error and select Refresh to retry checks.';
+    $('startupToolMessage').textContent=message.detail||'Installation stopped. Review the error and select Rerun to retry checks.';
    }
   }
  }
@@ -11136,7 +11141,7 @@ window.addEventListener('message',event=>{
     startupProjectMappings[startupMappingProjectId]={...current,...message.savedMappings.records};
    }
    startupMappingDraft=null;
-   if(startupStackData&&!startupStackData.catalog?.available)send('startupReadiness');
+   // Keep the saved prerequisite snapshot until the user explicitly chooses Rerun.
   }
   renderStartupPage();
  }
