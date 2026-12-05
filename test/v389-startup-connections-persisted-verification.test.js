@@ -125,7 +125,8 @@ test('Verified settings still open the prerequisite page first and retain locked
  assert.equal(client.isVerified(),true);
  assert.equal(client.getPage(),0,'ATGV: Start must not skip Technology stack prerequisites');
  assert.equal(find('startupProceed').textContent,'Next →');
- assert.equal(find('startupProceed').disabled,false);
+ assert.equal(find('startupProceed').disabled,true,'Next waits for terminal prerequisite scan result');
+ assert.equal(find('startupProceed').classList.contains('hidden'),true);
  assert.equal(find('startupPrevious').disabled,true,'Previous is unavailable on the first screen');
  assert.equal(find('startupComputerCard').classList.contains('hidden'),false);
  assert.equal(find('startupConnectionForm').classList.contains('hidden'),true);
