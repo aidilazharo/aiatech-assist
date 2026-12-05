@@ -43,8 +43,9 @@ with open(sys.argv[1],"a",encoding="utf-8") as log:
 }
 usage(){ cat <<'EOF'
 Usage: ~/run.sh [MODE]
-  (none)          Sync and run sibling project runners, then ATGV release pipeline
-  --run-projects  Sync and run the three sibling project runners only
+  (none)          Sync and test sibling projects, then ATGV release pipeline
+  --test-projects Sync and test the three sibling projects only (no servers)
+  --run-projects  Compatibility alias for --test-projects
   --projects      Check/clone esports, phd and schoolday; report remote status
   --sync-projects Check/clone and fast-forward clean main checkouts only
   --build-full    Full tests; version increment when weekday release rules permit
@@ -58,7 +59,7 @@ Usage: ~/run.sh [MODE]
   --help          Show this menu
 EOF
 }
-case "${1:-}" in ''|--projects|--sync-projects|--run-projects|--check|--health-only|--build-full|--build-package|--headless|--br-upload|--issues|--cleanup) ;; --help|-h) usage; exit 0 ;; *) usage >&2; exit 2 ;; esac
+case "${1:-}" in ''|--projects|--sync-projects|--run-projects|--test-projects|--check|--health-only|--build-full|--build-package|--headless|--br-upload|--issues|--cleanup) ;; --help|-h) usage; exit 0 ;; *) usage >&2; exit 2 ;; esac
 [[ $# -le 1 ]] || fail 'Unexpected arguments.'
 for tool in git flock mktemp chmod mv bash stat python3 date mkdir timeout find; do command -v "$tool" >/dev/null || fail "Missing command: $tool"; done
 [[ ! -L "$LOGROOT" ]] || fail 'Unsafe logs directory symlink.'
@@ -119,32 +120,75 @@ auth_retry(){
 project_git(){
   timeout --kill-after=10s 300s git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"
 }
-# Only execute the tracked, unchanged runner from the exact synchronized main.
-# Exit 77 plus a remote auth diagnostic is the opt-in safe-to-retry contract:
-# the project runner must emit it before any build/publish side effects.
+# Finite CI-style checks only. Development server-runner.sh scripts intentionally
+# start long-lived servers and are never invoked by this scheduled launcher.
 run_project(){
-  local name="$1" dir="$2" script="$2/scripts/server-runner.sh" entry output rc=0
-  [[ ! -L "$dir/scripts" && ! -L "$script" && -f "$script" && -O "$script" ]] || { launch_log "$name: ERROR missing or unsafe scripts/server-runner.sh; runner skipped."; return 1; }
-  entry=$(project_git -C "$dir" ls-tree HEAD -- scripts/server-runner.sh) || return 1
-  [[ "$entry" =~ ^100(644|755)[[:space:]]blob[[:space:]] ]] || { launch_log "$name: ERROR runner not tracked on main; skipped."; return 1; }
-  [[ "$(project_git -C "$dir" hash-object -- scripts/server-runner.sh)" == "$(project_git -C "$dir" rev-parse HEAD:scripts/server-runner.sh)" ]] || { launch_log "$name: ERROR runner differs from committed main; skipped."; return 1; }
-  bash -n "$script" || { launch_log "$name: ERROR runner syntax invalid."; return 1; }
-  output=$(mktemp "$LOGROOT/$name-runner-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX.log") || return 1
-  launch_log "$name: executing $script; log: $output"
-  # The shared logger is the only writer of the redacted per-project transcript.
-  if (( AUTH_FALLBACK_USED )); then
-    (load_credentials && cd -- "$dir" && ATGV_PROJECT_ROOT="$dir" ATGV_SERVER_LOG_ROOT="$LOGROOT" bash "$script" 2>&1 | log_stream | tee "$output") || rc=$?
-  else
-    (cd -- "$dir" && ATGV_PROJECT_ROOT="$dir" ATGV_SERVER_LOG_ROOT="$LOGROOT" bash "$script" 2>&1 | log_stream | tee "$output") || rc=$?
-    if (( rc == 77 )) && auth_error "$output"; then
-      launch_log "$name: runner requested safe authentication retry (exit 77)."
-      rc=0
-      (load_credentials && cd -- "$dir" && ATGV_PROJECT_ROOT="$dir" ATGV_SERVER_LOG_ROOT="$LOGROOT" bash "$script" 2>&1 | log_stream | tee -a "$output") || rc=$?
-    elif (( rc != 0 )) && auth_error "$output"; then
-      launch_log "$name: authentication error after runner started; no automatic rerun without safe exit 77."
+  local name="$1" dir="$2" output rc=0
+  output=$(mktemp "$LOGROOT/$name-test-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX.log") || return 1
+  launch_log "$name: testing synchronized source (no persistent servers); log: $output"
+  # The timeout owns the test process group; the children cannot inherit the
+  # launcher lock. Never pass fallback GitHub/Atlassian credentials to tests.
+  timeout --kill-after=15s 1800s bash -s -- "$name" "$dir" 9>&- 2>&1 <<'PROJECT_TESTS' | log_stream | tee "$output" || rc=$?
+set -euo pipefail
+name="$1"
+cd -- "$2"
+unset GITHUB_PAT GH_TOKEN GITHUB_TOKEN ATLASSIAN_API_TOKEN JIRA_API_TOKEN OPENAI_API_KEY CODEX_API_KEY GITHUB_USER_EMAIL ATLASSIAN_USER_EMAIL
+require(){ command -v "$1" >/dev/null || { echo "ERROR: $1 is required for $name tests." >&2; exit 1; }; }
+case "$name" in
+  esports)
+    require php
+    require node
+    php -r 'exit(PHP_VERSION_ID >= 80100 ? 0 : 1);'
+    git ls-files -z -- '*.php' | xargs -0 -r -n1 php -l
+    git ls-files -z -- 'assets/js/*.js' 'api/*.js' | xargs -0 -r -n1 node --check
+    shopt -s nullglob
+    tests=(tests/*_test.php)
+    (( ${#tests[@]} > 0 )) || { echo 'ERROR: no esports regression tests found' >&2; exit 1; }
+    for test in "${tests[@]}"; do php "$test"; done
+    if git grep -nE 'transactionalSMS/send|BREVO_SMS_SENDER|registrationSendSmsCode|sendBrevoSmsVerification|registrationRequestSmsCodeWithEmailFallback' -- '*.php'; then
+      echo 'ERROR: Registration SMS transport unexpectedly remains' >&2; exit 1
+    else
+      status=$?; [[ "$status" == 1 ]] || exit "$status"
     fi
-  fi
-  launch_log "$name: runner exit status: $rc"
+    ;;
+  phd)
+    require python3
+    require node
+    test -s docs/index.html
+    test -s docs/assets/site.css
+    node --check docs/assets/site.js
+    python3 scripts/validate_site.py
+    python3 -c "import xml.etree.ElementTree as E; E.parse('docs/sitemap.xml')"
+    ;;
+  schoolday)
+    require node
+    require npm
+    require python3
+    node -e 'if (Number(process.versions.node.split(".")[0]) < 22) process.exit(1)'
+    # Use the ignored dependency location already used by the project runner.
+    venv="$PWD/node_modules/.schoolday-logos"
+    [[ -x "$venv/bin/python" ]] || python3 -m venv "$venv"
+    "$venv/bin/python" -m pip install --disable-pip-version-check -r scripts/logo-requirements.txt
+    "$venv/bin/python" scripts/generate-logos.py
+    for app in web api signalling; do
+      (
+        cd "apps/$app"
+        if [[ -f package-lock.json ]]; then
+          npm ci --no-audit --no-fund --include=dev
+        else
+          npm install --no-package-lock --no-audit --no-fund --include=dev
+        fi
+        npm test
+        if [[ "$app" != signalling ]]; then npm run build; fi
+      )
+    done
+    ;;
+  *) echo "ERROR: unknown project $name" >&2; exit 2 ;;
+esac
+echo "$name: finite tests completed successfully."
+PROJECT_TESTS
+  if (( rc == 124 || rc == 137 )); then launch_log "$name: test deadline exceeded; continue independent work."; fi
+  launch_log "$name: test exit status: $rc"
   return "$rc"
 }
 check_project(){
@@ -207,14 +251,14 @@ check_project(){
 }
 project_rc=0
 case "${1:-}" in
-  ''|--projects|--sync-projects|--run-projects|--health-only)
+  ''|--projects|--sync-projects|--run-projects|--test-projects|--health-only)
     action=check
-    case "${1:-}" in ''|--run-projects) action=run ;; --sync-projects) action=sync ;; --health-only) action=audit ;; esac
+    case "${1:-}" in ''|--run-projects|--test-projects) action=run ;; --sync-projects) action=sync ;; --health-only) action=audit ;; esac
     for name in esports phd schoolday; do
       check_project "$name" "$action" || project_rc=1
     done
     launch_log "Project checks exit status: $project_rc"
-    case "${1:-}" in --projects|--sync-projects|--run-projects) exit "$project_rc" ;; esac
+    case "${1:-}" in --projects|--sync-projects|--run-projects|--test-projects) exit "$project_rc" ;; esac
     ;;
 esac
 AUTH_FALLBACK_USED=0

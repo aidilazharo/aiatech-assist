@@ -27,14 +27,14 @@ Stop scheduled runs, replace the home launcher with the current source copy, mov
 
 ## Sibling project checkouts
 
-The launcher manages nested checkouts `~/esports/esports`, `~/phd/phd`, and `~/schoolday/schoolday` on the corresponding `aidilazharo` repositories' main branches. Each project runner is `scripts/server-runner.sh` inside its own checkout. A legacy flat checkout is reported and preserved, not overwritten or nested into automatically.
+The launcher manages nested checkouts `~/esports/esports`, `~/phd/phd`, and `~/schoolday/schoolday` on the corresponding `aidilazharo` repositories' main branches. A legacy flat checkout is reported and preserved, not overwritten or nested into automatically.
 
 - `~/run.sh --projects`: clone missing/empty nested folders and report status.
 - `~/run.sh --sync-projects`: also fast-forward clean main branches without local-only commits.
-- `~/run.sh --run-projects`: sync, validate and execute each project's tracked, unchanged runner from its own repository root.
-- `~/run.sh`: run all three projects sequentially, then the existing ATGV pipeline. Continue independent projects on failure and return nonzero when a project or ATGV fails.
-- `~/run.sh --health-only`: inspect projects without cloning or executing their runners.
+- `~/run.sh --test-projects` (or legacy `--run-projects`): sync and run finite tests only.
+- `~/run.sh`: sync and test the three projects, then execute the ATGV release pipeline even if a sibling test fails. Return nonzero if a project or ATGV fails.
+- `~/run.sh --health-only`: inspect projects without cloning or testing.
 
-A missing, untracked, modified, symlinked or invalid runner is not executed. No application runner is automatically replayed after an ambiguous failure: to opt into one credential retry, a project runner must report a remote authentication/permission error and exit 77 **before any build, deployment or publication side effects**. Git clone/fetch and read-only GitHub authentication checks may retry once on an explicit auth failure. Credential fallback is subprocess-scoped, not exported permanently to the launcher or unrelated projects. Local filesystem permission failures do not trigger token loading. The ATGV release pipeline is never automatically replayed. Separate redacted project runner transcripts and the central launcher transcript live in `~/logs/`.
+The scheduled launcher never executes sibling `scripts/server-runner.sh` files, which are foreground development web servers. Esports runs tracked PHP/JavaScript syntax checks, PHP regression tests and an SMS-transport check; PhD validates its static website and sitemap; Schoolday generates logos, installs project dependencies, runs web/API/signalling tests and builds the web/API. These are finite source checks, not native-device, live database, deployment or browser acceptance tests. Missing dependencies fail with a diagnostic; the launcher does not install operating-system packages or deploy applications.
 
-As of the launcher implementation, the three sibling repositories did not contain tracked `scripts/server-runner.sh` files on main. Add their project-specific runners before expecting successful scheduled execution. Do not substitute unrelated scripts or invent build/deployment policies.
+Each project test has a 30-minute deadline and does not inherit the launcher lock. Separate redacted `*-test-*.log` files and the central launcher transcript live in `~/logs/`. Only Git clone/fetch and read-only GitHub authentication checks may retry with protected dotenv credentials after an explicit remote authentication failure; sibling tests receive no configured GitHub/Atlassian tokens and are never automatically replayed. Local changes and non-main branches are preserved. The ATGV release pipeline is never automatically replayed.
