@@ -11,8 +11,8 @@
 # Success: save verified packages locally and publish immutable GitHub releases from this script only.
 # Failure: one Codex repair, push verified source only, then exit. Keep the script outside both checkouts.
 # Routine same-base revisions skip full regression suites; design, package and identity checks remain mandatory.
-# Attempt the full Extension and Library regression gates at most once per Malaysian calendar day, including weekends.
-# A failed or interrupted daily attempt permits verified local packaging only until the next successful daily test.
+# Start full Extension and Library regression at 01:00 Malaysia time daily; retry until both pass.
+# A failed or interrupted daily attempt permits verified local packaging only until successful daily validation.
 # Advance the base only on an eligible weekday after that day's full tests pass.
 # A failed full test blocks the increment; verified issue repairs still require regression evidence.
 # Never stash or force-push.
@@ -201,7 +201,7 @@ with tempfile.TemporaryDirectory() as folder:
     def no_version_change():
         assert not any(e[:2]==('node','scripts/set-version.js') for e in events)
         assert not any(e[:2]==('git','push') for e in events)
-    for field,value in [('weekday',5),('weekday',6),('marker',True),('changed',False),('tags',False)]:
+    for field,value in [('weekday',5),('weekday',6),('marker',True),('tags',False)]:
         events.clear();original=scenario[field];scenario[field]=value
         assert advance(source_sha,fake_test)==source_sha
         assert ('FULL_TEST',) not in events
@@ -229,7 +229,10 @@ with tempfile.TemporaryDirectory() as folder:
     events.clear()
     assert advance(source_sha,fake_test)==new_sha
     assert events.index(('FULL_TEST',)) < events.index(('node','scripts/set-version.js')) < events.index(('git','push','origin','main'))
-print("Weekday version gate mocked scenarios: PASS")
+    events.clear();scenario['head']=source_sha;scenario['changed']=False
+    assert advance(source_sha,fake_test)==new_sha
+    assert events.index(('FULL_TEST',)) < events.index(('node','scripts/set-version.js'))
+print("Weekday version gate including unchanged source: PASS")
 # Exercise the daily gate independently of weekday, source and version changes.
 import os, stat
 daily_env = {'Path': Path, 'dt': dt, 'os': os, 'stat': stat}
@@ -239,17 +242,19 @@ with tempfile.TemporaryDirectory() as folder:
     marker = Path(folder)/'attempt'
     passed = Path(folder)/'passed'
     for day in ('2026-12-04','2026-12-05','2026-12-06','2026-12-07'):
-        assert daily_env['daily_full_due']('auto',day,marker,passed)
-        assert not daily_env['daily_full_due']('package',day,marker,passed)
-        assert not daily_env['daily_full_blocked'](day,marker,passed)
+        early=dt.datetime.fromisoformat(day+'T00:59:00+08:00')
+        due=dt.datetime.fromisoformat(day+'T01:00:00+08:00')
+        assert not daily_env['daily_full_due']('auto',early,passed)
+        assert daily_env['daily_full_due']('auto',due,passed)
+        assert not daily_env['daily_full_due']('package',due,passed)
         marker.write_text(day+'\n')
-        assert not daily_env['daily_full_due']('auto',day,marker,passed)
-        assert not daily_env['daily_full_due']('full',day,marker,passed)
+        assert daily_env['daily_full_due']('auto',due,passed)
+        assert daily_env['daily_full_due']('full',due,passed)
         assert daily_env['daily_full_blocked'](day,marker,passed)
+        assert daily_env['daily_full_blocked']((due.date()+dt.timedelta(days=1)).isoformat(),marker,passed)
         passed.write_text(day+'\n')
         assert not daily_env['daily_full_blocked'](day,marker,passed)
-        marker.unlink()
-        assert not daily_env['daily_full_due']('auto',day,marker,passed)
+        assert not daily_env['daily_full_due']('auto',due,passed)
 assert body.index("copy(published_checkpoint,BASE/'.atgv-last-published-sources')") < body.index('    post_release_issue_work(pkg, ext_source, lib_source)')
 assert 'return repair_user_issue(key, group, user_state, pkg, ext_source, lib_source)' in body
 assert 'VSIX_PRIORITY: optional issue investigations deferred' in body
@@ -991,8 +996,8 @@ def save_verified_extension(pkg, source, output, full_tests=False):
     return (output, checksum, archive, source_checksum), revision
 
 
-# Advance the base once per Malaysian weekday, only after a previously released
-# base has source changes. The marker is shared with the retired scheduled workflow.
+# Advance the base once per Malaysian weekday after full tests pass, even without source changes.
+# Preserve the existing verified-release baseline and duplicate-increment safeguards.
 def read_checkpoint(path):
     if path.is_symlink(): raise RuntimeError('Unsafe checkpoint symlink: '+str(path))
     if not path.exists(): return ''
@@ -1001,11 +1006,14 @@ def read_checkpoint(path):
         raise RuntimeError('Unsafe checkpoint: '+str(path))
     return path.read_text(encoding='utf-8').strip()
 
-def daily_full_due(mode, day, checkpoint, passed_checkpoint):
-    return mode!='package' and read_checkpoint(checkpoint)!=day and read_checkpoint(passed_checkpoint)!=day
+def daily_full_due(mode, now, passed_checkpoint):
+    return mode!='package' and now.hour>=1 and read_checkpoint(passed_checkpoint)!=now.date().isoformat()
 
 def daily_full_blocked(day, checkpoint, passed_checkpoint):
-    return read_checkpoint(checkpoint)==day and read_checkpoint(passed_checkpoint)!=day
+    # Keep an unresolved failed attempt held across midnight, including before 01:00.
+    attempt=read_checkpoint(checkpoint)
+    passed=read_checkpoint(passed_checkpoint)
+    return bool(attempt and attempt<=day and attempt>passed)
 
 def advance_weekday(source, before_increment):
     now=dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
@@ -1024,7 +1032,6 @@ def advance_weekday(source, before_increment):
     must('git','fetch','--no-tags','origin','refs/tags/'+base)
     if git('rev-parse','FETCH_HEAD^{commit}')!=previous: fail('Base release tag identity mismatch.')
     if capture('git','merge-base','--is-ancestor',previous,source,check=False).returncode: fail('Base release is not an ancestor of main.')
-    if not git('diff','--name-only',previous,source,'--','.',':(exclude)release',':(exclude)release/**'): return source
     # A tag alone is not a verified publication; require the full existing release.
     row=release_details(EXT,base)
     if row.get('isDraft') or row.get('isPrerelease') or not {'atgv-aiatech-assist-'+version+'.vsix','ATGV-AIATECH-Assist-v'+version+'-Source.zip','vsix.sha256','source.sha256'} <= {x.get('name') for x in row.get('assets',[]) if x.get('size',0)>0}:
@@ -1727,17 +1734,18 @@ try:
     failure_phase='preflight'
     pkg=preflight()
     log('PREFLIGHT_COMPLETE: both repositories ready for building')
-    test_day=dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date().isoformat()
+    test_now=dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+    test_day=test_now.date().isoformat()
     attempt_marker=BASE/'.atgv-last-full-test-attempt-day'
     passed_marker=BASE/'.atgv-last-full-test-day'
     local_marker=BASE/'.atgv-last-held-local-sources'
-    daily_full=daily_full_due(BUILD_MODE,test_day,attempt_marker,passed_marker)
+    daily_full=daily_full_due(BUILD_MODE,test_now,passed_marker)
     local_pair=test_day+' '+ext_source+' '+lib_source
-    if BUILD_MODE!='package' and daily_full_blocked(test_day,attempt_marker,passed_marker) and read_checkpoint(local_marker)==local_pair:
+    if BUILD_MODE!='package' and not daily_full and daily_full_blocked(test_day,attempt_marker,passed_marker) and read_checkpoint(local_marker)==local_pair:
         local_dir=REPO/'release'/'local'
         local_files=[local_dir/name for name in ('atgv-aiatech-assist-'+pkg['version']+'.vsix','ATGV-AIATECH-Assist-v'+pkg['version']+'-Source.zip','vsix.sha256','source.sha256')]
         if not local_dir.is_symlink() and all(p.is_file() and not p.is_symlink() and p.stat().st_size>0 for p in local_files):
-            log('DAILY_TEST_HOLD: local VSIX already generated for this source; publication held until next daily validation.')
+            log('DAILY_TEST_HOLD: local VSIX already generated; publication held until successful daily validation.')
             completed_release=True
             sys.exit(0)
     clean_generated()
@@ -1784,8 +1792,8 @@ try:
         failure_phase='version'
         log('FULL_TEST_PASSED: daily Extension and Library regression suites.')
     if daily_full:
-        # Reserve the calendar day under the release lock before starting tests.
-        # Failure or interruption must never cause a second scheduled full suite today.
+        # Record the attempt for diagnostics and publication safety, not as success.
+        # A failed/interrupted suite remains due on the next scheduled run.
         attempt_checkpoint=RUN/'full-test-attempt-day'
         attempt_checkpoint.write_text(test_day+'\n',encoding='utf-8')
         copy(attempt_checkpoint,attempt_marker)
@@ -1799,7 +1807,7 @@ try:
         copy(daily_checkpoint,BASE/'.atgv-last-full-test-day')
         log('DAILY_FULL_TEST_COMPLETE: '+test_day)
     else:
-        log('SKIP_FULL_TESTS: package-only or daily full-test attempt already recorded.')
+        log('SKIP_FULL_TESTS: package-only, before 01:00 Malaysia time, or daily full tests already passed.')
     version_advanced=ext_source!=before_source
     # A daily test on an already published pair does not create duplicate releases.
     if BUILD_MODE!='package' and read_checkpoint(BASE/'.atgv-last-published-sources')==ext_source+' '+lib_source:
