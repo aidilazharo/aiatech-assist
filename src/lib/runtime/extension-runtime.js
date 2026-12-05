@@ -527,6 +527,7 @@ async function recordStartupConnectionResults(result,{mode='check',elapsedMs=0}=
  // Persist a separate event for every endpoint, even when another service
  // fails. Generic error explanations come from startupConnectionFailure;
  // raw HTTP bodies, emails, headers and tokens never enter this log.
+ const fullyVerified=result?.success===true&&result.libraryReady!==false&&!(result.checks||[]).some(check=>['error','offline'].includes(check.state));
  for(const check of result?.checks||[]){
   let host='';
   try{host=new URL(String(check.url||'')).hostname;}catch{}
@@ -538,9 +539,9 @@ async function recordStartupConnectionResults(result,{mode='check',elapsedMs=0}=
  }
  await recordStartupDiagnostic({
   stage:'connection-result',tool:'Atlassian & GitHub',
-  status:result?.success?'verified':mode==='check'?'needs-attention':'not-saved',
+  status:fullyVerified?'verified':result?.success||mode==='check'?'needs-attention':'not-saved',
   durationMs:elapsedMs,
-  detail:result?.success?'All required connection checks completed; credentials are not logged.':
+  detail:fullyVerified?'All connection checks completed; active connection logs cleared. Credentials are not logged.':
    'One or more endpoints could not be verified. See the individual connection-check entries.'
  });
  await publishStartupConnectionDiagnostics();
@@ -9050,6 +9051,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         break;
       }
       case 'startupCheckConnections':{
+        // Only an explicit Rerun action may invoke the saved-credential test.
+        if(msg.force!==true)break;
         const started=Date.now();
         await recordStartupDiagnostic({stage:'connection-result',tool:'Jira, Confluence & GitHub',status:'started',detail:'Saved connection health check requested.'});
         try{
