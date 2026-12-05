@@ -334,9 +334,12 @@ except BlockingIOError:
     sys.exit(0)
 os.ftruncate(lock_fd, 0)
 os.write(lock_fd, (str(os.getpid())+'\n').encode())
-LOGROOT = BASE / 'logs'
+LOGROOT = (BASE.parent if BASE.name == 'extension-library' else BASE) / 'logs'
 if LOGROOT.is_symlink(): sys.exit('Unsafe logs directory symlink.')
 LOGROOT.mkdir(parents=True, exist_ok=True)
+if not LOGROOT.is_dir() or LOGROOT.stat().st_uid != os.getuid():
+    sys.exit('Unsafe logs directory owner or type.')
+LOGROOT.chmod(0o700)
 STATE = BASE / '.atgv-release-state.json'
 REPAIR_STATE = BASE / '.atgv-repair-state.json'
 USER_STATE = BASE / '.atgv-user-issue-state.json'

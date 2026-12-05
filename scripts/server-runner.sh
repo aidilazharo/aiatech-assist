@@ -150,14 +150,19 @@ fetch_script() {
     FETCHED_SCRIPT="$path"
 }
 export ATGV_SERVER_BASE="$BASE" ATGV_SERVER_REPO="$REPO" ATGV_SERVER_REVISION="$revision"
-[[ ! -L "$BASE/logs" ]] || fail 'Unsafe logs directory.'
-mkdir -p "$BASE/logs"
-[[ -O "$BASE/logs" ]] || fail 'Logs directory must be owned by the runner.'
+LOGROOT="$BASE/logs"
+if [[ "${BASE##*/}" == extension-library ]]; then LOGROOT="$(dirname -- "$BASE")/logs"; fi
+[[ ! -L "$LOGROOT" ]] || fail 'Unsafe logs directory.'
+mkdir -p -- "$LOGROOT"
+[[ -d "$LOGROOT" && -O "$LOGROOT" ]] || fail 'Logs directory must be owned by the runner.'
+chmod 700 -- "$LOGROOT"
+export ATGV_SERVER_LOG_ROOT="$LOGROOT"
+log "Central logs: $LOGROOT"
 # The pinned helper receives only allowlisted mode names.
 run_module() {
     local module="$1" session rc=0
     fetch_script "$module"
-    session=$(mktemp "$BASE/logs/server-$MODE-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX.log")
+    session=$(mktemp "$LOGROOT/server-$MODE-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX.log")
     # No connection secrets are inherited by local tests or filesystem cleanup.
     env -u GH_TOKEN -u GITHUB_TOKEN -u GITHUB_PAT -u GITHUB_USER_EMAIL -u ATLASSIAN_USER_EMAIL -u ATLASSIAN_API_TOKEN -u JIRA_API_TOKEN -u OPENAI_API_KEY -u CODEX_API_KEY -u GIT_CONFIG_COUNT -u GIT_CONFIG_KEY_0 -u GIT_CONFIG_VALUE_0 -u GIT_CONFIG_KEY_1 -u GIT_CONFIG_VALUE_1 bash "$FETCHED_SCRIPT" 2>&1 | tee "$session" || rc=$?
     printf '{"schema":1,"mode":"%s","revision":"%s","exit":%s,"log":"%s"}\n' "$MODE" "$revision" "$rc" "${session##*/}" > "$session.json"

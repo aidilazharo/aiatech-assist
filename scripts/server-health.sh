@@ -31,7 +31,7 @@ for repo in aiatech-assist tech-stacks-skills; do
     if [[ -f "$dir/package.json" ]]; then (cd "$dir" && npm ls --depth=0 >/dev/null 2>&1) && echo 'PASS npm dependencies' || { echo 'CHECK npm dependencies'; rc=1; }; fi
   else echo "MISSING repository: $repo"; rc=1; fi
 done
-for dir in "$BASE/node_modules" "$BASE/package.json" "$BASE/package-lock.json" "$BASE/aiatech-assist/dist" "$BASE/logs" "$HOME/node_modules" "$HOME/package.json" "$HOME/package-lock.json"; do
+for dir in "$BASE/node_modules" "$BASE/package.json" "$BASE/package-lock.json" "$BASE/aiatech-assist/dist" "${ATGV_SERVER_LOG_ROOT:?Run via run.sh}" "$HOME/node_modules" "$HOME/package.json" "$HOME/package-lock.json"; do
   if [[ -e "$dir" && ! -L "$dir" ]]; then du -sh -- "$dir" 2>/dev/null || true; fi
 done
 echo 'Cleanup candidates only: parent npm folders, old generated artifacts and logs. No deletion performed.'

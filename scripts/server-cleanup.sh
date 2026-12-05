@@ -8,7 +8,7 @@ base=pathlib.Path(sys.argv[1])
 home=base.parent
 if base.name!='extension-library' or home.resolve()!=pathlib.Path.home().resolve():
     sys.exit('Cleanup requires the extension-library directory immediately under the current home.')
-if base.is_symlink() or (base/'logs').is_symlink():
+if base.is_symlink() or (base/'logs').is_symlink() or (home/'logs').is_symlink():
     sys.exit('Unsafe cleanup destination.')
 # Preserve every moved file in a private, unique quarantine; never overwrite or delete.
 import tempfile
@@ -72,6 +72,28 @@ for repo in ('aiatech-assist','tech-stacks-skills'):
         if result.returncode==0 and not result.stdout.strip() and all(x.is_file() and not x.is_symlink() and x.suffix=='.log' for x in q.iterdir()):
             move(repo+'-test-logs',q)
         else:print('REVIEW repository test-logs:',repo)
+# Consolidate legacy regular ATGV log files with their issue receipts.
+# Preserve collisions, symlinks, unrelated files and old directories.
+legacy=base/'logs'
+central=home/'logs'
+if legacy.is_dir() and not legacy.is_symlink():
+    if central.is_symlink() or not central.is_dir() or central.stat().st_uid!=os.getuid():
+        sys.exit('Unsafe central log directory.')
+    valid=re.compile(r'(?:build-atgv-release-\d{8}-\d{6}-\d+-release|server-[A-Za-z0-9_-]+|run-[A-Za-z0-9_-]+)\.log')
+    for q in sorted(legacy.iterdir()):
+        if not valid.fullmatch(q.name):continue
+        pair=[q]
+        receipt=legacy/(q.name+'.json')
+        if receipt.exists() or receipt.is_symlink():pair.append(receipt)
+        if any(x.is_symlink() or not x.is_file() or x.stat().st_uid!=os.getuid() or (central/x.name).exists() or (central/x.name).is_symlink() for x in pair):
+            print('REVIEW legacy log collision or ownership:',q.name);continue
+        for x in pair:
+            target=central/x.name
+            x.rename(target)
+            moved.append({'source':str(x),'destination':str(target)})
+            manifest()
+            print('MOVED LOG:',x.name)
+    if any(legacy.iterdir()): print('REVIEW remaining legacy logs:',legacy)
 # Preserve the canonical launcher and both credential directories.
 if (base/'run.sh').exists():print('REVIEW legacy extension-library/run.sh; migrate cron to ~/run.sh before archiving.')
 if (base/'credentials').exists():print('REVIEW legacy extension-library/credentials; migrate to ~/credentials without overwriting.')

@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 BASE="${ATGV_SERVER_BASE:?Run via run.sh}"
-python3 - "$BASE/logs" <<'PY'
+python3 - "${ATGV_SERVER_LOG_ROOT:?Run via run.sh}" <<'PY'
 import hashlib,json,os,pathlib,re,subprocess,sys,tempfile
 root=pathlib.Path(sys.argv[1])
 repo='aidilazharo/aiatech-assist'
