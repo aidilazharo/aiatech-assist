@@ -35,3 +35,31 @@ test('required module maintenance is daily, bounded and does not perform broad s
  assert.doesNotMatch(fn,/apt-get\s+(?:upgrade|dist-upgrade|autoremove)|\bnpm update\b/);
  assert.ok(s.includes('project_rc=$module_rc'));
 });
+
+test('daily log cleanup keeps current-day, failed, incomplete and unknown logs', {skip:process.platform==='win32'},()=>{
+ const os=require('node:os');
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'atgv-log-cleanup-'));
+ try{
+  const old=new Date(Date.now()-3*86400000);
+  const put=(name,body,age=true)=>{const p=path.join(root,name);fs.writeFileSync(p,body);if(age)fs.utimesSync(p,old,old);return p;};
+  const current=put('run-20261205T000000Z-current.log','2026-12-05T00:00:00Z [ATGV launcher] Exit status: 0');
+  const good=put('run-20261201T000000Z-good.log','2026-12-01T00:00:00Z [ATGV launcher] Exit status: 0');
+  const failed=put('run-20261201T000000Z-failed.log','2026-12-01T00:00:00Z [ATGV launcher] Exit status: 1');
+  const today=put('run-20261205T000000Z-today.log','2026-12-05T00:00:00Z [ATGV launcher] Exit status: 0',false);
+  const pending=put('phd-test-20261201T000000Z-pending.log','phd: finite tests completed successfully.');
+  const project=put('phd-test-20261201T000000Z-good.log','phd: test exit status: 0');
+  const unknown=put('custom.log','keep');
+  const build=put('build-atgv-release-20261201-000000-123-release.log','success');
+  const receipt=put(path.basename(build)+'.json',JSON.stringify({schema:1,log:path.basename(build),exit:0}));
+  const linked=put('build-atgv-release-20261201-000000-456-release.log','failure');
+  const linkedReceipt=put(path.basename(linked)+'.json',JSON.stringify({schema:1,log:path.basename(linked),exit:1,issue:42}));
+  const link=path.join(root,'run-20261201T000000Z-link.log');fs.symlinkSync(good,link);
+  const python=s.split("<<'DAILY_LOG_CLEANUP'")[1].split('\n').slice(1).join('\n').split('\nDAILY_LOG_CLEANUP')[0];
+  const result=cp.spawnSync('python3',['-',root,current],{input:python,encoding:'utf8'});
+  assert.equal(result.status,0,result.stderr||String(result.error||''));
+  for(const p of [good,project,build])assert.equal(fs.existsSync(p),false,p);
+  for(const p of [current,failed,today,pending,unknown,receipt,linked,linkedReceipt])assert.ok(fs.existsSync(p),p);
+  assert.ok(fs.lstatSync(link).isSymbolicLink());
+  assert.match(result.stdout,/deleted=3/);
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});

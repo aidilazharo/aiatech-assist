@@ -45,6 +45,7 @@ usage(){ cat <<'EOF'
 Usage: ~/run.sh [MODE]
   (none)          Sync and test sibling projects, then ATGV release pipeline
   --update-modules Refresh required build tools only (force daily maintenance)
+  --clean-logs     Delete eligible completed logs from previous Malaysian days
   --test-projects Sync and test the three sibling projects only (no servers)
   --run-projects  Compatibility alias for --test-projects
   --projects      Check/clone esports, phd and schoolday; report remote status
@@ -60,7 +61,7 @@ Usage: ~/run.sh [MODE]
   --help          Show this menu
 EOF
 }
-case "${1:-}" in ''|--projects|--sync-projects|--run-projects|--test-projects|--update-modules|--check|--health-only|--build-full|--build-package|--headless|--br-upload|--issues|--cleanup) ;; --help|-h) usage; exit 0 ;; *) usage >&2; exit 2 ;; esac
+case "${1:-}" in ''|--projects|--sync-projects|--run-projects|--test-projects|--update-modules|--clean-logs|--check|--health-only|--build-full|--build-package|--headless|--br-upload|--issues|--cleanup) ;; --help|-h) usage; exit 0 ;; *) usage >&2; exit 2 ;; esac
 [[ $# -le 1 ]] || fail 'Unexpected arguments.'
 for tool in git flock mktemp chmod mv bash stat python3 date mkdir timeout find; do command -v "$tool" >/dev/null || fail "Missing command: $tool"; done
 [[ ! -L "$LOGROOT" ]] || fail 'Unsafe logs directory symlink.'
@@ -77,6 +78,95 @@ launch_log "Session log: $LAUNCH_LOG"
 [[ ! -L "$LOCK" && ( ! -e "$LOCK" || ( -f "$LOCK" && -O "$LOCK" ) ) ]] || fail 'Unsafe launcher lock.'
 exec 9>>"$LOCK"
 if ! flock -n 9; then launch_log 'Already running; skipped.'; exit 0; fi
+# Delete only recognized, completed, successful logs from earlier MYT days.
+# The current session, failed/incomplete runs and issue receipts remain intact.
+clean_daily_logs(){
+  local force="$1" day marker stamp
+  day=$(TZ=Asia/Kuala_Lumpur date +%F)
+  marker="$BASE/.atgv-logs-cleaned-day"
+  [[ ! -L "$marker" && ( ! -e "$marker" || ( -f "$marker" && -O "$marker" ) ) ]] || { launch_log 'ERROR: unsafe log cleanup marker.'; return 1; }
+  if [[ "$force" != 1 && -f "$marker" && "$(cat "$marker")" == "$day" ]]; then return 0; fi
+  launch_log "===== DAILY LOG CLEANUP ($day MYT) ====="
+  if ! python3 - "$LOGROOT" "$LAUNCH_LOG" <<'DAILY_LOG_CLEANUP' | log_stream
+import datetime as dt
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+
+root, current = map(Path, sys.argv[1:])
+tz = dt.timezone(dt.timedelta(hours=8))
+today = dt.datetime.now(tz).date()
+launcher = re.compile(r'run-\d{8}T\d{6}Z-[A-Za-z0-9]+\.log')
+project = re.compile(r'(?:esports|phd|schoolday)-test-\d{8}T\d{6}Z-[A-Za-z0-9]+\.log')
+receipt_log = re.compile(r'(?:server-(?:full|package|headless|br|auto)-\d{8}T\d{6}Z-[A-Za-z0-9]+\.log|build-atgv-release-\d{8}-\d{6}-\d+-release\.log)')
+
+def owned_regular(path):
+    st = path.lstat()
+    return st if stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() and st.st_nlink == 1 else None
+
+def final_line(path, size):
+    with path.open('rb') as f:
+        f.seek(max(0, size - 8192))
+        lines = f.read().decode('utf-8', errors='replace').splitlines()
+    return next((line for line in reversed(lines) if line.strip()), '')
+
+removed = retained = errors = 0
+saved_bytes = 0
+for path in sorted(root.iterdir()):
+    if path == current or not (launcher.fullmatch(path.name) or project.fullmatch(path.name) or receipt_log.fullmatch(path.name)):
+        continue
+    try:
+        st = owned_regular(path)
+        if st is None or dt.datetime.fromtimestamp(st.st_mtime, tz).date() >= today:
+            continue
+        receipt = path.with_name(path.name + '.json')
+        if receipt.exists() or receipt.is_symlink():
+            meta = owned_regular(receipt)
+            if meta is None or meta.st_size > 65536:
+                retained += 1
+                continue
+            info = json.loads(receipt.read_text(encoding='utf-8'))
+            success = (info.get('schema') == 1 and info.get('log') == path.name
+                       and type(info.get('exit')) is int and info['exit'] == 0
+                       and not info.get('issue'))
+        elif launcher.fullmatch(path.name):
+            success = bool(re.fullmatch(r'\S+ \[ATGV launcher\] Exit status: 0', final_line(path, st.st_size)))
+        elif project.fullmatch(path.name):
+            name = path.name.split('-', 1)[0]
+            success = final_line(path, st.st_size) == name + ': test exit status: 0'
+        else:
+            success = False
+        if not success:
+            retained += 1
+            continue
+        # Do not remove files changed since inspection.
+        latest = owned_regular(path)
+        if latest is None or (latest.st_ino, latest.st_mtime_ns, latest.st_size) != (st.st_ino, st.st_mtime_ns, st.st_size):
+            retained += 1
+            continue
+        path.unlink()
+        removed += 1
+        saved_bytes += st.st_size
+        print('Deleted completed log: ' + path.name)
+    except (OSError, ValueError, AttributeError):
+        errors += 1
+        print('WARNING: log cleanup deferred for ' + path.name)
+print(f'Daily log cleanup: deleted={removed}, bytes_reclaimed={saved_bytes}, retained={retained}, errors={errors}')
+sys.exit(1 if errors else 0)
+DAILY_LOG_CLEANUP
+  then return 1; fi
+  stamp=$(mktemp "$BASE/.atgv-logs-cleaned-day.XXXXXXXX") || return 1
+  printf '%s\n' "$day" > "$stamp" && mv -fT -- "$stamp" "$marker" || { rm -f -- "$stamp"; return 1; }
+}
+case "${1:-}" in
+  --clean-logs) clean_daily_logs 1; exit $? ;;
+  ''|--build-full|--build-package|--test-projects|--run-projects)
+    clean_daily_logs 0 || launch_log 'WARNING: daily log cleanup incomplete; continuing.'
+    ;;
+esac
 # Daily, narrowly scoped maintenance under the launcher lock. Never upgrade
 # the whole OS or mutate project manifests/lockfiles. A failure is visible but
 # must not prevent independent source tests or the ATGV release pipeline.
@@ -289,6 +379,7 @@ esac
 echo "$name: finite tests completed successfully."
 PROJECT_TESTS
   if (( rc == 124 || rc == 137 )); then launch_log "$name: test deadline exceeded; continue independent work."; fi
+  printf '%s: test exit status: %s\n' "$name" "$rc" >> "$output" || { launch_log "$name: ERROR writing test completion marker."; return 1; }
   launch_log "$name: test exit status: $rc"
   return "$rc"
 }
