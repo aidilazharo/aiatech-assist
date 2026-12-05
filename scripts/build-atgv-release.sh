@@ -1725,6 +1725,10 @@ try:
     clean_legacy_packages()
     log('SUCCESS: both packages verified and GitHub releases published by shell script. Test mode: '+('full before version increment' if version_advanced else 'full; base version unchanged' if BUILD_MODE=='full' else 'package-only; regression suites skipped'))
     if REPAIR_STATE.is_file() and not REPAIR_STATE.is_symlink(): REPAIR_STATE.unlink()
+    # Durable no-change gate: only write after both releases have been published.
+    published_checkpoint=RUN/'published-sources'
+    published_checkpoint.write_text(ext_source+' '+lib_source+'\n',encoding='utf-8')
+    copy(published_checkpoint,BASE/'.atgv-last-published-sources')
     completed_release=True
     # Retain diagnostic evidence until linked issue resolution.
     sys.exit(0)

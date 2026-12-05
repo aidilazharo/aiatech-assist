@@ -76,3 +76,16 @@ test('all scheduled subprocesses inherit the central log root before maintenance
  assert.ok(s.includes('if ! flock -n 7; then'));
  assert.ok(s.includes('os.link(p, dest, follow_symlinks=False)'));
 });
+
+test('scheduled no-change gate uses successful source checkpoints and bypasses heavy work',()=>{
+ assert.ok(s.includes('NO NEW CODE; tests already passed'));
+ assert.ok(s.includes('run_project "$name" "$dir" || return $?'));
+ assert.ok(s.indexOf('run_project "$name" "$dir" || return $?')<s.indexOf('successful test checkpoint saved'));
+ assert.ok(s.includes('if [[ -z "$LAUNCH_MODE" && -f "$marker"'));
+ assert.ok(s.includes('lib_revision=$(printf'));
+ assert.ok(s.includes('== "$revision $lib_revision"'));
+ assert.ok(s.indexOf('No build, tests or AI repair started.')<s.indexOf('Runner updated from $revision'));
+ const builder=fs.readFileSync(path.join(__dirname,'../scripts/build-atgv-release.sh'),'utf8');
+ assert.ok(builder.indexOf("publish_verified_release(LIB_REPO,LIB,'library',lib_source")<builder.indexOf("copy(published_checkpoint,BASE/'.atgv-last-published-sources')"));
+ assert.ok(s.includes('ensure_modules_for_work'));
+});

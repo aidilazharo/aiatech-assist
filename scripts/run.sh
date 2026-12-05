@@ -11,6 +11,7 @@ LOCK="$BASE/.atgv-launcher.lock"
 TARGET="$BASE/server-runner.sh"
 LOGROOT="$LAUNCH_HOME/logs"
 LAUNCH_LOG=''
+LAUNCH_MODE="${1:-}"
 tmp=''
 launch_log(){
   local line
@@ -43,7 +44,7 @@ with open(sys.argv[1],"a",encoding="utf-8") as log:
 }
 usage(){ cat <<'EOF'
 Usage: ~/run.sh [MODE]
-  (none)          Sync and test sibling projects, then ATGV release pipeline
+  (none)          Check main revisions; test/build only new or unverified source
   --update-modules Refresh required build tools only (force daily maintenance)
   --clean-logs     Delete eligible completed logs from previous Malaysian days
   --consolidate-logs Move recognized legacy logs into the central log directory
@@ -359,12 +360,18 @@ maintain_modules(){
   return "$rc"
 }
 module_rc=0
-case "${1:-}" in
-  --update-modules) maintain_modules 1 || module_rc=$?; exit "$module_rc" ;;
-  ''|--build-full|--build-package|--run-projects|--test-projects)
-    maintain_modules 0 || { module_rc=$?; launch_log 'WARNING: module maintenance incomplete; continue independent tests/build with available tools.'; }
-    ;;
-esac
+modules_checked=0
+# Defer expensive tool maintenance until there is real work (or explicit request).
+ensure_modules_for_work(){
+  if (( modules_checked )); then return 0; fi
+  modules_checked=1
+  maintain_modules 0 || { module_rc=$?; launch_log 'WARNING: module maintenance incomplete; continue independent tests/build with available tools.'; }
+}
+managed_tools="$BASE/managed-build-tools"
+if [[ -d "$managed_tools" && ! -L "$managed_tools" && -O "$managed_tools" && -f "$managed_tools/.atgv-managed" && ! -L "$managed_tools/.atgv-managed" ]]; then
+  export PATH="$managed_tools/node_modules/.bin:$PATH"
+fi
+if [[ "$LAUNCH_MODE" == --update-modules ]]; then maintain_modules 1 || module_rc=$?; exit "$module_rc"; fi
 # Load dotenv only within a retry subprocess after a remote authentication error.
 load_credentials(){
   local cred="$LAUNCH_HOME/credentials/.env" line key value
@@ -483,7 +490,7 @@ PROJECT_TESTS
 }
 check_project(){
   local name="$1" action="$2" parent="$LAUNCH_HOME/$1" dir="$LAUNCH_HOME/$1/$1" url="https://github.com/aidilazharo/$1.git"
-  local origin root dirty branch counts ahead behind
+  local origin root dirty branch counts ahead behind source marker stamp
   AUTH_FALLBACK_USED=0
   launch_log "===== Project: $name ($dir) ====="
   if [[ -L "$parent" || ( -e "$parent" && ( ! -d "$parent" || ! -O "$parent" ) ) ]]; then
@@ -533,7 +540,22 @@ check_project(){
     fi
     [[ "$(project_git -C "$dir" rev-parse HEAD)" == "$(project_git -C "$dir" rev-parse refs/remotes/origin/main)" ]] || return 1
     launch_log "$name: synchronized main at $(project_git -C "$dir" rev-parse --short HEAD)."
-    if [[ "$action" == run ]]; then run_project "$name" "$dir" || return $?; fi
+    if [[ "$action" == run ]]; then
+      source=$(project_git -C "$dir" rev-parse HEAD) || return 1
+      [[ "$source" =~ ^[a-f0-9]{40}$ ]] || return 1
+      marker="$BASE/.atgv-project-$name-tested"
+      [[ ! -L "$marker" && ( ! -e "$marker" || ( -f "$marker" && -O "$marker" ) ) ]] || { launch_log "$name: ERROR unsafe test checkpoint."; return 1; }
+      if [[ -z "$LAUNCH_MODE" && -f "$marker" && "$(cat "$marker")" == "$source" ]]; then
+        launch_log "$name: NO NEW CODE; tests already passed for $source; skipped."
+        return 0
+      fi
+      ensure_modules_for_work
+      run_project "$name" "$dir" || return $?
+      [[ "$(project_git -C "$dir" rev-parse HEAD)" == "$source" && -z "$(project_git -C "$dir" status --porcelain --untracked-files=normal)" ]] || { launch_log "$name: ERROR checkout changed during tests; checkpoint not saved."; return 1; }
+      stamp=$(mktemp "$BASE/.atgv-project-$name.XXXXXXXX") || return 1
+      printf '%s\n' "$source" > "$stamp" && mv -fT -- "$stamp" "$marker" || { rm -f -- "$stamp"; return 1; }
+      launch_log "$name: successful test checkpoint saved for $source."
+    fi
   elif [[ "$behind" != 0 ]]; then
     launch_log "$name: remote updates available; use --sync-projects to apply safely."
   fi
@@ -547,6 +569,7 @@ case "${1:-}" in
     for name in esports phd schoolday; do
       check_project "$name" "$action" || project_rc=1
     done
+    if (( module_rc != 0 )); then project_rc=1; fi
     launch_log "Project checks exit status: $project_rc"
     case "${1:-}" in --projects|--sync-projects|--run-projects|--test-projects) exit "$project_rc" ;; esac
     ;;
@@ -561,6 +584,24 @@ case "$origin" in https://github.com/aidilazharo/aiatech-assist|https://github.c
 auth_retry project_git -C "$REPO" fetch --no-tags https://github.com/aidilazharo/aiatech-assist.git '+refs/heads/main:refs/remotes/origin/main' || fail 'Fetch failed; existing runner preserved, not executed.'
 revision="$(git -C "$REPO" rev-parse --verify 'refs/remotes/origin/main^{commit}')" || fail 'Cannot resolve trusted main.'
 [[ "$revision" =~ ^[a-f0-9]{40}$ ]] || fail 'Invalid revision.'
+# A successful release records both exact source revisions (after any version
+# increment). No build, test, AI repair or optional pipeline on unchanged code.
+if [[ -z "$LAUNCH_MODE" ]]; then
+  released_pair="$BASE/.atgv-last-published-sources"
+  [[ ! -L "$released_pair" && ( ! -e "$released_pair" || ( -f "$released_pair" && -O "$released_pair" ) ) ]] || fail 'Unsafe release checkpoint.'
+  if [[ -f "$released_pair" ]]; then
+    lib_remote=$(auth_retry project_git ls-remote --exit-code https://github.com/aidilazharo/tech-stacks-skills.git refs/heads/main) || fail 'Cannot check library main; no build started.'
+    lib_revision=$(printf '%s\n' "$lib_remote" | awk '$2=="refs/heads/main" && NF==2 {print $1}')
+    [[ "$lib_revision" =~ ^[a-f0-9]{40}$ ]] || fail 'Invalid library main revision.'
+    if [[ "$(cat "$released_pair")" == "$revision $lib_revision" ]]; then
+      launch_log 'ATGV Extension and Library: NO NEW CODE; both sources already published. No build, tests or AI repair started.'
+      exit "$project_rc"
+    fi
+  fi
+fi
+case "$LAUNCH_MODE" in
+  ''|--build-full|--build-package) ensure_modules_for_work; if (( module_rc != 0 )); then project_rc=1; fi ;;
+esac
 entry="$(git -C "$REPO" ls-tree "$revision" -- scripts/server-runner.sh)" || fail 'Cannot inspect runner.'
 [[ "$entry" =~ ^100(644|755)[[:space:]]blob[[:space:]] ]] || fail 'Runner is not a tracked regular file.'
 tmp="$(mktemp "$BASE/.atgv-runner.XXXXXXXX.sh")" || fail 'Cannot create temporary runner.'
