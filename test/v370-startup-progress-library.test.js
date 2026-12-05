@@ -31,10 +31,12 @@ test('start wizard must show connection screen, all stack checks, and a real pro
  assert.match(runtime,/startupSessionProceedApproved=false/);
  assert.doesNotMatch(runtime,/if\(startupIsComplete\(\)\)await finishManualProjectDiscovery\(sequence\)/);
  assert.match(html,/id="startupConnectionForm"/);
- for(const id of ['startupScanToolTrack','startupScanToolFill','startupStackGrid','gateOpenTrack','gateOpenFill','gateOpenPercent'])assert.ok(html.includes('id="'+id+'"'),id+' missing');
+ for(const id of ['startupScanToolTrack','startupScanToolFill','startupStackGrid','atgvHeaderSync','atgvHeaderSyncFill','atgvHeaderOpeningStatus','projectOpeningView'])assert.ok(html.includes('id="'+id+'"'),id+' missing');
  assert.match(js,/function renderStartupScanPlaceholders\(/);
  assert.match(js,/function startupScanPercent\(/);
  assert.match(js,/function gateOpeningPercent\(/);
+ assert.doesNotMatch(html,/id="gateProgress"/);
+ assert.match(js,/function showProjectOpeningShell\(/);
  assert.match(runtime,/startupReadiness\.check\(\{onProgress:/);
  for(const stage of ['connectionsVerified','workspaceReady','workspace'])assert.ok(runtime.includes("openingProgress('"+stage+"'"),stage+' missing');
 });

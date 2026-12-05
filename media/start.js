@@ -773,7 +773,9 @@ function setView(next){
 }
 function cell(row,text){const el=document.createElement('td');el.textContent=text;row.append(el);}
 function showGate(){
-  workspaceOpened=false;gateBusy=false;document.body.classList.add('gate-mode');
+  workspaceOpened=false;gateBusy=false;finishProjectOpeningShell();
+  if(renderHeaderSync.opening){renderHeaderSync.opening=null;renderHeaderSync(null);}
+  document.body.classList.add('gate-mode');
   setView('gate');
   // The initial HTML must never be an empty branded shell. Keep the first
   // prerequisites panel visible even before the host returns startup state.
@@ -788,18 +790,33 @@ function showGate(){
   }
   renderGate();
 }
+function showProjectOpeningShell(){
+ if(workspaceOpened)return;
+ document.body.classList.remove('gate-mode');
+ document.body.classList.add('project-opening-mode');
+ const sidebar=$('atgvWorkspaceSidebar'),content=$('contentPane');
+ if(sidebar)sidebar.inert=true;if(content)content.inert=true;
+ if(view!=='projectOpening')setView('projectOpening');
+}
+function finishProjectOpeningShell(){
+ document.body.classList.remove('project-opening-mode');
+ const sidebar=$('atgvWorkspaceSidebar'),content=$('contentPane');
+ if(sidebar)sidebar.inert=false;if(content)content.inert=false;
+}
 function gateOpeningPercent(percent,message){
  const value=Math.max(0,Math.min(100,Number(percent)||0));
- $('gateOpenFill').style.width=value+'%';
- $('gateOpenPercent').textContent=value+'%';
- $('gateOpenTrack').setAttribute('aria-valuenow',String(value));
- $('gateOpenTrack').setAttribute('aria-valuetext',String(message||'Opening project'));
- $('gateProgressText').textContent=message||'Opening project…';
+ renderHeaderSync.opening={percent:value,label:message||'Opening project…'};
+ if(gateBusy&&!workspaceOpened)showProjectOpeningShell();
+ renderHeaderSync(renderHeaderSync.latest);
 }
+function finishProjectOpeningProgress(){
+ renderHeaderSync.opening=null;
+ const label=$('atgvHeaderOpeningStatus');if(label){label.textContent='';label.hidden=true;}
+}
+
 function launchFromGate(selection={}){
   if(gateBusy||gateDeletePending)return;
   gateError='';gateOfflineAvailable=false;gateBusy=true;
-  $('gateProgress').classList.remove('hidden');
   gateOpeningPercent(5,'Selecting project…');
   renderGate();
   send('openingAuto',selection);
@@ -817,8 +834,7 @@ function startupAtlassianAccessVerified(){
 function renderGate(){
   // Project row actions already launch the complete opening sequence.
   $('gateFinder').classList.toggle('hidden',startupSetupRequired);
-  $('gateProgress').classList.toggle('hidden',!gateBusy);
-  $('gateOpeningError').textContent=gateError;
+   $('gateOpeningError').textContent=gateError;
   $('gateOpeningError').classList.toggle('hidden',!gateError);
   $('gateRecovery').classList.toggle('hidden',!gateOfflineAvailable);
   $('gateOffline').disabled=gateBusy;
@@ -1290,12 +1306,12 @@ function updateState(msg){
     else renderTechStacks();
   }
   if(opening.phase==='open'&&!startupReturnToConnections){
-    if(!workspaceOpened){workspaceOpened=true;gateBusy=false;gateError='';document.body.classList.remove('gate-mode');renderSidebarRole();navigate('sdlc-roles');}
+    if(!workspaceOpened){workspaceOpened=true;gateBusy=false;gateError='';finishProjectOpeningShell();document.body.classList.remove('gate-mode');renderSidebarRole();navigate('sdlc-roles');}
     if(restoreLibraryAfterVendorSync&&workspaceOpened){restoreLibraryAfterVendorSync=false;if(canUseLibraryStudio())navigate('library');}
   }else if(view!=='settings'&&view!=='project'){
     // Do not reset gateBusy on every background dashboard update. A refresh
     // can arrive between click and Jira/Confluence verification.
-    if(gateBusy){document.body.classList.add('gate-mode');renderGate();}
+    if(gateBusy){showProjectOpeningShell();renderGate();}
     else showGate();
   }
   else if(!workspaceOpened)document.body.classList.add('gate-mode');
@@ -1351,6 +1367,7 @@ function syncSdlcWorkspaceShell(next){
  }
 }
 function navigate(destination){
+  if(gateBusy&&!workspaceOpened)return;
   const projectId=arguments[1]||'';
   if(roleSettingsDirty&&view==='project'&&destination!=='settings'&&destination!=='project-settings'&&destination!=='tech'){status('Save project role settings before leaving Project Settings.',true);return;}
   if(view==='discovery'&&discoveryDirty){status('Save your discovery answers before leaving this screen.',true);return;}
@@ -5637,6 +5654,16 @@ window.addEventListener('message',({data})=>{
 });
 function renderHeaderSync(value){
  const track=$('atgvHeaderSync'),fill=$('atgvHeaderSyncFill');if(!track||!fill)return;
+ renderHeaderSync.latest=value;
+ const openingProgress=renderHeaderSync.opening,openingLabel=$('atgvHeaderOpeningStatus');
+ if(openingProgress){
+  const {percent,label}=openingProgress;
+  fill.style.width=percent+'%';track.setAttribute('aria-label','Project opening progress');track.setAttribute('aria-valuenow',String(percent));track.setAttribute('aria-valuetext',label+' · '+percent+'%');track.title=label+' · '+percent+'%';track.dataset.phase='opening';
+  if(openingLabel){openingLabel.hidden=false;openingLabel.textContent=label+' '+percent+'%';}
+  return;
+ }
+ if(openingLabel){openingLabel.hidden=true;openingLabel.textContent='';}
+ track.setAttribute('aria-label','Jira and Confluence synchronization');
  const state=value&&value.projectId===activeId?value:null;
  const providers=['Jira','Confluence'];
  const done=state&&state.phase!=='offline'?providers.filter(name=>Object.prototype.hasOwnProperty.call(state.results||{},name)&&!Object.prototype.hasOwnProperty.call(state.errors||{},name)).length:0;
@@ -9456,14 +9483,18 @@ window.addEventListener('message',event=>{
   }
   if(m.type==='startupScan')renderWorkspaceSearch(m);
   if(m.type==='openingStart'){gateError='';gateOfflineAvailable=false;spaces=[];jiraProjects=[];settingsSearchId=null;$('gateSearchMessage').textContent='';showGate();status('');}
-  if(m.type==='openingProgress'){gateOpeningPercent(m.percent,m.message);$('gateProgress').classList.toggle('hidden',m.stage==='done');}
+  if(m.type==='openingProgress'){
+    if(m.stage!=='done'&&!workspaceOpened)gateBusy=true;
+    gateOpeningPercent(m.percent,m.message);
+    if(m.stage==='done'){gateBusy=false;finishProjectOpeningProgress();}
+  }
   if(m.type==='localProjectDeleteResult'){
     if(gateDeletePending===m.projectId)gateDeletePending='';
     if(m.deleted){projects=projects.filter(p=>p.id!==m.projectId);recentIds=recentIds.filter(id=>id!==m.projectId);}
     gateError=m.failed?String(m.message||'Could not delete local project.'):'';
     renderGate();if(m.message&&!m.failed)status(m.message);
   }
-  if(m.type==='openingError'){gateBusy=false;gateError=m.message||'Could not open project.';gateOfflineAvailable=!!m.canOffline;gateOpeningPercent(0,'Project opening failed: '+gateError);renderGate();}
+  if(m.type==='openingError'){gateError=m.message||'Could not open project.';gateOfflineAvailable=!!m.canOffline;finishProjectOpeningProgress();renderHeaderSync(null);showGate();}
   if(m.type==='navigationRefreshState'&&m.projectId===activeId&&m.requestId===navigationRefreshRequestId){
     if(m.mapping?.running){
       mappingRunPhase=String(m.mapping.phase||'preparing');
@@ -9492,7 +9523,7 @@ window.addEventListener('message',event=>{
     if(m.error&&baBusyTask==='jiraFixLink')for(const button of document.querySelectorAll('.jira-link-repair-action'))button.disabled=false;
     if(m.error||baBusyTask==='resolveProposals'||baBusyTask==='review'||baBusyTask==='generate'||baBusyTask==='skipReview'||baBusyTask==='approveBR'||baBusyTask==='jiraRetire'||baBusyTask==='jiraPreview'||baBusyTask==='jiraApprove'||baBusyTask==='jiraSync'){baBusy('',null);if(brEditorSaving){brEditorSaving=false;updateBREditorActions();}brApprovePending=false;pendingUploadAfterClaim=false;}
     if(m.error&&brEditing)$('brEditError').textContent=m.message||'Business Requirements draft save failed.';
-    if(m.error){if(['review','generate','jiraPreview','jiraApprove','jiraSync'].includes(baBusyTask))stageProgress(baBusyTask,'Failed: '+(m.message||'Operation failed'),0);$('gateProgress').classList.add('hidden');if($('settingsSpaceMessage').textContent==='Searching…')$('settingsSpaceMessage').textContent=m.message||'Search failed';}
+    if(m.error){if(['review','generate','jiraPreview','jiraApprove','jiraSync'].includes(baBusyTask))stageProgress(baBusyTask,'Failed: '+(m.message||'Operation failed'),0);if(gateBusy&&!workspaceOpened){finishProjectOpeningProgress();renderHeaderSync(null);}if($('settingsSpaceMessage').textContent==='Searching…')$('settingsSpaceMessage').textContent=m.message||'Search failed';}
     if(m.error&&roleSettingsDirty){$('saveRoleSettings').disabled=false;$('roleSettingsStatus').textContent=m.message||'Save failed';}if(m.error&&!$('customRoleEditor').classList.contains('hidden')){$('saveCustomRole').disabled=false;$('deleteCustomRole').disabled=false;$('customRoleStatus').textContent=m.message||'Save failed';}if(m.error&&view==='work'){handoffOwnerBusy=null;renderHandoffs();}
     if(m.error&&roleTimelineDirty){$('roleTimelineSave').disabled=false;$('roleTimelineStatus').textContent=m.message||'Save failed';$('timelineModalStatus').textContent=m.message||'Save failed';}
     if(m.error&&bulkTimelineSaving){bulkTimelineSaving=false;$('bulkTimelineSave').disabled=false;$('bulkTimelineStatus').textContent=m.message||'Save failed. Reload Planning and retry.';}
@@ -9501,7 +9532,7 @@ window.addEventListener('message',event=>{
     if(m.error&&designBusy){designBatchPending=false;if(designBusyKind){const current=designProcessState[designBusyKind];setDesignProcess(designBusyKind,current?.percent||0,'Failed: '+(m.message||'Design generation failed.'),'error');}designBusy=false;designBusyKind='';renderDesignCards();$('designStatus').textContent='';}if(m.error){$('designSaveDraft').disabled=false;}
     if(m.error&&view==='knowledge'){$('knowledgeSync').disabled=!activeId;$('knowledgeSyncStatus').textContent=m.message||'Knowledge synchronization failed.';}
     if(m.error&&view==='landing'){$('overviewKnowledgeStatus').textContent=m.message||'Project knowledge request failed.';$('overviewKnowledgeSync').disabled=!activeId;}
-    if(m.error&&sourceRemoving){sourceRemoving=false;renderSourceDocuments();}status(m.message,!!m.error);if(m.error&&view==='discovery'&&discoveryDirty){discoveryAutosaving=false;discoveryAutosaveSnapshot=null;$('discoverySave').disabled=!baCanEdit('ba-discovery');$('baDiscoverySaveStatus').textContent='Save not completed: '+String(m.message||'Unknown error').slice(0,250)+' · Retry manually';}if(m.error&&view==='documentEditor'&&docDirty){docSaving=false;$('docSave').disabled=false;$('docEditorStatus').textContent=m.message;}if(m.error&&gateBusy){gateBusy=false;gateError=m.message;renderGate();}}
+    if(m.error&&sourceRemoving){sourceRemoving=false;renderSourceDocuments();}status(m.message,!!m.error);if(m.error&&view==='discovery'&&discoveryDirty){discoveryAutosaving=false;discoveryAutosaveSnapshot=null;$('discoverySave').disabled=!baCanEdit('ba-discovery');$('baDiscoverySaveStatus').textContent='Save not completed: '+String(m.message||'Unknown error').slice(0,250)+' · Retry manually';}if(m.error&&view==='documentEditor'&&docDirty){docSaving=false;$('docSave').disabled=false;$('docEditorStatus').textContent=m.message;}if(m.error&&gateBusy){gateError=m.message;finishProjectOpeningProgress();renderHeaderSync(null);showGate();}}
   if(m.type==='discovered'){
     if(m.origin!=='settings'||m.requestId!==settingsSearchId||read('settingsSpaceQuery').replace(/\s+/g,' ').toLocaleLowerCase()!==String(m.query).toLocaleLowerCase())return;
     spaces=(m.spaces||[]).slice(0,10);jiraProjects=m.projects||[];

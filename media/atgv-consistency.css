@@ -1202,3 +1202,11 @@ body :is(button[aria-haspopup="listbox"],button[role="combobox"]){align-items:ce
 #startupSetup #startupConnectionForm .startup-field-verified.startup-field-unknown{color:var(--vscode-descriptionForeground,#a0a0a0)}
 #startupSetup #startupConnectionForm .startup-field-verified:is(.startup-field-error,.startup-field-unknown) .startup-status-check{display:none}
 #startupSetup #startupConnectionForm .startup-field-verified:is(.startup-field-error,.startup-field-unknown) .startup-status-exclamation{display:inline}
+
+/* Project opening uses the shared main-interface header, never a gate card. */
+#appHeader .atgv-header-opening-status{font-size:11px;line-height:1.3;color:var(--vscode-foreground,#fff);max-width:min(38vw,340px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#appHeader .atgv-header-opening-status[hidden]{display:none!important}
+body.project-opening-mode #atgvWorkspaceSidebar{opacity:.65;pointer-events:none}
+body.project-opening-mode #contentPane{pointer-events:none}
+body.project-opening-mode #roleCredentialBanner{display:none!important}
+body.project-opening-mode #projectOpeningView{display:block;min-height:0}
