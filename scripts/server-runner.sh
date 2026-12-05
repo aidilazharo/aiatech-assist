@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# ATGV server health check and sequential script runner. Install outside Git checkouts.
+# ATGV server health check and sequential runner. Execute the tracked script from the dedicated checkout.
 set -euo pipefail
 umask 077
 export GIT_TERMINAL_PROMPT=0
 export PATH="${HOME:-/nonexistent}/.local/bin:${HOME:-/nonexistent}/.npm-global/bin:${HOME:-/nonexistent}/bin:${PATH:-/usr/local/bin:/usr/bin:/bin}:/usr/local/bin:/usr/bin:/bin"
-BASE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# Keep state, locks and temporary release helpers outside the checkout.
+# Retain compatibility with an older installed runner during migration.
+BASE="$(cd -- "${HOME:?HOME required}/extension-library" && pwd -P)"
 REPO="$BASE/aiatech-assist"
+[[ "$SCRIPT_DIR" == "$REPO/scripts" || "$SCRIPT_DIR" == "$BASE" ]] || { printf 'Unexpected runner location.\n' >&2; exit 1; }
 EXPECTED='aidilazharo/aiatech-assist'
 MODE=run
 case "${1:-}" in
@@ -119,7 +123,7 @@ if ! flock -n 8; then log 'Existing build running; skipped.'; exit 0; fi
 [[ -d "$REPO" && ! -L "$REPO" ]] || fail "Missing or unsafe checkout: $REPO"
 root="$(git -C "$REPO" rev-parse --show-toplevel)" || fail 'Invalid extension checkout.'
 [[ "$(cd -- "$root" && pwd -P)" == "$REPO" ]] || fail 'Extension checkout is not a Git root.'
-if git -C "$BASE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then fail 'Install run.sh and server-runner.sh outside all Git checkouts.'; fi
+if git -C "$BASE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then fail 'Server state directory must be outside Git checkouts.'; fi
 origin="$(git -C "$REPO" remote get-url --all origin)" || fail 'Missing Git origin.'
 case "$origin" in
     "https://github.com/$EXPECTED"|"https://github.com/$EXPECTED.git"|"git@github.com:$EXPECTED.git"|"ssh://git@github.com/$EXPECTED.git") ;;
@@ -136,6 +140,14 @@ else
     revision="$(git -C "$REPO" rev-parse --verify 'refs/remotes/origin/main^{commit}')" || fail 'Cannot resolve main.'
 fi
 [[ "$revision" =~ ^[a-f0-9]{40}$ ]] || fail 'Invalid revision.'
+# The executable itself must match the trusted main blob, even on direct
+# invocation. A dirty or stale checkout must not run a different runner.
+entry=$(git -C "$REPO" ls-tree "$revision" -- scripts/server-runner.sh) || fail 'Cannot inspect trusted runner.'
+[[ "$entry" =~ ^100(644|755)[[:space:]]blob[[:space:]]([a-f0-9]{40})[[:space:]] ]] || fail 'Invalid trusted runner entry.'
+runner_blob="${BASH_REMATCH[2]}"
+runner_path="$SCRIPT_DIR/server-runner.sh"
+[[ -f "$runner_path" && ! -L "$runner_path" && -O "$runner_path" ]] || fail 'Unsafe runner file.'
+[[ "$(git -C "$REPO" hash-object --no-filters -- "$runner_path")" == "$runner_blob" ]] || fail 'Runner differs from trusted main; synchronize before executing.'
 
 # Materialize only regular tracked scripts into BASE, outside the mutable checkout.
 fetch_script() {
