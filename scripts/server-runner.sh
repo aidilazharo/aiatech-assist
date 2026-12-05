@@ -150,8 +150,10 @@ fetch_script() {
     FETCHED_SCRIPT="$path"
 }
 export ATGV_SERVER_BASE="$BASE" ATGV_SERVER_REPO="$REPO" ATGV_SERVER_REVISION="$revision"
-LOGROOT="$BASE/logs"
+LOGROOT="${HOME:?HOME required}/logs"
 if [[ "${BASE##*/}" == extension-library ]]; then LOGROOT="$(dirname -- "$BASE")/logs"; fi
+[[ -z "${ATGV_SERVER_LOG_ROOT:-}" || "$ATGV_SERVER_LOG_ROOT" == "$LOGROOT" ]] || fail 'Unexpected central log root.'
+export npm_config_logs_max=0 NPM_CONFIG_LOGS_MAX=0
 [[ ! -L "$LOGROOT" ]] || fail 'Unsafe logs directory.'
 mkdir -p -- "$LOGROOT"
 [[ -d "$LOGROOT" && -O "$LOGROOT" ]] || fail 'Logs directory must be owned by the runner.'

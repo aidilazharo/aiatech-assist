@@ -63,3 +63,16 @@ test('daily log cleanup keeps current-day, failed, incomplete and unknown logs',
   assert.match(result.stdout,/deleted=3/);
  }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
+
+test('all scheduled subprocesses inherit the central log root before maintenance',()=>{
+ assert.ok(s.indexOf('export ATGV_SERVER_LOG_ROOT="$LOGROOT"')<s.indexOf('maintain_modules(){'));
+ assert.ok(s.includes('export npm_config_logs_max=0 NPM_CONFIG_LOGS_MAX=0'));
+ const runner=fs.readFileSync(path.join(__dirname,'../scripts/server-runner.sh'),'utf8');
+ const builder=fs.readFileSync(path.join(__dirname,'../scripts/build-atgv-release.sh'),'utf8');
+ assert.ok(runner.includes('Unexpected central log root.'));
+ assert.ok(builder.includes("else Path.home()) / 'logs'"));
+ assert.ok(builder.includes("os.environ['npm_config_logs_max'] = '0'"));
+ assert.ok(s.indexOf('consolidate_logs(){')<s.indexOf('clean_daily_logs(){'));
+ assert.ok(s.includes('if ! flock -n 7; then'));
+ assert.ok(s.includes('os.link(p, dest, follow_symlinks=False)'));
+});

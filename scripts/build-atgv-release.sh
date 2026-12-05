@@ -334,7 +334,13 @@ except BlockingIOError:
     sys.exit(0)
 os.ftruncate(lock_fd, 0)
 os.write(lock_fd, (str(os.getpid())+'\n').encode())
-LOGROOT = (BASE.parent if BASE.name == 'extension-library' else BASE) / 'logs'
+LOGROOT = (BASE.parent if BASE.name == 'extension-library' else Path.home()) / 'logs'
+configured_logs = os.environ.get('ATGV_SERVER_LOG_ROOT')
+if configured_logs and Path(configured_logs) != LOGROOT:
+    sys.exit('Unexpected central log root.')
+os.environ['ATGV_SERVER_LOG_ROOT'] = str(LOGROOT)
+os.environ['npm_config_logs_max'] = '0'
+os.environ['NPM_CONFIG_LOGS_MAX'] = '0'
 if LOGROOT.is_symlink(): sys.exit('Unsafe logs directory symlink.')
 LOGROOT.mkdir(parents=True, exist_ok=True)
 if not LOGROOT.is_dir() or LOGROOT.stat().st_uid != os.getuid():
