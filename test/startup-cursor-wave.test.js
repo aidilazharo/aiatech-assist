@@ -9,9 +9,10 @@ const start=source.indexOf('(function initStartupCursorWave(){');
 const end=source.indexOf('\n})();',start);
 assert.ok(start>=0&&end>start);
 const script=source.slice(start,end+6);
-function fixture(reduced=false){
+function fixture(reduced=false,initialProgress=100){
  const events={},frames=new Map(),draws=[],colors=[],nodes={};
- let next=0,now=0,visible=true;
+ let next=0,now=0,visible=true,progress=initialProgress,notifyProgress=null;
+ nodes.startupScanToolTrack={getAttribute:()=>String(progress)};
  const media={matches:reduced,addEventListener(type,fn){events['motion:'+type]=fn;}};
  const ctx={setTransform(){},clearRect(){draws.push([]);colors.push([]);},createLinearGradient(){return {addColorStop(_p,v){colors.at(-1).push(v);}};},beginPath(){},moveTo(x,y){draws.at(-1).push([x,y]);},lineTo(x,y){draws.at(-1).push([x,y]);},stroke(){}};
  const canvas={style:{},isConnected:true,width:0,height:0,setAttribute(k,v){this[k]=v;},getContext(){return ctx;},getClientRects(){return visible?[{}]:[];},getBoundingClientRect(){return {left:0,top:0,width:300,height:300};}};
@@ -21,8 +22,8 @@ function fixture(reduced=false){
  nodes.startupComputerCard={};
  const document={hidden:false,getElementById:id=>nodes[id],createElement:()=>canvas,addEventListener(type,fn){events[type]=fn;}};
  const window={devicePixelRatio:2,matchMedia:()=>media,addEventListener(type,fn){events[type]=fn;}};
- vm.runInNewContext(script,{document,window,performance:{now:()=>now},requestAnimationFrame(fn){frames.set(++next,fn);return next;},cancelAnimationFrame(id){frames.delete(id);}});
- return {canvas,summary,events,frames,draws,colors,media,hide(){visible=false;},step(){const queued=[...frames.values()];frames.clear();now+=16;queued.forEach(fn=>fn(now));}};
+ vm.runInNewContext(script,{document,window,performance:{now:()=>now},MutationObserver:class{constructor(fn){notifyProgress=fn;}observe(){}},requestAnimationFrame(fn){frames.set(++next,fn);return next;},cancelAnimationFrame(id){frames.delete(id);}});
+ return {canvas,summary,events,frames,draws,colors,media,setProgress(value){progress=value;notifyProgress?.();},hide(){visible=false;},step(){const queued=[...frames.values()];frames.clear();now+=16;queued.forEach(fn=>fn(now));}};
 }
 test('startup wave stays circular and slowly orbits while visible at idle',()=>{
  const f=fixture();
@@ -79,4 +80,18 @@ test('reduced motion, touch, hidden startup stops motion while blur preserves th
  f.events.pointermove({clientX:540,clientY:240,pointerType:'mouse',timeStamp:100});
  f.hide();f.step();
  assert.equal(f.frames.size,0);
+});
+
+test('waveform grows with live percentage and shrinks on rerun',()=>{
+ const f=fixture(false,0),radius=()=>Math.max(...f.draws.at(-1).map(([x,y])=>Math.hypot(x-150,y-150)));
+ const start=radius();
+ f.setProgress(50);for(let i=0;i<120;i++)f.step();const half=radius();
+ f.setProgress(100);for(let i=0;i<120;i++)f.step();const full=radius();
+ assert.ok(start<half&&half<full,'radius grows with percentage');
+ assert.ok(full>start*1.4);
+ f.setProgress(0);for(let i=0;i<120;i++)f.step();assert.ok(radius()<full*.75);
+});
+test('reduced motion updates progress size without continuous frames',()=>{
+ const f=fixture(true,0),radius=()=>Math.max(...f.draws.at(-1).map(([x,y])=>Math.hypot(x-150,y-150)));
+ const start=radius();f.setProgress(100);assert.ok(radius()>start*1.4);assert.equal(f.frames.size,0);
 });
