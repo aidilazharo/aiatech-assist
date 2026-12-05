@@ -1619,12 +1619,19 @@ def on_term(signum, frame):
 signal.signal(signal.SIGTERM,on_term)
 completed_release=False
 ext_source=None
+lib_source=None
+failure_repository=EXT
+failure_phase='preflight'
 try:
     log('ATGV single build session | '+str(LOG))
     pkg=None
     environment_preflight()
+    failure_phase='sync'
     ext_source=sync_checkout(REPO,EXT,allow_clone=True)
+    failure_repository=LIB
     lib_source=sync_checkout(LIB_REPO,LIB,allow_clone=True)
+    failure_repository=EXT
+    failure_phase='preflight'
     pkg=preflight()
     log('PREFLIGHT_COMPLETE: both repositories ready for building')
     clean_generated()
@@ -1672,7 +1679,9 @@ try:
     before_source=ext_source
     lib_result=None
     def before_version_increment():
-        global lib_result
+        global lib_result,failure_repository,failure_phase
+        failure_repository=EXT
+        failure_phase='test'
         log('FULL_TEST_REQUIRED: testing Extension and Library before base version increment.')
         try:
             prepare_extension_build()
@@ -1682,14 +1691,20 @@ try:
             log('PRE_VERSION_EXTENSION_TEST_FAILED: '+str(e))
             repair_once(REPO,EXT,ext_source,pkg,failure=e)
             sys.exit(1)
+        failure_repository=LIB
         try:
             lib_result=build_library(lib_source, full_tests=True)
         except BuildFailure as e:
             log('PRE_VERSION_LIBRARY_TEST_FAILED: '+str(e))
             repair_once(LIB_REPO,LIB,lib_source,failure=e)
             sys.exit(1)
-        require_remote(REPO,ext_source);require_remote(LIB_REPO,lib_source)
+        failure_repository=EXT
+        require_remote(REPO,ext_source)
+        failure_repository=LIB
+        require_remote(LIB_REPO,lib_source)
         if checkout_git(LIB_REPO,'status','--porcelain','--untracked-files=all'): fail('Library changed during pre-version testing; version unchanged.')
+        failure_repository=EXT
+        failure_phase='version'
         log('FULL_TEST_PASSED: version increment permitted.')
     if BUILD_MODE != 'package':
         ext_source=advance_weekday(ext_source,before_version_increment)
@@ -1697,6 +1712,8 @@ try:
     if BUILD_MODE == 'full' and not version_advanced:
         before_version_increment()
         log('FULL_TEST_PASSED: existing weekday/version rules retained base version.')
+    failure_repository=EXT
+    failure_phase='build'
     pkg=preflight()
     # Routine builds skip regression suites, not artifact validation.
     try:
@@ -1706,20 +1723,32 @@ try:
         repair_once(REPO,EXT,ext_source,pkg,failure=e)
         sys.exit(1)
     if lib_result is None:
+        failure_repository=LIB
         try:
             lib_result=build_library(lib_source, full_tests=False)
         except BuildFailure as e:
             log('LIBRARY BUILD FAILED: '+str(e))
             repair_once(LIB_REPO,LIB,lib_source,failure=e)
             sys.exit(1)
-    require_remote(REPO,ext_source);require_remote(LIB_REPO,lib_source)
+    failure_repository=EXT
+    require_remote(REPO,ext_source)
+    failure_repository=LIB
+    require_remote(LIB_REPO,lib_source)
     if checkout_git(LIB_REPO,'status','--porcelain','--untracked-files=all'): fail('Unexpected Library changes during successful build; no publication.')
+    failure_repository=EXT
+    failure_phase='package'
     ext_assets,revision=save_verified_extension(pkg, ext_source, output)
+    failure_repository=LIB
     lib_assets=save_verified_library(lib_source, lib_result)
+    failure_repository=EXT
     reports=tuple(REPO/'dist'/name for name in ('vsix-size-report.json','vsix-size-report.md'))
     if not all(p.is_file() and p.stat().st_size>0 for p in reports): fail('Missing verified VSIX size reports.')
+    failure_phase='publish'
     publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],ext_assets+reports,revision,test_evidence='pre-version' if version_advanced else 'full' if BUILD_MODE=='full' else 'package-only')
+    failure_repository=LIB
     publish_verified_release(LIB_REPO,LIB,'library',lib_source,lib_result[0],lib_assets,test_evidence='full' if version_advanced or BUILD_MODE=='full' else 'package-only')
+    failure_repository=EXT
+    failure_phase='finalize'
     if os.environ.get('ATGV_USER_ISSUES', '1') == '1':
         close_released_user_issues(read_user_state())
     clean_legacy_packages()
@@ -1740,11 +1769,11 @@ finally:
     error=sys.exc_info()[1]
     rc=error.code if isinstance(error,SystemExit) and isinstance(error.code,int) else 1
     if rc==0 and not completed_release: rc=3
-    source=ext_source or os.environ.get('ATGV_RUNNER_REVISION','')
+    source=(lib_source if failure_repository==LIB else ext_source) or os.environ.get('ATGV_RUNNER_REVISION','')
     if re.fullmatch(r'[a-f0-9]{40}',source or ''):
         try:
             with LOG.with_name(LOG.name+'.json').open('x',encoding='utf-8') as f:
-                json.dump({'schema':1,'mode':BUILD_MODE,'revision':source,'revisionKind':'source' if ext_source else 'launcher','exit':rc,'log':LOG.name},f)
+                json.dump({'schema':1,'mode':BUILD_MODE,'revision':source,'revisionKind':'source' if (lib_source if failure_repository==LIB else ext_source) else 'launcher','repository':failure_repository,'phase':failure_phase,'exit':rc,'log':LOG.name},f)
                 f.write('\n')
         except OSError:
             log('Unable to record build receipt; session log retained.')
