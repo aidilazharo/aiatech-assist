@@ -35,6 +35,6 @@ for dir in "$BASE/node_modules" "$BASE/package.json" "$BASE/package-lock.json" "
   if [[ -e "$dir" && ! -L "$dir" ]]; then du -sh -- "$dir" 2>/dev/null || true; fi
 done
 echo 'Cleanup candidates only: parent npm folders, old generated artifacts and logs. No deletion performed.'
-if [[ -f /opt/atgv-vscode-test/node_modules/@vscode/test-electron/package.json ]]; then echo 'PASS optional extension-host test module'; else echo 'OPTIONAL test-electron module not found; direct host smoke uses VS Code executable.'; fi
-if [[ -f /opt/atgv-vscode-test/node_modules/playwright/package.json ]]; then echo 'PASS optional Playwright module'; else echo 'OPTIONAL Playwright not installed.'; fi
+if [[ -f "$BASE/test-tools"/node_modules/@vscode/test-electron/package.json ]]; then echo 'PASS optional extension-host test module'; else echo 'OPTIONAL test-electron module not found; direct host smoke uses VS Code executable.'; fi
+if [[ -f "$BASE/test-tools"/node_modules/playwright/package.json ]]; then echo 'PASS optional Playwright module'; else echo 'OPTIONAL Playwright not installed.'; fi
 exit "$rc"

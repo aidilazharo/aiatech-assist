@@ -38,7 +38,8 @@ def regular(name):
 manifest()
 for name in ('check-atgv-linux.sh','audit-atgv-linux.sh'):
     if regular(name):move(name)
-for name in ('run.sh','server-runner.sh','install-atgv-linux.sh','build-atgv-release.sh'):
+# The canonical launcher and credentials now live in the parent home.
+for name in ('server-runner.sh','install-atgv-linux.sh','build-atgv-release.sh'):
     if regular(name):
         q=home/name
         if q.stat().st_size<=1024*1024 and 'ATGV' in q.read_text(errors='replace')[:8192]:move(name)
@@ -71,6 +72,9 @@ for repo in ('aiatech-assist','tech-stacks-skills'):
         if result.returncode==0 and not result.stdout.strip() and all(x.is_file() and not x.is_symlink() and x.suffix=='.log' for x in q.iterdir()):
             move(repo+'-test-logs',q)
         else:print('REVIEW repository test-logs:',repo)
+# Preserve the canonical launcher and both credential directories.
+if (base/'run.sh').exists():print('REVIEW legacy extension-library/run.sh; migrate cron to ~/run.sh before archiving.')
+if (base/'credentials').exists():print('REVIEW legacy extension-library/credentials; migrate to ~/credentials without overwriting.')
 manifest()
 print('Cleanup archive:',dest)
 print('Repositories, credential stores, system files, and unresolved logs preserved.')

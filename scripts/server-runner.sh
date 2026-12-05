@@ -91,7 +91,7 @@ health_check() {
             esac
         else warn "$tool not found on PATH"; fi
     done
-    if [[ -f /opt/atgv-vscode-test/node_modules/@vscode/test-electron/package.json ]]; then log 'VS Code Electron test tooling: installed'; else warn 'VS Code Electron test tooling not found in default path.'; fi
+    if [[ -f "$BASE/test-tools"/node_modules/@vscode/test-electron/package.json ]]; then log 'VS Code Electron test tooling: installed'; else warn 'VS Code Electron test tooling not found in default path.'; fi
     log 'Health checks complete (no automatic upgrades or repairs applied).'
 }
 

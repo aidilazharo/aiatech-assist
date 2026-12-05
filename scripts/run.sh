@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# ATGV server launcher. Install in ~/extension-library, beside both checkouts.
+# ATGV server launcher. Install as ~/run.sh (for root: /root/run.sh).
 set -euo pipefail
 umask 077
 export GIT_TERMINAL_PROMPT=0
 export PATH="${HOME:-/nonexistent}/.local/bin:${HOME:-/nonexistent}/.npm-global/bin:${HOME:-/nonexistent}/bin:${PATH:-/usr/local/bin:/usr/bin:/bin}:/usr/local/bin:/usr/bin:/bin"
-BASE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+LAUNCH_HOME="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+BASE="$LAUNCH_HOME/extension-library"
 REPO="$BASE/aiatech-assist"
 LOCK="$BASE/.atgv-launcher.lock"
 TARGET="$BASE/server-runner.sh"
 fail(){ printf '[ATGV launcher] ERROR: %s\n' "$*" >&2; exit 1; }
 usage(){ cat <<'EOF'
-Usage: ./run.sh [MODE]
+Usage: ~/run.sh [MODE]
   (none)          Existing scheduled release pipeline
   --build-full    Full tests; version increment when weekday release rules permit
   --build-package Package only; no base version increment or AI source repair
@@ -26,6 +27,7 @@ EOF
 case "${1:-}" in ''|--check|--health-only|--build-full|--build-package|--headless|--br-upload|--issues|--cleanup) ;; --help|-h) usage; exit 0 ;; *) usage >&2; exit 2 ;; esac
 [[ $# -le 1 ]] || fail 'Unexpected arguments.'
 for tool in git flock mktemp chmod mv bash stat; do command -v "$tool" >/dev/null || fail "Missing command: $tool"; done
+[[ -d "$BASE" && ! -L "$BASE" && -O "$BASE" ]] || fail "Missing or unsafe extension-library directory. Install run.sh in its parent directory."
 [[ ! -L "$LOCK" && ( ! -e "$LOCK" || ( -f "$LOCK" && -O "$LOCK" ) ) ]] || fail 'Unsafe launcher lock.'
 exec 9>>"$LOCK"
 if ! flock -n 9; then printf '[ATGV launcher] Already running; skipped.\n'; exit 0; fi
@@ -35,9 +37,13 @@ if git -C "$BASE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then fail 'In
 origin="$(git -C "$REPO" remote get-url --all origin)" || fail 'Missing origin.'
 case "$origin" in https://github.com/aidilazharo/aiatech-assist|https://github.com/aidilazharo/aiatech-assist.git|git@github.com:aidilazharo/aiatech-assist.git|ssh://git@github.com/aidilazharo/aiatech-assist.git) ;; *) fail 'Unexpected origin.';; esac
 # Parse only known literal assignments. Never execute the dotenv file.
-cred="$BASE/credentials/.env"
+cred="$LAUNCH_HOME/credentials/.env"
+if [[ ! -e "$cred" && ! -L "$cred" && ( -e "$BASE/credentials/.env" || -L "$BASE/credentials/.env" ) ]]; then
+  fail "Move extension-library/credentials to the launcher parent directory before running."
+fi
 if [[ -e "$cred" || -L "$cred" ]]; then
-  [[ ! -L "$BASE/credentials" && ! -L "$cred" && -f "$cred" && -O "$cred" ]] || fail 'Unsafe credentials file.'
+  [[ -d "$LAUNCH_HOME/credentials" && ! -L "$LAUNCH_HOME/credentials" && -O "$LAUNCH_HOME/credentials" && ! -L "$cred" && -f "$cred" && -O "$cred" ]] || fail 'Unsafe credentials file.'
+  [[ "$(stat -c %a "$LAUNCH_HOME/credentials")" == 700 ]] || fail "credentials directory requires chmod 700."
   [[ "$(stat -c %a "$cred")" =~ ^[46]00$ ]] || fail 'credentials/.env requires chmod 600 (or 400).'
   while IFS= read -r line || [[ -n "$line" ]]; do
     line=${line%$'\r'}
@@ -73,4 +79,5 @@ mv -fT -- "$tmp" "$TARGET" || fail 'Atomic replacement failed.'
 trap - EXIT
 printf '[ATGV launcher] Runner updated from %s\n' "$revision"
 export ATGV_RUNNER_REVISION="$revision"
+export ATGV_LAUNCH_HOME="$LAUNCH_HOME"
 exec /bin/bash "$TARGET" "$@"

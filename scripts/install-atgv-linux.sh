@@ -62,14 +62,23 @@ if ((build_only == 0)); then
     [[ $(id -u "$test_user") -ne 0 ]] || { echo 'Desktop test user must not be root.' >&2; exit 1; }
     test_home=$(getent passwd "$test_user" | cut -d: -f6)
     [[ -n "$test_home" && -d "$test_home" ]] || { echo 'Desktop test user needs a home directory.' >&2; exit 1; }
-    tools=/opt/atgv-vscode-test
-    install -d -m 0755 "$tools"
-    [[ ! -L "$tools" && $(stat -c %u "$tools") == 0 ]] || { echo 'Unsafe test tools directory.' >&2; exit 1; }
+    # Keep root-owned test tools in the dedicated server folder; do not
+    # grant the unprivileged test user access to /root. Headless smoke stages
+    # its own disposable source and profile outside the root home.
+    server_home=$(getent passwd 0 | cut -d: -f6)
+    [[ -n "$server_home" && -d "$server_home" ]] || { echo 'Cannot resolve root home.' >&2; exit 1; }
+    server_base="$server_home/extension-library"
+    tools="$server_base/test-tools"
+    [[ ! -L "$server_base" && ! -L "$tools" ]] || { echo 'Unsafe test tools directory.' >&2; exit 1; }
+    install -d -m 0700 "$server_base" "$tools"
+    [[ $(stat -c %u "$server_base") == 0 && $(stat -c %u "$tools") == 0 ]] || { echo 'Unsafe test tools owner.' >&2; exit 1; }
     if [[ ! -f "$tools/node_modules/@vscode/test-electron/package.json" || ! -f "$tools/node_modules/playwright/package.json" ]]; then
         npm install --prefix "$tools" --save-exact --ignore-scripts --no-audit --no-fund @vscode/test-electron playwright
     fi
     node "$tools/node_modules/playwright/cli.js" install-deps chromium
-    runuser -u "$test_user" -- env HOME="$test_home" node "$tools/node_modules/playwright/cli.js" install chromium
+    # Download browser files only; never launch Chromium as root.
+    [[ ! -L "$tools/browsers" ]] || { echo 'Unsafe browser cache.' >&2; exit 1; }
+    PLAYWRIGHT_BROWSERS_PATH="$tools/browsers" node "$tools/node_modules/playwright/cli.js" install chromium
     echo "Optional desktop tooling: $tools; test user: $test_user"
 fi
 printf '\nInstallation complete. Authenticate as the release user when needed: gh auth login; codex login.\n'
