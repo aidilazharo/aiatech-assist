@@ -22,7 +22,7 @@
   [[.50,.76],[.50,.90]],
   [[.58,.87],[.62,.74],[.73,.84]],[[.60,.83],[.68,.80]]
  ];
- let w=1,h=1,dpr=1,frame=0,last=0,phase=0,x=0,y=0,tx=0,ty=0,energy=0,target=0,logoMix=0,logoTarget=0,rainbowMix=0,rainbowTarget=0,previous=null,active=false,focused=true,idleAngle=0;
+ let w=1,h=1,dpr=1,frame=0,last=0,phase=0,x=0,y=0,tx=0,ty=0,energy=0,target=0,logoMix=0,logoTarget=0,rainbowMix=0,rainbowTarget=0,previous=null,active=false,idleAngle=0;
  const visible=()=>!document.hidden&&canvas.isConnected&&canvas.getClientRects().length>0;
  function measure(){
   const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return false;
@@ -61,14 +61,14 @@
    for(let k=0;k<=6;k++){
     const p=k/6,idx=(k+j+Math.floor(phase*.55))%spectrum.length,frac=(phase*.55)%1;
     const rgb=red.map((v,i)=>Math.round(v+(spectrum[idx][i]*(1-frac)+spectrum[(idx+1)%spectrum.length][i]*frac-v)*rainbow));
-    grad.addColorStop(p,'rgba('+rgb.join(',')+','+(.33+.36*e+.16*rainbow)+')');
+    grad.addColorStop(p,'rgba('+rgb.join(',')+','+(.48+.24*e+.16*rainbow)+')');
    }
    ctx.strokeStyle=grad;ctx.lineWidth=j===0?1.65:1.15;
   }
   function point(a,r,j,t){
    const focus=Math.pow((1+Math.cos(a-pointerAngle))/2,5)*strength;
    const wave=Math.sin((a-idleAngle)*(5+j%3)-phase+j*.8)*.68+Math.sin((a-idleAngle)*9+phase*.65+j)*.32;
-   const ripple=motion?.matches?0:(.006+e*(.014+.022*focus))*wave*(1-.65*m*t);
+   const ripple=motion?.matches?0:(.014+e*(.014+.022*focus))*wave*(1-.65*m*t);
    const radius=clamp(r+ripple,.245,.485)*size;
    return [cx+Math.cos(a)*radius,cy+Math.sin(a)*radius];
   }
@@ -98,7 +98,7 @@
   frame=0;last=0;active=false;target=0;energy=0;logoMix=logoTarget=rainbowMix=rainbowTarget=0;previous=null;x=tx=0;y=ty=0;
  }
  function tick(now){
-  frame=0;if(!visible()||!focused||motion?.matches){stop();return;}
+  frame=0;if(!visible()||motion?.matches){stop();return;}
   const idle=energy<.02&&target<.02&&logoMix<.02&&logoTarget<.02&&rainbowMix<.02&&rainbowTarget<.02;
   if(idle&&last&&now-last<33){schedule();return;}
   const dt=last?clamp((now-last)/1000,0,.08):.016;last=now;
@@ -109,17 +109,17 @@
   rainbowMix+=(rainbowTarget-rainbowMix)*(1-Math.exp(-dt*(rainbowTarget>rainbowMix?12:4)));
   rainbowTarget*=Math.exp(-dt*3.5);
   // Gentle clockwise orbit persists after the AIA silhouette dissolves.
-  idleAngle=(idleAngle+dt*.19)%(Math.PI*2);
-  phase+=dt*(.08+energy*8.5);
+  idleAngle=(idleAngle+dt*.44)%(Math.PI*2);
+  phase+=dt*(.35+energy*8.5);
   if(energy<.002&&target<.002)energy=target=0;
   if(logoMix<.002&&logoTarget<.002)logoMix=logoTarget=0;
   if(rainbowMix<.002&&rainbowTarget<.002)rainbowMix=rainbowTarget=0;
   draw();schedule();
  }
- function schedule(){if(!frame&&focused&&visible()&&!motion?.matches)frame=requestAnimationFrame(tick);}
+ function schedule(){if(!frame&&visible()&&!motion?.matches)frame=requestAnimationFrame(tick);}
  function reset(){stop();if(visible()&&measure()){draw();schedule();}}
  function move(event){
-  if(event.pointerType==='touch'||motion?.matches||!visible()||!focused)return;
+  if(event.pointerType==='touch'||motion?.matches||!visible())return;
   const rect=canvas.getBoundingClientRect();
   if(!rect.width||!rect.height)return;
   const nx=clamp((event.clientX-rect.left-rect.width/2)/(rect.width/2),-1,1),ny=clamp((event.clientY-rect.top-rect.height/2)/(rect.height/2),-1,1);
@@ -138,8 +138,8 @@
  function leave(){active=false;previous=null;tx=0;ty=0;target=logoTarget=rainbowTarget=0;schedule();}
  gate.addEventListener('pointermove',move,{passive:true});
  gate.addEventListener('pointerleave',leave,{passive:true});
- window.addEventListener('blur',()=>{focused=false;reset();});
- window.addEventListener('focus',()=>{focused=true;reset();});
+ window.addEventListener('blur',leave);
+ window.addEventListener('focus',reset);
  document.addEventListener('visibilitychange',reset);
  motion?.addEventListener?.('change',reset);
  window.addEventListener('resize',reset);

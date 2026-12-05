@@ -412,6 +412,7 @@ let startupSessionVerified=false;
 let startupSessionProceedApproved=false;
 let startupVerifiedSignature='';
 let startupReadinessSequence=0;
+const startupReadinessPending=new Map();
 function isBAProcessCommand(command){
  return /^(?:br[A-Z]|ba[A-Z]|discovery[A-Z]|importDiscovery|saveDiscovery|processDiscoverySources|updateSourceDocuments|downloadWorkingBR|downloadDocumentPreflight|deleteBREverywhere|stopDiscoverySourceMapping|restartUncompletedBusinessRequirement|startOrRestartBusinessRequirements)/.test(String(command||''))&&
   command!=='baDownloadProcessLog';
@@ -8859,9 +8860,23 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       }
       case 'startupReadiness':{
         const scan=++startupReadinessSequence;
+        const workspace=getWorkspace(),workspacePath=workspace?.uri.fsPath||'';
+        const scope=JSON.stringify([workspace?.uri.toString()||'',process.platform,vscode.env.remoteName||'']);
+        const cacheKey='atgvAssist.startupReadiness.snapshot.v1';
+        const state=workspace?context.workspaceState:context.globalState;
         try{
+          // A saved scan is a historical display snapshot, not a new authorization proof.
+          let pending=startupReadinessPending.get(scope);
+          const cached=state.get(cacheKey);
+          if(!pending&&msg.force!==true&&cached?.scope===scope&&(cached.error||Array.isArray(cached.value?.stacks))){
+            if(scan!==startupReadinessSequence)break;
+            if(cached.permissions)await dashboard?.webview.postMessage({type:'startupPermissionsResult',value:cached.permissions});
+            await dashboard?.webview.postMessage({type:'startupReadinessResult',...(cached.error?{error:cached.error}:{value:cached.value}),cached:true});
+            break;
+          }
+          if(!pending){
+          pending=(async()=>{
           await dashboard?.webview.postMessage({type:'startupReadinessProgress',percent:0,completed:0,total:Object.keys(startupReadiness.TOOLS).length+1,message:'Checking technology stack prerequisites and project modules…'});
-          const workspace=getWorkspace(),workspacePath=workspace?.uri.fsPath||'';
           let projectPath='',workspaceWritable;
           try{const id=context.workspaceState.get('atgvAssist.activeProject','');if(id&&registry)projectPath=path.dirname(registry.fileFor(id));}catch{}
           const workspaceFolders=vscode.workspace.workspaceFolders||[];
@@ -8874,7 +8889,6 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const result=await startupReadiness.check({onProgress:progress=>scan===startupReadinessSequence?dashboard?.webview.postMessage({type:'startupReadinessProgress',...progress}):undefined,
            onStackProgress:progress=>scan===startupReadinessSequence?dashboard?.webview.postMessage({type:'startupStackProgress',...progress}):undefined,loadCatalog:startupStackCatalog});
           const permissionResult=await permissions;
-          if(scan!==startupReadinessSequence)break;
           if(workspace){
             const verified=permissionResult.ok&&result.catalog?.available===true&&result.stacks.some(stack=>stack.ready);
             await context.workspaceState.update(STARTUP_PREREQUISITES_KEY,{workspace:workspace.uri.toString(),verified});
@@ -8882,7 +8896,22 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           result.copilotSdk={installed:await copilotRepairSdk.installed(context.globalStorageUri.fsPath),compatible:copilotRepairSdk.compatibleNode(),version:copilotRepairSdk.VERSION};
           const tools=Object.entries(result.tools||{}).map(([name,item])=>name+': '+(item.installed?'detected '+item.version+' via '+(item.source||'PATH'):'not detected'+(item.error?' ('+item.error+')':''))).join(' | ');
           await recordStartupDiagnostic({stage:'readiness-scan',status:'complete',detail:tools+' | SDLC Library: '+(result.catalog?.available?(result.catalog.source+' '+result.catalog.version):'unavailable')});
-          await dashboard?.webview.postMessage({type:'startupReadinessResult',value:result});
+          const snapshot={scope,value:result,permissions:permissionResult};
+          try{await state.update(cacheKey,snapshot);}catch(error){report('Unable to persist prerequisite scan: '+String(error.message||error));}
+          return snapshot;
+          })().catch(async error=>{
+            const snapshot={scope,error:String(error.message||error)};
+            await recordStartupDiagnostic({stage:'readiness-scan',status:'failed',detail:snapshot.error});
+            try{await state.update(cacheKey,snapshot);}catch{}
+            return snapshot;
+          });
+          startupReadinessPending.set(scope,pending);
+          void pending.finally(()=>{if(startupReadinessPending.get(scope)===pending)startupReadinessPending.delete(scope);});
+          }
+          const snapshot=await pending;
+          if(scan!==startupReadinessSequence)break;
+          if(snapshot.permissions)await dashboard?.webview.postMessage({type:'startupPermissionsResult',value:snapshot.permissions});
+          await dashboard?.webview.postMessage({type:'startupReadinessResult',...(snapshot.error?{error:snapshot.error}:{value:snapshot.value})});
         }
         catch(error){
           await recordStartupDiagnostic({stage:'readiness-scan',status:'failed',detail:error.message});
@@ -8942,13 +8971,13 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           await recordStartupDiagnostic({stage:'prerequisite-install',tool:id,status:'command-succeeded',command:plan.summary,detail:result.detail,output:result.output,exitCode:0});
           // A package-manager exit code alone is not evidence the tool exists.
           // Recheck its actual executable/version before showing Installed.
-          const checked=await startupReadiness.check();
+          const checked=await startupReadiness.check({toolIds:[id]});
           const found=checked.tools?.[id],requirements=checked.stacks.flatMap(stack=>stack.components).filter(c=>c.id===id&&c.required);
           const compatible=found?.installed&&requirements.every(component=>component.compatible);
           const verified=!!(found?.installed&&compatible);
           await recordStartupDiagnostic({stage:'post-install-verification',tool:id,status:verified?'verified':'not-detected',
-            detectedVersion:found?.version||'',detectionSource:found?.source||'',detail:verified?'Executable found and version checked.':'Installer returned success but the executable was not detected or does not meet the required version. Restart VS Code to refresh PATH, then press Refresh. The log contains installer output.'});
-          await dashboard?.webview.postMessage({type:'startupModuleProgress',id,status:verified?'verified':'unverified',detail:verified?`${id} installed and verified: ${found.version}.`:`${id} installer finished, but the executable could not be verified. See Unified Error Log; restart VS Code and Refresh.`});
+            detectedVersion:found?.version||'',detectionSource:found?.source||'',detail:verified?'Executable found and version checked.':'Installer returned success but the executable was not detected or does not meet the required version. Restart VS Code to refresh PATH, then press Rerun. The log contains installer output.'});
+          await dashboard?.webview.postMessage({type:'startupModuleProgress',id,status:verified?'verified':'unverified',detail:verified?`${id} installed and verified: ${found.version}.`:`${id} installer finished, but the executable could not be verified. See Unified Error Log; restart VS Code and select Rerun.`});
         }catch(error){
           await recordStartupDiagnostic({stage:'prerequisite-install',tool:id,status:'failed',detail:error.message,output:error.installOutput||'',exitCode:error.exitCode,signal:error.signal});
           await dashboard?.webview.postMessage({type:'startupModuleProgress',id,status:'error',detail:`${id} installation failed: ${error.message}. See Unified Error Log.`});

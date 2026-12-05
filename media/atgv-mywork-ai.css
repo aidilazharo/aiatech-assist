@@ -311,3 +311,27 @@ body.gate-mode #gateView #startupSetup:has(.atgv-startup-circular-wave){
   #startupPrerequisiteDetails > .atgv-startup-circular-wave{gap:3px;font-size:11px}
   #startupPrerequisiteDetails > .atgv-startup-circular-wave .atgv-prerequisite-summary-copy{max-width:56%}
 }
+
+/* Prerequisite landing: borderless black, top-right diagnostics/Rerun, Next inside the orbit. */
+body.gate-mode #gateView #startupSetup:has(#startupComputerCard:not(.hidden)){
+ border:0!important;box-shadow:none!important;background:#000!important;
+}
+#startupSetup #startupComputerCard>.atgv-startup-section-title{
+ display:flex;align-items:center;justify-content:flex-end;gap:8px;
+}
+#startupCircleLayout{position:relative;--startup-orbit-size:min(100%,340px);}
+#startupPrerequisiteDetails{margin:0!important;}
+#startupPrerequisiteDetails > .atgv-tool-scan-status{
+ width:var(--startup-orbit-size);aspect-ratio:1;margin:0 auto!important;
+ display:flex;flex-direction:column;justify-content:center;align-items:center;
+ box-sizing:border-box;padding:0 0 45px;gap:6px;position:relative;
+}
+#startupCircleNextSlot{
+ position:absolute;top:calc(min(100cqw,340px)*.69);left:50%;
+ transform:translate(-50%,-50%);z-index:2;pointer-events:none;
+}
+#startupCircleLayout{container-type:inline-size;}
+#startupCircleNextSlot #startupProceed{pointer-events:auto;}
+#startupComputerCard #startupInstallFeedback:empty{display:none;}
+#startupSetup>#startupFooter.hidden{display:none!important;}
+@media(max-width:360px){#startupPrerequisiteDetails > .atgv-tool-scan-status{padding-bottom:35px;gap:3px;}}

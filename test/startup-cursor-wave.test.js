@@ -64,7 +64,7 @@ test('faster pointer movement reveals AIA crest and idle fades back to orbit',()
  assert.ok(f.colors.at(-1).every(v=>v.startsWith('rgba(211,17,69,')),'rainbow fades back to red');
  assert.equal(f.frames.size,1,'gentle orbit continues');
 });
-test('reduced motion, touch, hidden startup and blur respect animation lifecycle',()=>{
+test('reduced motion, touch, hidden startup stops motion while blur preserves the idle orbit',()=>{
  const r=fixture(true);
  r.events.pointermove({clientX:540,clientY:240,pointerType:'mouse',timeStamp:100});
  assert.equal(r.frames.size,0);
@@ -73,7 +73,7 @@ test('reduced motion, touch, hidden startup and blur respect animation lifecycle
  assert.equal(f.frames.size,1,'only idle orbit is scheduled');
  f.events.pointermove({clientX:540,clientY:240,pointerType:'mouse',timeStamp:100});
  f.events.blur();
- assert.equal(f.frames.size,0);
+ assert.equal(f.frames.size,1,'visible idle orbit continues even without focus');
  f.events.focus();
  assert.equal(f.frames.size,1);
  f.events.pointermove({clientX:540,clientY:240,pointerType:'mouse',timeStamp:100});
