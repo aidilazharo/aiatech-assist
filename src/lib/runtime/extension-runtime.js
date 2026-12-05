@@ -992,7 +992,7 @@ async function performVerifiedExtensionInstall(operation){
  if(installed){
   // Let the webview render completion and close its modal before VS Code reloads.
   if(operation.requestId)await new Promise(resolve=>setTimeout(resolve,250));
-  try{await restart();}
+  try{await reloadAfterUpgrade();}
   catch(error){report('ATGV upgrade installed but reload failed: '+error.message);}
  }
 }
@@ -3140,6 +3140,10 @@ async function finishManualProjectDiscovery(sequence){
  await refreshDashboard();
 }
 async function restart(){
+  return start({skipReload:true});
+}
+// Only a verified extension upgrade needs to reload the VS Code host.
+async function reloadAfterUpgrade(){
   await ready;
   await validateStartupFolder();
   const key='atgvAssist.restartAfterWindowReload';
@@ -3227,25 +3231,30 @@ async function validateStartupFolder(){
 async function start(options={}){
   await ready;
   await validateStartupFolder();
-  startupSessionVerified=false;startupVerifiedSignature='';startupSessionProceedApproved=false;
-  ++startupReadinessSequence;
-  if(!options.skipReload){
-    const pendingKey='atgvAssist.startAfterWindowReload';
-    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-    const stillOpen=vscode.window.tabGroups?.all?.some(group=>group.tabs.length>0);
-    if(stillOpen){uiInformation('ATGV Start cancelled because some editor tabs remained open. Save or close them and try again.');return;}
-    await context.workspaceState.update(pendingKey,true);
-    try{await vscode.commands.executeCommand('workbench.action.reloadWindow');}
-    catch(error){await context.workspaceState.update(pendingKey,undefined);throw error;}
+  // A soft restart must not detach a running project mutation from its host state.
+  if(activeProject&&hasActiveProjectProcess(activeProject.id)){
+    dashboard?.reveal(vscode.ViewColumn.One,false);
+    await uiInformation('ATGV has an active project operation. Finish it before restarting the interface.');
     return;
   }
+  startupSessionVerified=false;startupVerifiedSignature='';startupSessionProceedApproved=false;
+  ++startupReadinessSequence;
   startupSessionId++;
   await focusAtgvWorkspace();
   vendorBootRecoveryCount=0;webviewCssRetry=0;webviewCoreReady=false;
-  try{await bootstrapStartupWorkspace();}catch(error){report('ATGV workspace initialization failed: '+librarySourceFallback.safeMessage(error));}
-  await prepareVendorAssets({syncIfMissing:false});
-                                                                             
-                                                                   
+  // Check the pinned local asset cache; never render unverified vendor scripts.
+  const storageRoot=context?.globalStorageUri?.fsPath;
+  installedVendorAssets=storageRoot?await catalogVendorLibraries.cached({storageRoot}):null;
+  const warmStartup=!!installedVendorAssets;
+  // Only a cold/missing asset cache requires synchronous recovery. A verified
+  // cache lets the webview load without waiting for workspace/library setup.
+  if(!warmStartup){
+    try{await bootstrapStartupWorkspace();}catch(error){report('ATGV workspace initialization failed: '+librarySourceFallback.safeMessage(error));}
+    await prepareVendorAssets({syncIfMissing:false});
+  }
+  const initializeInBackground=()=>{
+    if(warmStartup)void bootstrapStartupWorkspace().catch(error=>report('ATGV workspace initialization failed: '+librarySourceFallback.safeMessage(error)));
+  };
   openingGeneration++;openingFlow.reset();openingOffline=false;discoveredSpaces=[];discoveredJiraProjects=[];
   approvedJiraPreviewRevision=null;approvedJiraPreviewBinding=null;++activationEpoch;activeProject=undefined;store=undefined;tree?.refresh();
   const sequence=++startupSequence;
@@ -3261,6 +3270,7 @@ async function start(options={}){
     require('../../ba-independent-cycle-workspace').closeDashboardWorkspace(dashboard);
     dashboard.webview.html=html(dashboard.webview);webviewVendorDir=installedVendorAssets?.dir||null;
     report('ATGV Start reloaded the existing webview.');
+    initializeInBackground();
     await finishManualProjectDiscovery(sequence);
     return;
   }
@@ -3273,6 +3283,7 @@ async function start(options={}){
   if(modelStatusPoll)clearInterval(modelStatusPoll);
   // No automatic webview refresh: preserve active fields and workflow stage.
   modelStatusPoll=null;
+  initializeInBackground();
   await finishManualProjectDiscovery(sequence);
 }
 async function notice(message,error=false){if(dashboard)await dashboard.webview.postMessage({type:'notice',message,error});}

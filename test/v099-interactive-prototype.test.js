@@ -47,27 +47,13 @@ test('prototype encodes untrusted labels and excludes generated active code',()=
  assert.doesNotMatch(html,/<iframe/);
  assert.equal((html.match(/<script>/g)||[]).length,1);
 });
-test('ATGV Start closes editors, reloads once, and persists the reopen marker',async()=>{
+test('ATGV Start preserves editor tabs and reloads only its own webview',()=>{
  const a=source.indexOf('async function start(options={})'),b=source.indexOf('\nasync function notice(',a);
  assert.ok(a>0&&b>a);
- const events=[],state=new Map();
- const vscode={commands:{executeCommand:async name=>events.push(name)},window:{tabGroups:{all:[{tabs:[]}]}}};
- const context={workspaceState:{update:async(k,v)=>{events.push('store:'+k);state.set(k,v);}}};
- const start=new Function('vscode','ready','context','uiInformation','let startupReadinessSequence=0,startupPermissionsState=null,startupReadinessState=null;\n'+source.slice(a,b)+'\nreturn start;')(vscode,Promise.resolve(),context,()=>{});
- await start();
- assert.deepEqual(events,['workbench.action.closeAllEditors','store:atgvAssist.startAfterWindowReload','workbench.action.reloadWindow']);
- assert.equal(state.get('atgvAssist.startAfterWindowReload'),true);
+ const start=source.slice(a,b);
+ assert.doesNotMatch(start,/workbench\.action\.(?:closeAllEditors|reloadWindow)/);
+ assert.match(start,/dashboard\.webview\.html=html\(dashboard\.webview\)/);
  assert.match(source,/const pendingFromStart=!!context\.workspaceState\.get\(pendingStart,false\)/);
  assert.match(source,/executeCommand\('atgvAssist\.start',\{skipReload:true\}\)/);
  assert.match(source,/dashboard\?start\(\{skipReload:true\}\)/);
-});
-test('ATGV Start does not reload if tabs remain after a cancelled close',async()=>{
- const a=source.indexOf('async function start(options={})'),b=source.indexOf('\nasync function notice(',a);
- const events=[],state=new Map();
- const vscode={commands:{executeCommand:async name=>events.push(name)},window:{tabGroups:{all:[{tabs:[{id:'unsaved'}]}]}}};
- const context={workspaceState:{update:async(k,v)=>state.set(k,v)}};
- const start=new Function('vscode','ready','context','uiInformation','let startupReadinessSequence=0,startupPermissionsState=null,startupReadinessState=null;\n'+source.slice(a,b)+'\nreturn start;')(vscode,Promise.resolve(),context,()=>events.push('cancel-notice'));
- await start();
- assert.deepEqual(events,['workbench.action.closeAllEditors','cancel-notice']);
- assert.equal(state.size,0);
 });
