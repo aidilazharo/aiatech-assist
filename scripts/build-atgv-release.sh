@@ -11,7 +11,8 @@
 # Success: save verified packages locally and publish immutable GitHub releases from this script only.
 # Failure: one Codex repair, push verified source only, then exit. Keep the script outside both checkouts.
 # Routine same-base revisions skip full regression suites; design, package and identity checks remain mandatory.
-# Before a weekday base-version increment, run the complete Extension and Library test gates.
+# Run the complete Extension and Library test gates once per Malaysian calendar day, including weekends.
+# Advance the base only on an eligible weekday after that day's full tests pass.
 # A failed full test blocks the increment; verified issue repairs still require regression evidence.
 # Never stash or force-push.
 # ATGV_TEST_TIMEOUT=1800, ATGV_COMMAND_TIMEOUT=600, ATGV_CODEX_TIMEOUT=1200.
@@ -162,7 +163,7 @@ for name in ('build_extension','build_library','build_extension_source'):
 exec(compile(ast.Module(body=[release_nodes['release_test_notes']], type_ignores=[]), '<release-test-evidence>', 'exec'), local_env)
 notes = local_env['release_test_notes']
 assert 'skipped' in notes('package-only') and 'before' in notes('pre-version') and 'passed' in notes('full')
-assert 'build_extension(pkg, full_tests=False, prepared=version_advanced)' in body
+assert 'build_extension(pkg, full_tests=False, prepared=daily_full)' in body
 assert 'build_library(lib_source, full_tests=False)' in body
 print("Pre-version full test gate, fast packaging and truthful release evidence: PASS")
 # Mock the actual gate to prove that a failing suite cannot mutate the version.
@@ -228,6 +229,22 @@ with tempfile.TemporaryDirectory() as folder:
     assert advance(source_sha,fake_test)==new_sha
     assert events.index(('FULL_TEST',)) < events.index(('node','scripts/set-version.js')) < events.index(('git','push','origin','main'))
 print("Weekday version gate mocked scenarios: PASS")
+# Exercise the daily gate independently of weekday, source and version changes.
+import os, stat
+daily_env = {'Path': Path, 'dt': dt, 'os': os, 'stat': stat}
+for name in ('daily_full_due','read_checkpoint'):
+    exec(compile(ast.Module(body=[release_nodes[name]], type_ignores=[]),'<daily-test-gate>','exec'),daily_env)
+with tempfile.TemporaryDirectory() as folder:
+    marker = Path(folder)/'daily'
+    for day in ('2026-12-04','2026-12-05','2026-12-06','2026-12-07'):
+        assert daily_env['daily_full_due']('auto',day,marker)
+        assert not daily_env['daily_full_due']('package',day,marker)
+        marker.write_text(day+'\n')
+        assert not daily_env['daily_full_due']('auto',day,marker)
+        assert not daily_env['daily_full_due']('full',day,marker)
+assert body.index('if daily_full:') < body.index('ext_source=advance_weekday(')
+assert body.index('ext_source=advance_weekday(') < body.index("copy(daily_checkpoint,BASE/'.atgv-last-full-test-day')")
+print("Calendar-day full test gate, weekend and package-only scenarios: PASS")
 
 # Exercise the real mandatory design gate without executing Node or changing files.
 design_calls = []
@@ -964,6 +981,17 @@ def save_verified_extension(pkg, source, output, full_tests=False):
 
 # Advance the base once per Malaysian weekday, only after a previously released
 # base has source changes. The marker is shared with the retired scheduled workflow.
+def read_checkpoint(path):
+    if path.is_symlink(): raise RuntimeError('Unsafe checkpoint symlink: '+str(path))
+    if not path.exists(): return ''
+    st=path.lstat()
+    if not stat.S_ISREG(st.st_mode) or st.st_uid!=os.getuid() or st.st_size>1024:
+        raise RuntimeError('Unsafe checkpoint: '+str(path))
+    return path.read_text(encoding='utf-8').strip()
+
+def daily_full_due(mode, day, checkpoint):
+    return mode!='package' and read_checkpoint(checkpoint)!=day
+
 def advance_weekday(source, before_increment):
     now=dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
     if now.weekday()>=5: return source
@@ -1675,14 +1703,16 @@ try:
             key, group = selected
             log('USER_ISSUE_SELECTED: ' + key[:12] + ' | reports=' + str(len(group)))
             sys.exit(0 if repair_user_issue(key, group, user_state, pkg, ext_source, lib_source) else 1)
-    # No base version is changed until all existing full test gates have passed.
+    # The daily test schedule is independent of version changes or weekends.
+    test_day=dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date().isoformat()
+    daily_full=daily_full_due(BUILD_MODE,test_day,BASE/'.atgv-last-full-test-day')
     before_source=ext_source
     lib_result=None
     def before_version_increment():
         global lib_result,failure_repository,failure_phase
         failure_repository=EXT
         failure_phase='test'
-        log('FULL_TEST_REQUIRED: testing Extension and Library before base version increment.')
+        log('FULL_TEST_REQUIRED: daily Extension and Library regression suites | '+test_day)
         try:
             prepare_extension_build()
             full_extension_tests()
@@ -1705,19 +1735,30 @@ try:
         if checkout_git(LIB_REPO,'status','--porcelain','--untracked-files=all'): fail('Library changed during pre-version testing; version unchanged.')
         failure_repository=EXT
         failure_phase='version'
-        log('FULL_TEST_PASSED: version increment permitted.')
-    if BUILD_MODE != 'package':
-        ext_source=advance_weekday(ext_source,before_version_increment)
-    version_advanced=ext_source!=before_source
-    if BUILD_MODE == 'full' and not version_advanced:
+        log('FULL_TEST_PASSED: daily Extension and Library regression suites.')
+    if daily_full:
         before_version_increment()
-        log('FULL_TEST_PASSED: existing weekday/version rules retained base version.')
+        # Already tested this exact pair in this session. No duplicate suite
+        # when the weekday version gate calls its pre-increment callback.
+        ext_source=advance_weekday(ext_source,lambda: None)
+        daily_checkpoint=RUN/'full-test-day'
+        daily_checkpoint.write_text(test_day+'\n',encoding='utf-8')
+        copy(daily_checkpoint,BASE/'.atgv-last-full-test-day')
+        log('DAILY_FULL_TEST_COMPLETE: '+test_day)
+    else:
+        log('SKIP_FULL_TESTS: package-only or daily tests already completed.')
+    version_advanced=ext_source!=before_source
+    # A daily test on an already published pair does not create duplicate releases.
+    if BUILD_MODE!='package' and read_checkpoint(BASE/'.atgv-last-published-sources')==ext_source+' '+lib_source:
+        log('NO NEW CODE: daily test status checked; both source revisions already published.')
+        completed_release=True
+        sys.exit(0)
     failure_repository=EXT
     failure_phase='build'
     pkg=preflight()
     # Routine builds skip regression suites, not artifact validation.
     try:
-        output=build_extension(pkg, full_tests=False, prepared=version_advanced or BUILD_MODE=='full')
+        output=build_extension(pkg, full_tests=False, prepared=daily_full)
     except BuildFailure as e:
         log('EXTENSION BUILD FAILED: '+str(e))
         repair_once(REPO,EXT,ext_source,pkg,failure=e)
@@ -1744,15 +1785,15 @@ try:
     reports=tuple(REPO/'dist'/name for name in ('vsix-size-report.json','vsix-size-report.md'))
     if not all(p.is_file() and p.stat().st_size>0 for p in reports): fail('Missing verified VSIX size reports.')
     failure_phase='publish'
-    publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],ext_assets+reports,revision,test_evidence='pre-version' if version_advanced else 'full' if BUILD_MODE=='full' else 'package-only')
+    publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],ext_assets+reports,revision,test_evidence='pre-version' if version_advanced else 'full' if daily_full else 'package-only')
     failure_repository=LIB
-    publish_verified_release(LIB_REPO,LIB,'library',lib_source,lib_result[0],lib_assets,test_evidence='full' if version_advanced or BUILD_MODE=='full' else 'package-only')
+    publish_verified_release(LIB_REPO,LIB,'library',lib_source,lib_result[0],lib_assets,test_evidence='full' if daily_full else 'package-only')
     failure_repository=EXT
     failure_phase='finalize'
     if os.environ.get('ATGV_USER_ISSUES', '1') == '1':
         close_released_user_issues(read_user_state())
     clean_legacy_packages()
-    log('SUCCESS: both packages verified and GitHub releases published by shell script. Test mode: '+('full before version increment' if version_advanced else 'full; base version unchanged' if BUILD_MODE=='full' else 'package-only; regression suites skipped'))
+    log('SUCCESS: both packages verified and GitHub releases published by shell script. Test mode: '+('full before version increment' if version_advanced else 'full; base version unchanged' if daily_full else 'package-only; regression suites skipped'))
     if REPAIR_STATE.is_file() and not REPAIR_STATE.is_symlink(): REPAIR_STATE.unlink()
     # Durable no-change gate: only write after both releases have been published.
     published_checkpoint=RUN/'published-sources'
