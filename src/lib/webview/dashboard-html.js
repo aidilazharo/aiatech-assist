@@ -200,7 +200,7 @@ function html(webview,{resumeLibrary=false}={}){
        </details><div id="startupCircleNextSlot"></div></div>
        <p id="startupInstallFeedback" class="atgv-startup-install-feedback muted" role="status" aria-live="polite"></p>
       </div>
-      <form id="startupConnectionForm" class="atgv-startup-card hidden" aria-label="Atlassian &amp; GitHub connections"><p class="atgv-connection-caption muted">Saved connections are reused in Settings. API tokens remain encrypted.</p><div class="form-grid atgv-startup-connection-grid">
+      <form id="startupConnectionForm" class="atgv-startup-card hidden" aria-label="Atlassian &amp; GitHub connections"><div class="form-grid atgv-startup-connection-grid">
        <div class="field"><label for="startupJiraUrl">Atlassian URL</label><input type="url" id="startupJiraUrl" placeholder="https://aiamy-jira-azure.atlassian.net" required></div>
        <div class="field"><label for="startupEmail">Atlassian email</label><input type="email" id="startupEmail" placeholder="user.name@aia.com" required></div>
        <div class="field"><label for="startupAtlassianToken">Atlassian API token</label><div class="startup-token-input"><input type="password" id="startupAtlassianToken" autocomplete="new-password" placeholder="Enter token or retain securely saved token"><button type="button" class="startup-token-info" id="startupAtlassianTokenInfo" title="Create Atlassian API token" aria-label="Create Atlassian API token"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 10.5v6M12 7.5h.01"/></svg></button></div></div>
@@ -218,7 +218,7 @@ function html(webview,{resumeLibrary=false}={}){
         </div>
       </div>
       </div>
-      <div class="atgv-startup-actions"><button type="submit" id="startupTestConnections">Test &amp; Save Connections</button><button type="button" id="startupTestSavedConnections" class="secondary hidden">Test Connections</button><button type="button" id="startupEditConnections" class="secondary hidden" aria-label="Edit Atlassian and GitHub connections">Edit</button><span id="startupConnectionMessage" role="status" aria-live="polite">Enter your accounts, then test the connections.</span></div>
+      <div class="atgv-startup-actions"><button type="submit" id="startupTestConnections">Test &amp; Save Connections</button><button type="button" id="startupTestSavedConnections" class="secondary hidden">Rerun Test</button><button type="button" id="startupEditConnections" class="secondary hidden" aria-label="Edit Atlassian and GitHub connections">Edit</button><span id="startupConnectionMessage" role="status" aria-live="polite">Enter your accounts, then test the connections.</span></div>
       <div id="startupConnectionProgress" class="atgv-connection-progress" aria-label="Sequential connection checks" role="group" aria-live="polite"></div>
       <details id="startupConnectionLogPanel" class="atgv-connection-log-panel">
         <summary>Connection Logs <span id="startupConnectionLogCount" class="muted"></span></summary>
