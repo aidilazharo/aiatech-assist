@@ -482,20 +482,12 @@ function topNoticeRoute(message,error=false,override=null){
  if(/jira/.test(value))return {label:'Jira Preview',action:()=>openBAWorkflowStep('jiraPreview')};
  return error?{label:'Dismiss',action:closeTopNotification}:null;
 }
-// Keep the live waveform in whichever shell row is actually visible. Reparent the
-// existing canvas rather than restarting its animation or duplicating its state.
+// The real top bar permanently owns the single waveform canvas, including loading.
 function syncMyWorkHeaderWaveHost(){
  if(typeof document==='undefined'||!document.body)return;
- const wave=$('myWorkHeaderWave'),header=$('appHeader'),notice=$('topNotification');
- if(!wave||!header||!notice)return;
- const aiVisible=document.body.classList.contains('atgv-mywork-chat-mode')||
-  document.body.classList.contains('atgv-ba-ai-active')||
-  document.body.classList.contains('atgv-global-ai-active');
- // During project opening the same canvas moves into the otherwise empty
- // content pane. All other views keep the real header as its permanent host.
- const loading=document.body.classList.contains('project-opening-mode');
- const host=(loading&&$('projectOpeningView'))||header;
- if(wave.parentElement!==host)host.appendChild(wave);
+ const wave=$('myWorkHeaderWave'),header=$('appHeader');
+ if(!wave||!header)return;
+ if(wave.parentElement!==header)header.appendChild(wave);
 }
 if(typeof window!=='undefined'){
  window.ATGVSyncMyWorkHeaderWaveHost=syncMyWorkHeaderWaveHost;
@@ -11245,6 +11237,9 @@ window.addEventListener('message',event=>{
    for(const [key,id] of Object.entries(startupFieldMap))if(!$(id).value)$(id).value=saved[key]||'';
    updateHeaderUserName(saved.email);
   }
+  // The core-ready handshake precedes expensive dashboard hydration.
+  // Start immediately; the existing request guard deduplicates subsequent state renders.
+  if(startupSetupRequired&&startupPage===0&&!workspaceOpened&&!gateBusy)requestStartupReadiness();
  }
  if(message.type==='state'&&message.startupSetup)renderStartupConfig(message.startupSetup);
  if(message.type==='startupReadinessProgress'){

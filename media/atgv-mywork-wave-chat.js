@@ -554,9 +554,9 @@
    targetOpacity=.62;targetSpeed=reduceMotion?0:.32;stage='READY';
   }
   if(projectOpening){
-   // Use the full chat waveform in the loading pane, even with no AI job.
-   targetHeight=reduceMotion?0:.76;
-   targetOpacity=1;targetSpeed=reduceMotion?0:1.35;stage='ACTIVE';
+   // Keep project loading activity within the same top-bar waveform.
+   targetHeight=reduceMotion?0:Math.min(.17,10/Math.max(h,1));
+   targetOpacity=1;targetSpeed=reduceMotion?0:.92;stage='ACTIVE';
   }
   const smooth=(a,b,k)=>a+(b-a)*(1-Math.exp(-k*dt));
   height=smooth(height,targetHeight,engaged?6:3);

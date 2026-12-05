@@ -381,3 +381,7 @@ body.gate-mode #gateView #startupSetup:has(#startupComputerCard:not(.hidden)){
 #startupConnectionForm .startup-field-verified svg{width:16px;height:16px}
 #startupConnectionForm .startup-field-verified.hidden{display:none!important}
 #startupProceedInfo.hidden{display:none!important}
+
+/* Opening is a header activity, not a moving content-pane animation. */
+body.project-opening-mode:not(.gate-mode) #appHeader.app-header{position:relative;z-index:40;overflow:visible!important}
+body.project-opening-mode:not(.gate-mode) #appHeader #myWorkHeaderWave.mywork-header-wave{display:block}

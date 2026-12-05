@@ -49,3 +49,15 @@ test('generation preview/save and approval have separate stage content and no ap
  assert.match(ui,/editorMilestone==='approve'/);
  assert.match(ui,/draftSavedAt\)add\('draftSaved'/);
 });
+
+test('saved-fields handshake automatically starts prerequisites before dashboard hydration, only once',()=>{
+ const a=ui.indexOf("if(message.type==='startupSavedFields')"),b=ui.indexOf("if(message.type==='state'&&message.startupSetup)",a);
+ assert.ok(a>=0&&b>a);
+ const handler=ui.slice(a,b);
+ const sent=[];
+ const run=new Function('message','requestStartupReadiness',`let startupFormInitialized=true,startupSetupRequired=true,startupPage=0,workspaceOpened=false,gateBusy=false;`+handler);
+ run({type:'startupSavedFields'},()=>sent.push('startupReadiness'));
+ assert.deepEqual(sent,['startupReadiness']);
+ const request=ui.slice(ui.indexOf('function requestStartupReadiness(){'),ui.indexOf('function requestStartupProceed(){'));
+ assert.match(request,/if\(startupPrereqRequested\)return;/);
+});

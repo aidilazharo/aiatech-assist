@@ -47,31 +47,31 @@ test('failure releases header ownership and unlocks shell for returning to proje
  assert.doesNotMatch(html,/id="gateProgress"/);
 });
 
-test('the original AI waveform moves into the opening pane and returns on completion or failure',()=>{
+test('the original AI waveform stays in the top bar throughout opening and failure',()=>{
  const {context:c,node,classes}=fixture();
  const original=node('myWorkHeaderWave');
  assert.equal(original.parentElement,node('appHeader'));
  c.gateOpeningPercent(45,'Preparing workspace…');
- assert.equal(original.parentElement,node('projectOpeningView'));
+ assert.equal(original.parentElement,node('appHeader'));
  c.gateOpeningPercent(80,'Opening project…');
  c.syncMyWorkHeaderWaveHost();
- assert.equal(original.parentElement,node('projectOpeningView'));
+ assert.equal(original.parentElement,node('appHeader'));
  c.finishProjectOpeningShell();
  assert.equal(original.parentElement,node('appHeader'));
  c.gateOpeningPercent(10,'Retrying…');
- assert.equal(original.parentElement,node('projectOpeningView'));
+ assert.equal(original.parentElement,node('appHeader'));
  c.finishProjectOpeningProgress();c.finishProjectOpeningShell();
  assert.equal(original.parentElement,node('appHeader'));
  assert.equal(classes.has('project-opening-mode'),false);
 });
-test('opening waveform travels downward within the pane and respects reduced motion',()=>{
+test('opening waveform remains anchored to the header and respects reduced motion',()=>{
  const css=fs.readFileSync(path.join(__dirname,'../media/atgv-consistency.css'),'utf8');
+ const headerCss=fs.readFileSync(path.join(__dirname,'../media/atgv-mywork-ai.css'),'utf8');
  const wave=fs.readFileSync(path.join(__dirname,'../media/atgv-mywork-wave-chat.js'),'utf8');
- assert.match(css,/animation:atgv-project-wave-down 4s ease-in-out infinite alternate/);
- assert.match(css,/@keyframes atgv-project-wave-down\{from\{top:0\}to\{top:76%\}\}/);
- assert.match(css,/@media\(prefers-reduced-motion:reduce\)\{\s*body\.project-opening-mode #projectOpeningView \.mywork-header-wave-visual\{animation:none;top:38%\}/);
- assert.match(wave,/const projectOpening=document\.body\.classList\.contains\('project-opening-mode'\)/);
- assert.match(wave,/\|\|globalAiActive\|\|projectOpening/);
- assert.match(wave,/if\(projectOpening\)\{[\s\S]*?targetHeight=reduceMotion\?0:\.76/);
+ assert.doesNotMatch(css,/atgv-project-wave-down|#projectOpeningView #myWorkHeaderWave/);
+ assert.ok(headerCss.includes('body.project-opening-mode:not(.gate-mode) #appHeader #myWorkHeaderWave.mywork-header-wave{display:block}'));
+ assert.ok(wave.includes("const projectOpening=document.body.classList.contains('project-opening-mode')"));
+ assert.ok(wave.includes('||globalAiActive||projectOpening'));
+ assert.ok(wave.includes('targetHeight=reduceMotion?0:Math.min(.17,10/Math.max(h,1))'));
  assert.equal((html.match(/id="atgvMyWorkAiOrb"/g)||[]).length,1);
 });
