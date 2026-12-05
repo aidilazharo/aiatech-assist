@@ -200,7 +200,7 @@ with tempfile.TemporaryDirectory() as folder:
     def no_version_change():
         assert not any(e[:2]==('node','scripts/set-version.js') for e in events)
         assert not any(e[:2]==('git','push') for e in events)
-    for field,value in [('weekday',5),('marker',True),('changed',False),('tags',False)]:
+    for field,value in [('weekday',5),('weekday',6),('marker',True),('changed',False),('tags',False)]:
         events.clear();original=scenario[field];scenario[field]=value
         assert advance(source_sha,fake_test)==source_sha
         assert ('FULL_TEST',) not in events
@@ -242,7 +242,9 @@ with tempfile.TemporaryDirectory() as folder:
         marker.write_text(day+'\n')
         assert not daily_env['daily_full_due']('auto',day,marker)
         assert not daily_env['daily_full_due']('full',day,marker)
-assert body.index('if daily_full:') < body.index('ext_source=advance_weekday(')
+assert body.index('daily_full=daily_full_due(') < body.index('selected = None if pending_release')
+assert "if os.environ.get('ATGV_USER_ISSUES', '1') == '1' and not daily_full:" in body
+assert body.index('if daily_full:\n        before_version_increment()') < body.index('ext_source=advance_weekday(')
 assert body.index('ext_source=advance_weekday(') < body.index("copy(daily_checkpoint,BASE/'.atgv-last-full-test-day')")
 print("Calendar-day full test gate, weekend and package-only scenarios: PASS")
 
@@ -1670,7 +1672,13 @@ try:
         repaired=repair_once(REPO,EXT,ext_source,pkg,failure=e,design=True)
         # Never publish a stale snapshot; the next cycle pulls and validates the repair.
         sys.exit((0 if BUILD_MODE=='auto' else 3) if repaired else 1)
-    if os.environ.get('ATGV_USER_ISSUES', '1') == '1':
+    # Determine the daily gate before optional issue work so queued repairs
+    # cannot starve the scheduled calendar-day regression run.
+    test_day=dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date().isoformat()
+    daily_full=daily_full_due(BUILD_MODE,test_day,BASE/'.atgv-last-full-test-day')
+    if daily_full:
+        log('DAILY_FULL_TEST_PRIORITY: defer optional issue repair until daily tests complete.')
+    if os.environ.get('ATGV_USER_ISSUES', '1') == '1' and not daily_full:
         user_state = read_user_state()
         close_released_user_issues(user_state)
         reports = fetch_user_issues()
@@ -1704,8 +1712,6 @@ try:
             log('USER_ISSUE_SELECTED: ' + key[:12] + ' | reports=' + str(len(group)))
             sys.exit(0 if repair_user_issue(key, group, user_state, pkg, ext_source, lib_source) else 1)
     # The daily test schedule is independent of version changes or weekends.
-    test_day=dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date().isoformat()
-    daily_full=daily_full_due(BUILD_MODE,test_day,BASE/'.atgv-last-full-test-day')
     before_source=ext_source
     lib_result=None
     def before_version_increment():
@@ -1730,9 +1736,10 @@ try:
             sys.exit(1)
         failure_repository=EXT
         require_remote(REPO,ext_source)
+        if head()!=ext_source or not clean(): fail('Extension changed during daily testing; checkpoint not saved.')
         failure_repository=LIB
         require_remote(LIB_REPO,lib_source)
-        if checkout_git(LIB_REPO,'status','--porcelain','--untracked-files=all'): fail('Library changed during pre-version testing; version unchanged.')
+        if checkout_git(LIB_REPO,'status','--porcelain','--untracked-files=all'): fail('Library changed during daily testing; checkpoint not saved.')
         failure_repository=EXT
         failure_phase='version'
         log('FULL_TEST_PASSED: daily Extension and Library regression suites.')
