@@ -10731,8 +10731,8 @@ function renderStartupPage(){
  $('startupTestConnections').classList.toggle('hidden',locked);
  $('startupTestConnections').textContent=startupVerifying?'Testing…':'Test & Save Connections';
  $('startupTestSavedConnections').disabled=busy||!startupConnectionVerified;
- $('startupTestSavedConnections').classList.toggle('hidden',!startupConnectionVerified);
- $('startupTestSavedConnections').textContent=startupConnectionCheckPending?'Testing…':'Rerun Test';
+ $('startupTestSavedConnections').classList.toggle('hidden',startupPage!==1||!startupConnectionVerified);
+ $('startupTestSavedConnections').title=startupConnectionCheckPending?'Testing connections…':'Rerun Test';
  for(const id of [...Object.values(startupFieldMap),'startupAtlassianToken','startupGithubToken'])
   $(id).disabled=busy||locked;
  const editButton=$('startupEditConnections');
@@ -10742,29 +10742,47 @@ function renderStartupPage(){
  editButton.setAttribute('aria-label',locked?'Edit Atlassian and GitHub connections':'Cancel editing connections');
  $('startupComputerCard').classList.toggle('hidden',startupPage!==0);
  // Move the single real Next button outside the details summary, preserving native disclosure and keyboard behavior.
- (startupPage===0?$('startupCircleNextSlot'):$('startupFooter'))?.append?.($('startupProceed'));
- $('startupFooter')?.classList?.toggle('hidden',startupPage===0);
+ (startupPage===0?$('startupCircleNextSlot'):$('startupConnectionNextSlot'))?.append?.($('startupProceed'));
+ $('startupFooter')?.classList?.toggle('hidden',true);
  $('startupConnectionForm').classList.toggle('hidden',startupPage!==1);
  $('startupPrevious').classList.toggle('hidden',startupPage===0);
  $('startupUnifiedLog').classList.toggle('hidden',startupPage!==0);
  $('startupHeaderControls')?.classList?.toggle('hidden',startupPage!==0);
  $('startupPrevious').disabled=startupPage===0||busy||!!startupInstallingModule;
  const waitingForScan=startupPage===0&&(!startupScanComplete||Number($('startupScanToolTrack')?.getAttribute?.('aria-valuenow')??100)!==100);
- $('startupProceed').classList.toggle('hidden',waitingForScan);
- $('startupProceed').disabled=busy||!!startupInstallingModule||waitingForScan;
+ const waitingForConnection=startupPage===1&&!startupConnectionVerified;
+ $('startupProceed').classList.toggle('hidden',waitingForScan||waitingForConnection);
+ $('startupProceed').disabled=busy||!!startupInstallingModule||waitingForScan||waitingForConnection;
  $('startupProceed').textContent=startupPage===0?'Next →':'Next: Projects →';
  renderStartupMappings();
+ // The saved account proof is not an independent permission test for project keys.
+ // For optional GitHub checks, never show green on an unknown or failed result.
+ const savedChecks=renderStartupPage.savedChecks||{};
+ const checked=id=>{const current=startupConnectionCheckResults.get(id)?.state;return current&&current!=='idle'?current==='ok':savedChecks[id]===true;};
+ const accountReady=startupConnectionVerified&&!busy;
+ const jiraReady=accountReady&&(startupConnectionCheckResults.get('jira')?.state!=='error');
+ const confluenceReady=accountReady&&(startupConnectionCheckResults.get('confluence')?.state!=='error');
+ const fieldTicks={startupJiraUrl:jiraReady,startupEmail:jiraReady,startupAtlassianToken:jiraReady&&confluenceReady,
+  startupGithubUrl:accountReady&&checked('github')&&checked('organization'),startupGithubToken:accountReady&&checked('github'),startupProjectRepository:accountReady&&checked('project'),
+  overviewJiraProjectKey:jiraReady&&!!$('overviewJiraProjectKey')?.value,overviewConfluenceSpaceKey:confluenceReady&&!!$('overviewConfluenceSpaceKey')?.value};
+ for(const [id,ok] of Object.entries(fieldTicks)){
+  const tick=$(id+'Verified');if(!tick)continue;
+  tick.classList.toggle('hidden',!ok);
+  tick.title=id.startsWith('overview')?'Saved project key under verified account; project access is checked separately':'Saved verified connection';
+  tick.setAttribute('aria-label',tick.title);
+ }
  $('startupProceedInfo').textContent=startupProceedMode?'Loading projects…':
   startupPage===0?'':
   startupConnectionCheckPending?'Testing saved connections…':
   startupConnectionCheckResults.get('library-install')?.state==='error'?'SDLC Library installation failed. Select Next to retry.':
    startupConnectionHealthError&&startupConnectionVerified?'GitHub checks need attention (optional). Select Next to continue.':
-  startupConnectionVerified?'Connections verified. Select Next to view projects.':'Verify connections or select Next to continue with restricted remote actions.';
+  startupConnectionVerified?'':'Test and save connections before continuing.';
 }
 function showStartupStep(required){
  if(!required&&startupOpenStackId)closeStartupStackModal();
  if(!required&&startupCopilotModalOpen)closeStartupCopilotModal();
  startupSetupRequired=required;
+ $('startupTestSavedConnections')?.classList?.toggle('hidden',!required||startupPage!==1||!startupConnectionVerified);
  $('startupHeaderControls')?.classList?.toggle('hidden',!required||startupPage!==0);
  $('startupSetup').classList.toggle('hidden',!required);
  $('gateFinder').classList.toggle('hidden',required);
@@ -10792,6 +10810,7 @@ function requestStartupProceed(){
 }
 function renderStartupConfig(config){
  if(!config)return;
+ if(config.verifiedChecks&&typeof config.verifiedChecks==='object')renderStartupPage.savedChecks=config.verifiedChecks;
  // Keep an in-flight or opened project visible across state refreshes.
  const openingInProgress=gateBusy||!!gateError||workspaceOpened||(opening?.phase&&opening.phase!=='search');
  // Always visit the first Start screen once per ATGV command, even when
@@ -11055,6 +11074,7 @@ $('startupProceed').addEventListener('click',()=>{
   if(!startupScanComplete||Number($('startupScanToolTrack')?.getAttribute?.('aria-valuenow')??100)!==100)return;
   startupPage=1;renderStartupPage();(startupConnectionVerified||startupConnectionTestFinished?$('startupEditConnections'):$('startupJiraUrl')).focus();return;
  }
+ if(!startupConnectionVerified||startupConnectionCheckPending)return;
  requestStartupProceed();
 });
 window.addEventListener('message',event=>{
@@ -11122,6 +11142,7 @@ window.addEventListener('message',event=>{
   if(Array.isArray(message.checks)){for(const check of message.checks)if(startupConnectionCheckResults.has(check.id))startupConnectionCheckResults.set(check.id,check);renderStartupConnectionChecks();}
   else resetStartupConnectionChecks();
   startupConnectionTestFinished=true;
+  if(!message.success)startupConnectionVerified=false;
   startupConnectionHealthError=!message.success||!!message.checks?.some(check=>check.state==='offline'||check.state==='error');
   if(startupConnectionHealthError){
    $('startupConnectionMessage').textContent=message.success?'Some GitHub checks need attention. Select Next to continue.':'Some connections need attention. You can select Next and configure them later in Settings.';
@@ -11172,6 +11193,8 @@ window.addEventListener('message',event=>{
    if(message.verified===false){startupConnectionVerified=false;startupConnectionTestFinished=true;startupPage=1;}
    showStartupStep(true);
    $('startupProceedInfo').textContent=message.message||'Unable to continue.';
+   $('startupConnectionMessage').textContent=message.message||'Unable to continue.';
+   $('startupConnectionMessage').className='test-status error';
   }
  }
 });
