@@ -10538,8 +10538,9 @@ function renderStartupCopilotReadiness(info){
  setStartupCopilotStatus('available',info?.unknown?'Status unavailable. Select Set up Copilot SDK to check and install.':'SDK not installed. Setup downloads it into ATGV extension storage.');
 }
 function startupScanPercent(percent,message){
- const value=Math.max(0,Math.min(100,Number(percent)||0));
- $('startupScanToolFill').style.background='conic-gradient(var(--atgv-accent) '+value+'%, var(--vscode-panel-border) 0)';
+ // The displayed percentage represents completion, not successful checks.
+ // Host progress can reach 100 before the terminal result has arrived.
+ const value=Math.max(0,Math.min(startupScanComplete?100:99,Math.round(Number(percent)||0)));
  $('startupScanToolPercent').textContent=value+'%';
  $('startupScanToolTrack').setAttribute('aria-valuenow',String(value));
  $('startupScanToolTrack').setAttribute('aria-valuetext',String(message||'Checking tools'));
@@ -10748,7 +10749,7 @@ function renderStartupPage(){
  $('startupUnifiedLog').classList.toggle('hidden',startupPage!==0);
  $('startupHeaderControls')?.classList?.toggle('hidden',startupPage!==0);
  $('startupPrevious').disabled=startupPage===0||busy||!!startupInstallingModule;
- const waitingForScan=startupPage===0&&!startupScanComplete;
+ const waitingForScan=startupPage===0&&(!startupScanComplete||Number($('startupScanToolTrack')?.getAttribute?.('aria-valuenow')??100)!==100);
  $('startupProceed').classList.toggle('hidden',waitingForScan);
  $('startupProceed').disabled=busy||!!startupInstallingModule||waitingForScan;
  $('startupProceed').textContent=startupPage===0?'Next →':'Next: Projects →';
@@ -10839,7 +10840,7 @@ function renderStartupStackReadiness(result){
  const grid=$('startupStackGrid');grid.replaceChildren();
  if(!result||!Array.isArray(result.stacks)){
   startupStackData=null;if(startupOpenStackId)closeStartupStackModal();
-  startupScanComplete=true;startupScanPercent(0,'Prerequisite scan failed.');$('startupToolMessage').textContent='Unable to scan computer prerequisites. Select Rerun to retry.';
+  startupScanComplete=true;startupScanPercent(100,'Prerequisite scan failed.');$('startupToolMessage').textContent='Unable to scan computer prerequisites. Select Rerun to retry.';
   renderStartupPage();return;
  }
  startupStackData=result;startupScanComplete=true;
@@ -11051,7 +11052,7 @@ $('startupConnectionForm').addEventListener('submit',event=>{
 $('startupProceed').addEventListener('click',()=>{
  if(startupVerifying||startupInstallingModule||startupProceedMode)return;
  if(startupPage===0){
-  if(!startupScanComplete)return;
+  if(!startupScanComplete||Number($('startupScanToolTrack')?.getAttribute?.('aria-valuenow')??100)!==100)return;
   startupPage=1;renderStartupPage();(startupConnectionVerified||startupConnectionTestFinished?$('startupEditConnections'):$('startupJiraUrl')).focus();return;
  }
  requestStartupProceed();
@@ -11074,7 +11075,7 @@ window.addEventListener('message',event=>{
  if(message.type==='startupPermissionsResult')renderStartupPermissions(message.value);
  if(message.type==='startupReadinessResult'){
   $('startupRefresh').disabled=false;
-  if(message.error){startupScanPercent(0,'Prerequisite scan failed.');startupScanComplete=true;startupStackData=null;$('startupToolMessage').textContent=message.error;renderStartupCopilotReadiness({unknown:true});setStartupInstallFeedback('Prerequisite scan failed. Download Unified Error Log for details.','error');renderStartupPage();}
+  if(message.error){startupScanComplete=true;startupScanPercent(100,'Prerequisite scan failed.');startupStackData=null;$('startupToolMessage').textContent=message.error;renderStartupCopilotReadiness({unknown:true});setStartupInstallFeedback('Prerequisite scan failed. Download Unified Error Log for details.','error');renderStartupPage();}
   else renderStartupStackReadiness(message.value);
  }
  if(message.type==='startupCopilotSetup')setStartupCopilotStatus(message.status,message.message||'Copilot SDK setup finished.');
