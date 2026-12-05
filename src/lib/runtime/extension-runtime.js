@@ -2631,7 +2631,7 @@ async function storedStartupVerification(){
    extensionSettings.github?.authentication==='vscode'?workspaceGithubSession(false).then(session=>session?.accessToken):readToken(globalSecretKey('github'),globalCredentialEndpoint('github'))
   ]);
   if(!atlassian||proof.tokenDigest!==sha(atlassian+'\\0'+(github||'')))return null;
-  return {signature};
+  return {signature,checks:proof.checks||{}};
  }catch{return null;}
 }
 const legacyOfflineCleanupScheduled=new Set();
@@ -2660,7 +2660,7 @@ async function startupStatus(){
  const openingActive=openingLocked||openingFlow.phase!=='search'||!!activeProject;
  return {required:!startupSessionProceedApproved&&!openingActive,defaults:startupSetup.DEFAULTS,
   prerequisitesVerified:startupPrerequisitesVerified(),
-  verified:!!verified,
+  verified:!!verified,verifiedChecks:verified?.checks||{},
   saved:typeof startupSavedConnectionFields==='function'?startupSavedConnectionFields():{}};
 }
 async function requireAutomaticStartup(projectId){
@@ -2868,7 +2868,8 @@ async function testAndSaveStartupConnections(message,{save=true,onProgress=()=>{
  // when the user originally entered trailing slashes or a GitHub .git suffix.
  const persistedSignature=sha(JSON.stringify(startupSetup.validate(startupSavedConnectionFields())));
  await context.secrets.store(STARTUP_VERIFIED_SECRET,JSON.stringify({
-  signature:persistedSignature,tokenDigest:sha(atlassian+'\\0'+(persistedGithub||''))
+  signature:persistedSignature,tokenDigest:sha(atlassian+'\\0'+(persistedGithub||'')),
+  checks:Object.fromEntries(checks.filter(c=>['jira','confluence','github','organization','project'].includes(c.id)).map(c=>[c.id,c.state==='ok']))
  }));
  if(projectCheck?.state==='ok'||githubAccountVerified&&projectCheck?.state==='error'&&/\bHTTP 404\b/i.test(projectCheck.message||'')){
   // A missing repository may be created during explicit Set Up & Open.
@@ -9057,6 +9058,16 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         await recordStartupDiagnostic({stage:'connection-result',tool:'Jira, Confluence & GitHub',status:'started',detail:'Saved connection health check requested.'});
         try{
           const result=await testAndSaveStartupConnections(msg,{save:false,onProgress:check=>dashboard?.webview.postMessage({type:'startupConnectionCheck',requestId:msg.requestId,check})});
+          // Refresh the stored per-service evidence only for the exact saved account configuration.
+          const verified=await storedStartupVerification();
+          if(verified&&verified.signature===sha(JSON.stringify(startupSetup.validate(msg.settings)))){
+            const raw=await context.secrets.get(STARTUP_VERIFIED_SECRET);
+            const proof=JSON.parse(raw||'null');
+            if(proof?.signature===verified.signature){
+              if(!result.success)await context.secrets.delete(STARTUP_VERIFIED_SECRET);
+              else await context.secrets.store(STARTUP_VERIFIED_SECRET,JSON.stringify({...proof,checks:Object.fromEntries((result.checks||[]).filter(c=>['jira','confluence','github','organization','project'].includes(c.id)).map(c=>[c.id,c.state==='ok']))}));
+            }
+          }
           await recordStartupConnectionResults(result,{mode:'check',elapsedMs:Date.now()-started});
           await dashboard?.webview.postMessage({type:'startupConnectionHealthResult',requestId:msg.requestId,...result});
         }catch(error){
