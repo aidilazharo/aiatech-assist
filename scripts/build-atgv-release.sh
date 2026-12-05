@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ATGV one-cycle release builder. Python 3.8+, Git, Node 22.13+ (24 LTS recommended), npm, gh, Codex.
 # Preflight validates runtime, SQLite, Git identity and GitHub CLI before testing.
-# Linux installation is separate: scripts/install-atgv-linux.sh (use --build-only for core tools).
+# Linux installation is separate: https://github.com/aidilazharo/run/blob/main/install-atgv-linux.sh (use --build-only for core tools).
 # Desktop extension-host smoke is separate: run.sh --headless. Not a full release gate.
 # ATGV_VSCODE_RUNTIME_TESTS=0 keeps desktop testing outside this builder.
 # Configuration errors stop without AI repair or artifact cleanup.
