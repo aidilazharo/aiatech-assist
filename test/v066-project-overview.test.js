@@ -48,21 +48,24 @@ test('project dates survive registry save and old metadata remains present',asyn
   assert.equal(saved.name,edited.name);
  }finally{await fsp.rm(home,{recursive:true,force:true});}
 });
-test('Gantt is compact, collapsed by default and read-only while bulk dates are edited in Settings',()=>{
+test('Gantt is first, permanently visible and read-only while bulk dates are edited in Settings',()=>{
  const area=extension.slice(extension.indexOf('<main id="landingView"'),extension.indexOf('<main id="settingsView"'));
  const settings=extension.slice(extension.indexOf('<main id="settingsView"'),extension.indexOf('<main id="projectView"'));
  const planning=extension.slice(extension.indexOf('<main id="planningView"'),extension.indexOf('<div id="timelineModal"'));
- for(const id of ['ganttChart','ganttFallback','overviewGanttDetails','overviewStatus','overviewSchedule','overviewHealthDetail'])assert.match(area,new RegExp('id="'+id+'"'));
- assert.match(area,/<details id="overviewGanttDetails"[^>]*><summary/);
+ for(const id of ['ganttChart','ganttFallback','overviewStatus','overviewSchedule','overviewHealthDetail'])assert.match(area,new RegExp('id="'+id+'"'));
+ assert.match(area,/<main id="landingView"[^>]*>\s*<div id="ganttChart"/);
+ assert.doesNotMatch(area,/overviewGanttDetails|overview-gantt-heading|Expand schedule/);
  assert.doesNotMatch(area,/id="openPlanningTimelineModal"|id="openTimelineSource"/);
  assert.match(extension.slice(extension.indexOf('<main id="projectView"'),extension.indexOf('<main id="workView"')),/id="openPlanningTimelineModal"/);
  assert.doesNotMatch(extension,/id="openTimelineSource"/);
  assert.doesNotMatch(planning,/id="ganttChart"|id="ganttFallback"|id="openPlanningTimelineModal"/);
  assert.equal((extension.match(/id="ganttChart"/g)||[]).length,1);
- assert.match(frontend,/if\(destination==='overview'\)\{setView\('landing'\);\$\('overviewGanttDetails'\)\.open=false;send\('loadPlanning'\)/);
- assert.match(frontend,/overviewGanttDetails'\)\.addEventListener\('toggle'/);
- assert.match(frontend,/if\(view==='landing'&&\$\('overviewGanttDetails'\)\.open\)renderGantt/);
- assert.match(css,/\.overview-gantt-compact #ganttChart\{max-height:280px/);
+ assert.match(frontend,/if\(destination==='overview'\)\{setView\('landing'\);renderGantt\(timelineData\);send\('loadPlanning'\)/);
+ assert.doesNotMatch(frontend,/overviewGanttDetails/);
+ assert.match(frontend,/if\(view==='landing'\)renderGantt/);
+ assert.match(frontend,/view_mode:'Week',readonly:true/);
+ const standaloneCss=fs.readFileSync(path.join(root,'media/atgv-consistency.css'),'utf8');
+ assert.match(standaloneCss,/#landingView>#ganttChart\{[^}]*padding:0;border:0;border-radius:0;background:transparent/);
 });
 test('flat SVG icons and correct border colors for three notification severities',()=>{
  for(const state of ['success','warning','error'])assert.match(css,new RegExp('top-notification\\.'+state));

@@ -28,5 +28,5 @@ test('Diagram editing opens from a generated architecture draft and does not ove
 });
 test('Overview Gantt explanatory text remains removed',()=>{
  assert.doesNotMatch(html,/Role schedule and recorded progress\. Update role dates in Settings\./);
- assert.match(html,/id="overviewGanttDetails"/);
+ assert.match(html,/<main id="landingView"[^>]*>\s*<div id="ganttChart"/);
 });

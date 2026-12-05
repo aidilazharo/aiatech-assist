@@ -10,7 +10,7 @@ const ui=fs.readFileSync(path.join(root,'media','start.js'),'utf8');
 const manifest=require('../package.json');
 test('Gantt explanatory sentence is removed and existing timeline remains available',()=>{
  assert.doesNotMatch(html,/Role schedule and recorded progress\. Update role dates in Settings\./);
- assert.match(html,/id="overviewGanttDetails"/);
+ assert.doesNotMatch(html,/id="overviewGanttDetails"/);
  assert.match(html,/id="ganttChart"/);
 });
 test('Uploaded Documents uses the count pill without a redundant green progress track',()=>{

@@ -1210,3 +1210,17 @@ body.project-opening-mode #atgvWorkspaceSidebar{opacity:.65;pointer-events:none}
 body.project-opening-mode #contentPane{pointer-events:none}
 body.project-opening-mode #roleCredentialBanner{display:none!important}
 body.project-opening-mode #projectOpeningView{display:block;min-height:0}
+
+/* Overview schedule is a standalone chart, not a disclosure or an outer card. */
+#landingView>#ganttChart{width:100%;max-width:100%;min-width:0;min-height:0;max-height:390px;overflow:auto;margin:0 0 12px;padding:0;border:0;border-radius:0;background:transparent;--g-header-background:#282b31;--g-row-color:#272a30;--g-row-border-color:#3e434c;--g-bar-color:#fff;--g-bar-border:#fff;--g-progress-color:#c8d0df;--g-text-dark:#f5f6f8;--g-text-muted:#cad0da;--g-arrow-color:#ddd;--g-today-highlight:#D31145}
+#landingView>#ganttChart:empty{margin:0}
+#landingView>#ganttFallback:empty{display:none}
+#landingView>#ganttChart .gantt-container{width:100%;max-width:100%;background:var(--atgv-surface)}
+#landingView>#ganttChart .gantt-container .upper-text{font-size:11px;max-width:88px;overflow:hidden;white-space:nowrap}
+#landingView>#ganttChart .gantt-container .lower-text{font-size:10px}
+#landingView>#ganttChart .gantt .bar-wrapper .bar{fill:#fff;stroke:#fff}
+#landingView>#ganttChart .gantt .bar-progress{fill:#c8d0df}
+#landingView>#ganttChart .gantt .bar-label{fill:#f4f6fa;font-size:12px}
+#landingView>#ganttChart .gantt .bar-label:not(.big){fill:#20242a}
+#landingView>#ganttFallback{width:100%;max-width:100%;max-height:240px;overflow:auto;margin:0 0 12px}
+#landingView>#ganttFallback td,#landingView>#ganttFallback th{padding:6px 9px;font-size:11px}

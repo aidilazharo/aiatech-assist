@@ -1413,7 +1413,7 @@ function navigate(destination){
     if(baWorkspace&&openWorkspace){renderBAUncompleted();send('baOwnersRefresh');}
     renderRoleTimeline();ensurePMJiraInventory(true);ensureBAJiraInventory(true);send('roleHandoffOwners');requestRoleConnectionAccess();renderRoleCredentialBanner();return;
   }
-  if(destination==='overview'){setView('landing');$('overviewGanttDetails').open=false;send('loadPlanning');send('myWorkRosterRefresh',{projectId:activeId,roleId:selectedRole,overviewClicked:true});return;}
+  if(destination==='overview'){setView('landing');renderGantt(timelineData);send('loadPlanning');send('myWorkRosterRefresh',{projectId:activeId,roleId:selectedRole,overviewClicked:true});return;}
   if(destination==='settings'){$('settingsBack').textContent=workspaceOpened?'← Back to Workspace':'← Back to Projects';collapseExtensionSettings();if(workspaceOpened&&activeId&&projectId!=='library-recovery'){if(view!=='project'||editingId!==activeId)openProject(activeId);else setView('project');send('devRepositoryStatus');}else setView('settings');updateExtensionSettingBadges();return;}
   if(destination==='artifacts'){setView('artifacts');refreshProjectArtifacts();return;}
   if(destination==='library'){setView('library');window.atgvLibraryStudio?.refresh();return;}
@@ -2352,7 +2352,7 @@ $('pmApproveEstimates').addEventListener('click',()=>send('pmApproveEffortBaseli
 for(const id of ['pmJiraFilter','pmTypeFilter','pmAssigneeFilter','pmStatusFilter','pmPriorityFilter','pmDueFilter','pmRoleFilter','pmBrFilter'])$(id).addEventListener(id==='pmJiraFilter'?'input':'change',renderPMDashboard);
 $('pmOpenDocuments').addEventListener('click',()=>navigate('documents'));
 $('pmOpenApprovals').addEventListener('click',()=>navigate('operations'));
-$('pmOpenGantt').addEventListener('click',()=>{navigate('overview');$('overviewGanttDetails').open=true;send('loadPlanning');});
+$('pmOpenGantt').addEventListener('click',()=>navigate('overview'));
 
 function searchJiraInventory(){
  pmForecast=null;
@@ -2541,7 +2541,7 @@ window.addEventListener('message',event=>{
  if(msg.type==='projectDeliveryForecast'){
   if(msg.projectId!==activeId||msg.requestId!==jiraInventoryRequest)return;
   pmForecast=msg.forecast||null;renderPMDashboard();
-  if(view==='landing'&&$('overviewGanttDetails').open)renderGantt(timelineData);
+  if(view==='landing')renderGantt(timelineData);
   return;
  }
  if(msg.type==='orphanJiraCleanupCompleted'){status('Verified historical Jira cleanup completed. Refreshing project items.');searchJiraInventory();return;}
@@ -5897,7 +5897,7 @@ $('bulkTimelineSave').addEventListener('click',()=>{
   send('saveBulkRoleTimelines',{updates,revision:timelineData.revision});
 });
 function renderGantt(timeline){
-  const root=$('ganttChart');if(!$('overviewGanttDetails').open)return;root.replaceChildren();$('ganttFallback').replaceChildren();
+  const root=$('ganttChart');if(view!=='landing'||!root)return;root.replaceChildren();$('ganttFallback').replaceChildren();
   const projectTasks=pmForecast&&!pmForecast.error&&!pmForecast.provisional&&jiraInventoryLoaded&&!jiraInventoryTruncated?pmForecast.tasks.map(row=>({id:row.key,name:row.key+' · '+row.summary,start:row.start,end:row.end,progress:row.progress,dependencies:row.dependencies.filter(dep=>pmForecast.tasks.some(t=>t.key===dep)).join(',')})):[];
   if(projectTasks.length)timeline={tasks:projectTasks};
   if(typeof Gantt==='function' && timeline?.tasks?.length){
@@ -5908,7 +5908,6 @@ function renderGantt(timeline){
   for(const text of ['Stage','Start','End','Progress']){const th=document.createElement('th');th.textContent=text;head.append(th);}table.append(head);
   for(const t of timeline?.tasks||[]){const row=document.createElement('tr');for(const v of [t.name,t.start,t.end,t.progress+'%']){const td=document.createElement('td');td.textContent=v;row.append(td);}table.append(row);}$('ganttFallback').append(table);
 }
-$('overviewGanttDetails').addEventListener('toggle',()=>{if($('overviewGanttDetails').open)renderGantt(timelineData);});
 const designKinds=[['design','Product & UI Design'],['ux','User Experience Flows'],['mockup','Screen Mockups'],['architecture','Architecture Diagram'],['api','API Design'],['database','Database Design']];
 let pendingArchitectureImport=null,designEditMode=null,designPreviewZoom=1,designActiveScreen=0,designListScrollTop=0;
 const designExpandedKinds=new Set();
@@ -9410,14 +9409,14 @@ window.addEventListener('message',event=>{
   if(m.type==='roleTimelineSaved'){
     roleTimelineDirty=false;timelineData=m.timeline;$('roleTimelineStatus').textContent='Timeline saved';
     closeTimelineModal(true);$('roleTimelineStatus').textContent='Timeline saved';
-    renderRoleTimeline();if(view==='landing'&&$('overviewGanttDetails').open)renderGantt(timelineData);
+    renderRoleTimeline();if(view==='landing')renderGantt(timelineData);
   }
   if(m.type==='bulkTimelineSaved'){
     bulkTimelineDirty=false;bulkTimelineSaving=false;timelineData=m.timeline;
-    closeBulkTimelineModal(true);renderRoleTimeline();if(view==='landing'&&$('overviewGanttDetails').open)renderGantt(timelineData);
+    closeBulkTimelineModal(true);renderRoleTimeline();if(view==='landing')renderGantt(timelineData);
     $('roleTimelineStatus').textContent='All role timelines saved.';
   }
-  if(m.type==='planningLoaded'){if(!roleTimelineDirty&&!bulkTimelineDirty&&!bulkTimelineSaving)timelineData=m.timeline;if(selectedRole==='project-manager'&&view==='work')renderPMDashboard();if(view==='landing'&&$('overviewGanttDetails').open)renderGantt(timelineData);renderRoleTimeline();}
+  if(m.type==='planningLoaded'){if(!roleTimelineDirty&&!bulkTimelineDirty&&!bulkTimelineSaving)timelineData=m.timeline;if(selectedRole==='project-manager'&&view==='work')renderPMDashboard();if(view==='landing')renderGantt(timelineData);renderRoleTimeline();}
   if(m.type==='roleMembership'){usedRoleIds=new Set(m.roles||[]);renderSidebarRole();}
   if(m.type==='designOpenInline'){openDesignPreview(String(m.kind||''),String(m.proposalId||''));return;}
   if(m.type==='blueprintState'){blueprintRegistry=m.register||null;blueprintAssessment=m.assessment||null;renderBlueprint();}
