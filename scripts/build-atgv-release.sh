@@ -11,7 +11,8 @@
 # Success: save verified packages locally and publish immutable GitHub releases from this script only.
 # Failure: one Codex repair, push verified source only, then exit. Keep the script outside both checkouts.
 # Routine same-base revisions skip full regression suites; design, package and identity checks remain mandatory.
-# Run the complete Extension and Library test gates once per Malaysian calendar day, including weekends.
+# Attempt the full Extension and Library regression gates at most once per Malaysian calendar day, including weekends.
+# A failed or interrupted daily attempt permits verified local packaging only until the next successful daily test.
 # Advance the base only on an eligible weekday after that day's full tests pass.
 # A failed full test blocks the increment; verified issue repairs still require regression evidence.
 # Never stash or force-push.
@@ -232,20 +233,28 @@ print("Weekday version gate mocked scenarios: PASS")
 # Exercise the daily gate independently of weekday, source and version changes.
 import os, stat
 daily_env = {'Path': Path, 'dt': dt, 'os': os, 'stat': stat}
-for name in ('daily_full_due','read_checkpoint'):
+for name in ('daily_full_due','daily_full_blocked','read_checkpoint'):
     exec(compile(ast.Module(body=[release_nodes[name]], type_ignores=[]),'<daily-test-gate>','exec'),daily_env)
 with tempfile.TemporaryDirectory() as folder:
-    marker = Path(folder)/'daily'
+    marker = Path(folder)/'attempt'
+    passed = Path(folder)/'passed'
     for day in ('2026-12-04','2026-12-05','2026-12-06','2026-12-07'):
-        assert daily_env['daily_full_due']('auto',day,marker)
-        assert not daily_env['daily_full_due']('package',day,marker)
+        assert daily_env['daily_full_due']('auto',day,marker,passed)
+        assert not daily_env['daily_full_due']('package',day,marker,passed)
+        assert not daily_env['daily_full_blocked'](day,marker,passed)
         marker.write_text(day+'\n')
-        assert not daily_env['daily_full_due']('auto',day,marker)
-        assert not daily_env['daily_full_due']('full',day,marker)
+        assert not daily_env['daily_full_due']('auto',day,marker,passed)
+        assert not daily_env['daily_full_due']('full',day,marker,passed)
+        assert daily_env['daily_full_blocked'](day,marker,passed)
+        passed.write_text(day+'\n')
+        assert not daily_env['daily_full_blocked'](day,marker,passed)
+        marker.unlink()
+        assert not daily_env['daily_full_due']('auto',day,marker,passed)
 assert body.index("copy(published_checkpoint,BASE/'.atgv-last-published-sources')") < body.index('    post_release_issue_work(pkg, ext_source, lib_source)')
 assert 'return repair_user_issue(key, group, user_state, pkg, ext_source, lib_source)' in body
 assert 'VSIX_PRIORITY: optional issue investigations deferred' in body
-assert body.index('if daily_full:\n        before_version_increment()') < body.index('ext_source=advance_weekday(')
+assert body.index('copy(attempt_checkpoint,attempt_marker)') < body.index('        before_version_increment()') < body.index('ext_source=advance_weekday(')
+assert body.index('    if daily_full_blocked(test_day,attempt_marker,passed_marker):') < body.index("    publish_verified_release(REPO,EXT,'extension'")
 assert body.index('ext_source=advance_weekday(') < body.index("copy(daily_checkpoint,BASE/'.atgv-last-full-test-day')")
 print("Calendar-day full test gate, weekend and package-only scenarios: PASS")
 
@@ -992,8 +1001,11 @@ def read_checkpoint(path):
         raise RuntimeError('Unsafe checkpoint: '+str(path))
     return path.read_text(encoding='utf-8').strip()
 
-def daily_full_due(mode, day, checkpoint):
-    return mode!='package' and read_checkpoint(checkpoint)!=day
+def daily_full_due(mode, day, checkpoint, passed_checkpoint):
+    return mode!='package' and read_checkpoint(checkpoint)!=day and read_checkpoint(passed_checkpoint)!=day
+
+def daily_full_blocked(day, checkpoint, passed_checkpoint):
+    return read_checkpoint(checkpoint)==day and read_checkpoint(passed_checkpoint)!=day
 
 def advance_weekday(source, before_increment):
     now=dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
@@ -1715,6 +1727,19 @@ try:
     failure_phase='preflight'
     pkg=preflight()
     log('PREFLIGHT_COMPLETE: both repositories ready for building')
+    test_day=dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date().isoformat()
+    attempt_marker=BASE/'.atgv-last-full-test-attempt-day'
+    passed_marker=BASE/'.atgv-last-full-test-day'
+    local_marker=BASE/'.atgv-last-held-local-sources'
+    daily_full=daily_full_due(BUILD_MODE,test_day,attempt_marker,passed_marker)
+    local_pair=test_day+' '+ext_source+' '+lib_source
+    if BUILD_MODE!='package' and daily_full_blocked(test_day,attempt_marker,passed_marker) and read_checkpoint(local_marker)==local_pair:
+        local_dir=REPO/'release'/'local'
+        local_files=[local_dir/name for name in ('atgv-aiatech-assist-'+pkg['version']+'.vsix','ATGV-AIATECH-Assist-v'+pkg['version']+'-Source.zip','vsix.sha256','source.sha256')]
+        if not local_dir.is_symlink() and all(p.is_file() and not p.is_symlink() and p.stat().st_size>0 for p in local_files):
+            log('DAILY_TEST_HOLD: local VSIX already generated for this source; publication held until next daily validation.')
+            completed_release=True
+            sys.exit(0)
     clean_generated()
     try:
         design_consistency_gate()
@@ -1725,8 +1750,6 @@ try:
         sys.exit((0 if BUILD_MODE=='auto' else 3) if repaired else 1)
     # Determine the daily gate before optional issue work so queued repairs
     # cannot starve the scheduled calendar-day regression run.
-    test_day=dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date().isoformat()
-    daily_full=daily_full_due(BUILD_MODE,test_day,BASE/'.atgv-last-full-test-day')
     log('VSIX_PRIORITY: optional issue investigations deferred until verified release publication.')
     # The daily test schedule is independent of version changes or weekends.
     before_source=ext_source
@@ -1761,6 +1784,12 @@ try:
         failure_phase='version'
         log('FULL_TEST_PASSED: daily Extension and Library regression suites.')
     if daily_full:
+        # Reserve the calendar day under the release lock before starting tests.
+        # Failure or interruption must never cause a second scheduled full suite today.
+        attempt_checkpoint=RUN/'full-test-attempt-day'
+        attempt_checkpoint.write_text(test_day+'\n',encoding='utf-8')
+        copy(attempt_checkpoint,attempt_marker)
+        log('DAILY_FULL_TEST_ATTEMPT_RECORDED: '+test_day)
         before_version_increment()
         # Already tested this exact pair in this session. No duplicate suite
         # when the weekday version gate calls its pre-increment callback.
@@ -1770,7 +1799,7 @@ try:
         copy(daily_checkpoint,BASE/'.atgv-last-full-test-day')
         log('DAILY_FULL_TEST_COMPLETE: '+test_day)
     else:
-        log('SKIP_FULL_TESTS: package-only or daily tests already completed.')
+        log('SKIP_FULL_TESTS: package-only or daily full-test attempt already recorded.')
     version_advanced=ext_source!=before_source
     # A daily test on an already published pair does not create duplicate releases.
     if BUILD_MODE!='package' and read_checkpoint(BASE/'.atgv-last-published-sources')==ext_source+' '+lib_source:
@@ -1792,6 +1821,14 @@ try:
     failure_phase='package'
     ext_assets,revision=save_verified_extension(pkg, ext_source, output)
     log('VSIX_PRIORITY: verified extension artifacts saved locally.')
+    if daily_full_blocked(test_day,attempt_marker,passed_marker):
+        # Do not represent a failed/interrupted full suite as a passing release.
+        held_checkpoint=RUN/'held-local-sources'
+        held_checkpoint.write_text(test_day+' '+ext_source+' '+lib_source+'\n',encoding='utf-8')
+        copy(held_checkpoint,local_marker)
+        log('DAILY_TEST_HOLD: VSIX saved locally; official publication deferred until daily tests pass.')
+        completed_release=True
+        sys.exit(0)
     if lib_result is None:
         failure_repository=LIB
         failure_phase='build'
