@@ -55,13 +55,14 @@ test('successful Test & Save hides and disables action, changes restore it, and 
  assert.equal(node('startupPrevious').disabled,false);
  assert.equal(node('startupTestSavedConnections').disabled,false);
  assert.equal(node('startupTestSavedConnections').hiddenClasses.has('hidden'),false);
- assert.equal(node('startupTestSavedConnections').textContent,'Rerun Test');
- assert.match(node('startupProceedInfo').textContent,/Connections verified/);
+ assert.equal(node('startupTestSavedConnections').title,'Rerun Test');
+ assert.equal(node('startupProceedInfo').textContent,'');
 
  page.invalidateStartupConnection();
  assert.equal(node('startupTestConnections').disabled,false);
  assert.equal(node('startupTestConnections').hiddenClasses.has('hidden'),false);
- assert.equal(node('startupProceed').disabled,false,'manual Next remains available when checks have not passed');
+ assert.equal(node('startupProceed').disabled,true,'Next waits for verified connections');
+ assert.equal(node('startupProceed').hiddenClasses.has('hidden'),true);
  assert.match(node('startupConnectionMessage').textContent,/Test and save again/);
 
  page.setVerifying(true);
