@@ -44,6 +44,7 @@ with open(sys.argv[1],"a",encoding="utf-8") as log:
 usage(){ cat <<'EOF'
 Usage: ~/run.sh [MODE]
   (none)          Sync and test sibling projects, then ATGV release pipeline
+  --update-modules Refresh required build tools only (force daily maintenance)
   --test-projects Sync and test the three sibling projects only (no servers)
   --run-projects  Compatibility alias for --test-projects
   --projects      Check/clone esports, phd and schoolday; report remote status
@@ -59,7 +60,7 @@ Usage: ~/run.sh [MODE]
   --help          Show this menu
 EOF
 }
-case "${1:-}" in ''|--projects|--sync-projects|--run-projects|--test-projects|--check|--health-only|--build-full|--build-package|--headless|--br-upload|--issues|--cleanup) ;; --help|-h) usage; exit 0 ;; *) usage >&2; exit 2 ;; esac
+case "${1:-}" in ''|--projects|--sync-projects|--run-projects|--test-projects|--update-modules|--check|--health-only|--build-full|--build-package|--headless|--br-upload|--issues|--cleanup) ;; --help|-h) usage; exit 0 ;; *) usage >&2; exit 2 ;; esac
 [[ $# -le 1 ]] || fail 'Unexpected arguments.'
 for tool in git flock mktemp chmod mv bash stat python3 date mkdir timeout find; do command -v "$tool" >/dev/null || fail "Missing command: $tool"; done
 [[ ! -L "$LOGROOT" ]] || fail 'Unsafe logs directory symlink.'
@@ -76,6 +77,106 @@ launch_log "Session log: $LAUNCH_LOG"
 [[ ! -L "$LOCK" && ( ! -e "$LOCK" || ( -f "$LOCK" && -O "$LOCK" ) ) ]] || fail 'Unsafe launcher lock.'
 exec 9>>"$LOCK"
 if ! flock -n 9; then launch_log 'Already running; skipped.'; exit 0; fi
+# Daily, narrowly scoped maintenance under the launcher lock. Never upgrade
+# the whole OS or mutate project manifests/lockfiles. A failure is visible but
+# must not prevent independent source tests or the ATGV release pipeline.
+maintain_modules(){
+  local force="$1" day marker managed stage backup npm_major rc=0
+  day=$(TZ=Asia/Kuala_Lumpur date +%F)
+  marker="$BASE/.atgv-modules-day"
+  managed="$BASE/managed-build-tools"
+  [[ ! -L "$marker" && ( ! -e "$marker" || ( -f "$marker" && -O "$marker" ) ) ]] || { launch_log 'ERROR: unsafe module maintenance marker.'; return 1; }
+  [[ ! -L "$managed" && ( ! -e "$managed" || ( -d "$managed" && -O "$managed" && -f "$managed/.atgv-managed" && ! -L "$managed/.atgv-managed" ) ) ]] || { launch_log 'ERROR: unsafe managed tool directory.'; return 1; }
+  if [[ -d "$managed" ]]; then export PATH="$managed/node_modules/.bin:$PATH"; fi
+  if [[ "$force" != 1 && -f "$marker" && "$(cat "$marker")" == "$day" ]] &&
+     command -v php >/dev/null && command -v npm >/dev/null && command -v codex >/dev/null &&
+     node -e 'const [a,b]=process.versions.node.split(".").map(Number);if(a<22||(a===22&&b<13))process.exit(1);new(require("node:sqlite").DatabaseSync)(":memory:").close()' >/dev/null 2>&1; then
+    launch_log "Required modules already maintained for $day; skip repeated updates."
+    return 0
+  fi
+  launch_log '===== REQUIRED MODULE MAINTENANCE ====='
+  if (( EUID == 0 )) && command -v apt-get >/dev/null && command -v apt-cache >/dev/null; then
+    # Only build/test utilities; do not apt upgrade, dist-upgrade, autoremove or reboot.
+    local packages=(ca-certificates curl git unzip zip python3 python3-pip python3-venv build-essential util-linux gh php-cli php-mysql php-curl php-mbstring php-xml php-zip composer)
+    if timeout --kill-after=30s 300s env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=30 update 9>&- 2>&1 | log_stream; then
+      local candidate current major minor
+      candidate=$(apt-cache policy nodejs | awk '/Candidate:/{print $2;exit}')
+      current=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || true)
+      if [[ "$candidate" =~ ^([0-9]+:)?([0-9]+)\.([0-9]+) ]]; then
+        major=$((10#${BASH_REMATCH[2]})); minor=$((10#${BASH_REMATCH[3]}))
+        # Install a compatible candidate if missing; otherwise stay on the active major.
+        if (( major > 22 || (major == 22 && minor >= 13) )) && [[ -z "$current" || "$current" == "$major" ]]; then
+          packages+=(nodejs)
+        else
+          launch_log "Node.js candidate $candidate not selected (compatibility/major policy)."
+        fi
+      fi
+      timeout --kill-after=30s 600s env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get -o DPkg::Lock::Timeout=30 install -y --no-remove --no-install-recommends "${packages[@]}" 9>&- 2>&1 | log_stream || rc=1
+    else
+      launch_log 'WARNING: apt metadata update failed; existing tools retained.'
+      rc=1
+    fi
+  else
+    launch_log 'WARNING: OS module update requires root and apt; retaining installed system tools.'
+    rc=1
+  fi
+  if ! node -e 'const [a,b]=process.versions.node.split(".").map(Number);if(a<22||(a===22&&b<13))process.exit(1);new(require("node:sqlite").DatabaseSync)(":memory:").close()' >/dev/null 2>&1 || ! command -v npm >/dev/null; then
+    launch_log 'ERROR: Node.js 22.13+ with SQLite and npm required; run the dedicated install-atgv-linux.sh --build-only to provision a compatible runtime.'
+    return 1
+  fi
+  npm_major=$(npm --version | cut -d. -f1) || return 1
+  [[ "$npm_major" =~ ^[0-9]+$ ]] || return 1
+  # Stage npm (same major) and the official Codex CLI separately; activate only
+  # after both executable checks succeed. Do not overwrite system/global npm.
+  stage=$(mktemp -d "$BASE/.atgv-tools-stage.XXXXXXXX") || return 1
+  if (unset GITHUB_PAT GH_TOKEN GITHUB_TOKEN ATLASSIAN_API_TOKEN JIRA_API_TOKEN OPENAI_API_KEY CODEX_API_KEY GITHUB_USER_EMAIL ATLASSIAN_USER_EMAIL
+      cd "$stage" && timeout --kill-after=15s 600s npm install --prefix "$stage" --no-save --package-lock=false --ignore-scripts --engine-strict --no-audit --no-fund "npm@$npm_major" @openai/codex@latest 9>&-
+     ) 2>&1 | log_stream &&
+     timeout 15s "$stage/node_modules/.bin/npm" --version 9>&- 2>&1 | log_stream &&
+     timeout 15s "$stage/node_modules/.bin/codex" --version 9>&- 2>&1 | log_stream; then
+    printf '%s\n' 'ATGV managed tools' > "$stage/.atgv-managed"
+    backup=''
+    if [[ -d "$managed" ]]; then
+      backup=$(mktemp -d "$BASE/.atgv-tools-previous.XXXXXXXX") || return 1
+      if ! mv -T -- "$managed" "$backup/tools"; then rm -rf -- "$stage" "$backup"; return 1; fi
+    fi
+    if mv -T -- "$stage" "$managed"; then
+      [[ -z "$backup" ]] || rm -rf -- "$backup"
+      export PATH="$managed/node_modules/.bin:$PATH"
+      launch_log 'Compatible npm and Codex CLI refreshed and verified.'
+    else
+      [[ -z "$backup" ]] || mv -T -- "$backup/tools" "$managed"
+      rm -rf -- "$stage"
+      return 1
+    fi
+  else
+    launch_log 'WARNING: managed npm/Codex update failed; previous tools retained.'
+    rm -rf -- "$stage"
+    rc=1
+  fi
+  for tool in node npm python3 php git gh codex composer; do
+    if command -v "$tool" >/dev/null; then
+      launch_log "$tool: $(timeout 10s "$tool" --version 9>&- 2>/dev/null | head -n 1 || true)"
+    else
+      launch_log "ERROR: required tool missing: $tool"
+      rc=1
+    fi
+  done
+  if (( rc == 0 )); then
+    local stamp
+    stamp=$(mktemp "$BASE/.atgv-modules-day.XXXXXXXX") || return 1
+    printf '%s\n' "$day" > "$stamp" && mv -fT -- "$stamp" "$marker" || { rm -f -- "$stamp"; return 1; }
+    launch_log "Required module maintenance complete: $day"
+  fi
+  return "$rc"
+}
+module_rc=0
+case "${1:-}" in
+  --update-modules) maintain_modules 1 || module_rc=$?; exit "$module_rc" ;;
+  ''|--build-full|--build-package|--run-projects|--test-projects)
+    maintain_modules 0 || { module_rc=$?; launch_log 'WARNING: module maintenance incomplete; continue independent tests/build with available tools.'; }
+    ;;
+esac
 # Load dotenv only within a retry subprocess after a remote authentication error.
 load_credentials(){
   local cred="$LAUNCH_HOME/credentials/.env" line key value
@@ -168,7 +269,7 @@ case "$name" in
     # Use the ignored dependency location already used by the project runner.
     venv="$PWD/node_modules/.schoolday-logos"
     [[ -x "$venv/bin/python" ]] || python3 -m venv "$venv"
-    "$venv/bin/python" -m pip install --disable-pip-version-check -r scripts/logo-requirements.txt
+    "$venv/bin/python" -m pip install --upgrade --disable-pip-version-check -r scripts/logo-requirements.txt
     "$venv/bin/python" scripts/generate-logos.py
     for app in web api signalling; do
       (
@@ -249,7 +350,7 @@ check_project(){
   fi
   return 0
 }
-project_rc=0
+project_rc=$module_rc
 case "${1:-}" in
   ''|--projects|--sync-projects|--run-projects|--test-projects|--health-only)
     action=check

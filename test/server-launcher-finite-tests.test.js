@@ -22,3 +22,16 @@ test('launcher and embedded test shell parse on Linux', {skip:process.platform==
  const check=cp.spawnSync('bash',['-n'],{input:embedded,encoding:'utf8'});
  assert.equal(check.status,0,check.stderr||String(check.error||''));
 });
+
+test('required module maintenance is daily, bounded and does not perform broad system upgrades',()=>{
+ const fn=s.slice(s.indexOf('maintain_modules(){'),s.indexOf('# Load dotenv'));
+ assert.ok(fn.includes('TZ=Asia/Kuala_Lumpur date +%F'));
+ assert.ok(fn.includes('apt-get -o DPkg::Lock::Timeout=30 install -y --no-remove --no-install-recommends'));
+ assert.ok(fn.includes('php-cli php-mysql'));
+ assert.ok(fn.includes('"npm@$npm_major" @openai/codex@latest'));
+ assert.ok(fn.includes('timeout --kill-after=15s 600s'));
+ assert.ok(fn.includes('mv -T -- "$stage" "$managed"'));
+ assert.ok(fn.includes('module maintenance incomplete; continue independent tests/build'));
+ assert.doesNotMatch(fn,/apt-get\s+(?:upgrade|dist-upgrade|autoremove)|\bnpm update\b/);
+ assert.ok(s.includes('project_rc=$module_rc'));
+});
