@@ -200,6 +200,27 @@ fetch_script build-atgv-release.sh
 TEMP_SCRIPT="$FETCHED_SCRIPT"
 bash "$TEMP_SCRIPT" --check || fail 'Embedded Python syntax validation failed.'
 log "Validated builder at $revision"
+# Exit 75 is reserved by the pinned builder for a verified repair push
+# before any release publication. Retry once, never replay other errors.
+run_builder_with_revalidation() {
+    local rc=0 current expected actual file
+    "$@" || rc=$?
+    if (( rc != 75 )); then return "$rc"; fi
+    current=$(git -C "$REPO" rev-parse --verify 'refs/remotes/origin/main^{commit}') || return 75
+    for file in scripts/server-runner.sh scripts/build-atgv-release.sh scripts/server-build-full.sh scripts/server-build-package.sh; do
+        expected=$(git -C "$REPO" rev-parse "$revision:$file") || return 75
+        actual=$(git -C "$REPO" rev-parse "$current:$file") || return 75
+        if [[ "$actual" != "$expected" ]]; then
+            warn 'Build control scripts changed after repair; defer validation until next pinned launch.'
+            return 75
+        fi
+    done
+    log 'REPAIR_REVALIDATION: verified repair pushed; starting one fresh VSIX and regression attempt.'
+    rc=0
+    "$@" || rc=$?
+    if (( rc == 75 )); then warn 'Further repair pushed; next scheduled session must validate it.'; fi
+    return "$rc"
+}
 
 # Explicit build modes share the same release builder and locks.
 if [[ "$MODE" == full || "$MODE" == package ]]; then
@@ -211,7 +232,7 @@ if [[ "$MODE" == full || "$MODE" == package ]]; then
     export ATGV_SERVER_BUILDER="$TEMP_SCRIPT"
     # Release builder owns the redacted log and source receipt.
     rc=0
-    bash "$wrapper" || rc=$?
+    run_builder_with_revalidation bash "$wrapper" || rc=$?
     if [[ "${ATGV_SERVER_REPORT_ISSUES:-1}" == 1 ]]; then reconcile_issues || warn 'Issue reconciliation deferred; logs retained.'; fi
     exit "$rc"
 fi
@@ -258,7 +279,7 @@ exec 8>&-
 cd -- "$BASE"
 log '===== SCRIPT 1: ATGV release builder ====='
 rc=0
-ATGV_BUILD_MODE=auto bash "$TEMP_SCRIPT" "$REPO" || rc=$?
+ATGV_BUILD_MODE=auto run_builder_with_revalidation bash "$TEMP_SCRIPT" "$REPO" || rc=$?
 if [[ "${ATGV_SERVER_REPORT_ISSUES:-1}" == 1 ]]; then reconcile_issues || warn 'Issue reconciliation deferred; logs retained.'; fi
 if ((rc)); then log "Script 1 failed (exit $rc); subsequent scripts not run."; exit "$rc"; fi
 log 'Script 1 completed successfully.'
