@@ -43,7 +43,8 @@ with open(sys.argv[1],"a",encoding="utf-8") as log:
 }
 usage(){ cat <<'EOF'
 Usage: ~/run.sh [MODE]
-  (none)          Check/clone sibling projects, then existing scheduled release pipeline
+  (none)          Sync and run sibling project runners, then ATGV release pipeline
+  --run-projects  Sync and run the three sibling project runners only
   --projects      Check/clone esports, phd and schoolday; report remote status
   --sync-projects Check/clone and fast-forward clean main checkouts only
   --build-full    Full tests; version increment when weekday release rules permit
@@ -57,7 +58,7 @@ Usage: ~/run.sh [MODE]
   --help          Show this menu
 EOF
 }
-case "${1:-}" in ''|--projects|--sync-projects|--check|--health-only|--build-full|--build-package|--headless|--br-upload|--issues|--cleanup) ;; --help|-h) usage; exit 0 ;; *) usage >&2; exit 2 ;; esac
+case "${1:-}" in ''|--projects|--sync-projects|--run-projects|--check|--health-only|--build-full|--build-package|--headless|--br-upload|--issues|--cleanup) ;; --help|-h) usage; exit 0 ;; *) usage >&2; exit 2 ;; esac
 [[ $# -le 1 ]] || fail 'Unexpected arguments.'
 for tool in git flock mktemp chmod mv bash stat python3 date mkdir timeout find; do command -v "$tool" >/dev/null || fail "Missing command: $tool"; done
 [[ ! -L "$LOGROOT" ]] || fail 'Unsafe logs directory symlink.'
@@ -74,47 +75,96 @@ launch_log "Session log: $LAUNCH_LOG"
 [[ ! -L "$LOCK" && ( ! -e "$LOCK" || ( -f "$LOCK" && -O "$LOCK" ) ) ]] || fail 'Unsafe launcher lock.'
 exec 9>>"$LOCK"
 if ! flock -n 9; then launch_log 'Already running; skipped.'; exit 0; fi
-# Parse only known literal assignments. Never execute the dotenv file.
-cred="$LAUNCH_HOME/credentials/.env"
-if [[ ! -e "$cred" && ! -L "$cred" && ( -e "$BASE/credentials/.env" || -L "$BASE/credentials/.env" ) ]]; then
-  fail "Move extension-library/credentials to the launcher parent directory before running."
-fi
-if [[ -e "$cred" || -L "$cred" ]]; then
-  [[ -d "$LAUNCH_HOME/credentials" && ! -L "$LAUNCH_HOME/credentials" && -O "$LAUNCH_HOME/credentials" && ! -L "$cred" && -f "$cred" && -O "$cred" ]] || fail 'Unsafe credentials file.'
-  [[ "$(stat -c %a "$LAUNCH_HOME/credentials")" == 700 ]] || fail "credentials directory requires chmod 700."
-  [[ "$(stat -c %a "$cred")" =~ ^[46]00$ ]] || fail 'credentials/.env requires chmod 600 (or 400).'
+# Load dotenv only within a retry subprocess after a remote authentication error.
+load_credentials(){
+  local cred="$LAUNCH_HOME/credentials/.env" line key value
+  [[ -d "$LAUNCH_HOME/credentials" && ! -L "$LAUNCH_HOME/credentials" && -O "$LAUNCH_HOME/credentials" && -f "$cred" && ! -L "$cred" && -O "$cred" ]] || { launch_log 'ERROR: credentials/.env missing or unsafe.'; return 1; }
+  [[ "$(stat -c %a "$LAUNCH_HOME/credentials")" == 700 && "$(stat -c %a "$cred")" =~ ^[46]00$ ]] || { launch_log 'ERROR: credentials require directory mode 700 and file mode 600 or 400.'; return 1; }
   while IFS= read -r line || [[ -n "$line" ]]; do
     line=${line%$'\r'}
     [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
-    [[ "$line" =~ ^(GITHUB_USER_EMAIL|GITHUB_PAT|ATLASSIAN_USER_EMAIL|ATLASSIAN_API_TOKEN)=(.*)$ ]] || fail 'Invalid dotenv key or syntax.'
+    [[ "$line" =~ ^(GITHUB_USER_EMAIL|GITHUB_PAT|ATLASSIAN_USER_EMAIL|ATLASSIAN_API_TOKEN)=(.*)$ ]] || { launch_log 'ERROR: invalid dotenv syntax.'; return 1; }
     key=${BASH_REMATCH[1]}; value=${BASH_REMATCH[2]}
     if [[ "$value" == \"*\" || "$value" == \'*\' ]]; then value=${value:1:${#value}-2}; fi
-    [[ -n "$value" && ! "$value" =~ [[:space:]] ]] || fail 'Empty or whitespace-containing credential.'
+    [[ -n "$value" && ! "$value" =~ [[:space:]] ]] || { launch_log 'ERROR: invalid dotenv value.'; return 1; }
     printf -v "$key" '%s' "$value"; export "$key"
   done < "$cred"
-  unset line key value
   if [[ -n "${GITHUB_PAT:-}" ]]; then
-    command -v gh >/dev/null || fail 'GitHub CLI required for PAT authentication.'
+    command -v gh >/dev/null || { launch_log 'ERROR: GitHub CLI required for PAT fallback.'; return 1; }
     export GH_TOKEN="$GITHUB_PAT"
     export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.https://github.com.helper GIT_CONFIG_VALUE_0='' GIT_CONFIG_KEY_1=credential.https://github.com.helper GIT_CONFIG_VALUE_1='!gh auth git-credential'
   fi
-  launch_log 'Protected credentials loaded (values not logged).'
-fi
-# Manage only the three explicitly approved sibling repositories. Never run
-# their application code, install dependencies, reset, clean, or push.
+  launch_log 'Authentication fallback: protected credentials loaded for this operation only.'
+}
+auth_error(){
+  grep -Eiq 'HTTP[^[:digit:]]*(401|403)([^[:digit:]]|$)|returned error: (401|403)([^[:digit:]]|$)|(^|[[:space:]])403[[:space:]]+Forbidden|remote:.*(permission.*denied|access.*denied|not authorized|authentication failed|write access.*not granted)|permission denied \(publickey|authentication failed for|could not read Username|not logged into any GitHub hosts|not authenticated|GH_TOKEN environment variable|bad credentials' "$1"
+}
+# Retry read-only/network preparation once, never on local filesystem errors.
+# Captured output is redacted before it reaches the persistent transcript.
+AUTH_FALLBACK_USED=0
+auth_retry(){
+  local output rc=0
+  output=$(mktemp "$LOGROOT/.auth-attempt.XXXXXXXX") || return 1
+  "$@" > "$output" 2>&1 || rc=$?
+  if ! log_stream < "$output"; then rm -f -- "$output"; return 1; fi
+  if (( rc != 0 )) && auth_error "$output"; then
+    rm -f -- "$output"
+    launch_log 'Remote authentication/permission error; retrying once with credentials/.env.'
+    if (load_credentials && "$@" 2>&1 | log_stream); then AUTH_FALLBACK_USED=1; return 0; fi
+    return 1
+  fi
+  rm -f -- "$output"
+  return "$rc"
+}
 project_git(){
   timeout --kill-after=10s 300s git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"
 }
+# Only execute the tracked, unchanged runner from the exact synchronized main.
+# Exit 77 plus a remote auth diagnostic is the opt-in safe-to-retry contract:
+# the project runner must emit it before any build/publish side effects.
+run_project(){
+  local name="$1" dir="$2" script="$2/scripts/server-runner.sh" entry output rc=0
+  [[ ! -L "$dir/scripts" && ! -L "$script" && -f "$script" && -O "$script" ]] || { launch_log "$name: ERROR missing or unsafe scripts/server-runner.sh; runner skipped."; return 1; }
+  entry=$(project_git -C "$dir" ls-tree HEAD -- scripts/server-runner.sh) || return 1
+  [[ "$entry" =~ ^100(644|755)[[:space:]]blob[[:space:]] ]] || { launch_log "$name: ERROR runner not tracked on main; skipped."; return 1; }
+  [[ "$(project_git -C "$dir" hash-object -- scripts/server-runner.sh)" == "$(project_git -C "$dir" rev-parse HEAD:scripts/server-runner.sh)" ]] || { launch_log "$name: ERROR runner differs from committed main; skipped."; return 1; }
+  bash -n "$script" || { launch_log "$name: ERROR runner syntax invalid."; return 1; }
+  output=$(mktemp "$LOGROOT/$name-runner-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX.log") || return 1
+  launch_log "$name: executing $script; log: $output"
+  # The shared logger is the only writer of the redacted per-project transcript.
+  if (( AUTH_FALLBACK_USED )); then
+    (load_credentials && cd -- "$dir" && ATGV_PROJECT_ROOT="$dir" ATGV_SERVER_LOG_ROOT="$LOGROOT" bash "$script" 2>&1 | log_stream | tee "$output") || rc=$?
+  else
+    (cd -- "$dir" && ATGV_PROJECT_ROOT="$dir" ATGV_SERVER_LOG_ROOT="$LOGROOT" bash "$script" 2>&1 | log_stream | tee "$output") || rc=$?
+    if (( rc == 77 )) && auth_error "$output"; then
+      launch_log "$name: runner requested safe authentication retry (exit 77)."
+      rc=0
+      (load_credentials && cd -- "$dir" && ATGV_PROJECT_ROOT="$dir" ATGV_SERVER_LOG_ROOT="$LOGROOT" bash "$script" 2>&1 | log_stream | tee -a "$output") || rc=$?
+    elif (( rc != 0 )) && auth_error "$output"; then
+      launch_log "$name: authentication error after runner started; no automatic rerun without safe exit 77."
+    fi
+  fi
+  launch_log "$name: runner exit status: $rc"
+  return "$rc"
+}
 check_project(){
-  local name="$1" action="$2" dir="$LAUNCH_HOME/$1" url="https://github.com/aidilazharo/$1.git"
+  local name="$1" action="$2" parent="$LAUNCH_HOME/$1" dir="$LAUNCH_HOME/$1/$1" url="https://github.com/aidilazharo/$1.git"
   local origin root dirty branch counts ahead behind
+  AUTH_FALLBACK_USED=0
   launch_log "===== Project: $name ($dir) ====="
+  if [[ -L "$parent" || ( -e "$parent" && ( ! -d "$parent" || ! -O "$parent" ) ) ]]; then
+    launch_log "$name: ERROR unsafe parent; untouched."; return 1
+  fi
+  if [[ -e "$parent/.git" || -L "$parent/.git" ]]; then
+    launch_log "$name: ERROR legacy flat checkout; migrate it to $dir before running. Nothing moved."; return 1
+  fi
   if [[ -L "$dir" || ( -e "$dir" && ( ! -d "$dir" || ! -O "$dir" ) ) ]]; then
-    launch_log "$name: ERROR unsafe folder; untouched."; return 1
+    launch_log "$name: ERROR unsafe nested folder; untouched."; return 1
   fi
   if [[ ! -d "$dir" || -z "$(find "$dir" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
-    if [[ "$action" == audit ]]; then launch_log "$name: missing or empty; use --projects to clone."; return 1; fi
-    if ! project_git clone --branch main --single-branch -- "$url" "$dir" 2>&1 | log_stream; then
+    if [[ "$action" == audit ]]; then launch_log "$name: nested checkout missing or empty; use --projects to clone."; return 1; fi
+    mkdir -p -- "$parent" || return 1
+    if ! auth_retry project_git clone --branch main --single-branch -- "$url" "$dir"; then
       launch_log "$name: ERROR clone failed."; return 1
     fi
     launch_log "$name: cloned main."
@@ -122,15 +172,13 @@ check_project(){
   if [[ -L "$dir/.git" ]] || ! root=$(project_git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || [[ "$root" != "$dir" ]]; then
     launch_log "$name: ERROR not its own Git checkout; existing files preserved."; return 1
   fi
-  # Read configured origin, not an effective URL containing a rewritten token.
-  if ! origin=$(project_git -C "$dir" config --get-all remote.origin.url); then
-    launch_log "$name: ERROR no origin; untouched."; return 1
-  fi
+  origin=$(project_git -C "$dir" config --get-all remote.origin.url) || { launch_log "$name: ERROR no origin."; return 1; }
   case "$origin" in
     "https://github.com/aidilazharo/$name"|"$url"|"git@github.com:aidilazharo/$name.git"|"ssh://git@github.com/aidilazharo/$name.git") ;;
     *) launch_log "$name: ERROR unexpected origin; untouched."; return 1 ;;
   esac
-  if ! project_git -C "$dir" fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' 2>&1 | log_stream; then
+  # Fetch using the allowlisted HTTPS URL, so PAT fallback can also work for SSH clones.
+  if ! auth_retry project_git -C "$dir" fetch --no-tags "$url" '+refs/heads/main:refs/remotes/origin/main'; then
     launch_log "$name: ERROR fetch failed; local files preserved."; return 1
   fi
   if ! dirty=$(project_git -C "$dir" status --porcelain --untracked-files=normal) ||
@@ -140,16 +188,18 @@ check_project(){
   fi
   read -r ahead behind <<< "$counts"
   launch_log "$name: branch=${branch:-detached}; ahead=$ahead; behind=$behind; local changes=$([[ -n "$dirty" ]] && echo yes || echo no)."
-  if [[ "$action" == sync ]]; then
+  if [[ "$action" == sync || "$action" == run ]]; then
     if [[ "$branch" != main || -n "$dirty" || "$ahead" != 0 ]]; then
-      launch_log "$name: UPDATE SKIPPED (local changes, non-main branch or local commits); untouched."; return 1
+      launch_log "$name: UPDATE/RUN SKIPPED (local changes, non-main branch or local commits); untouched."; return 1
     fi
     if [[ "$behind" != 0 ]]; then
       if ! project_git -C "$dir" merge --ff-only --no-overwrite-ignore refs/remotes/origin/main 2>&1 | log_stream; then
         launch_log "$name: ERROR fast-forward refused."; return 1
       fi
-      launch_log "$name: updated to $(project_git -C "$dir" rev-parse --short HEAD)."
-    else launch_log "$name: already up to date."; fi
+    fi
+    [[ "$(project_git -C "$dir" rev-parse HEAD)" == "$(project_git -C "$dir" rev-parse refs/remotes/origin/main)" ]] || return 1
+    launch_log "$name: synchronized main at $(project_git -C "$dir" rev-parse --short HEAD)."
+    if [[ "$action" == run ]]; then run_project "$name" "$dir" || return $?; fi
   elif [[ "$behind" != 0 ]]; then
     launch_log "$name: remote updates available; use --sync-projects to apply safely."
   fi
@@ -157,24 +207,24 @@ check_project(){
 }
 project_rc=0
 case "${1:-}" in
-  ''|--projects|--sync-projects|--health-only)
+  ''|--projects|--sync-projects|--run-projects|--health-only)
     action=check
-    [[ "${1:-}" != --sync-projects ]] || action=sync
-    [[ "${1:-}" != --health-only ]] || action=audit
+    case "${1:-}" in ''|--run-projects) action=run ;; --sync-projects) action=sync ;; --health-only) action=audit ;; esac
     for name in esports phd schoolday; do
       check_project "$name" "$action" || project_rc=1
     done
     launch_log "Project checks exit status: $project_rc"
-    case "${1:-}" in --projects|--sync-projects) exit "$project_rc" ;; esac
+    case "${1:-}" in --projects|--sync-projects|--run-projects) exit "$project_rc" ;; esac
     ;;
 esac
+AUTH_FALLBACK_USED=0
 [[ -d "$REPO" && ! -L "$REPO" ]] || fail 'Missing or unsafe extension checkout.'
 [[ "$(git -C "$REPO" rev-parse --show-toplevel)" == "$REPO" ]] || fail 'Invalid extension checkout root.'
 if git -C "$BASE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then fail 'Install outside Git checkouts.'; fi
 origin="$(git -C "$REPO" remote get-url --all origin)" || fail 'Missing origin.'
 case "$origin" in https://github.com/aidilazharo/aiatech-assist|https://github.com/aidilazharo/aiatech-assist.git|git@github.com:aidilazharo/aiatech-assist.git|ssh://git@github.com/aidilazharo/aiatech-assist.git) ;; *) fail 'Unexpected origin.';; esac
 [[ ! -L "$TARGET" && ( ! -e "$TARGET" || ( -f "$TARGET" && -O "$TARGET" ) ) ]] || fail 'Unsafe runner destination.'
-git -C "$REPO" fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' 2>&1 | log_stream || fail 'Fetch failed; existing runner preserved, not executed.'
+auth_retry project_git -C "$REPO" fetch --no-tags https://github.com/aidilazharo/aiatech-assist.git '+refs/heads/main:refs/remotes/origin/main' || fail 'Fetch failed; existing runner preserved, not executed.'
 revision="$(git -C "$REPO" rev-parse --verify 'refs/remotes/origin/main^{commit}')" || fail 'Cannot resolve trusted main.'
 [[ "$revision" =~ ^[a-f0-9]{40}$ ]] || fail 'Invalid revision.'
 entry="$(git -C "$REPO" ls-tree "$revision" -- scripts/server-runner.sh)" || fail 'Cannot inspect runner.'
@@ -189,11 +239,18 @@ launch_log "Runner updated from $revision"
 export ATGV_RUNNER_REVISION="$revision"
 export ATGV_LAUNCH_HOME="$LAUNCH_HOME"
 export ATGV_SERVER_LOG_ROOT="$LOGROOT"
-# Keep the lock until the runner and log writer finish; preserve runner status.
-set +e
-/bin/bash "$TARGET" "$@" 2>&1 | log_stream
-statuses=("${PIPESTATUS[@]}")
-set -e
-if (( statuses[1] != 0 )); then fail 'Session log writer failed.'; fi
-if (( statuses[0] != 0 )); then exit "${statuses[0]}"; fi
+# GitHub CLI preflight is read-only. Only a remote authentication failure can
+# enable fallback credentials for the ATGV release/issue runner.
+case "${1:-}" in
+  ''|--build-full|--build-package|--issues)
+    if command -v gh >/dev/null; then auth_retry gh auth status --hostname github.com || fail 'GitHub authentication preflight failed.'; fi ;;
+esac
+# Never automatically replay a potentially side-effecting release pipeline.
+rc=0
+if (( AUTH_FALLBACK_USED )); then
+  (load_credentials && /bin/bash "$TARGET" "$@" 2>&1 | log_stream) || rc=$?
+else
+  /bin/bash "$TARGET" "$@" 2>&1 | log_stream || rc=$?
+fi
+if (( rc != 0 )); then exit "$rc"; fi
 exit "$project_rc"
