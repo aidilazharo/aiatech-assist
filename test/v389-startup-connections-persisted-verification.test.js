@@ -110,7 +110,7 @@ function webviewFixture(startPage=0){
  const source=[
   "const startupFieldMap={jiraUrl:'startupJiraUrl',email:'startupEmail',githubUrl:'startupGithubUrl',projectRepository:'startupProjectRepository'};",
   "let startupSetupRequired=true,startupPage="+startPage+",startupVerifying=false,startupInstallingModule='',startupConnectionVerified=false,startupConnectionEditSnapshot=null,startupScanComplete=true,startupFormInitialized=false,startupReturnToConnections=false,startupPrereqRequested=false,startupOpenStackId='',startupCopilotModalOpen=false; let gateBusy=false,gateError='',workspaceOpened=false,opening={phase:'search'};",
-  "let startupProceedMode='',startupConnectionHealthError=false,startupConnectionCheckPending=false,startupConnectionTestFinished=false,startupMappingDraft=null; function resetStartupConnectionChecks(){}",
+  "let startupProceedMode='',startupConnectionHealthError=false,startupConnectionCheckPending=false,startupConnectionTestFinished=false,startupMappingDraft=null; const startupConnectionCheckResults=new Map(); function resetStartupConnectionChecks(){}",
   'function updateStartupRepositoryPreview(){}',
   'function renderStartupMappings(){}', // separately exercised by the startup mapping regression test
   ui.slice(a,z),
@@ -131,8 +131,8 @@ test('Verified settings still open the prerequisite page first and retain locked
  assert.equal(find('startupComputerCard').classList.contains('hidden'),false);
  assert.equal(find('startupConnectionForm').classList.contains('hidden'),true);
  assert.equal(find('startupTestSavedConnections').disabled,false);
- assert.equal(find('startupTestSavedConnections').classList.contains('hidden'),false);
- assert.equal(find('startupTestSavedConnections').textContent,'Rerun Test');
+ assert.equal(find('startupTestSavedConnections').classList.contains('hidden'),true);
+ assert.equal(find('startupTestSavedConnections').title,'Rerun Test');
  assert.equal(find('startupJiraUrl').value,setup.DEFAULTS.jiraUrl);
  assert.equal(find('startupEmail').value,setup.DEFAULTS.email);
  assert.equal(find('startupProjectRepository').value,setup.DEFAULTS.projectRepository);
