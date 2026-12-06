@@ -742,8 +742,9 @@ function html(webview,{resumeLibrary=false}={}){
       <div class="architect-gated-progress" aria-label="Technology stack process and readiness">
         <div class="architect-gated-stages architect-stepper" role="list" aria-label="Technology stack workflow">
           <span role="listitem" id="architectSaveStage" data-number="1">Save Stack</span>
-          <span role="listitem" id="architectDependenciesStage" data-number="2">Dependencies</span>
-          <span role="listitem" id="architectApproveStage" data-number="3">Approve</span>
+          <span role="listitem" id="architectDependenciesStage" data-number="2">Run Server</span>
+          <span role="listitem" id="architectPrototypeStage" data-number="3">Run Prototype</span>
+          <span role="listitem" id="architectApproveStage" data-number="4">Approve</span>
         </div>
         <div id="architectStackProgress" class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Technology stack requirements progress"><div id="architectStackProgressFill" class="progress-fill" style="width:0%"></div></div>
         <div class="architect-progress-description"><p id="architectStackProgressText" class="muted">Choose a stack to begin · 0%</p><p id="architectStackSummary" class="muted"></p></div>

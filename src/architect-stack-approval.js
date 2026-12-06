@@ -27,6 +27,19 @@ function requireServerVerification(project) {
   if(!serverVerified(project))throw Error('Run Server successfully for the current saved stack revision before approving it for Developers.');
   return project.techStackServerVerification;
 }
+function repositoryVerified(project){
+  if(serverVerified(project))return true;
+  return project?.techStackId==='custom'&&require('./architect-custom-handoff').matches(project)&&project.techStackCustomPreview.status==='verified';
+}
+function prototypeVerified(project){
+  const p=project?.techStackPrepared,v=project?.techStackPrototypeVerification;
+  return !!(p&&v?.status==='verified'&&v.stackId===project.techStackId&&
+    (v.companionId||'')===(project.techStackCompanionId||'')&&v.root===p.root&&v.sha===p.sha&&v.branch===p.branch&&v.at);
+}
+function requireDualVerification(project){
+  if(!repositoryVerified(project))throw Error('Run Server successfully from the saved project repository first.');
+  if(!prototypeVerified(project))throw Error('Run Prototype successfully from artifacts/output/application before approval.');
+}
 function approval(project,repo,actor,at=new Date().toISOString()) {
   const prepared=project?.techStackPrepared;
   const stackId=project?.techStackId;
@@ -36,10 +49,11 @@ function approval(project,repo,actor,at=new Date().toISOString()) {
     throw Error('Save the current technology stack before approval.');
   if(!repo?.clean||repo.root!==prepared.root||repo.sha!==prepared.sha)
     throw Error('The saved repository changed. Save the current revision before approval.');
+  requireDualVerification(project);
   if(!actor||!String(actor).trim())throw Error('The architect identity is required for approval.');
   const proof=project.techStackValidation;
   const tested=proof?.status==='tested'&&proof.stackId===stackId&&proof.sha===prepared.sha&&proof.root===prepared.root&&(proof.companionId||'')===companionId;
-  return {status:'approved',stackId,companionId,root:repo.root,sha:repo.sha,approvedAt:at,approvedBy:String(actor).trim(),testStatus:tested?'tested':'unverified',serverStatus:serverVerified(project)?'verified':'unverified'};
+  return {status:'approved',stackId,companionId,root:repo.root,sha:repo.sha,approvedAt:at,approvedBy:String(actor).trim(),testStatus:tested?'tested':'unverified',serverStatus:'verified',prototypeStatus:'verified'};
 }
 // Approval belongs to the committed baseline, not to a running process or a Save button.
 function sameSavedRevision(project,repo,stackId=project?.techStackId,companionId=project?.techStackCompanionId||'') {
@@ -73,4 +87,4 @@ function requireDeveloperApproval(project) {
   if(!developerAllowed(project))throw Error('Solution Architect must approve the saved technology stack before developers can use it. '+approvalProblem(project));
   return project.techStackApproval;
 }
-module.exports={selection,evidence,serverVerified,requireServerVerification,approval,developerAllowed,requireDeveloperApproval,sameSavedRevision,approvalProblem};
+module.exports={selection,evidence,serverVerified,requireServerVerification,approval,developerAllowed,requireDeveloperApproval,sameSavedRevision,approvalProblem,repositoryVerified,prototypeVerified,requireDualVerification};

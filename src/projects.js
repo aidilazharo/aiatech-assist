@@ -223,7 +223,14 @@ function normalizeProjectInput(input = {}, existing) {
           root: techStackPrepared.root, sha: techStackPrepared.sha,
           branch: techStackPrepared.branch, at: requestedServerVerification.at.slice(0,60)
         } : null;
-    return { schema: 4, id, name, techStackId, techStackCompanionId, techStackGeneration, techStackPrepared, techStackCustomPreview, techStackValidation, techStackServerVerification, techStackApproval, createdAt: existing?.createdAt || now, updatedAt: now, schedule: normalizeProjectSchedule(input.schedule, existing?.schedule), settings: normalizeSettings(input.settings === undefined ? (existing?.settings || {}) : input.settings) };
+    const requestedPrototype = stackChanged ? null : (input.techStackPrototypeVerification === undefined ? existing?.techStackPrototypeVerification || null : input.techStackPrototypeVerification);
+    const techStackPrototypeVerification = techStackPrepared && requestedPrototype?.status==='verified' &&
+      requestedPrototype.stackId===techStackId && (requestedPrototype.companionId||'')===techStackCompanionId &&
+      requestedPrototype.root===techStackPrepared.root && requestedPrototype.sha===techStackPrepared.sha &&
+      requestedPrototype.branch===techStackPrepared.branch && typeof requestedPrototype.at==='string' && requestedPrototype.at ? {
+        status:'verified',stackId:techStackId,companionId:techStackCompanionId,root:techStackPrepared.root,sha:techStackPrepared.sha,branch:techStackPrepared.branch,at:requestedPrototype.at.slice(0,60)
+      }:null;
+    return { schema: 4, id, name, techStackId, techStackCompanionId, techStackGeneration, techStackPrepared, techStackCustomPreview, techStackValidation, techStackServerVerification, techStackPrototypeVerification, techStackApproval, createdAt: existing?.createdAt || now, updatedAt: now, schedule: normalizeProjectSchedule(input.schedule, existing?.schedule), settings: normalizeSettings(input.settings === undefined ? (existing?.settings || {}) : input.settings) };
 }
 // Repository owner and name form one identity: never combine an old project
 // repository name with a newly selected default owner.

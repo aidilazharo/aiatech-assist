@@ -112,7 +112,10 @@ async function prepareHandoff(root,{project,driver=developer,scanner=custom,http
  const inspection=await scanner.scan(root,{driver});
  const preview=project.techStackCustomPreview,prep=project.techStackPrepared;
  const localOnly=preview.status==='local-preview-only';
- if(localOnly){
+ const dual=require('./architect-stack-approval');
+ if(dual.repositoryVerified(project)&&dual.prototypeVerified(project)){
+  if(!inspection.clean||inspection.root!==prep.root||inspection.sha!==prep.sha||inspection.branch!==prep.branch)throw Error('The saved repository changed after startup verification. Run both environments again.');
+ }else if(localOnly){
   if(inspection.root!==prep.root||inspection.sha!==prep.sha||inspection.branch!==prep.branch)
    throw Error('The Custom Stack Git revision changed. Re-run Install & Run before approving the current commit.');
   const target=inspection.targets.find(x=>x.relative===preview.relative&&x.runnable&&(x.mockable||x.mockApi));

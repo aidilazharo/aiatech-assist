@@ -10833,6 +10833,12 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
               if(!apiResponse.ok||apiResponse.headers.get('x-atgv-mock-preview')!=='true'||apiBody?.status!=='mock'||apiBody?.database!=='simulated')throw Error('Synthetic API no longer healthy; browser not opened.');
             }else require('../../architect-custom-fullstack').assertRealHealth(apiResponse,apiBody);
             if(!webOk||!developerGit.localLogs().running)throw Error('Frontend no longer healthy; browser not opened.');
+            const sourceRepo=await developerGit.repository(root);
+            const readyProject=await registry.read(projectId);
+            if(sourceRepo.clean&&gate.sameSavedRevision(readyProject,sourceRepo,'custom','')){
+              activeProject=await registry.update(projectId,{...readyProject,techStackServerVerification:{status:'verified',stackId:'custom',companionId:'',root:sourceRepo.root,sha:sourceRepo.sha,branch:sourceRepo.branch,at:new Date().toISOString()}});
+              await refreshDashboard();
+            }
             await openEndpoint('Frontend',frontend);
             await openEndpoint(result.mockPreview?'Mock API (synthetic)':'Backend',backend);
             if(browserFailures.length){
@@ -11129,7 +11135,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         // Save Stack or a role re-render previously left the checklist Pending.
         const serverSnapshot=finalServer.state||{running:false,healthy:false,message:'Server status unavailable'};
         await dashboard?.webview.postMessage({type:'architectServerState',projectId:updated.id,value:{...serverSnapshot,healthy:!!finalServer.proof}});
-        await dashboard?.webview.postMessage({type:'architectStackState',value:{message:'Stack installed and tested: '+(finalServer.state?.url||result.previewUrl)+' · '+result.branch+' '+(result.pushed?'pushed to GitHub':'already on GitHub')+' ('+result.repo.sha.slice(0,7)+'). '+(updated.techStackServerVerification?'Application server verified; ready for Architect approval.':'Application server verification pending; use Run Server, then Approve for Developers.')}});
+        await dashboard?.webview.postMessage({type:'architectStackState',value:{message:'Stack installed and tested: '+(finalServer.state?.url||result.previewUrl)+' · '+result.branch+' '+(result.pushed?'pushed to GitHub':'already on GitHub')+' ('+result.repo.sha.slice(0,7)+'). '+(updated.techStackServerVerification?'Application server verified; run Prototype before Architect approval.':'Application server verification pending; use Run Server, then Run Prototype, then Approve for Developers.')}});
         break;
       }
       case 'architectPublishLocalStack':{
@@ -11356,6 +11362,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           // Never stop a server belonging to a different project or Developer run.
           const savedProject=await registry.read(projectId);
           const sourceRoot=savedProject.techStackPrepared?.root;
+          const gate=require('../../architect-stack-approval');
+          if(!gate.repositoryVerified(savedProject))throw Error('Run Server successfully for the saved repository revision before running Prototype.');
           const ownSource=!!(sourceRoot&&existing.cwd&&developerBRServer.insideWorktree(sourceRoot,existing.cwd));
           if(existing.running&&!ownSource)throw Error('Stop the other ATGV-managed server before running the prototype.');
           const decision=await uiWarning('Run the local prototype from artifacts/output/application? '+(existing.running?'The current project SA server will be stopped first. ':'')+'If startup fails, ATGV will move the failed application to a private backup and recreate it from the approved repository. Existing work will be backed up. No Git push or approval will occur.',{modal:true},'Run Prototype');
@@ -11371,12 +11379,14 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           }
           await notify('Recovering project repository and output folders…');
           const root=await recoverArchitectProjectFolders(projectId,conf);check();
-          const project=await resolveDeveloperProjectApproval(projectId);
-          let approval=require('../../architect-stack-approval').requireDeveloperApproval(project);
+          const project=await registry.read(projectId);
+          if(!gate.repositoryVerified(project))throw Error('Saved repository server verification changed. Run Server again.');
+          let approval={...project.techStackPrepared};
           const repo=await developerGit.repository(root);
           if(!developerGit.matchesGithubRepo(repo.remote,conf.get('github.owner'),conf.get('github.repo')))throw Error('Configured repository identity differs.');
           const moved=path.relative(approval.root,root)!=='';
           const hasCommit=await developerBR.runGit(root,'cat-file','-e',approval.sha+'^{commit}').then(()=>true,()=>false);
+          if(moved||!hasCommit||repo.sha!==approval.sha||repo.branch!==approval.branch||!repo.clean)throw Error('The repository is not the exact clean saved revision. Save Stack and Run Server again.');
           if(moved||!hasCommit){
             await notify('Verifying the approved Git revision in the recovered repository…');
             if(!approval.remoteBranch)throw Error('Approved revision is unavailable in the recovered checkout and no remote handoff branch is recorded.');
@@ -11407,13 +11417,22 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             }
           });
           check();
+          const live=developerGit.localLogs();
+          if(!live.running||!developerBRServer.insideWorktree(app,live.cwd))throw Error('Prototype is not running inside the output application.');
+          const latest=await registry.read(projectId);
+          if(!gate.repositoryVerified(latest)||!gate.sameSavedRevision(latest,repo))throw Error('Saved stack changed during prototype verification.');
+          const outputRepo=await developerGit.repository(app);
+          if(outputRepo.sha!==approval.sha||!outputRepo.clean)throw Error('Prototype source differs from the verified repository revision. Preserve changes and verify a clean baseline.');
+          activeProject=await registry.update(projectId,{...latest,techStackPrototypeVerification:{status:'verified',stackId:latest.techStackId,companionId:latest.techStackCompanionId||'',root:approval.root,sha:approval.sha,branch:approval.branch,at:new Date().toISOString()}});
           await trace?.('prototype-health','complete',{detail:'Verified local prototype HTTP readiness.'});
+          await refreshDashboard();
           await vscode.env.openExternal(vscode.Uri.parse(proof.url));
           await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:true,url:proof.url,message:'Prototype running from artifacts/output/application · '+proof.url+' · acceptance tests unverified.'}});
         }catch(error){
           const live=developerGit.localLogs();
           if(app&&live.running&&developerBRServer.insideWorktree(app,live.cwd))await developerGit.stopLocal().catch(()=>{});
           atgvJobError=error;
+          if(activeProject?.id===projectId){const latest=await registry.read(projectId);if(latest.techStackPrototypeVerification)activeProject=await registry.update(projectId,{...latest,techStackPrototypeVerification:null});await refreshDashboard();}
           const message=architectErrorLogs.redact(String(error.message||error));
           architectErrorLogs.append(projectId,'server',error.diagnosticLogs||message);
           await recordStackActivity(projectId,'Run Prototype / error',message);
@@ -11497,6 +11516,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const projectId=activeProject.id;
         const project=await registry.read(projectId);
         const handoff=require('../../architect-custom-handoff');
+        require('../../architect-stack-approval').requireDualVerification(project);
         if(project.techStackId!=='custom'||!handoff.matches(project))
           throw Error('Save Custom Stack, then complete Install & Run to verify the current synthetic preview.');
         const conf=effectiveConfig(activeProject),owner=conf.get('github.owner'),name=conf.get('github.repo');
@@ -11545,6 +11565,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const signoff=handoff.approval(project,validation,actor,published);
         if(activeProject?.id!==projectId)throw Error('The active project changed. Remote revision was published but local approval not recorded; reconcile before retrying.');
         const latest=await registry.read(projectId);
+        require('../../architect-stack-approval').requireDualVerification(latest);
         if(!handoff.matches(latest)||latest.techStackPrepared.sha!==validation.sha)
           throw Error('Project revision changed before approval save. Remote branch is preserved for reconciliation.');
         const updated=await registry.update(projectId,{...latest,
@@ -11578,7 +11599,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const actor=await changeContributorActor();
         const proof=gate.approval(project,repo,actor);
         const action='Approve Stack';
-        const confirmation=await uiWarning(`Approve ${proof.stackId}${proof.companionId?' + '+proof.companionId:''} for Developers?\n\nSaved Git revision ${proof.sha}. Test evidence: ${proof.testStatus}. Server evidence: ${proof.serverStatus}. These checks are not approval prerequisites. Approval is for development, not production. This records local approval only. No GitHub push or merge will occur. You may publish the stack separately when ready.`,{modal:true},action);
+        const confirmation=await uiWarning(`Approve ${proof.stackId}${proof.companionId?' + '+proof.companionId:''} for Developers?\n\nSaved Git revision ${proof.sha}. Test evidence: ${proof.testStatus}. Server evidence: ${proof.serverStatus}. Both repository server and output prototype startup are verified. Full regression tests are separate. Approval is for development, not production. This records local approval only. No GitHub push or merge will occur. You may publish the stack separately when ready.`,{modal:true},action);
         if(confirmation!==action)break;
         const latest=await registry.read(projectId);
         if(activeProject?.id!==projectId||latest.updatedAt!==project.updatedAt)throw Error('Project changed during approval. Review the saved stack and retry.');
