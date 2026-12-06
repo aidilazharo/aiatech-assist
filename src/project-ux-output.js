@@ -86,13 +86,12 @@ async function resolve(root,{reference=false,existing=false,repository,prepare,s
  // prototype or uploaded reference. A previous selection cannot hide it.
  let current=await local(root);
  if(current)return current;
+ if(prepare){await prepare();current=await local(root);if(current)return current;}
  const source=repository?await repository():require('./project-role-repository').requirementsOnly();
  if(source.root&&/^[a-f0-9]{40}$/i.test(source.sha||'')){
   const committed=await copyRepository(root,source);
   if(committed.hasDesign)return committed;
  }
- // Initialize the approved stack only when there is no existing design.
- if(prepare){await prepare();current=await local(root);if(current)return current;}
  if(reference||existing||selectedMode){
   return {...require('./project-role-repository').requirementsOnly(),mode:selectedMode||(reference?'uploaded-reference':'output-prototype'),sha:''};
  }

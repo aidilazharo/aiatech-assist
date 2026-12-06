@@ -9721,7 +9721,11 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           // Validate both model responses and prepare a working prototype before storing any generated draft.
           const validatedWireframe=require('../../design-proposals').validate(wireDesign,'design');
           const validatedMockup=require('../../design-proposals').validate(mockDesign,'mockup');
-          await progress(5,'Building interactive prototype…');
+          await progress(5,'Rendering native UI mockups and building interactive prototype…');
+          const nativeMockups=repositoryReference.hasDesign?await require('../../ux-native-mockup').capture({
+            root,source:repositoryReference,design:validatedMockup,rawDesign:mockDesign,brId:brScope.brId,
+            readServer:developerGit.localLogs,inside:developerBRServer.insideWorktree,check:()=>{checkStop();if(activeProject?.id!==projectId)throw Error('Project changed during native mockup capture.');}
+          }):null;
           uxDesignPipeline.buildPrototype(validatedMockup);
           await progress(6,'Preparing developer handoff draft…');
           if(activeProject?.id!==projectId)throw Error('The selected project changed during UI/UX generation. Retry in the original project.');
@@ -9736,7 +9740,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           await dashboard?.webview.postMessage({type:'uxPipelineWorking',projectId,key,stage:6,canStop:false,message:'Saving design drafts and handoff…'});
           const meta={jiraUpdated:String(issue.fields?.updated||''),aiModel:target.label,sourceBRHash:approved.hash,sourceBRHashScope:'br-v1',designReferenceHash:reference.sha256||'',designer:self.displayName||self.accountId,referenceUsed:reference.exists,designFramework,sourceStoryKey,sourceBrId:brScope.brId,sourceTaskKeys:brScope.scope.entries.map(entry=>entry.key),repositorySource:roleRepository.identity(repositoryReference)};
           const wire=await uxTicketDesigns.save(root,key,'wireframe',validatedWireframe,priorWireframe.revision,{...meta,actor:meta.designer});
-          const mock=await uxTicketDesigns.save(root,key,'mockup',validatedMockup,priorMockup.revision,{...meta,actor:meta.designer});
+          const mock=await uxTicketDesigns.save(root,key,'mockup',validatedMockup,priorMockup.revision,{...meta,actor:meta.designer,nativeMockups});
           const result=await uxDesignPipeline.generate(root,key,{flow,wireframe:wire.design,mockup:mock.design},prior.revision,{...meta,wireframeRevision:wire.revision,mockupRevision:mock.revision});
           const outputPath=path.relative(root,await require('../../project-predevelopment-output').savePrototype(root,result)).replaceAll('\\','/');
           await trace?.('output-saved','complete',{outputPath,itemCount:result.prototype?.screens?.length||0});
@@ -9768,6 +9772,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           await requireSameUxDesignRepository(activeProject.id,current.repositorySource);
           const reference=require('../../design-source-policy').optionalReference(await uxDesignReferences.readBundle(aiRoot(),key));
           const [wire,mock]=await Promise.all([uxTicketDesigns.read(aiRoot(),key,'wireframe'),uxTicketDesigns.read(aiRoot(),key,'mockup')]);
+          if(!wire.previews?.length||!mock.previews?.length||mock.previewError)throw Error(mock.previewError||'Required visual design artifacts are missing. Generate New Version.');
           if(!(current.sourceBRHashScope==='br-v1'?require('../../developer-design-handoff').matchesSnapshot(current,roleRegister,current.sourceBrId):current.sourceBRHash===approved.hash)||current.designReferenceHash!==String(reference.sha256||'')||current.wireframeRevision!==wire.revision||current.mockupRevision!==mock.revision)throw Error('The approved requirements, design reference, or draft changed since generation. Select Generate New Version.');
           // New BR-scoped fingerprints already bind semantic Jira content.
           // Reassignment or a status transition alone is not a design change.
@@ -9848,7 +9853,11 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const latestRef=await uxDesignReferences.readBundle(aiRoot(),key);
         if(String(latestRef.sha256||'')!==String(reference.sha256||''))throw Error('Design reference changed while generating. Regenerate with the current reference.');
         await requireSameUxDesignRepository(repositoryProjectId,repositoryReference);
-        const saved=await uxTicketDesigns.save(aiRoot(),key,kind,proposed,prior.revision,{repositorySource:roleRepository.identity(repositoryReference),jiraUpdated:String(issue.fields?.updated||''),aiModel:target.label,sourceBRHash:approved.hash,designReferenceHash:reference.sha256||'',actor:self.displayName||self.accountId});
+        const nativeMockups=kind==='mockup'&&repositoryReference.hasDesign?await require('../../ux-native-mockup').capture({
+          root:aiRoot(),source:repositoryReference,design:require('../../design-proposals').validate(proposed,'mockup'),rawDesign:proposed,
+          readServer:developerGit.localLogs,inside:developerBRServer.insideWorktree,check:()=>{if(activeProject?.id!==repositoryProjectId)throw Error('Project changed during native mockup capture.');}
+        }):null;
+        const saved=await uxTicketDesigns.save(aiRoot(),key,kind,proposed,prior.revision,{nativeMockups,repositorySource:roleRepository.identity(repositoryReference),jiraUpdated:String(issue.fields?.updated||''),aiModel:target.label,sourceBRHash:approved.hash,designReferenceHash:reference.sha256||'',actor:self.displayName||self.accountId});
         await dashboard?.webview.postMessage({type:'uxDesignLoaded',projectId:activeProject.id,value:saved,generated:true});break;
       }
       case 'uxDesignSave':{

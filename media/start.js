@@ -4024,10 +4024,10 @@ function renderUxFlow(flow){
 }
 function renderUxVisuals(target,kind){
  const root=$(target);root.replaceChildren();const draft=uxDrafts[kind];const previews=(draft?.previews||[]).filter(image=>typeof image?.svg==='string'&&image.svg.trim());
- if(!draft?.exists||!previews.length){root.textContent='Saved '+kind+' images unavailable. Reload or generate a new design version.';return;}
+ if(!draft?.exists||!previews.length){root.textContent=draft?.previewError||'Saved '+kind+' images unavailable. Reload or generate a new design version.';return;}
  for(const image of previews){
   const article=document.createElement('article');article.className='ux-visual-screen';const head=document.createElement('div');head.className='ux-visual-heading';
-  const title=document.createElement('strong');title.textContent=image.name;
+  const title=document.createElement('strong');title.textContent=image.name+(image.origin==='native-screen'?' · Native application render':image.origin==='native-shell-proposal'?' · New design in existing application shell':'');
   const toggle=document.createElement('button');toggle.type='button';toggle.className='secondary';toggle.textContent='Expand Image';
   toggle.addEventListener('click',()=>{const value=article.classList.toggle('expanded');toggle.textContent=value?'Close Image':'Expand Image';});
   head.append(title,toggle);article.append(head);
