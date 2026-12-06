@@ -66,3 +66,19 @@ test('ATGV webview text uses Verdana from the canonical font token',()=>{
  assert.match(theme,/--atgv-ui-font: Verdana;/);
  assert.match(shared,/:root, body, body :where\(\*\):not\(:where\(\.codicon[^\n]+\)\)\s*\{\s*font-family:var\(--atgv-ui-font\)!important;/);
 });
+
+test('Architect Workspace reuses the shared shell and contains all seven independently collapsible SA sections',()=>{
+ const html=read('src/lib/webview/dashboard-html.js');
+ const start=html.indexOf('<div id="architectBootstrap"'),end=html.indexOf('<section id="developerTaskDashboard"',start);
+ assert.ok(start>=0&&end>start);
+ const architect=html.slice(start,end);
+ assert.match(architect,/<div id="architectBootstrap" class="atgv-role-workspace hidden" role="region" aria-labelledby="architectWorkspaceHeading">/);
+ assert.match(architect,/<div class="section-title atgv-role-workspace-heading"><h2 id="architectWorkspaceHeading">Architect Workspace<\/h2><\/div>/);
+ assert.equal((architect.match(/<details class="architect-/g)||[]).length,7);
+ assert.doesNotMatch(architect,/<details\b[^>]*\sopen(?:\s|=|>)/);
+ const titles=['Technology Stack','System Architecture','Database Architecture','API &amp; Integration','Security Architecture','Deployment Architecture','Technical Readiness'];
+ let previous=architect.indexOf('Architect Workspace');
+ for(const title of titles){const position=architect.indexOf('>'+title+'<');assert.ok(position>previous,title);previous=position;}
+ assert.equal((shared.match(/#workView :is\(#developerTaskDashboard,#uxDesignWorkspace,#architectBootstrap\)\.atgv-role-workspace\{/g)||[]).length,2);
+ assert.match(shared,/#workView #architectBootstrap>\.architect-simple-flow\{margin:0 0 10px\}/);
+});
