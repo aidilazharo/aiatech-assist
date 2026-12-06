@@ -963,7 +963,7 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
 
 /* Shared My Work workspace shell: UI/UX and Developer differ only in their
    workflow stages and actions, not in layout, chrome or control styling. */
-#workView :is(#developerTaskDashboard,#uxDesignWorkspace).atgv-role-workspace{
+#workView :is(#developerTaskDashboard,#uxDesignWorkspace,#architectBootstrap).atgv-role-workspace{
  box-sizing:border-box;width:100%;min-width:0;margin:12px 0!important;padding:16px!important;
  border:1px solid var(--atgv-ui-line)!important;border-radius:var(--atgv-ui-card-radius)!important;
  background:var(--atgv-ui-background)!important;box-shadow:none!important
@@ -1034,7 +1034,7 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
 #workView .atgv-role-controls .ux-framework-picker{min-height:var(--atgv-ui-control-height)!important;gap:6px}
 #workView .atgv-role-controls :is(#uxTicketStatusPicker>button,.developer-br-rich-trigger)[aria-busy="true"]{padding-right:32px!important;opacity:1}
 @media(max-width:760px){
- #workView :is(#developerTaskDashboard,#uxDesignWorkspace).atgv-role-workspace{padding:12px!important}
+ #workView :is(#developerTaskDashboard,#uxDesignWorkspace,#architectBootstrap).atgv-role-workspace{padding:12px!important}
  #workView .atgv-role-controls.developer-br-topbar{grid-template-columns:minmax(0,1fr)!important}
  #workView .atgv-role-controls .developer-br-actions{justify-content:flex-start}
  #workView .atgv-role-controls .developer-br-actions>button{width:auto!important}
@@ -1160,6 +1160,8 @@ body :is(button[aria-haspopup="listbox"],button[role="combobox"]){align-items:ce
 
 /* SA workspace: independently collapsible sections, same outer surface. */
 #architectBootstrap .architect-workspace-section{margin:0 0 10px;min-width:0}
+#workView #architectBootstrap>.architect-simple-flow{margin:0 0 10px}
+#architectBootstrap #architectArchitectureWorkspace>.architect-workspace-section:last-child{margin-bottom:0}
 #architectBootstrap .architect-workspace-section>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;padding:12px 14px;min-height:48px}
 #architectBootstrap .architect-workspace-section>summary::-webkit-details-marker{display:none}
 #architectBootstrap .architect-workspace-section>summary::before{content:'›';font-size:18px;flex:0 0 auto;transition:transform .15s}
