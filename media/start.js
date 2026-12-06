@@ -2720,7 +2720,7 @@ function renderHandoffs(){
       const me=handoffOwnership.me,mine=!!me&&record.ownerId===me,pending=record.pending;
       const presentation=ATGVOwnershipPresentation.display(record,me,{cached:!!handoffOwnership.cached});
       const ownerStatus=document.createElement('span');ownerStatus.className='ownership-state-text '+presentation.state;ownerStatus.textContent=presentation.text;row.append(ownerStatus);
-      const actions=[presentation.primary,presentation.secondary].filter(Boolean);
+      const actions=[presentation.primary,presentation.secondary].filter(operation=>operation&&operation!=='claim');
       for(const operation of actions){
         const label=ATGVOwnershipPresentation.actionLabel(operation);
         const action=document.createElement('button');action.type='button';action.className='secondary';action.textContent=handoffOwnerBusy===id?'Processing…':label;
@@ -2730,10 +2730,10 @@ function renderHandoffs(){
       }
     }
     const owner=handoffOwnership.documents.find(d=>d.documentId==='handoff-'+item.id);
-    if(item.status!=='blocked'&&handoffOwnership.me&&owner?.ownerId===handoffOwnership.me){
+    if(item.status==='ready'&&handoffOwnership.me&&!owner?.pending&&(!owner?.ownerId||owner.ownerId===handoffOwnership.me)){
       const open=document.createElement('button');open.type='button';open.textContent=selectedHandoffBrId===item.brId?'Selected':'Start Work';open.className=selectedHandoffBrId===item.brId?'secondary':'';
-      open.disabled=selectedHandoffBrId===item.brId;
-      open.addEventListener('click',()=>{selectedHandoffBrId=item.brId;renderRoleWork();});row.append(open);
+      open.disabled=selectedHandoffBrId===item.brId||!!handoffOwnerBusy||!!handoffOwnership.cached;
+      open.addEventListener('click',()=>{if(open.disabled)return;handoffOwnerBusy='handoff-'+item.id;renderHandoffs();send('roleHandoffStart',{handoffId:item.id,roleId:selectedRole});});row.append(open);
     }
     root.append(row);
   }
@@ -2779,15 +2779,15 @@ function renderDelivery(){
    action.addEventListener('click',()=>navigate('discovery'));
   }else if(!isOwner&&!reviewable){
    const operation=ownerDoc?.ownerId?'request-transfer':'claim';
-   action.textContent=operation==='claim'?'Assign to Me':'Request Transfer';
-   action.disabled=!me||!handoff||!!handoffOwnerBusy||item.status==='blocked'||item.status==='completed'||item.status==='stale'||!!ownerDoc?.pending;
+   action.textContent=operation==='claim'?'Start Work':'Request Transfer';
+   action.disabled=!me||!handoff||!!handoffOwnerBusy||deliveryBusy||!!handoffOwnership.cached||item.status==='blocked'||item.status==='completed'||item.status==='stale'||!!ownerDoc?.pending;
    action.title=!me?'Connect Jira/Confluence or select a local identity before claiming work.':!handoff?'Refresh role handoffs to claim this work.':ownerDoc?.pending?'Ownership request pending.':item.blockers?.join('; ')||'Claim the role handoff before starting this deliverable.';
-   action.addEventListener('click',()=>{if(action.disabled)return;handoffOwnerBusy='handoff-'+handoff.id;renderRoleWork();send('roleHandoffAction',{handoffId:handoff.id,action:operation,revision:ownerDoc?.revision||0});});
+   action.addEventListener('click',()=>{if(action.disabled||deliveryBusy)return;if(operation==='claim'){deliveryBusy=true;action.disabled=true;$('deliveryAiProgress').textContent='Opening work and checking ownership…';send('deliveryStart',{id:item.id,roleId:selectedRole});return;}handoffOwnerBusy='handoff-'+handoff.id;renderRoleWork();send('roleHandoffAction',{handoffId:handoff.id,action:operation,revision:ownerDoc?.revision||0});});
   }else{
    action.textContent=reviewable&&!isOwner?'Review':deliveryInfo?.item?.id===item.id?'Resume Work':'Start Work';
    action.disabled=reviewable?!(isOwner||isReviewer):!isOwner||(item.owner&&item.owner!==me)||item.status==='blocked'||item.status==='completed'||item.status==='stale';
    action.title=reviewable?'Open authorized review context':item.owner&&item.owner!==me?'Delivery work is assigned to another user. Refresh ownership or request a transfer.':item.blockers?.join('; ')||'Open Work Execution Workbench';
-   action.addEventListener('click',()=>{deliveryBusy=true;$('deliveryAiProgress').textContent='Opening work and checking ownership…';send(reviewable||item.status==='stale'?'deliveryInspect':'deliveryStart',{id:item.id});});
+   action.addEventListener('click',()=>{deliveryBusy=true;$('deliveryAiProgress').textContent='Opening work and checking ownership…';send(reviewable||item.status==='stale'?'deliveryInspect':'deliveryStart',{id:item.id,roleId:selectedRole});});
   }
   tableRows.push({title:item.title,description:meta.textContent,status:badge.textContent,owner:item.owner||'Unassigned',main,badge,action});
  }
@@ -5200,8 +5200,8 @@ function renderRoleJiraIssues(items,incomplete=false){
    const individual=!item.brRoot&&item.roleMappingVerified&&item.taskRole===selectedRole&&!!item.brId&&!parentScope?.persistent;
    const releaseAllowed=/^(open|to do|todo|backlog|new|ready)$/i.test(String(item.status||''));
    const claimAllowed=item.completionBlocked===false&&!/^(done|closed|resolved|cancelled|canceled|completed)$/i.test(String(item.status||''));
-   btn.textContent=!item.brRoot?(individual&&item.mine?'Release Task':individual&&item.unassigned?'Take Task':'View Only'):item.mine?'Release My Role Tasks':item.unassigned?'Assign My Role Tasks':'Assigned to Other / unavailable';
-   btn.disabled=developerBrAssignmentBusy||developerBrBusy||(item.brRoot?(!item.mine&&!item.unassigned):!individual||!(item.mine&&releaseAllowed||item.unassigned&&claimAllowed));
+   btn.textContent=!item.brRoot?'Release Task':'Release My Role Tasks';
+   btn.disabled=developerBrAssignmentBusy||developerBrBusy||!item.mine||(!item.brRoot&&(!individual||!releaseAllowed));
    if(!item.brRoot&&item.completionBlocked&&item.unassigned)btn.textContent='Blocked';
    btn.title=!item.brRoot&&item.completionBlocked?(item.completionBlockers||[]).join('; '):item.brRoot?'This action covers '+(roleScope?.count||0)+' mapped tasks for the selected role in '+item.brId+'; BR ownership remains even without tasks. Shared parents and other roles are unchanged.':'Use the BR row to assign tasks for the selected role.';
    btn.setAttribute('aria-label',!item.brRoot?`View ${item.key}`:item.mine?`Release my role tasks for ${item.key}`:`Assign my role tasks for ${item.key}`);
@@ -5219,7 +5219,7 @@ function renderRoleJiraIssues(items,incomplete=false){
     }
     btn.disabled=true;btn.textContent='Assigning…';$('roleJiraStatus').textContent='Assigning '+item.key+'…';
     send('roleJiraAssign',{key:item.key,brId:item.brId,expectedUpdated:item.updated,roleId:selectedRole});
-   });cell.append(btn);
+   });if(item.mine)cell.append(btn);
    if(designer&&item.mine&&item.taskRole==='ux-designer'&&item.completionBlocked===false){
     const open=document.createElement('button');open.type='button';open.className='secondary';
     open.textContent='Open Design';open.title='Open or edit the UI/UX design for '+item.key;
@@ -5554,7 +5554,7 @@ function renderRoleWork(){
     checkbox.setAttribute('aria-label','Complete: '+task.label);
     if(role.id!=='business-analyst'){
       const selectedOwned=!!selectedItem&&handoffOwnership.documents.some(d=>d.documentId==='handoff-'+selectedItem.id&&d.ownerId===handoffOwnership.me&&!!handoffOwnership.me);
-      checkbox.disabled=!selectedOwned;checkbox.title=selectedOwned?'Update '+selectedItem.brId+' work':'Assign to Me and select Start Work';
+      checkbox.disabled=!selectedOwned;checkbox.title=selectedOwned?'Update '+selectedItem.brId+' work':'Select Start Work';
     }
     checkbox.addEventListener('change',()=>send('toggleTask',{roleId:role.id,brId:role.id==='business-analyst'?null:selectedItem?.brId,brRevision:role.id==='business-analyst'?null:selectedItem?.brRevision,taskId:task.id,completed:checkbox.checked}));
     const info=document.createElement('div');info.className='task-info';
@@ -8730,7 +8730,7 @@ function brApprovalPrerequisites(br){
  const independent=!!roleSettings?.enabled?.includes('business-owner');
  if(!br||br.status!=='draft')add('draft','Only a draft Business Requirement can be approved.');
  if(br?.status==='draft'&&!br.draftSavedAt)add('draftSaved','Open Preview & Save and save this exact draft before approving it.');
- if(brReadOnly)add('ownership','The document is read-only. Use Assign to Me in Business Requirements Documents, or request a transfer from its owner.');
+ if(brReadOnly)add('ownership','The document is read-only. Start work on an unowned document, or request a transfer from its owner.');
  if(baBusyTask||brEditorSaving)add('busy','Wait for the current operation to complete.');
  if(!baReviewCurrent())add('review','Run AI Review against the latest saved Discovery answers.');
  else if(discoveryHasReviewBlockers())add('review','Review & Acknowledge Findings in AI Review. This is separate from resolving open Discovery decisions.');
@@ -9524,6 +9524,7 @@ window.addEventListener('message',event=>{
   if(m.type==='roleConfigSaved'){$('saveCustomRole').disabled=false;$('deleteCustomRole').disabled=false;$('customRoleEditor').classList.add('hidden');editingCustomRole=null;roleSettingsDirty=false;send('refresh');}
   if(m.type==='roleStepScopeLoaded'&&m.scopeId===selectedRoleStepScope){roleStepScopedData=m.roleSteps;selectedRoleStep='';renderRoleWork();}
   if(m.type==='roleHandoffOwners'&&m.projectId===activeId){handoffOwnerBusy=null;handoffOwnership=m;renderRoleWork();}
+  if(m.type==='roleHandoffStarted'&&m.projectId===activeId){handoffOwnerBusy=null;if(m.roleId===selectedRole&&!m.error){const idx=handoffOwnership.documents.findIndex(d=>d.documentId===m.documentId);const record={documentId:m.documentId,...m.value};if(idx<0)handoffOwnership.documents.push(record);else handoffOwnership.documents[idx]=record;selectedHandoffBrId=m.brId;loadRoleJiraIssues(true);}renderRoleWork();}
   if(m.type==='roleHandoffChanged'&&m.projectId===activeId){handoffOwnerBusy=null;const idx=handoffOwnership.documents.findIndex(d=>d.documentId===m.documentId);const record={documentId:m.documentId,...m.value};if(idx<0)handoffOwnership.documents.push(record);else handoffOwnership.documents[idx]=record;renderRoleWork();}
   if(m.type==='roleTimelineSaved'){
     roleTimelineDirty=false;timelineData=m.timeline;$('roleTimelineStatus').textContent='Timeline saved';
@@ -9799,7 +9800,7 @@ $('flowBackground').addEventListener('click',()=>send('continueBackground'));
 window.addEventListener('message',e=>{
  const m=e.data;if(!m)return;
  if(m.type==='deliveryOpened'){deliveryBusy=false;deliveryInfo=m.value;deliveryDraftDirty=false;renderDeliveryWorkbench();}
- if(m.type==='deliveryOperationError'){deliveryBusy=false;renderDeliveryWorkbench();$('deliveryEditorStatus').textContent=m.message||'Work operation failed.';}
+ if(m.type==='deliveryOperationError'){deliveryBusy=false;renderDelivery();renderDeliveryWorkbench();$('deliveryEditorStatus').textContent=m.message||'Work operation failed.';}
  if(m.type==='deliveryOperationCompleted'){deliveryBusy=false;renderDeliveryWorkbench();$('deliveryEditorStatus').textContent=m.message||'Operation completed.';}
  if(m.type==='deliveryOperationCancelled'){deliveryBusy=false;$('deliveryAiProgress').textContent='AI generation cancelled.';renderDeliveryWorkbench();}
  if(m.type==='deliveryProgress'){$('deliveryAiProgress').textContent=m.message||'Processing…';}
