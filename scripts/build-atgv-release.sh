@@ -11,7 +11,7 @@
 # Success: save verified packages locally and publish immutable GitHub releases from this script only.
 # Failure: one guarded Codex source repair; exit 75 only after verified push, permitting one fresh validation by the runner.
 # Routine same-base revisions skip full regression suites; design, package and identity checks remain mandatory.
-# Run regression and repair verification only from 00:00 to 06:00 MYT daily. Daytime is VSIX packaging only.
+# Run daily full regression from 01:00 to 06:00 MYT; other regression/repair checks only within 00:00–06:00 MYT.
 # Rebuild a verified same-version VSIX each weekend day, even if regression fails or source is unchanged.
 # Publish package-verified extension releases before full regression; only tested tags certify regression success.
 # Advance the base only on an eligible weekday after that day's full tests pass.
@@ -158,7 +158,7 @@ assert tag_for('1.2.3','library',{'v1.2.3-source-build.10':'a'*40},'b'*40) == 'v
 assert tag_for('0.1.67','preview',{'v0.1.67-build.7':'b'*40},'b'*40,'A') == 'v0.1.67-package-build.1'
 assert tag_for('0.1.67','preview',{'v0.1.67-package-build.7':'b'*40},'b'*40,'A') == 'v0.1.67-package-build.7'
 assert tag_for('0.1.67','extension',{'v0.1.67-build.7':'b'*40,'v0.1.67-package-build.8':'b'*40},'b'*40,'A',{'v0.1.67-build.7'}) == 'v0.1.67-build.8'
-print("Immutable stable and package-only prerelease tag allocation tests: PASS")
+print("Immutable tested and package-only release tag allocation tests: PASS")
 # Verify the ordering and explicit fast path without invoking GitHub or builds.
 release_nodes = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
 gate = release_nodes['advance_weekday']
@@ -252,7 +252,9 @@ with tempfile.TemporaryDirectory() as folder:
     packaged = Path(folder)/'weekend-package'
     for day in ('2026-12-04','2026-12-05','2026-12-06','2026-12-07'):
         early=dt.datetime.fromisoformat(day+'T06:00:00+08:00')
-        due=dt.datetime.fromisoformat(day+'T00:00:00+08:00')
+        midnight=dt.datetime.fromisoformat(day+'T00:00:00+08:00')
+        due=dt.datetime.fromisoformat(day+'T01:00:00+08:00')
+        assert not daily_env['daily_full_due']('auto',midnight,passed)
         closing=dt.datetime.fromisoformat(day+'T05:59:59+08:00')
         assert daily_env['daily_full_due']('auto',closing,passed)
         assert not daily_env['daily_full_due']('auto',early,passed)
@@ -286,7 +288,8 @@ assert body.index('copy(attempt_checkpoint,attempt_marker)') < body.index('     
 assert body.index('    if not stable_ready or daily_full_blocked(test_day,attempt_marker,passed_marker):') < body.index("    publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],ext_assets+reports")
 assert body.index('ext_source=advance_weekday(') < body.index("copy(daily_checkpoint,BASE/'.atgv-last-full-test-day')")
 assert "and not weekend_rebuild and read_checkpoint(BASE/'.atgv-last-published-sources')" in body
-assert body.index("    publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],ext_assets+reports") < body.index('copy(weekend_checkpoint,weekend_marker)')
+assert body.index("    publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],ext_assets+reports") < body.rindex('copy(weekend_checkpoint,weekend_marker)')
+assert body.index("        publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],assets+reports") < body.index('copy(weekend_checkpoint,weekend_marker)')
 print("Calendar-day tests and weekend unchanged-source packaging gates: PASS")
 
 # Exercise the real mandatory design gate without executing Node or changing files.
@@ -1072,7 +1075,7 @@ def nightly_window(now):
     return 0 <= now.hour < 6
 
 def daily_full_due(mode, now, passed_checkpoint):
-    return mode!='package' and nightly_window(now) and read_checkpoint(passed_checkpoint)!=now.date().isoformat()
+    return mode!='package' and nightly_window(now) and now.hour>=1 and read_checkpoint(passed_checkpoint)!=now.date().isoformat()
 
 def weekend_package_due(now, passed_checkpoint, packaged_checkpoint):
     day=now.date().isoformat()
@@ -1096,7 +1099,11 @@ def advance_weekday(source, before_increment):
     # A revision tag is also a valid released baseline for daily rollover.
     candidates=[tag for tag in tags if re.fullmatch(re.escape(base)+r'(?:-build\.\d+)?',tag)]
     if not candidates:
-        candidates=[tag for tag in tags if re.fullmatch(re.escape(base)+r'-package-build\.\d+',tag)]
+        for tag in tags:
+            if not re.fullmatch(re.escape(base)+r'-package-build\.\d+',tag): continue
+            candidate_row=release_details(EXT,tag)
+            if candidate_row.get('isDraft') is False and candidate_row.get('isPrerelease') is False and 'ATGV shell verified source: '+tags[tag]+'.' in str(candidate_row.get('body','')) and 'no regression certification' in str(candidate_row.get('body','')):
+                candidates.append(tag)
     if not candidates: return source
     base=max(candidates,key=lambda tag:int(tag.rsplit('.',1)[1]) if '-build.' in tag else 0)
     previous=tags[base]
@@ -1197,6 +1204,8 @@ def publish_verified_release(checkout,repository,kind,source,version,assets,revi
             present={a.get('name') for a in row.get('assets',[]) if a.get('size',0)>0}
             if not row.get('isDraft'):
                 if names<=present and row.get('isPrerelease') is False and marker in str(row.get('body','')) and (notes in str(row.get('body','')) or (not preview and any(release_test_notes(mode) in str(row.get('body','')) for mode in ('full','pre-version')))):
+                    if not preview:
+                        must('gh','release','edit',tag,'--repo',repository,'--latest',cwd=BASE)
                     log('Already published: '+repository+' '+tag);return tag
                 fail('Existing published release is incomplete; manual reconciliation required.')
             if marker not in str(row.get('body','')) or not present<=names: fail('Existing draft release does not match this shell publication.')
@@ -1947,7 +1956,7 @@ try:
         log('DAILY_FULL_TEST_COMPLETE: '+test_day)
     else:
         stable_evidence=saved_evidence[2] if stable_ready else None
-        log('SKIP_FULL_TESTS: package-only, outside 00:00–06:00 MYT, or daily full tests already passed.')
+        log('SKIP_FULL_TESTS: package-only, outside 01:00–06:00 MYT, or daily full tests already passed.')
     version_advanced=ext_source!=before_source
     # Weekend packaging is independent of regression success; refresh the due state
     # after any package publication during the nightly attempt.
