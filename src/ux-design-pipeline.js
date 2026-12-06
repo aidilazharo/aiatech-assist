@@ -67,7 +67,7 @@ async function atomicSave(file,record){
 }
 async function generate(root,key,payload,expectedRevision='',metadata={}){
  const k=safeKey(key),file=location(root,k),flow=validFlow(payload.flow),wireframe=payload.wireframe,mockup=payload.mockup;
- if(!wireframe||!mockup||!Array.isArray(wireframe.screens)||!Array.isArray(mockup.screens))throw Error('Both design drafts must be generated before preparing the handoff.');
+ if(!wireframe||!mockup||!Array.isArray(wireframe.screens)||!wireframe.screens.length||!Array.isArray(mockup.screens)||!mockup.screens.length)throw Error('Both design drafts must be generated before preparing the handoff.');
  const prototype=buildPrototype(mockup),handoff=buildHandoff(k,flow,wireframe,mockup,metadata);
  if(metadata.repositorySource?.hasDesign)prototype.screens=prototype.screens.map(screen=>require('./ux-screen-contract').pin(screen,metadata.repositorySource));
  await checkPath(root,file);await fs.mkdir(path.dirname(file),{recursive:true});await checkPath(root,file);
