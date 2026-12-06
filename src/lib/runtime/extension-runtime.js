@@ -2278,6 +2278,20 @@ async function performOwnershipAction({document,action,expectedRevision}){
  const actor=await localMemberId({prompt:true});if(!actor)return null;
  return {document:await backend.db.act({project:activeProject.id,document,actor,action,expectedRevision})};
 }
+async function handoffStartOwner(projectId,handoff,{claim=false}={}){
+ if(activeProject?.id!==projectId||handoff.status!=='ready')throw Error('This role handoff is not ready.');
+ const documentId='handoff-'+handoff.id;
+ let snapshot=await listOwnership(),record=snapshot.documents.find(x=>x.documentId===documentId);
+ if(activeProject?.id!==projectId||!snapshot.me||snapshot.cached||record?.pending||record?.ownerId&&record.ownerId!==snapshot.me)throw Error('Handoff ownership is unavailable or held by another user.');
+ const actor=snapshot.me;
+ if(claim&&!record?.ownerId){
+  const result=await performOwnershipAction({document:documentId,action:'claim',expectedRevision:record?.revision||0});
+  if(!result||result.queued)throw Error('Handoff claim is not verified. Synchronize ownership before continuing.');
+  snapshot=await listOwnership();record=snapshot.documents.find(x=>x.documentId===documentId);
+ }
+ if(activeProject?.id!==projectId||snapshot.cached||snapshot.me!==actor||claim&&(record?.ownerId!==actor||record.pending))throw Error('Handoff ownership could not be verified.');
+ return {snapshot,record,documentId};
+}
 async function listOwnership(){
   if(coordinationProvider()==='jira-confluence')return sharedOwnershipSnapshot();
   const backend=await ownershipBackend();
@@ -2477,7 +2491,7 @@ async function requireBAOwner(documentId){
   }
   const snapshot=await listOwnership();
   const record=snapshot.documents.find(x=>x.documentId===documentId);
-  if(!snapshot.me||!record?.ownerId||record.ownerId!==snapshot.me)throw Error('Assign to Me is required to edit '+documentId+'. Open BA Work and claim ownership or request transfer.');
+  if(!snapshot.me||!record?.ownerId||record.ownerId!==snapshot.me)throw Error('Start Work is required to edit '+documentId+'. Open BA Work and claim ownership or request transfer.');
   return {actor:snapshot.me,revision:record.revision};
 }
 // Remote and local BR deletion require the SAME live, verified ownership
@@ -13667,7 +13681,12 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             report('JIRA live read unavailable, proceeding from approved local snapshot: '+e.message);
           }
         }
-        const owner=await listOwnership();if(!owner.me||!owner.documents.some(x=>x.documentId==='handoff-'+handoff.id&&x.ownerId===owner.me))throw Error('Assign to Me for this role handoff before starting work.');
+        const projectId=activeProject.id;
+        if(msg.roleId!==entry.role_id||['blocked','stale','completed'].includes(entry.status))throw Error('Select an available deliverable for the current role.');
+        const before=await handoffStartOwner(projectId,handoff);
+        if(entry.owner&&entry.owner!==before.snapshot.me)throw Error('This deliverable belongs to another user.');
+        if(entry.br_id!=='project'){requireOnline();const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject),register=await currentPublishedRoleRegister(projectId);await claimBrRoleForRun({projectId,config,token,register,brId:entry.br_id,roleId:entry.role_id});}
+        const {snapshot:owner}=await handoffStartOwner(projectId,handoff,{claim:true});
         if(entry.jira_key){requireOnline();const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject),register=await currentPublishedRoleRegister(activeProject.id),issue=await jiraReadIssue(config,token,entry.jira_key),ownership=require('../../br-ownership');await require('../../jira-completion-order').assertReady(config,token,entry.jira_key);const brId=ownership.fromKey(register,entry.jira_key);if(brId&&ownership.roleTree(register,brId,entry.role_id).entries.some(r=>r.key===entry.jira_key))await claimTaskForRun({projectId:activeProject.id,config,token,key:entry.jira_key,roleId:entry.role_id,register,issue});}
         if(!entry.jira_key)await studyProjectBeforeRoleWork(activeProject.id,entry.role_id);
         deliveryWork.start(aiRoot(),entry.id,owner.me);const next=deliveryWork.context(aiRoot(),entry.id,await brWorkflow.load(registry,activeProject.id));
@@ -13690,7 +13709,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       case 'deliveryResolveSuggestion':{
         requireOpened();const entry=deliveryWork.context(aiRoot(),String(msg.id||''),await brWorkflow.load(registry,activeProject.id)).item;
         const owner=await listOwnership();const handoffId='handoff-'+entry.role_id+'-'+entry.br_id;
-        if(!owner.me||!owner.documents.some(x=>x.documentId===handoffId&&x.ownerId===owner.me))throw Error('Assign to Me for the current handoff before changing this work.');
+        if(!owner.me||!owner.documents.some(x=>x.documentId===handoffId&&x.ownerId===owner.me))throw Error('Start Work for the current handoff before changing this work.');
         if(owner.cached&&['deliverySubmit','deliveryComplete'].includes(msg.command))throw Error('Reconnect to Jira + Confluence before submitting or completing work. Drafts remain available offline.');
         let result;
         if(msg.command==='deliveryRebase')result=deliveryWork.rebase(aiRoot(),entry.id,owner.me);
@@ -13723,7 +13742,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       case 'deliveryGenerate':{
         requireOpened();const entry=deliveryWork.context(aiRoot(),String(msg.id||''),await brWorkflow.load(registry,activeProject.id));
         const owners=await listOwnership();const ownership='handoff-'+entry.item.role_id+'-'+entry.item.br_id;
-        if(!owners.me||!owners.documents.some(x=>x.documentId===ownership&&x.ownerId===owners.me))throw Error('Assign to Me before AI generation.');
+        if(!owners.me||!owners.documents.some(x=>x.documentId===ownership&&x.ownerId===owners.me))throw Error('Start Work before AI generation.');
         if(entry.item.status==='blocked'||entry.item.status==='stale'||entry.item.status==='completed'||entry.item.status==='approved')throw Error('Work is not eligible for AI generation.');
         const target=await activeAiTarget();
         const agreed=await askAiSendConsent('Send the approved BR, linked JIRA context and current draft to '+target.label+' to generate a reviewable proposal?');
@@ -13746,7 +13765,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       case 'deliveryApplyDocument':{
         requireOpened();const entry=deliveryWork.context(aiRoot(),String(msg.id||''),await brWorkflow.load(registry,activeProject.id)).item;
         const owners=await listOwnership(),handoffId='handoff-'+entry.role_id+'-'+entry.br_id;
-        if(!owners.me||!owners.documents.some(x=>x.documentId===handoffId&&x.ownerId===owners.me))throw Error('Assign to Me before applying a role document.');
+        if(!owners.me||!owners.documents.some(x=>x.documentId===handoffId&&x.ownerId===owners.me))throw Error('Start Work before applying a role document.');
         if(!entry.path)throw Error('Manual work without a document cannot be applied to a role document.');
         await openTaskDocument(registry,activeProject.id,entry.role_id,entry.task_id,null,context.extensionUri.fsPath);
         const result=await deliveryDocument.applyApproved(aiRoot(),registry,activeProject.id,entry.id,owners.me,Number(msg.revision));
@@ -13777,7 +13796,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         requireOpened();const memory=new aiMemory.ProjectMemory(aiRoot());try{const proposal=memory.proposals('pending').find(x=>x.job_id===msg.jobId);if(!proposal)throw Error('Proposal is unavailable or already decided.');await dashboard?.webview.postMessage({type:'aiServiceProposal',proposal});}finally{memory.close();}break;
       }
       case 'aiServiceProposalDecision':{
-        requireOpened();const memory=new aiMemory.ProjectMemory(aiRoot());let proposal;try{proposal=memory.proposals('pending').find(x=>x.job_id===msg.jobId);}finally{memory.close();}if(!proposal)throw Error('Proposal changed. Refresh.');const owner=await ownershipForDocument(proposal.metadata.roleId,proposal.metadata.taskId);if(!owner.owner.isMe)throw Error('Assign to Me for this role document before accepting or rejecting AI changes.');const yes=await uiWarning(`${msg.action==='accept'?'Accept':'Reject'} AI document proposal for ${proposal.document_id}?`,{modal:true},'Confirm');if(yes!=='Confirm')break;const result=await aiOrchestrator.decide({root:aiRoot(),jobId:msg.jobId,action:msg.action,edited:msg.edited,expectedDigest:msg.expectedDigest});await refreshDashboard();await dashboard?.webview.postMessage({type:'aiServiceProposalDecided',result});await notice('AI proposal '+result.status+'. Accepted documents await Confluence synchronization.');break;
+        requireOpened();const memory=new aiMemory.ProjectMemory(aiRoot());let proposal;try{proposal=memory.proposals('pending').find(x=>x.job_id===msg.jobId);}finally{memory.close();}if(!proposal)throw Error('Proposal changed. Refresh.');const owner=await ownershipForDocument(proposal.metadata.roleId,proposal.metadata.taskId);if(!owner.owner.isMe)throw Error('Start Work for this role document before accepting or rejecting AI changes.');const yes=await uiWarning(`${msg.action==='accept'?'Accept':'Reject'} AI document proposal for ${proposal.document_id}?`,{modal:true},'Confirm');if(yes!=='Confirm')break;const result=await aiOrchestrator.decide({root:aiRoot(),jobId:msg.jobId,action:msg.action,edited:msg.edited,expectedDigest:msg.expectedDigest});await refreshDashboard();await dashboard?.webview.postMessage({type:'aiServiceProposalDecided',result});await notice('AI proposal '+result.status+'. Accepted documents await Confluence synchronization.');break;
       }
       case 'setCoordinationProvider':{
         const provider=String(msg.provider||'');
@@ -15262,6 +15281,21 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         requireOpened();const snapshot=await listOwnership();
         await dashboard.webview.postMessage({type:'roleHandoffOwners',projectId:activeProject.id,me:snapshot.me,scope:snapshot.scope,documents:snapshot.documents.filter(x=>x.documentId.startsWith('handoff-'))});break;
       }
+      case 'roleHandoffStart':{
+        const projectId=activeProject?.id||'',roleId=String(msg.roleId||'');
+        try{
+          requireOpened();
+          const state=await workState(registry,projectId),item=state.readiness.handoffs.find(r=>r.roleId===roleId)?.items.find(x=>x.id===msg.handoffId);
+          if(!item||item.status!=='ready')throw Error('Select a ready handoff for the current role.');
+          await handoffStartOwner(projectId,item);
+          if(item.brId!=='project'){requireOnline();const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject),register=await currentPublishedRoleRegister(projectId);await claimBrRoleForRun({projectId,config,token,register,brId:item.brId,roleId});}
+          else await studyProjectBeforeRoleWork(projectId,roleId);
+          const {record,documentId}=await handoffStartOwner(projectId,item,{claim:true});
+          await dashboard?.webview.postMessage({type:'roleHandoffStarted',projectId,roleId,brId:item.brId,documentId,value:record});
+          await postAllOwnership();
+        }catch(error){await dashboard?.webview.postMessage({type:'roleHandoffStarted',projectId,roleId,error:String(error.message||error)});await notice(error.message,true);}
+        break;
+      }
       case 'roleHandoffAction':{
         requireOpened();
         const readiness=(await workState(registry,activeProject.id)).readiness;
@@ -15315,7 +15349,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const selected=handoffs?.items.find(item=>item.brId===msg.brId&&item.brRevision===msg.brRevision&&item.status!=='blocked');
           if(!selected)throw Error('Select an available handoff before updating work.');
           const owners=await listOwnership();
-          if(!owners.me||owners.cached||!owners.documents.some(d=>d.documentId==='handoff-'+selected.id&&d.ownerId===owners.me))throw Error('Assign to Me is required before changing this role checklist.');
+          if(!owners.me||owners.cached||!owners.documents.some(d=>d.documentId==='handoff-'+selected.id&&d.ownerId===owners.me))throw Error('Start Work is required before changing this role checklist.');
           if(selected.brId!=='project')await handoffProgress.toggle(registry,activeProject.id,msg.roleId,selected.brId,selected.brRevision,msg.taskId,msg.completed===true);
           else await toggleTask(registry,activeProject.id,msg.roleId,msg.taskId,msg.completed===true);
         }else await toggleTask(registry,activeProject.id,msg.roleId,msg.taskId,msg.completed===true);
@@ -15677,7 +15711,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       }
       case 'saveRoleMarkdown':{
         requireOpened();
-        const owner=await ownershipForDocument(msg.roleId,msg.taskId);if(!owner.owner.isMe)throw Error('Assign to Me before editing this document.');
+        const owner=await ownershipForDocument(msg.roleId,msg.taskId);if(!owner.owner.isMe)throw Error('Start Work before editing this document.');
         if(!registry||!activeProject)throw new Error('Select an active project first.');
         await verifyRoleDocumentImpactTarget(msg.roleId,msg.taskId,msg.brId);
         const saved=await saveDocumentMarkdown(registry,activeProject.id,msg.roleId,msg.taskId,msg.markdown,msg.revision);
@@ -15700,7 +15734,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       }
       case 'saveRoleDocument':{
         requireOpened();
-        const owner=await ownershipForDocument(msg.roleId,msg.taskId);if(!owner.owner.isMe)throw Error('Assign to Me before editing this document.');
+        const owner=await ownershipForDocument(msg.roleId,msg.taskId);if(!owner.owner.isMe)throw Error('Start Work before editing this document.');
         if(!registry||!activeProject)throw new Error('Select an active project first.');
         await verifyRoleDocumentImpactTarget(msg.roleId,msg.taskId,msg.brId);
         const saved=await saveDocument(registry,activeProject.id,msg.roleId,msg.taskId,msg.delta,msg.revision);
