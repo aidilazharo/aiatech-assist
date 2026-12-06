@@ -66,7 +66,7 @@ test('combined table keeps BR links and filters without redundant row-action but
  const savedRecords=structuredClone(records);
  const tables={mount(_root,rows,columns,options){Object.assign(capture,{rows,columns,options});return {setRows(next){capture.rows=next;}};}};
  const prelude=[
-  "const projectConnectionsSnapshot={jira:{key:'TC'}};let activeId='P',jiraInventoryProject='P',jiraInventoryKey='TC',jiraInventoryRunning=false,jiraInventoryError='',jiraInventoryLoaded=true,jiraInventoryTruncated=false,jiraInventoryViewerId='',baJiraView='list',baJiraTableInstance=null;",
+  "const projectConnectionsSnapshot={jira:{key:'TC'}};let activeId='P',jiraInventoryProject='P',jiraInventoryKey='TC',jiraInventoryRunning=false,jiraInventoryError='',jiraInventoryLoaded=true,jiraInventoryTruncated=false,jiraInventoryViewerId='',jiraInventoryCached=false,jiraInventoryScope='ba',baJiraView='list',baJiraTableInstance=null;",
   "const brState={deletedRequirements:[]},jiraInventoryItems=data,baOwnerState=null;let brDeletionBusy=false;",
   'function completedBARecords(){return records}function renderBAJiraBackedEpics(){}function renderBAJiraHierarchy(){}',
   'function prioritizeJiraCreators(rows){return rows}function updateBAJiraFilterOptions(){}'
