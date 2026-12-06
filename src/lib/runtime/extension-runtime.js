@@ -9531,8 +9531,45 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const current=await uxDesignPipeline.read(aiRoot(),key);
         if(!current.exists||!['review','approved'].includes(current.status))throw Error('Generate a reviewable UI/UX version before opening its prototype.');
         if(current.revision!==String(msg.expectedRevision||''))throw Error('The UI/UX version changed. Reload the design workspace before opening its prototype.');
-        const {file}=await require('../../project-ux-prototype').openable(aiRoot(),current);
-        const opened=await vscode.env.openExternal(vscode.Uri.file(file));
+        let opened;
+        const root=aiRoot(),projectId=activeProject.id;
+        const output=require('../../project-ux-output'),native=require('../../ux-native-preview');
+        const source=await output.local(root);
+        if(source?.hasDesign||current.repositorySource?.hasDesign){
+          if(!source?.hasDesign)throw Error('Existing project design requires artifacts/output/application. Run the SA Prototype to prepare the native application.');
+          const plan=native.plan(current.prototype?.screens||[],source.nativeRoutes||[],current.sourceBrId);
+          if(!plan.matches.length)throw Error('No native route represents the requested design screens: '+plan.missing.join(', ')+'. Implement the screens in the existing output application; a standalone HTML specification is not an interactive prototype.');
+          const app=source.root;
+          const project=await registry.read(projectId);
+          if(!project.techStackPrepared)throw Error('Save the technology stack and run the SA Prototype first.');
+          const check=()=>{if(activeProject?.id!==projectId)throw Error('Project changed during native design preview.');};
+          let live=developerGit.localLogs(),baseUrl;
+          if(live.running){
+            if(!developerBRServer.insideWorktree(app,live.cwd))throw Error('Stop the other ATGV-managed server and Run Prototype in artifacts/output/application first.');
+            baseUrl=live.previewUrl||live.url||'';
+            if(!baseUrl)throw Error('The output application server has no verified frontend URL. Restart SA Prototype.');
+          }else{
+            if(developerBrRun)throw Error('Development is running. Wait for the existing application preview.');
+            const decision=await uiWarning('Run the existing output application locally using its saved stack and open the native design route? No source files will be generated or published.',{modal:true},'Run Native Preview');
+            if(decision!=='Run Native Preview')throw Error('Native preview cancelled.');
+            check();
+            const run={projectId,worktree:app,branch:'',abort:new AbortController(),initial:false};
+            const progress=async(_stage,message)=>{check();await dashboard?.webview.postMessage({type:'uxPrototypeNativeProgress',projectId,key,message});};
+            const proof=await launchUntestedDraftServer(run,project,progress,check,{auditOnly:true});
+            baseUrl=proof.url;live=developerGit.localLogs();
+          }
+          check();
+          if(!live.running||!developerBRServer.insideWorktree(app,live.cwd))throw Error('Native preview is not running inside artifacts/output/application.');
+          const url=native.url(baseUrl,plan.matches[0].route);
+          const response=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(5000)});
+          if(!response.ok||!/text\/html/i.test(response.headers.get('content-type')||''))throw Error('Native frontend route is not reachable: '+plan.matches[0].route);
+          await response.body?.cancel().catch(()=>{});check();
+          opened=await vscode.env.openExternal(vscode.Uri.parse(url));
+          if(plan.missing.length)await notice('Native preview opened for '+plan.matches.map(m=>m.screen).join(', ')+'. Missing native routes: '+plan.missing.join(', ')+'. No standalone design was substituted.',true);
+        }else{
+          const {file}=await require('../../project-ux-prototype').openable(root,current);
+          opened=await vscode.env.openExternal(vscode.Uri.file(file));
+        }
         if(!opened)throw Error('The prototype could not be opened in your external browser.');
         await dashboard?.webview.postMessage({type:'uxPrototypeBrowserOpened',projectId:activeProject.id,key});break;
       }
