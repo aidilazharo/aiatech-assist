@@ -11,7 +11,7 @@
 # Success: save verified packages locally and publish immutable GitHub releases from this script only.
 # Failure: one guarded Codex source repair; exit 75 only after verified push, permitting one fresh validation by the runner.
 # Routine same-base revisions skip full regression suites; design, package and identity checks remain mandatory.
-# Run daily full regression from 01:00 to 06:00 MYT; other regression/repair checks only within 00:00–06:00 MYT.
+# Run daily full regression from 01:00 to 06:00 server local time; other regression/repair checks only within 00:00–06:00 server local time.
 # Rebuild a verified same-version VSIX each weekend day, even if regression fails or source is unchanged.
 # Publish package-verified extension releases before full regression; only tested tags certify regression success.
 # Advance the base only on an eligible weekday after that day's full tests pass.
@@ -38,8 +38,8 @@ body = source.split(marker, 1)[1].rsplit("\nPY", 1)[0]
 compile(body, sys.argv[1], "exec")
 print("Embedded Python syntax: PASS")
 import datetime as dt
-if dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).hour >= 6:
-    print("Builder self-tests deferred to 00:00–06:00 MYT; syntax checked only.")
+if dt.datetime.now().astimezone().hour >= 6:
+    print("Builder self-tests deferred to 00:00–06:00 server local time; syntax checked only.")
     sys.exit(0)
 
 # Exercise pure queue validation and ranking without touching GitHub or local state.
@@ -185,8 +185,8 @@ with tempfile.TemporaryDirectory() as folder:
     scenario = {'weekday':1,'marker':False,'changed':True,'tags':True,'dirty':False,'head':source_sha}
     class FakeDateTime:
         @staticmethod
-        def now(tz):
-            return SimpleNamespace(weekday=lambda:scenario['weekday'],date=lambda:dt.date(2026,12,1))
+        def now():
+            return SimpleNamespace(astimezone=lambda:SimpleNamespace(weekday=lambda:scenario['weekday'],date=lambda:dt.date(2026,12,1)))
     def fake_git(*args):
         if args[0]=='log': return 'existing' if scenario['marker'] else ''
         if args[0]=='rev-parse': return old_sha
@@ -291,6 +291,63 @@ assert "and not weekend_rebuild and read_checkpoint(BASE/'.atgv-last-published-s
 assert body.index("    publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],ext_assets+reports") < body.rindex('copy(weekend_checkpoint,weekend_marker)')
 assert body.index("        publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],assets+reports") < body.index('copy(weekend_checkpoint,weekend_marker)')
 print("Calendar-day tests and weekend unchanged-source packaging gates: PASS")
+
+# Mock GitHub metadata/downloads to cover checkpoint validation and corruption recovery.
+from types import SimpleNamespace
+remote_env={'re':re,'json':json,'Path':Path,'tempfile':tempfile,'BASE':Path('.'),
+            'sha':lambda path:hashlib.sha256(path.read_bytes()).hexdigest(),
+            'log':lambda *a:None,'fail':test_fail,'release_test_notes':notes}
+for name in ('release_asset_pairs','release_assets_valid','latest_release_valid'):
+    exec(compile(ast.Module(body=[release_nodes[name]],type_ignores=[]),'<remote-release-tests>','exec'),remote_env)
+version='0.1.70'
+tag='v'+version+'-package-build.20261206'
+source='b'*40
+pairs=remote_env['release_asset_pairs']('extension',version)
+payloads={asset:('verified '+asset).encode() for asset,sidecar in pairs}
+payloads.update({sidecar:(hashlib.sha256(payloads[asset]).hexdigest()+'  '+asset+'\n').encode() for asset,sidecar in pairs})
+payloads.update({'vsix-size-report.json':b'{}','vsix-size-report.md':b'report'})
+row={'tagName':tag,'isDraft':False,'isPrerelease':False,
+     'body':'ATGV shell verified source: '+source+'. '+notes('package-only'),
+     'assets':[{'name':name,'size':len(data)} for name,data in payloads.items()]}
+remote_env['remote_tags']=lambda root:{tag:source}
+def fake_release_capture(*args,**kwargs):
+    if args[:3]==('gh','release','view'):
+        return SimpleNamespace(returncode=0,stdout=json.dumps(row),stderr='')
+    assert args[:3]==('gh','release','download')
+    name=args[args.index('--pattern')+1]
+    folder=Path(args[args.index('--dir')+1])
+    (folder/name).write_bytes(payloads[name])
+    return SimpleNamespace(returncode=0,stdout='',stderr='')
+remote_env['capture']=fake_release_capture
+valid=remote_env['latest_release_valid']
+args=(Path('.'),'test/repo','extension',source,version)
+assert valid(*args)
+assert not valid(*args,stable=True)
+saved=row['assets']; row['assets']=[a for a in saved if a['name']!='vsix.sha256']
+assert not valid(*args)
+row['assets']=saved
+asset=pairs[0][0]; original=payloads[asset]; payloads[asset]=b'corrupt'
+assert not valid(*args)
+payloads[asset]=original
+row['isDraft']=True
+assert not valid(*args)
+row['isDraft']=False
+remote_env['remote_tags']=lambda root:{tag:'c'*40}
+assert not valid(*args)
+remote_env['remote_tags']=lambda root:{tag:source}
+remote_env['capture']=lambda *a,**kw:SimpleNamespace(returncode=1,stderr='HTTP 404',stdout='')
+assert not valid(*args)
+remote_env['capture']=lambda *a,**kw:SimpleNamespace(returncode=1,stderr='HTTP 503',stdout='')
+try:
+    valid(*args)
+except RuntimeError:
+    pass
+else:
+    raise AssertionError('Transport failure accepted as missing release')
+assert "if latest_release_valid(REPO,EXT,'extension',ext_source,pkg['version']):" in body
+assert 'RELEASE_RECOVERY: preserving existing release and allocating a new tag' in body
+print("Remote publication checkpoint and SHA-256 verification tests: PASS")
+
 
 # Exercise the real mandatory design gate without executing Node or changing files.
 design_calls = []
@@ -494,7 +551,7 @@ def val(*args, **kwargs):
 
 # Stream a bounded subprocess into the redacted session log.
 def seconds_until_test_cutoff():
-    now=dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+    now=dt.datetime.now().astimezone()
     if now.hour>=6: return 0
     return max(0,int((now.replace(hour=6,minute=0,second=0,microsecond=0)-now).total_seconds()))
 
@@ -908,7 +965,7 @@ def verify_focused(checkout,failure,tests,paths):
 # Attempt one guarded source repair and push only verified changes.
 def repair_once(checkout,repository,source,pkg=None,failure=None,design=False):
     if BUILD_MODE == 'package' or seconds_until_test_cutoff()<=3:
-        log('Package-only or outside 00:00–06:00 MYT: automatic source repair deferred.')
+        log('Package-only or outside 00:00–06:00 server local time: automatic source repair deferred.')
         return False
     evidence=diagnostic_text(LOG)
     tests=list(DESIGN_TESTS) if design else failure_paths(checkout,evidence)
@@ -1088,7 +1145,7 @@ def daily_full_blocked(day, checkpoint, passed_checkpoint):
     return bool(attempt and attempt<=day and attempt>passed)
 
 def advance_weekday(source, before_increment):
-    now=dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+    now=dt.datetime.now().astimezone()
     if now.weekday()>=5 or seconds_until_test_cutoff()<=3: return source
     marker='release: advance scheduled version '+now.date().isoformat()+' [skip ci]'
     if git('log','-1','--format=%H','--fixed-strings','--grep='+marker): return source
@@ -1159,9 +1216,66 @@ def next_release_tag(version,kind,tags,source,revision='',excluded=()):
     matches=[(tag,m) for tag,m in matches if m]
     exact=[tag for tag,m in matches if tags[tag]==source and tag not in excluded]
     if exact: return sorted(exact)[0]
-    if kind=='extension' and not revision and prefix not in tags: return prefix
+    if kind=='extension' and not revision and prefix not in tags and prefix not in excluded: return prefix
     numbers=[int(m.group(1)) for tag,m in matches if m.group(1)]
     return prefix+('-package-build.' if kind=='preview' else '-build.' if kind=='extension' else '-source-build.')+str(max(numbers+[0])+1)
+
+# Check remote release identity, completeness and downloaded checksum sidecars.
+# Local checkpoints are scheduling hints, never proof of publication.
+def release_asset_pairs(kind,version):
+    if kind=='extension':
+        return (('atgv-aiatech-assist-'+version+'.vsix','vsix.sha256'),
+                ('ATGV-AIATECH-Assist-v'+version+'-Source.zip','source.sha256'))
+    return (('tech-stacks-skills-'+version+'-source.zip','library-source.sha256'),)
+
+def release_assets_valid(repository,tag,row,kind,version):
+    pairs=release_asset_pairs(kind,version)
+    required={name for pair in pairs for name in pair}
+    if kind=='extension': required.update(('vsix-size-report.json','vsix-size-report.md'))
+    present={a.get('name') for a in row.get('assets',[]) if a.get('size',0)>0}
+    if not required<=present:
+        log('REMOTE_RELEASE_INVALID: missing or empty assets | '+repository+' '+tag)
+        return False
+    with tempfile.TemporaryDirectory(prefix='atgv-remote-check-') as folder:
+        for asset,sidecar in pairs:
+            for name in (asset,sidecar):
+                response=capture('gh','release','download',tag,'--repo',repository,'--pattern',name,'--dir',folder,cwd=BASE,check=False)
+                if response.returncode:
+                    if re.search(r'(?:HTTP 404|no assets match|asset not found)',response.stderr or '',re.I):
+                        log('REMOTE_RELEASE_INVALID: asset unavailable | '+repository+' '+tag+' '+name)
+                        return False
+                    fail('Remote asset verification unavailable; retry without trusting checkpoint.')
+            path=Path(folder)/asset
+            checksum=Path(folder)/sidecar
+            if not path.is_file() or not checksum.is_file() or checksum.stat().st_size>4096:
+                return False
+            match=re.fullmatch(r'([a-fA-F0-9]{64})  '+re.escape(asset)+r'\s*',checksum.read_text(encoding='ascii',errors='replace'))
+            if not match or sha(path)!=match.group(1).lower():
+                log('REMOTE_RELEASE_INVALID: SHA-256 mismatch | '+repository+' '+tag+' '+asset)
+                return False
+    return True
+
+def latest_release_valid(checkout,repository,kind,source,version,stable=False):
+    response=capture('gh','release','view','--repo',repository,'--json','tagName,isDraft,isPrerelease,assets,body',cwd=BASE,check=False)
+    if response.returncode:
+        if re.search(r'(?:release not found|HTTP 404|no releases found)',response.stderr or '',re.I):
+            log('REMOTE_RELEASE_MISSING: '+repository)
+            return False
+        fail('Cannot verify latest GitHub release; retry without trusting checkpoint.')
+    row=json.loads(response.stdout)
+    tag=row.get('tagName','')
+    suffix=r'(?:-(?:package-)?build\.\d+)?' if kind=='extension' else r'-source-build\.\d+'
+    if not re.fullmatch(re.escape('v'+version)+suffix,tag) or row.get('isDraft') is not False or row.get('isPrerelease') is not False:
+        log('REMOTE_RELEASE_INVALID: latest tag or visibility | '+repository+' '+tag)
+        return False
+    modes=('full','pre-version') if stable or kind=='library' else ('full','pre-version','package-only')
+    if remote_tags(checkout).get(tag)!=source or 'ATGV shell verified source: '+source+'.' not in str(row.get('body','')) or not any(release_test_notes(mode) in str(row.get('body','')) for mode in modes):
+        log('REMOTE_RELEASE_INVALID: latest source or test evidence | '+repository+' '+tag)
+        return False
+    if not release_assets_valid(repository,tag,row,kind,version):
+        return False
+    log('REMOTE_RELEASE_VERIFIED: '+repository+' '+tag+' | SHA-256 verified')
+    return True
 
 # Publish only a complete, tested, exact-main artifact set. Never replace a
 # published release or a conflicting tag. Draft recovery checks downloaded bytes.
@@ -1179,21 +1293,21 @@ def publish_verified_release(checkout,repository,kind,source,version,assets,revi
     if preview and publication_day:
         daily_tag='v'+version+'-package-build.'+publication_day.replace('-','')
         if daily_tag not in tags or tags[daily_tag]==source: tag=daily_tag
-    # Preserve legacy prereleases; allocate a new normal release rather than rewriting them.
-    while preview and tag in tags:
-        probe=capture('gh','release','view',tag,'--repo',repository,'--json','isDraft,isPrerelease,body',cwd=BASE,check=False)
-        if probe.returncode: break
+    # Recover missing/corrupt assets with a new immutable tag, never by overwriting a published release.
+    while tag in tags:
+        probe=capture('gh','release','view',tag,'--repo',repository,'--json','tagName,isDraft,isPrerelease,body,assets',cwd=BASE,check=False)
+        if probe.returncode:
+            if re.search(r'(?:release not found|HTTP 404)',probe.stderr or '',re.I): break
+            fail('Unable to verify existing release tag.')
         existing=json.loads(probe.stdout)
-        if existing.get('isPrerelease') is False: break
-        excluded.add(tag)
-        tag=next_release_tag(version,tag_kind,tags,source,revision,excluded)
-    # Legacy stable package-only releases cannot stand in for a fully tested release.
-    while not preview and tag in tags:
-        probe=capture('gh','release','view',tag,'--repo',repository,'--json','isDraft,isPrerelease,body',cwd=BASE,check=False)
-        if probe.returncode: break
-        existing=json.loads(probe.stdout)
-        if existing.get('isDraft') or any(release_test_notes(mode) in str(existing.get('body','')) for mode in ('full','pre-version')): break
-        if existing.get('isPrerelease') or marker not in str(existing.get('body','')): fail('Unexpected existing stable release; manual review required.')
+        if existing.get('isDraft'): break
+        evidence=str(existing.get('body',''))
+        valid_notes=notes in evidence or (not preview and any(release_test_notes(mode) in evidence for mode in ('full','pre-version')))
+        if existing.get('isPrerelease') is False and marker in evidence and valid_notes and release_assets_valid(repository,tag,existing,kind,version):
+            break
+        if not preview and (existing.get('isPrerelease') or marker not in evidence):
+            fail('Unexpected existing stable release; manual review required.')
+        log('RELEASE_RECOVERY: preserving existing release and allocating a new tag | '+repository+' '+tag)
         excluded.add(tag)
         tag=next_release_tag(version,tag_kind,tags,source,revision,excluded)
     names={p.name for p in assets}
@@ -1208,9 +1322,9 @@ def publish_verified_release(checkout,repository,kind,source,version,assets,revi
             present={a.get('name') for a in row.get('assets',[]) if a.get('size',0)>0}
             if not row.get('isDraft'):
                 if names<=present and row.get('isPrerelease') is False and marker in str(row.get('body','')) and (notes in str(row.get('body','')) or (not preview and any(release_test_notes(mode) in str(row.get('body','')) for mode in ('full','pre-version')))):
-                    if not preview:
-                        must('gh','release','edit',tag,'--repo',repository,'--latest',cwd=BASE)
-                    log('Already published: '+repository+' '+tag);return tag
+                    must('gh','release','edit',tag,'--repo',repository,'--latest',cwd=BASE)
+                    if not latest_release_valid(checkout,repository,kind,source,version,stable=not preview): fail('Existing release is not discoverable as latest.')
+                    log('Already published and verified as latest: '+repository+' '+tag);return tag
                 fail('Existing published release is incomplete; manual reconciliation required.')
             if marker not in str(row.get('body','')) or not present<=names: fail('Existing draft release does not match this shell publication.')
         else:
@@ -1241,6 +1355,7 @@ def publish_verified_release(checkout,repository,kind,source,version,assets,revi
     must('gh','release','edit',tag,'--repo',repository,'--draft=false', '--prerelease=false','--latest',cwd=BASE)
     final=release_details(repository,tag)
     if final.get('isDraft') or final.get('isPrerelease') is not False or marker not in str(final.get('body','')) or notes not in str(final.get('body','')) or not names<={a.get('name') for a in final.get('assets',[]) if a.get('size',0)>0}: fail('Published release verification failed.')
+    if not latest_release_valid(checkout,repository,kind,source,version,stable=not preview): fail('Published release is not discoverable as latest.')
     log(('Published verified package-only release: ' if preview else 'Published verified stable release: ')+'https://github.com/'+repository+'/releases/tag/'+tag)
     return tag
 
@@ -1838,6 +1953,7 @@ failure_repository=EXT
 failure_phase='preflight'
 try:
     log('ATGV single build session | '+str(LOG))
+    log('SERVER_TIME: '+dt.datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S %Z (%z)'))
     pkg=None
     environment_preflight()
     failure_phase='sync'
@@ -1848,7 +1964,7 @@ try:
     failure_phase='preflight'
     pkg=preflight()
     log('PREFLIGHT_COMPLETE: both repositories ready for building')
-    test_now=dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+    test_now=dt.datetime.now().astimezone()
     test_day=test_now.date().isoformat()
     attempt_marker=BASE/'.atgv-last-full-test-attempt-day'
     passed_marker=BASE/'.atgv-last-full-test-day'
@@ -1864,9 +1980,11 @@ try:
         # Publish a fresh same-base weekend package even with older exact-source test evidence.
         stable_ready=False
     if BUILD_MODE!='package' and not daily_full and not stable_ready and not weekend_rebuild and read_checkpoint(preview_marker)==pair:
-        log('NO NEW CODE: package-only release already published; full regression remains scheduled.')
-        completed_release=True
-        sys.exit(0)
+        if latest_release_valid(REPO,EXT,'extension',ext_source,pkg['version']):
+            log('NO NEW CODE: remote package-only release verified; full regression remains scheduled.')
+            completed_release=True
+            sys.exit(0)
+        log('PUBLICATION_CHECKPOINT_STALE: rebuilding missing or invalid remote VSIX.')
     clean_generated()
     # Determine the daily gate before optional issue work so queued repairs
     # cannot starve the scheduled calendar-day regression run.
@@ -1963,7 +2081,7 @@ try:
         log('DAILY_FULL_TEST_COMPLETE: '+test_day)
     else:
         stable_evidence=saved_evidence[2] if stable_ready else None
-        log('SKIP_FULL_TESTS: package-only, outside 01:00–06:00 MYT, or daily full tests already passed.')
+        log('SKIP_FULL_TESTS: package-only, outside 01:00–06:00 server local time, or daily full tests already passed.')
     version_advanced=ext_source!=before_source
     # Weekend packaging is independent of regression success; refresh the due state
     # after any package publication during the nightly attempt.
@@ -1971,9 +2089,11 @@ try:
     if weekend_rebuild:
         log('WEEKEND_VSIX_REQUIRED: same-base VSIX rebuild independent of daily tests | '+test_day)
     if BUILD_MODE!='package' and not daily_full and not weekend_rebuild and read_checkpoint(BASE/'.atgv-last-published-sources')==ext_source+' '+lib_source:
-        log('NO NEW CODE: daily test status checked; both source revisions already published.')
-        completed_release=True
-        sys.exit(0)
+        if latest_release_valid(REPO,EXT,'extension',ext_source,pkg['version'],stable=stable_ready) and latest_release_valid(LIB_REPO,LIB,'library',lib_source,(LIB_REPO/'VERSION').read_text().strip(),stable=True):
+            log('NO NEW CODE: both remote releases and checksums verified.')
+            completed_release=True
+            sys.exit(0)
+        log('PUBLICATION_CHECKPOINT_STALE: rebuilding missing or invalid remote release.')
     failure_repository=EXT
     failure_phase='build'
     pkg=preflight()
