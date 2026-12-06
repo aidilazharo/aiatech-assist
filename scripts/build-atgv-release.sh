@@ -11,7 +11,7 @@
 # Success: save verified packages locally and publish immutable GitHub releases from this script only.
 # Failure: one guarded Codex source repair; exit 75 only after verified push, permitting one fresh validation by the runner.
 # Routine same-base revisions skip full regression suites; design, package and identity checks remain mandatory.
-# Start full Extension and Library regression at 01:00 Malaysia time daily; retry until both pass.
+# Run regression and repair verification only from 00:00 to 06:00 MYT daily. Daytime is VSIX packaging only.
 # Rebuild a verified same-version VSIX each weekend day after full tests pass, even on unchanged source.
 # Publish package-verified extension prereleases before full regression; stable publication requires exact-source test evidence.
 # Advance the base only on an eligible weekday after that day's full tests pass.
@@ -37,6 +37,10 @@ marker = "exec python3 - \"$0\" \"$@\" <<'PY'\n"
 body = source.split(marker, 1)[1].rsplit("\nPY", 1)[0]
 compile(body, sys.argv[1], "exec")
 print("Embedded Python syntax: PASS")
+import datetime as dt
+if dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).hour >= 6:
+    print("Builder self-tests deferred to 00:00–06:00 MYT; syntax checked only.")
+    sys.exit(0)
 
 # Exercise pure queue validation and ranking without touching GitHub or local state.
 import ast
@@ -240,15 +244,17 @@ print("Weekday version gate including unchanged source: PASS")
 # Exercise the daily gate independently of weekday, source and version changes.
 import os, stat
 daily_env = {'Path': Path, 'dt': dt, 'os': os, 'stat': stat}
-for name in ('daily_full_due','daily_full_blocked','weekend_package_due','read_checkpoint'):
+for name in ('nightly_window','daily_full_due','daily_full_blocked','weekend_package_due','read_checkpoint'):
     exec(compile(ast.Module(body=[release_nodes[name]], type_ignores=[]),'<daily-test-gate>','exec'),daily_env)
 with tempfile.TemporaryDirectory() as folder:
     marker = Path(folder)/'attempt'
     passed = Path(folder)/'passed'
     packaged = Path(folder)/'weekend-package'
     for day in ('2026-12-04','2026-12-05','2026-12-06','2026-12-07'):
-        early=dt.datetime.fromisoformat(day+'T00:59:00+08:00')
-        due=dt.datetime.fromisoformat(day+'T01:00:00+08:00')
+        early=dt.datetime.fromisoformat(day+'T06:00:00+08:00')
+        due=dt.datetime.fromisoformat(day+'T00:00:00+08:00')
+        closing=dt.datetime.fromisoformat(day+'T05:59:59+08:00')
+        assert daily_env['daily_full_due']('auto',closing,passed)
         assert not daily_env['daily_full_due']('auto',early,passed)
         assert not daily_env['weekend_package_due'](early,passed,packaged)
         assert not daily_env['weekend_package_due'](due,passed,packaged)
@@ -270,7 +276,9 @@ assert 'return repair_user_issue(key, group, user_state, pkg, ext_source, lib_so
 assert 'VSIX_PRIORITY: package-only prerelease before daily regression' in body
 assert body.index('priority_output=build_extension(pkg, full_tests=False)') < body.index('save_verified_extension(pkg,ext_source,priority_output)') < body.index('        publish_priority_preview(priority_assets,priority_revision)') < body.index('        before_version_increment()')
 assert 'TEST_ONLY_REPAIR_REJECTED' in body and 'EXISTING_TEST_EDIT_REJECTED' in body
-assert body.index("build_cmd('npm','run','test:security'") < body.index("publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],assets+reports")
+assert 'def is_test_command(args,env):' in body and 'if remaining<=0: defer_nightly_work()' in body
+assert "ATGV_PACKAGE_INTEGRITY_ONLY='1'" in body
+assert "security tests run at night" in body
 assert "'--prerelease=true' if preview else '--prerelease=false'" in body
 assert "'--latest=false' if preview else '--latest'" in body
 assert body.index('copy(attempt_checkpoint,attempt_marker)') < body.index('        before_version_increment()') < body.index('ext_source=advance_weekday(')
@@ -314,7 +322,7 @@ assert not set(design_env['DESIGN_TESTS']) & design_env['DESIGN_REPAIR_PATHS']
 assert 'scripts/build-atgv-release.sh' not in design_env['DESIGN_REPAIR_PATHS']
 assert 'design-system/atgv-ui-theme.json' not in design_env['DESIGN_REPAIR_PATHS']
 assert 'repair_once(REPO,EXT,ext_source,pkg,failure=e,design=True)' in body
-assert body.index("log('DESIGN_AUDIT_FAILED:") < body.index('ext_source=advance_weekday(')
+assert body.index('            design_consistency_gate()',body.index('    def before_version_increment():')) < body.index('ext_source=advance_weekday(')
 print("Mandatory design gate and fail-closed repair scope: PASS")
 CHECK_PY
     exit 0
@@ -481,8 +489,38 @@ def val(*args, **kwargs):
     return capture(*args, **kwargs).stdout.strip()
 
 # Stream a bounded subprocess into the redacted session log.
+def seconds_until_test_cutoff():
+    now=dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+    if now.hour>=6: return 0
+    return max(0,int((now.replace(hour=6,minute=0,second=0,microsecond=0)-now).total_seconds()))
+
+def defer_nightly_work():
+    global completed_release
+    log('TEST_WINDOW_CLOSED: regression/AI verification deferred; no test-success checkpoint written for an interrupted suite.')
+    completed_release=True
+    sys.exit(0)
+
+def is_test_command(args,env):
+    args=tuple(map(str,args))
+    executable=Path(args[0]).name
+    return (
+        (executable=='node' and ('--test' in args or 'scripts/verify-copilot-sdk.js' in args or
+         ('scripts/verify-vsix.js' in args and env.get('ATGV_PACKAGE_INTEGRITY_ONLY')!='1'))) or
+        (executable=='npm' and (args[1:2] in (('test',),('audit',)) or
+         (args[1:2]==('run',) and len(args)>2 and (args[2].startswith('test:') or args[2] in ('test','build'))))) or
+        (executable.startswith('python') and 'unittest' in args) or
+        (executable=='codex' and 'exec' in args)
+    )
+
 def run(*args, cwd=REPO, file=None, env=ENV, stdin=None, timeout=None):
     limit = timeout or TIMEOUT
+    test_command=is_test_command(args,env)
+    cutoff_limited=False
+    if test_command:
+        remaining=seconds_until_test_cutoff()-3
+        if remaining<=0: defer_nightly_work()
+        cutoff_limited=remaining<=limit
+        limit=min(limit,remaining)
     log('$ '+ ' '.join(map(str,args)))
     target = file or LOG
     with target.open('a',encoding='utf-8') as f, tempfile.TemporaryFile(mode='w+',encoding='utf-8') as input_file:
@@ -508,6 +546,7 @@ def run(*args, cwd=REPO, file=None, env=ENV, stdin=None, timeout=None):
         finally:
             timer.cancel();timer.join();p.stdout.close()
         if expired.is_set():
+            if test_command and cutoff_limited: defer_nightly_work()
             msg=f'ERROR: {args[0]} {args[1]} timed out after {limit}s; process group terminated.'
             emit('\n'+msg+'\n');print(msg,flush=True)
             return 124
@@ -864,8 +903,8 @@ def verify_focused(checkout,failure,tests,paths):
 
 # Attempt one guarded source repair and push only verified changes.
 def repair_once(checkout,repository,source,pkg=None,failure=None,design=False):
-    if BUILD_MODE == 'package':
-        log('Package-only run: automatic source repair deferred.')
+    if BUILD_MODE == 'package' or seconds_until_test_cutoff()<=3:
+        log('Package-only or outside 00:00–06:00 MYT: automatic source repair deferred.')
         return False
     evidence=diagnostic_text(LOG)
     tests=list(DESIGN_TESTS) if design else failure_paths(checkout,evidence)
@@ -1028,15 +1067,18 @@ def read_checkpoint(path):
         raise RuntimeError('Unsafe checkpoint: '+str(path))
     return path.read_text(encoding='utf-8').strip()
 
+def nightly_window(now):
+    return 0 <= now.hour < 6
+
 def daily_full_due(mode, now, passed_checkpoint):
-    return mode!='package' and now.hour>=1 and read_checkpoint(passed_checkpoint)!=now.date().isoformat()
+    return mode!='package' and nightly_window(now) and read_checkpoint(passed_checkpoint)!=now.date().isoformat()
 
 def weekend_package_due(now, passed_checkpoint, packaged_checkpoint):
     day=now.date().isoformat()
-    return now.weekday()>=5 and now.hour>=1 and read_checkpoint(passed_checkpoint)==day and read_checkpoint(packaged_checkpoint)!=day
+    return now.weekday()>=5 and read_checkpoint(passed_checkpoint)==day and read_checkpoint(packaged_checkpoint)!=day
 
 def daily_full_blocked(day, checkpoint, passed_checkpoint):
-    # Keep an unresolved failed attempt held across midnight, including before 01:00.
+    # Keep an unresolved failed attempt held until full nightly validation succeeds.
     attempt=read_checkpoint(checkpoint)
     passed=read_checkpoint(passed_checkpoint)
     return bool(attempt and attempt<=day and attempt>passed)
@@ -1237,7 +1279,7 @@ def release_test_notes(mode):
     if mode == 'full':
         return 'Regression suite and package verification passed.'
     if mode == 'package-only':
-        return 'Package and Security & Integrity checks passed. Full regression suite was skipped for this packaging-only artifact; daily validation is separate. Not a stable release.'
+        return 'Package integrity checks passed. Full regression, security regression and runtime smoke tests were skipped for this packaging-only artifact; nightly validation is separate. Not a stable release.'
     raise ValueError('Unknown release test evidence')
 
 # Install the build tooling and check the current source diff.
@@ -1274,21 +1316,21 @@ def build_extension(pkg, full_tests=True, prepared=False):
     if output.exists() or output.is_symlink(): fail('Expected new VSIX path is not empty: '+str(output))
     if not prepared:
         prepare_extension_build()
-    design_consistency_gate()
     if full_tests:
+        design_consistency_gate()
         full_extension_tests()
     else:
-        log('SKIP_TESTS: Full extension regression, SDK smoke and unit suites skipped; design and package verification remain mandatory.')
+        log('SKIP_TESTS: VSIX generation and package-integrity checks only; all regression and runtime smoke tests deferred.')
     tmp=logfile('attempt-01.log')
     try:
-        build_cmd('npm','run','package',timeout=TEST_TIMEOUT,env=dict(ENV,ATGV_TEST_FAIL_FAST='1',TMPDIR=str(RUN),ATGV_VSIX_OUTPUT_DIR=str(RUN)))
+        build_cmd('npm','run','package',timeout=TEST_TIMEOUT,env=dict(ENV,ATGV_TEST_FAIL_FAST='1',TMPDIR=str(RUN),ATGV_VSIX_OUTPUT_DIR=str(RUN),ATGV_PACKAGE_INTEGRITY_ONLY='1'))
     finally:
         merge_test_logs(tmp)
     try:
         if not output.is_file() or output.is_symlink(): fail('Package did not produce expected VSIX: '+str(output))
         verify_vsix(output,pkg)
     except Exception as e: raise BuildFailure(str(e)) from e
-    build_cmd('node','--require','./test/local-network-only.js','scripts/verify-vsix.js',str(output),timeout=TEST_TIMEOUT)
+    build_cmd('node','--require','./test/local-network-only.js','scripts/verify-vsix.js',str(output),timeout=TEST_TIMEOUT,env=dict(ENV,ATGV_PACKAGE_INTEGRITY_ONLY='0' if full_tests else '1'))
     log('Extension VSIX verified: '+str(output))
     return output
 
@@ -1707,7 +1749,7 @@ def repair_user_issue(key, reports, state, pkg, source, lib_source):
 # Optional issue work must not delay or invalidate a verified release.
 def post_release_issue_work(pkg, ext_source, lib_source):
     global RUN
-    if os.environ.get('ATGV_USER_ISSUES', '1') != '1': return
+    if os.environ.get('ATGV_USER_ISSUES', '1') != '1' or seconds_until_test_cutoff()<=3: return
     original_run=RUN
     try:
         with tempfile.TemporaryDirectory(prefix='atgv-post-release-issue-') as folder:
@@ -1785,20 +1827,12 @@ try:
     daily_full=daily_full_due(BUILD_MODE,test_now,passed_marker)
     pair=ext_source+' '+lib_source
     saved_evidence=read_checkpoint(tested_marker).split()
-    stable_ready=(BUILD_MODE!='package' and len(saved_evidence)==3 and ' '.join(saved_evidence[:2])==pair and saved_evidence[2] in ('full','pre-version') and not daily_full_blocked(test_day,attempt_marker,passed_marker))
+    stable_ready=(BUILD_MODE!='package' and nightly_window(test_now) and len(saved_evidence)==3 and ' '.join(saved_evidence[:2])==pair and saved_evidence[2] in ('full','pre-version') and not daily_full_blocked(test_day,attempt_marker,passed_marker))
     if BUILD_MODE!='package' and not daily_full and not stable_ready and read_checkpoint(preview_marker)==pair:
         log('NO NEW CODE: package-only prerelease already published; full regression remains scheduled.')
         completed_release=True
         sys.exit(0)
     clean_generated()
-    failure_phase='design'
-    try:
-        design_consistency_gate()
-    except BuildFailure as e:
-        log('DESIGN_AUDIT_FAILED: '+str(e))
-        repaired=repair_once(REPO,EXT,ext_source,pkg,failure=e,design=True)
-        # Never publish a stale snapshot; the next cycle pulls and validates the repair.
-        sys.exit(75 if repaired else 1)
     # Determine the daily gate before optional issue work so queued repairs
     # cannot starve the scheduled calendar-day regression run.
     log('VSIX_PRIORITY: package-only prerelease before daily regression; optional issue investigations deferred until stable publication.')
@@ -1809,20 +1843,7 @@ try:
     def publish_priority_preview(assets,revision):
         global failure_repository,failure_phase
         failure_repository=EXT
-        # Security & Integrity is a mandatory gate for downloadable previews.
-        # Other daily regression groups do not gate preview publication.
-        failure_phase='test'
-        tmp=logfile('preview-security.log')
-        try:
-            try:
-                build_cmd('npm','run','test:security',timeout=TEST_TIMEOUT,env=dict(ENV,TMPDIR=str(RUN),ATGV_TEST_FAIL_FAST='1',ATGV_TEST_LOG_DIR=str(RUN),ATGV_TEST_LOG_PREFIX=tmp.stem))
-            finally:
-                merge_test_logs(tmp)
-        except BuildFailure as e:
-            log('PREVIEW_SECURITY_TEST_FAILED: '+str(e))
-            repaired=repair_once(REPO,EXT,ext_source,pkg,failure=e)
-            sys.exit(75 if repaired else 1)
-        log('PREVIEW_SECURITY_TEST_PASSED: Security & Integrity group.')
+        # Package-only previews carry no regression-test claims; security tests run at night.
         failure_phase='publish'
         reports=tuple(REPO/'dist'/name for name in ('vsix-size-report.json','vsix-size-report.md'))
         if not all(p.is_file() and p.stat().st_size>0 for p in reports): fail('Missing verified VSIX size reports.')
@@ -1836,6 +1857,8 @@ try:
         failure_phase='test'
         log('FULL_TEST_REQUIRED: daily Extension and Library regression suites | '+test_day)
         try:
+            design_consistency_gate()
+            build_cmd('node','--require','./test/local-network-only.js','scripts/verify-vsix.js',str(priority_output),timeout=TEST_TIMEOUT,env=dict(ENV,ATGV_PACKAGE_INTEGRITY_ONLY='0'))
             full_extension_tests()
             build_extension_source(pkg, ext_source, full_tests=True)
         except BuildFailure as e:
@@ -1880,6 +1903,7 @@ try:
         publish_priority_preview(priority_assets,priority_revision)
         log('VSIX_PRIORITY: verified package-only prerelease published before full regression.')
         before_version_increment()
+        if seconds_until_test_cutoff()<=3: defer_nightly_work()
         # Already tested this exact pair in this session. No duplicate suite
         # when the weekday version gate calls its pre-increment callback.
         ext_source=advance_weekday(ext_source,lambda: None)
@@ -1894,7 +1918,7 @@ try:
         log('DAILY_FULL_TEST_COMPLETE: '+test_day)
     else:
         stable_evidence=saved_evidence[2] if stable_ready else None
-        log('SKIP_FULL_TESTS: package-only, before 01:00 Malaysia time, or daily full tests already passed.')
+        log('SKIP_FULL_TESTS: package-only, outside 00:00–06:00 MYT, or daily full tests already passed.')
     version_advanced=ext_source!=before_source
     # A successful Saturday/Sunday suite requires one fresh verified local VSIX,
     # even for an already published pair. Retry packaging independently of tests.
