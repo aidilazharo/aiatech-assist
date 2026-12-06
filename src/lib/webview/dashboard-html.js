@@ -730,7 +730,9 @@ function html(webview,{resumeLibrary=false}={}){
     </section>
     <section id="roleChecklist" class="work-section atgv-retired-work" role="tabpanel" aria-label="Selected role deliverables"><div class="section-title"><div><h2 id="roleChecklistHeading">Delivery checklist</h2><p id="roleChecklistHint" class="muted">Open or create documents, then mark each item complete. Progress is stored locally in this project.</p></div></div>
      <div id="taskList" class="task-list"></div></section>
-    <div id="architectBootstrap" class="hidden"><details class="architect-simple-flow architect-workspace-section" aria-label="Solution Architect technology stack approval">
+    <div id="architectBootstrap" class="atgv-role-workspace hidden" role="region" aria-labelledby="architectWorkspaceHeading">
+      <div class="section-title atgv-role-workspace-heading"><h2 id="architectWorkspaceHeading">Architect Workspace</h2></div>
+      <details class="architect-simple-flow architect-workspace-section" aria-label="Solution Architect technology stack approval">
       <summary class="architect-simple-top">
         <h2>Technology Stack</h2>
         <div class="architect-catalog-tools" aria-label="Technology stack catalog">
