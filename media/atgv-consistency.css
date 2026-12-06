@@ -1255,3 +1255,9 @@ body.project-opening-mode #projectOpeningView{display:block;position:relative;fl
 /* Final SA workflow layout override: all four milestones stay on one row. */
 #workView #architectBootstrap .architect-stepper{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;grid-auto-flow:column!important;grid-template-rows:auto!important;gap:0!important;width:100%!important;min-width:0!important;max-width:100%!important}
 #workView #architectBootstrap .architect-stepper>span{grid-row:1!important;min-width:0!important;overflow-wrap:anywhere}
+
+/* Canonical ATGV text font, including vendor controls, editors, tables and SVG labels.
+   Keep glyph/icon fonts intact and leave independently loaded application previews alone. */
+:root, body, body :where(*):not(:where(.codicon,[class*="codicon-"],.fa,.fas,.far,.fab,.material-icons,.material-symbols-outlined)) {
+ font-family:var(--atgv-ui-font)!important;
+}
