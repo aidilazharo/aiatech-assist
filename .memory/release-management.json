@@ -45,6 +45,11 @@
       "id": "RELEASE-0006",
       "status": "accepted",
       "decision": "AIA Malaysia GitHub Actions remain disabled. Development CI creates versioned source-only PRs and publishes verified artifacts directly via GitHub API only after destination PR merge and source projection verification. Preserve destination workflows, never force-push or overwrite releases."
+    },
+    {
+      "id": "RELEASE-0007",
+      "status": "accepted",
+      "decision": "For the dedicated server shell pipeline, publish every due package-verified VSIX and its checksum/source archive as an ordinary GitHub release, including same-base builds when the full regression suite fails, is pending or is outside its window. Use immutable distinct package-build tags, explicit non-certified regression notes, and verified remote assets; do not mark failed or skipped suites as passed or close verified-fix issues without tested release evidence. This supersedes the per-source-increment and regression-publication coupling in RELEASE-0004 for the server pipeline only."
     }
   ]
 }
