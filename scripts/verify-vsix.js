@@ -19,10 +19,13 @@ async function main() {
         const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
         assert.ok(require('../src/lib/updates/extension-build-identity').identity(manifest,pkg.version),'VSIX must contain a valid build identity');
         assert.ok(!fs.existsSync(path.join(root,'.memory')), 'Source-only .memory must not be included in VSIX');
-        const runtimePolicy=require(path.join(root,'src','version-policy.js'));
-        assert.equal(runtimePolicy.nextVersion('0.0.1'),'0.0.2','Runtime version-policy must not depend on excluded .memory');
-        const runtimeMemory=require(path.join(root,'src','decision-memory.js'));
-        assert.equal(runtimeMemory.memoryForPrompt('versioning release'),'', 'Installed runtime must tolerate excluded source-only .memory');
+        const integrityOnly = process.env.ATGV_PACKAGE_INTEGRITY_ONLY === '1';
+        if (!integrityOnly) {
+            const runtimePolicy=require(path.join(root,'src','version-policy.js'));
+            assert.equal(runtimePolicy.nextVersion('0.0.1'),'0.0.2','Runtime version-policy must not depend on excluded .memory');
+            const runtimeMemory=require(path.join(root,'src','decision-memory.js'));
+            assert.equal(runtimeMemory.memoryForPrompt('versioning release'),'', 'Installed runtime must tolerate excluded source-only .memory');
+        }
         // SortableJS is provided only by the SHA-256-pinned SDLC Library.
         const lock=JSON.parse(fs.readFileSync(path.join(root,'src','vendor-library-lock.json'),'utf8'));
         assert.equal(lock.version,'1.0.1');
@@ -47,6 +50,10 @@ async function main() {
         if(manifest.atgvBuild.revision!==undefined)assert.match(manifest.atgvBuild.revision,/^[A-Z]{1,12}$/);
         const expected = ['atgvAssist.ai', 'atgvAssist.refreshUnifiedArtifacts', 'atgvAssist.reportIssue', 'atgvAssist.reset', 'atgvAssist.restart', 'atgvAssist.start', 'atgvAssist.workspace'];
         assert.deepEqual(manifest.contributes.commands.map(c => c.command).sort(), expected);
+        if (integrityOnly) {
+            console.log('VSIX package integrity verified:', manifest.version, '— runtime activation and regression tests deferred to 00:00–06:00 MYT.');
+            return;
+        }
         const commands = new Map(), registered = [];
         const noop = () => ({ dispose() { } });
         const stub = {
