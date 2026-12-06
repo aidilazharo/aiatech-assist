@@ -6,7 +6,7 @@
   "description": "Canonical design tokens for the entire ATGV VS Code webview. Maintain this JSON and regenerate media/atgv-ui-theme.css; do not duplicate token values in role-specific CSS.",
   "theme": {
     "mode": "vscode-adaptive",
-    "fontFamily": "var(--vscode-font-family, system-ui, sans-serif)",
+    "fontFamily": "Verdana",
     "foreground": "var(--vscode-foreground, #e2e5ea)",
     "background": "var(--vscode-editor-background, #20242a)",
     "surface": "var(--vscode-editorWidget-background, var(--vscode-editor-background, #20242a))",
