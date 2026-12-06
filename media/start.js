@@ -2953,7 +2953,8 @@ function renderArchitectRequirements(project){
   // Custom Stack has its own scan/repair lifecycle; never hide or zero its progress.
   container.classList.add('hidden');
   const shared=sharedArchitectEvidence(stackId);
-  const percent=shared&&!architectActionBusy&&!architectCustomBusy?Math.round([shared.saved,shared.server,shared.approved].filter(Boolean).length/3*100):Math.min(100,Math.max(0,Number(architectCustomProgressPercent)||0));
+  const saved=project?.techStackPrepared?.stackId===stackId,server=architectRepositoryVerified(project,stackId),prototype=architectPrototypeVerified(project,stackId),approved=prototype&&server&&!!(project?.techStackApproval?.status==='approved'||shared?.approved);
+  const percent=[saved,server,prototype,approved].filter(Boolean).length*25;
   $('architectStackProgressFill').style.width=percent+'%';
   $('architectStackProgress').setAttribute('aria-valuenow',String(percent));
   $('architectStackProgressText').textContent='Custom Stack · '+(shared&&!architectActionBusy&&!architectCustomBusy?'Shared project milestones':architectCustomProgressLabel||'Ready to scan')+' · '+percent+'%';
@@ -2968,7 +2969,7 @@ function renderArchitectRequirements(project){
  const live=architectChecklistSession(stackId),shared=sharedArchitectEvidence(stackId);
  const saved=shared?shared.saved:!!(project?.techStackId===stackId&&project?.techStackPrepared?.stackId===stackId);
  const tested=shared?shared.tested:saved&&project?.techStackValidation?.status==='tested'&&project.techStackValidation.stackId===stackId;
- const approved=shared?shared.approved:saved&&project?.techStackApproval?.status==='approved'&&project.techStackApproval.stackId===stackId;
+ const approved=architectRepositoryVerified(project,stackId)&&architectPrototypeVerified(project,stackId)&&(shared?shared.approved:saved&&project?.techStackApproval?.status==='approved'&&project.techStackApproval.stackId===stackId);
  const pushed=shared?shared.published:saved&&project?.techStackPrepared?.remotePushed===true;
  const verified=shared?shared.tested:saved&&(tested||pushed);
  const unit=Array.isArray(stack.unit)?stack.unit.join(', '):'';
@@ -10255,7 +10256,7 @@ function startSavedCustomStack(){
  architectCustomNotify('Checking the configured Git checkout and application target. ATGV will request explicit confirmation before running scripts; download the diagnostic log to troubleshoot.');
  renderArchitectCustomPanel();
  send('architectCustomInstallRun',{projectId:activeId,expectedSha:current?.sha||'',
-  relative:selected?.relative,previewUrl:selected?$('architectCustomPreviewUrl').value.trim():'',fullStackMode:$('architectCustomMode')?.value||'auto'});
+  relative:selected?.relative,previewUrl:selected?$('architectCustomPreviewUrl').value.trim():'',fullStackMode:'preview'});
 }
 $('architectCustomMockRun').addEventListener('click',()=>{
  if(!activeId||architectCustomBusy||!architectCustomInfo?.ready)return;

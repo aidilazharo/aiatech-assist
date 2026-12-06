@@ -469,6 +469,18 @@ async function createViteMockOverlay(repoRoot,cwd,port,mockDatabase=false,brMock
 }
 let activeProcess = null;
 let lastProcess = null;
+let architectSourceProcess = null;
+function retainArchitectSource(root){
+ const entry=activeProcess;
+ if(!entry||entry.child.exitCode!==null||entry.child.signalCode!==null)throw Error('No managed repository server is running.');
+ const relative=path.relative(path.resolve(root),entry.cwd);
+ if(relative.startsWith('..')||path.isAbsolute(relative))throw Error('Managed server is not running from the project repository.');
+ if(architectSourceProcess&&architectSourceProcess!==entry&&architectSourceProcess.child.exitCode===null&&architectSourceProcess.child.signalCode===null)throw Error('Another repository server is already retained.');
+ architectSourceProcess=entry;activeProcess=null;lastProcess=null;
+ return architectSourceLogs();
+}
+function architectSourceLogs(){const e=architectSourceProcess;return e?{running:e.child.exitCode===null&&e.child.signalCode===null,pid:e.child.pid,cwd:e.cwd,head:e.head,relative:e.relative,previewUrl:e.previewUrl,apiPort:e.apiPort,mockPreview:e.mockPreview===true,instanceId:e.instanceId,logs:e.logs}:{running:false};}
+async function stopArchitectSource(){const entry=architectSourceProcess;if(!entry)return {stopped:false};if(entry.child.exitCode===null&&entry.child.signalCode===null)await stopEntry(entry);if(architectSourceProcess===entry)architectSourceProcess=null;return {stopped:true};}
 async function runLocal(root, { relative = '', env = {}, previewUrl = '', apiPort = null, mockPreview = false, mockDatabase = false, brMockContract = null, brMockStore = '' } = {}) {
     if(require('./br-mock-standalone').running())throw Error('Stop the standalone BR mock API before starting another application.');
     if (require('./architect-custom-fullstack').hasManagedSession())throw Error('Stop the full-stack session before starting another application.');
@@ -580,7 +592,8 @@ async function stopLocal() {
  const fullstack=require('./architect-custom-fullstack');
  if(fullstack.hasManagedSession())return fullstack.stop();
  if (!activeProcess)
-    return { stopped: false }; const entry = activeProcess; if (process.platform !== 'win32') {
+    return { stopped: false }; const entry = activeProcess; await stopEntry(entry); if(activeProcess===entry)activeProcess=null; return {stopped:true,logs:entry.logs}; }
+async function stopEntry(entry){ if (process.platform !== 'win32') {
     try {
         process.kill(-entry.child.pid, 'SIGTERM');
     }
@@ -602,8 +615,7 @@ await Promise.race([
 ]);
 if(entry.child.exitCode===null&&entry.child.signalCode===null)
  throw Error('ATGV-managed process did not exit; it remains tracked.');
-if(activeProcess===entry)activeProcess=null;
-return { stopped: true, logs: entry.logs }; }
+}
 function localLogs() {
  const standalone=require('./br-mock-standalone');if(standalone.running())return standalone.logs();
  const fullstack=require('./architect-custom-fullstack');
@@ -661,4 +673,4 @@ async function artifactSnapshot(root, key, base='main') {
         source:'Git files from '+found.basis+' on '+repo.branch};
 }
 
-module.exports = { initializeProjectGit, hydrateUnbornCheckout, probeRemote, readinessFlags, checkReadiness, readArtifactFiles, artifactSnapshot, createRuntimeProxyOverlay, findLocalStoryBranch, jiraKey, branchName, repository, findStoryBranch, matchesGithubRepo, createBranch, resumeBranch, initLocalBaseline, commitBootstrap, configureOrigin, publishBootstrap, cloneConfigured, pushStory, inspectScripts, executeLocal, previewCommand, runLocal, runMockServices, stopLocal, localLogs };
+module.exports = { initializeProjectGit, hydrateUnbornCheckout, probeRemote, readinessFlags, checkReadiness, readArtifactFiles, artifactSnapshot, createRuntimeProxyOverlay, findLocalStoryBranch, jiraKey, branchName, repository, findStoryBranch, matchesGithubRepo, createBranch, resumeBranch, initLocalBaseline, commitBootstrap, configureOrigin, publishBootstrap, cloneConfigured, pushStory, inspectScripts, executeLocal, previewCommand, runLocal, runMockServices, stopLocal, localLogs, retainArchitectSource, architectSourceLogs, stopArchitectSource };

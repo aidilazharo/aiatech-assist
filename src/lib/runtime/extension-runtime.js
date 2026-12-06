@@ -6698,6 +6698,65 @@ function approvedCustomMock(project){
  return project?.techStackId==='custom'&&(project.techStackCustomPreview?.mockOnly===true||
   require('../../shared-architect-handoff').developerAllowed(project));
 }
+async function startArchitectOutputPair(projectId,{openBrowser=true}={}){
+ const check=()=>{if(activeProject?.id!==projectId)throw Error('Project changed during dual startup.');};
+ check();const project=await registry.read(projectId),prep=project.techStackPrepared;
+ const gate=require('../../architect-stack-approval'),sandbox=require('../../project-development-sandbox');
+ if(!prep||!gate.repositoryVerified(project))throw Error('Repository startup verification is required first.');
+ const root=aiRoot(),app=sandbox.appPath(root);
+ const progress=async(_stage,message)=>{check();await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{busy:true,message}});};
+ const repo=await developerGit.repository(prep.root);
+ if(!gate.sameSavedRevision(project,repo)||!repo.clean)throw Error('Repository changed after startup. Save the clean revision first.');
+ let source=developerGit.architectSourceLogs();
+ if(!source.running){
+  const current=developerGit.localLogs();
+  if(!current.running||!developerBRServer.insideWorktree(prep.root,current.cwd)||current.head!==prep.sha)throw Error('Start the saved project repository server first.');
+  source=developerGit.retainArchitectSource(prep.root);
+ }
+ if(!developerBRServer.insideWorktree(prep.root,source.cwd)||source.head!==prep.sha)throw Error('Retained repository server belongs to a different revision or project.');
+ const expected=new URL(prep.previewUrl),actual=new URL(source.previewUrl);
+ if(expected.port!==actual.port)throw Error('Repository server must use its configured default port.');
+ const local=developerGit.localLogs();
+ if(local.running&&!developerBRServer.insideWorktree(app,local.cwd))throw Error('Another application is running; its process was not stopped.');
+ if(local.running)await developerGit.stopLocal();
+ activeProject=await registry.update(projectId,{...project,techStackPrototypeVerification:null});
+ try{
+  await progress('prepare','Copying verified repository into artifacts/output/application…');
+  await sandbox.prepare(root,prep.root,prep);
+  const outputRepo=await developerGit.repository(app);
+  if(outputRepo.sha!==prep.sha||!outputRepo.clean)throw Error('Output application contains changes. Existing work preserved; verify a clean baseline before approval.');
+  if(!approvedCustomMock(project))await developerBR.attachDependencies(app,prep.root,{onProgress:m=>progress('prepare',m)});
+  const run={projectId,worktree:app,branch:'',abort:new AbortController(),initial:false};
+  const proof=await launchUntestedDraftServer(run,project,progress,check,{auditOnly:true});
+  const output=developerGit.localLogs(),sourceNow=developerGit.architectSourceLogs();
+  if(!sourceNow.running||sourceNow.pid!==source.pid||!output.running||!developerBRServer.insideWorktree(app,output.cwd)||output.head!==prep.sha)throw Error('Both managed servers must be running from their verified folders.');
+  const outputUrl=new URL(proof.url);
+  if(outputUrl.port===actual.port)throw Error('Prototype must use a separate port.');
+  for(const address of [source.previewUrl,proof.url]){
+   const response=await fetch(address,{redirect:'manual',signal:AbortSignal.timeout(5000)});
+   if(!response.ok)throw Error('Startup health check failed: '+address);
+   await response.body?.cancel().catch(()=>{});
+  }
+  check();const latest=await registry.read(projectId);
+  if(!gate.sameSavedRevision(latest,repo)||!gate.repositoryVerified(latest))throw Error('Stack changed during startup verification.');
+  activeProject=await registry.update(projectId,{...latest,techStackPrototypeVerification:{status:'verified',stackId:latest.techStackId,companionId:latest.techStackCompanionId||'',root:prep.root,sha:prep.sha,branch:prep.branch,at:new Date().toISOString()}});
+  await refreshDashboard();
+  await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:true,url:proof.url,message:'Repository: '+source.previewUrl+' · Output prototype: '+proof.url+' · Both verified; ready for approval.'}});
+  if(openBrowser)await vscode.env.openExternal(vscode.Uri.parse(proof.url));
+  return proof;
+ }catch(error){
+  const live=developerGit.localLogs();if(live.running&&developerBRServer.insideWorktree(app,live.cwd))await developerGit.stopLocal().catch(()=>{});
+  await refreshDashboard();await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:false,message:error.message,logAvailable:true}});throw error;
+ }
+}
+async function requireArchitectPairLive(projectId,project){
+ const gate=require('../../architect-stack-approval');gate.requireDualVerification(project);
+ const source=developerGit.architectSourceLogs(),output=developerGit.localLogs(),prep=project.techStackPrepared,app=require('../../project-development-sandbox').appPath(aiRoot());
+ if(!source.running||!output.running||source.head!==prep.sha||output.head!==prep.sha||!developerBRServer.insideWorktree(prep.root,source.cwd)||!developerBRServer.insideWorktree(app,output.cwd)||new URL(source.previewUrl).port===new URL(output.previewUrl).port)throw Error('Both repository and output prototype servers must be running on separate ports before approval.');
+ for(const entry of [source,output]){const r=await fetch(entry.previewUrl,{redirect:'manual',signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('Server health verification failed: '+entry.previewUrl);await r.body?.cancel().catch(()=>{});}
+ if(activeProject?.id!==projectId)throw Error('Project changed during approval verification.');
+}
+
 async function launchOutputCustomMock(run,project,progress,check){
  const custom=require('../../architect-custom-stack'),scan=await custom.scan(run.worktree);
  const selected=scan.targets.find(t=>t.relative===project.techStackCustomPreview?.relative&&t.mockable)||scan.targets.find(t=>t.mockable);
@@ -10491,7 +10550,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const prep=project.techStackPrepared;
           const staleEvidence=!!(prep?.root&&(path.relative(root,prep.root)!==''||checkout.sha!==prep.sha||checkout.branch!==prep.branch));
           const originMatches=developerGit.matchesGithubRepo(checkout.remote,conf.get('github.owner'),conf.get('github.repo'));
-          const info=developerGit.localLogs();
+          const retained=developerGit.architectSourceLogs();
+          const info=retained.running&&developerBRServer.insideWorktree(root,retained.cwd)?retained:developerGit.localLogs();
           const cwd=typeof info.cwd==='string'?path.resolve(info.cwd):'';
           const belongs=!!cwd&&(cwd===path.resolve(root)||cwd.startsWith(path.resolve(root)+path.sep));
           const running=!!(belongs&&info.running);
@@ -10903,6 +10963,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
               result.message+=' Browser opening incomplete: '+browserFailures.join('; ')+'. Use the Open Frontend / Backend controls.';
               await recordStackActivity(projectId,'Install & Run / browser warning',browserFailures.join('; '));
             }
+            await startArchitectOutputPair(projectId);
             await dashboard?.webview.postMessage({type:'architectCustomRunResult',projectId,value:result});
           }
           await recordStackActivity(projectId,'Install & Run / complete','Verified frontend: '+result.frontendUrl+'; '+(result.mockPreview?'synthetic API: ':'backend: ')+result.apiUrl+'; local branch '+result.branch+'.');
@@ -10968,6 +11029,11 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             projectRoot:aiRoot(),githubOwner:conf.get('github.owner'),githubRepo:conf.get('github.repo'),allowLocalOrigin:true});
           const workflow=require('../../architect-custom-workflow');
           await recordStackActivity(projectId,'Install & Run / stop','User requested cancellation or managed preview stop.');
+          const retained=developerGit.architectSourceLogs();
+          if(retained.running&&developerBRServer.insideWorktree(root,retained.cwd)){
+            await developerGit.stopArchitectSource();const project=await registry.read(projectId);activeProject=await registry.update(projectId,{...project,techStackServerVerification:null,techStackPrototypeVerification:null});await refreshDashboard();
+            await dashboard?.webview.postMessage({type:'architectCustomStopResult',projectId,value:{running:false,message:'Repository server stopped.'}});break;
+          }
           if(workflow.cancel(root)){
             await dashboard?.webview.postMessage({type:'architectCustomProgress',projectId,
               percent:0,message:'Stop requested. Cancelling the current stage safely…'});
@@ -11110,7 +11176,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           activeProject=updated;architectServerOperationSerial++;
           const serverModule=require('../../architect-server');
           const finalServer=await require('../../architect-server-verification').reconcileAfterSave({project:updated,verify:()=>serverModule.verify({root:result.repo.root,stackId:id}),start:()=>serverModule.start({root:result.repo.root,stackId:id,prepared:updated.techStackPrepared,allowManagedHandoff:false,openBrowser:url=>vscode.env.openExternal(vscode.Uri.parse(url))})});
-          if(finalServer.proof){updated=await registry.update(projectId,{...updated,techStackServerVerification:finalServer.proof});activeProject=updated;}
+          if(finalServer.proof){updated=await registry.update(projectId,{...updated,techStackServerVerification:finalServer.proof});activeProject=updated;await startArchitectOutputPair(projectId);}
           await ensureWorkspaceLibrary(getWorkspace().uri.fsPath);await scaffoldProject(getWorkspace().uri.fsPath,updated);
           await refreshDashboard();architectErrorLogs.clear(projectId,'save');
           await dashboard?.webview.postMessage({type:'architectServerState',projectId,value:{...(finalServer.state||{}),healthy:!!finalServer.proof}});
@@ -11397,106 +11463,15 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       case 'architectRunPrototype':{
         requireOpened();const projectId=activeProject.id;
         if(msg.projectId!==projectId)throw Error('Project changed before prototype startup.');
-        const notify=async message=>{
-          const safe=architectErrorLogs.redact(String(message||''));
-          await trace?.('prototype-progress','progress',{detail:safe.slice(0,1200)});
-          await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{message:safe,busy:true}});
-        };
-        const check=()=>{if(activeProject?.id!==projectId)throw Error('Project changed during prototype startup.');};
-        let app='';
-        architectErrorLogs.begin(projectId,'server');
-        try{
-          if(developerBrRun)throw Error('Development is running; stop it before starting a prototype.');
-          const conf=effectiveConfig(activeProject);
-          const outputRoot=aiRoot();
-          const sandbox=require('../../project-development-sandbox');
-          app=sandbox.appPath(outputRoot);
-          const existing=developerGit.localLogs();
-          if(existing.running&&developerBRServer.insideWorktree(app,existing.cwd)){
-            await developerGit.stopLocal();
-            await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:false,message:'Prototype stopped.'}});break;
-          }
-          // Permit a deliberate handoff from the current project's SA server.
-          // Never stop a server belonging to a different project or Developer run.
-          const savedProject=await registry.read(projectId);
-          const sourceRoot=savedProject.techStackPrepared?.root;
-          const gate=require('../../architect-stack-approval');
-          if(!gate.repositoryVerified(savedProject))throw Error('Run Server successfully for the saved repository revision before running Prototype.');
-          const ownSource=!!(sourceRoot&&existing.cwd&&developerBRServer.insideWorktree(sourceRoot,existing.cwd));
-          if(existing.running&&!ownSource)throw Error('Stop the other ATGV-managed server before running the prototype.');
-          const decision=await uiWarning('Run the local prototype from artifacts/output/application? '+(existing.running?'The current project SA server will be stopped first. ':'')+'If startup fails, ATGV will move the failed application to a private backup and recreate it from the approved repository. Existing work will be backed up. No Git push or approval will occur.',{modal:true},'Run Prototype');
-          if(decision!=='Run Prototype'){
-            atgvJobError=Object.assign(Error('Prototype startup cancelled.'),{name:'AbortError'});
-            await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:false,message:atgvJobError.message}});break;
-          }
-          check();
-          if(existing.running){
-            const live=developerGit.localLogs();
-            if(live.running&&(live.pid!==existing.pid||!developerBRServer.insideWorktree(sourceRoot,live.cwd)))throw Error('Managed server changed during confirmation. No process was stopped.');
-            if(live.running)await developerGit.stopLocal();
-          }
-          await notify('Recovering project repository and output folders…');
-          const root=await recoverArchitectProjectFolders(projectId,conf);check();
+        const app=require('../../project-development-sandbox').appPath(aiRoot()),live=developerGit.localLogs();
+        if(live.running&&developerBRServer.insideWorktree(app,live.cwd)){
+          await developerGit.stopLocal();
           const project=await registry.read(projectId);
-          if(!gate.repositoryVerified(project))throw Error('Saved repository server verification changed. Run Server again.');
-          let approval={...project.techStackPrepared};
-          const repo=await developerGit.repository(root);
-          if(!developerGit.matchesGithubRepo(repo.remote,conf.get('github.owner'),conf.get('github.repo')))throw Error('Configured repository identity differs.');
-          const moved=path.relative(approval.root,root)!=='';
-          const hasCommit=await developerBR.runGit(root,'cat-file','-e',approval.sha+'^{commit}').then(()=>true,()=>false);
-          if(moved||!hasCommit||repo.sha!==approval.sha||repo.branch!==approval.branch||!repo.clean)throw Error('The repository is not the exact clean saved revision. Save Stack and Run Server again.');
-          if(moved||!hasCommit){
-            await notify('Verifying the approved Git revision in the recovered repository…');
-            if(!approval.remoteBranch)throw Error('Approved revision is unavailable in the recovered checkout and no remote handoff branch is recorded.');
-            const token=await getGithubToken(project);
-            if(!token)throw Error('Connect GitHub in ATGV Settings to recover the approved prototype revision.');
-            const transport=await require('../../github-handoff-auth').remote(root,{owner:conf.get('github.owner'),name:conf.get('github.repo'),token});
-            if(await transport.sha(approval.remoteBranch)!==approval.sha)throw Error('Recovered repository cannot be matched to the approved remote revision.');
-            if(!hasCommit)await transport.fetch(approval.remoteBranch);
-            await developerBR.runGit(root,'cat-file','-e',approval.sha+'^{commit}');
-            check();
-            // Local preview only; do not rewrite persistent approval or publish a new one.
-            if(moved)approval={...approval,root};
-          }
-          check();
-          const run={projectId,worktree:app,branch:'',abort:new AbortController(),initial:false};
-          const progress=async(_stage,message)=>{check();await notify(message);};
-          const stop=async()=>{const live=developerGit.localLogs();if(live.running&&developerBRServer.insideWorktree(app,live.cwd))await developerGit.stopLocal();};
-          const proof=await require('../../architect-startup-recovery').retryOnce({check,onProgress:notify,
-            launch:async()=>{
-              await sandbox.prepare(outputRoot,root,approval);
-              if(!approvedCustomMock(project))await developerBR.attachDependencies(app,root,{onProgress:notify});
-              return launchUntestedDraftServer(run,project,progress,check,{auditOnly:true});
-            },
-            recover:async first=>{
-              await trace?.('prototype-recovery','failed',workflowError(first));
-              await stop();check();
-              await sandbox.rebuildPrototype(outputRoot,root,approval,{check,onProgress:notify});
-            }
-          });
-          check();
-          const live=developerGit.localLogs();
-          if(!live.running||!developerBRServer.insideWorktree(app,live.cwd))throw Error('Prototype is not running inside the output application.');
-          const latest=await registry.read(projectId);
-          if(!gate.repositoryVerified(latest)||!gate.sameSavedRevision(latest,repo))throw Error('Saved stack changed during prototype verification.');
-          const outputRepo=await developerGit.repository(app);
-          if(outputRepo.sha!==approval.sha||!outputRepo.clean)throw Error('Prototype source differs from the verified repository revision. Preserve changes and verify a clean baseline.');
-          activeProject=await registry.update(projectId,{...latest,techStackPrototypeVerification:{status:'verified',stackId:latest.techStackId,companionId:latest.techStackCompanionId||'',root:approval.root,sha:approval.sha,branch:approval.branch,at:new Date().toISOString()}});
-          await trace?.('prototype-health','complete',{detail:'Verified local prototype HTTP readiness.'});
-          await refreshDashboard();
-          await vscode.env.openExternal(vscode.Uri.parse(proof.url));
-          await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:true,url:proof.url,message:'Prototype running from artifacts/output/application · '+proof.url+' · acceptance tests unverified.'}});
-        }catch(error){
-          const live=developerGit.localLogs();
-          if(app&&live.running&&developerBRServer.insideWorktree(app,live.cwd))await developerGit.stopLocal().catch(()=>{});
-          atgvJobError=error;
-          if(activeProject?.id===projectId){const latest=await registry.read(projectId);if(latest.techStackPrototypeVerification)activeProject=await registry.update(projectId,{...latest,techStackPrototypeVerification:null});await refreshDashboard();}
-          const message=architectErrorLogs.redact(String(error.message||error));
-          architectErrorLogs.append(projectId,'server',error.diagnosticLogs||message);
-          await recordStackActivity(projectId,'Run Prototype / error',message);
-          await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:false,message,logAvailable:true}});
+          activeProject=await registry.update(projectId,{...project,techStackPrototypeVerification:null});
+          await refreshDashboard();await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:false,message:'Output prototype stopped. Repository server remains running.'}});break;
         }
-        break;
+        if(developerBrRun)throw Error('Development is running.');
+        await startArchitectOutputPair(projectId);break;
       }
       case 'architectRunServer':{
         architectServerOperationSerial++;
@@ -11574,7 +11549,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const projectId=activeProject.id;
         const project=await registry.read(projectId);
         const handoff=require('../../architect-custom-handoff');
-        require('../../architect-stack-approval').requireDualVerification(project);
+        await requireArchitectPairLive(projectId,project);
         if(project.techStackId!=='custom'||!handoff.matches(project))
           throw Error('Save Custom Stack, then complete Install & Run to verify the current synthetic preview.');
         const conf=effectiveConfig(activeProject),owner=conf.get('github.owner'),name=conf.get('github.repo');
@@ -11655,6 +11630,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const pinned=await require('../../architect-preview-worktree').prepare({root,branch:project.techStackPrepared.branch,sha:project.techStackPrepared.sha});
         const repo={root,sha:pinned.sha,clean:true};
         const actor=await changeContributorActor();
+        await requireArchitectPairLive(projectId,project);
         const proof=gate.approval(project,repo,actor);
         const action='Approve Stack';
         const confirmation=await uiWarning(`Approve ${proof.stackId}${proof.companionId?' + '+proof.companionId:''} for Developers?\n\nSaved Git revision ${proof.sha}. Test evidence: ${proof.testStatus}. Server evidence: ${proof.serverStatus}. Both repository server and output prototype startup are verified. Full regression tests are separate. Approval is for development, not production. This records local approval only. No GitHub push or merge will occur. You may publish the stack separately when ready.`,{modal:true},action);
@@ -16445,5 +16421,5 @@ function activate(ctx){
   void installationStartup().catch(e=>{captureLocalIssue('installationStartup',e);report('Install/start workflow: '+e.message);uiError('ATGV startup: '+e.message);});
   report('ATGV extension activated. Run ATGV: Start to manage workspace projects.');
 }
-function deactivate(){atgvDurableJobs?.close();atgvDurableJobs=null;atgvDurableJobsRoot='';if(liveRemoteTimer){clearInterval(liveRemoteTimer);liveRemoteTimer=null;}if(catalogWatch){clearInterval(catalogWatch);catalogWatch=null;}if(softwareUpdateTimer)clearInterval(softwareUpdateTimer);if(softwareStartupTimer)clearTimeout(softwareStartupTimer);void developerGit.stopLocal().catch(()=>{});}
+function deactivate(){atgvDurableJobs?.close();atgvDurableJobs=null;atgvDurableJobsRoot='';if(liveRemoteTimer){clearInterval(liveRemoteTimer);liveRemoteTimer=null;}if(catalogWatch){clearInterval(catalogWatch);catalogWatch=null;}if(softwareUpdateTimer)clearInterval(softwareUpdateTimer);if(softwareStartupTimer)clearTimeout(softwareStartupTimer);void developerGit.stopLocal().catch(()=>{});void developerGit.stopArchitectSource().catch(()=>{});}
 module.exports={activate,deactivate};

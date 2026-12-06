@@ -292,7 +292,7 @@ button:focus-visible{outline:2px solid var(--vscode-focusBorder,#649ed2);outline
 #workView .architect-simple-fields label.architect-stack-picker{flex:0 1 410px;max-width:410px;min-width:180px;margin:0}
 #workView .architect-simple-fields select,#workView .architect-simple-fields button{height:33px;min-height:33px;padding:6px 10px;font-size:11px}
 #workView .architect-gated-progress{gap:6px}
-#workView .architect-stepper{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:0;margin:2px 0 5px}
+#workView .architect-stepper{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:start;gap:0;margin:2px 0 5px}
 #workView .architect-stepper>span{display:flex;position:relative;align-items:center;justify-content:center;flex-direction:column;gap:5px;text-align:center;min-width:0;font-size:10px;font-weight:650;color:#a7abb1;isolation:isolate}
 #workView .architect-stepper>span::before{content:attr(data-number);display:flex;align-items:center;justify-content:center;width:27px;height:27px;border:1px solid #636871;border-radius:50%;background:#3a3e45;color:#d0d4da;font-size:12px;font-weight:750;z-index:1}
 #workView .architect-stepper>span:not(:last-child)::after{content:"";position:absolute;top:13px;left:calc(50% + 14px);width:calc(100% - 28px);height:3px;background:#666b72;z-index:0}
@@ -3490,7 +3490,7 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 
 /* Three stack milestones occupy the entire progress area; rotate the active ring. */
 #workView #architectBootstrap .architect-gated-progress{width:100%;max-width:none;min-width:0;align-self:stretch;justify-self:stretch;grid-template-columns:minmax(0,1fr)}
-#workView #architectBootstrap .architect-stepper{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;max-width:none;gap:0}
+#workView #architectBootstrap .architect-stepper{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;max-width:none;gap:0}
 #workView #architectBootstrap #architectStackProgress{width:100%;max-width:none;min-width:0;justify-self:stretch}
 #workView #architectBootstrap .architect-stepper>span.current::before{animation:atgvStackRingRotate .95s linear infinite;box-shadow:none;border-color:#297fc8;border-top-color:#a5d8ff;border-right-color:#a5d8ff}
 /* Rotate the highlight, not the milestone number. */
