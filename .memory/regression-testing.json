@@ -17,6 +17,11 @@
       "id": "REGRESSION-BACKLOG-0002",
       "status": "accepted",
       "decision": "Implementation backlog closure requires task-specific local headless VS Code extension-host acceptance with isolated fixtures, nonzero named tests, no required skips/failures, exact source identity and recorded evidence. Live UAT, live provider access, production confirmation, deployment, remote CI and actual release publication are not closure prerequisites. This does not alter REGRESSION-RELEASE-0001 or runtime security, authorization, approvals and publication safeguards. Missing test tooling or coverage keeps the item open."
+    },
+    {
+      "id": "REGRESSION-RELEASE-0003",
+      "status": "accepted",
+      "decision": "Run the daily Extension and Library full regression starting at 01:00 Malaysia time, retry failed suites and repairs within the permitted nightly window, stop test subprocesses by 06:00, and never record success for interrupted or failing suites. Outside the window continue VSIX package-integrity validation and publication without full tests. Weekend package publication is independent of regression results and source changes."
     }
   ]
 }
