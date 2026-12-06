@@ -1858,6 +1858,11 @@ try:
         log('FULL_TEST_REQUIRED: daily Extension and Library regression suites | '+test_day)
         try:
             design_consistency_gate()
+        except BuildFailure as e:
+            log('DESIGN_AUDIT_FAILED: '+str(e))
+            repaired=repair_once(REPO,EXT,ext_source,pkg,failure=e,design=True)
+            sys.exit(75 if repaired else 1)
+        try:
             build_cmd('node','--require','./test/local-network-only.js','scripts/verify-vsix.js',str(priority_output),timeout=TEST_TIMEOUT,env=dict(ENV,ATGV_PACKAGE_INTEGRITY_ONLY='0'))
             full_extension_tests()
             build_extension_source(pkg, ext_source, full_tests=True)
