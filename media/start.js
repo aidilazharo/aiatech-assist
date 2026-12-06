@@ -3180,12 +3180,12 @@ function syncArchitectStackButtons(project){
     preview.root===prepared.root&&preview.sha===prepared.sha&&preview.branch===prepared.branch);
   const runtime=architectCustomRuntime.projectId===activeId?architectCustomRuntime:null;
   const stale=runtime?.staleEvidence===true,wrongOrigin=runtime?.originMatches===false;
-  const handedOff=!!(!stale&&mockReady&&approved&&project?.techStackApproval?.scope==='development-mock'&&
+  const handedOff=!!(canRequestApproval&&!stale&&mockReady&&approved&&project?.techStackApproval?.scope==='development-mock'&&
     project.techStackApproval.remoteVerified===true&&project.techStackApproval.remoteSha===prepared.sha);
   const handoff=$('architectApproveStack');
   handoff.disabled=architectActionBusy||architectPrototypeBusy||!mockReady||!canRequestApproval||handedOff||stale||wrongOrigin;
   handoff.textContent=handedOff?'Development Handoff Approved':'Approve for Developers';
-  handoff.title=handedOff?'Development-only handoff pinned to a verified remote SHA; real integrations remain unverified.':
+  handoff.title=!canRequestApproval?'Both repository and prototype must be verified before approval.':handedOff?'Development-only handoff pinned to a verified remote SHA; real integrations remain unverified.':
     stale?'Saved local runtime evidence is obsolete. Save Stack to recover and verify the current checkout.':
     wrongOrigin?'Local Git origin differs from the configured repository. Verify Settings before publishing.':
     mockReady?(preview.status==='local-preview-only'?'Approve committed Git revision only. Local edits are preserved and excluded; exact revision runtime is unverified.':'Confirm and publish the mock-only handoff branch without mandatory test/build checks or merging main.'):
@@ -3198,7 +3198,7 @@ function syncArchitectStackButtons(project){
  // clean-checkout Git reset. Keep the action available and explain that path.
  save.title=locked?'Technology stack saved. Change the selection to save again.':switching?'Review Git safety checks and confirm switching from '+prepared.stackId+' to '+stackId+'. Previous branches remain intact.':'';
  // Approval is based on the saved Git revision, not test or server status.
- $('architectApproveStack').disabled=architectActionBusy||!canRequestApproval||approved;
+ $('architectApproveStack').disabled=architectActionBusy||architectPrototypeBusy||!canRequestApproval||approved;
  $('architectApproveStack').title=!saved?'Save the selected stack first.':!canRequestApproval?'Run Server and Run Prototype successfully for the same saved revision.':'Approve verified stack for Developers.';
 }
 

@@ -10520,7 +10520,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const conf=effectiveConfig(activeProject);
           const root=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{
             projectRoot:aiRoot(),githubOwner:conf.get('github.owner'),githubRepo:conf.get('github.repo'),allowLocalOrigin:true});
-          const live=developerGit.localLogs();
+          const retained=developerGit.architectSourceLogs();
+          const live=retained.running&&developerBRServer.insideWorktree(root,retained.cwd)?retained:developerGit.localLogs();
           const cwd=typeof live.cwd==='string'?path.resolve(live.cwd):'';
           if(!live.running||!cwd||!(cwd===path.resolve(root)||cwd.startsWith(path.resolve(root)+path.sep)))
             throw Error('No ATGV-managed application is running in the selected project.');
@@ -10572,8 +10573,12 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
               if(endpoint){value.apiUrl=require('../../architect-custom-stack').loopbackPreview(endpoint);const api=await fetch(value.apiUrl,{redirect:'manual',signal:AbortSignal.timeout(2600)});value.apiReachable=api.ok;await api.body?.cancel().catch(()=>{});}
             }catch{value.apiReachable=false;}
           }
-          if(activeProject?.id===projectId)
+          if(activeProject?.id===projectId){
+            const output=developerGit.localLogs(),app=require('../../project-development-sandbox').appPath(aiRoot());
+            const pairRunning=!!(value.running&&value.reachable&&value.apiReachable&&output.running&&developerBRServer.insideWorktree(app,output.cwd)&&output.head===prep?.sha);
+            if(project.techStackPrototypeVerification&&!pairRunning){const latest=await registry.read(projectId);if(latest.techStackPrepared?.sha===prep?.sha){activeProject=await registry.update(projectId,{...latest,techStackPrototypeVerification:null});await refreshDashboard();}}
             await dashboard?.webview.postMessage({type:'architectCustomStatusResult',projectId,value});
+          }
         }catch(error){
           if(activeProject?.id===projectId)
             await dashboard?.webview.postMessage({type:'architectCustomStatusResult',projectId,
@@ -10797,6 +10802,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             fullstack.modeForPair(pair,pair?await fullstack.hasEnvironment(root,pair.backend):false,'live');
           }
           if(developerGit.localLogs()?.running)throw Error('Stop the currently managed application before Install & Run.');
+          if(developerGit.architectSourceLogs().running)throw Error('Stop the existing repository server before starting a new Save Stack run.');
           const initialCommit=require('../../architect-initial-commit');
           const identity={owner:conf.get('github.owner'),name:conf.get('github.repo'),allowLocalOrigin:true};
           const initialReview=inspected.sha?null:await initialCommit.plan(root,identity);
@@ -10951,6 +10957,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
               if(!apiResponse.ok||apiResponse.headers.get('x-atgv-mock-preview')!=='true'||apiBody?.status!=='mock'||apiBody?.database!=='simulated')throw Error('Synthetic API no longer healthy; browser not opened.');
             }else require('../../architect-custom-fullstack').assertRealHealth(apiResponse,apiBody);
             if(!webOk||!developerGit.localLogs().running)throw Error('Frontend no longer healthy; browser not opened.');
+            if(new URL(frontend).port!==new URL(target.previewUrl).port){await developerGit.stopLocal();throw Error('The repository default port '+new URL(target.previewUrl).port+' is occupied. Release it before saving the stack; no unrelated process was stopped.');}
             const sourceRepo=await developerGit.repository(root);
             const readyProject=await registry.read(projectId);
             if(sourceRepo.clean&&gate.sameSavedRevision(readyProject,sourceRepo,'custom','')){
@@ -11176,7 +11183,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           activeProject=updated;architectServerOperationSerial++;
           const serverModule=require('../../architect-server');
           const finalServer=await require('../../architect-server-verification').reconcileAfterSave({project:updated,verify:()=>serverModule.verify({root:result.repo.root,stackId:id}),start:()=>serverModule.start({root:result.repo.root,stackId:id,prepared:updated.techStackPrepared,allowManagedHandoff:false,openBrowser:url=>vscode.env.openExternal(vscode.Uri.parse(url))})});
-          if(finalServer.proof){updated=await registry.update(projectId,{...updated,techStackServerVerification:finalServer.proof});activeProject=updated;await startArchitectOutputPair(projectId);}
+          if(finalServer.proof){updated=await registry.update(projectId,{...updated,techStackServerVerification:finalServer.proof});activeProject=updated;await startArchitectOutputPair(projectId);updated=await registry.read(projectId);}
           await ensureWorkspaceLibrary(getWorkspace().uri.fsPath);await scaffoldProject(getWorkspace().uri.fsPath,updated);
           await refreshDashboard();architectErrorLogs.clear(projectId,'save');
           await dashboard?.webview.postMessage({type:'architectServerState',projectId,value:{...(finalServer.state||{}),healthy:!!finalServer.proof}});
@@ -11249,6 +11256,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         if(finalServer.proof){
           updated=await registry.update(activeProject.id,{...updated,techStackServerVerification:finalServer.proof});
           activeProject=updated;
+          await startArchitectOutputPair(updated.id);updated=await registry.read(updated.id);
         }else report('Save Stack server could not be attested at saved Git SHA: '+(finalServer.error||finalServer.state?.message||'No healthy server found'));
         await ensureWorkspaceLibrary(getWorkspace().uri.fsPath);
         await scaffoldProject(getWorkspace().uri.fsPath,updated);
@@ -11441,7 +11449,9 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         let state={running:false,healthy:false,message:'Save a stack to enable the app server.'};
         if(project?.techStackPrepared?.stackId===project.techStackId){
           try{
-            state=await require('../../architect-server').verify({root:project.techStackPrepared.root,stackId:project.techStackId});
+            const source=developerGit.architectSourceLogs();
+            if(source.running&&developerBRServer.insideWorktree(project.techStackPrepared.root,source.cwd)&&source.head===project.techStackPrepared.sha){const response=await fetch(source.previewUrl,{redirect:'manual',signal:AbortSignal.timeout(3500)});state={running:true,healthy:response.ok,url:source.previewUrl,sha:source.head,branch:project.techStackPrepared.branch,message:'Repository server running · '+source.previewUrl};await response.body?.cancel().catch(()=>{});}
+            else state=await require('../../architect-server').verify({root:project.techStackPrepared.root,stackId:project.techStackId});
             // A Run/Stop/Save may finish while the HTTP probe is still waiting.
             // Its result must not overwrite newer server evidence or the UI.
             if(serial!==architectServerOperationSerial||activeProject?.id!==projectId)break;
@@ -11535,6 +11545,11 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         architectServerOperationSerial++;
         requireOpened();architectErrorLogs.begin(activeProject.id,'server');const project=await registry.read(activeProject.id),prepared=project.techStackPrepared;
         if(!prepared||prepared.stackId!==project.techStackId)throw Error('Save the selected technology stack first.');
+        const retained=developerGit.architectSourceLogs();
+        if(retained.running&&developerBRServer.insideWorktree(prepared.root,retained.cwd)){
+          await developerGit.stopArchitectSource();activeProject=await registry.update(project.id,{...project,techStackServerVerification:null,techStackPrototypeVerification:null});await refreshDashboard();
+          await dashboard?.webview.postMessage({type:'architectServerState',projectId:project.id,value:{running:false,message:'Repository server stopped.'}});break;
+        }
         const result=await require('../../architect-server').stop({root:prepared.root,stackId:project.techStackId});
         architectServerOperationSerial++;
         // Stop changes process state, not saved/tested HTTP health evidence
