@@ -2107,7 +2107,7 @@ function renderBAJiraInventory(){
    (String(item.type||'').toLowerCase()==='epic'?item.key:'');
   item.brOwner=rootKey?epicOwners.get(rootKey)||'':'';
   const reasons=Array.isArray(item.completionOrderProblems)?[...item.completionOrderProblems]:[];
-  if(item._brRefs.some(ref=>ref.kind==='jira'))reasons.push('Jira only · no local BR evidence');
+  // Jira-only describes provenance; a successfully retrieved issue is not an error.
   if(complete&&item._brRoots.length>1)reasons.push('Multiple BR mappings for one Jira root');
   item.baReviewProblem=[...new Set(reasons)].join(' · ');
   item.completionOrder=(item.labels||[]).filter(l=>/^BR-[0-9]{3,8}-[A-Z][1-9][0-9]{0,3}$/.test(l)).join(', ');
