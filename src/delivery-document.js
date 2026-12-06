@@ -11,7 +11,7 @@ async function applyApproved(root, registry, projectId, id, actor, revision) {
     try {
         const item = memory.db.prepare('SELECT * FROM delivery_items WHERE id=?').get(id);
         if (!item || !actor || item.owner !== actor)
-            throw Error('Assign to Me before applying an approved deliverable.');
+            throw Error('Start Work before applying an approved deliverable.');
         if (item.project_id !== projectId || !item.path)
             throw Error('This deliverable is not a project document.');
         if (!['approved', 'completed'].includes(item.status) || item.draft_revision !== revision)
