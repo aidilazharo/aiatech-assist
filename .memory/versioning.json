@@ -19,6 +19,11 @@
       "id": "VERSION-0002",
       "status": "accepted",
       "decision": "Increment the ATGV version by exactly one supported base-100 patch step for each new release, update package.json, atgvDisplayVersion, README version, dashboard fallback and RELEASE.md, then create and CI-verify a PR and merge it automatically when safe. Never skip versions or release without a tested build."
+    },
+    {
+      "id": "VERSION-0003",
+      "status": "accepted",
+      "decision": "For server-managed releases, increment the base semantic version at most once per Malaysian weekday only after both full regression suites pass before 06:00. If tests fail, are skipped, or do not finish in the permitted window, keep the current base and continue publishing package-verified VSIX builds with unique immutable build tags. Never increment on Saturday or Sunday. This supersedes VERSION-0001 reuse prohibition for same-base artifact builds and VERSION-0002 per-release increment for server-managed publication; never skip or downgrade base versions."
     }
   ],
   "initialVersion": "0.0.0",
