@@ -11,7 +11,7 @@
 # Success: save verified packages locally and publish immutable GitHub releases from this script only.
 # Failure: one guarded Codex source repair; exit 75 only after verified push, permitting one fresh validation by the runner.
 # Routine same-base revisions skip full regression suites; design, package and identity checks remain mandatory.
-# Run daily full regression from 01:00 to 06:00 server local time; other regression/repair checks only within 00:00–06:00 server local time.
+# Run daily full regression from 00:00 to 06:00 server local time; other regression/repair checks only within 00:00–06:00 server local time.
 # Rebuild a verified same-version VSIX each weekend day, even if regression fails or source is unchanged.
 # Publish package-verified extension releases before full regression; only tested tags certify regression success.
 # Advance the base only on an eligible weekday after that day's full tests pass.
@@ -254,7 +254,7 @@ with tempfile.TemporaryDirectory() as folder:
         early=dt.datetime.fromisoformat(day+'T06:00:00+08:00')
         midnight=dt.datetime.fromisoformat(day+'T00:00:00+08:00')
         due=dt.datetime.fromisoformat(day+'T01:00:00+08:00')
-        assert not daily_env['daily_full_due']('auto',midnight,passed)
+        assert daily_env['daily_full_due']('auto',midnight,passed)
         closing=dt.datetime.fromisoformat(day+'T05:59:59+08:00')
         assert daily_env['daily_full_due']('auto',closing,passed)
         assert not daily_env['daily_full_due']('auto',early,passed)
@@ -1134,7 +1134,7 @@ def nightly_window(now):
     return 0 <= now.hour < 6
 
 def daily_full_due(mode, now, passed_checkpoint):
-    return mode!='package' and nightly_window(now) and now.hour>=1 and read_checkpoint(passed_checkpoint)!=now.date().isoformat()
+    return mode!='package' and nightly_window(now) and read_checkpoint(passed_checkpoint)!=now.date().isoformat()
 
 def weekend_package_due(now, passed_checkpoint, packaged_checkpoint):
     day=now.date().isoformat()
@@ -2099,7 +2099,7 @@ try:
         log('DAILY_FULL_TEST_COMPLETE: '+test_day)
     else:
         stable_evidence=saved_evidence[2] if stable_ready else None
-        log('SKIP_FULL_TESTS: package-only, outside 01:00–06:00 server local time, or daily full tests already passed.')
+        log('SKIP_FULL_TESTS: package-only, outside 00:00–06:00 server local time, or daily full tests already passed.')
     version_advanced=ext_source!=before_source
     # Weekend packaging is independent of regression success; refresh the due state
     # after any package publication during the nightly attempt.

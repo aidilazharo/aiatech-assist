@@ -187,7 +187,7 @@ reconcile_issues() {
     bash "$FETCHED_SCRIPT"
 }
 nightly_test_seconds() {
-    python3 -c 'import datetime as d; n=d.datetime.now(d.timezone(d.timedelta(hours=8))); print(max(0,int((n.replace(hour=6,minute=0,second=0,microsecond=0)-n).total_seconds())))'
+    python3 -c 'import datetime as d; n=d.datetime.now().astimezone(); print(max(0,int((n.replace(hour=6,minute=0,second=0,microsecond=0)-n).total_seconds())) if n.hour<6 else 0)'
 }
 case "$MODE" in
     health) run_module server-health.sh; exit $? ;;
