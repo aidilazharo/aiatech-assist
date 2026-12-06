@@ -16,7 +16,7 @@
   if(options.cached)result={...result,text:result.text+' · Cached; changes require synchronization'};
   return result;
  }
- function actionLabel(action){return ({claim:'Assign to Me','request-transfer':'Request Transfer','approve-transfer':'Approve Transfer','reject-transfer':'Reject Transfer','cancel-transfer':'Cancel Request'})[action]||'';}
+ function actionLabel(action){return ({claim:'Start Work','request-transfer':'Request Transfer','approve-transfer':'Approve Transfer','reject-transfer':'Reject Transfer','cancel-transfer':'Cancel Request'})[action]||'';}
  const api={display,actionLabel};
  if(typeof module==='object'&&module.exports)module.exports=api;
  else root.ATGVOwnershipPresentation=api;
