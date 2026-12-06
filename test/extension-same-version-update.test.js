@@ -26,11 +26,11 @@ test('bounded VSIX manifest parser reads packaged build and rejects malformed ar
  const malformed=zip(manifest(next));malformed.writeUInt32LE(0xffffffff,22);assert.throws(()=>identity.readManifest(malformed),/Inconsistent VSIX manifest headers/);
  const broken=zip(manifest(next));broken[broken.length-22]=0;assert.throws(()=>identity.readManifest(broken),/ZIP directory/);
 });
-test('verified same-version build inspection rejects checksum mismatch and selects new local tags',async()=>{
+test('verified same-version build inspection rejects checksum mismatch and selects new package-build tags',async()=>{
  const repo=updater.RELEASE_REPOSITORIES[1],filename='atgv-aiatech-assist-'+version+'.vsix',bytes=zip(manifest(next)),sha=crypto.createHash('sha256').update(bytes).digest('hex');
  const assets=[{name:filename,url:'https://api.github.com/repos/'+repo+'/releases/assets/1',size:bytes.length},{name:'vsix.sha256',url:'https://api.github.com/repos/'+repo+'/releases/assets/2',size:90}];
  const release=(tag,published_at)=>({tag_name:tag,published_at,html_url:'https://github.com/'+repo+'/releases/tag/'+tag,assets});
- const newer=release('v'+version+'-local.abcdef0',next.builtAt),older=release('v'+version+'-build.9999',old.builtAt);
+ const newer=release('v'+version+'-package-build.20261206',next.builtAt),older=release('v'+version+'-build.9999',old.builtAt);
  const selected=updater.selectRelease([older,newer],version,'https://github.com/'+repo+'/releases',{includeCurrent:true});
  assert.equal(selected.tag,newer.tag_name);assert.deepEqual(await updater.inspectReleaseBuild(selected,{request:async url=>url.endsWith('/1')?bytes:Buffer.from(sha+'  '+filename+'\n')}),next);
  await assert.rejects(updater.inspectReleaseBuild(selected,{request:async url=>url.endsWith('/1')?bytes:Buffer.from('0'.repeat(64)+'  '+filename+'\n')}),/checksum verification/);
@@ -57,4 +57,15 @@ test('ordinary same-version release accepts a GitHub asset digest without separa
  assert.deepEqual(await updater.inspectReleaseBuild(selected,{request:async()=>bytes}),next);
  assert.equal(identity.eligibleBuild(manifest(old),next),true);
  assert.equal(identity.eligibleBuild(manifest(next),next),false);
+});
+
+test('package-build release tags preserve base semver and verified revision suffix',()=>{
+ const tag='v0.1.70-package-build.20261206';
+ assert.deepEqual(updater.parseVersion(tag),[0,1,70,20261206]);
+ assert.equal(updater.compareVersion(tag,'0.1.70'),0);
+ assert.equal(updater.compareVersion(tag,'0.1.71'),-1);
+ assert.equal(updater.parseVersion('v0.1.70-package-build.bad'),null);
+ assert.equal(identity.identity(manifest({...next,revision:'DD'}),version).revision,'DD');
+ assert.equal(identity.identity(manifest({...next,revision:'../DD'}),version).revision,undefined);
+ assert.equal(identity.eligibleBuild(manifest({...next,revision:'DD'}),{...next,revision:'DE'}),false);
 });

@@ -8,7 +8,7 @@ function identity(manifest,version){
  const b=manifest?.atgvBuild;
  if(manifest?.name!=='atgv-aiatech-assist'||manifest?.publisher!=='aia-my'||manifest?.version!==version||
     b?.schema!==1||!HEX.test(String(b.contentSha256||''))||!Number.isFinite(date(b.builtAt)))return null;
- return {schema:1,contentSha256:b.contentSha256,builtAt:b.builtAt,...(/^[a-f0-9]{40}$/.test(String(b.sourceSha||''))?{sourceSha:b.sourceSha}:{})};
+ return {schema:1,contentSha256:b.contentSha256,builtAt:b.builtAt,...(/^[a-f0-9]{40}$/.test(String(b.sourceSha||''))?{sourceSha:b.sourceSha}:{}),...(/^[A-Z]{1,12}$/.test(String(b.revision||''))?{revision:b.revision}:{})};
 }
 function newerBuild(installed,candidate){
  return !!installed&&!!candidate&&candidate.contentSha256!==installed.contentSha256&&date(candidate.builtAt)>date(installed.builtAt);

@@ -6525,6 +6525,10 @@ function renderSoftwareUpdates(data,force=false){
  latestSoftwareUpdateState=data;
  const version=data.installedVersion||'?';
  const latestVersion=data.extensionLatest?.version||data.latest?.version||'';
+ const displayBuild=(base,revision)=>String(base||'?')+(/^[A-Z]{1,12}$/.test(String(revision||''))?'.'+revision:'');
+ const installedDisplay=displayBuild(version,data.installedBuildRevision);
+ const latestDisplay=displayBuild(latestVersion,data.extensionLatest?.revision||(data.latest?.tag===data.extensionLatest?.tag?data.latest?.revision:''));
+ const offeredDisplay=displayBuild(data.latest?.version,data.latest?.revision);
  // A public mirror can lag behind an installed private-source build. Never
  // present an older public artifact as an available upgrade or 'latest' ATGV.
  const semverParts=value=>{const parts=String(value||'').split('.');return parts.length===3&&parts.every(part=>/^[0-9]+$/.test(part))?parts.map(Number):null;};
@@ -6534,11 +6538,11 @@ function renderSoftwareUpdates(data,force=false){
   publishedParts[publishedParts.findIndex((part,index)=>part!==installedParts[index])]<installedParts[publishedParts.findIndex((part,index)=>part!==installedParts[index])];
  const checked=data.extensionLastCheck?' (checked '+new Date(data.extensionLastCheck).toLocaleString()+').':'';
  $('softwareExtensionStatus').textContent=data.extensionError?`Extension: ${data.extensionError}`:
-  publicBehind?`Installed extension v${version} · release repository is behind (v${latestVersion}). No downgrade available${checked}`:
-  latestVersion&&!data.extensionLatest?.installable&&!data.latest?`Published release v${latestVersion}: verified VSIX or checksum not available.`:
-  data.latest?(data.latest.sameVersion?`Updated build of v${version} available.`:`Extension v${data.latest.version} available (installed v${version}).`):
-  data.extensionLastCheck?`Installed extension v${version}${latestVersion?' · latest published release v'+latestVersion:' · no published release found'}${checked}`:
-  `Installed extension: v${version}; not checked yet.`;
+  publicBehind?`Installed extension v${installedDisplay} · release repository is behind (v${latestDisplay}). No downgrade available${checked}`:
+  latestVersion&&!data.extensionLatest?.installable&&!data.latest?`Published release v${latestDisplay}: verified VSIX or checksum not available.`:
+  data.latest?(data.latest.sameVersion?`New verified build v${offeredDisplay} available (installed v${installedDisplay}).`:`Extension v${offeredDisplay} available (installed v${installedDisplay}).`):
+  data.extensionLastCheck?`Installed extension v${installedDisplay}${latestVersion?' · latest published release v'+latestDisplay:' · no published release found'}${checked}`:
+  `Installed extension: v${installedDisplay}; not checked yet.`;
  const installedLibrary=data.libraryInstalledVersion||catalogState?.installed?.version||'';
  const sourceLibrary=data.librarySourceVersion||catalogState?.remote?.version||'';
  const mirrorLibrary=data.libraryLatest||'';
@@ -6567,8 +6571,17 @@ function renderSoftwareUpdates(data,force=false){
  if(data.latest?.sameVersion&&data.installedContentSha256&&data.latest?.contentSha256&&data.installedContentSha256!==data.latest.contentSha256)$('softwareExtensionStatus').textContent+=' · Build '+data.installedContentSha256.slice(0,8)+' → '+data.latest.contentSha256.slice(0,8);
  $('softwareExtensionStatus').textContent+=publishedLabel(data.extensionLatest);
  $('softwareLibraryStatus').textContent+=publishedLabel(data.libraryReleaseMetadata);
- if(data.extensionReleaseWarnings?.length)$('softwareExtensionStatus').textContent+=' · Some sources unavailable.';
- if(data.libraryReleaseWarnings?.length)$('softwareLibraryStatus').textContent+=' · Some sources unavailable.';
+ const warningSources=(warnings,repositories)=>[...new Set((warnings||[]).flatMap(w=>{
+  const message=String(w||'');const repo=repositories.find(name=>message.includes(name));
+  if(repo)return [repo];
+  if(/^AIA (main|development) version check unavailable\.$/.test(message))return [message.replace(' version check unavailable.',' branch')];
+  if(message==='Newer AIA branch source has no matching verified release package.')return ['AIA branch: no matching verified release'];
+  return ['unidentified source'];
+ }))].join(', ');
+ if(data.extensionReleaseWarnings?.length)$('softwareExtensionStatus').textContent+=' · Unavailable: '+warningSources(data.extensionReleaseWarnings,['aidilazharo/aiatech-assist','aiamalaysia/my-fow-technology-app-techassists-dev-sdlc'])+'.';
+ if(data.libraryReleaseWarnings?.length)$('softwareLibraryStatus').textContent+=' · Unavailable: '+warningSources(data.libraryReleaseWarnings,['aidilazharo/tech-stacks-skills','aiamalaysia/my-fow-technology-app-techassists-enterprise-skills'])+'.';
+ $('installExtensionRelease').classList.toggle('hidden',!data.latest);
+ $('installExtensionRelease').disabled=!!data.busy||!data.latest;
  $('viewExtensionRelease').disabled=false;
  $('viewLibraryRelease').disabled=false;
  $('checkSoftwareUpdates').disabled=!!data.busy;
@@ -6590,6 +6603,7 @@ $('pullLibraryFiles').addEventListener('click',()=>{
   message:'Verifying the latest available Library. No downgrades.'});
  send('catalogPull');
 });
+$('installExtensionRelease').addEventListener('click',()=>send('installExtensionRelease'));
 $('viewExtensionRelease').addEventListener('click',()=>send('viewExtensionRelease'));
 $('viewLibraryRelease').addEventListener('click',()=>send('viewLibraryRelease'));
 

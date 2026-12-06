@@ -885,9 +885,10 @@ function updatePreferences(){
  };
 }
 function updateStatus(){return {settings:updatePreferences(),installedVersion:require('../../../package.json').version,
+ installedBuildRevision:require('../../../package.json').atgvBuild?.revision||'',
  installedBuildSha:require('../../../package.json').atgvBuild?.sourceSha||'',
  installedContentSha256:require('../../../package.json').atgvBuild?.contentSha256||'',
- latest:extensionRelease?{version:extensionRelease.version,tag:extensionRelease.tag,url:extensionRelease.url,sameVersion:!!extensionRelease.sameVersion,sourceSha:extensionRelease.buildIdentity?.sourceSha||'',contentSha256:extensionRelease.buildIdentity?.contentSha256||''}:null,
+ latest:extensionRelease?{version:extensionRelease.version,tag:extensionRelease.tag,url:extensionRelease.url,sameVersion:!!extensionRelease.sameVersion,revision:extensionRelease.buildIdentity?.revision||'',sourceSha:extensionRelease.buildIdentity?.sourceSha||'',contentSha256:extensionRelease.buildIdentity?.contentSha256||''}:null,
  extensionLatest,
  extensionLastCheck:extensionUpdateChecked,extensionError:extensionUpdateError,
  libraryLastCheck:catalogLastCheck,libraryError:libraryUpdateError,
@@ -907,7 +908,7 @@ async function openLatestReleaseFile(kind){
   const release=checked.release;
   if(!release)throw Error('No accessible release package.');
   const repo=release.repository,tag=String(release.tag||'');
-  const tagPattern=library?/^v?\d+\.\d+\.\d+(?:-source-build\.\d+|-local\.[a-f0-9]{7,40})?$/:/^v?\d+\.\d+\.\d+(?:-build\.\d+|-local\.[a-f0-9]{7,40})?$/;
+  const tagPattern=library?/^v?\d+\.\d+\.\d+(?:-source-build\.\d+|-local\.[a-f0-9]{7,40})?$/:/^v?\d+\.\d+\.\d+(?:-(?:build|package-build)\.\d+|-local\.[a-f0-9]{7,40})?$/;
   if(!(updater.RELEASE_REPOSITORIES||[updater.REPO]).includes(repo)||!tagPattern.test(tag)||!/^\d+\.\d+\.\d+$/.test(release.version))throw Error('Unverified release source.');
   await releaseUpdater.assertReleaseAccessible(release,{request});
   const filename=library?'tech-stacks-skills-'+release.version+'-source.zip':'atgv-aiatech-assist-'+release.version+'.vsix';

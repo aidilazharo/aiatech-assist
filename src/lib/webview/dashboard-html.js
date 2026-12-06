@@ -330,6 +330,7 @@ function html(webview,{resumeLibrary=false}={}){
     <details class="ext-settings-accordion" id="settingsSoftwareUpdateGroup" data-requirement="required"><summary><span>Updates</span><span class="ext-settings-badge" data-state="required">Required</span></summary><div class="ext-settings-content"><section>
       <div class="software-update-toolbar" role="group" aria-label="Software update actions">
         <button type="button" id="checkSoftwareUpdates" class="secondary">Check Extension Updates</button>
+        <button type="button" id="installExtensionRelease" class="hidden" disabled>Install Latest VSIX</button>
         <button type="button" id="pullLibraryFiles" class="secondary">Pull Library Updates</button>
         <button type="button" id="viewExtensionRelease" class="secondary">Extension Release</button>
         <button type="button" id="viewLibraryRelease" class="secondary">Library Release</button>

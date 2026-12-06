@@ -27,12 +27,12 @@ async function inspect(repository,request){
   if(!/^[a-f0-9]{40}$/.test(sha))throw Error('Invalid branch commit.');
   let version;
   if(repository===REPOSITORIES[0]){
-   const manifest=JSON.parse(await read('package.json',262144));
+   const manifest=JSON.parse(await read('package.json',sha,262144));
    if(manifest.name!=='atgv-aiatech-assist')throw Error('Unexpected extension identity.');
    version=manifest.version;
   }else{
-   version=await read('VERSION',128);
-   const manifest=JSON.parse(await read('catalog.json',32768));
+   version=await read('VERSION',sha,128);
+   const manifest=JSON.parse(await read('catalog.json',sha,32768));
    if(manifest.schema!==1||manifest.version!==version)throw Error('Library version declarations disagree.');
   }
   if(typeof version!=='string')throw Error('Missing branch version.');

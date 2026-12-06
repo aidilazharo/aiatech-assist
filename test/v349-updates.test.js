@@ -51,13 +51,15 @@ test('settings and runtime expose dual update checks, safe prompts and verified 
   assert.match(runtime,/sdlcCatalog\.syncGitWorkspace/);
 });
 
-test('Updates contains exactly four visible update buttons, with independent release links',()=>{
+test('Updates contains four default update buttons and a conditional verified install action',()=>{
  const html=read('src/lib/webview/dashboard-html.js'),ui=read('media/start.js'),host=read('src/lib/runtime/extension-runtime.js');
  const section=html.match(/<details\b[^>]*\bid="settingsSoftwareUpdateGroup"[^>]*>[\s\S]*?<\/section>\s*<\/div>\s*<\/details>/)?.[0];
  assert.ok(section,'Updates accordion exists');
  const buttons=[...section.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(x=>x[1]);
- assert.deepEqual(buttons,['Check Extension Updates','Pull Library Updates','Extension Release','Library Release']);
- assert.doesNotMatch(section,/<button[^>]*(?:hidden|disabled)[^>]*>/);
+ assert.deepEqual(buttons,['Check Extension Updates','Install Latest VSIX','Pull Library Updates','Extension Release','Library Release']);
+ assert.match(section,/<button[^>]*id="installExtensionRelease"[^>]*class="hidden"[^>]*disabled/);
+ assert.match(ui,/installExtensionRelease'\)\.classList\.toggle\('hidden',!data\.latest\)/);
+ assert.match(ui,/send\('installExtensionRelease'\)/);
  assert.match(ui,/send\('checkSoftwareUpdates',\{extensionOnly:true\}\)/);
  assert.match(host,/case 'viewExtensionRelease':\{\s*await openLatestReleaseFile\('extension'\)/);
  assert.match(host,/case 'viewLibraryRelease':\{\s*await openLatestReleaseFile\('library'\)/);
@@ -98,14 +100,14 @@ test('latest release links open only accessible versioned files, never unchecked
  const source=host.slice(host.indexOf('async function openLatestReleaseFile('),host.indexOf('// Project GitHub actions continue',host.indexOf('async function openLatestReleaseFile(')));
  const opened=[],ext='aiamalaysia/my-fow-technology-app-techassists-dev-sdlc',lib='aiamalaysia/my-fow-technology-app-techassists-enterprise-skills';
  const mk=(repository,tag,assetKey,name)=>{const latest={repository,tag,version:'2.0.0'};return {latest,release:{...latest,[assetKey]:{name}}};};
- const extension=mk(ext,'v2.0.0-build.2','asset','atgv-aiatech-assist-2.0.0.vsix');
+ const extension=mk(ext,'v2.0.0-package-build.20261206','asset','atgv-aiatech-assist-2.0.0.vsix');
  const library=mk(lib,'v2.0.0-source-build.3','archive','tech-stacks-skills-2.0.0-source.zip');
  const releaseUpdater={REPO:ext,authorizedRequest:()=>null,assertReleaseAccessible:async()=>true,latestAcrossRepositories:async()=>extension};
  const libraryReleaseUpdater={REPO:lib,latestAcrossRepositories:async()=>library};
  const notices=[];const vscode={Uri:{parse:x=>x},env:{openExternal:async url=>opened.push(url)},window:{showInformationMessage:async msg=>notices.push(msg)}};
  const run=new Function('releaseUpdater','libraryReleaseUpdater','vscode','githubIssueAccessToken','report','require',source+';return openLatestReleaseFile;')(releaseUpdater,libraryReleaseUpdater,vscode,async()=>'',()=>{},()=>({version:'1.0.0'}));
  await run('extension');await run('library');
- assert.deepEqual(opened,['https://github.com/'+ext+'/releases/download/v2.0.0-build.2/atgv-aiatech-assist-2.0.0.vsix','https://github.com/'+lib+'/releases/download/v2.0.0-source-build.3/tech-stacks-skills-2.0.0-source.zip']);
+ assert.deepEqual(opened,['https://github.com/'+ext+'/releases/download/v2.0.0-package-build.20261206/atgv-aiatech-assist-2.0.0.vsix','https://github.com/'+lib+'/releases/download/v2.0.0-source-build.3/tech-stacks-skills-2.0.0-source.zip']);
  library.release=null;await run('library');assert.equal(opened.length,2);
  releaseUpdater.latestAcrossRepositories=async()=>{throw Error('403');};await run('extension');assert.equal(opened.length,2);
  releaseUpdater.latestAcrossRepositories=async()=>extension;releaseUpdater.assertReleaseAccessible=async()=>{throw Error('404');};await run('extension');assert.equal(opened.length,2);assert.equal(notices.length,3);

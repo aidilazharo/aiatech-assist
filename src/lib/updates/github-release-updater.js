@@ -40,7 +40,7 @@ function releaseUrlForRepository(repositoryUrl){
 }
 const MAX_JSON=1024*1024,MAX_ASSET=80*1024*1024;
 function parseVersion(value){
- const match=/^v?(\d+)\.(\d+)\.(\d+)(?:-build\.(\d+)|-local\.[a-f0-9]{7,40})?$/.exec(String(value||'').trim());
+ const match=/^v?(\d+)\.(\d+)\.(\d+)(?:-(?:build|package-build)\.(\d+)|-local\.[a-f0-9]{7,40})?$/.exec(String(value||'').trim());
  return match?match.slice(1).map(n=>Number(n||0)):null;
 }
 function compareVersion(a,b){
@@ -135,11 +135,16 @@ async function fetchReleaseList({repositoryUrl=DEFAULT_RELEASE_URL,request=getBy
    stable=JSON.parse(bytes.toString('utf8'));
   }catch{/* No latest stable release; verified prereleases may still exist. */}
  }
- const bytes=await request(repo.listApi,{maxBytes:MAX_JSON});
- let data;try{data=JSON.parse(bytes.toString('utf8'));}catch{throw Error('Invalid GitHub Releases JSON.');}
- if(data&&data.message&&!Array.isArray(data))throw Error('GitHub Releases unavailable. Check connection and permissions.');
- if(!Array.isArray(data))throw Error('Invalid GitHub Releases response.');
- return {repo,releases:stable?[...data,stable]:data};
+ try{
+  const bytes=await request(repo.listApi,{maxBytes:MAX_JSON});
+  const data=JSON.parse(bytes.toString('utf8'));
+  if(!Array.isArray(data))throw Error('Invalid GitHub Releases response.');
+  return {repo,releases:stable?[...data,stable]:data};
+ }catch(error){
+  // A failed list request must not hide the independently accessible latest release.
+  if(stable&&!stable.draft&&parseVersion(stable.tag_name))return {repo,releases:[stable],warnings:[repo.repository+': full release list unavailable; checked latest release.']};
+  throw error;
+ }
 }
 async function latestRelease({version,repositoryUrl=DEFAULT_RELEASE_URL,request=getBytes,includeCurrent=false}={}){
  const {repo,releases}=await fetchReleaseList({repositoryUrl,request});
@@ -153,7 +158,8 @@ async function latestAcrossRepositories({version,request=getBytes,includeCurrent
  if(errors.length===results.length&&!branchCheck.branches.length)throw network.aggregate('extension',results,errors);
  const found=[];
  for(const result of results.filter(x=>x.status==='fulfilled')){
-  const {repo,releases}=result.value;
+  const {repo,releases,warnings=[]}=result.value;
+  errors.push(...warnings);
   for(const row of releases){
    const parsed=parseVersion(row?.tag_name);
    if(!parsed||row.draft||!String(row.html_url||'').startsWith(`https://github.com/${repo.repository}/releases/tag/`))continue;
@@ -179,7 +185,7 @@ async function latestAcrossRepositories({version,request=getBytes,includeCurrent
      continue;
     }
     release=next;break;
-   }catch{errors.push('A release package is unavailable or its build identity could not be verified.');}
+   }catch{errors.push(candidate.repository+': release package or build identity unavailable.');}
   }
   if(!release&&sameVersionBuilds.length){
    // Release metadata can be touched without rebuilding the package. Compare
@@ -189,7 +195,8 @@ async function latestAcrossRepositories({version,request=getBytes,includeCurrent
    release={...selected.release,buildIdentity:selected.build};
   }
  }
- return aiaBranches.annotate({release,latest:{version:newest.version,tag:newest.tag,url:newest.url,repository:newest.repository,publishedAt:newest.publishedAt,installable:!!release&&release.repository===newest.repository&&release.tag===newest.tag},errors},branchCheck);
+ const matchesLatest=!!release&&release.repository===newest.repository&&release.tag===newest.tag;
+ return aiaBranches.annotate({release,latest:{version:newest.version,tag:newest.tag,url:newest.url,repository:newest.repository,publishedAt:newest.publishedAt,installable:matchesLatest,revision:matchesLatest?release.buildIdentity?.revision||'':'',sourceSha:matchesLatest?release.buildIdentity?.sourceSha||'':''},errors:[...new Set(errors)]},branchCheck);
 }
 function verifyChecksum(checksumBytes,assetBytes,filename){
  const lines=checksumBytes.toString('utf8').split(/\r?\n/);
