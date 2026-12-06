@@ -25,9 +25,11 @@ test('BA discovery, requirements and stories use the canonical guarded nine-step
  assert.match(host,/aria-label="Business Requirements progress/);
  assert.match(host,/case 'deliveryStart':\{/);
 });
-test('Unassigned delivery items only offer claim or transfer; backend checks ownership',()=>{
- assert.match(js,/const operation=ownerDoc\?\.ownerId\?'request-transfer':'claim'/);
- assert.match(js,/send\('roleHandoffAction',\{handoffId:handoff\.id,action:operation,revision:ownerDoc\?\.revision\|\|0\}\)/);
- assert.match(host,/if\(!owner\.me\|\|!owner\.documents\.some\(x=>x\.documentId==='handoff-'\+handoff\.id&&x\.ownerId===owner\.me\)\)throw Error\('Assign to Me for this role handoff before starting work\.'\)/);
- assert.match(work,/if\(!actor\)throw Error\('Assign to Me before starting work\.'\)/);
+test('Unassigned delivery starts work and verifies the current role and ownership',()=>{
+ assert.match(js,/operation==='claim'\?'Start Work':'Request Transfer'/);
+ assert.match(js,/send\('deliveryStart',\{id:item.id,roleId:selectedRole\}\)/);
+ assert.match(host,/msg.roleId!==entry.role_id/);
+ assert.match(host,/await handoffStartOwner\(projectId,handoff\)/);
+ assert.match(host,/await handoffStartOwner\(projectId,handoff,\{claim:true\}\)/);
+ assert.match(work,/if\(!actor\)throw Error\('Start Work before starting work\.'\)/);
 });
