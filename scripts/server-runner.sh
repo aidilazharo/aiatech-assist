@@ -186,13 +186,24 @@ reconcile_issues() {
     fetch_script server-log-issues.sh
     bash "$FETCHED_SCRIPT"
 }
+nightly_test_seconds() {
+    python3 -c 'import datetime as d; n=d.datetime.now(d.timezone(d.timedelta(hours=8))); print(max(0,int((n.replace(hour=6,minute=0,second=0,microsecond=0)-n).total_seconds())))'
+}
 case "$MODE" in
     health) run_module server-health.sh; exit $? ;;
     cleanup) run_module server-cleanup.sh; exit $? ;;
     issues) reconcile_issues; exit $? ;;
     headless|br)
+        remaining=$(nightly_test_seconds) || fail 'Cannot determine nightly test window.'
+        if (( remaining <= 20 )); then log 'TEST_WINDOW_CLOSED: smoke/import test deferred to 00:00–06:00 MYT.'; exit 0; fi
+        # Fetch a verified module and cap its process group at the same nightly deadline.
+        if [[ "$MODE" == headless ]]; then module=server-headless.sh; else module=server-br-upload.sh; fi
+        fetch_script "$module"
+        remaining=$(nightly_test_seconds) || fail 'Cannot determine nightly test window.'
+        if (( remaining <= 20 )); then log 'TEST_WINDOW_CLOSED: smoke/import test deferred.'; exit 0; fi
         rc=0
-        if [[ "$MODE" == headless ]]; then run_module server-headless.sh || rc=$?; else run_module server-br-upload.sh || rc=$?; fi
+        timeout --kill-after=15s "$((remaining-16))s" bash "$FETCHED_SCRIPT" || rc=$?
+        if (( rc == 124 || rc == 137 )); then log 'TEST_WINDOW_CLOSED: smoke/import test interrupted; no success checkpoint.'; exit 0; fi
         if [[ "${ATGV_SERVER_REPORT_ISSUES:-1}" == 1 ]]; then reconcile_issues || warn 'Issue reconciliation deferred; logs retained.'; fi
         exit "$rc" ;;
 esac
@@ -215,7 +226,7 @@ run_builder_with_revalidation() {
             return 75
         fi
     done
-    log 'REPAIR_REVALIDATION: verified repair pushed; starting one fresh VSIX and regression attempt.'
+    log 'REPAIR_REVALIDATION: verified repair pushed; starting fresh VSIX and regression only inside the nightly window.'
     rc=0
     "$@" || rc=$?
     if (( rc == 75 )); then warn 'Further repair pushed; next scheduled session must validate it.'; fi
@@ -286,9 +297,11 @@ log 'Script 1 completed successfully.'
 for i in "${!optional_scripts[@]}"; do
     path="${optional_scripts[i]}"
     [[ -n "$path" ]] || continue
+    remaining=$(nightly_test_seconds) || fail 'Cannot determine nightly test window.'
+    if (( remaining <= 20 )); then log 'TEST_WINDOW_CLOSED: optional scripts deferred to avoid daytime tests.'; break; fi
     slot=$((i+2))
     log "===== SCRIPT $slot: ${optional_names[i]} ====="
     chmod +x -- "$path" || fail "Cannot make Script $slot executable."
-    if bash "$path"; then log "Script $slot completed successfully."; else rc=$?; log "Script $slot failed (exit $rc); subsequent scripts not run."; exit "$rc"; fi
+    if timeout --kill-after=15s "$((remaining-16))s" bash "$path"; then log "Script $slot completed successfully."; else rc=$?; if (( rc == 124 || rc == 137 )); then log 'TEST_WINDOW_CLOSED: optional script interrupted; deferred.'; break; fi; log "Script $slot failed (exit $rc); subsequent scripts not run."; exit "$rc"; fi
 done
 log 'Pipeline completed successfully.'
