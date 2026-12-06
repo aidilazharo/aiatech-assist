@@ -2945,6 +2945,28 @@ window.addEventListener('message',event=>{
  if(selectedRole==='solution-architect'&&!$('architectBootstrap').classList.contains('hidden'))
   renderSharedArchitectStatus(projects.find(p=>p.id===activeId));
 });
+// One ordered, local-revision milestone model for the circles, progress bar and approval display.
+function architectMilestones(project,stackId){
+ const prep=project?.techStackPrepared,approval=project?.techStackApproval;
+ const saved=!!(stackId&&project?.techStackId===stackId&&prep?.stackId===stackId&&prep.sha&&prep.root&&prep.branch);
+ const server=saved&&architectRepositoryVerified(project,stackId);
+ const prototype=server&&architectPrototypeVerified(project,stackId);
+ const approved=!!(prototype&&approval?.status==='approved'&&approval.stackId===stackId&&approval.sha===prep.sha&&approval.root===prep.root&&approval.branch===prep.branch);
+ const count=[saved,server,prototype,approved].filter(Boolean).length;
+ return {saved,server,prototype,approved,count,percent:count*25};
+}
+function renderArchitectMilestoneProgress(project,stackId){
+ const m=architectMilestones(project,stackId);
+ const track=$('architectStackProgress'),fill=$('architectStackProgressFill');
+ fill.style.width=m.percent+'%';
+ track.setAttribute('aria-valuenow',String(m.percent));
+ track.dataset.complete=String(m.approved);
+ const labels=['Save Stack','Run Server','Run Prototype','Approve'];
+ const detail=!stackId?'Choose a stack to begin':m.approved?'Technology stack approved':m.count===3?'Both servers verified · awaiting approval':(architectPrototypeBusy&&m.count===2?'Starting output prototype':labels[m.count]+' pending');
+ $('architectStackProgressText').textContent=m.count+' of 4 milestones complete · '+m.percent+'% · '+detail;
+ track.setAttribute('aria-valuetext',m.count+' of 4 milestones complete, '+m.percent+'%');
+ return m;
+}
 function renderArchitectRequirements(project){
  const stackId=$('architectStackSelect').value;
  const stack=techStacks.find(item=>item.id===stackId);
@@ -2952,19 +2974,13 @@ function renderArchitectRequirements(project){
  if(stackId==='custom'){
   // Custom Stack has its own scan/repair lifecycle; never hide or zero its progress.
   container.classList.add('hidden');
-  const shared=sharedArchitectEvidence(stackId);
-  const saved=project?.techStackPrepared?.stackId===stackId,server=architectRepositoryVerified(project,stackId),prototype=architectPrototypeVerified(project,stackId),approved=prototype&&server&&!!(project?.techStackApproval?.status==='approved'||shared?.approved);
-  const percent=[saved,server,prototype,approved].filter(Boolean).length*25;
-  $('architectStackProgressFill').style.width=percent+'%';
-  $('architectStackProgress').setAttribute('aria-valuenow',String(percent));
-  $('architectStackProgressText').textContent='Custom Stack · '+(shared&&!architectActionBusy&&!architectCustomBusy?'Shared project milestones':architectCustomProgressLabel||'Ready to scan')+' · '+percent+'%';
+  renderArchitectMilestoneProgress(project,stackId);
   return;
  }
  container.classList.toggle('hidden',!stack);
  if(!stack){
   $('architectRequirementsList').replaceChildren();$('architectRequirementsCount').textContent='0 of 0 ready';$('architectPackageToggle')?.classList.add('hidden');
-  $('architectStackProgressFill').style.width='0%';$('architectStackProgress').setAttribute('aria-valuenow','0');
-  $('architectStackProgressText').textContent='Choose a stack to view requirements · 0%';return;
+  renderArchitectMilestoneProgress(project,stackId);return;
  }
  const live=architectChecklistSession(stackId),shared=sharedArchitectEvidence(stackId);
  const saved=shared?shared.saved:!!(project?.techStackId===stackId&&project?.techStackPrepared?.stackId===stackId);
@@ -3013,7 +3029,6 @@ function renderArchitectRequirements(project){
   state.textContent=complete?successLabel:unavailable?'Not defined':failed?'Failed':running?'Checking':'Pending';
   item.append(icon,content,state);root.append(item);
  }
- const percent=Math.round(done*100/checks.length);
  $('architectRequirementsTitle').textContent=stack.name;
  $('architectRequirementsCount').textContent=done+' of '+checks.length+' ready';
  const packageToggle=$('architectPackageToggle');
@@ -3022,9 +3037,7 @@ function renderArchitectRequirements(project){
   packageToggle.textContent=(root.classList.contains?.('show-package-details')?'Hide':'Show')+' '+packageRows.length+' package'+(packageRows.length===1?'':'s');
   packageToggle.setAttribute('aria-expanded',String(!!root.classList.contains?.('show-package-details')));
  }
- $('architectStackProgressFill').style.width=percent+'%';
- $('architectStackProgress').setAttribute('aria-valuenow',String(percent));
- $('architectStackProgressText').textContent=done+' of '+checks.length+' requirements ready · '+percent+'%'+(live.failed?' · Check failed item':'');
+ renderArchitectMilestoneProgress(project,stackId);
 }
 
 // The project registry is cleared by Reset Tech Stack, but the architect's
@@ -3119,28 +3132,23 @@ function architectRepositoryVerified(project,stackId){
  return architectServerRequirementReady(project,stackId)||(stackId==='custom'&&p&&v?.status==='verified'&&v.mockOnly===true&&v.sha===p.sha&&v.root===p.root&&v.branch===p.branch);
 }
 function refreshArchitectStageClasses(project){
- const stackId=$('architectStackSelect').value,prepared=project?.techStackPrepared,shared=sharedArchitectEvidence(stackId);
- const saved=shared?shared.saved:!!(stackId&&prepared?.stackId===stackId&&project?.techStackId===stackId);
- const tested=shared?shared.tested:saved&&project?.techStackValidation?.status==='tested'&&project.techStackValidation.stackId===stackId;
- const approved=shared?shared.approved:saved&&project?.techStackApproval?.status==='approved'&&project.techStackApproval.stackId===stackId;
- const customStack=stackId==='custom';
- const preview=project?.techStackCustomPreview;
- const mockReady=shared?shared.server:!!(customStack&&saved&&['verified','local-preview-only'].includes(preview?.status)&&preview.mockOnly===true&&
-  preview.sha===prepared?.sha&&preview.branch===prepared?.branch);
- const serverReady=architectRepositoryVerified(project,stackId),prototypeReady=architectPrototypeVerified(project,stackId);
- for(const [id,done,current] of [
-  ['architectSaveStage',saved,!saved],['architectDependenciesStage',serverReady,saved&&!serverReady],
-  ['architectPrototypeStage',prototypeReady,serverReady&&!prototypeReady],['architectApproveStage',approved,serverReady&&prototypeReady&&!approved]
- ]){
-  const step=$(id);step.classList.toggle('complete',!!done);step.classList.toggle('current',!!current);
-  const task=architectChecklistSession(stackId).active;
-  const busy=architectActionBusy||architectCustomBusy;
-  const runningId=/approv/i.test(architectPendingAction)||task==='approval'?'architectApproveStage':(!saved&&['git','scaffold',''].includes(task))?'architectSaveStage':'architectDependenciesStage';
-  const running=!done&&(id==='architectPrototypeStage'?architectPrototypeBusy:busy&&id===runningId);
+ const stackId=$('architectStackSelect').value;
+ const {saved,server:serverReady,prototype:prototypeReady,approved,count}=renderArchitectMilestoneProgress(project,stackId);
+ const ids=['architectSaveStage','architectDependenciesStage','architectPrototypeStage','architectApproveStage'];
+ const busy=architectActionBusy||architectCustomBusy||architectServerBusy||architectPrototypeBusy;
+ for(const [index,id] of ids.entries()){
+  const step=$(id);if(!step)continue;
+  const done=index<count,current=!!stackId&&index===count;
+  const running=current&&busy;
+  step.classList.toggle('complete',done);
+  step.classList.toggle('current',current);
   step.classList.toggle('running',running);
   step.setAttribute('aria-label',step.textContent.trim()+': '+(done?'Completed':running?'In progress':current?'Ready':'Pending'));
+  if(current)step.setAttribute('aria-current','step');else step.removeAttribute('aria-current');
  }
- $('architectApprovalStatus').textContent=shared?(shared.approved?'Project approval recorded · '+(shared.sha||'').slice(0,8):'Shared project approval pending. Local validation is separate.'):customStack?(approved?'Developer MOCK handoff approved · '+String(project.techStackApproval.remoteBranch||'')+' · real integrations remain unverified.':mockReady?(preview.status==='local-preview-only'?'Local mock preview running. Approve the committed Git revision only; uncommitted edits are excluded.':'Mock preview verified. Approve for Developers publishes a reviewed development-only handoff; test/build verification is optional.'):'Complete Install & Run before approving a Custom Stack development handoff.'):approved?'Approved for Developers · '+new Date(project.techStackApproval.approvedAt||Date.now()).toLocaleString():saved?'Ready for Architect approval. GitHub publication, tests and server checks are optional.':'';
+ const shared=sharedArchitectEvidence(stackId);
+ $('architectApprovalStatus').textContent=approved?'Approved for Developers':prototypeReady?'Both servers verified · ready for approval':serverReady?'Repository server verified · run output prototype':saved?'Run the repository server to continue':stackId?'Save the selected stack first.':'';
+ if(!approved&&shared?.approved)$('architectApprovalStatus').textContent+=' · Prior shared approval recorded; local verification is separate.';
 }
 function customStackForPublish(stackId,prepared){return !stackId||stackId==='custom'||!!prepared?.remotePushed||prepared?.stackId!==stackId;}
 function syncArchitectStackButtons(project){
@@ -3156,9 +3164,9 @@ function syncArchitectStackButtons(project){
  const switching=!!(stackId&&savedStackId&&savedStackId!==stackId&&(prepared?.stackId||stackId==='custom'));
  const saved=!!(prepared?.stackId===stackId&&project?.techStackId===stackId);
  const tested=saved&&project?.techStackValidation?.status==='tested'&&project.techStackValidation.stackId===stackId;
- const approved=saved&&project?.techStackApproval?.status==='approved'&&project.techStackApproval.stackId===stackId;
- const proof=project?.techStackServerVerification;
-  const canRequestApproval=!!saved&&architectRepositoryVerified(project,stackId)&&architectPrototypeVerified(project,stackId);
+ const milestones=architectMilestones(project,stackId);
+ const approved=milestones.approved;
+  const canRequestApproval=milestones.prototype;
  const save=$('architectSaveStack');
  if(architectSaveSelectionProjectId!==activeId){
   architectSaveSelectionProjectId=activeId;architectSaveSelectionChanged=false;

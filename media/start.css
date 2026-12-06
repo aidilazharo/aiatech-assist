@@ -3724,3 +3724,9 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 /* Flat startup wizard: one outer surface, without nested card borders or backgrounds. */
 #startupSetup>#startupComputerCard,#startupSetup>#startupConnectionForm{background:transparent;border:0;border-radius:0;box-shadow:none;padding:0}
 #startupSetup #startupComputerCard>.atgv-startup-section-title{justify-content:flex-end;margin:0}
+
+/* SA: fixed four-column workflow, including narrow webviews. */
+#workView #architectBootstrap .architect-stepper{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;grid-auto-flow:column!important;grid-template-rows:auto!important;gap:0!important;width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box}
+#workView #architectBootstrap .architect-stepper>span{grid-row:1!important;min-width:0!important;max-width:100%;overflow-wrap:anywhere}
+#workView #architectBootstrap #architectStackProgress{width:100%;min-width:0;overflow:hidden}
+#workView #architectBootstrap #architectStackProgress[data-complete="true"] .progress-fill{background:#239b65}

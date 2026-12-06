@@ -1251,3 +1251,7 @@ body.project-opening-mode #projectOpeningView{display:block;position:relative;fl
 #landingView>#ganttChart .atgv-fit-gantt-dependencies path{fill:none;stroke:#adb5c2;stroke-width:1.2;vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round}
 @container (max-width:520px){#landingView>#ganttChart .atgv-fit-gantt-date:not(.first):not(.last){display:none}#landingView>#ganttChart .atgv-fit-gantt-name{padding:5px 6px;font-size:11px}}
 #landingView>#ganttFallback table{table-layout:fixed;overflow-wrap:anywhere}
+
+/* Final SA workflow layout override: all four milestones stay on one row. */
+#workView #architectBootstrap .architect-stepper{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;grid-auto-flow:column!important;grid-template-rows:auto!important;gap:0!important;width:100%!important;min-width:0!important;max-width:100%!important}
+#workView #architectBootstrap .architect-stepper>span{grid-row:1!important;min-width:0!important;overflow-wrap:anywhere}
