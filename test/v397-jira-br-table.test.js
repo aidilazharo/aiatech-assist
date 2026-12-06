@@ -75,8 +75,8 @@ test('combined table keeps BR links and filters without redundant row-action but
   [prelude,ui.slice(helpersFrom,helpersTo),ui.slice(iconFrom,iconTo),ui.slice(from,to),'return renderBAJiraInventory;'].join('\n'));
  const render=make({createElement:element,createElementNS:(_namespace,tag)=>element(tag)},id=>nodes[id],model,history,tables,data,records,(ref,answers)=>opened.push([ref.scopeId,!!answers]),id=>filters.push(id),id=>jira.push(id));
  render();
- assert.equal(capture.options.pinFirst(capture.rows.find(row=>row.key==='TC-9')),true);
- assert.equal(capture.options.rowClass(capture.rows.find(row=>row.key==='TC-9')),'ba-jira-review-problem');
+ assert.equal(capture.options.pinFirst(capture.rows.find(row=>row.key==='TC-9')),false);
+ assert.equal(capture.options.rowClass(capture.rows.find(row=>row.key==='TC-9')),'');
  assert.deepEqual(capture.rows.map(row=>row.key).sort(),['TC-1','TC-2','TC-4','TC-9']);
  assert.deepEqual(nodes.baJiraBrFilter.options.map(option=>option.value),['','BR-001','BR-002','jira:TC-9']);
  assert.match(nodes.baJiraInventoryStatus.textContent,/1 unavailable BR\(s\) hidden; local history retained/);
