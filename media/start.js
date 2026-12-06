@@ -5957,6 +5957,7 @@ function renderOverviewFitGantt(root,layout){
  const make=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;};
  const dateLabel=value=>new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(value+'T00:00:00Z'));
  const chart=make('div','atgv-fit-gantt');
+ chart.tabIndex=0;chart.setAttribute('role','region');chart.setAttribute('aria-label','Project schedule, scroll to view additional work items');
  const header=make('div','atgv-fit-gantt-row atgv-fit-gantt-header');
  header.append(make('div','atgv-fit-gantt-name','Role / work item'));
  const axis=make('div','atgv-fit-gantt-axis');
@@ -5965,6 +5966,7 @@ function renderOverviewFitGantt(root,layout){
  const body=make('div','atgv-fit-gantt-body'),bars=new Map();
  for(const task of layout.rows){
   const row=make('div','atgv-fit-gantt-row'),name=make('div','atgv-fit-gantt-name',String(task.name||task.id||'Work item'));
+  name.title=name.textContent;
   const lane=make('div','atgv-fit-gantt-lane');
   for(const mark of layout.marks){const grid=make('span','atgv-fit-gantt-grid');grid.style.left=mark.position+'%';grid.setAttribute('aria-hidden','true');lane.append(grid);}
   if(layout.today!==null){const now=make('span','atgv-fit-gantt-today');now.style.left=layout.today+'%';now.title='Today';now.setAttribute('aria-hidden','true');lane.append(now);}

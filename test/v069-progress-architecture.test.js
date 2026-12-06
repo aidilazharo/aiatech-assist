@@ -57,3 +57,13 @@ test('BA workflow hides future sections until prerequisites and groups saved ans
  assert.match(ui,/node\.classList\.toggle\('current',!idleMilestones&&step\.key===displayed/);
  assert.match(ui,/renderBAButtons\(\);/);
 });
+
+test('Overview Gantt limits the viewport to five rows with sticky dates and keeps every task',()=>{
+ const shared=fs.readFileSync(path.join(dir,'media','atgv-consistency.css'),'utf8');
+ assert.match(shared,/max-height:calc\(var\(--gantt-header-height\) \+ 5 \* var\(--gantt-row-height\)\);overflow-y:auto;overflow-x:hidden/);
+ assert.match(shared,/\.atgv-fit-gantt-row\{[^}]*height:var\(--gantt-row-height\)/);
+ assert.match(shared,/\.atgv-fit-gantt-header\{position:sticky;top:0;z-index:5/);
+ assert.match(ui,/chart\.tabIndex=0;chart\.setAttribute\('role','region'\)/);
+ assert.match(ui,/for\(const task of layout\.rows\)/);
+ assert.match(ui,/name\.title=name\.textContent/);
+});
