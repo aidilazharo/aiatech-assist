@@ -1101,7 +1101,11 @@ def advance_weekday(source, before_increment):
     if not candidates:
         for tag in tags:
             if not re.fullmatch(re.escape(base)+r'-package-build\.\d+',tag): continue
-            candidate_row=release_details(EXT,tag)
+            probe=capture('gh','release','view',tag,'--repo',EXT,'--json','isDraft,isPrerelease,body,assets',cwd=BASE,check=False)
+            if probe.returncode:
+                if re.search(r'(?:release not found|HTTP 404)',probe.stderr,re.I): continue
+                fail('Cannot verify previous package-only release.')
+            candidate_row=json.loads(probe.stdout)
             if candidate_row.get('isDraft') is False and candidate_row.get('isPrerelease') is False and 'ATGV shell verified source: '+tags[tag]+'.' in str(candidate_row.get('body','')) and 'no regression certification' in str(candidate_row.get('body','')):
                 candidates.append(tag)
     if not candidates: return source
@@ -1856,6 +1860,9 @@ try:
     saved_evidence=read_checkpoint(tested_marker).split()
     stable_ready=(BUILD_MODE!='package' and len(saved_evidence)==3 and ' '.join(saved_evidence[:2])==pair and saved_evidence[2] in ('full','pre-version') and not daily_full_blocked(test_day,attempt_marker,passed_marker))
     weekend_rebuild=weekend_package_due(test_now,passed_marker,weekend_marker)
+    if weekend_rebuild and not daily_full:
+        # Publish a fresh same-base weekend package even with older exact-source test evidence.
+        stable_ready=False
     if BUILD_MODE!='package' and not daily_full and not stable_ready and not weekend_rebuild and read_checkpoint(preview_marker)==pair:
         log('NO NEW CODE: package-only release already published; full regression remains scheduled.')
         completed_release=True
