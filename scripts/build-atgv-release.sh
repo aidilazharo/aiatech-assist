@@ -13,7 +13,7 @@
 # Routine same-base revisions skip full regression suites; design, package and identity checks remain mandatory.
 # Start full Extension and Library regression at 01:00 Malaysia time daily; retry until both pass.
 # Rebuild a verified same-version VSIX each weekend day after full tests pass, even on unchanged source.
-# A failed or interrupted daily attempt permits verified local packaging only until successful daily validation.
+# Publish package-verified extension prereleases before full regression; stable publication requires exact-source test evidence.
 # Advance the base only on an eligible weekday after that day's full tests pass.
 # A failed full test blocks the increment; verified issue repairs still require regression evidence.
 # Never stash or force-push.
@@ -151,7 +151,10 @@ assert tag_for('0.1.67','extension',{},'a'*40) == 'v0.1.67'
 assert tag_for('0.1.67','extension',{'v0.1.67':'a'*40},'b'*40,'A') == 'v0.1.67-build.1'
 assert tag_for('0.1.67','extension',{'v0.1.67-build.7':'b'*40},'b'*40,'A') == 'v0.1.67-build.7'
 assert tag_for('1.2.3','library',{'v1.2.3-source-build.10':'a'*40},'b'*40) == 'v1.2.3-source-build.11'
-print("Immutable release tag allocation tests: PASS")
+assert tag_for('0.1.67','preview',{'v0.1.67-build.7':'b'*40},'b'*40,'A') == 'v0.1.67-package-build.1'
+assert tag_for('0.1.67','preview',{'v0.1.67-package-build.7':'b'*40},'b'*40,'A') == 'v0.1.67-package-build.7'
+assert tag_for('0.1.67','extension',{'v0.1.67-build.7':'b'*40,'v0.1.67-package-build.8':'b'*40},'b'*40,'A',{'v0.1.67-build.7'}) == 'v0.1.67-build.8'
+print("Immutable stable and package-only prerelease tag allocation tests: PASS")
 # Verify the ordering and explicit fast path without invoking GitHub or builds.
 release_nodes = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
 gate = release_nodes['advance_weekday']
@@ -264,14 +267,14 @@ with tempfile.TemporaryDirectory() as folder:
         assert not daily_env['weekend_package_due'](due,passed,packaged)
 assert body.index("copy(published_checkpoint,BASE/'.atgv-last-published-sources')") < body.index('    post_release_issue_work(pkg, ext_source, lib_source)')
 assert 'return repair_user_issue(key, group, user_state, pkg, ext_source, lib_source)' in body
-assert 'VSIX_PRIORITY: local packaging before daily regression; optional issue investigations deferred' in body
-assert body.index('priority_output=build_extension(pkg, full_tests=False)') < body.index('save_verified_extension(pkg,ext_source,priority_output)') < body.index('        before_version_increment()')
+assert 'VSIX_PRIORITY: package-only prerelease before daily regression' in body
+assert body.index('priority_output=build_extension(pkg, full_tests=False)') < body.index('save_verified_extension(pkg,ext_source,priority_output)') < body.index('        publish_priority_preview(priority_assets,priority_revision)') < body.index('        before_version_increment()')
 assert 'TEST_ONLY_REPAIR_REJECTED' in body and 'EXISTING_TEST_EDIT_REJECTED' in body
 assert body.index('copy(attempt_checkpoint,attempt_marker)') < body.index('        before_version_increment()') < body.index('ext_source=advance_weekday(')
-assert body.index('    if daily_full_blocked(test_day,attempt_marker,passed_marker):') < body.index("    publish_verified_release(REPO,EXT,'extension'")
+assert body.index('    if not stable_ready or daily_full_blocked(test_day,attempt_marker,passed_marker):') < body.index("    publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],ext_assets+reports")
 assert body.index('ext_source=advance_weekday(') < body.index("copy(daily_checkpoint,BASE/'.atgv-last-full-test-day')")
 assert "and not weekend_rebuild and read_checkpoint(BASE/'.atgv-last-published-sources')" in body
-assert body.index("publish_verified_release(REPO,EXT,'extension'") < body.index('copy(weekend_checkpoint,weekend_marker)')
+assert body.index("    publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],ext_assets+reports") < body.index('copy(weekend_checkpoint,weekend_marker)')
 print("Calendar-day tests and weekend unchanged-source packaging gates: PASS")
 
 # Exercise the real mandatory design gate without executing Node or changing files.
@@ -1086,16 +1089,16 @@ def remote_tags(checkout):
 def release_details(repository,tag):
     return json.loads(val('gh','release','view',tag,'--repo',repository,'--json','tagName,isDraft,isPrerelease,assets,body',cwd=BASE))
 
-def next_release_tag(version,kind,tags,source,revision=''):
+def next_release_tag(version,kind,tags,source,revision='',excluded=()):
     prefix='v'+version
-    pattern=re.compile(re.escape(prefix)+(r'(?:-build\.(\d+))?' if kind=='extension' else r'-source-build\.(\d+)'))
+    pattern=re.compile(re.escape(prefix)+(r'-package-build\.(\d+)' if kind=='preview' else r'(?:-build\.(\d+))?' if kind=='extension' else r'-source-build\.(\d+)'))
     matches=[(tag,pattern.fullmatch(tag)) for tag in tags]
     matches=[(tag,m) for tag,m in matches if m]
-    exact=[tag for tag,m in matches if tags[tag]==source]
+    exact=[tag for tag,m in matches if tags[tag]==source and tag not in excluded]
     if exact: return sorted(exact)[0]
     if kind=='extension' and not revision and prefix not in tags: return prefix
     numbers=[int(m.group(1)) for tag,m in matches if m.group(1)]
-    return prefix+('-build.' if kind=='extension' else '-source-build.')+str(max(numbers+[0])+1)
+    return prefix+('-package-build.' if kind=='preview' else '-build.' if kind=='extension' else '-source-build.')+str(max(numbers+[0])+1)
 
 # Publish only a complete, tested, exact-main artifact set. Never replace a
 # published release or a conflicting tag. Draft recovery checks downloaded bytes.
@@ -1103,11 +1106,25 @@ def publish_verified_release(checkout,repository,kind,source,version,assets,revi
     require_remote(checkout,source)
     if checkout_git(checkout,'rev-parse','HEAD')!=source or checkout_git(checkout,'status','--porcelain','--untracked-files=all'): fail('Source changed before release publication.')
     tags=remote_tags(checkout)
-    tag=next_release_tag(version,kind,tags,source,revision)
+    preview=test_evidence=='package-only'
+    if preview and kind!='extension': fail('Only the extension supports package-only prereleases.')
+    tag_kind='preview' if preview else kind
     marker='ATGV shell verified source: '+source+'.'
+    notes=release_test_notes(test_evidence)
+    excluded=set()
+    tag=next_release_tag(version,tag_kind,tags,source,revision)
+    # Legacy stable package-only releases cannot stand in for a fully tested release.
+    while not preview and tag in tags:
+        probe=capture('gh','release','view',tag,'--repo',repository,'--json','isDraft,isPrerelease,body',cwd=BASE,check=False)
+        if probe.returncode: break
+        existing=json.loads(probe.stdout)
+        if existing.get('isDraft') or any(release_test_notes(mode) in str(existing.get('body','')) for mode in ('full','pre-version')): break
+        if existing.get('isPrerelease') or marker not in str(existing.get('body','')): fail('Unexpected existing stable release; manual review required.')
+        excluded.add(tag)
+        tag=next_release_tag(version,tag_kind,tags,source,revision,excluded)
     names={p.name for p in assets}
     if len(names)!=len(assets) or any(not p.is_file() or p.is_symlink() or not p.stat().st_size for p in assets): fail('Incomplete verified release assets.')
-    title=('ATGV v' if kind=='extension' else 'SDLC Library v')+version+('.'+revision if revision else '')
+    title=('ATGV v' if kind=='extension' else 'SDLC Library v')+version+('.'+revision if revision else '')+(' — package-only preview' if preview else '')
     if tag in tags:
         if tags[tag]!=source: fail('Release tag conflicts with tested source.')
         # Existing legacy releases for the exact source need no replacement.
@@ -1116,7 +1133,7 @@ def publish_verified_release(checkout,repository,kind,source,version,assets,revi
             row=json.loads(response.stdout)
             present={a.get('name') for a in row.get('assets',[]) if a.get('size',0)>0}
             if not row.get('isDraft'):
-                if names<=present and not row.get('isPrerelease'):
+                if names<=present and row.get('isPrerelease') is preview and marker in str(row.get('body','')) and (notes in str(row.get('body','')) or (not preview and any(release_test_notes(mode) in str(row.get('body','')) for mode in ('full','pre-version')))):
                     log('Already published: '+repository+' '+tag);return tag
                 fail('Existing published release is incomplete; manual reconciliation required.')
             if marker not in str(row.get('body','')) or not present<=names: fail('Existing draft release does not match this shell publication.')
@@ -1130,10 +1147,9 @@ def publish_verified_release(checkout,repository,kind,source,version,assets,revi
         if remote_tags(checkout).get(tag)!=source: fail('Remote release tag verification failed.')
         row=None
     if row is None:
-        notes = release_test_notes(test_evidence)
-        must('gh','release','create',tag,'--repo',repository,'--verify-tag','--target',source,'--title',title,'--notes',marker+' '+notes,'--draft',cwd=BASE)
+        must('gh','release','create',tag,'--repo',repository,'--verify-tag','--target',source,'--title',title,'--notes',marker+' '+notes,'--draft',*(['--prerelease','--latest=false'] if preview else []),cwd=BASE)
         row=release_details(repository,tag)
-    if not row.get('isDraft') or marker not in str(row.get('body','')): fail('Verified draft release required.')
+    if not row.get('isDraft') or marker not in str(row.get('body','')) or notes not in str(row.get('body','')) or row.get('isPrerelease') is not preview: fail('Verified draft release with matching test evidence required.')
     present={a.get('name') for a in row.get('assets',[])}
     if not present<=names: fail('Unexpected draft assets.')
     # A repeated build may have a different build timestamp; never overwrite
@@ -1146,10 +1162,10 @@ def publish_verified_release(checkout,repository,kind,source,version,assets,revi
             must('gh','release','download',tag,'--repo',repository,'--pattern',asset.name,'--dir',folder,cwd=BASE)
             if sha(Path(folder)/asset.name)!=sha(asset): fail('Remote draft asset SHA-256 mismatch; manual reconciliation required: '+asset.name)
     require_remote(checkout,source)
-    must('gh','release','edit',tag,'--repo',repository,'--draft=false','--prerelease=false','--latest',cwd=BASE)
+    must('gh','release','edit',tag,'--repo',repository,'--draft=false', '--prerelease=true' if preview else '--prerelease=false','--latest=false' if preview else '--latest',cwd=BASE)
     final=release_details(repository,tag)
-    if final.get('isDraft') or final.get('isPrerelease') or marker not in str(final.get('body','')) or not names<={a.get('name') for a in final.get('assets',[]) if a.get('size',0)>0}: fail('Published release verification failed.')
-    log('Published verified release: https://github.com/'+repository+'/releases/tag/'+tag)
+    if final.get('isDraft') or final.get('isPrerelease') is not preview or marker not in str(final.get('body','')) or notes not in str(final.get('body','')) or not names<={a.get('name') for a in final.get('assets',[]) if a.get('size',0)>0}: fail('Published release verification failed.')
+    log(('Published verified package-only prerelease: ' if preview else 'Published verified stable release: ')+'https://github.com/'+repository+'/releases/tag/'+tag)
     return tag
 
 # Check that the verified revision still matches remote main.
@@ -1218,7 +1234,7 @@ def release_test_notes(mode):
     if mode == 'full':
         return 'Regression suite and package verification passed.'
     if mode == 'package-only':
-        return 'Package verification passed. Full regression suite was skipped for this packaging-only run.'
+        return 'Package verification passed. Full regression suite was skipped for this packaging-only artifact; daily validation is separate. Not a stable release.'
     raise ValueError('Unknown release test evidence')
 
 # Install the build tooling and check the current source diff.
@@ -1475,6 +1491,8 @@ def official_release():
         if not isinstance(tag, str) or not re.fullmatch(r'v\d+\.\d+\.\d+(?:-build\.\d+)?', tag):
             return None
         if data.get('isDraft') is not False or data.get('isPrerelease') is not False:
+            return None
+        if not any(release_test_notes(mode) in str(data.get('body','')) for mode in ('full','pre-version')):
             return None
         version = tag[1:].split('-')[0]
         assets = {a.get('name') for a in data.get('assets', []) if isinstance(a, dict) and type(a.get('size')) is int and a['size'] > 0}
@@ -1759,16 +1777,16 @@ try:
     attempt_marker=BASE/'.atgv-last-full-test-attempt-day'
     passed_marker=BASE/'.atgv-last-full-test-day'
     weekend_marker=BASE/'.atgv-last-weekend-vsix-day'
-    local_marker=BASE/'.atgv-last-held-local-sources'
+    preview_marker=BASE/'.atgv-last-preview-sources'
+    tested_marker=BASE/'.atgv-last-tested-sources'
     daily_full=daily_full_due(BUILD_MODE,test_now,passed_marker)
-    local_pair=test_day+' '+ext_source+' '+lib_source
-    if BUILD_MODE!='package' and not daily_full and daily_full_blocked(test_day,attempt_marker,passed_marker) and read_checkpoint(local_marker)==local_pair:
-        local_dir=REPO/'release'/'local'
-        local_files=[local_dir/name for name in ('atgv-aiatech-assist-'+pkg['version']+'.vsix','ATGV-AIATECH-Assist-v'+pkg['version']+'-Source.zip','vsix.sha256','source.sha256')]
-        if not local_dir.is_symlink() and all(p.is_file() and not p.is_symlink() and p.stat().st_size>0 for p in local_files):
-            log('DAILY_TEST_HOLD: local VSIX already generated; publication held until successful daily validation.')
-            completed_release=True
-            sys.exit(0)
+    pair=ext_source+' '+lib_source
+    saved_evidence=read_checkpoint(tested_marker).split()
+    stable_ready=(BUILD_MODE!='package' and len(saved_evidence)==3 and ' '.join(saved_evidence[:2])==pair and saved_evidence[2] in ('full','pre-version') and not daily_full_blocked(test_day,attempt_marker,passed_marker))
+    if BUILD_MODE!='package' and not daily_full and not stable_ready and read_checkpoint(preview_marker)==pair:
+        log('NO NEW CODE: package-only prerelease already published; full regression remains scheduled.')
+        completed_release=True
+        sys.exit(0)
     clean_generated()
     failure_phase='design'
     try:
@@ -1780,11 +1798,21 @@ try:
         sys.exit(75 if repaired else 1)
     # Determine the daily gate before optional issue work so queued repairs
     # cannot starve the scheduled calendar-day regression run.
-    log('VSIX_PRIORITY: local packaging before daily regression; optional issue investigations deferred until verified release publication.')
+    log('VSIX_PRIORITY: package-only prerelease before daily regression; optional issue investigations deferred until stable publication.')
     # The daily test schedule is independent of version changes or weekends.
     before_source=ext_source
     lib_result=None
     priority_output=None
+    def publish_priority_preview(assets,revision):
+        global failure_repository,failure_phase
+        failure_repository=EXT
+        failure_phase='publish'
+        reports=tuple(REPO/'dist'/name for name in ('vsix-size-report.json','vsix-size-report.md'))
+        if not all(p.is_file() and p.stat().st_size>0 for p in reports): fail('Missing verified VSIX size reports.')
+        publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],assets+reports,revision,test_evidence='package-only')
+        checkpoint=RUN/'preview-sources'
+        checkpoint.write_text(ext_source+' '+lib_source+'\n',encoding='utf-8')
+        copy(checkpoint,preview_marker)
     def before_version_increment():
         global lib_result,failure_repository,failure_phase
         failure_repository=EXT
@@ -1820,8 +1848,8 @@ try:
         attempt_checkpoint.write_text(test_day+'\n',encoding='utf-8')
         copy(attempt_checkpoint,attempt_marker)
         log('DAILY_FULL_TEST_ATTEMPT_RECORDED: '+test_day)
-        # Save a verified same-base local VSIX before the full suites. This is
-        # not a published release or a full-regression success checkpoint.
+        # Save and publish the verified same-base preview before full suites.
+        # The preview never becomes latest stable or a test-success checkpoint.
         failure_repository=EXT
         failure_phase='build'
         try:
@@ -1831,17 +1859,24 @@ try:
             repaired=repair_once(REPO,EXT,ext_source,pkg,failure=e)
             sys.exit(75 if repaired else 1)
         failure_phase='package'
-        save_verified_extension(pkg,ext_source,priority_output)
-        log('VSIX_PRIORITY: verified local VSIX saved before full regression; publication held.')
+        priority_assets,priority_revision=save_verified_extension(pkg,ext_source,priority_output)
+        publish_priority_preview(priority_assets,priority_revision)
+        log('VSIX_PRIORITY: verified package-only prerelease published before full regression.')
         before_version_increment()
         # Already tested this exact pair in this session. No duplicate suite
         # when the weekday version gate calls its pre-increment callback.
         ext_source=advance_weekday(ext_source,lambda: None)
+        tested_checkpoint=RUN/'tested-sources'
+        stable_evidence='pre-version' if ext_source!=before_source else 'full'
+        tested_checkpoint.write_text(ext_source+' '+lib_source+' '+stable_evidence+'\n',encoding='utf-8')
+        copy(tested_checkpoint,tested_marker)
+        stable_ready=True
         daily_checkpoint=RUN/'full-test-day'
         daily_checkpoint.write_text(test_day+'\n',encoding='utf-8')
         copy(daily_checkpoint,BASE/'.atgv-last-full-test-day')
         log('DAILY_FULL_TEST_COMPLETE: '+test_day)
     else:
+        stable_evidence=saved_evidence[2] if stable_ready else None
         log('SKIP_FULL_TESTS: package-only, before 01:00 Malaysia time, or daily full tests already passed.')
     version_advanced=ext_source!=before_source
     # A successful Saturday/Sunday suite requires one fresh verified local VSIX,
@@ -1873,12 +1908,9 @@ try:
     failure_phase='package'
     ext_assets,revision=save_verified_extension(pkg, ext_source, output)
     log('VSIX_PRIORITY: verified extension artifacts saved locally.')
-    if daily_full_blocked(test_day,attempt_marker,passed_marker):
-        # Do not represent a failed/interrupted full suite as a passing release.
-        held_checkpoint=RUN/'held-local-sources'
-        held_checkpoint.write_text(test_day+' '+ext_source+' '+lib_source+'\n',encoding='utf-8')
-        copy(held_checkpoint,local_marker)
-        log('DAILY_TEST_HOLD: VSIX saved locally; official publication deferred until daily tests pass.')
+    if not stable_ready or daily_full_blocked(test_day,attempt_marker,passed_marker):
+        publish_priority_preview(ext_assets,revision)
+        log('PACKAGE_ONLY_COMPLETE: verified prerelease available; stable publication and issue closure await exact-source full regression.')
         completed_release=True
         sys.exit(0)
     if lib_result is None:
@@ -1902,13 +1934,13 @@ try:
     reports=tuple(REPO/'dist'/name for name in ('vsix-size-report.json','vsix-size-report.md'))
     if not all(p.is_file() and p.stat().st_size>0 for p in reports): fail('Missing verified VSIX size reports.')
     failure_phase='publish'
-    publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],ext_assets+reports,revision,test_evidence='pre-version' if version_advanced else 'full' if daily_full else 'package-only')
+    publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],ext_assets+reports,revision,test_evidence=stable_evidence)
     failure_repository=LIB
-    publish_verified_release(LIB_REPO,LIB,'library',lib_source,lib_result[0],lib_assets,test_evidence='full' if daily_full else 'package-only')
+    publish_verified_release(LIB_REPO,LIB,'library',lib_source,lib_result[0],lib_assets,test_evidence='full')
     failure_repository=EXT
     failure_phase='finalize'
     clean_legacy_packages()
-    log('SUCCESS: both packages verified and GitHub releases published by shell script. Test mode: '+('full before version increment' if version_advanced else 'full; base version unchanged' if daily_full else 'package-only; regression suites skipped'))
+    log('SUCCESS: both stable packages verified and GitHub releases published. Test evidence: '+stable_evidence)
     if REPAIR_STATE.is_file() and not REPAIR_STATE.is_symlink(): REPAIR_STATE.unlink()
     # Durable no-change gate: only write after both releases have been published.
     published_checkpoint=RUN/'published-sources'
