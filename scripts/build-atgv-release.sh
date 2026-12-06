@@ -270,6 +270,9 @@ assert 'return repair_user_issue(key, group, user_state, pkg, ext_source, lib_so
 assert 'VSIX_PRIORITY: package-only prerelease before daily regression' in body
 assert body.index('priority_output=build_extension(pkg, full_tests=False)') < body.index('save_verified_extension(pkg,ext_source,priority_output)') < body.index('        publish_priority_preview(priority_assets,priority_revision)') < body.index('        before_version_increment()')
 assert 'TEST_ONLY_REPAIR_REJECTED' in body and 'EXISTING_TEST_EDIT_REJECTED' in body
+assert body.index("build_cmd('npm','run','test:security'") < body.index("publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],assets+reports")
+assert "'--prerelease=true' if preview else '--prerelease=false'" in body
+assert "'--latest=false' if preview else '--latest'" in body
 assert body.index('copy(attempt_checkpoint,attempt_marker)') < body.index('        before_version_increment()') < body.index('ext_source=advance_weekday(')
 assert body.index('    if not stable_ready or daily_full_blocked(test_day,attempt_marker,passed_marker):') < body.index("    publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],ext_assets+reports")
 assert body.index('ext_source=advance_weekday(') < body.index("copy(daily_checkpoint,BASE/'.atgv-last-full-test-day')")
@@ -1234,7 +1237,7 @@ def release_test_notes(mode):
     if mode == 'full':
         return 'Regression suite and package verification passed.'
     if mode == 'package-only':
-        return 'Package verification passed. Full regression suite was skipped for this packaging-only artifact; daily validation is separate. Not a stable release.'
+        return 'Package and Security & Integrity checks passed. Full regression suite was skipped for this packaging-only artifact; daily validation is separate. Not a stable release.'
     raise ValueError('Unknown release test evidence')
 
 # Install the build tooling and check the current source diff.
@@ -1806,6 +1809,20 @@ try:
     def publish_priority_preview(assets,revision):
         global failure_repository,failure_phase
         failure_repository=EXT
+        # Security & Integrity is a mandatory gate for downloadable previews.
+        # Other daily regression groups do not gate preview publication.
+        failure_phase='test'
+        tmp=logfile('preview-security.log')
+        try:
+            try:
+                build_cmd('npm','run','test:security',timeout=TEST_TIMEOUT,env=dict(ENV,TMPDIR=str(RUN),ATGV_TEST_FAIL_FAST='1',ATGV_TEST_LOG_DIR=str(RUN),ATGV_TEST_LOG_PREFIX=tmp.stem))
+            finally:
+                merge_test_logs(tmp)
+        except BuildFailure as e:
+            log('PREVIEW_SECURITY_TEST_FAILED: '+str(e))
+            repaired=repair_once(REPO,EXT,ext_source,pkg,failure=e)
+            sys.exit(75 if repaired else 1)
+        log('PREVIEW_SECURITY_TEST_PASSED: Security & Integrity group.')
         failure_phase='publish'
         reports=tuple(REPO/'dist'/name for name in ('vsix-size-report.json','vsix-size-report.md'))
         if not all(p.is_file() and p.stat().st_size>0 for p in reports): fail('Missing verified VSIX size reports.')
@@ -1884,7 +1901,7 @@ try:
     weekend_rebuild=weekend_package_due(test_now,passed_marker,weekend_marker)
     if weekend_rebuild:
         log('WEEKEND_VSIX_REQUIRED: same-base VSIX rebuild after daily tests | '+test_day)
-    if BUILD_MODE!='package' and not weekend_rebuild and read_checkpoint(BASE/'.atgv-last-published-sources')==ext_source+' '+lib_source:
+    if BUILD_MODE!='package' and not daily_full and not weekend_rebuild and read_checkpoint(BASE/'.atgv-last-published-sources')==ext_source+' '+lib_source:
         log('NO NEW CODE: daily test status checked; both source revisions already published.')
         completed_release=True
         sys.exit(0)
