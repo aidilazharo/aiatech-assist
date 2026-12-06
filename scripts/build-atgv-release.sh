@@ -416,7 +416,9 @@ import zipfile
 EXT = 'aidilazharo/aiatech-assist'
 LIB = 'aidilazharo/tech-stacks-skills'
 BUILD_MODE = os.environ.get('ATGV_BUILD_MODE', 'auto')
+IDLE_ISSUES_ONLY = os.environ.get('ATGV_IDLE_ISSUES_ONLY','0') == '1'
 if BUILD_MODE not in ('auto','full','package'): sys.exit('Invalid ATGV_BUILD_MODE.')
+if IDLE_ISSUES_ONLY and BUILD_MODE != 'auto': sys.exit('Idle issue mode cannot build or increment versions.')
 if BUILD_MODE == 'package': os.environ['ATGV_USER_ISSUES'] = '0'
 BASE = Path(sys.argv[1]).resolve().parent
 REPO_INPUT = Path(sys.argv[2]).expanduser() if len(sys.argv) > 2 else BASE / 'aiatech-assist'
@@ -1973,6 +1975,22 @@ try:
     tested_marker=BASE/'.atgv-last-tested-sources'
     daily_full=daily_full_due(BUILD_MODE,test_now,passed_marker)
     pair=ext_source+' '+lib_source
+    if IDLE_ISSUES_ONLY:
+        # The central launcher invokes this only after all managed projects
+        # and the ordinary release pipeline reported a quiet cycle.
+        # Fail closed if a source or publication changed in the meantime.
+        failure_phase='idle-issues'
+        if seconds_until_test_cutoff()<=3 or daily_full or read_checkpoint(passed_marker)!=test_day:
+            log('IDLE_USER_ISSUES_DEFERRED: daily regression or nightly window takes priority.')
+        elif read_checkpoint(BASE/'.atgv-last-published-sources')!=pair:
+            log('IDLE_USER_ISSUES_DEFERRED: exact-source stable publication required.')
+        elif latest_release_valid(REPO,EXT,'extension',ext_source,pkg['version'],stable=True) and latest_release_valid(LIB_REPO,LIB,'library',lib_source,(LIB_REPO/'VERSION').read_text().strip(),stable=True):
+            log('IDLE_USER_ISSUES: verified current stable releases; investigating approved reports only.')
+            post_release_issue_work(pkg,ext_source,lib_source)
+        else:
+            log('IDLE_USER_ISSUES_DEFERRED: release verification unavailable.')
+        completed_release=True
+        sys.exit(0)
     saved_evidence=read_checkpoint(tested_marker).split()
     stable_ready=(BUILD_MODE!='package' and len(saved_evidence)==3 and ' '.join(saved_evidence[:2])==pair and saved_evidence[2] in ('full','pre-version') and not daily_full_blocked(test_day,attempt_marker,passed_marker))
     weekend_rebuild=weekend_package_due(test_now,passed_marker,weekend_marker)
