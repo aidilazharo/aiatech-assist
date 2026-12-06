@@ -60,3 +60,9 @@ test('shared workflow and BR picker chrome has a single CSS owner',()=>{
   assert.ok(shared.includes('var('+token+')'),token);
  }
 });
+
+test('ATGV webview text uses Verdana from the canonical font token',()=>{
+ assert.equal(tokens.theme.fontFamily,'Verdana');
+ assert.match(theme,/--atgv-ui-font: Verdana;/);
+ assert.match(shared,/:root, body, body :where\(\*\):not\(:where\(\.codicon[^\n]+\)\)\s*\{\s*font-family:var\(--atgv-ui-font\)!important;/);
+});
