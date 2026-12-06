@@ -668,7 +668,7 @@ function html(webview,{resumeLibrary=false}={}){
       </div>
       <p id="baJiraInventoryStatus" class="muted" role="status" aria-live="polite">Open Business Analyst My Work to load Jira project items.</p>
       <div id="baJiraInventoryTable" aria-label="All Jira project issues"></div><div id="baJiraHierarchy" class="ba-jira-hierarchy hidden" aria-label="Jira issue hierarchy"></div>
-      <p class="ba-jira-inventory-note muted">Rows requiring BR or Jira review appear first in red. Jira-only rows lack local BR evidence.</p>
+      <p class="ba-jira-inventory-note muted">Successfully retrieved Jira rows use normal text. Actual mapping or order problems appear first in red. Jira-only is informational.</p>
     </section>
     </section>
     <div id="baRequirementModal" class="modal-overlay hidden" aria-hidden="true"><div class="modal-card ba-requirement-modal-card" role="dialog" aria-modal="true" aria-labelledby="baRequirementModalTitle">
