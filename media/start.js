@@ -10971,7 +10971,37 @@ function requestStartupReadiness(){
  startupScanPercent(0,'Loading prerequisite results…');
  $('startupRefresh').disabled=true;
  renderStartupScanPlaceholders();
- send('startupReadiness');
+ armStartupReadinessWatchdog(false);
+ try{send('startupReadiness');}catch(error){console.warn('ATGV prerequisite request failed:',error);}
+}
+function clearStartupReadinessWatchdog(){
+ if(typeof window!=='undefined'&&requestStartupReadiness.timer!=null)window.clearTimeout(requestStartupReadiness.timer);
+ requestStartupReadiness.timer=null;
+}
+function armStartupReadinessWatchdog(acknowledged,retried=false,force=false){
+ clearStartupReadinessWatchdog();
+ if(typeof window==='undefined'||typeof window.setTimeout!=='function')return;
+ requestStartupReadiness.timer=window.setTimeout(()=>{
+  requestStartupReadiness.timer=null;
+  if(startupScanComplete)return;
+  if(!acknowledged&&!retried){
+   startupScanPercent(0,'Retrying prerequisite scan…');
+   armStartupReadinessWatchdog(false,true,force);
+   // Join an in-flight scan; preserve the user's explicit Rerun intent.
+   try{send('startupReadiness',force?{force:true}:{});}catch(error){console.warn('ATGV prerequisite retry failed:',error);}
+   return;
+  }
+  startupReadinessFailed(acknowledged?'No prerequisite scan progress for 120 seconds. Select Rerun to retry.':'Extension host did not respond to the prerequisite scan. Select Rerun to retry or reload VS Code.');
+ },acknowledged?120000:10000);
+}
+function startupReadinessFailed(message){
+ clearStartupReadinessWatchdog();
+ $('startupRefresh').disabled=false;
+ startupScanComplete=true;startupScanPercent(100,'Prerequisite scan failed.');startupStackData=null;
+ $('startupToolMessage').textContent=message;
+ renderStartupCopilotReadiness({unknown:true});
+ setStartupInstallFeedback(message+' Download Unified Error Log for details.','error');
+ renderStartupPage();
 }
 function requestStartupProceed(){
  // Manual entry only: saved credentials must never auto-submit or auto-open a project.
@@ -11217,7 +11247,8 @@ $('startupRefresh').addEventListener('click',()=>{
  startupScanComplete=false;updateStartupIssueSummary();
  startupScanPercent(0,'Rerunning local computer prerequisites…');
  $('startupToolMessage').textContent='Rerunning local computer prerequisites…';
- $('startupRefresh').disabled=true;renderStartupPage();send('startupReadiness',{force:true});
+ $('startupRefresh').disabled=true;renderStartupPage();armStartupReadinessWatchdog(false,false,true);
+ try{send('startupReadiness',{force:true});}catch(error){console.warn('ATGV prerequisite rerun failed:',error);}
 });
 $('startupConnectionLogPanel').addEventListener('toggle',()=>{
  if($('startupConnectionLogPanel').open){
@@ -11272,17 +11303,21 @@ window.addEventListener('message',event=>{
  }
  if(message.type==='state'&&message.startupSetup)renderStartupConfig(message.startupSetup);
  if(message.type==='startupReadinessProgress'){
-  startupScanPercent(message.percent,message.message);
+  if(!startupScanComplete){armStartupReadinessWatchdog(true);startupScanPercent(message.percent,message.message);}
  }
  if(message.type==='startupStackProgress')updateStartupStackProgress(message);
  if(message.type==='startupPermissionProgress'&&message.check?.id){startupPermissionProgress.set(message.check.id,message.check);renderStartupPermissionRows([...startupPermissionProgress.values()]);}
  if(message.type==='startupPermissionsResult')renderStartupPermissions(message.value);
  if(message.type==='startupReadinessResult'){
+  clearStartupReadinessWatchdog();
+  // A response arriving after a local watchdog failure is still usable.
+  if(message.cached===true&&!message.error&&Array.isArray(message.value?.stacks)&&startupScanComplete&&!startupStackData)startupScanComplete=false;
   if(message.cached===true&&!message.error&&Array.isArray(message.value?.stacks)){replayCachedStartupReadiness(message.value);return;}
   // Fresh results (including a manual rerun) retain their real scan progress.
   $('startupRefresh').disabled=false;
-  if(message.error){startupScanComplete=true;startupScanPercent(100,'Prerequisite scan failed.');startupStackData=null;$('startupToolMessage').textContent=message.error;renderStartupCopilotReadiness({unknown:true});setStartupInstallFeedback('Prerequisite scan failed. Download Unified Error Log for details.','error');renderStartupPage();}
-  else renderStartupStackReadiness(message.value);
+  if(message.error)startupReadinessFailed(message.error);
+  else if(Array.isArray(message.value?.stacks))renderStartupStackReadiness(message.value);
+  else startupReadinessFailed('Extension host returned an invalid prerequisite result.');
  }
  if(message.type==='startupCopilotSetup')setStartupCopilotStatus(message.status,message.message||'Copilot SDK setup finished.');
  if(message.type==='startupModuleProgress'){
@@ -11385,6 +11420,12 @@ window.addEventListener('message',event=>{
    $('startupConnectionMessage').className='test-status error';
   }
  }
+});
+
+// The controller is ready to receive progress now. Do not wait for CSS,
+// the window load event, saved connection fields or dashboard hydration.
+queueMicrotask(()=>{
+ if(startupSetupRequired&&startupPage===0&&!workspaceOpened&&!gateBusy)requestStartupReadiness();
 });
 
 let activePrerequisiteRequest=null,prerequisitePriorFocus=null;

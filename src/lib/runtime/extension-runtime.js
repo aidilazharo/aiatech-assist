@@ -8881,6 +8881,13 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         try{
           // A saved scan is a historical display snapshot, not a new authorization proof.
           let pending=startupReadinessPending.get(scope);
+          // A retry/reopened webview subscribes to the current scan instead of
+          // invalidating the progress callbacks of the original request.
+          const current=()=> (pending?.scan??scan)===startupReadinessSequence;
+          const emitProgress=progress=>{
+            if(pending)pending.latestProgress=progress;
+            if(current())return dashboard?.webview.postMessage({type:'startupReadinessProgress',...progress});
+          };
           const cached=state.get(cacheKey);
           if(!pending&&msg.force!==true&&cached?.scope===scope&&(cached.error||Array.isArray(cached.value?.stacks))){
             if(scan!==startupReadinessSequence)break;
@@ -8890,18 +8897,18 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           }
           if(!pending){
           pending=(async()=>{
-          await dashboard?.webview.postMessage({type:'startupReadinessProgress',percent:0,completed:0,total:Object.keys(startupReadiness.TOOLS).length+1,message:'Checking technology stack prerequisites and project modules…'});
+          await emitProgress({percent:0,completed:0,total:Object.keys(startupReadiness.TOOLS).length+1,message:'Checking technology stack prerequisites and project modules…'});
           let projectPath='',workspaceWritable;
           try{const id=context.workspaceState.get('atgvAssist.activeProject','');if(id&&registry)projectPath=path.dirname(registry.fileFor(id));}catch{}
           const workspaceFolders=vscode.workspace.workspaceFolders||[];
           const additionalWorkspacePaths=workspaceFolders.map(folder=>folder.uri.fsPath).filter(folder=>folder&&folder!==workspacePath);
           try{const states=workspaceFolders.map(folder=>vscode.workspace.fs.isWritableFileSystem?.(folder.uri.scheme));workspaceWritable=states.includes(false)?false:states.includes(true)?true:undefined;}catch{}
           const permissions=startupPermissions.check({workspacePath,additionalWorkspacePaths,projectPath,extensionPath:context.extensionUri.fsPath,storagePath:context.globalStorageUri.fsPath,
-           trusted:vscode.workspace.isTrusted,workspaceWritable,onProgress:check=>scan===startupReadinessSequence?dashboard?.webview.postMessage({type:'startupPermissionProgress',check}):undefined})
-           .then(async result=>{if(scan===startupReadinessSequence){await dashboard?.webview.postMessage({type:'startupPermissionsResult',value:result});}return result;})
-           .catch(async error=>{const result={ok:false,checks:[{id:'permissions',label:'Permission checks',ok:false,detail:String(error.message||error)}]};if(scan===startupReadinessSequence){await dashboard?.webview.postMessage({type:'startupPermissionsResult',value:result});}return result;});
-          const result=await startupReadiness.check({onProgress:progress=>scan===startupReadinessSequence?dashboard?.webview.postMessage({type:'startupReadinessProgress',...progress}):undefined,
-           onStackProgress:progress=>scan===startupReadinessSequence?dashboard?.webview.postMessage({type:'startupStackProgress',...progress}):undefined,loadCatalog:startupStackCatalog});
+           trusted:vscode.workspace.isTrusted,workspaceWritable,onProgress:check=>current()?dashboard?.webview.postMessage({type:'startupPermissionProgress',check}):undefined})
+           .then(async result=>{if(current()){await dashboard?.webview.postMessage({type:'startupPermissionsResult',value:result});}return result;})
+           .catch(async error=>{const result={ok:false,checks:[{id:'permissions',label:'Permission checks',ok:false,detail:String(error.message||error)}]};if(current()){await dashboard?.webview.postMessage({type:'startupPermissionsResult',value:result});}return result;});
+          const result=await startupReadiness.check({onProgress:emitProgress,
+           onStackProgress:progress=>current()?dashboard?.webview.postMessage({type:'startupStackProgress',...progress}):undefined,loadCatalog:startupStackCatalog});
           const permissionResult=await permissions;
           if(workspace){
             const verified=permissionResult.ok&&result.catalog?.available===true&&result.stacks.some(stack=>stack.ready);
@@ -8919,8 +8926,12 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             try{await state.update(cacheKey,snapshot);}catch{}
             return snapshot;
           });
+          pending.scan=scan;
           startupReadinessPending.set(scope,pending);
           void pending.finally(()=>{if(startupReadinessPending.get(scope)===pending)startupReadinessPending.delete(scope);});
+          }else{
+            pending.scan=scan;
+            await emitProgress(pending.latestProgress||{percent:0,completed:0,total:Object.keys(startupReadiness.TOOLS).length+1,message:'Prerequisite scan already running…'});
           }
           const snapshot=await pending;
           if(scan!==startupReadinessSequence)break;

@@ -85,7 +85,7 @@ async function findTrustedWindowsTool(name,{runner=run,env=process.env,fsApi=fs}
  }
  return null;
 }
-async function check({runner=run,platform=process.platform,env=process.env,fsApi=fs,onProgress=()=>{},onStackProgress=()=>{},loadCatalog=null,toolIds=null}={}){
+async function check({runner=run,platform=process.platform,env=process.env,fsApi=fs,onProgress=()=>{},onStackProgress=()=>{},loadCatalog=null,toolIds=null,catalogTimeoutMs=60000}={}){
  const names=Array.isArray(toolIds)?[...new Set(toolIds.filter(id=>Object.hasOwn(TOOLS,id)))]:[...new Set(STACKS.flatMap(s=>[...s.required,...s.optional]))];
  const total=names.length+(typeof loadCatalog==='function'?1:0);
  let completed=0;
@@ -110,9 +110,14 @@ async function check({runner=run,platform=process.platform,env=process.env,fsApi
   return [name,item];
  };
  const catalogPromise=typeof loadCatalog==='function'?(async()=>{
-  try{const found=await loadCatalog();if(!found||!Array.isArray(found.stacks))throw Error('Library stack inventory unavailable.');
+  let timer;
+  try{
+   const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('SDLC Library inventory timed out. Local prerequisite checks are still available.')),catalogTimeoutMs);});
+   const found=await Promise.race([Promise.resolve().then(loadCatalog),deadline]);
+   if(!found||!Array.isArray(found.stacks))throw Error('Library stack inventory unavailable.');
    await resultWithProgress('SDLC Library',null);return {available:true,source:String(found.source||'SDLC Library'),version:String(found.version||''),stacks:found.stacks};
   }catch(error){await resultWithProgress('SDLC Library',null);return {available:false,error:String(error?.message||error).slice(0,300),stacks:[]};}
+  finally{clearTimeout(timer);}
  })():null;
  const results=await Promise.all(names.map(async name=>{
   const item=TOOLS[name];try{
