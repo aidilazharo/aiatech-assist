@@ -3,8 +3,8 @@
   "kind": "atgv-active-implementation-backlog",
   "scope": "extension",
   "baseline": "dde45b08ac21a690f3d9ebf6a8fb569373535615",
-  "updated": "2026-12-04",
-  "purpose": "Single active source-only list of remaining implementation and verification tasks. Historical documents are evidence, not competing task queues.",
+  "updated": "2026-12-07",
+  "purpose": "Single source-only backlog document: tasks is the remaining implementation/audit queue; verificationTasks holds source-audited implemented work awaiting mandatory acceptance. Both queues are active until acceptance closure.",
   "priorityDefinitions": {
     "P0": "Release, security, data-integrity or core workflow blocker",
     "P1": "High-priority integration and usability",
@@ -19,6 +19,7 @@
     "blocked"
   ],
   "executionPolicy": [
+    "2026-12-07 owner-directed implementation audit: move source-audited implementation-complete tasks from tasks to verificationTasks in this same document without claiming acceptance or deleting acceptance criteria, sources, commit tracking, or dependency references. Idle implementation agents must select only tasks, not verificationTasks. Both arrays together are the unresolved task set; a dependency on either array remains unsatisfied until qualifying acceptance closure. Remove a fully verified task from its queue and all dependent arrays in both queues in the same change. If acceptance exposes a code gap, return the affected item to tasks with a scoped repair and retain history.",
     "Read this list first on each coding cycle; refresh main and inspect actual implementation and latest CI before editing.",
     "Choose the highest-priority actionable item whose dependencies are satisfied; repair current build failures first. If blocked, record a specific blocker and proceed to the next safe task.",
     "Reuse existing code and tests; do not repeat completed implementation. Verification-pending items require evidence, not duplicate modules.",
@@ -55,7 +56,8 @@
     "2026-12-04: User-authorized closure policy is task-specific local headless VS Code acceptance only; no live UAT or production confirmation is required. Historical source notes remain evidence, not closure requirements. Local fixture tests must still enforce all actual runtime security/approval/release safeguards. Existing installer provides tooling but task-specific runner and closure integration are outstanding (HEADLESS-001). No previous item is marked complete by this policy change.",
     "2026-12-04: Added independent per-task commit tracking; backfilled 16 task-to-commit associations from inspected main-branch history and changed source filenames. These are known implementation contributions, not exhaustive latest-commit audits or verified completion. Remaining entries are unaudited (null); no existing task status or acceptance criteria changed.",
     "2026-12-04: Split implementation and verification tracking. Existing commit metadata, IDs, priority, legacy status, acceptance criteria and dependencies are retained. Initial classifications use explicit outstanding implementation work and recorded commit evidence: PERSONA-001 has implementation recorded and verification-only acceptance; HEADLESS-001 is documented as not implemented; ambiguous remaining tasks are unknown pending audit. No qualifying headless acceptance results are recorded, so all verification statuses are pending. No task closed.",
-    "2026-12-04: AIA-only dual-branch discovery, branch-specific Library selection and Git checkout support committed. Local headless acceptance and full release regression remain pending."
+    "2026-12-04: AIA-only dual-branch discovery, branch-specific Library selection and Git checkout support committed. Local headless acceptance and full release regression remain pending.",
+    "2026-12-07 source audit at 26b3a6636086a73bd7a87b1adda9bdd30f14baf0: moved BR-002, BR-003, BR-005, PERSONA-001, UI-32 into verificationTasks. Audited existing source, implementation commit evidence and relevant test definitions; no headless acceptance was executed. HEADLESS-001, UI-09, UI-26, UI-27 and UI-30 have documented partial implementation and remaining gaps. Other tasks retained without inferring completion. Dependencies remain unsatisfied until acceptance."
   ],
   "tasks": [
     {
@@ -91,8 +93,8 @@
       "priority": "P0",
       "area": "quality",
       "title": "Implement local headless VS Code task acceptance runner and closure evidence",
-      "status": "pending",
-      "implementationStatus": "not_started",
+      "status": "in_progress",
+      "implementationStatus": "partial",
       "codeCommitted": null,
       "gitHash": null,
       "commitDateTime": null,
@@ -110,7 +112,16 @@
         "scripts/install-atgv-linux.sh",
         "scripts/build-atgv-release.sh",
         ".memory/regression-testing.json"
-      ]
+      ],
+      "sourceAudit": {
+        "date": "2026-12-07",
+        "gitHash": "26b3a6636086a73bd7a87b1adda9bdd30f14baf0",
+        "classification": "partial",
+        "evidence": [
+          "scripts/server-headless.sh launches isolated actual VS Code host, verifies activation, commands and SQLite."
+        ],
+        "note": "Existing activation smoke only. Per-task assertions, closure evidence and acceptance runner are missing; do not recreate smoke harness."
+      }
     },
     {
       "id": "SQLITE-001",
@@ -229,35 +240,6 @@
       ],
       "dependsOn": [
         "BUILD-001"
-      ],
-      "sources": [
-        "src/ba-independent-cycle-workspace.js",
-        "src/ba-independent-cycle-store.js",
-        "src/ba-shared-number-ledger.js"
-      ]
-    },
-    {
-      "id": "BR-002",
-      "priority": "P0",
-      "area": "BA/Jira",
-      "title": "Verify shared numbering cutover and reservation integration",
-      "status": "verification_pending",
-      "implementationStatus": "unknown",
-      "codeCommitted": null,
-      "gitHash": null,
-      "commitDateTime": null,
-      "commitRepository": null,
-      "verificationStatus": "pending",
-      "verificationDateTime": null,
-      "verificationGitHash": null,
-      "acceptance": [
-        "Test existing administrator setup and reservation code with isolated local provider fixtures.",
-        "Verify canonical registry, historical floor, client upgrades, common space and in-flight legacy publication behavior with local scenarios.",
-        "Verify unauthorized registry creation/reset is rejected; never mutate production as a test."
-      ],
-      "dependsOn": [
-        "BUILD-001",
-        "BR-001"
       ],
       "sources": [
         "src/ba-independent-cycle-workspace.js",
@@ -438,61 +420,6 @@
       ]
     },
     {
-      "id": "BR-003",
-      "priority": "P0",
-      "area": "BA/Jira",
-      "title": "Connect persistent journal to actual independent Jira writes",
-      "status": "pending",
-      "implementationStatus": "unknown",
-      "codeCommitted": null,
-      "gitHash": null,
-      "commitDateTime": null,
-      "commitRepository": null,
-      "verificationStatus": "pending",
-      "verificationDateTime": null,
-      "verificationGitHash": null,
-      "acceptance": [
-        "Bind current approval, numeric reservations, exact fields/types and verified user/project.",
-        "Persist and verify each attempt before remote mutation; verify remote issue and record result before advancing."
-      ],
-      "dependsOn": [
-        "BR-002"
-      ],
-      "sources": [
-        "src/ba-independent-cycle-workspace.js",
-        "src/ba-independent-cycle-store.js",
-        "src/ba-shared-number-ledger.js"
-      ]
-    },
-    {
-      "id": "BR-005",
-      "priority": "P0",
-      "area": "BA/Jira",
-      "title": "Recover partial or ambiguous Jira publication",
-      "status": "pending",
-      "implementationStatus": "unknown",
-      "codeCommitted": null,
-      "gitHash": null,
-      "commitDateTime": null,
-      "commitRepository": null,
-      "verificationStatus": "pending",
-      "verificationDateTime": null,
-      "verificationGitHash": null,
-      "acceptance": [
-        "Reconcile uncertain writes against independently verified remote identity, parent, content and durable attempt evidence; never retry solely on empty search.",
-        "Test timeouts, restart, conflict and concurrent publisher.",
-        "Complete safe reconciliation of interrupted Jira writes and concurrent publisher conflicts without duplicate issues."
-      ],
-      "dependsOn": [
-        "BR-003"
-      ],
-      "sources": [
-        "src/ba-independent-cycle-workspace.js",
-        "src/ba-independent-cycle-store.js",
-        "src/ba-shared-number-ledger.js"
-      ]
-    },
-    {
       "id": "BR-004",
       "priority": "P0",
       "area": "BA/Jira",
@@ -646,8 +573,8 @@
       "priority": "P0",
       "area": "SA",
       "title": "Standard/custom SA approval consistency",
-      "status": "pending",
-      "implementationStatus": "unknown",
+      "status": "in_progress",
+      "implementationStatus": "partial",
       "codeCommitted": true,
       "gitHash": "a22f2b5bedb2e5e76057de01ab6a20fe5923c21f",
       "commitDateTime": "2026-12-03T21:40:47Z",
@@ -661,7 +588,16 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#09"
-      ]
+      ],
+      "sourceAudit": {
+        "date": "2026-12-07",
+        "gitHash": "26b3a6636086a73bd7a87b1adda9bdd30f14baf0",
+        "classification": "partial",
+        "evidence": [
+          "src/architect-stack-approval.js: requireDualVerification; src/lib/runtime/extension-runtime.js: both approval handlers call requireArchitectPairLive."
+        ],
+        "note": "Dual live gate exists, but standard versus custom test/approval semantics and exact saved revision checks need parity audit."
+      }
     },
     {
       "id": "UI-02",
@@ -1026,7 +962,7 @@
       "priority": "P0",
       "area": "SA",
       "title": "SA repository/dependency/mock workflow",
-      "status": "pending",
+      "status": "in_progress",
       "implementationStatus": "partial",
       "codeCommitted": true,
       "gitHash": "bef084b22827fae68da027fc33d95b16aef87ca6",
@@ -1042,7 +978,16 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#26"
-      ]
+      ],
+      "sourceAudit": {
+        "date": "2026-12-07",
+        "gitHash": "26b3a6636086a73bd7a87b1adda9bdd30f14baf0",
+        "classification": "partial",
+        "evidence": [
+          "src/architect-custom-workflow.js: dependency reuse, runtime scan, mock fallback; src/stack-dependency-helper.js: existing module checks and SQLite cache; src/project-development-sandbox.js: preserve existing dependencies."
+        ],
+        "note": "Keep outstanding actual full-stack/runtime verification and remaining parallel startup work; avoid rebuilding dependency reuse."
+      }
     },
     {
       "id": "OUTPUT-001",
@@ -1752,33 +1697,6 @@
       ]
     },
     {
-      "id": "PERSONA-001",
-      "priority": "P1",
-      "area": "library/AI",
-      "title": "Verify 18-role persona activation and role skill integration",
-      "status": "verification_pending",
-      "implementationStatus": "completed",
-      "codeCommitted": true,
-      "gitHash": "fff9d151cd2c55ee81ca31f4ca7c42bcd13b5516",
-      "commitDateTime": "2026-12-03T22:56:58Z",
-      "commitRepository": "aidilazharo/aiatech-assist",
-      "verificationStatus": "pending",
-      "verificationDateTime": null,
-      "verificationGitHash": null,
-      "acceptance": [
-        "Verify all 18 role persona records in the activated tech-stacks-skills main snapshot, built-in fallback when Library is absent, correct role isolation and host-enforced permission boundaries in chat and actual role workflows.",
-        "Run targeted role-persona, generated-role fallback and independent v2/v3 publication binding regressions; verify older client upgrade before processing v3 shared records."
-      ],
-      "dependsOn": [],
-      "sources": [
-        "roles/personas.json (tech-stacks-skills)",
-        "src/my-work-role-prompts.js",
-        "src/github-sdlc-catalog.js",
-        "src/lib/runtime/extension-runtime.js",
-        "test/ba-approved-source-personas.test.js"
-      ]
-    },
-    {
       "id": "UI-22",
       "priority": "P2",
       "area": "BA",
@@ -1880,8 +1798,8 @@
       "priority": "P2",
       "area": "SA",
       "title": "SA runtime readiness",
-      "status": "pending",
-      "implementationStatus": "unknown",
+      "status": "in_progress",
+      "implementationStatus": "partial",
       "codeCommitted": null,
       "gitHash": null,
       "commitDateTime": null,
@@ -1896,7 +1814,16 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#27"
-      ]
+      ],
+      "sourceAudit": {
+        "date": "2026-12-07",
+        "gitHash": "26b3a6636086a73bd7a87b1adda9bdd30f14baf0",
+        "classification": "partial",
+        "evidence": [
+          "src/architect-stack-approval.js: evidence and dual runtime gate; src/lib/runtime/extension-runtime.js: source/output startup, live health and approval gate."
+        ],
+        "note": "Runtime readiness exists. Custom development mock does not necessarily prove actual backend build/run; verify exact scope and consistency."
+      }
     },
     {
       "id": "UI-28",
@@ -1947,8 +1874,8 @@
       "priority": "P2",
       "area": "Developer",
       "title": "Separate developer action groups",
-      "status": "pending",
-      "implementationStatus": "unknown",
+      "status": "in_progress",
+      "implementationStatus": "partial",
       "codeCommitted": null,
       "gitHash": null,
       "commitDateTime": null,
@@ -1963,7 +1890,16 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#30"
-      ]
+      ],
+      "sourceAudit": {
+        "date": "2026-12-07",
+        "gitHash": "26b3a6636086a73bd7a87b1adda9bdd30f14baf0",
+        "classification": "partial",
+        "evidence": [
+          "media/start.js: pre-development button and contextual Run Application / Full Development; src/lib/runtime/extension-runtime.js: developerBrPreviewDraft, developerBrRun, developerBrStartServer."
+        ],
+        "note": "Distinct workflows exist. Retain outstanding source, test and publication action coverage and approved UI preservation audit."
+      }
     },
     {
       "id": "UI-31",
@@ -1985,28 +1921,6 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#31"
-      ]
-    },
-    {
-      "id": "UI-32",
-      "priority": "P2",
-      "area": "UAT",
-      "title": "Generate UAT from approved AC",
-      "status": "pending",
-      "implementationStatus": "unknown",
-      "codeCommitted": null,
-      "gitHash": null,
-      "commitDateTime": null,
-      "commitRepository": null,
-      "verificationStatus": "pending",
-      "verificationDateTime": null,
-      "verificationGitHash": null,
-      "acceptance": [
-        "Generate regression cases from current approved acceptance criteria with traceability."
-      ],
-      "dependsOn": [],
-      "sources": [
-        ".memory/ATGV-UIUX-IMPLEMENTATION.md#32"
       ]
     },
     {
@@ -2266,6 +2180,206 @@
     },
     "verificationDateTime": "UTC ISO 8601 timestamp of the latest completed qualifying test attempt; null before an attempt.",
     "verificationGitHash": "Full SHA of the source tested; null before qualifying evidence. Must identify the exact tested source, including relevant Library identity in evidence where applicable.",
-    "legacyStatus": "Retain status for compatibility with existing tooling. It is a derived queue state: blocked when a documented blocker exists; pending for unknown/not_started; in_progress for partial or an active implementation or repair; verification_pending for completed implementation awaiting verification. Passed tasks are removed after closure, not kept as completed rows."
-  }
+    "legacyStatus": "Retain status for compatibility with existing tooling. It is a derived queue state: blocked when a documented blocker exists; pending for unknown/not_started; in_progress for partial or an active implementation or repair; verification_pending for completed implementation awaiting verification. Passed tasks are removed after closure, not kept as completed rows. Source-audited implementation-complete items awaiting acceptance are held in verificationTasks; their status remains verification_pending.",
+    "queueMembership": {
+      "tasks": "Remaining implementation and source audit; includes partial repairs or implementation-unknown tasks.",
+      "verificationTasks": "Implementation present in inspected source; acceptance pending, excluded from idle implementation selection; dependency gates remain active."
+    }
+  },
+  "verificationTasks": [
+    {
+      "id": "BR-002",
+      "priority": "P0",
+      "area": "BA/Jira",
+      "title": "Verify shared numbering cutover and reservation integration",
+      "status": "verification_pending",
+      "implementationStatus": "completed",
+      "codeCommitted": true,
+      "gitHash": "99660a7f7c9fe9c67bd5f48b6f84df2e5e2ad57c",
+      "commitDateTime": "2026-12-01T15:57:20Z",
+      "commitRepository": "aidilazharo/aiatech-assist",
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Test existing administrator setup and reservation code with isolated local provider fixtures.",
+        "Verify canonical registry, historical floor, client upgrades, common space and in-flight legacy publication behavior with local scenarios.",
+        "Verify unauthorized registry creation/reset is rejected; never mutate production as a test."
+      ],
+      "dependsOn": [
+        "BUILD-001",
+        "BR-001"
+      ],
+      "sources": [
+        "src/ba-independent-cycle-workspace.js",
+        "src/ba-independent-cycle-store.js",
+        "src/ba-shared-number-ledger.js"
+      ],
+      "autoEligible": false,
+      "sourceAudit": {
+        "date": "2026-12-07",
+        "gitHash": "26b3a6636086a73bd7a87b1adda9bdd30f14baf0",
+        "classification": "implementation_present_acceptance_pending",
+        "evidence": [
+          "src/ba-number-registry-setup.js: provision, initializeMissing, reserveIndependent check administrator, verified floor, canonical registry, ownership, and prior journal; reject unsafe reset",
+          "src/ba-shared-number-ledger.js: canonical inspection, revisioned reservations and legacy claims",
+          "test/ba-number-registry-setup.test.js; test/ba-shared-number-ledger.test.js"
+        ],
+        "note": "Existing implementation; acceptance still must cover client cutover, common space and legacy in-flight scenarios."
+      }
+    },
+    {
+      "id": "BR-003",
+      "priority": "P0",
+      "area": "BA/Jira",
+      "title": "Connect persistent journal to actual independent Jira writes",
+      "status": "verification_pending",
+      "implementationStatus": "completed",
+      "codeCommitted": true,
+      "gitHash": "b626a22ae4f0d65ad375e49097a267d13e2bf497",
+      "commitDateTime": "2026-12-04T09:51:03Z",
+      "commitRepository": "aidilazharo/aiatech-assist",
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Bind current approval, numeric reservations, exact fields/types and verified user/project.",
+        "Persist and verify each attempt before remote mutation; verify remote issue and record result before advancing."
+      ],
+      "dependsOn": [
+        "BR-002"
+      ],
+      "sources": [
+        "src/ba-independent-cycle-workspace.js",
+        "src/ba-independent-cycle-store.js",
+        "src/ba-shared-number-ledger.js"
+      ],
+      "autoEligible": false,
+      "sourceAudit": {
+        "date": "2026-12-07",
+        "gitHash": "26b3a6636086a73bd7a87b1adda9bdd30f14baf0",
+        "classification": "implementation_present_acceptance_pending",
+        "evidence": [
+          "src/ba-independent-publisher.js: publish, persistCheckpoint, begin before createIssue, record-response and independent verifyIssue before confirm; verify canonical reservations and create-field mappings",
+          "src/ba-independent-cycle-store.js: startPublicationJournal, advancePublicationJournal",
+          "src/ba-independent-write-journal.js; test/ba-independent-publisher.test.js; test/ba-independent-write-journal.test.js"
+        ],
+        "note": "Actual host journal-backed Jira publication exists; execution and provider fixture acceptance remain pending."
+      }
+    },
+    {
+      "id": "BR-005",
+      "priority": "P0",
+      "area": "BA/Jira",
+      "title": "Recover partial or ambiguous Jira publication",
+      "status": "verification_pending",
+      "implementationStatus": "completed",
+      "codeCommitted": true,
+      "gitHash": "cb4394b398534374563ff12cd276b6585f9df8c4",
+      "commitDateTime": "2026-12-04T03:46:08Z",
+      "commitRepository": "aidilazharo/aiatech-assist",
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Reconcile uncertain writes against independently verified remote identity, parent, content and durable attempt evidence; never retry solely on empty search.",
+        "Test timeouts, restart, conflict and concurrent publisher.",
+        "Complete safe reconciliation of interrupted Jira writes and concurrent publisher conflicts without duplicate issues."
+      ],
+      "dependsOn": [
+        "BR-003"
+      ],
+      "sources": [
+        "src/ba-independent-cycle-workspace.js",
+        "src/ba-independent-cycle-store.js",
+        "src/ba-shared-number-ledger.js"
+      ],
+      "autoEligible": false,
+      "sourceAudit": {
+        "date": "2026-12-07",
+        "gitHash": "26b3a6636086a73bd7a87b1adda9bdd30f14baf0",
+        "classification": "implementation_present_acceptance_pending",
+        "evidence": [
+          "src/ba-independent-publisher.js: reconcile unresolved in-flight/uncertain checkpoints via verifyIssue; blockedByCheckpoint; retryPublication refuses uncertain retries; persistCheckpoint reconciles CAS conflicts; authorizeLegacyRootRetry",
+          "test/ba-independent-publisher.test.js: uncertain write, concurrent checkpoint CAS, root and child recovery cases",
+          "src/ba-independent-write-journal.js: durable transition and validation"
+        ],
+        "note": "Existing bounded recovery implementation; negative and concurrent acceptance not executed."
+      }
+    },
+    {
+      "id": "PERSONA-001",
+      "priority": "P1",
+      "area": "library/AI",
+      "title": "Verify 18-role persona activation and role skill integration",
+      "status": "verification_pending",
+      "implementationStatus": "completed",
+      "codeCommitted": true,
+      "gitHash": "fff9d151cd2c55ee81ca31f4ca7c42bcd13b5516",
+      "commitDateTime": "2026-12-03T22:56:58Z",
+      "commitRepository": "aidilazharo/aiatech-assist",
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Verify all 18 role persona records in the activated tech-stacks-skills main snapshot, built-in fallback when Library is absent, correct role isolation and host-enforced permission boundaries in chat and actual role workflows.",
+        "Run targeted role-persona, generated-role fallback and independent v2/v3 publication binding regressions; verify older client upgrade before processing v3 shared records."
+      ],
+      "dependsOn": [],
+      "sources": [
+        "roles/personas.json (tech-stacks-skills)",
+        "src/my-work-role-prompts.js",
+        "src/github-sdlc-catalog.js",
+        "src/lib/runtime/extension-runtime.js",
+        "test/ba-approved-source-personas.test.js"
+      ],
+      "autoEligible": false,
+      "sourceAudit": {
+        "date": "2026-12-07",
+        "gitHash": "26b3a6636086a73bd7a87b1adda9bdd30f14baf0",
+        "classification": "implementation_present_acceptance_pending",
+        "evidence": [
+          "src/github-sdlc-catalog.js: rolePersona loads activated snapshot and validates skill path and fields",
+          "src/my-work-role-prompts.js: role-specific built-in fallback and permission boundaries",
+          "test/ba-approved-source-personas.test.js; test/role-expert-persona.test.js",
+          "aidilazharo/tech-stacks-skills main roles/personas.json: inspected 18 valid persona records"
+        ],
+        "note": "Previously recorded completed implementation; recorded SHA verified ancestor of current main. Headless role and older-client coverage remain pending."
+      }
+    },
+    {
+      "id": "UI-32",
+      "priority": "P2",
+      "area": "UAT",
+      "title": "Generate UAT from approved AC",
+      "status": "verification_pending",
+      "implementationStatus": "completed",
+      "codeCommitted": true,
+      "gitHash": "549b3ab3ef346358d59cefaa13d751879fcef9b1",
+      "commitDateTime": "2026-12-02T11:09:12Z",
+      "commitRepository": "aidilazharo/aiatech-assist",
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Generate regression cases from current approved acceptance criteria with traceability."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/ATGV-UIUX-IMPLEMENTATION.md#32"
+      ],
+      "autoEligible": false,
+      "sourceAudit": {
+        "date": "2026-12-07",
+        "gitHash": "26b3a6636086a73bd7a87b1adda9bdd30f14baf0",
+        "classification": "implementation_present_acceptance_pending",
+        "evidence": [
+          "src/project-role-repository.js: uatPrompt uses assigned Jira and approved BR acceptance criteria; validateUat rejects overwrites, binds committed source identity and labels draft-not-executed",
+          "src/lib/runtime/extension-runtime.js: uatGenerateRepositoryTests verifies enabled role, assigned scope and current BR/source revision; persists Jira key, BR ID and revision",
+          "media/start.js: Generate UAT Tests from Repository; test/project-role-repository.test.js"
+        ],
+        "note": "UAT draft generation and traceability implemented; no test execution or pass results claimed."
+      }
+    }
+  ]
 }
