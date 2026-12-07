@@ -1280,3 +1280,7 @@ body.project-opening-mode #projectOpeningView{display:block;position:relative;fl
 #baJiraInventoryTable tr.ba-jira-review-pending :is(td,td button,td small,td span,td time),
 #baJiraHierarchy .ba-jira-review-pending :is(button,span){color:var(--vscode-editorWarning-foreground,#eab34f)!important}
 #baJiraHierarchy .ba-jira-review-problem :is(button,span){color:var(--vscode-errorForeground,#f85149)!important}
+
+/* Missing scheduling metadata is a cell-level warning, not a failed Jira row. */
+#baJiraInventoryTable .ba-jira-order-warning,#baJiraHierarchy .ba-jira-order-warning{color:var(--vscode-editorWarning-foreground,#eab34f);font-size:inherit}
+#baJiraHierarchy .ba-jira-order-warning{display:block;font-size:10px}

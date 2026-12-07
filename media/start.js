@@ -1923,6 +1923,7 @@ function renderBAJiraHierarchy(rows){
   const title=document.createElement('span');title.className='ba-jira-tree-summary';title.textContent=item.summary||'Untitled';
   const status=document.createElement('span');status.className='ba-jira-tree-status';status.textContent=item.status||'Unknown';
   const role=document.createElement('span');role.className='ba-jira-tree-role';role.textContent=ATGVBAJiraEpics.roleName(item);
+  if(item.baOrderWarning){const note=document.createElement('small');note.className='ba-jira-order-warning';note.textContent='Order not set';note.title=item.baOrderWarning;role.append(note);}
   line.append(button,type,title,status,role);node.append(line);
   if(kids.length){const inner=document.createElement('div');inner.className='ba-jira-tree-children';for(const child of kids)appendItem(child,inner,depth+1);node.append(inner);}
   container.append(node);
@@ -2057,10 +2058,17 @@ function renderBADocumentGroups(groups,refs,issues){
 }
 // Cached diagnostics are historical, not confirmed current failures.
 function baJiraRowReview(item,complete){
- const reasons=Array.isArray(item.completionOrderProblems)?[...item.completionOrderProblems]:[];
- if(complete&&(item._brRoots||[]).length>1)reasons.push('Multiple BR mappings for one Jira root');
- const detail=[...new Set(reasons)].join(' · ');
- return {problem:complete?detail:'',pending:!complete,title:complete?detail:['Awaiting live Jira verification',detail?'Previous check: '+detail:''].filter(Boolean).join(' · ')};
+ const reasons=Array.isArray(item.completionOrderProblems)?[...new Set(item.completionOrderProblems)]:[];
+ const labels=Array.isArray(item.labels)?item.labels:[];
+ const scoped=labels.filter(l=>typeof l==='string'&&/^BR-[0-9]{3,8}-[A-Z][1-9][0-9]{0,3}$/.test(l));
+ const legacy=labels.filter(l=>typeof l==='string'&&/^[A-Z][1-9][0-9]{0,3}$/.test(l));
+ // Missing order is planning work, not a failed Jira sync. Keep actual
+ // conflicting labels, hierarchy and dependency errors in the red state.
+ const missing=reason=>scoped.length===0&&legacy.length<=1&&/^BA must create or migrate a unique BR-[0-9]{3,8} completion-order label\.$/.test(reason);
+ const warnings=reasons.filter(missing),problems=reasons.filter(reason=>!missing(reason));
+ if(complete&&(item._brRoots||[]).length>1)problems.push('Multiple BR mappings for one Jira root');
+ const detail=[...new Set([...problems,...warnings])].join(' · ');
+ return {problem:complete?[...new Set(problems)].join(' · '):'',warning:complete?warnings.join(' · '):'',pending:!complete,title:complete?detail:['Awaiting live Jira verification',detail?'Previous check: '+detail:''].filter(Boolean).join(' · ')};
 }
 function renderBAJiraInventory(){
  const section=$('baJiraInventorySection'),statusNode=$('baJiraInventoryStatus'),root=$('baJiraInventoryTable');
@@ -2115,10 +2123,12 @@ function renderBAJiraInventory(){
   item.brOwner=rootKey?epicOwners.get(rootKey)||'':'';
   // Jira-only provenance, To Do and unassigned are not validation failures.
   const review=baJiraRowReview(item,complete);
-  item.baReviewProblem=review.problem;item.baReviewPending=review.pending;item.baReviewTitle=review.title;
+  item.baReviewProblem=review.problem;item.baOrderWarning=review.warning;item.baReviewPending=review.pending;item.baReviewTitle=review.title;
   item.completionOrder=(item.labels||[]).filter(l=>/^BR-[0-9]{3,8}-[A-Z][1-9][0-9]{0,3}$/.test(l)).join(', ');
  }
 
+ const orderWarnings=rows.filter(item=>item.baOrderWarning).length;
+ if(complete&&orderWarnings)statusNode.textContent+=' · '+orderWarnings+' filtered item(s) need order labels';
  const treeView=baJiraView==='tree';
  $('baJiraListView').setAttribute('aria-pressed',String(!treeView));$('baJiraTreeView').setAttribute('aria-pressed',String(treeView));
  root.classList.toggle('hidden',treeView);$('baJiraHierarchy').classList.toggle('hidden',!treeView);
@@ -2139,7 +2149,7 @@ function renderBAJiraInventory(){
   return cell;
  };
  baJiraTableInstance=ATGVDataTables.mount(root,rows,[
-  {key:'brLabel',label:'Business Requirement',render:brCell},{key:'key',label:'Jira key',render:keyLink},{key:'type',label:'Type'},{key:'completionOrder',label:'Order',render:item=>(item.labels||[]).filter(l=>/^BR-[0-9]{3,8}-[A-Z][1-9][0-9]{0,3}$/.test(l)).join(', ')||'—'},
+  {key:'brLabel',label:'Business Requirement',render:brCell},{key:'key',label:'Jira key',render:keyLink},{key:'type',label:'Type'},{key:'completionOrder',label:'Order',render:item=>{const node=document.createElement('span');node.textContent=item.completionOrder||'—';if(item.baOrderWarning){node.className='ba-jira-order-warning';node.textContent='Not set';node.title=item.baOrderWarning;}return node;}},
   {key:'assignee',label:'Assignee',render:item=>item.assignee||'Unassigned'},{key:'status',label:'Status',render:item=>{
     const el=document.createElement('span');el.textContent=item.status||'Unknown';
     if(String(item.type||'').toLowerCase()==='epic'){
