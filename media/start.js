@@ -1216,6 +1216,7 @@ function updateState(msg){
   healthData=msg.health||null;usedRoleIds=new Set(msg.usedRoles||[]);designState=msg.designState||null;approvedDesignHash=msg.approvedDesignHash||'';blueprintRegistry=msg.blueprintRegister||null;blueprintAssessment=msg.blueprintAssessment||null;extensionSettings=msg.extensionSettings||{};updateHeaderUserName(extensionSettings.jira?.email||extensionSettings.atlassian?.email||msg.startupSetup?.saved?.email);techStacks=msg.techStacks||[];renderCatalog(msg.catalog);jiraBrowseBaseUrl=msg.jiraBrowseBaseUrl||'';
   recentIds=msg.recentProjects||[];projectReadiness=msg.projectReadiness||{};unmanagedFolders=msg.unmanagedFolders||[];
   startupProjectMappings=msg.startupProjectMappings||{};
+  startupPreferredMappingProjectId=String(msg.startupPreferredMappingProjectId||'');
    architectErrorLogProjectId=msg.activeId||'';architectErrorLogCount=Number(msg.architectErrorLogCount)||0;
   if(msg.aiService)renderAIService(msg.aiService);
   renderWorkspaceSearch(msg.startupScan);
@@ -1713,7 +1714,7 @@ function renderOverviewJira(){
  ],{label:'Overview Jira issues',sortKey:'key',pageSize:5});
 }
 let projectConnectionsSnapshot={jira:{},confluence:{}};
-let startupProjectMappings={},startupMappingProjectId='';
+let startupProjectMappings={},startupMappingProjectId='',startupPreferredMappingProjectId='';
 let mappingModalKind='',mappingModalProjectId='',mappingRequestSerial=0,mappingVerified=null,mappingBusy=false,mappingPreviousFocus=null;
 function mappingModalStatus(message,failed=false){
  const node=$('projectConnectionTestStatus');node.textContent=String(message||'');
@@ -2673,9 +2674,11 @@ function renderOverviewConnections(data){
 }
 function renderStartupMappings(){
  if(!$('overviewJiraProjectKey'))return;
- // Before opening a project, use its explicit mapping if unambiguous;
- // otherwise the empty scope edits extension defaults, not a guessed project.
- startupMappingProjectId=projects.some(p=>p.id===activeId)?activeId:projects.length===1?projects[0].id:'';
+ // The host resolves the last opened project within the current workspace.
+ // Keep the same scope for rendering and saving; never mix projects' keys.
+ startupMappingProjectId=projects.some(p=>p.id===activeId)?activeId:
+  startupPreferredMappingProjectId&&Object.hasOwn(startupProjectMappings,startupPreferredMappingProjectId)?startupPreferredMappingProjectId:
+  projects.length===1?projects[0].id:'';
  const data=startupProjectMappings[startupMappingProjectId]||{};
  const jira=data?.jira||{},space=data?.confluence||{};
  const renderKey=(id,record)=>{
@@ -2687,7 +2690,8 @@ function renderStartupMappings(){
   else if(!sameScope||input.dataset.savedKey!==saved||document.activeElement!==input)input.value=saved;
   input.dataset.projectId=startupMappingProjectId;input.dataset.savedKey=saved;
   input.disabled=!enabled;
-  input.title=enabled?(startupMappingProjectId?'Edit key, then test and save connections':'Edit the default key for projects without a mapping, then test and save connections'):'Click Edit to change the connection key';
+  const projectName=projects.find(p=>p.id===startupMappingProjectId)?.name||startupMappingProjectId;
+  input.title=enabled?(startupMappingProjectId?'Edit key for '+projectName+', then test and save connections':'Edit the default key for projects without a mapping, then test and save connections'):'Click Edit to change the connection key';
  };
  renderKey('overviewJiraProjectKey',jira);
  renderKey('overviewConfluenceSpaceKey',space);
@@ -11441,6 +11445,12 @@ window.addEventListener('message',event=>{
    const saved=message.saved||{};
    for(const [key,id] of Object.entries(startupFieldMap))if(!$(id).value)$(id).value=saved[key]||'';
    updateHeaderUserName(saved.email);
+  }
+  if(message.startupMapping&&typeof message.startupMapping.projectId==='string'&&message.startupMapping.mapping){
+   const {projectId,mapping}=message.startupMapping;
+   startupPreferredMappingProjectId=projectId;
+   startupProjectMappings={...startupProjectMappings,[projectId]:mapping};
+   renderStartupMappings();
   }
   // The core-ready handshake precedes expensive dashboard hydration.
   // Start immediately; the existing request guard deduplicates subsequent state renders.
