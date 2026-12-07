@@ -687,6 +687,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
        },4);
        await notify('Ownership transferred for the entire BR document.');
       }else row=await store.save(row.pageId,row.revision,choice.action,{eligible},actor);
+      await dashboardPanel.webview.postMessage({type:'baIndependentTransferChanged',projectId});
       break;
      }
     }
