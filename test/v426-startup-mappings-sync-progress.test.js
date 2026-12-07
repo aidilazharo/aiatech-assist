@@ -38,15 +38,19 @@ test('startup mapping renderer switches project scope, preserves selections and 
  };
  const doc={createElement:()=>({value:'',textContent:''})};
  const create=new Function('$','document','projects','startupProjectMappings',`
- let activeId='',startupMappingProjectId='',startupConnectionVerified=false,startupConnectionTestFinished=false,startupVerifying=false,startupConnectionCheckPending=false,startupProceedMode='',startupMappingDraft=null;
+ let activeId='',startupMappingProjectId='',startupPreferredMappingProjectId='',startupConnectionVerified=false,startupConnectionTestFinished=false,startupVerifying=false,startupConnectionCheckPending=false,startupProceedMode='',startupMappingDraft=null;
  ${ui.slice(a,b)}
- return {render:renderStartupMappings,select:id=>activeId=id,verify:v=>startupConnectionVerified=v};
+ return {render:renderStartupMappings,select:id=>activeId=id,prefer:id=>startupPreferredMappingProjectId=id,verify:v=>startupConnectionVerified=v};
  `);
  const projects=[{id:'a',name:'Project A'},{id:'b',name:'Project B'}];
  const mappings={a:{jira:{key:'AA',source:'project'},confluence:{key:'AC',source:'project'}},b:{jira:{key:'BB',source:'extension'},confluence:{key:'BC',source:'project'}}};
  const page=create(node,doc,projects,mappings);
  page.render();assert.equal(node('overviewJiraProjectKey').value,'');
-
+ page.prefer('b');page.render();
+ assert.equal(node('overviewJiraProjectKey').value,'BB');assert.equal(node('overviewConfluenceSpaceKey').value,'BC');
+ assert.equal(node('overviewJiraProjectKey').dataset.projectId,'b');
+ page.prefer('missing');page.render();assert.equal(node('overviewJiraProjectKey').value,'');
+ page.prefer('b');
  page.select('a');page.render();
  assert.equal(node('overviewJiraProjectKey').value,'AA');assert.equal(node('overviewConfluenceSpaceKey').value,'AC');
  assert.equal(node('overviewJiraProjectKey').disabled,false);assert.equal(node('overviewConfluenceSpaceKey').disabled,false);
@@ -54,7 +58,7 @@ test('startup mapping renderer switches project scope, preserves selections and 
  page.select('b');page.render();
  assert.equal(node('overviewJiraProjectKey').value,'BB');assert.equal(node('overviewConfluenceSpaceKey').value,'BC');
 
- projects.splice(1);page.render();assert.equal(node('overviewJiraProjectKey').value,'AA');
+ page.prefer('');projects.splice(1);page.render();assert.equal(node('overviewJiraProjectKey').value,'AA');
  projects.splice(0);page.render();assert.equal(node('overviewJiraProjectKey').value,'');assert.equal(node('overviewConfluenceSpaceKey').disabled,true);
  page.verify(false);page.render();assert.equal(node('overviewJiraProjectKey').disabled,false);assert.equal(node('overviewConfluenceSpaceKey').disabled,false);
  mappings['']={jira:{key:'DEFAULT'},confluence:{key:'DOCS'}};page.render();assert.equal(node('overviewJiraProjectKey').value,'DEFAULT');assert.equal(node('overviewConfluenceSpaceKey').value,'DOCS');
@@ -151,3 +155,14 @@ test('empty startup project scope stages Jira and Confluence defaults for verifi
  assert.ok(save.indexOf('validateProjectConnection')<save.indexOf('persistConnectionSettings'));
  assert.ok(save.includes('published or pending work'));
 });
+
+ test('startup host selects active, saved, recent, single project, then defaults',()=>{
+ const {startupMappingProject}=require('../src/overview-connections');
+ const projects=[{id:'a'},{id:'b'}];
+ assert.equal(startupMappingProject(projects,{activeId:'a',selectedId:'b',recentIds:['b']}),'a');
+ assert.equal(startupMappingProject(projects,{selectedId:'b',recentIds:['a']}),'b');
+ assert.equal(startupMappingProject(projects,{selectedId:'removed',recentIds:['removed','a']}),'a');
+ assert.equal(startupMappingProject(projects,{selectedId:'removed'}),'');
+ assert.equal(startupMappingProject([{id:'b'}],{selectedId:'removed'}),'b');
+ assert.equal(startupMappingProject([],{selectedId:'b'}),'');
+ });
