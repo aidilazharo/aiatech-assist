@@ -522,9 +522,11 @@ function showTopNotification(item){
  clearTimeout(topNoticeTimer);
  // All transient notification types (including actionable notices) expire after
  // five seconds; the existing route buttons and dismiss remain functional.
- topNoticeTimer=setTimeout(closeTopNotification,5000);
+ $('topNotificationDismiss').classList.toggle('hidden',!!item.brTransferKey);
+ if(!item.brTransferKey)topNoticeTimer=setTimeout(closeTopNotification,5000);
 }
-function closeTopNotification(){
+function closeTopNotification(force=false){
+ if(topNoticeCurrent?.brTransferKey&&force!==true)return;
  if(topNoticeCurrent?.consentRequestId){send('aiSendConsentResponse',{requestId:topNoticeCurrent.consentRequestId,accepted:false});pendingAiConsentId=null;}
  clearTimeout(topNoticeTimer);
  topNoticeCurrent=null;
@@ -553,7 +555,7 @@ function notifyTop(message,{error=false,success=false,route=null,persistent=fals
  else if(error&&!topNoticeCurrent.error){topNoticeQueue.unshift(topNoticeCurrent);showTopNotification(item);}
  else {topNoticeQueue.push(item);if(topNoticeQueue.length>5){const removable=topNoticeQueue.findIndex(notice=>!notice.persistent&&!notice.consentRequestId);if(removable>=0)topNoticeQueue.splice(removable,1);}}
 }
-$('topNotificationDismiss').addEventListener('click',closeTopNotification);
+$('topNotificationDismiss').addEventListener('click',()=>closeTopNotification());
 // Open the local review form for the current notification.
 $('topNotificationReportIssue')?.addEventListener('click',()=>{
  const item=topNoticeCurrent;
@@ -563,7 +565,7 @@ $('topNotificationReportIssue')?.addEventListener('click',()=>{
   notification:{error:!!item.error,message:String(item.message||'').slice(0,3000)}
  });
 });
-$('topNotificationAction').addEventListener('click',()=>{const route=topNoticeCurrent?.route;if(topNoticeCurrent?.consentRequestId)topNoticeCurrent.consentRequestId=null;closeTopNotification();if(route)route.action();});
+$('topNotificationAction').addEventListener('click',()=>{const route=topNoticeCurrent?.route;if(topNoticeCurrent?.consentRequestId)topNoticeCurrent.consentRequestId=null;if(!topNoticeCurrent?.brTransferKey)closeTopNotification();if(route)route.action();});
 // Restart advice applies only while the workflow is on Upload. It must not
 // remain on top after mapping, review, or generation has advanced.
 function dismissObsoleteBARestartNotice(){
@@ -12126,7 +12128,7 @@ function atgvIndependentBRRender(message){
   const idleNote=sectionsReady?'':'Sections unlock after Approved and Publish completes successfully.';
   const footerNote=el('p',idleNote,footer,'muted atgv-independent-lock-note');footerNote.dataset.idleText=idleNote;footerNote.hidden=!idleNote;footerNote.setAttribute('role','status');footerNote.setAttribute('aria-live','polite');
   const ownership=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-ownership');
-  if(w.transferPending)el('p',w.transferAccepted?'Ownership transfer accepted · synchronizing Jira':'Ownership transfer pending recipient acceptance',ownership,'muted');
+  if(w.transferAccepted)el('p','Ownership transfer accepted · synchronizing Jira',ownership,'muted');
   action('cancel',ownership);action('accept',ownership,true);action('reject',ownership);action('restore',ownership);
   const actions=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-actions');
   action('journal-view',actions);action('legacy-recovery',actions);
@@ -12172,9 +12174,14 @@ window.addEventListener('atgv:viewchange',()=>{
 // Poll independent BR ownership across all workspace screens, not just the BA worklist.
 let baTransferNoticeProject='',baTransferNoticeSequence=0,baTransferNoticeLastCheck=0;
 const baTransferNoticeSeen=new Set();
+function clearResolvedBRTransferNotices(projectId,liveKeys){
+ const stale=item=>item?.brTransferKey&&(item.brTransferProject!==projectId||!liveKeys.has(item.brTransferKey));
+ const keep=topNoticeQueue.filter(item=>!stale(item));topNoticeQueue.splice(0,topNoticeQueue.length,...keep);
+ if(stale(topNoticeCurrent))closeTopNotification(true);
+}
 function checkIndependentBRTransferNotices(force=false){
+ if(baTransferNoticeProject!==activeId||!workspaceOpened){clearResolvedBRTransferNotices('',new Set());baTransferNoticeProject=workspaceOpened?activeId:'';baTransferNoticeLastCheck=0;baTransferNoticeSeen.clear();baTransferNoticeSequence++;}
  if(!workspaceOpened||!activeId||document.hidden||!(roleSettings.enabled||[]).includes('business-analyst'))return;
- if(baTransferNoticeProject!==activeId){baTransferNoticeProject=activeId;baTransferNoticeLastCheck=0;baTransferNoticeSeen.clear();}
  const now=Date.now();if(!force&&now-baTransferNoticeLastCheck<30000)return;
  baTransferNoticeLastCheck=now;
  send('baIndependentTransferNotices',{projectId:activeId,requestId:++baTransferNoticeSequence});
@@ -12186,12 +12193,24 @@ window.addEventListener('message',event=>{
  const m=event.data||{};
  if(m.type==='state'){queueMicrotask(()=>checkIndependentBRTransferNotices());return;}
  if(m.type!=='baIndependentTransferNoticesResult'||m.projectId!==activeId||m.requestId!==baTransferNoticeSequence||!workspaceOpened)return;
- for(const item of m.notices||[]){
-  if(!item.key||baTransferNoticeSeen.has(item.key))continue;
-  baTransferNoticeSeen.add(item.key);
-  notifyTop(item.pending?'BR ownership transfer received: '+item.title:'BR ownership transferred to you: '+item.title,{
-   success:!item.pending,persistent:true,route:{label:'View BR',action:()=>{if(activeId!==m.projectId)return;navigate('ba-overview');}}
-  });
+ const notices=Array.isArray(m.notices)?m.notices:[];
+ const pending=notices.filter(item=>item.pending&&item.key);
+ clearResolvedBRTransferNotices(m.projectId,new Set(pending.map(item=>item.key)));
+ for(const item of pending){
+  if(topNoticeCurrent?.brTransferKey===item.key||topNoticeQueue.some(n=>n.brTransferKey===item.key))continue;
+  const notice={message:'BR ownership transfer received: '+item.title,error:false,success:false,persistent:true,brTransferKey:item.key,brTransferProject:m.projectId,route:{label:'View BR',action:()=>{
+   if(activeId!==m.projectId)return;
+   if(atgvIndependentBRSession){navigate('ba-overview');return;}
+   navigate('ba-overview');
+   if(view==='baOverview')send('baIndependentOpenRecord',{projectId:m.projectId,roleId:'business-analyst',pageId:item.pageId});
+  }}};
+  if(!topNoticeCurrent)showTopNotification(notice);
+  else if(!topNoticeCurrent.brTransferKey&&!topNoticeCurrent.consentRequestId){topNoticeQueue.unshift(topNoticeCurrent);showTopNotification(notice);}
+  else topNoticeQueue.unshift(notice);
+ }
+ for(const item of notices.filter(item=>!item.pending)){
+  if(!item.key||baTransferNoticeSeen.has(item.key))continue;baTransferNoticeSeen.add(item.key);
+  notifyTop('BR ownership transferred to you: '+item.title,{success:true,route:{label:'View BR',action:()=>{if(activeId===m.projectId)navigate('ba-overview');}}});
  }
 });
 let baIndependentOverviewSequence=0,baIndependentDeleteSequence=0,baIndependentDeletePending=null;
