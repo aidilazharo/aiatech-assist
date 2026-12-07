@@ -1,10 +1,11 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const vm=require('node:vm');
-test('Run Server immediately follows Save Stack, and removed controls have no live DOM references',()=>{
+test('Unified Save Stack & Run hides separate server and prototype controls',()=>{
  const html=fs.readFileSync(path.join(__dirname,'../src/lib/webview/dashboard-html.js'),'utf8');
  const js=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
- assert.match(html,/id="architectSaveStack"[^>]*>Save Stack<\/button><button[^>]*id="architectServerToggle"[^>]*>Run Server<\/button>/);
+ assert.match(html,/id="architectSaveStack"[^>]*>Save Stack &amp; Run<\/button>/);
+ for(const id of ['architectServerToggle','architectRunPrototype'])assert.match(html,new RegExp('id="'+id+'"[^>]*\\bhidden\\b'));
  assert.equal((html.match(/id="architectServerToggle"/g)||[]).length,1);
  assert.doesNotMatch(html,/class="atgv-stack-more"/);
  for(const id of ['architectResetStack','architectReviewGitChanges','architectDownloadDependencyHistory','architectCheckStackUpdates','architectPullStackUpdates','architectScanProjectFolders']){
@@ -59,4 +60,18 @@ test('Run Server immediately follows Save Stack, and removed controls have no li
  update(false);
  assert.equal(toggle.disabled,true,'another project cannot stop the server');
  assert.equal(toggle.textContent,'Run Server');
+});
+
+test('combined startup and approval require frontend and backend for both folders',async()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+ const start=host.indexOf('async function verifyArchitectApplication('),end=host.indexOf('async function startArchitectOutputPair(',start);
+ const verify=new Function(host.slice(start,end)+';return verifyArchitectEndpoints;')();
+ const repo={running:true,previewUrl:'http://127.0.0.1:3000/',apiPort:3001},output={running:true,previewUrl:'http://127.0.0.1:4000/',apiPort:4001};
+ const calls=[];
+ const http=async url=>{calls.push(url);return {ok:true,headers:{get:()=>url.endsWith('/')?'text/html':'application/json'}};};
+ const options={http,loopback:url=>url,timeout:()=>undefined};
+ await verify(repo,output,options);assert.equal(calls.length,4);
+ await assert.rejects(()=>verify(repo,{...output,apiPort:3001},options),/separate port/);
+ await assert.rejects(()=>verify(repo,{...output,apiPort:null},options),/missing/);
+ await assert.rejects(()=>verify(repo,output,{...options,http:async url=>({...await http(url),ok:!url.includes('4001')})}),/Output backend health/);
 });

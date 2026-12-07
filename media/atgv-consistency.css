@@ -1285,3 +1285,5 @@ body.project-opening-mode #projectOpeningView{display:block;position:relative;fl
 /* Missing scheduling metadata is a cell-level warning, not a failed Jira row. */
 #baJiraInventoryTable .ba-jira-order-warning,#baJiraHierarchy .ba-jira-order-warning{color:var(--vscode-editorWarning-foreground,#eab34f);font-size:inherit}
 #baJiraHierarchy .ba-jira-order-warning{display:block;font-size:10px}
+
+#architectServerToggle[hidden],#architectRunPrototype[hidden]{display:none!important}

@@ -2997,7 +2997,7 @@ function renderArchitectMilestoneProgress(project,stackId){
  fill.style.width=m.percent+'%';
  track.setAttribute('aria-valuenow',String(m.percent));
  track.dataset.complete=String(m.approved);
- const labels=['Save Stack','Run Server','Run Prototype','Approve'];
+ const labels=['Save Stack','Repository Frontend & Backend','Output Frontend & Backend','Approve'];
  const detail=!stackId?'Choose a stack to begin':m.approved?'Technology stack approved':m.count===3?'Both servers verified · awaiting approval':(architectPrototypeBusy&&m.count===2?'Starting output prototype':labels[m.count]+' pending');
  $('architectStackProgressText').textContent=m.count+' of 4 milestones complete · '+m.percent+'% · '+detail;
  track.setAttribute('aria-valuetext',m.count+' of 4 milestones complete, '+m.percent+'%');
@@ -3183,7 +3183,7 @@ function refreshArchitectStageClasses(project){
   if(current)step.setAttribute('aria-current','step');else step.removeAttribute('aria-current');
  }
  const shared=sharedArchitectEvidence(stackId);
- $('architectApprovalStatus').textContent=approved?'Approved for Developers':prototypeReady?'Both servers verified · ready for approval':serverReady?'Repository server verified · run output prototype':saved?'Run the repository server to continue':stackId?'Save the selected stack first.':'';
+ $('architectApprovalStatus').textContent=approved?'Approved for Developers':prototypeReady?'Both environments verified · ready for approval':serverReady?'Repository frontend and backend verified · output startup pending':saved?'Select Save Stack & Run to verify both environments':stackId?'Save the selected stack first.':'';
  if(!approved&&shared?.approved)$('architectApprovalStatus').textContent+=' · Prior shared approval recorded; local verification is separate.';
 }
 function customStackForPublish(stackId,prepared){return !stackId||stackId==='custom'||!!prepared?.remotePushed||prepared?.stackId!==stackId;}
@@ -3202,17 +3202,17 @@ function syncArchitectStackButtons(project){
  const tested=saved&&project?.techStackValidation?.status==='tested'&&project.techStackValidation.stackId===stackId;
  const milestones=architectMilestones(project,stackId);
  const approved=milestones.approved;
-  const canRequestApproval=milestones.prototype;
+  const canRequestApproval=milestones.prototype&&!architectActionBusy&&!architectCustomBusy&&!architectServerBusy&&!architectPrototypeBusy;
  const save=$('architectSaveStack');
  if(architectSaveSelectionProjectId!==activeId){
   architectSaveSelectionProjectId=activeId;architectSaveSelectionChanged=false;
  }
  const persisted=stackId==='custom'?project?.techStackId==='custom':saved;
- const locked=!!(stackId&&persisted&&!architectSaveSelectionChanged&&(stackId!=='custom'||(architectCustomRuntime.projectId===activeId&&architectCustomRunning&&architectCustomRuntime.reachable===true)));
+ const locked=!!(stackId&&persisted&&!architectSaveSelectionChanged&&milestones.prototype);
  save.classList.toggle('atgv-stack-saved',locked);
- save.setAttribute('aria-label',locked?'Technology stack saved. Change the selection to enable Save Stack.':'Save selected technology stack');
- save.disabled=architectActionBusy||architectCustomBusy||!activeId||!stackId||locked;
- save.textContent=locked?'Saved Stack':switching?'Switch & Save Stack':'Save Stack';
+ save.setAttribute('aria-label','Save selected technology stack and run both applications');
+ save.disabled=architectActionBusy||architectCustomBusy||architectServerBusy||architectPrototypeBusy||!activeId||!stackId;
+ save.textContent=architectActionBusy||architectCustomBusy||architectServerBusy||architectPrototypeBusy?'Preparing applications…':locked?'Verify Both Applications':switching?'Switch, Save & Run':'Save Stack & Run';
 
  const publishLocal=$('architectPublishLocalStack');if(publishLocal){publishLocal.classList.toggle('hidden',customStackForPublish(stackId,prepared));publishLocal.disabled=architectActionBusy||!saved||!!prepared?.remotePushed;}
  if(stackId==='custom'){
@@ -10450,11 +10450,12 @@ $('architectStackSelect').addEventListener('change',event=>{
 $('architectSaveStack').addEventListener('click',()=>{
  if(!$('architectStackSelect').value){architectLastMessage='Choose a technology stack before saving.';$('architectBootstrapStatus').textContent=architectLastMessage;return;}
  if($('architectStackSelect').value==='custom'){
-  if(architectCustomBusy||architectCustomRunning||architectActionBusy)return;
+  if(architectCustomBusy||architectActionBusy||architectPrototypeBusy||architectServerBusy)return;
+  if(projects.find(p=>p.id===activeId)?.techStackId==='custom'&&!architectSaveSelectionChanged&&(architectCustomRunning||architectCustomRuntime.running)){architectBegin('architectSaveStack','Checking repository and output applications…');return;}
   if(projects.find(p=>p.id===activeId)?.techStackId==='custom'&&!architectSaveSelectionChanged){startSavedCustomStack();return;}
   architectCustomInfo=null;architectCustomRunning=false;architectRunAfterSaveProject=activeId;
   if(!architectBegin('architectSaveStack','Preparing repository, installing dependencies and launching frontend and backend…'))architectRunAfterSaveProject='';
- }else architectBegin('architectSaveStack','Preparing a dedicated local Git repository, installing, testing and launching…');
+ }else architectBegin('architectSaveStack','Saving stack and starting repository and output applications…');
 });
 $('architectPublishLocalStack').addEventListener('click',()=>{if(!architectActionBusy)architectBegin('architectPublishLocalStack','Verifying the local stack and requesting GitHub destination…');});
 $('architectStopInstall').addEventListener('click',()=>{
