@@ -8825,10 +8825,10 @@ async function runBACompletionOrder({projectId,requestId,automatic=false,publish
 const baIndependentWorkspaceRequests=new Set();
 const foregroundBAProcessing=new Set();
 const baForegroundBusy=projectId=>foregroundBAProcessing.has(projectId)||baPreparationRun?.projectId===projectId||baPublicationRun?.projectId===projectId;
-async function openIndependentBACycles(projectId,{createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,openPageId='',deleteRecord=null,visibilityRecord=null}={}){
+async function openIndependentBACycles(projectId,{createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,transferNoticesOnly=false,openPageId='',deleteRecord=null,visibilityRecord=null}={}){
  requireOpened();
  if(activeProject?.id!==projectId)throw Error('Project changed. Reopen Business Analyst My Work.');
- const opensSession=!overviewOnly&&!publishedRootsOnly&&!deleteRecord&&!visibilityRecord;
+ const opensSession=!overviewOnly&&!publishedRootsOnly&&!transferNoticesOnly&&!deleteRecord&&!visibilityRecord;
  if(opensSession&&baIndependentWorkspaceRequests.has(projectId))throw Error('The independent BR workspace is already open.');
  if(opensSession)baIndependentWorkspaceRequests.add(projectId);
  const epoch=activationEpoch;
@@ -8877,7 +8877,7 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
   const sourceVault=new ConfluenceSourceVault({registry,projectId,config,token});
   let roleStudy,baPersona;
   return await require('../../ba-independent-cycle-workspace').openWorkspace({
-   vscode,dashboardPanel:dashboard,projectId,config,token,registry,identity,check,sourceVault,createImmediately,openUpload,overviewOnly,publishedRootsOnly,openPageId,deleteRecord,visibilityRecord,
+   vscode,dashboardPanel:dashboard,projectId,config,token,registry,identity,check,sourceVault,createImmediately,openUpload,overviewOnly,publishedRootsOnly,transferNoticesOnly,openPageId,deleteRecord,visibilityRecord,
    onBusy:busy=>{if(busy)foregroundBAProcessing.add(projectId);else foregroundBAProcessing.delete(projectId);},
    confirmDelete:async(message,label)=>label==='Delete'?(await uiInput({prompt:message+' Type DELETE to confirm.',placeHolder:'DELETE',ignoreFocusOut:true}))==='DELETE':(await uiWarning(message,{modal:true},label))===label,
    deletePublished:async({row,journal,actor,guard})=>{
@@ -15008,6 +15008,17 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           run.controller.abort();
           await dashboard?.webview.postMessage({type:'discoveryImportProgress',phase:'stopping',message:'Stopping AI mapping. No partial results will be saved…'});
         }
+        break;
+      }
+      case 'baIndependentTransferNotices':{
+        const projectId=String(msg.projectId||''),epoch=activationEpoch;
+        if(!projectId||activeProject?.id!==projectId||openingFlow.phase!=='open'||openingOffline||coordinationProvider()!=='jira-confluence')break;
+        // Read only, never auto-accept or write ownership during notification scans.
+        try{
+         const result=await openIndependentBACycles(projectId,{transferNoticesOnly:true});
+         if(activeProject?.id===projectId&&activationEpoch===epoch&&openingFlow.phase==='open')
+          await dashboard?.webview.postMessage({type:'baIndependentTransferNoticesResult',projectId,requestId:msg.requestId,notices:result.notices});
+        }catch(error){report('BR transfer notification check deferred: '+String(error.message||error).slice(0,180));}
         break;
       }
       case 'baIndependentOverview':{
