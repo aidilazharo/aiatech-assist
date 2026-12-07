@@ -32,10 +32,8 @@ function transferNotices(rows,actor){
  if(!actor)return [];
  return rows.filter(({state})=>!state.archivedAt&&publisher.complete(state)).flatMap(({pageId,state:s})=>{
   const pending=s.transfer?.to===actor?s.transfer:null;
-  const completed=[...(s.history||[])].reverse().find(e=>e.action==='accept-transfer'&&e.to===actor);
-  const event=pending||(!s.transfer&&s.ownerId===actor?completed:null);
-  if(!event)return [];
-  return [{key:String(pageId)+':'+event.at+':'+(pending?'pending':'complete'),pageId:String(pageId),title:s.source?.name||s.title,pending:!!pending}];
+  if(!pending)return [];
+  return [{key:String(pageId)+':'+pending.at+':pending',pageId:String(pageId),title:s.source?.name||s.title,pending:true}];
  });
 }
 function overviewRows(rows,actor){
