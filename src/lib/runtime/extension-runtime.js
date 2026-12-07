@@ -166,7 +166,7 @@ async function currentPublishedRoleRegister(projectId,options={}){
  return result.register;
 }
 
-// Take a single verified role task at the explicit start action, never the entire BR.
+// Single-task Start reserves the same shared BR-role identity as whole-BR Start.
 const roleStudyContexts=new Map();
 async function studyProjectBeforeRoleWork(projectId,roleId){
  if(activeProject?.id!==projectId)throw Error('Project changed before role study.');
@@ -195,26 +195,41 @@ async function claimTaskForRun({projectId,config,token,key,roleId,register,issue
  if(!self?.accountId)throw Error('Jira account identity unavailable.');
  const existing=String(issue.fields?.assignee?.accountId||'');
  if(existing&&existing!==self.accountId)throw Error('This Jira task is assigned to another user.');
+ const scope=ownership.roleTree(register,ownership.fromKey(register,key),roleId);
  if(existing===self.accountId){
   if(current.assigneeId!==self.accountId)throw Error('Jira assignment changed. Refresh before running.');
   const roster=await myWorkPresence.readRoster(config,token,projectKey);
   if(!pmJiraAssignment.rosterCandidates(roster.rows,role.name).some(u=>u.accountId===self.accountId))throw Error('Verified SDLC role membership is required.');
+  await reserveTaskRoleScope({projectId,config,token,scope,roleId,self,projectKey,ownership});
   if(activeProject?.id!==projectId)throw Error('Project changed.');return issue;
  }
  if(current.assigneeId)throw Error('Jira assignment changed. Refresh before running.');
- const scope=ownership.roleTree(register,ownership.fromKey(register,key),roleId);
  const [root,roster,permissions,users]=await Promise.all([jiraReadIssue(config,token,scope.rootKey),myWorkPresence.readRoster(config,token,projectKey),requestJson(base+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+'&permissions=ASSIGN_ISSUES',auth),requestJson(base+'/rest/api/3/user/assignable/search?issueKey='+encodeURIComponent(key)+'&maxResults=1000',auth)]);
  if(!pmJiraAssignment.canAssign(permissions)||!pmJiraAssignment.rosterCandidates(roster.rows,role.name).some(u=>u.accountId===self.accountId)||!Array.isArray(users)||!users.some(u=>u.active!==false&&u.accountId===self.accountId))throw Error('Verified SDLC role membership and Jira assignment permission are required.');
- const store=new brRoleOwnership.Store(config,token,projectKey),rootId=brRoleOwnership.rootIdentity(root,projectKey,scope.rootKey);
- const saved=brRoleOwnership.recordFor((await store.read()).documents,scope.rootKey,roleId,rootId);
- if(saved?.ownerId&&saved.ownerId!==self.accountId)throw Error('A different user owns this BR role.');
+ const reservation=await reserveTaskRoleScope({projectId,config,token,scope,roleId,self,projectKey,ownership,root});
  if(activeProject?.id!==projectId)throw Error('Project changed.');
  await order.assertReady(config,token,key);
+ await brRoleOwnership.requireReservation(reservation);
  const readIssue=async k=>{const live=await jiraReadIssue(config,token,k);if(!ownership.matchesRoleTask(entry,live)||String(live.fields?.parent?.key||'')!==String(issue.fields?.parent?.key||''))throw Error('Jira task role or parent changed.');return live;};
  await pmJiraAssignment.change({targets:[{key,updated:issue.fields.updated,owner:'',type:issue.fields.issuetype?.name}],projectKey,accountId:self.accountId,expectedUpdated:issue.fields.updated,readIssue,setAssignee:(k,accountId)=>requestJson(base+'/rest/api/3/issue/'+encodeURIComponent(k)+'/assignee',{...auth,method:'PUT',data:{accountId}})});
  const verified=await readIssue(key);if(verified.fields?.assignee?.accountId!==self.accountId)throw Error('Jira assignment not verified. Refresh before running.');
  pmLatestSnapshot=null;
  return verified;
+}
+async function reserveTaskRoleScope({projectId,config,token,scope,roleId,self,projectKey,ownership,root}){
+ const epoch=activationEpoch;
+ const check=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed during BR role reservation.');};
+ root=root||await jiraReadIssue(config,token,scope.rootKey);
+ const issueId=brRoleOwnership.rootIdentity(root,projectKey,scope.rootKey);
+ for(const entry of scope.entries){
+  const live=await jiraReadIssue(config,token,entry.key);check();
+  if(live?.key!==entry.key||live.fields?.project?.key!==projectKey||!ownership.matchesRoleTask(entry,live))throw Error('Role mapping changed for '+entry.key);
+  if(live.fields?.assignee?.accountId&&live.fields.assignee.accountId!==self.accountId)throw Error(entry.key+' belongs to another user. Ask the Project Manager to transfer this BR role.');
+ }
+ check();
+ const reservation={store:new brRoleOwnership.Store(config,token,projectKey),epic:scope.rootKey,issueId,brId:scope.brId,roleId,accountId:self.accountId,accountName:self.displayName};
+ await brRoleOwnership.reserve(reservation);check();
+ return reservation;
 }
 // BR-wide assignment checks mapping and visibility, not task sequencing.
 function assertRoleScopeAssignable(scope,rows,order){
@@ -258,6 +273,7 @@ async function claimBrRoleForRun({projectId,config,token,register,brId,roleId}){
   if(!owner){const ready=initialOrder.get(entry.key);if(order.done(ready)||ready.assigneeId)throw Error(entry.key+' is completed or no longer unassigned.');
    targets.push({key:entry.key,owner:'',updated:String(f.updated||''),type:f.issuetype?.name});}
  }
+ const reservation={store,epic:scope.rootKey,issueId:rootId,brId,roleId,accountId:self.accountId,accountName:self.displayName};
  if(targets.length){
   const permissions=await requestJson(site+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+'&permissions=ASSIGN_ISSUES',auth);
   if(!pmJiraAssignment.canAssign(permissions))throw Error('Jira Assign Issues permission required.');
@@ -266,10 +282,14 @@ async function claimBrRoleForRun({projectId,config,token,register,brId,roleId}){
   const freshOrder=await readAssignmentOrder();
   for(const task of targets){const current=freshOrder.get(task.key);if(order.done(current)||current.assigneeId)throw Error(task.key+' is no longer available.');}
   if(activeProject?.id!==projectId)throw Error('Project changed before assigning.');
+  await brRoleOwnership.reserve(reservation);
+  if(activeProject?.id!==projectId)throw Error('Project changed before assigning.');
   await pmJiraAssignment.change({targets,projectKey,accountId:self.accountId,expectedUpdated:root.fields.updated,rootKey:scope.rootKey,readIssue,setAssignee:(key,accountId)=>requestJson(site+'/rest/api/3/issue/'+encodeURIComponent(key)+'/assignee',{...auth,method:'PUT',data:{accountId}})});
   pmLatestSnapshot=null;
   report('Start assigned '+targets.length+' verified '+roleId+' task(s) for '+brId+'.');
  }
+ if(!targets.length)await brRoleOwnership.reserve(reservation);
+ await brRoleOwnership.requireReservation(reservation);
  return ownership.verifyOwner({register,brId,projectKey,accountId:self.accountId,roleId,readIssue});
 }
 async function changePersistentRole({config,token,register,brId,projectKey,accountId,accountName,mode,roleId,readIssue,setAssignee,scope,expectedUpdated}){
@@ -7158,6 +7178,7 @@ async function assignedUxBrScope({register,key,issue,self,config,token,claim=fal
  const mapped=ownership.roleTree(register,brId,'ux-designer');
  if(mapped.rootKey!==key||!require('../../role-jira-inventory').isBrRootType(issue.fields?.issuetype?.name))throw Error('Select the entire Business Requirement, not an individual UI/UX task.');
  const scope=claim?await claimBrRoleForRun({projectId:activeProject.id,config,token,register,brId,roleId:'ux-designer'}):await ownership.verifyOwner({register,brId,projectKey,accountId:self.accountId,roleId:'ux-designer',readIssue:k=>jiraReadIssue(config,token,k)});
+ if(!claim)await brRoleOwnership.reserve({store:new brRoleOwnership.Store(config,token,projectKey),epic:key,issueId:brRoleOwnership.rootIdentity(issue,projectKey,key),brId,roleId:'ux-designer',accountId:self.accountId,accountName:self.displayName});
  const approved=require('../../developer-design-handoff').scopedInputs(register,brId);
  return {brId,scope,approved};
 }
@@ -10428,14 +10449,15 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         if(!sameRoleProject())return null;
         let items=inventory.enrich(liveItems,register,self.accountId,{projectKey,discoveryRegister,verifyMarker:(id,issue)=>independentById.has(id)?issue.key===independentById.get(id).key&&issue.labels?.includes(independentById.get(id).marker):issue.labels?.includes(jiraScopedMarker(discoveryRegister,config,id))||issue.labels?.includes(jiraMarker(config,id))||issue.labels?.includes(jiraMarker(config,id,projectId))});
         if(roleRecords)items=brRoleOwnership.overlay(items,roleRecords,self.accountId,enabledRoles,register);
+        else items=items.map(row=>!row.brRoot?row:{...row,roleScopes:Object.fromEntries(Object.entries(row.roleScopes||{}).map(([role,scope])=>[role,{...scope,mine:false,available:false,ownershipUnavailable:true}]))});
           if(!sameRoleProject())return null;
           const order=require('../../jira-completion-order');
           // Verify visibility before saving or displaying the cache. Never cache hidden rows.
           items=order.project(await order.applySharedVisibility(config,token,items),{complete:!result.truncated&&!result.cancelled}).filter(row=>!row.brHidden);
           if(!sameRoleProject())return null;
           await trace?.('shared-visibility','complete',{dataSource:'jira/confluence',itemCount:items.length});
-          const value={items,incomplete:!!result.truncated,register,brSyncWarnings:warnings.slice(0,5),visibilityVerified:true};
-          if(!result.truncated&&!result.cancelled)try{
+          const value={items,incomplete:!!result.truncated||!roleRecords,register,brSyncWarnings:warnings.slice(0,5),visibilityVerified:true,ownershipVerified:!!roleRecords};
+          if(roleRecords&&!result.truncated&&!result.cancelled)try{
            connectedSync.writeProjection(registry,projectId,{scope,binding,value});
           }catch(error){report('Role SQLite cache save unavailable: '+String(error.message||error));}
           return value;
