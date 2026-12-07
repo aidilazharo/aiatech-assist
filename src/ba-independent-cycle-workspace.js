@@ -151,7 +151,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    for(const assignment of journal.assignments){
     if(!completedIds.has(assignment.brId))continue;
     const root=journal.items.find(item=>item.path===assignment.root&&item.parent===null);
-    if(root?.status==='confirmed')roots.push({id:assignment.brId,key:root.key,marker:root.marker,members:journal.items.filter(item=>item.status==='confirmed'&&item.key&&item.marker&&item.path.startsWith(assignment.root+'/')).map(item=>({key:item.key,marker:item.marker,rootKey:root.key,rootMarker:root.marker}))});
+    if(root?.status==='confirmed')roots.push({id:assignment.brId,key:root.key,marker:root.marker,sourceDocument:state.source?.name?{name:state.source.name,digests:state.source.checksum?[state.source.checksum]:[],uploaders:[],uploaderUnknown:true}:null,members:journal.items.filter(item=>item.status==='confirmed'&&item.key&&item.marker&&item.path.startsWith(assignment.root+'/')).map(item=>({key:item.key,marker:item.marker,rootKey:root.key,rootMarker:root.marker}))});
    }
   }
   const unique=roots.filter(root=>roots.filter(r=>r.id===root.id||r.key===root.key||r.marker===root.marker).length===1);

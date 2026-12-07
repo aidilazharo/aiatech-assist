@@ -72,7 +72,7 @@
    const latest=snapshots[0]?.br||{},latestKeys=new Set((latest.jiraIssues||[]).map(item=>normalized(item?.key)).filter(Boolean));
    if(!latestKeys.size&&latest.jiraKey)latestKeys.add(normalized(latest.jiraKey));
    const ref={kind:'local',id,scopeId:id||'local-index:'+index,label:id||'Local BR without ID',title:String(group?.title||id||'Business Requirement'),
-    hasAnswers:snapshots.some(s=>Object.keys(s.cycle?.discoveryAnswers||{}).length>0),linkedIssueCount:latestKeys.size,rootKey:normalized(latest.jiraKey),rootKeys:[...rootKeys],keys:[...allKeys]};
+    sourceName:String(latest.sourceName||''),hasAnswers:snapshots.some(s=>Object.keys(s.cycle?.discoveryAnswers||{}).length>0),linkedIssueCount:latestKeys.size,rootKey:normalized(latest.jiraKey),rootKeys:[...rootKeys],keys:[...allKeys]};
    refs.push(ref);for(const key of rootKeys)addRoot(key,ref);
   }
   // Jira-only Epics retain their own identity and cannot inherit local answers.

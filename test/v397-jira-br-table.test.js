@@ -51,7 +51,7 @@ test('combined table keeps BR links and filters without redundant row-action but
   const handlers={};return {tagName:tag.toUpperCase(),children:[],dataset:{},value:'',className:'',textContent:'',disabled:false,
    classList:{add(){},toggle(){}},append(...nodes){this.children.push(...nodes);},replaceChildren(){this.children=[];},
    querySelectorAll(){return this.children.filter(node=>node.tagName==='DETAILS'&&node.dataset.documentGroup&&node.open);},
-   get options(){return this.children;},setAttribute(){},addEventListener(type,fn){handlers[type]=fn;},click(){if(!this.disabled)handlers.click?.({stopPropagation(){}});}};
+   get options(){return this.children.flatMap(node=>node.tagName==='OPTGROUP'?node.children:[node]);},setAttribute(){},addEventListener(type,fn){handlers[type]=fn;},click(){if(!this.disabled)handlers.click?.({stopPropagation(){}});}};
  }
  const ids=['baDocumentGroupsList','baJiraInventorySection','baJiraInventoryStatus','baJiraInventoryTable','baJiraInventoryTitle','baJiraInventoryRefresh','baCompletionOrder','baReviewDeletedJira','baJiraBrFilter','baJiraTypeFilter','baJiraStatusFilter','baJiraRoleFilter','baJiraListView','baJiraTreeView','baJiraHierarchy'];
  const nodes=Object.fromEntries(ids.map(id=>[id,element()]));

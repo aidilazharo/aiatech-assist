@@ -65,12 +65,13 @@ const brRoleOwnership=require('../../br-role-ownership');
 
 const livePublishedBR=require('../../live-published-br');
 const publishedMemory=new Map();
-async function sharedBRVisibility(config,token){
+async function sharedBRVisibility(config,token,sourceDocuments=null){
  if(!activeProject?.id||openingOffline)throw Error('Live shared BR visibility is required.');
  const current=effectiveConfig(activeProject);
  if(baseAtlassian(current)!==baseAtlassian(config)||current.get('jira.projectKey')!==config.get('jira.projectKey')||current.get('jira.email')!==config.get('jira.email')||token!==await getAtlassianToken(activeProject))throw Error('BR visibility project changed.');
  const result=await openIndependentBACycles(activeProject.id,{publishedRootsOnly:true});
  if(result.incomplete)throw Error('Shared BR visibility inventory incomplete; refresh before processing.');
+ if(sourceDocuments)for(const root of result.roots||[])if(root.sourceDocument?.name)sourceDocuments[root.key]={...root.sourceDocument,marker:root.marker};
  return result.hidden||[];
 }
 require('../../jira-completion-order').setVisibilityReader(sharedBRVisibility);
@@ -10456,6 +10457,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           items=order.project(await order.applySharedVisibility(config,token,items),{complete:!result.truncated&&!result.cancelled}).filter(row=>!row.brHidden);
           if(!sameRoleProject())return null;
           await trace?.('shared-visibility','complete',{dataSource:'jira/confluence',itemCount:items.length});
+          const legacySourceDocuments=confluenceBRRecovery.sourceMetadata(discoveryRegister,items);
+          items=items.map(row=>{const root=independentById.get(row.brId),source=root?.key===row.key&&row.labels?.includes(root.marker)?root.sourceDocument:legacySourceDocuments[row.key];return source?.name?{...row,sourceDocument:source}:row;});
           const value={items,incomplete:!!result.truncated||!roleRecords,register,brSyncWarnings:warnings.slice(0,5),visibilityVerified:true,ownershipVerified:!!roleRecords};
           if(roleRecords&&!result.truncated&&!result.cancelled)try{
            connectedSync.writeProjection(registry,projectId,{scope,binding,value});
@@ -12754,7 +12757,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             await dashboard?.webview.postMessage({type:'jiraInventoryViewer',projectId,requestId,accountId:String(viewer?.accountId||'')});
           if(!viewer?.accountId)throw Error('Jira identity could not be verified for the inventory.');
           const completeItems=[],jiraSite=baseAtlassian(config);
-          const hiddenKeys=new Set((await sharedBRVisibility(config,token)).filter(item=>msg.roleId!=='business-analyst'||item.ownerId!==viewer?.accountId).map(item=>item.key));
+          const independentSourceDocuments={};
+          const hiddenKeys=new Set((await sharedBRVisibility(config,token,independentSourceDocuments)).filter(item=>msg.roleId!=='business-analyst'||item.ownerId!==viewer?.accountId).map(item=>item.key));
           if(!currentRequest())break;
           await dashboard?.webview.postMessage({type:'jiraInventoryVisibility',projectId,requestId,hiddenKeys:[...hiddenKeys]});
           try{jiraLocalStore.saveMappings(registry,projectId,{site:jiraSite,register:await brWorkflow.load(registry,projectId)});}
@@ -12792,6 +12796,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             let sourceDocuments={};
             if(!result.cancelled)try{
               sourceDocuments=await confluenceBRRecovery.readSourceMetadata({registry,projectId,config,token,issues:completeItems});
+              for(const issue of completeItems){const source=independentSourceDocuments[issue.key];if(source&&issue.labels?.includes(source.marker)){const {marker,...metadata}=source;sourceDocuments[issue.key]=metadata;}}
             }catch(error){report('BR source metadata unavailable: '+String(error.message||error).slice(0,250));}
             if(currentRequest()&&!result.cancelled){
               const completionOrderProblems=!result.truncated?require('../../jira-completion-order').orderProblems(completeItems):{};

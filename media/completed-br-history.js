@@ -151,5 +151,42 @@
   }
   return [...result.values()].sort((a,b)=>Number(a.key==='unknown')-Number(b.key==='unknown')||a.title.localeCompare(b.title)||a.key.localeCompare(b.key));
  }
- return {group,titleFor,jiraTree,recover,requiresAttention,currentlyApproved,discoveryStatus,byDocument};
+ const unknownDocument='Original document unavailable';
+ function documentName(br,root){
+  const clean=v=>typeof v==='string'?v.trim():'';
+  return clean(root?.sourceDocument?.name)||(!root?.duplicate&&(clean(br?.sourceName)||clean(br?.source?.name)||clean(br?.approval?.sourceName)))||unknownDocument;
+ }
+ function referenceDocument(ref,byKey){return documentName(ref,byKey.get(ref.rootKey));}
+ function appendDocumentOptions(document,select,entries){
+  const groups=new Map();
+  for(const {option,name} of entries){
+   const label=typeof name==='string'&&name.trim()?name.trim():unknownDocument;
+   if(!groups.has(label))groups.set(label,[]);
+   groups.get(label).push(option);
+  }
+  for(const label of [...groups.keys()].sort((a,b)=>Number(a===unknownDocument)-Number(b===unknownDocument)||a.localeCompare(b,undefined,{numeric:true}))){
+   const group=document.createElement('optgroup');group.label=label;group.append(...groups.get(label));select.append(group);
+  }
+ }
+ function appendDocumentHeading(document,list,option,previous){
+  const group=option.parentElement;
+  if(group?.tagName!=='OPTGROUP'||group===previous)return previous;
+  const heading=document.createElement('div');heading.textContent=group.label;heading.className='muted atgv-br-document-heading';
+  Object.assign(heading.style,{padding:'7px 8px 4px',fontWeight:'bold',overflowWrap:'anywhere',borderTop:'1px solid var(--vscode-dropdown-border, #555)'});
+  list.append(heading);return group;
+ }
+ function statusElement(document,state){
+  if(!state)return null;
+  const node=document.createElement('span');node.textContent=state;node.className='atgv-br-option-status';
+  const colors={'Ready':'#2196f3','In Progress':'#e5a339','Completed':'#22a06b','Blocked':'var(--vscode-descriptionForeground)'};
+  Object.assign(node.style,{color:colors[state]||'var(--vscode-descriptionForeground)',fontSize:'11px',marginLeft:'auto',whiteSpace:'nowrap',flexShrink:'0',textAlign:'right'});
+  return node;
+ }
+ function roleStatus(states,available,incomplete=false){
+  if(incomplete||!states.length)return 'Blocked';
+  if(states.every(state=>state==='Completed'))return 'Completed';
+  if(states.includes('In Progress')||states.includes('Completed'))return 'In Progress';
+  return available?'Ready':'Blocked';
+ }
+ return {group,titleFor,jiraTree,recover,requiresAttention,currentlyApproved,discoveryStatus,byDocument,documentName,referenceDocument,appendDocumentOptions,appendDocumentHeading,statusElement,roleStatus,unknownDocument};
 });

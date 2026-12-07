@@ -2103,7 +2103,11 @@ function renderBAJiraInventory(){
  combined.rows=ATGVBAJiraEpics.displayRoles(combined.rows);
  renderBAJiraBackedEpics(combined.unlinked);brPicker.replaceChildren();
  const allBr=document.createElement('option');allBr.value='';allBr.textContent='All BRs / project';brPicker.append(allBr);
- for(const ref of combined.refs){const option=document.createElement('option');option.value=ref.scopeId;option.textContent=ref.kind==='jira'?ref.label+' · Jira-only ('+ref.rootKey+')':ref.title;brPicker.append(option);}
+ const brRootsByKey=new Map(liveItems.map(row=>[row.key,row]));
+ ATGVCompletedBRHistory.appendDocumentOptions(document,brPicker,combined.refs.map(ref=>{
+  const option=document.createElement('option');option.value=ref.scopeId;option.textContent=ref.kind==='jira'?ref.label+' · Jira-only ('+ref.rootKey+')':ref.title;
+  return {option,name:ATGVCompletedBRHistory.referenceDocument(ref,brRootsByKey)};
+ }));
  brPicker.value=combined.refs.some(ref=>ref.scopeId===oldBr)?oldBr:'';
  const brLoading=inScope&&jiraInventoryRunning;
  if(brLoading){if(oldBr)brPicker.dataset.previousBr=oldBr;allBr.textContent='Loading Business Requirements…';brPicker.value='';}
@@ -2335,7 +2339,19 @@ function renderPMDashboard(){
  pmOptionList('pmRoleFilter',items.map(x=>x.roleName),'All roles');
  const pmBrPicker=$('pmBrFilter'),pmBrLoading=scoped&&jiraInventoryRunning;
  const pmBrPrevious=pmBrPicker.dataset.previousBr||pmBrPicker.value;
- pmOptionList('pmBrFilter',items.flatMap(x=>(x._brRefs||[]).map(ref=>ref.label)),'All BRs');
+ const pmRootsByKey=new Map(items.map(row=>[row.key,row])),pmBrNames=new Map();
+ for(const ref of items.flatMap(x=>x._brRefs||[])){
+  if(!ref.label)continue;
+  const name=ATGVCompletedBRHistory.referenceDocument(ref,pmRootsByKey);
+  if(!pmBrNames.has(ref.label))pmBrNames.set(ref.label,new Set());
+  pmBrNames.get(ref.label).add(name);
+ }
+ pmBrPicker.replaceChildren();
+ const pmAllBr=document.createElement('option');pmAllBr.value='';pmAllBr.textContent='All BRs';pmBrPicker.append(pmAllBr);
+ ATGVCompletedBRHistory.appendDocumentOptions(document,pmBrPicker,[...pmBrNames].sort(([a],[b])=>a.localeCompare(b,undefined,{numeric:true})).map(([label,names])=>{
+  const option=document.createElement('option');option.value=label;option.textContent=label;
+  return {option,name:names.size===1?[...names][0]:ATGVCompletedBRHistory.unknownDocument};
+ }));
  if(pmBrLoading){if(pmBrPrevious)pmBrPicker.dataset.previousBr=pmBrPrevious;pmBrPicker.options[0].textContent='Loading Business Requirements…';pmBrPicker.value='';}
  else{pmBrPicker.options[0].textContent=scoped&&jiraInventoryError&&!items.length?'Unable to load Business Requirements':'All BRs';if(Array.from(pmBrPicker.options).some(o=>o.value===pmBrPrevious))pmBrPicker.value=pmBrPrevious;delete pmBrPicker.dataset.previousBr;}
  pmBrPicker.disabled=pmBrLoading;pmBrPicker.setAttribute('aria-busy',String(pmBrLoading));
@@ -3818,7 +3834,7 @@ function setRoleBrPickerLoadState(role,state){
   renderDeveloperBrRichPicker(select);
   if(!developerBrBusy&&!developerBrServerBusy&&!developerBrServerRunning){$('developerBrStart').disabled=true;const pre=$('developerBrPreDevelopment');if(pre)pre.disabled=true;$('developerBrStatus').textContent=placeholder.textContent;}
  }else{
-  $('roleBrStart').disabled=true;$('roleBrDetails').disabled=true;$('roleBrStatus').textContent=placeholder.textContent;
+  renderUxTicketMenu('roleBrSelect');$('roleBrStart').disabled=true;$('roleBrDetails').disabled=true;$('roleBrStatus').textContent=placeholder.textContent;
  }
 }
 function renderSharedBrProgress(id,root,rows,incomplete){
@@ -3856,11 +3872,15 @@ function renderRoleBrPicker(rows=roleJiraItems,incomplete=roleJiraIncomplete){
  const groups=current?visibleRoleBrRoots(rows,selectedRole):[];
  const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent=current?(groups.length?'Select a Business Requirement':'No available Business Requirements'):'Loading Business Requirements…';
  select.replaceChildren(placeholder);
- for(const root of groups){
-  const option=document.createElement('option');option.value=root.key;option.textContent=root.brId+' · '+String(root.summary||'Business Requirement').replace(/^BR-\d+\s*(?:[·:–—-]\s*)?/i,'');select.append(option);
- }
+ const registerById=new Map((roleBrState?.brs||[]).map(br=>[br.id,br]));
+ ATGVCompletedBRHistory.appendDocumentOptions(document,select,groups.map(root=>{
+  const option=document.createElement('option');option.value=root.key;option.textContent=root.brId+' · '+String(root.summary||'Business Requirement').replace(/^BR-\d+\s*(?:[·:–—-]\s*)?/i,'');
+  option.dataset.state=ATGVCompletedBRHistory.roleStatus(roleTaskScope(root,selectedRole,rows).map(uxTicketState),roleBrAvailable(root,selectedRole,rows),incomplete);
+  return {option,name:ATGVCompletedBRHistory.documentName(registerById.get(root.brId),root)};
+ }));
  const chosen=groups.find(root=>root.key===roleBrSelections.get(context));
  select.value=chosen?.key||'';select.disabled=!current||roleBrStarts.has(context);details.disabled=!chosen;
+ renderUxTicketMenu('roleBrSelect');
  details.onclick=chosen?()=>openJiraIssueModal(chosen.key):null;
  const scope=roleTaskScope(chosen,selectedRole,rows),completed=scope.filter(task=>uxTicketState(task)==='Completed').length;
  progress.max=Math.max(1,scope.length);progress.value=completed;
@@ -3910,16 +3930,16 @@ function uxPrerequisiteText(tasks,rows){
 }
 // Keep the native select as the canonical value; provide a keyboard-operable
 // dropdown with a right-aligned status and readable disabled prerequisite rows.
-function renderUxTicketMenu(){
- const picker=$('uxSelectedTicket');
+function renderUxTicketMenu(pickerId='uxSelectedTicket'){
+ const picker=$(pickerId),isUx=pickerId==='uxSelectedTicket',hostId=isUx?'uxTicketStatusPicker':'roleBrStatusPicker';
  if(!picker?.parentElement?.insertBefore||!picker.style)return;
- let host=document.getElementById('uxTicketStatusPicker');
+ let host=document.getElementById(hostId);
  if(!host){
-  host=document.createElement('div');host.id='uxTicketStatusPicker';
+  host=document.createElement('div');host.id=hostId;
   Object.assign(host.style,{position:'relative',width:'100%',minWidth:'0'});
   const trigger=document.createElement('button');trigger.type='button';trigger.className='secondary';trigger.setAttribute('aria-label','Select Business Requirement');trigger.setAttribute('aria-expanded','false');
   Object.assign(trigger.style,{width:'100%',display:'flex',alignItems:'center',justifyContent:'space-between',gap:'8px',textAlign:'left',minHeight:'36px'});
-  const list=document.createElement('div');list.id='uxTicketStatusOptions';list.hidden=true;
+  const list=document.createElement('div');list.id=isUx?'uxTicketStatusOptions':'roleBrStatusOptions';list.hidden=true;
   Object.assign(list.style,{position:'absolute',top:'100%',left:'0',right:'0',zIndex:'30',maxHeight:'320px',overflowY:'auto',background:'var(--vscode-dropdown-background, #252526)',border:'1px solid var(--vscode-dropdown-border, #555)',borderRadius:'6px',padding:'4px',boxShadow:'0 4px 14px #0005'});
   trigger.setAttribute('aria-controls',list.id);host.append(trigger,list);picker.parentElement.insertBefore(host,picker.nextSibling);
   const close=()=>{list.hidden=true;trigger.setAttribute('aria-expanded','false');};
@@ -3934,13 +3954,16 @@ function renderUxTicketMenu(){
   Object.assign(label.style,{flex:'1',minWidth:'0',overflowWrap:'anywhere',textAlign:'left'});
   element.append(label);
   if(option?.dataset?.roleLocked==='true'){const locked=document.createElement('span');locked.textContent='Assigned / locked';locked.className='muted';locked.title=option.title||'';element.append(locked);}
+  const status=ATGVCompletedBRHistory.statusElement(document,option?.dataset?.state);if(status)element.append(status);
   if(arrow){const chevron=document.createElement('span');chevron.className='atgv-br-chevron';chevron.textContent='⌄';chevron.setAttribute('aria-hidden','true');element.append(chevron);}
  };
  trigger.replaceChildren();content(trigger,selected,true);trigger.disabled=picker.disabled;
  trigger.setAttribute('aria-busy',String(['loading','refreshing'].includes(picker.dataset?.brLoadState)));
  list.replaceChildren();
+ let previousDocumentGroup=null;
  for(const option of Array.from(picker.options)){
   if(!option.value)continue;
+  previousDocumentGroup=ATGVCompletedBRHistory.appendDocumentHeading(document,list,option,previousDocumentGroup);
   const item=document.createElement('div'),button=document.createElement('button');button.type='button';button.className='secondary';button.disabled=option.disabled;
   Object.assign(button.style,{width:'100%',display:'flex',alignItems:'center',gap:'8px',textAlign:'left',padding:'7px 8px',margin:'0',border:'0',background:'transparent'});
   content(button,option);
@@ -3970,7 +3993,7 @@ function renderUxTickets(rows){
  const picker=$('uxSelectedTicket');if(['loading','error'].includes(picker.dataset?.brLoadState)){renderUxTicketMenu();return;}
  const previous=uxSelectedKey,mine=rows.filter(item=>item.mine&&item.taskRole==='ux-designer'),available=rows.filter(item=>item.unassigned&&item.taskRole==='ux-designer');
  picker.replaceChildren();const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Select a Business Requirement';picker.append(placeholder);
- const ready=[],blockedReasons=new Set();
+ const ready=[],blockedReasons=new Set(),documentOptions=[];
  const candidatesBR=uxBrCandidates(rows,roleBrState,projectConnectionsSnapshot.jira?.key);
  for(const {br,root,duplicate} of candidatesBR){
   const tasks=mine.filter(item=>item.brId===br.id);
@@ -3991,8 +4014,9 @@ function renderUxTickets(rows){
   const label=br.id+' · '+String(br.approvedContent?.title||br.title||'Untitled requirement').replace(/^BR-\d+\s*(?:[·:–—-]\s*)?/i,'');
   option.textContent=label;option.dataset.label=label;option.dataset.state=state;
   option.title=reason;
-  option.dataset.canStart=String(eligible||active);option.dataset.roleLocked=String(roleLocked);option.disabled=false;picker.append(option);ready.push(root);
+  option.dataset.canStart=String(eligible||active);option.dataset.roleLocked=String(roleLocked);option.disabled=false;documentOptions.push({option,name:ATGVCompletedBRHistory.documentName(br,root)});ready.push(root);
  }
+ ATGVCompletedBRHistory.appendDocumentOptions(document,picker,documentOptions);
  if(!ready.length)placeholder.textContent=candidatesBR.length?'No ready Business Requirements ('+candidatesBR.length+' found)':'No Business Requirements found';
  uxSelectedKey=ready.some(item=>item.key===previous)?previous:(ready.find(item=>picker.options&&Array.from(picker.options).some(o=>o.value===item.key&&o.dataset.state!=='Completed'))||ready[0])?.key||'';picker.value=uxSelectedKey;
  if(!uxSelectedKey){uxPipeline=null;uxDrafts={wireframe:null,mockup:null};setUxStatus(candidatesBR.length?candidatesBR.length+' Jira BR(s) found; '+[...blockedReasons].join(' · '):developerBrSyncWarnings.length?developerBrSyncWarnings.join(' · '):mine.length?'Assigned UI/UX tasks found. Refresh Jira.':available.length?'Available UI/UX tasks will be assigned when generation starts.':'No eligible UI/UX tasks found in this project.');$('uxDesignVersionInfo').replaceChildren();$('uxReferenceInfo').textContent='';$('uxReferencePreview').replaceChildren();$('uxReferencePreview').classList.add('hidden');$('uxDesignFramework').value=uxFramework||'';showUxBuilder();renderUxActions();send('uxFrameworkRead',{key:''});return;}
@@ -4670,6 +4694,7 @@ function renderDeveloperBrRichPicker(select){
   if(option?.dataset.uxReady==='true'){
    const ready=document.createElement('span');ready.className='developer-br-ux-ready';ready.textContent='UI/UX Ready';result.push(ready);
   }
+  const state=ATGVCompletedBRHistory.statusElement(document,option?.dataset?.state);if(state)result.push(state);
   return result;
  };
  if(!trigger){
@@ -4704,7 +4729,9 @@ function renderDeveloperBrRichPicker(select){
  const status=$('developerBrChangeBadge');
  if(select.dataset?.brLoadState!=='loading'&&status&&!status.classList.contains('hidden')&&status.textContent){const badge=status.cloneNode(true);badge.removeAttribute('id');trigger.append(badge);}
  list.replaceChildren();
+ let previousDocumentGroup=null;
  for(const option of select.options){
+  previousDocumentGroup=ATGVCompletedBRHistory.appendDocumentHeading(document,list,option,previousDocumentGroup);
   const item=document.createElement('button');item.type='button';item.className='developer-br-rich-option';item.setAttribute('role','option');item.setAttribute('aria-selected',String(option.selected));item.tabIndex=-1;item.disabled=option.disabled;
   item.append(...createLabel(option));item.addEventListener('click',()=>{if(select.disabled)return;list.hidePopover();select.value=option.value;trigger.focus();select.dispatchEvent(new Event('change',{bubbles:true}));});list.append(item);
  }
@@ -4723,14 +4750,17 @@ function renderDeveloperBrChoices(){
  const previous=developerBrSelected;
  select.replaceChildren();
  const prompt=document.createElement('option');prompt.value='';prompt.textContent=eligible.length?'Select approved Business Requirement':emptyText;select.append(prompt);
+ const documentOptions=[];
  for(const br of eligible){
   const status=developerBrStatusOf(br),option=document.createElement('option');option.value=br.id;
   option.textContent=br.id+' · '+String(br.approvedContent?.title||br.title||'Untitled requirement').replace(/^BR-\d+\s*(?:[·:–—-]\s*)?/i,'');
   const root=roots.find(row=>row.brId===br.id);
   option.dataset.uxReady=String(developerBrUxReady(root,roleJiraItems,roleJiraIncomplete||!currentInventory));
   if(option.dataset.uxReady==='true'&&typeof HTMLElement.prototype.showPopover!=='function')option.textContent+=' · UI/UX Ready';
-  option.disabled=false;select.append(option);
+  option.dataset.state=ATGVCompletedBRHistory.roleStatus(roleTaskScope(root,'software-developer',roleJiraItems).map(uxTicketState),roleBrAvailable(root,'software-developer',roleJiraItems),roleJiraIncomplete||!currentInventory);
+  option.disabled=false;documentOptions.push({option,name:ATGVCompletedBRHistory.documentName(br,root)});
  }
+ ATGVCompletedBRHistory.appendDocumentOptions(document,select,documentOptions);
  // Preserve the active run identity for stop/recovery; do not add taskless BRs to the menu.
  developerBrSelected=eligible.some(br=>br.id===previous)||activeSelection?previous:'';
  select.value=developerBrSelected;
@@ -5039,12 +5069,14 @@ function showDeveloperAssignedTickets(items){
  const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent=selectable.length?'Select development task':'No eligible development tasks';root.append(placeholder);
  $('developerAssignedTaskCount').textContent='('+new Set(mine.map(item=>item.brId)).size+' BRs)';
  $('developerTaskStatus').textContent=mine.length?`${mine.length} Developer task(s) assigned to you.`:selectable.length?'Ready Developer tasks will be assigned when you start work.':'No ready Developer tasks available.';
+ const documentOptions=[],registerById=new Map(((roleBrState||brState)?.brs||[]).map(br=>[br.id,br])),rootsById=new Map((items||[]).filter(item=>item.brRoot).map(item=>[item.brId,item]));
  for(const item of selectable){
   const option=document.createElement('option');option.value=item.key;
   option.textContent=`${item.completionOrder||'Missing order'} · ${item.key} · ${item.summary||'Untitled Jira issue'} · ${item.status||'Unknown'}${item.completionBlocked?' · Blocked':''}`;
   option.disabled=item.completionBlocked!==false;option.title=(item.completionBlockers||[]).join('; ');
-  root.append(option);
+  documentOptions.push({option,name:ATGVCompletedBRHistory.documentName(registerById.get(item.brId),rootsById.get(item.brId))});
  }
+ ATGVCompletedBRHistory.appendDocumentOptions(document,root,documentOptions);
  const keep=selectable.some(item=>item.key===developerSelectedTicket&&item.completionBlocked===false);
  if(!keep){
   developerSelectedTicket='';developerTaskInfo=null;developerArtifactInfo=null;developerArtifactDirty=false;
@@ -8502,17 +8534,18 @@ function renderTraceImpact(){
 }
 function renderChangeProposals(){
  const root=$('brChangeQueue'),target=$('brProposalTarget');if(!root||!target)return;
- const selected=target.value;target.replaceChildren();
+ const selected=target.value;target.replaceChildren();const documentOptions=[];
  for(const br of brState?.brs||[])if(br.status!=='retired'&&br.status!=='retire-proposed'){
-  const option=document.createElement('option');option.value=br.id;option.textContent='Business Requirements · '+br.id+' · '+br.title;target.append(option);
+  const option=document.createElement('option');option.value=br.id;option.textContent='Business Requirements · '+br.id+' · '+br.title;const name=ATGVCompletedBRHistory.documentName(br);documentOptions.push({option,name});
   for(const feature of br.features||[]){
-   const f=document.createElement('option');f.value=br.id+'/'+feature.id;f.textContent='  Feature · '+feature.id+' · '+feature.title;target.append(f);
+   const f=document.createElement('option');f.value=br.id+'/'+feature.id;f.textContent='  Feature · '+feature.id+' · '+feature.title;documentOptions.push({option:f,name});
    for(const story of feature.stories||[]){
-    const s=document.createElement('option');s.value=f.value+'/'+story.id;s.textContent='    Story · '+story.id+' · '+story.title;target.append(s);
-    for(const task of story.tasks||[]){const t=document.createElement('option');t.value=s.value+'/'+task.id;t.textContent='      Task · '+task.id+' · '+task.title;target.append(t);}
+    const s=document.createElement('option');s.value=f.value+'/'+story.id;s.textContent='    Story · '+story.id+' · '+story.title;documentOptions.push({option:s,name});
+    for(const task of story.tasks||[]){const t=document.createElement('option');t.value=s.value+'/'+task.id;t.textContent='      Task · '+task.id+' · '+task.title;documentOptions.push({option:t,name});}
    }
   }
  }
+ ATGVCompletedBRHistory.appendDocumentOptions(document,target,documentOptions);
  if([...target.options].some(x=>x.value===selected))target.value=selected;
  $('brProposalSubmit').disabled=!activeId||!target.value||!$('brProposalValue').value.trim()||!!baBusyTask;
  root.replaceChildren();

@@ -53,7 +53,9 @@ test('PM filter preserves selection through loading and reports an empty failure
  assert.ok(start>=0&&end>start);
  const opts=[{value:'',textContent:'All BRs'},{value:'BR-001',textContent:'BR-001'}];
  const picker={dataset:{},options:opts,value:'BR-001',disabled:false,attrs:{},setAttribute(k,v){this.attrs[k]=v;}};
- const ctx=vm.createContext({$:()=>picker,scoped:true,jiraInventoryRunning:true,jiraInventoryError:'',items:[{_brRefs:[{label:'BR-001'}]}],pmOptionList(){}});
+ const make=tag=>({tagName:tag.toUpperCase(),children:[],append(...nodes){this.children.push(...nodes);}});
+ picker.replaceChildren=function(){this.options.length=0;};picker.append=function(node){this.options.push(...(node.tagName==='OPTGROUP'?node.children:[node]));};
+ const ctx=vm.createContext({$:()=>picker,document:{createElement:make},ATGVCompletedBRHistory:require('../media/completed-br-history'),scoped:true,jiraInventoryRunning:true,jiraInventoryError:'',items:[{_brRefs:[{label:'BR-001'}]}],pmOptionList(){}});
  vm.runInContext('{'+source.slice(start,end)+'}',ctx);
  assert.equal(picker.options[0].textContent,'Loading Business Requirements…');assert.equal(picker.disabled,true);assert.equal(picker.attrs['aria-busy'],'true');
  ctx.jiraInventoryRunning=false;vm.runInContext('{'+source.slice(start,end)+'}',ctx);
