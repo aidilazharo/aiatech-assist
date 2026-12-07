@@ -3158,7 +3158,7 @@ async function finishManualProjectDiscovery(sequence){
  await refreshDashboard();
 }
 async function restart(){
-  return start({skipReload:true});
+  return start({skipReload:true,preserveOpenProject:true});
 }
 // Only a verified extension upgrade needs to reload the VS Code host.
 async function reloadAfterUpgrade(){
@@ -3273,8 +3273,13 @@ async function start(options={}){
   const initializeInBackground=()=>{
     if(warmStartup)void bootstrapStartupWorkspace().catch(error=>report('ATGV workspace initialization failed: '+librarySourceFallback.safeMessage(error)));
   };
-  openingGeneration++;openingFlow.reset();openingOffline=false;discoveredSpaces=[];discoveredJiraProjects=[];
-  approvedJiraPreviewRevision=null;approvedJiraPreviewBinding=null;++activationEpoch;activeProject=undefined;store=undefined;tree?.refresh();
+  // Restart refreshes the webview without invalidating an already verified project.
+  // Start and workspace changes still enter the normal project selection gate.
+  const preserveOpenProject=options.preserveOpenProject===true&&openingFlow.phase==='open'&&!!activeProject&&!!store&&openingFlow.candidate?.id===activeProject.id&&!openingLocked;
+  if(!preserveOpenProject){
+    openingGeneration++;openingFlow.reset();openingOffline=false;discoveredSpaces=[];discoveredJiraProjects=[];
+    approvedJiraPreviewRevision=null;approvedJiraPreviewBinding=null;++activationEpoch;activeProject=undefined;store=undefined;tree?.refresh();
+  }else report('ATGV Restart retained verified project '+activeProject.id+'.');
   const sequence=++startupSequence;
   startupScan={status:'running',percent:3,message:'Looking for project information in the current folder…'};
   if(dashboard){
@@ -10017,6 +10022,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const latestRef=await uxDesignReferences.readBundle(aiRoot(),key);
         if(String(latestRef.sha256||'')!==String(reference.sha256||''))throw Error('Design reference changed while generating. Regenerate with the current reference.');
         await requireSameUxDesignRepository(repositoryProjectId,repositoryReference);
+        if(kind==='mockup')await ensureUxNativePrototype(repositoryProjectId,aiRoot(),repositoryReference,()=>{if(activeProject?.id!==repositoryProjectId)throw Error('Project changed during native mockup preparation.');});
         const nativeMockups=kind==='mockup'&&repositoryReference.hasDesign?await require('../../ux-native-mockup').capture({
           root:aiRoot(),source:repositoryReference,design:require('../../design-proposals').validate(proposed,'mockup'),rawDesign:proposed,
           readServer:developerGit.localLogs,inside:developerBRServer.insideWorktree,check:()=>{if(activeProject?.id!==repositoryProjectId)throw Error('Project changed during native mockup capture.');}
