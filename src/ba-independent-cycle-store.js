@@ -145,6 +145,12 @@ function overviewRemovalBlocker(state,actor){
  if(state.publicationJournal&&(!Array.isArray(state.publicationJournal.items)||!state.publicationJournal.items.length))return 'Invalid publication journal; refresh before removing this BR.';
  return '';
 }
+// Source replacement is allowed on an owned published record only as a new
+// linked revision. Never edit a completed or unresolved publication journal.
+function sourceReplacementAllowed(state,actor){
+ return !!(actor&&state?.ownerId===actor&&state.source&&!state.transfer&&!state.archivedAt&&
+  (!state.publicationJournal||publicationComplete(state)));
+}
 function assertWritable(state,actor){
  if(state.ownerId!==actor)throw Error('Read-only: this BR belongs to another account.');
  if(state.transfer)throw Error('This BR has a pending ownership transfer.');
@@ -342,9 +348,15 @@ class CycleStore{
   Object.assign(this,{projectId,spaceId:String(spaceId),identity,createPage,readPage,updatePage,listPages,upload,download,attachments,uuid});
  }
  async actor(){return verifyIdentity(await this.identity());}
- async create(){
+ async create({revisionOf=null,expectedActor=''}={}){
   const actor=await this.actor(),state=blank(this.projectId,actor,this.uuid);
-  event(state,actor,'create');
+  if(expectedActor&&actor!==expectedActor)throw Error('Verified account changed before creating a BR revision.');
+  if(revisionOf){
+   const parent=await this.read(revisionOf.pageId);
+   if(parent.revision!==revisionOf.revision||parent.state.id!==revisionOf.id||!publicationComplete(parent.state)||!sourceReplacementAllowed(parent.state,actor))throw Error('Published BR changed or is not eligible for a source revision. Reopen the current record.');
+   event(state,actor,'create-source-revision',{priorId:parent.state.id,priorPageId:parent.pageId,priorRevision:parent.revision,priorChecksum:parent.state.source.checksum});
+  }else event(state,actor,'create');
+  if(await this.actor()!==actor)throw Error('Verified account changed before creating the BR.');
   const page=await this.createPage({spaceId:this.spaceId,title:titleFor(this.projectId,state.id),bodyHtml:body(state)});
   if(!PAGE.test(String(page?.id||'')))throw Error('Confluence did not confirm the created draft page.');
   return this.read(String(page.id));
@@ -522,4 +534,4 @@ class CycleStore{
   return bytes;
  }
 }
-module.exports={CycleStore,applyPreparation,blank,body,decode,change,status,progress,assertWritable,overviewRemovalBlocker,answersOf,titleFor,prefix,sharedProjectId};
+module.exports={CycleStore,applyPreparation,blank,body,decode,change,status,progress,assertWritable,sourceReplacementAllowed,overviewRemovalBlocker,answersOf,titleFor,prefix,sharedProjectId};

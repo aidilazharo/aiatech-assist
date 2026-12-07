@@ -11913,6 +11913,11 @@ function renderIndependentBRTransferDialog(message,sendAnswer){
 }
 function atgvIndependentBRSourceAction(workflow){return workflow?.source?'replace-source':'upload';}
 function atgvIndependentBRSectionsReady(workflow){return workflow?.publicationComplete===true;}
+function atgvIndependentBRSourceEnabled(workflow,items=[]){
+ if(!workflow||workflow.mine!==true||workflow.transferPending)return false;
+ const action=atgvIndependentBRSourceAction(workflow);
+ return (workflow.sourceWritable===true||workflow.sourceWritable===undefined&&workflow.writable===true)&&items.some(i=>i.action===action);
+}
 function atgvIndependentBRHeader(workflow,items=[]){
  const b=$('baNewRequirement');
  let transfer=$('baIndependentTransferOwnership');
@@ -11927,12 +11932,15 @@ function atgvIndependentBRHeader(workflow,items=[]){
  if(!atgvIndependentBRHeaderOriginal)atgvIndependentBRHeaderOriginal={html:b.innerHTML,title:b.title,aria:b.getAttribute('aria-label')};
  if(!workflow){const o=atgvIndependentBRHeaderOriginal;b.innerHTML=o.html;b.title=o.title;if(o.aria===null)b.removeAttribute('aria-label');else b.setAttribute('aria-label',o.aria);b.disabled=!activeId;return;}
  const action=atgvIndependentBRSourceAction(workflow),label=action==='upload'?'Upload Source Document':'Replace Source Document';
- b.textContent=label;b.title=label;b.setAttribute('aria-label',label);b.disabled=!workflow.writable||!items.some(i=>i.action===action);
+ b.textContent=label;b.title=workflow.transferPending?'Cancel or complete the pending ownership transfer first.':workflow.publicationComplete&&workflow.sourceWritable?'Create a new source revision; existing published BRs are preserved.':label;b.setAttribute('aria-label',label);b.disabled=!atgvIndependentBRSourceEnabled(workflow,items);
 }
 
 function atgvIndependentBRHeaderAction(action){
  if(!atgvIndependentBRSession)return false;
- if(action==='new'&&atgvIndependentBRSession.workflow)action=atgvIndependentBRSourceAction(atgvIndependentBRSession.workflow);
+ if(action==='new'&&atgvIndependentBRSession.workflow){
+  if(!atgvIndependentBRSourceEnabled(atgvIndependentBRSession.workflow,atgvIndependentBRSession.items))return true;
+  action=atgvIndependentBRSourceAction(atgvIndependentBRSession.workflow);
+ }
  const index=atgvIndependentBRSession.items?.findIndex(i=>i.action===action||action==='back'&&i.action==='all');
  if(Number.isInteger(index)&&index>=0&&atgvIndependentBRDispatch)atgvIndependentBRDispatch(index);
  return true;

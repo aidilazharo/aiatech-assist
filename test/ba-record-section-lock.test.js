@@ -21,3 +21,23 @@ test('all section bodies remain locked until publication is verified',()=>{
  assert.match(source,/atgv-independent-section-progress/);
  assert.match(source,/atgv-independent-spinner/);
 });
+
+
+test('source replacement unlocks for owner after transfer cancellation, including published BRs',()=>{
+ const enabled=new Function(code+'return atgvIndependentBRSourceEnabled;')();
+ const items=[{action:'replace-source'}];
+ const workflow={source:'BRD.pdf',mine:true,publicationComplete:true,writable:false,sourceWritable:true};
+ assert.equal(enabled(workflow,items),true);
+ assert.equal(enabled({...workflow,transferPending:true},items),false);
+ assert.equal(enabled({...workflow,mine:false},items),false);
+ assert.equal(enabled({...workflow,sourceWritable:false},items),false);
+ assert.equal(enabled(workflow,[]),false);
+ const store=require('../src/ba-independent-cycle-store');
+ const state={ownerId:'owner',source:{name:'BRD.pdf'},publicationJournal:{items:[{status:'confirmed'}]}};
+ assert.equal(store.sourceReplacementAllowed(state,'owner'),true);
+ assert.equal(store.sourceReplacementAllowed({...state,transfer:{from:'owner',to:'other'}},'owner'),false);
+ assert.equal(store.sourceReplacementAllowed(state,'other'),false);
+ assert.equal(store.sourceReplacementAllowed({...state,publicationJournal:{items:[{status:'in-flight'}]}},'owner'),false);
+ assert.equal(store.sourceReplacementAllowed({...state,archivedAt:'now'},'owner'),false);
+ assert.equal(store.sourceReplacementAllowed({...state,transfer:null},'owner'),true);
+});

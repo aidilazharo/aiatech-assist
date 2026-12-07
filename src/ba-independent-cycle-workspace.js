@@ -1,7 +1,7 @@
 'use strict';
 // Host-side independent BR workspace with journaled Jira publication.
 const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
-const {CycleStore,applyPreparation,status,progress:cycleProgress,sharedProjectId,overviewRemovalBlocker}=require('./ba-independent-cycle-store');
+const {CycleStore,applyPreparation,status,progress:cycleProgress,sharedProjectId,overviewRemovalBlocker,sourceReplacementAllowed}=require('./ba-independent-cycle-store');
 const discovery=require('./ba-discovery');
 const decisionResolution=require('./ba-discovery-decision-resolution');
 const brQueue=require('./ba-br-queue');
@@ -373,7 +373,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   },2);
  }
  async function mapAndReview(row){return prepareLocal(row);}
- async function upload(row,{replace=false}={}){
+ async function upload(row,{replace=false,publishedRevision=false}={}){
   const picked=await vscode.window.showOpenDialog({title:'Upload source for '+row.state.id,canSelectMany:false,canSelectFiles:true,canSelectFolders:false,filters:{'BRD and Jira Workbook':['docx','pdf','xlsx']}});
   if(!picked?.length)return row;
   await guard();const file=picked[0].fsPath,stat=await fs.lstat(file);
@@ -381,8 +381,21 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   const saved=await busy('Uploading source document',async({verify})=>{
    const bytes=await fs.readFile(file);verify();
    const digest=crypto.createHash('sha256').update(bytes).digest('hex');
-   localSQLite.saveSource(queueRoot,queueScope(row),digest,path.basename(file),bytes);
-   return store.attach(row.pageId,row.revision,path.basename(file),bytes,actor,{replace});
+   let target=row;
+   if(publishedRevision){
+    const latest=await store.read(row.pageId);
+    if(latest.revision!==row.revision||!publisher.complete(latest.state)||!sourceReplacementAllowed(latest.state,actor))throw Error('BR ownership or publication changed. Reopen the current record.');
+    if(latest.state.source.checksum===digest)throw Error('The replacement has identical bytes; existing BR is unchanged.');
+    const name=path.basename(file);
+    if(!['.pdf','.docx','.xlsx'].includes(path.extname(name).toLowerCase())||bytes.length<10||name.length>220)throw Error('Select one valid Word, PDF or Excel file.');
+    verify();await guard({force:true});verify();
+    target=await store.create({revisionOf:{id:latest.state.id,pageId:latest.pageId,revision:latest.revision},expectedActor:actor});
+    ui.setActivePage(target.pageId);
+    // Record the new draft before attaching so a failed upload is recoverable.
+    await remember(target.pageId);lastPage=target.pageId;
+   }
+   localSQLite.saveSource(queueRoot,queueScope(target),digest,path.basename(file),bytes);
+   return store.attach(target.pageId,target.revision,path.basename(file),bytes,actor,{replace:replace&&!publishedRevision});
   },0);
   await mirrorArtifacts(saved);
   await notify('BR source verified: '+saved.state.id);
@@ -433,12 +446,14 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    }
    if(writable&&s.requirements.length&&!s.automaticGeneralization){row=await store.save(row.pageId,row.revision,'enable-automatic-generalization',{},actor);continue;}
    const publicationComplete=publisher.complete(s),completed=publisher.completedRequirements(s);
+   const sourceWritable=sourceReplacementAllowed(s,actor)||writable&&!s.source;
    const canPublish=own&&!s.archivedAt&&!s.transfer&&!publicationComplete&&!!s.jiraPlan;
    const items=[{label:'Select BR',action:'back'},{label:'New Business Requirements',action:'new'}];
    const deleteBlocked=overviewRemovalBlocker(s,actor);
    if(!deleteBlocked)items.push({label:'Delete',action:'delete-overview'});
    if(canPublish)items.unshift({label:'Approved and Publish',action:'jira-publish'});
    if(own&&publicationComplete&&!s.archivedAt&&!s.transfer)items.unshift({label:'Transfer ownership',action:'transfer'});
+   if(publicationComplete&&sourceWritable)items.unshift({label:'Replace source document',action:'replace-source'});
    if(own&&s.publicationJournal){items.unshift({label:'View publication recovery journal',action:'journal-view'});if(canPublish)items.unshift({label:'Resume BR',action:'resume-preparation'});if(canPublish&&publicationErrors.has(row.pageId)&&s.publicationJournal.items.some(i=>['in-flight','uncertain'].includes(i.status)&&!i.observedKey&&(i.parent===null||s.publicationJournal.items.some(p=>p.path===i.parent&&p.status==='confirmed'))))items.push({label:'Recover unresolved Jira write',action:'legacy-recovery'});}
    if(writable){
     if(!s.source)items.unshift({label:'Upload business document',action:'upload'});
@@ -462,7 +477,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    else if(s.transfer?.to===actor){items.unshift({label:s.transfer.acceptedAt?'Resume ownership transfer':'Accept transfer',action:'accept'});if(!s.transfer.acceptedAt)items.unshift({label:'Reject transfer',action:'reject'});}
    const stage=publicationComplete?4:!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;
    const ownerName=await ownerDisplayName(s.ownerId);
-   const choice=canPublish&&!autoPublishAttempts.has(row.pageId)?{action:'jira-publish'}:await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,mine:own,transferPending:!!s.transfer,transferAccepted:!!s.transfer?.acceptedAt,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan&&!s.transfer?jiraPreview.markdown(s,jiraPreview.prepare(publicationComplete?{...s,ownerId:s.publicationJournal.actor,transfer:null}:s,{validateArchived:!!s.archivedAt})):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',autoPublish:canPublish&&!autoPublishAttempts.has(row.pageId),completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
+   const choice=canPublish&&!autoPublishAttempts.has(row.pageId)?{action:'jira-publish'}:await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:status(s),writable,sourceWritable,mine:own,transferPending:!!s.transfer,transferAccepted:!!s.transfer?.acceptedAt,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan&&!s.transfer?jiraPreview.markdown(s,jiraPreview.prepare(publicationComplete?{...s,ownerId:s.publicationJournal.actor,transfer:null}:s,{validateArchived:!!s.archivedAt})):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',autoPublish:canPublish&&!autoPublishAttempts.has(row.pageId),completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
    if(ui.stopRequested)return;
@@ -497,8 +512,16 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      case 'view':await view(details(row));break;
      case 'view-review':await view(s.review.text);break;
      case 'upload':row=await upload(row);break;
-     case 'replace-source':
-      if(await confirm('Replace the source for this draft? The original attachment is preserved, but discovery, review and generated draft requirements will be reset for this BR only.','Replace source'))row=await upload(row,{replace:true});break;
+     case 'replace-source':{
+      if(!sourceReplacementAllowed(s,actor))throw Error('Only the current owner can replace the source when no transfer or unresolved publication is pending.');
+      if(publicationComplete){
+       if(await confirm('Replace the source by creating a new linked BR revision? The existing published BR, original attachment and Jira issues remain unchanged. The revised document will be prepared and automatically published as a new BR set with new Jira work items.','Create source revision')){
+        row=await upload(row,{publishedRevision:true});
+        ui.setActivePage(row.pageId);await remember(row.pageId);lastPage=row.pageId;
+       }
+      }else if(await confirm('Replace the source for this draft? The original attachment is preserved, but discovery, review and generated draft requirements will be reset for this BR only.','Replace source'))row=await upload(row,{replace:true});
+      break;
+     }
      case 'map':
       autoMapAttempts.add(row.pageId+':'+row.revision);
       row=await mapAndReview(row);break;
