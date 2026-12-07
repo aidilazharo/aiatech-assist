@@ -11951,7 +11951,7 @@ function atgvIndependentBRHeader(workflow,items=[]){
  transfer.disabled=transfer.hidden||!!workflow?.transferPending;
  if(!atgvIndependentBRHeaderOriginal)atgvIndependentBRHeaderOriginal={html:b.innerHTML,title:b.title,aria:b.getAttribute('aria-label')};
  if(!workflow){const o=atgvIndependentBRHeaderOriginal;b.innerHTML=o.html;b.title=o.title;if(o.aria===null)b.removeAttribute('aria-label');else b.setAttribute('aria-label',o.aria);b.disabled=!activeId;return;}
- const action=atgvIndependentBRSourceAction(workflow),label=action==='upload'?'Upload Source Document':'Replace Source Document';
+ const action=atgvIndependentBRSourceAction(workflow),label=action==='upload'?'Upload Source Document':'Update Source Document';
  b.textContent=label;b.title=workflow.transferPending?'Cancel or complete the pending ownership transfer first.':workflow.publicationComplete&&workflow.sourceWritable?'Create a new source revision; existing published BRs are preserved.':label;b.setAttribute('aria-label',label);b.disabled=!atgvIndependentBRSourceEnabled(workflow,items);
 }
 
