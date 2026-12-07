@@ -3714,7 +3714,7 @@ function scheduleUxRecovery(job,message){
 // Selection is independent of cached Jira eligibility; the host revalidates before generation.
 function uxGenerateActionDisabled({key,option,waiting,busy,stopping,canStop}){
  if(busy)return !key||stopping||!canStop;
- return !key||!option||option.disabled||waiting;
+ return !key||!option||option.disabled||waiting||option.dataset?.roleLocked==='true';
 }
 function renderUxActions(){
  const button=$('uxGenerateUIUX');
@@ -3731,11 +3731,13 @@ function renderUxActions(){
  $('uxSelectedTicket').disabled=uxPipelineBusy||uxBrWaiting;
  if(uxBrWaiting&&!uxPipelineBusy)$('uxUploadReference').disabled=true;
  const selectedTicket=Array.from($('uxSelectedTicket').options).find(o=>o.value===uxSelectedKey);
+ const roleLocked=selectedTicket?.dataset?.roleLocked==='true';
+ if(roleLocked&&!uxPipelineBusy){previewRegenerate.disabled=true;$('uxPreviewDeleteEntireDesign').disabled=true;$('uxUploadReference').disabled=true;}
  const repairing=uxBrRepairBusy(),repair=$('uxRepairBrMapping');
  if(repair){repair.disabled=!uxSelectedKey||!selectedTicket||uxPipelineBusy||repairing;repair.title=repairing?'Repairing BR mapping…':'Repair BR Mapping';repair.setAttribute('aria-busy',String(repairing));}
  button.disabled=repairing||(!uxPipelineBusy&&(!uxPipeline||!uxFramework))||uxGenerateActionDisabled({key:uxSelectedKey,option:selectedTicket,waiting:uxBrWaiting,busy:uxPipelineBusy,stopping:uxPipelineStopping,canStop:uxCanStop});
  if(repairing){previewRegenerate.disabled=true;$('uxUploadReference').disabled=true;}
- button.title=uxPipelineBusy?'':uxBrWaiting?'Wait for the BR list to finish loading':!uxSelectedKey?'Select a Business Requirement':!uxPipeline||!uxFramework?'Loading saved design and design systems; generation will verify the selected BR': 'Generate or preview UI/UX for the selected BR';
+ button.title=uxPipelineBusy?'':roleLocked?selectedTicket.title:uxBrWaiting?'Wait for the BR list to finish loading':!uxSelectedKey?'Select a Business Requirement':!uxPipeline||!uxFramework?'Loading saved design and design systems; generation will verify the selected BR': 'Generate or preview UI/UX for the selected BR';
  renderUxTicketMenu();
  renderRoleTaskPrerequisites('ux-designer',uxSelectedKey,roleJiraItems);
  renderSharedBrProgress('uxBrOverallProgress',roleJiraItems.find(row=>row.brRoot&&row.key===uxSelectedKey),roleJiraItems,roleJiraIncomplete||roleJiraProject!==activeId||roleJiraRole!=='ux-designer');
@@ -3931,6 +3933,7 @@ function renderUxTicketMenu(){
   const label=document.createElement('span');label.textContent=option?.dataset?.label||option?.textContent||'Select a Business Requirement';
   Object.assign(label.style,{flex:'1',minWidth:'0',overflowWrap:'anywhere',textAlign:'left'});
   element.append(label);
+  if(option?.dataset?.roleLocked==='true'){const locked=document.createElement('span');locked.textContent='Assigned / locked';locked.className='muted';locked.title=option.title||'';element.append(locked);}
   if(arrow){const chevron=document.createElement('span');chevron.className='atgv-br-chevron';chevron.textContent='⌄';chevron.setAttribute('aria-hidden','true');element.append(chevron);}
  };
  trigger.replaceChildren();content(trigger,selected,true);trigger.disabled=picker.disabled;
@@ -3979,14 +3982,16 @@ function renderUxTickets(rows){
   const blocked=!verified||scoped.some(item=>uxTicketState(item)!=='Completed'&&(item.completionBlocked!==false||uxTicketState(item)==='Cancelled'));
   const active=uxPipelineBusy&&previous===root.key;
   const eligible=!duplicate&&!roleJiraIncomplete&&root.brRoot&&verified&&!blocked&&!completed&&roleBrAvailable(root,'ux-designer',rows);
-  const reason=duplicate?'Duplicate BR identity; review Jira Epics':roleJiraIncomplete?'Jira inventory incomplete; refresh project':!root.brRoot?'Jira BR exists; verified publication mapping required':!scope?.count?'No verified UI/UX tasks; BA must repair missing design tasks or Jira role labels':completed?'UI/UX tasks completed':!verified?'UI/UX task ownership or mapping requires verification':blocked?'Role task mapping, visibility or cancelled work':!eligible?'No ready UI/UX tasks':'';
+  const foreign=!!scope?.ownerId&&!scope.mine||scoped.some(item=>!item.mine&&!item.unassigned&&!!item.assigneeId);
+  const roleLocked=foreign||scope?.ownershipUnavailable===true||roleJiraIncomplete;
+  const reason=foreign?'UI/UX role assigned to '+(scope?.ownerName||scoped.find(item=>!item.mine&&item.assigneeId)?.assignee||'another user')+'; ask the Project Manager to transfer ownership':scope?.ownershipUnavailable?'Shared BR role ownership could not be verified. Refresh Jira.':duplicate?'Duplicate BR identity; review Jira Epics':roleJiraIncomplete?'Jira inventory incomplete; refresh project':!root.brRoot?'Jira BR exists; verified publication mapping required':!scope?.count?'No verified UI/UX tasks; BA must repair missing design tasks or Jira role labels':completed?'UI/UX tasks completed':!verified?'UI/UX task ownership or mapping requires verification':blocked?'Role task mapping, visibility or cancelled work':!eligible?'No ready UI/UX tasks':'';
   if(reason&&!active)blockedReasons.add(reason);
   const state=completed?'Completed':!eligible&&!active?'Blocked':scoped.some(item=>uxTicketState(item)==='In Progress')||active?'In Progress':'Ready';
   const option=document.createElement('option');option.value=root.key;
   const label=br.id+' · '+String(br.approvedContent?.title||br.title||'Untitled requirement').replace(/^BR-\d+\s*(?:[·:–—-]\s*)?/i,'');
   option.textContent=label;option.dataset.label=label;option.dataset.state=state;
   option.title=reason;
-  option.dataset.canStart=String(eligible||active);option.disabled=false;picker.append(option);ready.push(root);
+  option.dataset.canStart=String(eligible||active);option.dataset.roleLocked=String(roleLocked);option.disabled=false;picker.append(option);ready.push(root);
  }
  if(!ready.length)placeholder.textContent=candidatesBR.length?'No ready Business Requirements ('+candidatesBR.length+' found)':'No Business Requirements found';
  uxSelectedKey=ready.some(item=>item.key===previous)?previous:(ready.find(item=>picker.options&&Array.from(picker.options).some(o=>o.value===item.key&&o.dataset.state!=='Completed'))||ready[0])?.key||'';picker.value=uxSelectedKey;
