@@ -492,7 +492,12 @@ async function runTests(worktree,original,onUpdate,checkStopped,phase){
 }
 const INFRA_FAILURE=/(?:\(?\s*0\s*,\s*waitFor\s*\)?\s+is not a function|waitFor\s+is not a function|Expected key descriptor but found|Target container is not a DOM element|ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|Cannot find module|Cannot find package|ERR_UNKNOWN_FILE_EXTENSION|ERR_PACKAGE_PATH_NOT_EXPORTED|command not found|npm ERR! Missing script|Cannot find (?:package|module) ['"](?:vitest|jest|mocha|@testing-library)|ERR_PNPM|ENOENT|no test files? found|no tests? found|SyntaxError:|Unexpected token|Failed to resolve import|vitest: not found|jest: not found|Cannot find module ['"]node:)/i;
 function verifyBaseline(evidence){
- if(!Array.isArray(evidence)||!evidence.length||evidence.some(x=>!x.passed))throw Error('TDD baseline tests failed before generating RED tests. Fix the approved stack baseline first.');
+ if(!Array.isArray(evidence)||!evidence.length)throw Error('TDD baseline tests failed before generating RED tests. No test-runner evidence was returned.');
+ const failed=evidence.filter(x=>!x.passed);
+ if(failed.length){
+  const targets=failed.map(row=>String(row.target||'application').replace(/[^A-Za-z0-9_./ -]/g,'?').slice(0,100));
+  throw Object.assign(Error('TDD baseline tests failed before generating RED tests. Failed target(s): '+targets.slice(0,5).join(', ')+'. Fix the approved stack baseline first. Test evidence is retained in the development record.'),{code:'ATGV_BASELINE_FAILED'});
+ }
  return true;
 }
 function redTestsUnexpectedlyPassed(evidence){

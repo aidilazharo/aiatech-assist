@@ -6715,6 +6715,28 @@ function approvedCustomMock(project){
  return project?.techStackId==='custom'&&(project.techStackCustomPreview?.mockOnly===true||
   require('../../shared-architect-handoff').developerAllowed(project));
 }
+const uxPrototypeStarts=new Map();
+async function ensureUxNativePrototype(projectId,root,source,check){
+ if(!source.hasDesign)return;
+ const native=require('../../ux-native-mockup');
+ const options={root,source,readServer:developerGit.localLogs,inside:developerBRServer.insideWorktree,check};
+ try{await native.verifySyntheticServer(options);return;}
+ catch(first){
+  check();
+  // Never replace an active developer preview, real application, or another
+  // project's process. Only restart the already verified SA synthetic stack.
+  const project=await registry.read(projectId),gate=require('../../architect-stack-approval');
+  if(source.mode!=='output'||developerBrRun||!approvedCustomMock(project)||!gate.repositoryVerified(project))throw first;
+  let startup=uxPrototypeStarts.get(projectId);
+  if(!startup){
+   if(developerGit.localLogs().running)throw first;
+   startup=startArchitectOutputPair(projectId,{openBrowser:false});
+   uxPrototypeStarts.set(projectId,startup);
+   startup.finally(()=>{if(uxPrototypeStarts.get(projectId)===startup)uxPrototypeStarts.delete(projectId);}).catch(()=>{});
+  }
+  await startup;check();await native.verifySyntheticServer(options);
+ }
+}
 async function startArchitectOutputPair(projectId,{openBrowser=true}={}){
  const check=()=>{if(activeProject?.id!==projectId)throw Error('Project changed during dual startup.');};
  check();const project=await registry.read(projectId),prep=project.techStackPrepared;
@@ -6723,7 +6745,8 @@ async function startArchitectOutputPair(projectId,{openBrowser=true}={}){
  const root=aiRoot(),app=sandbox.appPath(root);
  const progress=async(_stage,message)=>{check();await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{busy:true,message}});};
  const repo=await developerGit.repository(prep.root);
- if(!gate.sameSavedRevision(project,repo)||!repo.clean)throw Error('Repository changed after startup. Save the clean revision first.');
+ if(!gate.sameSavedRevision(project,repo))throw Error('Repository revision or branch differs from the saved stack. Save and run the current clean revision before starting the prototype.');
+ if(!repo.clean)throw Error('Repository has uncommitted changes after startup. Review git status and save the clean revision first. No source files were discarded.');
  let source=developerGit.architectSourceLogs();
  if(!source.running){
   const current=developerGit.localLogs();
@@ -7677,7 +7700,8 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   if(!resuming){
    await progress('plan','Plan Development: validating the approved stack and its existing baseline tests…',{branch:run.branch,worktree:run.worktree});
    const baseline=await developerTdd.runTests(run.worktree,repoRoot,progress,check,'plan');
-   developerTdd.verifyBaseline(baseline);run.evidence.push(...baseline);record.evidence.push(...baseline);record.steps.baseline=true;await save('plan');check();
+   run.evidence.push(...baseline);record.evidence.push(...baseline);await save('baseline');check();
+   developerTdd.verifyBaseline(baseline);record.steps.baseline=true;await save('plan');check();
    // Only the isolated BR worktree can be repaired. The approved checkout and
    // existing tests are never modified; AI cannot change package scripts.
    const testScriptRepairs=await developerTdd.repairFixedFileTestCommands(run.worktree,repoRoot,{onProgress:message=>progress('plan',message)});
@@ -9747,6 +9771,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           assertRoleScopeAssignable(selectedScope,liveOrder,order);
           checkStop();if(activeProject?.id!==projectId)throw Error('Project changed before UI/UX assignment.');
           const brScope=await assignedUxBrScope({register:roleRegister,key,issue,self,config,token,claim:true});
+          checkStop();await dashboard?.webview.postMessage({type:'uxPipelineWorking',projectId,key,stage:1,message:'Checking native prototype readiness before design generation…',canStop:true});
+          await ensureUxNativePrototype(projectId,root,repositoryReference,()=>{checkStop();if(activeProject?.id!==projectId)throw Error('Project changed during native prototype readiness.');});
           // A ready task is claimed by the active designer, then advanced only
           // through an actual Jira transition to In Progress; never fabricate status.
           for(const entry of brScope.scope.entries){

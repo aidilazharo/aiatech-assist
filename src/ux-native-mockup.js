@@ -59,7 +59,7 @@ async function compose(page,screen,layoutData,palette){
   main.replaceChildren(wrap);
  },{screen:{name:screen.name,purpose:screen.purpose},layoutData,palette});
 }
-async function capture({root,source,design,rawDesign,brId,readServer,inside,check=()=>{},chromium,http=fetch}){
+async function verifySyntheticServer({root,source,readServer,inside,check=()=>{},http=fetch}){
  const app=path.resolve(root,'artifacts','output','application');
  if(source?.mode!=='output'||path.relative(app,source.root)!=='')throw Error('Existing project design must be prepared in artifacts/output/application. Run SA Prototype first.');
  const state=readServer();check();
@@ -68,6 +68,11 @@ async function capture({root,source,design,rawDesign,brId,readServer,inside,chec
  const health=await http(origin+'/api/v1/health',{redirect:'manual',signal:AbortSignal.timeout(5000)});
  const status=await health.json().catch(()=>null);
  if(!health.ok||health.headers.get('x-atgv-mock-preview')!=='true'||status?.status!=='mock'||status?.database!=='simulated')throw Error('Native mockup capture requires verified synthetic data; real application records will not be captured.');
+
+ check();return {app,state,origin};
+}
+async function capture({root,source,design,rawDesign,brId,readServer,inside,check=()=>{},chromium,http=fetch}){
+ const {app,state,origin}=await verifySyntheticServer({root,source,readServer,inside,check,http});
  const frontendRoots=[...new Set((source.files||[]).map(f=>f.split('/src/')[0]).filter(f=>f&&!f.includes('..')&&!f.startsWith('src/')&& !f.includes('.')))];
  const driver=chromium||resolveBrowser(app,frontendRoots);
  if(!driver)throw Error('Native mockup capture requires installed Playwright in the output application. No generic mockup will be substituted.');
@@ -110,4 +115,4 @@ async function capture({root,source,design,rawDesign,brId,readServer,inside,chec
  }finally{await browser.close();}
  return out;
 }
-module.exports={capture,validSvg,layout};
+module.exports={capture,verifySyntheticServer,validSvg,layout};

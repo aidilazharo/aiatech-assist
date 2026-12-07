@@ -10075,8 +10075,11 @@ let architectCustomStage=0,architectCustomAiActive=false;
 // Distinguish a scan request sent from acknowledgement by the extension host.
 let architectCustomScanPending=false,architectCustomScanStartedAt=0,architectCustomHostResponseAt=0,architectCustomScanSequence=0;
 let architectCustomRuntime={projectId:'',checked:false,running:false,pid:null,previewUrl:'',relative:'',mockPreview:false,exitCode:null,reachable:null};
+let architectCustomStatusRequestedAt=0;
+function architectCustomStatusVisible(){return workspaceOpened&&view==='work'&&selectedRole==='solution-architect'&&!document.hidden&&!$('architectBootstrap')?.classList.contains('hidden');}
 function architectCustomRequestStatus(){
- if(!activeId||$('architectStackSelect')?.value!=='custom'||architectCustomStatusPending)return;
+ if(!activeId||!architectCustomStatusVisible()||$('architectStackSelect')?.value!=='custom'||architectCustomStatusPending)return;
+ architectCustomStatusRequestedAt=Date.now();
  architectCustomStatusPending=true;
  send('architectCustomStatus',{projectId:activeId});
 }
@@ -10211,12 +10214,19 @@ $('architectCustomOpenPreview').addEventListener('click',()=>{
 $('architectCustomOpenBackend').addEventListener('click',()=>{
  if(activeId&&architectCustomRuntime?.running&&architectCustomRuntime.apiReachable===true)send('architectCustomOpenPreview',{projectId:activeId,service:'backend'});
 });
+// No background repository scans while another role/page is active.
 setInterval(()=>{
+ if(!architectCustomStatusVisible())return;
+ const pendingAge=Date.now()-architectCustomStatusRequestedAt;
+ if(architectCustomStatusPending&&pendingAge>30000)architectCustomStatusPending=false;
  if($('architectStackSelect')?.value==='custom'&&activeId&&!architectCustomBusy&&
-    architectCustomRuntime.projectId===activeId&&architectCustomRuntime.running&&!architectCustomStatusPending){
+    architectCustomRuntime.projectId===activeId&&architectCustomRuntime.running&&!architectCustomStatusPending&&
+    pendingAge>=(architectCustomRuntime.reachable===true?30000:7000)){
    architectCustomRequestStatus();
  }
 },7000);
+window.addEventListener('atgv:viewchange',()=>{if(architectCustomStatusVisible())architectCustomRequestStatus();});
+document.addEventListener('visibilitychange',()=>{if(architectCustomStatusVisible())architectCustomRequestStatus();});
 $('architectCustomTarget').addEventListener('change',()=>{
  const current=architectCustomInfo?.projectId===activeId?architectCustomInfo:null;
  const selected=current?.targets?.find(x=>x.relative===$('architectCustomTarget').value);

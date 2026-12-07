@@ -45,6 +45,27 @@ async function copyDocuments(root,target,manifest){
   }
  };await walk(source);
 }
+// Windows antivirus, sync clients and open readers may briefly lock directories.
+async function renameArtifactDirectory(from,to,{rename=fs.rename,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
+ for(let attempt=0;;attempt++){
+  try{return await rename(from,to);}
+  catch(error){
+   if(!['EPERM','EACCES','EBUSY','ENOTEMPTY'].includes(error.code)||attempt>=6)throw error;
+   await wait(Math.min(1000,100*2**attempt));
+  }
+ }
+}
+async function promoteArtifactDirectory(staging,current,backup,{rename=renameArtifactDirectory,inspect=checkNoSymlink}={}){
+ const old=await inspect(current);
+ if(old){if(!old.isDirectory())throw Error('Invalid existing unified artifact folder.');await rename(current,backup);}
+ try{await rename(staging,current);}
+ catch(error){
+  if(old)try{await rename(backup,current);}
+  catch(rollback){throw Object.assign(Error('Artifact promotion and rollback blocked; previous snapshot preserved at '+backup+'. Close programs locking the artifact folder and retry.'),{cause:error,rollback,backup});}
+  throw error;
+ }
+ return !!old;
+}
 async function syncProject({registry,projectId,project,register,readJiraIssue,strictJira=false,strictJiraKeys=[]}={}){
  const root=projectRoot(registry,projectId),hub=hubRoot(registry,projectId);await safeDirs(root,'unified-artifacts');
  return withLock(path.join(hub,'.sync.lock'),async()=>{
@@ -112,9 +133,8 @@ async function syncProject({registry,projectId,project,register,readJiraIssue,st
    await copyDocuments(root,staging,manifest);
    await json(staging,'manifest.json',manifest);
    const current=path.join(hub,'current'),backup=path.join(hub,'.old-'+crypto.randomUUID());
-   const old=await checkNoSymlink(current);if(old){if(!old.isDirectory())throw Error('Invalid existing unified artifact folder.');await fs.rename(current,backup);}
-   try{await fs.rename(staging,current);}catch(error){if(old)await fs.rename(backup,current);throw error;}
-   if(old)await fs.rm(backup,{recursive:true,force:true});
+   const old=await promoteArtifactDirectory(staging,current,backup);
+   if(old)await fs.rm(backup,{recursive:true,force:true,maxRetries:5,retryDelay:150}).catch(()=>{});
    await require('./project-artifacts').indexHub(root,manifest).catch(()=>{});
    await require('./project-artifact-content').refreshSafe(root);
    return {root:hub,current,manifest};
@@ -166,7 +186,7 @@ async function prepareDevelopment({registry,projectId,register,br,project,approv
   await json(staging,'context-manifest.json',snapshot);
   const old=await checkNoSymlink(target);
   if(old){if(!old.isDirectory())throw Error('Invalid existing development context.');const prior=await fs.readFile(path.join(target,'context-manifest.json'),'utf8').then(JSON.parse);if(prior.digest!==snapshot.digest)throw Error('Approved development evidence changed after the context was frozen. Use a new approved revision or explicit context review; existing plan preserved.');await fs.rm(staging,{recursive:true});return {root:hub.root,context:target,manifest:prior};}
-  await fs.rename(staging,target);return {root:hub.root,context:target,manifest:snapshot};
+  await renameArtifactDirectory(staging,target);return {root:hub.root,context:target,manifest:snapshot};
  }finally{await fs.rm(staging,{recursive:true,force:true}).catch(()=>{});}
 }
 async function verifyContext(contextPath,expected={}){
@@ -211,4 +231,4 @@ async function persistDeveloperRecord(registry,projectId,record){
  await require('./project-artifact-content').refreshSafe(projectRoot(registry,projectId));
  return path.join(base,file);
 }
-module.exports={hubRoot,syncProject,prepareDevelopment,verifyContext,contextForPlan,savePlan,persistDeveloperRecord,adfText,brSources};
+module.exports={renameArtifactDirectory,promoteArtifactDirectory,hubRoot,syncProject,prepareDevelopment,verifyContext,contextForPlan,savePlan,persistDeveloperRecord,adfText,brSources};

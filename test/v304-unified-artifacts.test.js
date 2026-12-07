@@ -63,3 +63,16 @@ test('folder traversal through a registered role document is rejected',async t=>
  const file=path.join(x.base,'sdlc','unified-documents.json');const val=JSON.parse(await fs.readFile(file));val.documents['role:architect'].path='../outside.md';await fs.writeFile(file,JSON.stringify(val));
  await assert.rejects(()=>hub.syncProject(x),/Invalid managed document path/);
 });
+
+test('unified artifact promotion retries transient Windows locks and never retries unrelated errors',async()=>{
+ const delays=[];let attempts=0;
+ await hub.renameArtifactDirectory('stage','current',{rename:async()=>{if(++attempts<3)throw Object.assign(Error('locked'),{code:'EPERM'});},wait:async ms=>delays.push(ms)});
+ assert.equal(attempts,3);assert.deepEqual(delays,[100,200]);
+ attempts=0;await assert.rejects(()=>hub.renameArtifactDirectory('stage','current',{rename:async()=>{attempts++;throw Object.assign(Error('invalid'),{code:'EINVAL'});},wait:async()=>{}}),/invalid/);assert.equal(attempts,1);
+});
+test('failed promotion restores prior snapshot or reports preserved backup',async()=>{
+ const calls=[];const inspect=async()=>({isDirectory:()=>true});
+ await assert.rejects(()=>hub.promoteArtifactDirectory('stage','current','backup',{inspect,rename:async(a,b)=>{calls.push([a,b]);if(a==='stage')throw Error('locked');}}),/locked/);
+ assert.deepEqual(calls,[['current','backup'],['stage','current'],['backup','current']]);
+ await assert.rejects(()=>hub.promoteArtifactDirectory('stage','current','backup',{inspect,rename:async(a,b)=>{if(a!=='current')throw Error('locked');}}),/previous snapshot preserved at backup/);
+});
