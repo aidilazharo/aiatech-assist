@@ -74,7 +74,10 @@ test('Architect Workspace reuses the shared shell and contains all seven indepen
  const architect=html.slice(start,end);
  assert.match(architect,/<div id="architectBootstrap" class="atgv-role-workspace hidden" role="region" aria-labelledby="architectWorkspaceHeading">/);
  assert.match(architect,/<div class="section-title atgv-role-workspace-heading"><h2 id="architectWorkspaceHeading">Architect Workspace<\/h2><\/div>/);
- assert.equal((architect.match(/<details class="architect-/g)||[]).length,7);
+ assert.equal((architect.match(/<details class="architect-/g)||[]).length,6);
+ assert.match(architect,/<section class="architect-simple-flow" aria-labelledby="architectTechnologyStackHeading">/);
+ assert.match(architect,/<h2 id="architectTechnologyStackHeading">Technology Stack<\/h2>/);
+ assert.doesNotMatch(architect,/<details class="architect-simple-flow/);
  assert.doesNotMatch(architect,/<details\b[^>]*\sopen(?:\s|=|>)/);
  const titles=['Technology Stack','System Architecture','Database Architecture','API &amp; Integration','Security Architecture','Deployment Architecture','Technical Readiness'];
  let previous=architect.indexOf('Architect Workspace');
