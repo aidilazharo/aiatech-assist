@@ -11,3 +11,11 @@ test('native mockup rejects arbitrary SVG and non-PNG data',()=>{
 test('existing design cannot silently substitute generic mockups',async()=>{
  await assert.rejects(native.capture({root:'/project',source:{mode:'committed',root:'/repo'},design:{screens:[]}}),/artifacts\/output\/application/);
 });
+
+test('mockup JSON response schema explicitly includes concrete layout controls',()=>{
+ const {prompt}=require('../src/ux-ticket-designs');
+ const issue={key:'TC-1',summary:'Product screen'},approved={entries:[]};
+ const mockup=prompt('mockup',issue,approved),wireframe=prompt('wireframe',issue,approved);
+ assert.match(mockup,/Return ONLY[^\n]+screens:\[\{name,purpose,components:\[string\],interactions:\[string\],mockupLayout:\{fields:/);
+ assert.doesNotMatch(wireframe,/Return ONLY[^\n]+mockupLayout/);
+});
