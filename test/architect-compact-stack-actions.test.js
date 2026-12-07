@@ -130,3 +130,22 @@ test('approval-ready button is blue and completed approval is green and disabled
  assert.equal(state({approved:true,ready:false,selected:true}).disabled,true);
  assert.equal(state({approved:true,ready:false,selected:true}).phase,'approved');
 });
+
+
+test('secondary action becomes Reset Stack only after recorded approval',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const start=ui.indexOf('function architectSecondaryActionState('),end=ui.indexOf('function renderArchitectUnifiedAction(',start);
+ const state=vm.runInNewContext(ui.slice(start,end)+'\narchitectSecondaryActionState',{});
+ assert.equal(state({canStop:true}).label,'Stop Install');
+ assert.equal(state({canStop:true}).disabled,false);
+ assert.equal(state({approved:true}).label,'Reset Stack');
+ assert.equal(state({approved:true}).disabled,false);
+ assert.equal(state({resetting:true}).disabled,true);
+ assert.match(ui,/architectBegin\('architectResetStack','Resetting stack approval…',\{approvalOnly:true\}\)/);
+ const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+ const reset=host.slice(host.indexOf('if(msg.approvalOnly===true){'),host.indexOf('if(!current.techStackId){',host.indexOf('if(msg.approvalOnly===true){')));
+ assert.match(reset,/techStackApproval:null/);
+ assert.match(reset,/techStackPrototypeVerification:null/);
+ assert.match(reset,/expectedStackId:remote.id/);
+ assert.doesNotMatch(reset,/reset --hard|resetWithProjectArchive/);
+});

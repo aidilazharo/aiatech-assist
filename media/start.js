@@ -189,7 +189,7 @@ function atgvMoreActionsSummary(label){
 function atgvActionKind(label){
  const text=String(label||'').trim().toLowerCase();
  if(!text||text.length>100)return null;
- return /^preparing application|^approving development/.test(text)?'refresh':/^(upload|import|attach)/.test(text)?'upload':/^(save|apply selected mapping)/.test(text)?'save':/^(approve|complete|confirm)/.test(text)?'check':/^(preview|review|view)/.test(text)?'eye':/^(regenerate|retry|refresh|sync|update)/.test(text)?'refresh':/^(history|compare)/.test(text)?'history':/^(delete|remove|retire)/.test(text)?'trash':/^(generate|create|add|initialize)/.test(text)?'plus':/^(publish|submit|send)/.test(text)?'send':/^(edit|rename)/.test(text)?'edit':/^(search|find)/.test(text)?'search':/^(open|launch)/.test(text)?'open':/^(close|cancel)/.test(text)?'close':/^(settings|configure|choose stack)/.test(text)?'settings':null;
+ return /^preparing application|^approving development|^reset stack|^resetting stack/.test(text)?'refresh':/^(upload|import|attach)/.test(text)?'upload':/^(save|apply selected mapping)/.test(text)?'save':/^(approve|complete|confirm)/.test(text)?'check':/^(preview|review|view)/.test(text)?'eye':/^(regenerate|retry|refresh|sync|update)/.test(text)?'refresh':/^(history|compare)/.test(text)?'history':/^(delete|remove|retire)/.test(text)?'trash':/^(generate|create|add|initialize)/.test(text)?'plus':/^(publish|submit|send)/.test(text)?'send':/^(edit|rename)/.test(text)?'edit':/^(search|find)/.test(text)?'search':/^(open|launch)/.test(text)?'open':/^(close|cancel)/.test(text)?'close':/^(settings|configure|choose stack)/.test(text)?'settings':null;
 }
 function atgvDecorateControls(root=document){
  for(const button of root.querySelectorAll('button:not(.icon-only):not(.nav-item):not(.ba-phase):not(.workflow-step):not(.atgv-milestone):not(.ba-source-icon-btn)')){
@@ -3201,6 +3201,11 @@ function architectUnifiedActionState({busy,approvalBusy,approved,ready,selected,
  if(ready)return {label:'Approve for Development',disabled:false,phase:'approve'};
  return {label:switching?'Switch, Save & Run':'Save Stack & Run',disabled:!selected,phase:'save'};
 }
+function architectSecondaryActionState({approved,busy,resetting,canStop}){
+ if(resetting)return {label:'Resetting Stack…',phase:'reset',disabled:true};
+ if(approved)return {label:'Reset Stack',phase:'reset',disabled:!!busy};
+ return {label:'Stop Install',phase:'stop',disabled:!canStop};
+}
 function renderArchitectUnifiedAction({approved=false,ready=false,switching=false}={}){
  const save=$('architectSaveStack');
  const busy=architectActionBusy||architectCustomBusy||architectServerBusy||architectPrototypeBusy||!!architectRunAfterSaveProject;
@@ -3211,6 +3216,16 @@ function renderArchitectUnifiedAction({approved=false,ready=false,switching=fals
  save.setAttribute('aria-label',state.label);
  save.setAttribute('aria-busy',String(busy));
  save.disabled=state.disabled;
+ const stop=$('architectStopInstall');
+ const resetting=architectActionBusy&&architectPendingAction==='architectResetStack';
+ const custom=$('architectStackSelect').value==='custom';
+ const canStop=!!(activeId&&(custom?(architectCustomBusy||architectCustomRunning):architectActionBusy&&architectPendingAction==='architectSaveStack'));
+ const secondary=architectSecondaryActionState({approved:state.phase==='approved',busy,resetting,canStop});
+ if(stop.textContent!==secondary.label)stop.textContent=secondary.label;
+ stop.dataset.phase=secondary.phase;
+ stop.disabled=secondary.disabled;
+ stop.title=secondary.phase==='reset'?'Revoke approval and unlock technology stack selection. Existing source files and Git branches are preserved.':'Stop installation or the custom application.';
+ stop.setAttribute('aria-label',secondary.label);
 }
 function syncArchitectStackButtons(project){
  const picker=$('architectStackSelect'),approvedId=approvedArchitectStackId(project);
@@ -10082,7 +10097,7 @@ $('architectServerToggle').addEventListener('click',()=>{
  }
  architectServerAction(architectServerSnapshotProjectId===activeId&&architectServerSnapshot.running?'architectStopServer':'architectRunServer');
 });
-function architectBegin(action,message){
+function architectBegin(action,message,options={}){
  if(architectActionBusy)return false;
  architectActionBusy=true;architectPendingAction=action;architectLastMessage=message;
  if(action==='architectSaveStack')architectSavePendingSelection={projectId:activeId,stackId:$('architectStackSelect').value};
@@ -10099,7 +10114,7 @@ function architectBegin(action,message){
  renderArchitectUnifiedAction();
  for(const id of ['architectSaveStack','architectApproveStack','architectServerToggle'])$(id).disabled=true;
  $('architectStopInstall').disabled=action!=='architectSaveStack'||$('architectStackSelect').value==='custom';
- send(action,{stackId:$('architectStackSelect').value});return true;
+ send(action,{stackId:$('architectStackSelect').value,...options});return true;
 }
 let architectCustomInfo=null,architectCustomBusy=false,architectCustomRunning=false;
 let architectRunAfterSaveProject='';
@@ -10505,6 +10520,12 @@ $('architectSaveStack').addEventListener('click',()=>{
 });
 $('architectPublishLocalStack').addEventListener('click',()=>{if(!architectActionBusy)architectBegin('architectPublishLocalStack','Verifying the local stack and requesting GitHub destination…');});
 $('architectStopInstall').addEventListener('click',()=>{
+ const stop=$('architectStopInstall');
+ if(stop.disabled)return;
+ if(stop.dataset.phase==='reset'){
+  if(!activeId||architectActionBusy||architectCustomBusy||architectServerBusy||architectPrototypeBusy)return;
+  architectBegin('architectResetStack','Resetting stack approval…',{approvalOnly:true});return;
+ }
  if($('architectStackSelect').value==='custom'&&(architectCustomBusy||architectCustomRunning)){architectCustomOperation='STOPPING OR CANCELLING';send('architectCustomStop',{projectId:activeId,relative:$('architectCustomTarget').value});return;}
  if(architectActionBusy&&architectPendingAction==='architectSaveStack'){$('architectStopInstall').disabled=true;send('architectStopInstall');}
 });
@@ -10690,6 +10711,13 @@ window.addEventListener('message',event=>{
    if(architectPendingAction==='architectResetStack'){
      live.completed.clear();
      architectStackDraft={projectId:activeId,stackId:'',manual:true};
+     architectSaveSelectionChanged=true;
+     architectServerStatusAccepted=architectServerStatusRequest+1;
+     architectServerSnapshot={running:false,pairHealthy:false,message:'Stack approval reset.'};
+     architectServerSnapshotProjectId=activeId;
+     architectPrototypeRunning=false;architectPrototypeBusy=false;
+     architectCustomRunning=false;architectCustomInfo=null;architectCustomRuntime={projectId:activeId,checked:false,running:false};
+     if(info.approvalReset===true)architectSharedStatus={projectId:activeId,value:info.shared||null};
      $('architectStackSelect').value='';
    }
    if(architectPendingAction==='architectSaveStack'&&architectSavePendingSelection?.projectId===activeId&&
