@@ -5989,21 +5989,22 @@ function overviewGanttLayout(tasks,_schedule={},today){
  const day=value=>{const text=String(value||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(text))return NaN;const ms=Date.parse(text+'T00:00:00Z');return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===text?ms/86400000:NaN;};
  const now=day(today);
  if(!Number.isFinite(now))return null;
- const date=new Date(now*86400000).toISOString().slice(0,10);
- const rows=(tasks||[]).map(task=>({...task,first:day(task.start),last:day(task.end)})).filter(task=>Number.isFinite(task.first)&&Number.isFinite(task.last)&&task.first<=now&&task.last>=now);
+ const days=7,last=now+days-1;
+ const date=value=>new Date(value*86400000).toISOString().slice(0,10);
+ const rows=(tasks||[]).map(task=>({...task,first:day(task.start),last:day(task.end)})).filter(task=>Number.isFinite(task.first)&&Number.isFinite(task.last)&&task.first<=task.last&&task.first<=last&&task.last>=now);
  if(!rows.length)return null;
- // Date-only schedules cannot establish intraday hours. Clip to today's full day.
- return {rows:rows.map(t=>({...t,left:0,width:100,done:Math.max(0,Math.min(100,Number(t.progress)||0)),deps:Array.isArray(t.dependencies)?t.dependencies.map(String):String(t.dependencies||'').split(',').map(x=>x.trim()).filter(Boolean)})),marks:[{date,position:0}],today:null,start:date,end:date};
+ // Date-only work spans inclusive calendar days; clip at both view boundaries.
+ return {rows:rows.map(t=>({...t,left:(Math.max(t.first,now)-now)*100/days,width:(Math.min(t.last,last)-Math.max(t.first,now)+1)*100/days,done:Math.max(0,Math.min(100,Number(t.progress)||0)),deps:Array.isArray(t.dependencies)?t.dependencies.map(String):String(t.dependencies||'').split(',').map(x=>x.trim()).filter(Boolean)})),marks:Array.from({length:days},(_,n)=>({date:date(now+n),position:n*100/days,labelPosition:(n+.5)*100/days})),today:0,start:date(now),end:date(last)};
 }
 function renderOverviewFitGantt(root,layout){
  const make=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;};
  const dateLabel=value=>new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(value+'T00:00:00Z'));
  const chart=make('div','atgv-fit-gantt');
- chart.tabIndex=0;chart.setAttribute('role','region');chart.setAttribute('aria-label','Work scheduled today, scroll to view additional work items');
+ chart.tabIndex=0;chart.setAttribute('role','region');chart.setAttribute('aria-label','Work scheduled for the next seven calendar days including today, scroll to view additional work items');
  const header=make('div','atgv-fit-gantt-row atgv-fit-gantt-header');
  header.append(make('div','atgv-fit-gantt-name','Role / work item'));
  const axis=make('div','atgv-fit-gantt-axis');
- layout.marks.forEach((mark,i)=>{const label=make('span','atgv-fit-gantt-date','Today · '+dateLabel(mark.date));label.style.left=mark.position+'%';label.dataset.index=String(i);if(i===0)label.classList.add('first');if(layout.marks.length>1&&i===layout.marks.length-1)label.classList.add('last');axis.append(label);});
+ layout.marks.forEach((mark,i)=>{const label=make('span','atgv-fit-gantt-date'+(i===0?' is-today':''));label.style.left=mark.labelPosition+'%';label.dataset.index=String(i);label.title=(i===0?'Today · ':'')+mark.date;label.append(make('span','atgv-fit-gantt-date-full',dateLabel(mark.date)),make('span','atgv-fit-gantt-date-short',String(Number(mark.date.slice(-2)))));if(i===0)label.append(make('span','atgv-fit-gantt-date-today','Today'));axis.append(label);});
  header.append(axis);chart.append(header);
  const body=make('div','atgv-fit-gantt-body'),bars=new Map();
  for(const task of layout.rows){
@@ -6041,7 +6042,7 @@ function renderGantt(timeline){
   if(projectTasks.length)timeline={tasks:projectTasks};
   const layout=overviewGanttLayout(timeline?.tasks,projects.find(project=>project.id===activeId)?.schedule||{});
   if(layout){renderOverviewFitGantt(root,layout);return;}
-  const info=document.createElement('p');info.textContent='No work scheduled for today.';$('ganttFallback').append(info);
+  const info=document.createElement('p');info.textContent='No work scheduled for the next 7 days, including today.';$('ganttFallback').append(info);
 }
 const designKinds=[['design','Product & UI Design'],['ux','User Experience Flows'],['mockup','Screen Mockups'],['architecture','Architecture Diagram'],['api','API Design'],['database','Database Design']];
 let pendingArchitectureImport=null,designEditMode=null,designPreviewZoom=1,designActiveScreen=0,designListScrollTop=0;

@@ -86,3 +86,24 @@ test('traceability excludes baseline-only metadata nodes from business change to
  assert.match(frontend,/active Business Requirements/);
  assert.match(frontend,/BA_QUESTIONS\.find/);
 });
+
+test('Overview Gantt shows seven rolling calendar days, clipping overlapping work and preserving progress',()=>{
+ const from=frontend.indexOf('function overviewGanttLayout('),to=frontend.indexOf('function renderOverviewFitGantt(',from);
+ const layout=new Function(frontend.slice(from,to)+';return overviewGanttLayout;')();
+ const tasks=[{id:'past',start:'2026-12-01',end:'2026-12-06'},{id:'today',start:'2026-12-07',end:'2026-12-07',progress:40},{id:'carry',start:'2026-12-05',end:'2026-12-09'},{id:'future',start:'2026-12-10',end:'2026-12-20',dependencies:'today,carry'},{id:'edge',start:'2026-12-13',end:'2026-12-13'},{id:'outside',start:'2026-12-14',end:'2026-12-20'},{id:'reversed',start:'2026-12-12',end:'2026-12-08'},{id:'invalid',start:'2026-11-31',end:'2026-12-10'}];
+ const x=layout(tasks,{startDate:'2025-01-01',endDate:'2027-12-31'},'2026-12-07');
+ const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8);
+ assert.equal(x.start,'2026-12-07');assert.equal(x.end,'2026-12-13');assert.equal(x.today,0);
+ assert.deepEqual(x.marks.map(m=>m.date),['2026-12-07','2026-12-08','2026-12-09','2026-12-10','2026-12-11','2026-12-12','2026-12-13']);
+ assert.deepEqual(x.rows.map(t=>t.id),['today','carry','future','edge']);
+ near(x.rows[0].width,100/7);assert.equal(x.rows[0].done,40);
+ near(x.rows[1].width,300/7);near(x.rows[2].left,300/7);near(x.rows[2].width,400/7);near(x.rows[3].left+x.rows[3].width,100);
+ assert.deepEqual(x.rows[2].deps,['today','carry']);
+ assert.equal(layout(tasks,{},'2027-01-01'),null);
+ const rollover=layout([{start:'2026-12-30',end:'2027-01-10'}],{},'2026-12-30');
+ assert.equal(rollover.end,'2027-01-05');near(rollover.rows[0].width,100);
+ assert.match(frontend,/label.style.left=mark.labelPosition/);
+ const shared=fs.readFileSync(path.join(root,'media/atgv-consistency.css'),'utf8');
+ assert.ok(shared.includes('5 * var(--gantt-row-height)'));
+ assert.ok(shared.includes('width:calc(100% / 7)'));
+});

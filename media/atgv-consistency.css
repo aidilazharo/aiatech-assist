@@ -1240,9 +1240,10 @@ body.project-opening-mode #projectOpeningView{display:block;position:relative;fl
 #landingView>#ganttChart .atgv-fit-gantt-name{position:relative;z-index:2;background:inherit;padding:7px 10px;align-content:center;color:#f5f6f8;overflow-wrap:anywhere;min-width:0;min-height:0;overflow:hidden;font-size:12px;line-height:18px}
 #landingView>#ganttChart .atgv-fit-gantt-body .atgv-fit-gantt-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;align-self:center;align-content:normal;padding-block:0;max-height:36px}
 #landingView>#ganttChart .atgv-fit-gantt-axis{position:relative;min-width:0;min-height:0;margin-right:10px}
-#landingView>#ganttChart .atgv-fit-gantt-date{position:absolute;top:50%;transform:translate(-50%,-50%);color:#f5f6f8;font-size:10px;white-space:nowrap}
-#landingView>#ganttChart .atgv-fit-gantt-date.first{transform:translate(0,-50%)}
-#landingView>#ganttChart .atgv-fit-gantt-date.last{left:100%!important;transform:translate(-100%,-50%)}
+#landingView>#ganttChart .atgv-fit-gantt-date{position:absolute;top:50%;transform:translate(-50%,-50%);width:calc(100% / 7);text-align:center;color:#f5f6f8;font-size:10px;white-space:nowrap;overflow:hidden;line-height:1.2}
+#landingView>#ganttChart .atgv-fit-gantt-date-short{display:none}
+#landingView>#ganttChart .atgv-fit-gantt-date-today{display:block;font-size:9px;color:#ff809c}
+#landingView>#ganttChart .atgv-fit-gantt-date.is-today{font-weight:bold}
 #landingView>#ganttChart .atgv-fit-gantt-body{position:relative}
 #landingView>#ganttChart .atgv-fit-gantt-lane{position:relative;min-width:0;margin-right:10px;background:#25282e;min-height:32px}
 #landingView>#ganttChart .atgv-fit-gantt-grid{position:absolute;top:0;bottom:0;width:1px;background:#3a404a;pointer-events:none}
@@ -1251,7 +1252,7 @@ body.project-opening-mode #projectOpeningView{display:block;position:relative;fl
 #landingView>#ganttChart .atgv-fit-gantt-done{display:block;height:100%;background:#47b981;border-radius:3px}
 #landingView>#ganttChart .atgv-fit-gantt-dependencies{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:hidden}
 #landingView>#ganttChart .atgv-fit-gantt-dependencies path{fill:none;stroke:#adb5c2;stroke-width:1.2;vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round}
-@container (max-width:520px){#landingView>#ganttChart .atgv-fit-gantt-date:not(.first):not(.last){display:none}#landingView>#ganttChart .atgv-fit-gantt-name{padding:5px 6px;font-size:11px}}
+@container (max-width:520px){#landingView>#ganttChart .atgv-fit-gantt-date-full{display:none}#landingView>#ganttChart .atgv-fit-gantt-date-short{display:inline}#landingView>#ganttChart .atgv-fit-gantt-date-today{font-size:8px}#landingView>#ganttChart .atgv-fit-gantt-name{padding:5px 6px;font-size:11px}}
 #landingView>#ganttFallback table{table-layout:fixed;overflow-wrap:anywhere}
 
 /* Final SA workflow layout override: all four milestones stay on one row. */
