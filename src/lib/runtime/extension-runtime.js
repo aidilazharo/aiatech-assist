@@ -6848,6 +6848,17 @@ async function verifyArchitectEndpoints(source,output,effects={}){
  if([...ports(repository)].some(port=>ports(prototype).has(port)))throw Error('Prototype must use a separate port from the repository frontend and backend.');
  return {repository,prototype};
 }
+async function openArchitectPairBrowsers(projectId,endpoints,{open=endpoint=>vscode.env.openExternal(vscode.Uri.parse(endpoint)),check=()=>{if(activeProject?.id!==projectId)throw Error('Project changed before opening applications.');},onResult=async(label,url,error)=>{await recordStackActivity(projectId,'Save Stack / browser',label+': '+url+(error?' · '+error:''));}}={}){
+ const failures=[];
+ for(const [label,url] of [['Repository Frontend',endpoints.repository.frontend],['Repository Backend',endpoints.repository.backend],['Output Frontend',endpoints.prototype.frontend],['Output Backend',endpoints.prototype.backend]]){
+  check();
+  let error='';
+  try{if(!await open(url))throw Error('VS Code did not open the browser');}
+  catch(reason){error=String(reason.message||reason);failures.push(label+': '+error);}
+  await onResult(label,url,error);
+ }
+ return failures;
+}
 async function startArchitectOutputPair(projectId,{openBrowser=true,allowRebuild=false,trace=null}={}){
  const check=()=>{if(activeProject?.id!==projectId)throw Error('Project changed during dual startup.');};
  check();const project=await registry.read(projectId),prep=project.techStackPrepared;
@@ -6865,8 +6876,8 @@ async function startArchitectOutputPair(projectId,{openBrowser=true,allowRebuild
   source=developerGit.retainArchitectSource(prep.root);
  }
  if(!developerBRServer.insideWorktree(prep.root,source.cwd)||source.head!==prep.sha)throw Error('Retained repository server belongs to a different revision or project.');
- const expected=new URL(prep.previewUrl),actual=new URL(source.previewUrl);
- if(expected.port!==actual.port)throw Error('Repository server must use its configured default port.');
+ const actual=new URL(require('../../architect-custom-stack').loopbackPreview(source.previewUrl));
+ // The managed process's actual verified URL is authoritative; catalog ports are preferences only.
  const local=developerGit.localLogs();
  if(local.running&&!developerBRServer.insideWorktree(app,local.cwd))throw Error('Another application is running; its process was not stopped.');
  // Recover a healthy running output at the same revision without restarting.
@@ -6887,8 +6898,9 @@ async function startArchitectOutputPair(projectId,{openBrowser=true,allowRebuild
    gate.requireDualVerification(await registry.read(projectId));
    await refreshDashboard();
    await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:true,url:endpoints.prototype.frontend,message:'Existing repository and output applications reused. All four endpoints verified.'}});
-   if(openBrowser)await vscode.env.openExternal(vscode.Uri.parse(endpoints.prototype.frontend));
-   return {url:endpoints.prototype.frontend,pid:local.pid,reused:true};
+   const browserFailures=openBrowser?await openArchitectPairBrowsers(projectId,endpoints):[];
+   if(browserFailures.length)await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:true,url:endpoints.prototype.frontend,message:'All four endpoints verified. Browser opening incomplete: '+browserFailures.join('; ')}});
+   return {url:endpoints.prototype.frontend,pid:local.pid,reused:true,endpoints,browserFailures};
   }
  }
  if(local.running)await developerGit.stopLocal();
@@ -6956,8 +6968,9 @@ async function startArchitectOutputPair(projectId,{openBrowser=true,allowRebuild
   gate.requireDualVerification(persisted);
   await refreshDashboard();
   await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:true,url:proof.url,message:'Repository frontend: '+endpoints.repository.frontend+' · backend: '+endpoints.repository.backend+' · Output frontend: '+endpoints.prototype.frontend+' · backend: '+endpoints.prototype.backend+' · All four endpoints verified'+(endpoints.repository.mock||endpoints.prototype.mock?' (synthetic API)':'')+'; ready for approval.'}});
-  if(openBrowser)await vscode.env.openExternal(vscode.Uri.parse(proof.url));
-  return proof;
+  const browserFailures=openBrowser?await openArchitectPairBrowsers(projectId,endpoints):[];
+  if(browserFailures.length)await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:true,url:proof.url,message:'All four endpoints verified. Browser opening incomplete: '+browserFailures.join('; ')}});
+  return {...proof,endpoints,browserFailures};
  }catch(error){
   const live=developerGit.localLogs();if(live.running&&developerBRServer.insideWorktree(app,live.cwd))await developerGit.stopLocal().catch(()=>{});
   await trace?.('output-failure','failed',workflowError(error));
@@ -11249,14 +11262,6 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             if(!/^http:\/\/(?:127\.0\.0\.1|localhost):[0-9]+\/$/.test(frontend))
               throw Error('Refusing to open an API endpoint; a verified frontend URL is required.');
             const backend=stack.loopbackPreview(result.apiUrl);
-            const browserFailures=[];
-            const openEndpoint=async(label,endpoint)=>{
-              try{
-                if(activeProject?.id!==projectId)throw Error('Project changed');
-                if(!await vscode.env.openExternal(vscode.Uri.parse(endpoint)))throw Error('VS Code did not open the browser');
-                await recordStackActivity(projectId,'Install & Run / browser',label+': '+endpoint);
-              }catch(error){browserFailures.push(label+': '+error.message);report('Custom Stack browser: '+label+': '+error.message);}
-            };
             const [webResponse,apiResponse]=await Promise.all([frontend,backend].map(endpoint=>fetch(endpoint,{redirect:'manual',signal:AbortSignal.timeout(3500)})));
             const webOk=webResponse.ok&&/text\/html/i.test(webResponse.headers.get('content-type')||'');
             await webResponse.body?.cancel().catch(()=>{});
@@ -11265,21 +11270,16 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
               if(!apiResponse.ok||apiResponse.headers.get('x-atgv-mock-preview')!=='true'||apiBody?.status!=='mock'||apiBody?.database!=='simulated')throw Error('Synthetic API no longer healthy; browser not opened.');
             }else require('../../architect-custom-fullstack').assertRealHealth(apiResponse,apiBody);
             if(!webOk||!developerGit.localLogs().running)throw Error('Frontend no longer healthy; browser not opened.');
-            if(new URL(frontend).port!==new URL(target.previewUrl).port){await developerGit.stopLocal();throw Error('The repository default port '+new URL(target.previewUrl).port+' is occupied. Release it before saving the stack; no unrelated process was stopped.');}
+            if(new URL(frontend).port!==new URL(target.previewUrl).port)await recordStackActivity(projectId,'Install & Run / port allocation','Using available repository frontend '+frontend+' instead of the preferred '+target.previewUrl+'. No unrelated process was stopped.');
             const sourceRepo=await developerGit.repository(root);
             const readyProject=await registry.read(projectId);
             if(sourceRepo.clean&&gate.sameSavedRevision(readyProject,sourceRepo,'custom','')){
               activeProject=await registry.update(projectId,{...readyProject,techStackServerVerification:{status:'verified',stackId:'custom',companionId:'',root:sourceRepo.root,sha:sourceRepo.sha,branch:sourceRepo.branch,at:new Date().toISOString()}});
               await refreshDashboard();
             }
-            await openEndpoint('Frontend',frontend);
-            await openEndpoint(result.mockPreview?'Mock API (synthetic)':'Backend',backend);
-            if(browserFailures.length){
-              result.message+=' Browser opening incomplete: '+browserFailures.join('; ')+'. Use the Open Frontend / Backend controls.';
-              await recordStackActivity(projectId,'Install & Run / browser warning',browserFailures.join('; '));
-            }
             await trace?.('repository-health','complete',{detail:'Repository frontend and backend verified; starting output.'});
-            await startArchitectOutputPair(projectId,{allowRebuild:true,trace});
+            const pair=await startArchitectOutputPair(projectId,{allowRebuild:true,trace});
+            if(pair.browserFailures?.length)result.message+=' Browser opening incomplete: '+pair.browserFailures.join('; ');
             await trace?.('output-health','complete',{detail:'Repository and output endpoints verified.'});
             await dashboard?.webview.postMessage({type:'architectCustomRunResult',projectId,value:result});
           }
@@ -11388,9 +11388,10 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const retained=developerGit.architectSourceLogs(),local=developerGit.localLogs();
         if(saved?.stackId===id&&stackGate.repositoryVerified(existingProject)&&((retained.running&&developerBRServer.insideWorktree(saved.root,retained.cwd)&&retained.head===saved.sha)||(local.running&&developerBRServer.insideWorktree(saved.root,local.cwd)&&local.head===saved.sha))){
           if(developerBrRun)throw Error('Development is running; stack startup blocked.');
-          let ready=false;
-          if(stackGate.prototypeVerified(existingProject))try{await requireArchitectPairLive(approvalProjectId,existingProject);ready=true;}catch{}
-          if(!ready)await startArchitectOutputPair(approvalProjectId,{allowRebuild:true,trace});
+          let endpoints=null;
+          if(stackGate.prototypeVerified(existingProject))try{endpoints=await requireArchitectPairLive(approvalProjectId,existingProject);}catch{}
+          if(!endpoints)await startArchitectOutputPair(approvalProjectId,{allowRebuild:true,trace});
+          else await openArchitectPairBrowsers(approvalProjectId,endpoints);
           // Both branches already performed all four checks; approval rechecks.
           await refreshDashboard();
           await dashboard?.webview.postMessage({type:'architectStackState',projectId:approvalProjectId,value:{message:'Both environments verified. Approve for Development is available.'}});break;

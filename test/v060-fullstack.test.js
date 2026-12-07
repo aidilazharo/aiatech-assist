@@ -42,9 +42,10 @@ test('manages and stops both backend and frontend with distinct URLs and logs',a
  const fetchImpl=async url=>url.includes('/health')?response(200,'application/json',{status:'ok',database:'up'}):
   response(200,'text/html','<html><div id="root"></div><script src="/src/main.tsx"></script></html>');
  try{
-  const result=await stack.run(root,{inspection,pair,driver:{localLogs:()=>({running:false})},spawnImpl,fetchImpl,checkPort:async()=>true});
+  const result=await stack.run(root,{inspection,pair,driver:{localLogs:()=>({running:false})},spawnImpl,fetchImpl,checkPort:async port=>port!==5173&&port!==3000});
   assert.equal(result.mode,'live');assert.equal(result.mockDatabase,false);
-  assert.match(result.frontendUrl,/5173/);assert.match(result.apiUrl,/3000/);
+  assert.match(result.frontendUrl,/5174/);assert.match(result.apiUrl,/3001/);
+  assert.equal(children[0].options.env.PORT,'3001');assert.ok(children[1].args.includes('5174'));
   assert.equal(children.length,2);assert.match(children[0].options.cwd,/NestJS_Backend/);
   assert.match(children[1].options.cwd,/ReactTS_Frontend/);
   assert.equal(stack.log().processes.length,2);

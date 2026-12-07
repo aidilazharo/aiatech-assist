@@ -108,7 +108,7 @@ async function installAndRun(root,{expectedSha='',relative,previewUrl='',onProgr
   // Discard stale manually selected API URLs. The browser must always open
   // the detected frontend root, never the NestJS health endpoint.
   const selectedUrl=relative===chosen.relative&&previewUrl?stack.loopbackPreview(previewUrl):null;
-  const url=selectedUrl&&new URL(selectedUrl).pathname==='/'&&new URL(selectedUrl).port===new URL(chosen.previewUrl).port?selectedUrl:stack.loopbackPreview(chosen.previewUrl);
+  const url=selectedUrl&&new URL(selectedUrl).pathname==='/'?selectedUrl:stack.loopbackPreview(chosen.previewUrl);
   const analysis=await repairs.analyse(key,inspection);
   if(typeof onAiReview==='function'){
    await report(17,1,'1/6 AI reviewing application architecture and blockers (advisory only)…',true);
