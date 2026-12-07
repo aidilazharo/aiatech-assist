@@ -10,7 +10,8 @@ const OPTIONAL_ROLES = Object.freeze([
     { id: 'compliance-officer', label: 'Compliance / Risk Officer', short: 'RISK', stage: 'Compliance Review', description: 'Review regulatory and enterprise risk controls.', tasks: [{ id: 'control', label: 'Risk controls', document: 'governance/risk-controls.md' }, { id: 'decision', label: 'Compliance decision', document: 'governance/compliance-approval.md' }] }
 ]);
 const STANDARD = [...ROLES, ...OPTIONAL_ROLES];
-const DEFAULT_ENABLED_ROLES = Object.freeze(['business-analyst','project-manager','solution-architect','ux-designer','software-developer','uat-tester']);
+const DEFAULT_ENABLED_ROLES = Object.freeze(['business-analyst','solution-architect','ux-designer','software-developer']);
+const ROLE_SETTINGS_SCHEMA = 4;
 const BASE_DEPENDENCIES = {
     'product-owner': ['business-analyst'], 'solution-architect': ['business-analyst'], 'ux-designer': ['business-analyst'],
     'security-engineer': ['business-analyst'], 'data-engineer': ['business-analyst'], 'technical-writer': ['business-analyst'],
@@ -106,9 +107,13 @@ async function getRoleSettings(registry, projectId) {
     const data = raw ? JSON.parse(raw) : {};
     if (data.enabled !== undefined && (!Array.isArray(data.enabled) || data.enabled.some(x => typeof x !== 'string')))
         throw Error('Invalid enabled SDLC roles.');
-    const enabled = data.enabled === undefined ? [...DEFAULT_ENABLED_ROLES.filter(id=>roles.some(r=>r.id===id)),...roles.filter(r=>!STANDARD.some(s=>s.id===r.id)).map(r=>r.id)] : roles.filter(r => data.enabled.includes(r.id)).map(r => r.id);
+    // Apply the four-role baseline to new and legacy projects. Existing role
+    // definitions and documents are retained; explicit subsequent settings saves
+    // use the new schema and may opt into additional roles.
+    const useDefaults = data.schema !== ROLE_SETTINGS_SCHEMA || data.enabled === undefined;
+    const enabled = useDefaults ? DEFAULT_ENABLED_ROLES.filter(id=>roles.some(r=>r.id===id)) : roles.filter(r => data.enabled.includes(r.id)).map(r => r.id);
     const originalOrder = Array.isArray(data.order) ? data.order.filter(id => typeof id === 'string' && roles.some(role=>role.id===id)) : [];
-    const order = [...new Set([...originalOrder,...(data.order===undefined?DEFAULT_ENABLED_ROLES:[]),...roles.map(role=>role.id)])];
+    const order = [...new Set([...(useDefaults?DEFAULT_ENABLED_ROLES:[]),...originalOrder,...roles.map(role=>role.id)])];
     const orderedRoles = [...roles].sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
     const dependencies = {};
     for (const role of roles) {
@@ -120,7 +125,7 @@ async function getRoleSettings(registry, projectId) {
 }
 async function loadProjectRoles(registry, projectId) {
     if (!registry || !projectId)
-        return ROLES;
+        return ROLES.filter(role=>DEFAULT_ENABLED_ROLES.includes(role.id));
     const info = await getRoleSettings(registry, projectId);
     const enabled = new Set(info.enabled);
     const roles = await allProjectRoles(registry, projectId);
@@ -159,7 +164,7 @@ async function saveRoleSettings(registry, projectId, enabled, revision, dependen
     if (revision !== current.revision)
         throw Error('Role settings changed. Refresh before saving.');
     await fs.mkdir(path.dirname(filename), { recursive: true });
-    const payload = JSON.stringify({ schema: 3, enabled: available.filter(role => enabled.includes(role.id)).map(role => role.id), order, dependencies: verified }, null, 2) + '\n';
+    const payload = JSON.stringify({ schema: ROLE_SETTINGS_SCHEMA, enabled: available.filter(role => enabled.includes(role.id)).map(role => role.id), order, dependencies: verified }, null, 2) + '\n';
     return withLock(filename, async () => {
         if ((await getRoleSettings(registry, projectId)).revision !== revision)
             throw Error('Role settings changed during save.');
