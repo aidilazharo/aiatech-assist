@@ -40,6 +40,7 @@ test('Next is hidden and guarded until successful scan result',()=>{
  assert.equal(f.$('startupProceed').disabled,false);assert.equal(f.$('startupProceed').classList.contains('hidden'),false);
  f.$('startupProceed').click();assert.equal(f.api.page(),1);
  assert.equal(f.$('startupHeaderControls').classList.contains('hidden'),true);
+ assert.deepEqual(f.sent.at(-1),{command:'startupWizardPage',page:1});
 });
 test('terminal scan failure allows Next, explicit rerun hides it again',()=>{
  const f=fixture();f.api.requestStartupReadiness();
@@ -57,4 +58,13 @@ test('terminal scan failure allows Next, explicit rerun hides it again',()=>{
  assert.equal(f.$('startupProceed').disabled,false);
  f.api.showStartupStep(false);
  assert.equal(f.$('startupHeaderControls').classList.contains('hidden'),true);
+});
+
+test('host persists only the wizard page and resets it only for fresh Start or Previous',()=>{
+ const host=read('src/lib/runtime/extension-runtime.js');
+ assert.match(host,/if\(options\.preserveStartupPage!==true\)await context\.workspaceState\.update\('atgvAssist\.startupWizardPage',undefined\)/);
+ assert.match(host,/return start\(\{skipReload:true,preserveOpenProject:true,preserveStartupPage:true\}\)/);
+ assert.match(host,/case 'startupWizardPage':[\s\S]*?msg\.page===1\?1:undefined/);
+ assert.match(ui,/send\('startupWizardPage',\{page:0\}\)/);
+ assert.match(html,/name="atgv-startup-page"/);
 });
