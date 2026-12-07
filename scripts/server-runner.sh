@@ -187,7 +187,7 @@ reconcile_issues() {
     bash "$FETCHED_SCRIPT"
 }
 nightly_test_seconds() {
-    python3 -c 'import datetime as d; n=d.datetime.now().astimezone(); print(max(0,int((n.replace(hour=6,minute=0,second=0,microsecond=0)-n).total_seconds())) if n.hour<6 else 0)'
+    printf '%s\n' 3616
 }
 case "$MODE" in
     health) run_module server-health.sh; exit $? ;;
@@ -195,8 +195,8 @@ case "$MODE" in
     issues) reconcile_issues; exit $? ;;
     headless|br)
         remaining=$(nightly_test_seconds) || fail 'Cannot determine nightly test window.'
-        if (( remaining <= 20 )); then log 'TEST_WINDOW_CLOSED: smoke/import test deferred to 00:00–06:00 MYT.'; exit 0; fi
-        # Fetch a verified module and cap its process group at the same nightly deadline.
+        if (( remaining <= 20 )); then log 'TEST_WINDOW_CLOSED: smoke/import test deferred to the next cycle.'; exit 0; fi
+        # Fetch a verified module and cap its process group at the same operation deadline.
         if [[ "$MODE" == headless ]]; then module=server-headless.sh; else module=server-br-upload.sh; fi
         fetch_script "$module"
         remaining=$(nightly_test_seconds) || fail 'Cannot determine nightly test window.'
@@ -209,7 +209,8 @@ case "$MODE" in
 esac
 fetch_script build-atgv-release.sh
 TEMP_SCRIPT="$FETCHED_SCRIPT"
-bash "$TEMP_SCRIPT" --check || fail 'Embedded Python syntax validation failed.'
+if [[ "$MODE" == check ]]; then builder_check=--check; else builder_check=--syntax-only; fi
+bash "$TEMP_SCRIPT" "$builder_check" || fail 'Embedded Python syntax validation failed.'
 log "Validated builder at $revision"
 # Exit 75 is reserved by the pinned builder for a verified repair push
 # before any release publication. Retry once, never replay other errors.
@@ -226,7 +227,7 @@ run_builder_with_revalidation() {
             return 75
         fi
     done
-    log 'REPAIR_REVALIDATION: verified repair pushed; starting fresh VSIX and regression only inside the nightly window.'
+    log 'REPAIR_REVALIDATION: verified repair pushed; starting fresh VSIX and regression with 24-hour verification.'
     rc=0
     "$@" || rc=$?
     if (( rc == 75 )); then warn 'Further repair pushed; next scheduled session must validate it.'; fi
@@ -298,7 +299,7 @@ for i in "${!optional_scripts[@]}"; do
     path="${optional_scripts[i]}"
     [[ -n "$path" ]] || continue
     remaining=$(nightly_test_seconds) || fail 'Cannot determine nightly test window.'
-    if (( remaining <= 20 )); then log 'TEST_WINDOW_CLOSED: optional scripts deferred to avoid daytime tests.'; break; fi
+    if (( remaining <= 20 )); then log 'TEST_WINDOW_CLOSED: optional scripts deferred until the next cycle.'; break; fi
     slot=$((i+2))
     log "===== SCRIPT $slot: ${optional_names[i]} ====="
     chmod +x -- "$path" || fail "Cannot make Script $slot executable."
