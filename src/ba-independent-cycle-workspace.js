@@ -27,6 +27,17 @@ function personalLanding(rows,actor,errors=[]){
 }
 // Unpublished documents are private to their verified creator; published BRs remain shared.
 function canViewCycle(state,actor){return publisher.complete(state)?state.visibility!=='hide'||!!actor&&(state.ownerId===actor||state.transfer?.to===actor):!!actor&&state.createdBy===actor&&state.ownerId===actor;}
+// Only the verified recipient receives a notification, including across workspaces.
+function transferNotices(rows,actor){
+ if(!actor)return [];
+ return rows.filter(({state})=>!state.archivedAt&&publisher.complete(state)).flatMap(({pageId,state:s})=>{
+  const pending=s.transfer?.to===actor?s.transfer:null;
+  const completed=[...(s.history||[])].reverse().find(e=>e.action==='accept-transfer'&&e.to===actor);
+  const event=pending||(!s.transfer&&s.ownerId===actor?completed:null);
+  if(!event)return [];
+  return [{key:String(pageId)+':'+event.at+':'+(pending?'pending':'complete'),pageId:String(pageId),title:s.source?.name||s.title,pending:!!pending}];
+ });
+}
 function overviewRows(rows,actor){
  return rows.filter(r=>!r.state.archivedAt&&canViewCycle(r.state,actor)).map(r=>{
   const s=r.state,own=s.ownerId===actor,transfer=!!s.transfer,canResume=own&&!transfer&&(!s.publicationJournal||Array.isArray(s.publicationJournal.items));
@@ -58,7 +69,7 @@ async function removeOverviewRecord({store,actor,request,confirm,deletePublished
  if(saved.state.id!==row.state.id||saved.revision<=row.revision||!saved.state.archivedAt||saved.state.archivedBy!==actor)throw Error('Draft removal could not be verified. Refresh the overview.');
  return {archived:true,pageId:row.pageId};
 }
-async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,openPageId='',deleteRecord=null,visibilityRecord=null,confirmDelete=async()=>false,deletePublished,remember=async()=>{},lastPage='',notify=async()=>{},diagnostic=async()=>{},onPublished=null,onBusy=()=>{}}){
+async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,transferNoticesOnly=false,openPageId='',deleteRecord=null,visibilityRecord=null,confirmDelete=async()=>false,deletePublished,remember=async()=>{},lastPage='',notify=async()=>{},diagnostic=async()=>{},onPublished=null,onBusy=()=>{}}){
  let ui,backgroundPublication=false;
  const actor=verifyIdentity(await identity());
  const guard=async(options)=>{if(ui?.closed&&!backgroundPublication)throw Error('BR webview closed.');check();const live=await identity(options);if(verifyIdentity(live)!==actor)throw Error('Account changed while opening independent BRs.');return live;};
@@ -124,6 +135,11 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  };
  const store=new CycleStore({...storeOptions,projectId:sharedId});
  const legacyStore=new CycleStore({...storeOptions,projectId});
+ if(transferNoticesOnly){
+  const {rows,errors}=await store.list();await guard();
+  if(errors.length)throw Error('BR transfer notification inventory incomplete.');
+  return {notices:transferNotices(rows,actor)};
+ }
  // Read-only role discovery uses the same shared journal namespace as publication.
  // No BA role, draft ownership, attachment read, UI session or write is required.
  if(publishedRootsOnly){
@@ -453,13 +469,13 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    if(!deleteBlocked)items.push({label:'Delete',action:'delete-overview'});
    if(canPublish)items.unshift({label:'Approved and Publish',action:'jira-publish'});
    if(own&&publicationComplete&&!s.archivedAt&&!s.transfer)items.unshift({label:'Transfer ownership',action:'transfer'});
-   if(publicationComplete&&sourceWritable)items.unshift({label:'Replace source document',action:'replace-source'});
+   if(publicationComplete&&sourceWritable)items.unshift({label:'Update Source Document',action:'replace-source'});
    if(own&&s.publicationJournal){items.unshift({label:'View publication recovery journal',action:'journal-view'});if(canPublish)items.unshift({label:'Resume BR',action:'resume-preparation'});if(canPublish&&publicationErrors.has(row.pageId)&&s.publicationJournal.items.some(i=>['in-flight','uncertain'].includes(i.status)&&!i.observedKey&&(i.parent===null||s.publicationJournal.items.some(p=>p.path===i.parent&&p.status==='confirmed'))))items.push({label:'Recover unresolved Jira write',action:'legacy-recovery'});}
    if(writable){
     if(!s.source)items.unshift({label:'Upload business document',action:'upload'});
     else{
      items.unshift({label:'Resume BR',action:'resume-preparation'});
-     items.unshift(...discovery.QUESTIONS.map(([key,label])=>({label,action:'discovery-evidence',key,group:'question',answer:s.answers[key]||''})),{label:'Replace source document',action:'replace-source'});
+     items.unshift(...discovery.QUESTIONS.map(([key,label])=>({label,action:'discovery-evidence',key,group:'question',answer:s.answers[key]||''})),{label:'Update Source Document',action:'replace-source'});
      if(!discovery.assess(s.answers).canReview)items.unshift({label:'Retry source preparation',action:'map'});
      if(discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!s.decisionDraft)items.unshift({label:'Resolve outstanding decisions with AI',action:'resolve-decisions'});
      if(!s.review&&discovery.assess(s.answers).canReview&&!autoReviewAttempts.has(row.pageId+':'+row.revision))items.unshift({label:'AI Review',action:'review'});
@@ -828,4 +844,4 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
  };
  activeDashboardSessions.set(panel,ui);return ui;
 }
-module.exports={openWorkspace,createBRWebview,personalLanding,closeDashboardWorkspace,overviewRows,removeOverviewRecord,canViewCycle};
+module.exports={transferNotices,openWorkspace,createBRWebview,personalLanding,closeDashboardWorkspace,overviewRows,removeOverviewRecord,canViewCycle};
