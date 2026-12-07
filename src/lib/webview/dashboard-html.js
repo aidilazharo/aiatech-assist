@@ -732,16 +732,16 @@ function html(webview,{resumeLibrary=false}={}){
      <div id="taskList" class="task-list"></div></section>
     <div id="architectBootstrap" class="atgv-role-workspace hidden" role="region" aria-labelledby="architectWorkspaceHeading">
       <div class="section-title atgv-role-workspace-heading"><h2 id="architectWorkspaceHeading">Architect Workspace</h2></div>
-      <details class="architect-simple-flow architect-workspace-section" aria-label="Solution Architect technology stack approval">
-      <summary class="architect-simple-top">
-        <h2>Technology Stack</h2>
+      <section class="architect-simple-flow" aria-labelledby="architectTechnologyStackHeading">
+      <div class="architect-simple-top">
+        <h2 id="architectTechnologyStackHeading">Technology Stack</h2>
         <div class="architect-catalog-tools" aria-label="Technology stack catalog">
           <span id="architectCatalogStatus" class="muted" role="status" aria-live="polite">Checking catalog status…</span>
           
           
         </div>
         <span id="architectStackStatusBadge" class="architect-state-chip">Not configured</span>
-      </summary>
+      </div>
       <div class="architect-gated-progress" aria-label="Technology stack process and readiness">
         <div class="architect-gated-stages architect-stepper" role="list" aria-label="Technology stack workflow">
           <span role="listitem" id="architectSaveStage" data-number="1">Save Stack</span>
@@ -785,7 +785,7 @@ function html(webview,{resumeLibrary=false}={}){
       </div>
       <div class="architect-simple-actions"><button type="button" id="architectApproveStack" hidden aria-hidden="true" tabindex="-1" disabled>Approve for Development</button><p id="architectApprovalStatus" class="muted" role="status" aria-live="polite"></p></div>
       <p id="architectBootstrapStatus" class="muted" role="status" aria-live="polite"></p>
-    </details>
+    </section>
       <div id="architectArchitectureWorkspace" aria-label="Project architecture evidence">
         <details class="architect-workspace-section architect-evidence-section" data-architecture-section="system"><summary><strong>System Architecture</strong><span class="architect-evidence-state muted" data-architecture-status="system">Not scanned</span></summary><div class="architect-evidence-body" id="architectEvidence-system"><p class="muted">Expand to inspect project evidence.</p></div></details>
         <details class="architect-workspace-section architect-evidence-section" data-architecture-section="database"><summary><strong>Database Architecture</strong><span class="architect-evidence-state muted" data-architecture-status="database">Not scanned</span></summary><div class="architect-evidence-body" id="architectEvidence-database"><p class="muted">Expand to inspect project evidence.</p></div></details>
