@@ -11,7 +11,7 @@
 # Success: save verified packages locally and publish immutable GitHub releases from this script only.
 # Failure: one guarded Codex source repair; exit 75 only after verified push, permitting one fresh validation by the runner.
 # Routine same-base revisions skip full regression suites; design, package and identity checks remain mandatory.
-# Start daily full regression at 01:00, retry until 06:00 server local time; other repair checks only within 00:00–06:00.
+# Run daily full regression whenever due, with retries and repair available 24 hours.
 # Rebuild a verified same-version VSIX each weekend day, even if regression fails or source is unchanged.
 # Publish package-verified extension releases before full regression; only tested tags certify regression success.
 # Advance the base only on an eligible weekday after that day's full tests pass.
@@ -27,8 +27,8 @@
 set -euo pipefail
 
 # Check the embedded Python syntax without touching any checkout, log or network.
-if [[ "${1:-}" == "--check" ]]; then
-    python3 - "$0" <<'CHECK_PY'
+if [[ "${1:-}" == "--check" || "${1:-}" == "--syntax-only" ]]; then
+    python3 - "$0" "${1:-}" <<'CHECK_PY'
 from pathlib import Path
 import sys
 
@@ -38,8 +38,7 @@ body = source.split(marker, 1)[1].rsplit("\nPY", 1)[0]
 compile(body, sys.argv[1], "exec")
 print("Embedded Python syntax: PASS")
 import datetime as dt
-if dt.datetime.now().astimezone().hour >= 6:
-    print("Builder self-tests deferred to 00:00–06:00 server local time; syntax checked only.")
+if sys.argv[2] == "--syntax-only":
     sys.exit(0)
 
 # Exercise pure queue validation and ranking without touching GitHub or local state.
@@ -254,11 +253,11 @@ with tempfile.TemporaryDirectory() as folder:
         early=dt.datetime.fromisoformat(day+'T06:00:00+08:00')
         midnight=dt.datetime.fromisoformat(day+'T00:00:00+08:00')
         due=dt.datetime.fromisoformat(day+'T01:00:00+08:00')
-        assert not daily_env['daily_full_due']('auto',midnight,passed)
-        assert not daily_env['daily_full_due']('auto',due-dt.timedelta(seconds=1),passed)
+        assert daily_env['daily_full_due']('auto',midnight,passed)
+        assert daily_env['daily_full_due']('auto',due-dt.timedelta(seconds=1),passed)
         closing=dt.datetime.fromisoformat(day+'T05:59:59+08:00')
         assert daily_env['daily_full_due']('auto',closing,passed)
-        assert not daily_env['daily_full_due']('auto',early,passed)
+        assert daily_env['daily_full_due']('auto',early,passed)
         assert daily_env['weekend_package_due'](early,passed,packaged)==(early.weekday()>=5)
         assert daily_env['weekend_package_due'](due,passed,packaged)==(due.weekday()>=5)
         assert daily_env['daily_full_due']('auto',due,passed)
@@ -281,7 +280,7 @@ assert body.index('priority_output=build_extension(pkg, full_tests=False)') < bo
 assert 'TEST_ONLY_REPAIR_REJECTED' in body and 'EXISTING_TEST_EDIT_REJECTED' in body
 assert 'def is_test_command(args,env):' in body and 'if remaining<=0: defer_nightly_work()' in body
 assert "ATGV_PACKAGE_INTEGRITY_ONLY='1'" in body
-assert "security tests run at night" in body
+assert "security tests run separately" in body
 assert "'--draft=false', '--prerelease=false','--latest'" in body
 assert "existing.get('isPrerelease') is False" in body
 assert 'no regression certification' in notes('package-only')
@@ -554,9 +553,8 @@ def val(*args, **kwargs):
 
 # Stream a bounded subprocess into the redacted session log.
 def seconds_until_test_cutoff():
-    now=dt.datetime.now().astimezone()
-    if now.hour>=6: return 0
-    return max(0,int((now.replace(hour=6,minute=0,second=0,microsecond=0)-now).total_seconds()))
+    # No wall-clock cutoff; individual commands retain their configured timeout.
+    return 86400
 
 def defer_nightly_work():
     global completed_release
@@ -984,7 +982,7 @@ def verify_focused(checkout,failure,tests,paths):
 # Attempt one guarded source repair and push only verified changes.
 def repair_once(checkout,repository,source,pkg=None,failure=None,design=False):
     if BUILD_MODE == 'package' or seconds_until_test_cutoff()<=3:
-        log('Package-only or outside 00:00–06:00 server local time: automatic source repair deferred.')
+        log('Package-only mode or operation deadline: automatic source repair deferred.')
         return False
     offset=getattr(failure,'log_offset',0)
     evidence=diagnostic_text(LOG,offset)
@@ -1167,17 +1165,17 @@ def read_checkpoint(path):
     return path.read_text(encoding='utf-8').strip()
 
 def nightly_window(now):
-    return 0 <= now.hour < 6
+    return True
 
 def daily_full_due(mode, now, passed_checkpoint):
-    return mode!='package' and nightly_window(now) and now.hour>=1 and read_checkpoint(passed_checkpoint)!=now.date().isoformat()
+    return mode!='package' and nightly_window(now) and read_checkpoint(passed_checkpoint)!=now.date().isoformat()
 
 def weekend_package_due(now, passed_checkpoint, packaged_checkpoint):
     day=now.date().isoformat()
     return now.weekday()>=5 and read_checkpoint(packaged_checkpoint)!=day
 
 def daily_full_blocked(day, checkpoint, passed_checkpoint):
-    # Keep an unresolved failed attempt held until full nightly validation succeeds.
+    # Keep an unresolved failed attempt held until full independent validation succeeds.
     attempt=read_checkpoint(checkpoint)
     passed=read_checkpoint(passed_checkpoint)
     return bool(attempt and attempt<=day and attempt>passed)
@@ -1464,7 +1462,7 @@ def release_test_notes(mode):
     if mode == 'full':
         return 'Regression suite and package verification passed.'
     if mode == 'package-only':
-        return 'Package integrity checks passed. Full regression, security regression and runtime smoke tests were skipped for this packaging-only artifact; nightly validation is separate; no regression certification is claimed.'
+        return 'Package integrity checks passed. Full regression, security regression and runtime smoke tests were skipped for this packaging-only artifact; independent validation is separate; no regression certification is claimed.'
     raise ValueError('Unknown release test evidence')
 
 # Install the build tooling and check the current source diff.
@@ -2018,7 +2016,7 @@ try:
         # Fail closed if a source or publication changed in the meantime.
         failure_phase='idle-issues'
         if seconds_until_test_cutoff()<=3 or daily_full or read_checkpoint(passed_marker)!=test_day:
-            log('IDLE_USER_ISSUES_DEFERRED: daily regression or nightly window takes priority.')
+            log('IDLE_USER_ISSUES_DEFERRED: daily regression takes priority.')
         elif read_checkpoint(BASE/'.atgv-last-published-sources')!=pair:
             log('IDLE_USER_ISSUES_DEFERRED: exact-source stable publication required.')
         elif latest_release_valid(REPO,EXT,'extension',ext_source,pkg['version'],stable=True) and latest_release_valid(LIB_REPO,LIB,'library',lib_source,(LIB_REPO/'VERSION').read_text().strip(),stable=True):
@@ -2051,7 +2049,7 @@ try:
     def publish_priority_preview(assets,revision):
         global failure_repository,failure_phase
         failure_repository=EXT
-        # Package-only previews carry no regression-test claims; security tests run at night.
+        # Package-only previews carry no regression-test claims; security tests run separately.
         failure_phase='publish'
         reports=tuple(REPO/'dist'/name for name in ('vsix-size-report.json','vsix-size-report.md'))
         if not all(p.is_file() and p.stat().st_size>0 for p in reports): fail('Missing verified VSIX size reports.')
@@ -2136,10 +2134,10 @@ try:
         log('DAILY_FULL_TEST_COMPLETE: '+test_day)
     else:
         stable_evidence=saved_evidence[2] if stable_ready else None
-        log('SKIP_FULL_TESTS: package-only, outside 00:00–06:00 server local time, or daily full tests already passed.')
+        log('SKIP_FULL_TESTS: package-only, daily full tests already passed.')
     version_advanced=ext_source!=before_source
     # Weekend packaging is independent of regression success; refresh the due state
-    # after any package publication during the nightly attempt.
+    # after any package publication during the daily attempt.
     weekend_rebuild=weekend_package_due(test_now,passed_marker,weekend_marker)
     if weekend_rebuild:
         log('WEEKEND_VSIX_REQUIRED: same-base VSIX rebuild independent of daily tests | '+test_day)
