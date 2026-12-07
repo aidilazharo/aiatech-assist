@@ -118,3 +118,18 @@ test('normal BR preparation does not prompt for intermediate human approval',()=
  assert.match(host,/phase\('Generating individual BRs'/);
  assert.match(host,/await checkpoint\.save\(next\)/);
  });
+
+ test('transfer modal selects exactly one verified user by scoped index and supports cancellation',async()=>{
+ const messages=[],listeners=new Set();const panel={webview:{postMessage:async m=>{messages.push(m);return true;},onDidReceiveMessage(fn){listeners.add(fn);return{dispose:()=>listeners.delete(fn)};}},onDidDispose(){return{dispose(){}};}};
+ const ui=createBRWebview(panel,'project-a',()=> 'session-a');
+ const users=[{name:'First BA',accountId:'a'},{displayName:'Second BA',accountId:'b'}];
+ const result=ui.transfer(users,5),m=messages.at(-1);
+ assert.equal(m.mode,'transfer');assert.equal(m.count,5);assert.deepEqual(m.items,[{label:'First BA'},{label:'Second BA'}]);
+ const answer=(extra)=>{for(const fn of listeners)fn({type:'atgvIndependentBRAnswer',session:m.session,projectId:m.projectId,id:m.id,value:1,...extra});};
+ answer({projectId:'other'});answer({value:9});answer({value:'1'});answer({});assert.equal(await result,users[1]);
+ const cancelled=ui.transfer(users,5),next=messages.at(-1);answer({id:next.id,value:null});assert.equal(await cancelled,undefined);
+ closeDashboardWorkspace(panel);
+ const client=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ assert.match(client,/dialog\.showModal\(\)/);assert.match(client,/make\('select',undefined,dialog\)/);
+ assert.match(client,/if\(message.mode==='transfer'\)\{renderIndependentBRTransferDialog/);
+});

@@ -1263,3 +1263,15 @@ body.project-opening-mode #projectOpeningView{display:block;position:relative;fl
 :root, body, body :where(*):not(:where(.codicon,[class*="codicon-"],.fa,.fas,.far,.fab,.material-icons,.material-symbols-outlined)) {
  font-family:var(--atgv-ui-font)!important;
 }
+
+/* Native modal for the independent BR transfer; the workflow stays behind it. */
+#atgvIndependentBRTransferDialog{box-sizing:border-box;width:min(480px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;padding:20px;margin:auto;border:1px solid var(--vscode-widget-border,#444b55);border-radius:10px;background:var(--vscode-editorWidget-background,#14171c);color:var(--vscode-editorWidget-foreground,#f5f6f8);font-family:Verdana,sans-serif}
+#atgvIndependentBRTransferDialog:not([open]){display:none}
+#atgvIndependentBRTransferDialog::backdrop{background:rgba(0,0,0,.65)}
+#atgvIndependentBRTransferDialog .atgv-br-transfer-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+#atgvIndependentBRTransferDialog h2{font-size:16px;margin:0}
+#atgvIndependentBRTransferDialog p{font-size:12px;line-height:1.6;margin:0 0 16px}
+#atgvIndependentBRTransferDialog label{display:block;margin-bottom:8px;font-size:12px}
+#atgvIndependentBRTransferDialog select{box-sizing:border-box;width:100%;min-height:36px;font-family:inherit}
+#atgvIndependentBRTransferDialog .atgv-br-transfer-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+#atgvIndependentBRTransferDialog button{width:auto;min-height:32px;font-family:inherit}

@@ -11754,7 +11754,39 @@ function atgvIndependentBRNavigation({sessionProject,project,view,role,opened,wo
  if(view==='discovery'&&role==='business-analyst')return 'attach';
  return 'detach';
 }
-let atgvIndependentBRHeaderOriginal=null;
+let atgvIndependentBRHeaderOriginal=null,atgvIndependentBRTransferDialog=null;
+function closeIndependentBRTransferDialog(){
+ const dialog=atgvIndependentBRTransferDialog;atgvIndependentBRTransferDialog=null;
+ if(dialog){if(dialog.open)dialog.close();dialog.remove();}
+}
+function syncIndependentBRTransferDialog(){
+ const dialog=atgvIndependentBRTransferDialog;if(!dialog)return;
+ const show=!atgvIndependentBRDetached&&view==='discovery'&&selectedRole==='business-analyst';
+ if(show&&!dialog.open){dialog.showModal();dialog.querySelector('select').focus();}
+ else if(!show&&dialog.open)dialog.close();
+}
+function renderIndependentBRTransferDialog(message,sendAnswer){
+ const make=(tag,text,parent)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(parent)parent.append(node);return node;};
+ const dialog=make('dialog',undefined,document.body);dialog.id='atgvIndependentBRTransferDialog';dialog.className='atgv-br-transfer-dialog';dialog.setAttribute('aria-labelledby','atgvBRTransferTitle');dialog.setAttribute('aria-describedby','atgvBRTransferDescription');
+ const header=make('div',undefined,dialog);header.className='atgv-br-transfer-header';
+ const title=make('h2',message.title,header);title.id='atgvBRTransferTitle';
+ const close=make('button','×',header);close.type='button';close.className='secondary';close.setAttribute('aria-label','Close transfer');
+ const description=make('p','Transfer the entire document and all '+message.count+' published BRs to another Business Analyst. The recipient must accept.',dialog);description.id='atgvBRTransferDescription';
+ const label=make('label','Select Business Analyst',dialog);label.htmlFor='atgvBRTransferRecipient';
+ const select=make('select',undefined,dialog);select.id='atgvBRTransferRecipient';select.required=true;
+ const placeholder=make('option','Select a user',select);placeholder.value='';placeholder.disabled=true;placeholder.selected=true;
+ for(const [index,item] of message.items.entries()){const option=make('option',item.label,select);option.value=String(index);}
+ const footer=make('div',undefined,dialog);footer.className='atgv-br-transfer-actions';
+ const cancel=make('button','Cancel',footer);cancel.type='button';cancel.className='secondary';
+ const submit=make('button','Request transfer',footer);submit.type='button';submit.disabled=true;
+ const selection=()=>select.value!==''&&Number.isInteger(Number(select.value))&&Number(select.value)>=0&&Number(select.value)<message.items.length;
+ select.addEventListener('change',()=>{submit.disabled=!selection();});
+ const dismiss=()=>sendAnswer(null);
+ close.addEventListener('click',dismiss);cancel.addEventListener('click',dismiss);
+ dialog.addEventListener('cancel',event=>{event.preventDefault();dismiss();});
+ submit.addEventListener('click',()=>{if(selection()){submit.disabled=true;sendAnswer(Number(select.value));}});
+ atgvIndependentBRTransferDialog=dialog;syncIndependentBRTransferDialog();
+}
 function atgvIndependentBRSourceAction(workflow){return workflow?.source?'replace-source':'upload';}
 function atgvIndependentBRSectionsReady(workflow){return workflow?.publicationComplete===true;}
 function atgvIndependentBRHeader(workflow,items=[]){
@@ -11783,6 +11815,7 @@ function atgvIndependentBRHeaderAction(action){
 }
 function atgvIndependentBRClose(sendClose=false){
  const session=atgvIndependentBRSession;if(!session)return;
+ closeIndependentBRTransferDialog();
  atgvIndependentBRSession=null;atgvIndependentBRDispatch=null;atgvIndependentBRDetached=false;atgvIndependentBRLastWorkflow=null;atgvIndependentBRLastTitle='';atgvIndependentBRProgress=null;atgvIndependentBRStopping=false;
  if(sendClose)vscode.postMessage({type:'atgvIndependentBRAnswer',session:session.session,projectId:session.projectId,close:true});
  const page=$('discoveryView'),root=$('atgvIndependentBR');
@@ -11871,10 +11904,11 @@ function atgvIndependentBRRender(message){
  // A detached manual review or confirmation is rendered but never steals
  // navigation focus; Resume returns to the existing pending interaction.
  if(!atgvIndependentBRDetached&&view!=='discovery')setView('discovery');
- root.replaceChildren();root.removeAttribute('aria-busy');let sent=false;
+ closeIndependentBRTransferDialog();
+ if(message.mode!=='transfer')root.replaceChildren();root.removeAttribute('aria-busy');let sent=false;
  function el(tag,text,parent=root,cls=''){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;parent.append(node);return node;}
  function sendAnswer(value){
-  if(sent||atgvIndependentBRSession!==message)return;sent=true;atgvIndependentBRDispatch=null;$('baNewRequirement').disabled=true;
+  if(sent||atgvIndependentBRSession!==message)return;sent=true;closeIndependentBRTransferDialog();atgvIndependentBRDispatch=null;$('baNewRequirement').disabled=true;
   renderBAIndependentResume();
   if(message.workflow){
    root.setAttribute('aria-busy','true');$('baAutoSteps').setAttribute('aria-busy','true');
@@ -11888,6 +11922,7 @@ function atgvIndependentBRRender(message){
  function button(label,value,parent=root,primary=false){const b=el('button',label,parent,primary?'':'secondary');b.type='button';b.addEventListener('click',()=>sendAnswer(value));return b;}
  atgvIndependentBRDispatch=sendAnswer;
  renderBAIndependentResume();
+ if(message.mode==='transfer'){renderIndependentBRTransferDialog(message,sendAnswer);return;}
  atgvIndependentBRHeader(message.workflow,message.items);
  if(!message.workflow)$('baNewRequirement').disabled=!message.items?.some(i=>i.action==='new');
  $('baAutoTitle').textContent=message.workflow?String(message.title||'').replace(/\.(?:pdf|docx?|xlsx?|txt|md|rtf|odt|csv)$/i,''):'';
@@ -11978,7 +12013,7 @@ window.addEventListener('atgv:viewchange',()=>{
  if(atgvIndependentBRSession){
   const decision=atgvIndependentBRNavigation({sessionProject:atgvIndependentBRSession.projectId,project:activeId,view,role:selectedRole,opened:workspaceOpened,working:!atgvIndependentBRDispatch,detached:atgvIndependentBRDetached||!atgvIndependentBRSession.workflow&&!!atgvIndependentBRLastWorkflow});
   if(decision==='close')atgvIndependentBRClose(true);
-  else atgvIndependentBRDetached=decision==='detach';
+  else {atgvIndependentBRDetached=decision==='detach';syncIndependentBRTransferDialog();}
  }
  renderBAIndependentResume();
 });

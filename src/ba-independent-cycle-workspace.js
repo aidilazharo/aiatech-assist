@@ -628,12 +628,11 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       if(!own||!publicationComplete||s.archivedAt||s.transfer)throw Error('Only the current owner may transfer a published BR set.');
       const users=(await eligibleBAs()).filter(user=>user.accountId!==actor);
       if(!users.length){await notify('No other verified Business Analyst is available.',true);break;}
-      const recipient=await pick(users.map(user=>({label:user.name||user.displayName||'Business Analyst',user})),'Transfer entire BR to another Business Analyst');
+      const recipient=await ui.transfer(users,completed.length);
       if(!recipient)break;
-      if(!await confirm('Transfer the entire document and all '+completed.length+' published BRs to '+(recipient.user.name||'the selected Business Analyst')+'? The recipient must accept.','Request transfer'))break;
       await guard({force:true});
-      const eligible=(await eligibleBAs()).some(user=>user.accountId===recipient.user.accountId);
-      row=await store.save(row.pageId,row.revision,'transfer',{to:recipient.user.accountId,eligible},actor);
+      const eligible=(await eligibleBAs()).some(user=>user.accountId===recipient.accountId);
+      row=await store.save(row.pageId,row.revision,'transfer',{to:recipient.accountId,eligible},actor);
       await notify('Ownership transfer requested. Waiting for the receiving BA to accept.');break;
      }
      case 'accept':case 'reject':case 'cancel':{
@@ -758,7 +757,7 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
   if(!pending||msg.id!==pending.id)return;
   const {mode,data,finish}=pending;
   if(msg.value===null)return finish(undefined);
-  if(mode==='pick'&&(!Number.isInteger(msg.value)||msg.value<0||msg.value>=data.items.length))return;
+  if((mode==='pick'||mode==='transfer')&&(!Number.isInteger(msg.value)||msg.value<0||msg.value>=data.items.length))return;
   if(mode==='input'&&(typeof msg.value!=='string'||msg.value.length>data.maxLength))return;
   if((mode==='confirm'||mode==='view')&&msg.value!==true)return;
   finish(msg.value);
@@ -793,6 +792,11 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
    try{return await work({signal:current.controller.signal,progress});}finally{send({running:false});if(operation===current)operation=null;}
   },
   async pick(items,title,extra={}){const i=await ask('pick',title,{items:items.map(({label,description,detail,action,group,answer,key})=>({label,description,detail,action,group,answer,key})),...extra});return Number.isInteger(i)?items[i]:undefined;},
+  async transfer(users,count){
+   const items=users.map(user=>({label:user.name||user.displayName||'Business Analyst'}));
+   const i=await ask('transfer','Transfer BR ownership',{items,count});
+   return Number.isInteger(i)?users[i]:undefined;
+  },
   input(title,value,maxLength){return ask('input',title,{value,maxLength});},
   async confirm(title,label){return (await ask('confirm',title,{label}))===true;},
   async view(content){await ask('view','BR details',{content:String(content)});},
