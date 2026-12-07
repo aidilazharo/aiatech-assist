@@ -6838,13 +6838,13 @@ async function verifyArchitectEndpoints(source,output,effects={}){
  if([...ports(repository)].some(port=>ports(prototype).has(port)))throw Error('Prototype must use a separate port from the repository frontend and backend.');
  return {repository,prototype};
 }
-async function startArchitectOutputPair(projectId,{openBrowser=true,allowRebuild=false}={}){
+async function startArchitectOutputPair(projectId,{openBrowser=true,allowRebuild=false,trace=null}={}){
  const check=()=>{if(activeProject?.id!==projectId)throw Error('Project changed during dual startup.');};
  check();const project=await registry.read(projectId),prep=project.techStackPrepared;
  const gate=require('../../architect-stack-approval'),sandbox=require('../../project-development-sandbox');
  if(!prep||!gate.repositoryVerified(project))throw Error('Repository startup verification is required first.');
  const root=aiRoot(),app=sandbox.appPath(root);
- const progress=async(_stage,message)=>{check();await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{busy:true,message}});};
+ const progress=async(stage,message)=>{check();await trace?.('output-'+stage,'progress',{detail:startupDiagnostics.safe(message).slice(0,600)});await recordStackActivity(projectId,'Output / '+stage,message);await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{busy:true,message}});};
  const repo=await developerGit.repository(prep.root);
  if(!gate.sameSavedRevision(project,repo))throw Error('Repository revision or branch differs from the saved stack. Save and run the current clean revision before starting the prototype.');
  if(!repo.clean)throw Error('Repository has uncommitted changes after startup. Review git status and save the clean revision first. No source files were discarded.');
@@ -6884,21 +6884,54 @@ async function startArchitectOutputPair(projectId,{openBrowser=true,allowRebuild
  if(local.running)await developerGit.stopLocal();
  activeProject=await registry.update(projectId,{...project,techStackPrototypeVerification:null});
  try{
-  await progress('prepare','Checking existing output application; copying only missing runtime files…');
-  try{
+  const recovery=require('../../architect-startup-recovery');
+  const prepareOutput=async()=>{
    await sandbox.prepare(root,prep.root,prep);
    const outputRepo=await developerGit.repository(app);
    if(outputRepo.sha!==prep.sha||!outputRepo.clean)throw Error('Output application contains changes. Existing work preserved; verify a clean baseline before approval.');
-  }catch(error){
-   if(!allowRebuild||developerBrRun||!/output contains development based on a different stack|output application contains changes|output baseline metadata exists but application is missing/i.test(error.message))throw error;
-   const action='Back Up & Rebuild';
-   if(await uiWarning('Back up the existing output application and its development evidence before rebuilding from the clean saved repository? No existing work is permanently deleted.',{modal:true},action)!==action)throw Error('Output rebuild cancelled. Existing development preserved.');
+  };
+  let rebuilt=false;
+  const rebuild=async reason=>{
+   check();if(!allowRebuild||developerBrRun)throw reason;
+   // Automatically recover a missing or clean stale generated worktree. Never
+   // replace uncommitted/unknown development without an explicit review.
+   const stat=await fs.lstat(app).catch(error=>error.code==='ENOENT'?null:Promise.reject(error));
+   if(stat&&(!stat.isDirectory()||stat.isSymbolicLink()))throw Error('Unsafe output application folder.');
+   const existing=stat?await developerGit.repository(app).catch(()=>null):null;
+   const cleanDetached=existing?.clean===true&&!existing.branch&&path.relative(existing.root,app)==='';
+   if(stat&&!cleanDetached){
+    const action='Back Up & Rebuild';
+    if(await uiWarning('Back up the existing output application and its development evidence before rebuilding from the clean saved repository? No existing work is permanently deleted.',{modal:true},action)!==action)throw Error('Output rebuild cancelled. Existing development preserved.');
+   }
    check();if(developerBrRun)throw Error('Development is running; output rebuild blocked.');
+   const live=developerGit.localLogs();
+   if(live.running){if(!developerBRServer.insideWorktree(app,live.cwd))throw Error('Another application is running; its process was not stopped.');await developerGit.stopLocal();}
+   const latest=await developerGit.repository(prep.root);
+   if(!latest.clean||!gate.sameSavedRevision(project,latest))throw Error('Repository changed during output recovery.');
+   await progress('recovery','Rebuilding the output prototype from the verified repository. Previous output is preserved in a recovery backup.');
    await sandbox.rebuildPrototype(root,prep.root,prep,{check,onProgress:message=>progress('prepare',message)});
+   rebuilt=true;
+   await prepareOutput();
+  };
+  await progress('prepare','Checking existing output application; copying only missing runtime files…');
+  try{await prepareOutput();}
+  catch(error){
+   if(!allowRebuild||!recovery.recoverablePrototypeBaseline(error))throw error;
+   await rebuild(error);
   }
-  if(!approvedCustomMock(project))await developerBR.attachDependencies(app,prep.root,{onProgress:m=>progress('prepare',m)});
-  const run={projectId,worktree:app,branch:'',abort:new AbortController(),initial:false};
-  const proof=await launchUntestedDraftServer(run,project,progress,check,{auditOnly:true});
+  const launch=async()=>{
+   if(!approvedCustomMock(project))await developerBR.attachDependencies(app,prep.root,{onProgress:m=>progress('prepare',m)});
+   const run={projectId,worktree:app,branch:'',abort:new AbortController(),initial:false};
+   return launchUntestedDraftServer(run,project,progress,check,{auditOnly:true});
+  };
+  let proof;
+  try{proof=await launch();}
+  catch(error){
+   await trace?.('output-startup','failed',workflowError(error));
+   if(rebuilt||!allowRebuild||!recovery.retryable(error))throw error;
+   await rebuild(error);
+   proof=await launch();
+  }
   const output=developerGit.localLogs(),sourceNow=developerGit.architectSourceLogs();
   if(!sourceNow.running||sourceNow.pid!==source.pid||!output.running||!developerBRServer.insideWorktree(app,output.cwd)||output.head!==prep.sha)throw Error('Both managed servers must be running from their verified folders.');
   const outputUrl=new URL(proof.url);
@@ -6917,7 +6950,10 @@ async function startArchitectOutputPair(projectId,{openBrowser=true,allowRebuild
   return proof;
  }catch(error){
   const live=developerGit.localLogs();if(live.running&&developerBRServer.insideWorktree(app,live.cwd))await developerGit.stopLocal().catch(()=>{});
-  await refreshDashboard();await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:false,message:error.message,logAvailable:true}});throw error;
+  await trace?.('output-failure','failed',workflowError(error));
+  architectErrorLogs.append(projectId,'custom-stack',error.diagnosticLogs||String(error.stack||error.message||error));
+  await recordStackActivity(projectId,'Output / failed',String(error.message||error));
+  await refreshDashboard();await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:false,message:'Output application failed: '+String(error.message||error),logAvailable:true}});throw error;
  }
 }
 async function requireArchitectPairLive(projectId,project){
@@ -11232,12 +11268,16 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
               result.message+=' Browser opening incomplete: '+browserFailures.join('; ')+'. Use the Open Frontend / Backend controls.';
               await recordStackActivity(projectId,'Install & Run / browser warning',browserFailures.join('; '));
             }
-            await startArchitectOutputPair(projectId,{allowRebuild:true});
+            await trace?.('repository-health','complete',{detail:'Repository frontend and backend verified; starting output.'});
+            await startArchitectOutputPair(projectId,{allowRebuild:true,trace});
+            await trace?.('output-health','complete',{detail:'Repository and output endpoints verified.'});
             await dashboard?.webview.postMessage({type:'architectCustomRunResult',projectId,value:result});
           }
           await recordStackActivity(projectId,'Install & Run / complete','Verified frontend: '+result.frontendUrl+'; '+(result.mockPreview?'synthetic API: ':'backend: ')+result.apiUrl+'; local branch '+result.branch+'.');
           architectErrorLogs.clear(projectId,'custom-stack');
         }catch(error){
+          atgvJobError=error;
+          await trace?.('install-run-failure','failed',workflowError(error));
           await recordStackActivity(projectId,'Install & Run / failed',error.diagnosticLogs||String(error.stack||error.message||error));
           if(projectId)architectErrorLogs.append(projectId,'custom-stack',error.diagnosticLogs||String(error.stack||error.message||error));
           report('Custom Stack install/run: '+error.message);
@@ -11336,7 +11376,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           if(developerBrRun)throw Error('Development is running; stack startup blocked.');
           let ready=false;
           if(stackGate.prototypeVerified(existingProject))try{await requireArchitectPairLive(approvalProjectId,existingProject);ready=true;}catch{}
-          if(!ready)await startArchitectOutputPair(approvalProjectId,{allowRebuild:true});
+          if(!ready)await startArchitectOutputPair(approvalProjectId,{allowRebuild:true,trace});
           // Both branches already performed all four checks; approval rechecks.
           await refreshDashboard();
           await dashboard?.webview.postMessage({type:'architectStackState',projectId:approvalProjectId,value:{message:'Both environments verified. Approve for Development is available.'}});break;
@@ -11358,7 +11398,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         }
         if(id==='custom'){
           // Prepare the Custom Stack checkout, then explicitly continue into
-          // Install & Run; the latter retains its own script-execution consent.
+          // Install & Run; normal saved checkouts proceed without a second dialog.
           const projectId=activeProject.id,current=await registry.read(projectId);
           if(!current)throw Error('The selected project no longer exists.');
           const oldId=current.techStackPrepared?.stackId||current.techStackId;

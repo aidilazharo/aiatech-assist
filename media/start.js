@@ -10465,11 +10465,14 @@ window.addEventListener('message',event=>{
  if(m.type==='architectCustomError'){
   architectCustomBusy=false;architectCustomScanPending=false;architectCustomOperation='';architectCustomAiActive=false;
   architectCustomInfo=null;
-  architectCustomLastError=String(m.message||'Custom Stack operation failed.').slice(0,250);
+  architectCustomLastError=String(m.message||'Custom Stack operation failed.').slice(0,450);
+  architectPrototypeBusy=false;
+  architectLastMessage='Stack action failed: '+architectCustomLastError;
+  $('architectBootstrapStatus').textContent=architectLastMessage;
   if(m.logAvailable)architectRecordErrorLog(m);
   architectCustomNotify(m.message||'Custom Stack operation failed.','error');
   architectCustomSetProgress(architectCustomProgressPercent,'Operation stopped: review error');
-  renderArchitectCustomPanel();architectCustomRequestStatus();
+  renderArchitectCustomPanel();syncArchitectStackButtons(projects.find(p=>p.id===activeId));architectCustomRequestStatus();
  }
  if(m.type==='architectCustomProgress'){
   if(m.scanId)architectCustomHostResponseAt=Date.now();

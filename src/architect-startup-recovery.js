@@ -10,6 +10,9 @@ const stat=p=>fs.lstat(p).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
 function retryable(error){
  return !/cancel|abort|project changed|permission denied|access denied|unauthori[sz]ed|forbidden|unsafe|another.*running|currently managed|refusing|credential|authentication|node\.js.*missing/i.test(String(error?.message||error));
 }
+function recoverablePrototypeBaseline(error){
+ return /output contains development based on a different stack|output application contains changes|output baseline metadata exists but application is missing|output application is not the pinned detached project checkout|prototype source differs from the verified repository revision/i.test(String(error?.message||error));
+}
 async function backupFolder(projectRoot,folder,label,{move=fs.rename}={}){
  const root=await fs.realpath(projectRoot);
  await checkPath(root,path.join(folder,'.atgv-recovery-path-check'));
@@ -79,4 +82,4 @@ async function retryOnce({launch,recover,check=()=>{},onProgress=async()=>{}}){
   catch(second){throw Object.assign(Error('SA startup failed after recovery: '+String(second.message||second)),{cause:second,firstStartupError:String(first.message||first)});}
  }
 }
-module.exports={retryable,backupFolder,recoverRepository,retryOnce};
+module.exports={retryable,recoverablePrototypeBaseline,backupFolder,recoverRepository,retryOnce};
