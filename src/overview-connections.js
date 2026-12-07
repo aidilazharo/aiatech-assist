@@ -49,4 +49,14 @@ function overviewConnections(project, extensionSettings = {}, globalConfig) {
   };
 }
 
-module.exports = { overviewConnections };
+// A remembered selection is only valid within the current workspace registry.
+function startupMappingProject(projects, { activeId = '', selectedId = '', recentIds = [] } = {}) {
+  const available = Array.isArray(projects) ? projects : [];
+  const candidates = [activeId, selectedId, ...(Array.isArray(recentIds) ? recentIds : [])];
+  for (const id of candidates) {
+    if (id && available.some(project => project.id === id)) return id;
+  }
+  return available.length === 1 ? available[0].id : '';
+}
+
+module.exports = { overviewConnections, startupMappingProject };
