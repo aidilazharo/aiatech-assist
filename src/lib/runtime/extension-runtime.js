@@ -10565,6 +10565,17 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         break;
       }
       case 'architectResetStack':{
+        // Recover only the exact verified candidate; never reopen a different project
+        // or bypass the connection/initialization gates on a stale webview.
+        if(msg.approvalOnly===true&&openingFlow.phase!=='open'){
+          const requested=String(msg.projectId||'');
+          if(requested&&!openingLocked&&openingFlow.phase==='initialized'&&openingFlow.candidate?.id===requested&&(!activeProject||activeProject.id===requested))
+            await guardedOpeningStep(()=>openVerifiedProject());
+          if(openingFlow.phase!=='open'){
+            await refreshDashboard();
+            throw Error('The displayed project is no longer open. Open the intended project and retry Reset Stack.');
+          }
+        }
         requireOpened();
         const resetProjectId=activeProject?.id,resetEpoch=activationEpoch;
         if(!resetProjectId||!registry||(msg.approvalOnly===true&&msg.projectId!==resetProjectId))throw Error('Project changed. Reopen the intended ATGV project before resetting its stack.');
@@ -10575,22 +10586,30 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         checkResetSession();
         if(!current)throw Error('Project not found.');
         if(msg.approvalOnly===true){
-          const projectId=current.id,prep=current.techStackPrepared,approval=current.techStackApproval;
-          if(!prep||!approval||approval.status!=='approved'||approval.sha!==prep.sha||approval.stackId!==current.techStackId)throw Error('No matching approved stack to reset.');
+          const projectId=current.id,prep=current.techStackPrepared,local=sharedStack.snapshot(current);
           if(developerBrRun||architectInstallAbort)throw Error('Stop the active development or installation before resetting approval.');
           if(openingOffline)throw Error('Reconnect to Jira before resetting approval so the shared approval can be revoked.');
-          const action='Reset Stack';
-          if(await uiWarning('Reset approval for '+current.techStackId+'? This stops this project’s ATGV-managed repository and output applications, revokes matching shared approval, and unlocks stack selection. Source files, output files, and Git branches are preserved. A different stack must pass Save Stack & Run and approval again.',{modal:true},action)!==action){
-            await dashboard?.webview.postMessage({type:'architectStackCancelled',projectId,message:'Reset cancelled; approval unchanged.'});break;
-          }
-          const check=()=>{checkResetSession();if(developerBrRun||architectInstallAbort)throw Error('Active work changed during reset. Retry.');};
-          check();
-          // Wait for an existing shared-status read, then use a live CAS baseline.
+          // The screen can show a verified shared approval even on a different
+          // local checkout. Revoke that exact shared revision, not the local SHA.
           await sharedStackReads.get(projectId);
+          checkResetSession();
           const {client,config,token}=await sharedStackClient(current);
           const snapshot=await client.snapshot(),remote=sharedStack.decode(snapshot.state.records.STACK);
-          if(remote?.approved&&(remote.stackId!==current.techStackId||remote.sha!==prep.sha))
-            throw Error('The shared approval belongs to a different stack revision. Refresh before resetting.');
+          const approved=remote?.approved?remote:local.approved?local:null;
+          if(!approved||approved.stackId!==msg.stackId||approved.sha!==msg.approvedSha||
+            (msg.sharedApprovalId&&remote?.id!==msg.sharedApprovalId))
+            throw Error('The displayed approval changed or is unavailable. Refresh and retry Reset Stack.');
+          checkResetSession();
+          const action='Reset Stack';
+          if(await uiWarning('Reset approval for '+approved.stackId+'? This stops this project’s ATGV-managed repository and output applications, revokes matching shared approval, and unlocks stack selection. Source files, output files, and Git branches are preserved. A different stack must pass Save Stack & Run and approval again.',{modal:true},action)!==action){
+            await dashboard?.webview.postMessage({type:'architectStackCancelled',projectId,message:'Reset cancelled; approval unchanged.'});break;
+          }
+          const check=()=>{checkResetSession();if(openingOffline||developerBrRun||architectInstallAbort)throw Error('Active work changed during reset. Retry.');};
+          check();
+          // Confirmation cannot authorize a newer approval or different project.
+          const confirmed=sharedStack.decode((await client.snapshot()).state.records.STACK);
+          if((confirmed?.id||'')!==(remote?.id||'')||!sharedStack.same(confirmed,remote))
+            throw Error('Shared approval changed during confirmation. Refresh and retry.');
           if(remote?.approved){
             const actor=await client.identity();
             const roster=await myWorkPresence.readRoster(config,token,validProjectKey(config.get('jira.projectKey')));
@@ -10601,18 +10620,18 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           if(latest.updatedAt!==current.updatedAt)throw Error('Stack settings changed during confirmation. Retry reset.');
           architectServerOperationSerial++;
           const source=developerGit.architectSourceLogs(),output=developerGit.localLogs(),app=require('../../project-development-sandbox').appPath(resetRoot);
-          if(source.running&&developerBRServer.insideWorktree(prep.root,source.cwd))await developerGit.stopArchitectSource();
-          if(output.running&&(developerBRServer.insideWorktree(app,output.cwd)||developerBRServer.insideWorktree(prep.root,output.cwd)))await developerGit.stopLocal();
+          if(source.running&&prep?.root&&developerBRServer.insideWorktree(prep.root,source.cwd))await developerGit.stopArchitectSource();
+          if(output.running&&(developerBRServer.insideWorktree(app,output.cwd)||(prep?.root&&developerBRServer.insideWorktree(prep.root,output.cwd))))await developerGit.stopLocal();
           check();
           const patch={...latest,techStackApproval:null,techStackValidation:null,techStackServerVerification:null,techStackPrototypeVerification:null,techStackCustomPreview:null};
           // Revoke shared approval before unlocking; retain source/branch for
           // the existing safe stack-switch workflow on the next Save Stack.
           let verifiedRemote=remote;
           if(remote?.approved){
-            await client.appendMany([sharedStack.event(sharedStack.snapshot(patch))],{expectedStackId:remote.id});
+            await client.appendMany([sharedStack.event({...remote,approved:false,tested:false,server:false})],{expectedStackId:remote.id});
             const verified=await client.snapshot();
             verifiedRemote=sharedStack.decode(verified.state.records.STACK);
-            if(!verifiedRemote||verifiedRemote.approved||verifiedRemote.stackId!==current.techStackId||verifiedRemote.sha!==prep.sha)throw Error('Shared approval revocation could not be verified. Refresh and retry.');
+            if(!verifiedRemote||verifiedRemote.approved||verifiedRemote.stackId!==approved.stackId||verifiedRemote.sha!==approved.sha)throw Error('Shared approval revocation could not be verified. Refresh and retry.');
           }
           check();
           activeProject=await registry.update(projectId,patch);
