@@ -10114,7 +10114,15 @@ function architectBegin(action,message,options={}){
  renderArchitectUnifiedAction();
  for(const id of ['architectSaveStack','architectApproveStack','architectServerToggle'])$(id).disabled=true;
  $('architectStopInstall').disabled=action!=='architectSaveStack'||$('architectStackSelect').value==='custom';
- send(action,{stackId:$('architectStackSelect').value,...options,projectId:activeId});return true;
+ const binding={};
+ if(action==='architectResetStack'&&options.approvalOnly===true){
+  const project=projects.find(p=>p.id===activeId);
+  const state=architectSharedStatus;
+  const shared=state?.projectId===activeId&&!state.cached&&!state.error&&state.value?.approved?state.value:null;
+  binding.approvedSha=shared?.sha||project?.techStackApproval?.sha||'';
+  binding.sharedApprovalId=shared?.id||'';
+ }
+ send(action,{stackId:$('architectStackSelect').value,...options,...binding,projectId:activeId});return true;
 }
 let architectCustomInfo=null,architectCustomBusy=false,architectCustomRunning=false;
 let architectRunAfterSaveProject='';
