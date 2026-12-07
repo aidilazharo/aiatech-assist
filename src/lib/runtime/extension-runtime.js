@@ -6743,15 +6743,21 @@ async function verifyArchitectApplication(entry,label,{http=fetch,loopback=requi
  const rawBackend=entry.apiUrl||(entry.mockPreview?new URL('/api/v1/health',frontend).toString():Number.isInteger(port)&&port>0&&port<=65535?'http://127.0.0.1:'+port+'/api/health':'');
  if(!rawBackend)throw Error(label+' backend endpoint is missing.');
  const backend=loopback(rawBackend);
- const web=await http(frontend,{redirect:'manual',signal:timeout(5000)});
- try{if(!web.ok||!/text\/html/i.test(web.headers.get('content-type')||''))throw Error(label+' frontend health check failed.');}finally{await web.body?.cancel().catch(()=>{});}
- const api=await http(backend,{redirect:'manual',signal:timeout(5000)});
- if(entry.mockPreview){
-  const data=await api.json().catch(()=>null);
-  if(!api.ok||api.headers.get('x-atgv-mock-preview')!=='true'||data?.status!=='mock'||data?.database!=='simulated')throw Error(label+' synthetic backend health check failed.');
- }else{
-  try{if(!api.ok)throw Error(label+' backend health check failed.');}finally{await api.body?.cancel().catch(()=>{});}
- }
+ await Promise.all([
+  (async()=>{
+   const web=await http(frontend,{redirect:'manual',signal:timeout(5000)});
+   try{if(!web.ok||!/text\/html/i.test(web.headers.get('content-type')||''))throw Error(label+' frontend health check failed.');}finally{await web.body?.cancel().catch(()=>{});}
+  })(),
+  (async()=>{
+   const api=await http(backend,{redirect:'manual',signal:timeout(5000)});
+   if(entry.mockPreview){
+    const data=await api.json().catch(()=>null);
+    if(!api.ok||api.headers.get('x-atgv-mock-preview')!=='true'||data?.status!=='mock'||data?.database!=='simulated')throw Error(label+' synthetic backend health check failed.');
+   }else{
+    try{if(!api.ok)throw Error(label+' backend health check failed.');}finally{await api.body?.cancel().catch(()=>{});}
+   }
+  })()
+ ]);
  return {frontend,backend,mock:entry.mockPreview===true};
 }
 async function verifyArchitectEndpoints(source,output,effects={}){
@@ -6781,10 +6787,32 @@ async function startArchitectOutputPair(projectId,{openBrowser=true,allowRebuild
  if(expected.port!==actual.port)throw Error('Repository server must use its configured default port.');
  const local=developerGit.localLogs();
  if(local.running&&!developerBRServer.insideWorktree(app,local.cwd))throw Error('Another application is running; its process was not stopped.');
+ // Recover a healthy running output at the same revision without restarting.
+ if(local.running&&local.head===prep.sha&&!developerBrRun){
+  let endpoints=null;
+  try{
+   const outputRepo=await developerGit.repository(app);
+   if(outputRepo.sha===prep.sha&&outputRepo.clean){
+    endpoints=await verifyArchitectEndpoints(source,local);
+    if(developerGit.architectSourceLogs().pid!==source.pid||developerGit.localLogs().pid!==local.pid||
+       !developerGit.architectSourceLogs().running||!developerGit.localLogs().running)endpoints=null;
+   }
+  }catch{}
+  if(endpoints){
+   check();const latest=await registry.read(projectId);
+   if(!gate.sameSavedRevision(latest,repo)||!gate.repositoryVerified(latest))throw Error('Stack changed during startup verification.');
+   activeProject=await registry.update(projectId,{...latest,techStackPrototypeVerification:{status:'verified',stackId:latest.techStackId,companionId:latest.techStackCompanionId||'',root:prep.root,sha:prep.sha,branch:prep.branch,at:new Date().toISOString()}});
+   gate.requireDualVerification(await registry.read(projectId));
+   await refreshDashboard();
+   await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:true,url:endpoints.prototype.frontend,message:'Existing repository and output applications reused. All four endpoints verified.'}});
+   if(openBrowser)await vscode.env.openExternal(vscode.Uri.parse(endpoints.prototype.frontend));
+   return {url:endpoints.prototype.frontend,pid:local.pid,reused:true};
+  }
+ }
  if(local.running)await developerGit.stopLocal();
  activeProject=await registry.update(projectId,{...project,techStackPrototypeVerification:null});
  try{
-  await progress('prepare','Copying verified repository into artifacts/output/application…');
+  await progress('prepare','Checking existing output application; copying only missing runtime files…');
   try{
    await sandbox.prepare(root,prep.root,prep);
    const outputRepo=await developerGit.repository(app);
@@ -11202,7 +11230,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           let ready=false;
           if(stackGate.prototypeVerified(existingProject))try{await requireArchitectPairLive(approvalProjectId,existingProject);ready=true;}catch{}
           if(!ready)await startArchitectOutputPair(approvalProjectId,{allowRebuild:true});
-          await requireArchitectPairLive(approvalProjectId,await registry.read(approvalProjectId));
+          // Both branches already performed all four checks; approval rechecks.
           await refreshDashboard();
           await dashboard?.webview.postMessage({type:'architectStackState',projectId:approvalProjectId,value:{message:'Both environments verified. Approve for Development is available.'}});break;
         }
@@ -11597,7 +11625,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       case 'architectSharedStackStatus':{requireOpened();await refreshSharedStackStatus(activeProject.id,{seed:true});break;}
       case 'architectServerStatus':{
         requireOpened();const projectId=activeProject.id,serial=architectServerOperationSerial;
-        void refreshSharedStackStatus(projectId,{seed:true});
+        // Local health polling is independent of remote synchronization.
+        // Project refresh and stack mutations still synchronize shared status.
         const project=await registry.read(projectId);
         let state={running:false,healthy:false,message:'Save a stack to enable the app server.'};
         if(project?.techStackPrepared?.stackId===project.techStackId){

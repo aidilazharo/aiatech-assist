@@ -57,15 +57,22 @@ async function copyStackRuntime(source,target,tracked=new Set()){
  const links=[];
  async function walk(relative=''){
   const fromDir=path.join(source,relative),toDir=path.join(target,relative);
-  for(const entry of await fs.readdir(fromDir,{withFileTypes:true})){
+  const entries=await fs.readdir(fromDir,{withFileTypes:true});
+  // Bounded file IO; existing dependency directories are never merged.
+  for(let offset=0;offset<entries.length;offset+=12){
+   await Promise.all(entries.slice(offset,offset+12).filter(entry=>!entry.isDirectory()).map(copy));
+   for(const entry of entries.slice(offset,offset+12).filter(entry=>entry.isDirectory()))await copy(entry);
+  }
+  async function copy(entry){
    const name=relative?relative+'/'+entry.name:entry.name;
-   if(!runtimeAllowed(name)||tracked.has(name))continue;
+   if(!runtimeAllowed(name)||tracked.has(name))return;
    const from=path.join(source,name),to=path.join(target,name);
    // A project can contain its own output; never recurse into the destination.
-   if(samePath(from,target)||inside(target,from))continue;
+   if(samePath(from,target)||inside(target,from))return;
    const existing=await stat(to);
    if(entry.isDirectory()){
-    if(existing&&(!existing.isDirectory()||existing.isSymbolicLink()))continue;
+    if(existing&&(!existing.isDirectory()||existing.isSymbolicLink()))return;
+    if(existing&&entry.name.toLowerCase()==='node_modules')return;
     if(!existing)await fs.mkdir(to,{recursive:false,mode:0o700});
     await walk(name);
    }else if(!existing&&entry.isSymbolicLink()){

@@ -99,8 +99,10 @@ async function start({root,stackId,prepared,driver=developer,openBrowser=async()
    url=chosen.url;
    await driver.runLocal(launchRoot,{relative:target.relative,env:{},previewUrl:url,apiPort:chosen.apiPort});started=true;
   }else url=prior.previewUrl||previewUrls.get(identity(root,stackId))||url;
-  await (effects.waitForHttp||bootstrap.waitForHttp)(url,()=>driver.localLogs().running,60000,driver.localLogs().instanceId||'');
-  await verifyBackend(driver.localLogs(),driver,effects,60000);
+  await Promise.all([
+   (effects.waitForHttp||bootstrap.waitForHttp)(url,()=>driver.localLogs().running,60000,driver.localLogs().instanceId||''),
+   verifyBackend(driver.localLogs(),driver,effects,60000)
+  ]);
   if(await openBrowser(url)===false)throw Error('The app started but VS Code could not open an external browser.');
   if(isolated){
    previewRoots.set(identity(root,stackId),launchRoot);
@@ -122,8 +124,10 @@ async function verify({root,stackId,driver=developer,effects={}}={}){
  const state=await status({root,stackId,driver});
  if(!state.running||!state.url)return {...state,healthy:false};
  try{
-  await (effects.waitForHttp||bootstrap.waitForHttp)(state.url,()=>driver.localLogs().running,3500,driver.localLogs().instanceId||'');
-  await verifyBackend(driver.localLogs(),driver,effects,3500);
+  await Promise.all([
+   (effects.waitForHttp||bootstrap.waitForHttp)(state.url,()=>driver.localLogs().running,3500,driver.localLogs().instanceId||''),
+   verifyBackend(driver.localLogs(),driver,effects,3500)
+  ]);
   // A second read prevents racing a server exit, checkout change or another
   // process acquiring the port while the HTTP probe was in flight.
   const checked=await status({root,stackId,driver});

@@ -6,6 +6,7 @@
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const os=require('node:os');
+const crypto=require('node:crypto');
 const {execFile}=require('node:child_process');
 const {promisify}=require('node:util');
 const diagnostic=require('./stack-process-diagnostics');
@@ -312,15 +313,75 @@ async function inspectExistingNpm(cwd,{runner=execute,onDiagnostic=async()=>{},s
   return runtime;
  }catch(error){if(error.cancelled||signal?.aborted)throw error;return null;}
 }
+// Short-lived positive verification only; cached evidence never replaces
+// live application health checks. No hidden npm lockfile means a full scan.
+const npmReuseCache=new Map();
+const NPM_REUSE_TTL=15*60*1000;
+async function npmReuseFingerprint(cwd){
+ const hash=crypto.createHash('sha256');
+ hash.update(JSON.stringify([cwd,process.platform,process.arch,process.versions.node]));
+ const nm=path.join(cwd,'node_modules');
+ async function add(file,required=true){
+  const st=await fs.lstat(file).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
+  if(!st){if(required)return false;hash.update('absent:'+file);return true;}
+  if(!st.isFile()||st.isSymbolicLink())return false;
+  hash.update(file);hash.update(String(st.size)+':'+st.mtimeMs+':'+st.ctimeMs);
+  hash.update(await fs.readFile(file));return true;
+ }
+ const dir=await fs.lstat(nm).catch(()=>null);
+ if(!dir?.isDirectory()||dir.isSymbolicLink())return '';
+ hash.update([dir.ino,dir.mtimeMs,dir.ctimeMs].join(':'));
+ if(!await add(path.join(cwd,'package.json'))||!await add(path.join(cwd,'package-lock.json'),false)||!await add(path.join(nm,'.package-lock.json')))return '';
+ for(const name of (await npmManifest(cwd)).sort()){
+  if(!await add(path.join(nm,...name.split('/'),'package.json')))return '';
+ }
+ return hash.digest('hex');
+}
+// SQLite is optional on older VS Code hosts. Cache is outside Git checkouts.
+async function npmReuseRecord(cwd,key,write=false){
+ if(!key)return false;
+ const now=Date.now(),hit=npmReuseCache.get(key);
+ if(!write&&hit&&now>=hit&&now-hit<NPM_REUSE_TTL)return true;
+ if(write){npmReuseCache.set(key,now);for(const [k,at] of npmReuseCache)if(now-at>=NPM_REUSE_TTL||npmReuseCache.size>128)npmReuseCache.delete(k);}
+ let db;
+ try{
+  const {DatabaseSync}=require('node:sqlite');
+  const file=path.join(await isolatedNpmCache(cwd),'atgv-dependency-verification.sqlite');
+  const st=await fs.lstat(file).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
+  if(st&&(!st.isFile()||st.isSymbolicLink()||st.nlink!==1))return false;
+  db=new DatabaseSync(file);
+  if(process.platform!=='win32')await fs.chmod(file,0o600);
+  db.exec('PRAGMA busy_timeout=500; CREATE TABLE IF NOT EXISTS npm_verification (fingerprint TEXT PRIMARY KEY, verified_at INTEGER NOT NULL)');
+  if(write){
+   db.prepare('DELETE FROM npm_verification WHERE verified_at < ?').run(now-NPM_REUSE_TTL);
+   db.prepare('INSERT OR REPLACE INTO npm_verification VALUES (?,?)').run(key,now);
+   return true;
+  }
+  const row=db.prepare('SELECT verified_at FROM npm_verification WHERE fingerprint = ?').get(key);
+  return !!row&&row.verified_at<=now&&now-row.verified_at<NPM_REUSE_TTL;
+ }catch{return write;}finally{try{db?.close();}catch{}}
+}
 // Reuse verified packages in place; never repair an existing npm tree implicitly.
 async function reuseExistingNpm(cwd,{runner,onDiagnostic,onProgress,signal}){
  const nm=await fs.lstat(path.join(cwd,'node_modules')).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
  if(!nm)return null;
  if(!nm.isDirectory()||nm.isSymbolicLink())throw Error('Unsafe existing node_modules folder; preserved without modification.');
- const runtime=await inspectExistingNpm(cwd,{runner,onDiagnostic,signal});
+ if(signal?.aborted)throw Error('Dependency installation stopped.');
+ const key=runner===execute?await npmReuseFingerprint(cwd):'';
+ let runtime=null,cached=false;
+ if(key&&await npmReuseRecord(cwd,key)){
+  try{
+   if(!(await missingNpmPackages(cwd)).length&&!await nativePlatformMismatch(cwd)){
+    runtime=await verifyPlatformPackages(cwd,{runner,onDiagnostic});cached=true;
+   }
+  }catch(error){if(error.cancelled||signal?.aborted)throw error;}
+ }
+ if(!runtime)runtime=await inspectExistingNpm(cwd,{runner,onDiagnostic,signal});
  if(!runtime)throw Error('Existing node_modules is incomplete or incompatible at '+cwd+'. Preserved without reinstalling. Review missing packages or repair manually before retrying.');
- await onProgress('Existing node_modules verified at '+cwd+'; installation skipped.');
- return {kind:'npm',cwd,installed:false,verified:true,runtime};
+ if(signal?.aborted)throw Error('Dependency installation stopped.');
+ if(!cached&&key&&await npmReuseFingerprint(cwd)===key)await npmReuseRecord(cwd,key,true);
+ await onProgress(cached?'Existing modules unchanged; cached dependency-tree verification reused (native checks passed).':'Existing node_modules verified at '+cwd+'; installation skipped.');
+ return {kind:'npm',cwd,installed:false,verified:true,runtime,cached};
 }
 async function existingNugetAssets(cwd){
  const projects=[];
