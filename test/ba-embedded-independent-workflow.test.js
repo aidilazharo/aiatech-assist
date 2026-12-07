@@ -133,3 +133,25 @@ test('normal BR preparation does not prompt for intermediate human approval',()=
  assert.match(client,/dialog\.showModal\(\)/);assert.match(client,/make\('select',undefined,dialog\)/);
  assert.match(client,/if\(message.mode==='transfer'\)\{renderIndependentBRTransferDialog/);
 });
+
+
+test('BR transfer confirmation is modal and incoming notification cannot expire or dismiss before resolution',()=>{
+ const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const host=fs.readFileSync(path.join(__dirname,'../src/ba-independent-cycle-workspace.js'),'utf8');
+ assert.match(ui,/if\(message.mode==='confirm'\)\{renderIndependentBRConfirmDialog/);
+ assert.match(ui,/if\(!item.brTransferKey\)topNoticeTimer=setTimeout/);
+ assert.match(ui,/if\(topNoticeCurrent\?\.brTransferKey&&force!==true\)return/);
+ assert.match(ui,/clearResolvedBRTransferNotices\(m.projectId,new Set\(pending.map/);
+ assert.doesNotMatch(ui,/Ownership transfer pending recipient acceptance/);
+ assert.match(ui,/'Update Source Document'/);
+ assert.match(host,/baIndependentTransferChanged/);
+ const start=host.indexOf('function transferNotices('),end=host.indexOf('function overviewRows(',start);
+ const notices=new Function('publisher',host.slice(start,end)+';return transferNotices')({complete:s=>s.published===true});
+ const row={pageId:'1',state:{published:true,title:'BR',transfer:{from:'sender',to:'receiver',at:'time'}}};
+ assert.equal(notices([row],'sender').length,0);
+ assert.equal(notices([row],'unrelated').length,0);
+ assert.equal(notices([row],'receiver')[0].pageId,'1');
+ assert.equal(notices([{...row,state:{...row.state,transfer:null}}],'receiver').length,0);
+ assert.equal(notices([{...row,state:{...row.state,published:false}}],'receiver').length,0);
+});
