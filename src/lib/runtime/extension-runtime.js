@@ -10739,12 +10739,18 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const {client,config,token}=await sharedStackClient(current);
           const snapshot=await client.snapshot(),remote=sharedStack.decode(snapshot.state.records.STACK);
           const approved=remote?.approved?remote:local.approved?local:null;
-          if(!approved||approved.stackId!==msg.stackId||approved.sha!==msg.approvedSha||
-            (msg.sharedApprovalId&&remote?.id!==msg.sharedApprovalId))
-            throw Error('The displayed approval changed or is unavailable. Refresh and retry Reset Stack.');
+          if(approved){
+            if(approved.stackId!==msg.stackId||approved.sha!==msg.approvedSha||
+              (msg.sharedApprovalId&&remote?.id!==msg.sharedApprovalId))
+              throw Error('The displayed approval changed or is unavailable. Refresh and retry Reset Stack.');
+          }else if(msg.approvedSha||msg.sharedApprovalId||!prep?.sha||prep.sha!==msg.preparedSha||
+            prep.stackId!==msg.stackId||current.techStackId!==msg.stackId){
+            throw Error('The displayed prepared stack changed or is unavailable. Refresh and retry Reset Stack.');
+          }
           checkResetSession();
           const action='Reset Stack';
-          if(await uiWarning('Reset approval for '+approved.stackId+'? This stops this project’s ATGV-managed repository and output applications, revokes matching shared approval, and unlocks stack selection. Source files, output files, and Git branches are preserved. A different stack must pass Save Stack & Run and approval again.',{modal:true},action)!==action){
+          const targetStackId=approved?.stackId||prep.stackId;
+          if(await uiWarning('Reset stack '+targetStackId+'? This stops this project’s ATGV-managed repository and output applications, clears verification, revokes matching shared approval if present, and unlocks stack selection. Source files, output files, and Git branches are preserved. The stack must pass Save Stack & Run and approval again.',{modal:true},action)!==action){
             await dashboard?.webview.postMessage({type:'architectStackCancelled',projectId,message:'Reset cancelled; approval unchanged.'});break;
           }
           const check=()=>{checkResetSession();if(openingOffline||developerBrRun||architectInstallAbort)throw Error('Active work changed during reset. Retry.');};
@@ -10782,7 +10788,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           architectErrorLogs.clear(projectId,'reset');
           await refreshDashboard();
           await dashboard?.webview.postMessage({type:'sharedStackStatus',projectId,value:verifiedRemote,local:sharedStack.snapshot(activeProject)});
-          await dashboard?.webview.postMessage({type:'architectStackState',projectId,value:{approvalReset:true,shared:verifiedRemote,message:'Approval reset. Choose a technology stack and click Save Stack & Run. Source files and Git branches preserved.'}});
+          await dashboard?.webview.postMessage({type:'architectStackState',projectId,value:{approvalReset:true,shared:verifiedRemote,message:'Stack reset. Choose a technology stack and click Save Stack & Run. Source files and Git branches preserved.'}});
           break;
         }
         if(!current.techStackId){
