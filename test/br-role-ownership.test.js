@@ -34,3 +34,44 @@ test('automatic synchronization assigns a newly labelled task and retains unrela
  assert.deepEqual(writes,['TC-3']);assert.equal(result.changed.get('TC-3').assigneeId,'qa');
  assert.deepEqual(r.scopeTargets({items:rows,register,epic:'TC-1',brId:'BR-001',roleId:'qa-engineer',projectKey:'TC'}).map(x=>x.key),['TC-3']);
 });
+
+function versionedStore(){
+ let documents={},version=0;
+ const store=Object.create(r.Store.prototype);
+ store.read=async()=>({documents:structuredClone(documents),version});
+ store.save=async(state,next)=>{
+  if(state.version!==version)throw Error('Confluence version conflict');
+  documents=structuredClone(next);version++;
+ };
+ return store;
+}
+const reservation={epic:'TC-1',issueId:'100',brId:'BR-001',roleId:'ux-designer'};
+test('two Jira accounts cannot simultaneously reserve the same BR role',async()=>{
+ const store=versionedStore();
+ const results=await Promise.allSettled([
+  r.reserve({store,...reservation,accountId:'alice',accountName:'Alice'}),
+  r.reserve({store,...reservation,accountId:'bob',accountName:'Bob'})
+ ]);
+ assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
+ const winner=results.find(x=>x.status==='fulfilled').value.ownerId;
+ const loser=winner==='alice'?'bob':'alice';
+ await assert.rejects(r.reserve({store,...reservation,accountId:loser}),/already owned/);
+ await assert.rejects(r.requireReservation({store,...reservation,accountId:loser}),/ownership changed/);
+ assert.equal((await r.requireReservation({store,...reservation,accountId:winner})).ownerId,winner);
+ assert.equal((await r.reserve({store,...reservation,accountId:winner})).revision,1,'same owner may resume without replacing reservation');
+ const other=await r.reserve({store,...reservation,roleId:'software-developer',accountId:loser});
+ assert.equal(other.ownerId,loser,'different roles may proceed independently');
+});
+test('failed shared reservation never authorizes work',async()=>{
+ const store={read:async()=>({documents:{}}),set:async()=>{throw Error('Confluence unavailable');}};
+ await assert.rejects(r.reserve({store,...reservation,accountId:'alice'}),/Confluence unavailable/);
+ await assert.rejects(r.requireReservation({store,...reservation,accountId:'alice'}),/ownership changed/);
+});
+test('shared owner remains locked for other users even if Jira tasks look unassigned',async()=>{
+ const store=versionedStore();
+ await r.reserve({store,...reservation,accountId:'alice',accountName:'Alice'});
+ const state=await store.read();
+ const projected=r.overlay(rows,state.documents,'bob',['ux-designer'])[0].roleScopes['ux-designer'];
+ assert.equal(projected.mine,false);assert.equal(projected.available,false);
+ assert.equal(projected.ownerName,'Alice');
+});
