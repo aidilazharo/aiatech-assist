@@ -10879,7 +10879,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
            architectErrorLogs.begin(projectId,'custom-stack');
            await dashboard?.webview.postMessage({type:'architectCustomProgress',projectId,percent:12,message:'Checking dependency manifests…'});
            await require('../../stack-dependency-helper').ensureForTarget(root,{kind:target.kind,relative:target.relative,scripts:target.scripts}, {
-             onProgress:async message=>{
+             installMode:'reuse',onProgress:async message=>{
                architectErrorLogs.append(projectId,'custom-stack',String(message));
                await dashboard?.webview.postMessage({type:'architectCustomProgress',projectId,percent:66,message:String(message)});
              }
@@ -11480,7 +11480,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const confirm=await uiWarning(`Execute the selected stack from ${inspection.repo.root}?\n\n${commands}\n\n${commitPlan.needsCommit?'The unmodified ATGV starter files will be committed locally.\n':''}${missing.length?'Restore required project dependencies in: '+missing.map(t=>t.relative||'root').join(', ')+'.\n':''}The repository test/build/run scripts execute local code. Review the starter files and package scripts before confirming. No changes will be pushed to GitHub.`,{modal:true},action);
         if(confirm!==action)break;
         if(commitPlan.needsCommit)await architectSimple.commitGenerated(commitPlan);
-        await require('../../stack-dependency-helper').ensureAll(root,inspection.targets,{onDiagnostic:line=>architectErrorLogs.append(activeProject.id,'test',line),onProgress:message=>dashboard?.webview.postMessage({type:'architectStackProgress',projectId:activeProject.id,message})});
+        await require('../../stack-dependency-helper').ensureAll(root,inspection.targets,{installMode:'reuse',onDiagnostic:line=>architectErrorLogs.append(activeProject.id,'test',line),onProgress:message=>dashboard?.webview.postMessage({type:'architectStackProgress',projectId:activeProject.id,message})});
         inspection=await developerGit.inspectScripts(root);
         if(!inspection.repo.clean||!inspection.repo.sha||inspection.targets.some(t=>t.kind==='npm'&&!t.installed))throw Error('The repository must have a clean commit and dependencies installed before testing.');
         const results=[];let failed='';

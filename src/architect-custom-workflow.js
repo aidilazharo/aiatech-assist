@@ -146,13 +146,13 @@ async function installAndRun(root,{expectedSha='',relative,previewUrl='',onProgr
   const inspected=await driver.inspectScripts(key);
   const dependencyTarget=inspected.targets.find(x=>x.relative===chosen.relative&&x.kind===chosen.kind);
   if(!dependencyTarget)throw Error('Application target changed after creating the local fix branch.');
-  const frontendVerification=await dependencies.ensureForTarget(key,dependencyTarget,{signal:state.controller.signal,
+  const frontendVerification=await dependencies.ensureForTarget(key,dependencyTarget,{installMode:'reuse',signal:state.controller.signal,
    onProgress:async message=>{cancelled(state);await report(61,4,message);}});
   if(runMode==='live'){
    try{
     const backendTarget=inspected.targets.find(x=>x.relative===fullStackPair.backend.relative&&x.kind===fullStackPair.backend.kind);
     if(!backendTarget)throw Error('NestJS backend disappeared during install.');
-    await dependencies.ensureForTarget(key,backendTarget,{signal:state.controller.signal,
+    await dependencies.ensureForTarget(key,backendTarget,{installMode:'reuse',signal:state.controller.signal,
      onProgress:async message=>{cancelled(state);await report(67,4,'Backend: '+message);}});
    }catch(error){
     cancelled(state);

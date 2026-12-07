@@ -312,16 +312,61 @@ async function inspectExistingNpm(cwd,{runner=execute,onDiagnostic=async()=>{},s
   return runtime;
  }catch(error){if(error.cancelled||signal?.aborted)throw error;return null;}
 }
+// Reuse verified packages in place; never repair an existing npm tree implicitly.
+async function reuseExistingNpm(cwd,{runner,onDiagnostic,onProgress,signal}){
+ const nm=await fs.lstat(path.join(cwd,'node_modules')).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
+ if(!nm)return null;
+ if(!nm.isDirectory()||nm.isSymbolicLink())throw Error('Unsafe existing node_modules folder; preserved without modification.');
+ const runtime=await inspectExistingNpm(cwd,{runner,onDiagnostic,signal});
+ if(!runtime)throw Error('Existing node_modules is incomplete or incompatible at '+cwd+'. Preserved without reinstalling. Review missing packages or repair manually before retrying.');
+ await onProgress('Existing node_modules verified at '+cwd+'; installation skipped.');
+ return {kind:'npm',cwd,installed:false,verified:true,runtime};
+}
+async function existingNugetAssets(cwd){
+ const projects=[];
+ async function walk(dir,depth=0){
+  if(depth>5)return;
+  for(const e of await fs.readdir(dir,{withFileTypes:true})){
+   if(e.isSymbolicLink()||['node_modules','bin','obj','target','.git','.atgv','artifacts'].includes(e.name))continue;
+   const file=path.join(dir,e.name);
+   if(e.isDirectory())await walk(file,depth+1);
+   else if(e.isFile()&&/\.(?:csproj|fsproj|vbproj)$/i.test(e.name))projects.push(file);
+  }
+ }
+ await walk(cwd);
+ if(!projects.length)return false;
+ for(const project of projects){
+  const assets=path.join(path.dirname(project),'obj','project.assets.json');
+  if(!await isFile(assets))return false;
+  const data=await fs.readFile(assets,'utf8').then(JSON.parse).catch(()=>null);
+  if(!data?.project?.restore?.projectPath||path.relative(project,data.project.restore.projectPath)!=='')return false;
+  if((await fs.stat(project)).mtimeMs>(await fs.stat(assets)).mtimeMs)return false;
+  const roots=Object.keys(data.packageFolders||{});
+  if(!roots.length||!data.libraries)return false;
+  for(const lib of Object.values(data.libraries)){
+   if(lib.type!=='package')continue;
+   if(typeof lib.path!=='string'||path.isAbsolute(lib.path)||lib.path.split(/[\\/]/).includes('..'))return false;
+   let found=false;
+   for(const root of roots)if(path.isAbsolute(root)&&await fs.stat(path.join(root,lib.path,'.nupkg.metadata')).then(s=>s.isFile(),()=>false)){found=true;break;}
+   if(!found)return false;
+  }
+ }
+ return true;
+}
 async function ensureForTarget(root,target,{runner=execute,onDiagnostic=async()=>{},onProgress=async()=>{},installMode='auto',signal,historyFile,allowManifestRecovery=false}={}){
  if(!target||!['npm','dotnet','maven'].includes(target.kind))throw Error('Unsupported project dependency manager.');
  const cwd=await directory(root,target.relative||'');
  const marker=await fs.readFile(path.join(root,'atgv.bootstrap.json'),'utf8').then(JSON.parse).catch(()=>null);
  const stack=typeof marker?.stacks?.[0]==='string'&&/^[a-z0-9_-]{1,50}$/i.test(marker.stacks[0])?marker.stacks[0]:'custom';
  const options={cwd,runner,onDiagnostic,signal,historyFile,stack};
- if(target.kind==='npm'&&!['auto','fresh'].includes(installMode))throw Error('Unsupported npm dependency installation mode.');
+ if(target.kind==='npm'&&!['auto','fresh','reuse'].includes(installMode))throw Error('Unsupported npm dependency installation mode.');
  let existingRuntime=null;
  if(target.kind==='npm')await onProgress('Scanning existing modules: '+(target.relative||'repository root')+'…');
  if(target.kind==='npm'){
+  if(installMode==='reuse'){
+   const existing=await reuseExistingNpm(cwd,{runner,onDiagnostic,onProgress,signal});
+   if(existing)return existing;
+  }
   const nodeModulesPath=path.join(cwd,'node_modules');
   const nodeModules=await fs.lstat(nodeModulesPath).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
   if(nodeModules&&(!nodeModules.isDirectory()||nodeModules.isSymbolicLink()))throw Error('Unsafe existing node_modules folder.');
@@ -395,12 +440,23 @@ async function ensureForTarget(root,target,{runner=execute,onDiagnostic=async()=
  if(target.kind==='dotnet'){
   await onProgress('Restoring NuGet packages for .NET…');
   await nativeToolCheck('dotnet','.NET SDK check','dotnet',['--version'],options);
+  if(installMode==='reuse'&&await existingNugetAssets(cwd)){
+   await onProgress('Existing NuGet packages verified; restore skipped.');
+   return {kind:'dotnet',cwd,installed:false,verified:true};
+  }
   await restoreNativeWithRecovery(root,target,options,{onProgress,allowManifestRecovery});
   return {kind:'dotnet',cwd,installed:true,verified:true};
  }
  await onProgress('Resolving Maven dependencies for Spring Boot…');
  await nativeToolCheck('maven','Java runtime check','java',['-version'],options);
  await nativeToolCheck('maven','Maven runtime check','mvn',['--version'],options);
+ if(installMode==='reuse'){
+  try{
+   await run({stage:'Existing Maven dependency validation (offline)',bin:'mvn',args:['-o','-B','-ntp','dependency:go-offline'],...options});
+   await onProgress('Existing Maven dependencies verified; online resolution skipped.');
+   return {kind:'maven',cwd,installed:false,verified:true};
+  }catch(error){if(error.cancelled||signal?.aborted)throw error;await onProgress('Maven cache is incomplete; resolving missing dependencies without forcing updates.');}
+ }
  await restoreNativeWithRecovery(root,target,options,{onProgress,allowManifestRecovery});
  return {kind:'maven',cwd,installed:true,verified:true};
 }

@@ -85,7 +85,7 @@ async function run(root,{sha,relative='',previewUrl,mock=false,mockDatabase=fals
  if(!target)throw Error('Selected custom application is no longer available.');
  if(!dependenciesVerified){
   await onProgress('Checking existing dependencies for '+(selected.relative||'repository root')+'…');
-  await helper.ensureForTarget(root,target,{onProgress});
+  await helper.ensureForTarget(root,target,{installMode:'reuse',onProgress});
  }
  if(mock&&driver===developer){
   const available=await bootstrapApi.chooseAvailablePreviewUrl(url);

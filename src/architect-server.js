@@ -54,7 +54,7 @@ async function start({root,stackId,prepared,driver=developer,openBrowser=async()
  if(prepared.sha&&inspection.repo.sha!==prepared.sha)throw Error('Saved stack Git revision differs from the application checkout. No server was started.');
  let url=prepared.previewUrl||configuredUrl;
  if(!isolated&&inspection.repo.branch!==prepared.branch)throw Error('The current checkout changed during server startup. Retry.');
- if(driver===developer)await (effects.ensureDependencies||dependencies.ensureForTarget)(launchRoot,target,{onDiagnostic:effects.onDiagnostic||(async()=>{}),onProgress:effects.onProgress||(async()=>{})});
+ if(driver===developer)await (effects.ensureDependencies||dependencies.ensureForTarget)(launchRoot,target,{installMode:'reuse',onDiagnostic:effects.onDiagnostic||(async()=>{}),onProgress:effects.onProgress||(async()=>{})});
  else if(!target.installed)throw Error('Dependencies are missing. Save Stack automatically installs the approved dependencies; complete Save Stack first.');
  let prior=driver.localLogs(),handedOff=false;
  if(prior.running&&path.resolve(prior.cwd||'')===path.resolve(cwd)&&prior.head&&inspection.repo.sha&&prior.head!==inspection.repo.sha){

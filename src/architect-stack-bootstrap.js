@@ -264,7 +264,7 @@ async function bootstrap({root,stackId,generation=0,baseBranch='main',token='',o
   if(effects.install){
    // Existing bootstrap test adapters may supply a simulated npm installer.
    if(target.kind==='npm')await effects.install(root,target.relative,{onDiagnostic:remember});
-  }else await dependencies.ensureAll(root,[target],{onProgress:progress,onDiagnostic:remember,signal,allowManifestRecovery:starterPlan.needsCommit===true});
+  }else await dependencies.ensureAll(root,[target],{installMode:'reuse',onProgress:progress,onDiagnostic:remember,signal,allowManifestRecovery:starterPlan.needsCommit===true});
   const results=[];
   for(const operation of ['test','build']){
    await progress('Running '+operation+' checks…');

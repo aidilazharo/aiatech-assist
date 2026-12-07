@@ -40,17 +40,17 @@ async function prepareStoryDependencies(worktree,{runner=exec,onProgress=async()
  const nodeModules=await fs.lstat(path.join(cwd,'node_modules')).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
  if(nodeModules?.isSymbolicLink()||(nodeModules&&!nodeModules.isDirectory()))throw Error('Unsafe Story node_modules. Worktree dependencies must be installed locally, never symlinked from another checkout.');
  if(!lockExisting){
+  if(nodeModules)throw Error('Existing Story node_modules preserved; a matching lockfile is required before publication.');
   await onProgress('Generating package-lock.json in the isolated Story worktree (approved package.json unchanged)…');
   await runNpm(cwd,['install','--package-lock-only','--ignore-scripts','--include=dev','--include=optional','--no-audit','--no-fund'],{runner,env,onProgress});
  }
  if(!await regular(lockPath))throw Error('npm did not generate a reproducible Story package-lock.json. Publication blocked.');
  const lock=JSON.parse(await fs.readFile(lockPath,'utf8'));
  validateLockfile(lock,pkg);
- // Always use npm ci for a clean, lockfile-controlled dependency tree and
- // native packages appropriate to the current OS. The helper verifies Vite,
- // libSQL and other configured platform-sensitive packages.
- await onProgress('Installing the locked Story dependency tree with npm ci…');
- await dependencyHelper.ensureForTarget(cwd,{kind:'npm',relative:''},{installMode:'fresh',onProgress,onDiagnostic});
+ // Scan and reuse the existing locked dependency tree. Only a missing
+ // node_modules directory permits a new installation.
+ await onProgress('Checking existing locked Story dependencies…');
+ await dependencyHelper.ensureForTarget(cwd,{kind:'npm',relative:''},{installMode:'reuse',onProgress,onDiagnostic});
  if(!await fs.lstat(path.join(cwd,'node_modules')).then(st=>st.isDirectory(),()=>false))throw Error('npm ci did not create the Story node_modules directory.');
  if(!await regular(lockPath))throw Error('Story lockfile disappeared during dependency installation.');
  validateLockfile(JSON.parse(await fs.readFile(lockPath,'utf8')),pkg);

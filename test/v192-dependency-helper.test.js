@@ -166,3 +166,19 @@ test('Application dependency and runtime flows do not require legacy offline pac
   assert.doesNotMatch(code,/library-offline-dependencies|windows-dependency-bundle|bundle-policy\.json/);
  }
 });
+
+test('reuse policy preserves incomplete existing node_modules and never installs',async()=>fixture(async root=>{
+ await fs.writeFile(path.join(root,'package.json'),JSON.stringify({dependencies:{express:'1.0.0'}}));
+ await fs.mkdir(path.join(root,'node_modules'),{recursive:true});
+ const sentinel=path.join(root,'node_modules','preserve.txt');await fs.writeFile(sentinel,'keep');
+ let called=0;
+ await assert.rejects(helper.ensureForTarget(root,{kind:'npm',relative:''},{installMode:'reuse',runner:async()=>{called++;throw Error('unexpected command');}}),/Preserved without reinstalling/);
+ assert.equal(called,0);assert.equal(await fs.readFile(sentinel,'utf8'),'keep');
+}));
+test('reuse policy skips Maven online resolution when offline validation succeeds',async()=>fixture(async root=>{
+ const commands=[];
+ const result=await helper.ensureForTarget(root,{kind:'maven',relative:''},{installMode:'reuse',runner:async(bin,args)=>{commands.push(logicalCommand(bin,args));return {stdout:'',stderr:''};}});
+ assert.equal(result.installed,false);
+ assert.ok(commands.some(([bin,args])=>bin==='mvn'&&args.includes('-o')));
+ assert.ok(!commands.some(([bin,args])=>bin==='mvn'&&args.includes('dependency:go-offline')&&!args.includes('-o')));
+}));
