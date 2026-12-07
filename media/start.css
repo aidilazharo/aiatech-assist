@@ -3730,3 +3730,9 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #workView #architectBootstrap .architect-stepper>span{grid-row:1!important;min-width:0!important;max-width:100%;overflow-wrap:anywhere}
 #workView #architectBootstrap #architectStackProgress{width:100%;min-width:0;overflow:hidden}
 #workView #architectBootstrap #architectStackProgress[data-complete="true"] .progress-fill{background:#239b65}
+
+/* Single primary Architect action; the legacy command has no visible control. */
+#workView #architectApproveStack[hidden]{display:none!important}
+#workView #architectSaveStack[data-phase="busy"] .atgv-flat-icon{animation:atgvArchitectPreparing 1.2s linear infinite}
+#workView #architectSaveStack[data-phase="approve"]:not(:disabled){background:#138c50!important;border-color:#138c50!important;color:#fff!important}
+@keyframes atgvArchitectPreparing{to{transform:rotate(360deg)}}

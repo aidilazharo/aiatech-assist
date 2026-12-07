@@ -91,3 +91,24 @@ test('approval readiness is tied to live health, project, stack and saved revisi
  context.activeId='other';assert.equal(ready(project,'react'),false);
  assert.match(ui,/canRequestApproval=milestones\.prototype&&architectPairLiveReady\(project,stackId\)/);
 });
+
+
+test('unified architect primary button advances from save to prepare to approve',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const html=fs.readFileSync(path.join(__dirname,'../src/lib/webview/dashboard-html.js'),'utf8');
+ const start=ui.indexOf('function architectUnifiedActionState('),end=ui.indexOf('function renderArchitectUnifiedAction(',start);
+ const state=vm.runInNewContext(ui.slice(start,end)+'\narchitectUnifiedActionState',{});
+ assert.equal(state({selected:true}).label,'Save Stack & Run');
+ assert.equal(state({busy:true,selected:true}).label,'Preparing application…');
+ assert.equal(state({busy:true,ready:true}).disabled,true);
+ assert.equal(state({ready:true,selected:true}).label,'Approve for Development');
+ assert.equal(state({ready:true,selected:true}).disabled,false);
+ assert.equal(state({approved:true,selected:true}).disabled,true);
+ assert.match(html,/id="architectApproveStack" hidden/);
+});
+test('custom status polling does not erase durable prototype evidence',()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+ const block=host.slice(host.indexOf("case 'architectCustomStatus':{"),host.indexOf("case 'architectScanProjectFolders':{"));
+ assert.doesNotMatch(block,/techStackPrototypeVerification:null/);
+ assert.match(block,/info\.apiPort/);
+});

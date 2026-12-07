@@ -6808,6 +6808,9 @@ async function startArchitectOutputPair(projectId,{openBrowser=true,allowRebuild
   check();const latest=await registry.read(projectId);
   if(!gate.sameSavedRevision(latest,repo)||!gate.repositoryVerified(latest))throw Error('Stack changed during startup verification.');
   activeProject=await registry.update(projectId,{...latest,techStackPrototypeVerification:{status:'verified',stackId:latest.techStackId,companionId:latest.techStackCompanionId||'',root:prep.root,sha:prep.sha,branch:prep.branch,at:new Date().toISOString()}});
+  // Verify the persisted record, not merely the successful launch result.
+  const persisted=await registry.read(projectId);
+  gate.requireDualVerification(persisted);
   await refreshDashboard();
   await dashboard?.webview.postMessage({type:'architectPrototypeState',projectId,value:{running:true,url:proof.url,message:'Repository frontend: '+endpoints.repository.frontend+' · backend: '+endpoints.repository.backend+' · Output frontend: '+endpoints.prototype.frontend+' · backend: '+endpoints.prototype.backend+' · All four endpoints verified'+(endpoints.repository.mock||endpoints.prototype.mock?' (synthetic API)':'')+'; ready for approval.'}});
   if(openBrowser)await vscode.env.openExternal(vscode.Uri.parse(proof.url));
@@ -10643,15 +10646,15 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
               value.reachable=res.ok;
             }catch{value.reachable=false;}
             try{
-              const endpoint=info.apiUrl||(info.mockPreview?new URL('/api/v1/health',value.previewUrl).toString():'');
+              const endpoint=info.apiUrl||(info.mockPreview?new URL('/api/v1/health',value.previewUrl).toString():Number.isInteger(Number(info.apiPort))&&Number(info.apiPort)>0&&Number(info.apiPort)<=65535?'http://127.0.0.1:'+Number(info.apiPort)+'/api/health':'');
               if(endpoint){value.apiUrl=require('../../architect-custom-stack').loopbackPreview(endpoint);const api=await fetch(value.apiUrl,{redirect:'manual',signal:AbortSignal.timeout(2600)});value.apiReachable=api.ok;await api.body?.cancel().catch(()=>{});}
             }catch{value.apiReachable=false;}
           }
           if(activeProject?.id===projectId){
-            const output=developerGit.localLogs(),app=require('../../project-development-sandbox').appPath(aiRoot());
-            let pairRunning=!!(value.running&&value.reachable&&value.apiReachable&&output.running&&developerBRServer.insideWorktree(app,output.cwd)&&output.head===prep?.sha);
-            if(pairRunning&&project.techStackPrototypeVerification)try{await verifyArchitectEndpoints(info,output);}catch{pairRunning=false;}
-            if(project.techStackPrototypeVerification&&!pairRunning){const latest=await registry.read(projectId);if(latest.techStackPrepared?.sha===prep?.sha){activeProject=await registry.update(projectId,{...latest,techStackPrototypeVerification:null});await refreshDashboard();}}
+            // This poll is informational. It may race the handoff of the local
+            // process into the retained repository slot or a new prototype.
+            // Never erase persisted proof using an intermediate process sample.
+            // architectServerStatus and approval verify BOTH live environments.
             await dashboard?.webview.postMessage({type:'architectCustomStatusResult',projectId,value});
           }
         }catch(error){
@@ -11150,7 +11153,9 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           let ready=false;
           if(stackGate.prototypeVerified(existingProject))try{await requireArchitectPairLive(approvalProjectId,existingProject);ready=true;}catch{}
           if(!ready)await startArchitectOutputPair(approvalProjectId,{allowRebuild:true});
-          await dashboard?.webview.postMessage({type:'architectStackState',value:{message:'Repository and output frontend and backend verified. Approve for Developers is available.'}});break;
+          await requireArchitectPairLive(approvalProjectId,await registry.read(approvalProjectId));
+          await refreshDashboard();
+          await dashboard?.webview.postMessage({type:'architectStackState',projectId:approvalProjectId,value:{message:'Both environments verified. Approve for Development is available.'}});break;
         }
         if(saved?.stackId===id&&id!=='custom'){
           if(developerBrRun||retained.running||local.running)throw Error('Stop the existing managed application before restarting the saved stack.');

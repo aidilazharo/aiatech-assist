@@ -783,7 +783,7 @@ function html(webview,{resumeLibrary=false}={}){
         </div>
         <div id="architectRequirementsList" class="architect-requirement-list" role="list"></div>
       </div>
-      <div class="architect-simple-actions"><button type="button" id="architectApproveStack" disabled>Approve for Developers</button><p id="architectApprovalStatus" class="muted" role="status" aria-live="polite"></p></div>
+      <div class="architect-simple-actions"><button type="button" id="architectApproveStack" hidden aria-hidden="true" tabindex="-1" disabled>Approve for Development</button><p id="architectApprovalStatus" class="muted" role="status" aria-live="polite"></p></div>
       <p id="architectBootstrapStatus" class="muted" role="status" aria-live="polite"></p>
     </details>
       <div id="architectArchitectureWorkspace" aria-label="Project architecture evidence">
