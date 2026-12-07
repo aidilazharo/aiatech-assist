@@ -10404,9 +10404,9 @@ function startSavedCustomStack({afterSave=false,expectedSha=''}={}){
  const current=architectCustomInfo?.projectId===activeId&&!architectCustomRuntime.staleEvidence?architectCustomInfo:null;
  const selected=current?.targets?.find(row=>row.relative===$('architectCustomTarget').value);
  architectCustomBusy=true;architectCustomScanPending=false;architectCustomStage=1;architectCustomAiActive=false;
- architectCustomOperation='VERIFYING REPOSITORY BEFORE APPROVAL';architectCustomLastError='';
- architectCustomSetProgress(2,'Verifying checkout before requesting consent');
- architectCustomNotify('Checking the configured Git checkout and application target. ATGV will request explicit confirmation before running scripts; download the diagnostic log to troubleshoot.');
+ architectCustomOperation='VERIFYING REPOSITORY';architectCustomLastError='';
+ architectCustomSetProgress(2,'Verifying checkout before execution');
+ architectCustomNotify('Checking the configured Git checkout and application target before automatically preparing the local application; download the diagnostic log to troubleshoot.');
  renderArchitectCustomPanel();
  send('architectCustomInstallRun',{projectId:activeId,expectedSha:expectedSha||current?.sha||'',
   relative:selected?.relative,previewUrl:selected?$('architectCustomPreviewUrl').value.trim():'',fullStackMode:'preview'});
@@ -10476,12 +10476,13 @@ window.addEventListener('message',event=>{
   if(Number.isInteger(m.step)&&m.step>=1&&m.step<=6)architectCustomStage=m.step;
   architectCustomAiActive=m.ai===true;
   const message=String(m.message||'Working with custom application…');
-  if(m.phase==='preflight')architectCustomOperation='VERIFYING REPOSITORY BEFORE APPROVAL';
-  else if(m.phase==='approval'||/waiting for|confirmation|approval/i.test(message))architectCustomOperation='WAITING FOR VS CODE CONFIRMATION';
+  if(m.phase==='preflight')architectCustomOperation='VERIFYING REPOSITORY';
+  else if(m.phase==='approval'||/waiting for (?:ATGV confirmation|user approval)|confirm mock preview/i.test(message))architectCustomOperation='WAITING FOR VS CODE CONFIRMATION';
+  else if(m.phase==='execution')architectCustomOperation='PROCESSING CUSTOM STACK';
   else if(/Verifying localhost|health at /i.test(message))architectCustomOperation='VERIFYING LOCALHOST HEALTH';
   else if(/Starting /i.test(message))architectCustomOperation='STARTING APPLICATION';
   else if(/installing|dependencies|npm /i.test(message))architectCustomOperation='INSTALLING DEPENDENCIES';
-  else if(architectCustomBusy&&architectCustomOperation!=='WAITING FOR VS CODE CONFIRMATION')architectCustomOperation='PROCESSING CUSTOM STACK';
+  else if(architectCustomBusy)architectCustomOperation='PROCESSING CUSTOM STACK';
   architectCustomNotify(message);
   architectCustomSetProgress(m.percent??Math.min(90,architectCustomProgressPercent+5),message);
   renderArchitectCustomPanel();

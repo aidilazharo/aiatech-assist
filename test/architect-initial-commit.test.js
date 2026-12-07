@@ -68,3 +68,15 @@ test('explicit local-only first commit permits differing origin without changing
  assert.match(result.sha,/^[a-f0-9]{40}$/);
  assert.equal(git(root,'remote','get-url','origin'),'https://github.com/acme/app.git');
 }));
+
+test('existing checkout Install & Run skips the confirmation and preserves first-commit review',async()=>{
+ const host=await fs.readFile(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+ const flow=host.slice(host.indexOf("case 'architectCustomInstallRun':"),host.indexOf("case 'architectCustomRun':"));
+ const review=flow.indexOf('if(initialReview){'),direct=flow.indexOf("Existing Git history verified; proceeding directly");
+ assert.ok(review>=0&&direct>review);
+ assert.ok(flow.indexOf('approved=await uiWarning(')>review&&flow.indexOf('approved=await uiWarning(')<direct);
+ assert.doesNotMatch(flow,/Execute the six-stage local Custom Stack workflow/);
+ assert.match(flow,/phase:'execution'/);
+ assert.ok(flow.indexOf('workflow.installAndRun(')>direct);
+ assert.match(flow,/Project or stack changed before Install & Run/);
+});

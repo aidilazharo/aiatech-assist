@@ -11039,19 +11039,19 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const projectId=activeProject?.id||'';
         try{
           requireOpened();
-          await recordStackActivity(projectId,'Install & Run / requested','Six-stage workflow requested. Verifying the repository before asking for approval.');
+          await recordStackActivity(projectId,'Install & Run / requested','Six-stage workflow requested. Verifying the repository before execution.');
           await dashboard?.webview.postMessage({type:'architectCustomProgress',projectId,percent:2,phase:'preflight',
-            message:'Extension host received Install & Run. Verifying the configured Git checkout before asking for approval.'});
+            message:'Extension host received Install & Run. Verifying the configured Git checkout.'});
           if(msg.projectId!==projectId)throw Error('Project changed. Reopen the Custom Stack workflow.');
           const conf=effectiveConfig(activeProject);
           let root=await recoverArchitectProjectFolders(projectId,conf);
           const stack=require('../../architect-custom-stack');
           await recordStackActivity(projectId,'Install & Run / preflight','Checking repository manifests, application targets, Git SHA and clean checkout.');
           await dashboard?.webview.postMessage({type:'architectCustomProgress',projectId,percent:3,phase:'preflight',
-            message:'Scanning manifests and verifying Git SHA and local checkout; approval has not been requested yet.'});
+            message:'Scanning manifests and verifying Git SHA and local checkout.'});
           let inspected=await stack.scan(root);
           if(msg.expectedSha&&msg.expectedSha!==inspected.sha)
-            await recordStackActivity(projectId,'Install & Run / recovery','Local revision changed; rescanned current source. The confirmation will use the newly inspected revision.');
+            await recordStackActivity(projectId,'Install & Run / recovery','Local revision changed; rescanned current source. Execution will use the newly inspected revision.');
           // Dirty checkouts are runnable in-place, without Git reset/stash/commit.
           const workflow=require('../../architect-custom-workflow');
           let target=workflow.selectPreviewTarget(inspected,String(msg.relative||''));
@@ -11071,43 +11071,41 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const identity={owner:conf.get('github.owner'),name:conf.get('github.repo'),allowLocalOrigin:true};
           const initialReview=inspected.sha?null:await initialCommit.plan(root,identity);
           if(activeProject?.id!==projectId)throw Error('Project changed before Install & Run.');
-          const action=initialReview?'Commit Reviewed Files & Run':'Install & Run Custom Stack';
-          workflow.beginConsent(root);
-          await recordStackActivity(projectId,'Install & Run / approval','Awaiting ATGV confirmation in VS Code. No application scripts have started.');
-          await dashboard?.webview.postMessage({type:'architectCustomProgress',projectId,percent:4,phase:'approval',
-            message:'Waiting for approval in the ATGV dialog (inside VS Code). No code or dependencies have run.'});
-          let approved,consentCancelled=false;
-          const approvalStarted=Date.now();
-          const reminder=setInterval(()=>{
-            const elapsed=Math.floor((Date.now()-approvalStarted)/1000);
-            void recordStackActivity(projectId,'Install & Run / approval','Still awaiting confirmation after '+elapsed+' seconds.').then(()=>
-              dashboard?.webview.postMessage({type:'architectCustomProgress',projectId,percent:4,
-                message:'Still waiting for ATGV confirmation ('+elapsed+'s). Choose Confirm or Cancel; no scan or installation is running.'})
-            ).catch(()=>{});
-          },30000);
-          reminder.unref?.();
-          try{
-            if(initialReview){
+          // Save Stack / Install & Run is the user's explicit execution request.
+          // Only a repository without Git history needs a separate first-commit review.
+          if(initialReview){
+            const action='Commit Reviewed Files & Run';
+            workflow.beginConsent(root);
+            let approved,consentCancelled=false,reminder;
+            const approvalStarted=Date.now();
+            try{
+              await recordStackActivity(projectId,'Install & Run / approval','Awaiting first local commit review. No application scripts have started.');
+              await dashboard?.webview.postMessage({type:'architectCustomProgress',projectId,percent:4,phase:'approval',
+                message:'Review the first local commit before execution. No code or dependencies have run.'});
+              reminder=setInterval(()=>{
+                const elapsed=Math.floor((Date.now()-approvalStarted)/1000);
+                void recordStackActivity(projectId,'Install & Run / approval','Still awaiting first-commit review after '+elapsed+' seconds.').then(()=>
+                  dashboard?.webview.postMessage({type:'architectCustomProgress',projectId,percent:4,phase:'approval',
+                    message:'Still waiting for ATGV confirmation of the first local commit ('+elapsed+'s). Choose Confirm or Cancel.'})
+                ).catch(()=>{});
+              },30000);
+              reminder.unref?.();
               const document=await vscode.workspace.openTextDocument({language:'plaintext',content:initialCommit.reviewText(initialReview)});
               await vscode.window.showTextDocument(document,{preview:true,preserveFocus:true});
+              approved=await uiWarning(
+                'Create the first LOCAL Git commit with '+initialReview.files.length+' reviewed files? '+initialReview.excluded.length+' untracked files excluded. Review the opened file list and inspect the source for secrets before confirming. No remote push. Install & Run will continue after the reviewed commit.',
+                {modal:true},action);
+            }finally{clearInterval(reminder);consentCancelled=workflow.endConsent(root);}
+            await recordStackActivity(projectId,'Install & Run / approval',
+              consentCancelled?'Stop requested before first-commit approval.':approved===action?'Approved first local commit.':'First-commit review cancelled without running scripts.');
+            if(consentCancelled||approved!==action){
+              await dashboard?.webview.postMessage({type:'architectCustomError',projectId,
+                message:'Install & Run cancelled before changing files.'});break;
             }
-            approved=await uiWarning(
-            (initialReview?'Create the first LOCAL Git commit with '+initialReview.files.length+' reviewed files? '+initialReview.excluded.length+' untracked files excluded. Review the opened file list and inspect the source for secrets before confirming. No remote push.\n\n':'')+
-            'Execute the six-stage local Custom Stack workflow at revision '+(inspected.sha||'initial local commit')+' ('+(fullStackMode==='live'?'REAL frontend and backend; no mock fallback':fullStackMode==='auto'?'automatic: real when ready, otherwise isolated mock API/database':'frontend and simulated API')+') for '+target.framework+' ('+(target.relative||'repository root')+')?'+
-            '\\n\\n1. Scan manifests and application dependencies.'+
-            '\\n2–3. Create or reuse a LOCAL fix branch and commit isolated mock service/database fixtures.'+
-            '\\n4. Execute dependency installation/validation (may run npm scripts).'+
-            '\\n5–6. Start and verify both selected localhost endpoints.'+
-            '\\n\\nExisting Git history and uncommitted files are preserved. Except for the explicitly reviewed first commit, a dirty checkout runs in-place without Git stash, reset, branch switch or commit.'+
-            '\\nA clean checkout may create a local fix branch. No GitHub push occurs.'+
-            '\\nReal mode requires healthy NestJS and PostgreSQL; mock mode uses synthetic APIs only. This is not production readiness. Continue?',
-            {modal:true},action);
-          }finally{clearInterval(reminder);consentCancelled=workflow.endConsent(root);}
-          await recordStackActivity(projectId,'Install & Run / approval',
-            consentCancelled?'Stop requested before approval.':approved===action?'Approved local workflow execution.':'Confirmation cancelled or timed out without running scripts.');
-          if(consentCancelled||approved!==action){
-            await dashboard?.webview.postMessage({type:'architectCustomError',projectId,
-              message:'Install & Run cancelled before changing files.'});break;
+          }else{
+            await recordStackActivity(projectId,'Install & Run / preflight','Existing Git history verified; proceeding directly with the requested local workflow.');
+            await dashboard?.webview.postMessage({type:'architectCustomProgress',projectId,percent:4,phase:'execution',
+              message:'Repository verified. Preparing the local application and dependencies.'});
           }
           if(activeProject?.id!==projectId||(await registry.read(projectId)).techStackId!=='custom')throw Error('Project or stack changed before Install & Run.');
           architectErrorLogs.begin(projectId,'custom-stack');

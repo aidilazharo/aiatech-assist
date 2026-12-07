@@ -62,7 +62,8 @@ test('existing unified log download exports successes and failures from Save Sta
  assert.match(source,/percent:2,phase:'preflight'/);
  assert.match(source,/percent:3,phase:'preflight'/);
  assert.match(source,/percent:4,phase:'approval'/);
- assert.match(ui,/architectCustomOperation='VERIFYING REPOSITORY BEFORE APPROVAL'/);
+ assert.match(ui,/architectCustomOperation='VERIFYING REPOSITORY'/);
+ assert.match(source,/percent:4,phase:'execution'/);
  assert.match(source,/clearInterval\(reminder\)/);
  assert.match(source,/approved!==action/);
  assert.match(ui,/send\('architectActivityStatus',\{projectId:activeId\}\)/);
