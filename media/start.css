@@ -3734,5 +3734,6 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 /* Single primary Architect action; the legacy command has no visible control. */
 #workView #architectApproveStack[hidden]{display:none!important}
 #workView #architectSaveStack[data-phase="busy"] .atgv-flat-icon{animation:atgvArchitectPreparing 1.2s linear infinite}
-#workView #architectSaveStack[data-phase="approve"]:not(:disabled){background:#138c50!important;border-color:#138c50!important;color:#fff!important}
+#workView #architectSaveStack[data-phase="approve"]:not(:disabled){background:var(--vscode-button-background,#1473bd)!important;border-color:var(--vscode-button-background,#1473bd)!important;color:var(--vscode-button-foreground,#fff)!important}
+#workView #architectSaveStack[data-phase="approved"]:disabled{background:#138c50!important;border-color:#138c50!important;color:#fff!important;opacity:1!important;filter:none!important;cursor:not-allowed;box-shadow:none}
 @keyframes atgvArchitectPreparing{to{transform:rotate(360deg)}}

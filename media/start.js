@@ -3244,7 +3244,7 @@ function syncArchitectStackButtons(project){
     preview.root===prepared.root&&preview.sha===prepared.sha&&preview.branch===prepared.branch);
   const runtime=architectCustomRuntime.projectId===activeId?architectCustomRuntime:null;
   const stale=runtime?.staleEvidence===true,wrongOrigin=runtime?.originMatches===false;
-  const handedOff=!!(canRequestApproval&&!stale&&mockReady&&approved&&project?.techStackApproval?.source!=='verified-shared-handoff'&&project?.techStackApproval?.scope==='development-mock'&&
+  const handedOff=!!(!stale&&mockReady&&approved&&project?.techStackApproval?.source!=='verified-shared-handoff'&&project?.techStackApproval?.scope==='development-mock'&&
     project.techStackApproval.remoteVerified===true&&project.techStackApproval.remoteSha===prepared.sha);
   const handoff=$('architectApproveStack');
   handoff.disabled=architectActionBusy||architectPrototypeBusy||!mockReady||!canRequestApproval||handedOff||stale||wrongOrigin;
@@ -3267,7 +3267,7 @@ function syncArchitectStackButtons(project){
  // Approval is based on the saved Git revision, not test or server status.
  $('architectApproveStack').disabled=architectActionBusy||architectPrototypeBusy||!canRequestApproval||approved;
  $('architectApproveStack').title=!saved?'Save the selected stack first.':!canRequestApproval?'Select Save Stack & Run; all four live endpoints must be healthy for the same saved revision.':'Approve verified stack for Development.';
- renderArchitectUnifiedAction({approved:approved&&locked,ready:!$('architectApproveStack').disabled,switching});
+ renderArchitectUnifiedAction({approved,ready:!$('architectApproveStack').disabled,switching});
  save.title=$('architectApproveStack').disabled?save.title:$('architectApproveStack').title;
 }
 

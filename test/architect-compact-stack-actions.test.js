@@ -112,3 +112,21 @@ test('custom status polling does not erase durable prototype evidence',()=>{
  assert.doesNotMatch(block,/techStackPrototypeVerification:null/);
  assert.match(block,/info\.apiPort/);
 });
+
+
+test('approval-ready button is blue and completed approval is green and disabled',()=>{
+ const css=fs.readFileSync(path.join(__dirname,'../media/start.css'),'utf8');
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const ready=css.match(/#workView #architectSaveStack\[data-phase="approve"\]:not\(:disabled\)\{([^}]+)\}/);
+ const done=css.match(/#workView #architectSaveStack\[data-phase="approved"\]:disabled\{([^}]+)\}/);
+ assert.ok(ready&&done);
+ assert.match(ready[1],/background:var\(--vscode-button-background,#1473bd\)/);
+ assert.doesNotMatch(ready[1],/#138c50/);
+ assert.match(done[1],/background:#138c50/);
+ assert.match(done[1],/opacity:1/);
+ const start=ui.indexOf('function architectUnifiedActionState('),end=ui.indexOf('function renderArchitectUnifiedAction(',start);
+ const state=vm.runInNewContext(ui.slice(start,end)+'\narchitectUnifiedActionState',{});
+ assert.equal(state({ready:true,selected:true}).disabled,false);
+ assert.equal(state({approved:true,ready:false,selected:true}).disabled,true);
+ assert.equal(state({approved:true,ready:false,selected:true}).phase,'approved');
+});
