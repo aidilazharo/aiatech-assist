@@ -128,8 +128,9 @@ test('Save Stack is the single visible Custom Stack execution control',async()=>
  assert.match(ui,/send\('architectCustomScan',\{projectId:activeId,scanId:\+\+architectCustomScanSequence\}\)/);
  for(const id of ['architectCustomPull','architectCustomMockRun','architectCustomStop'])
   assert.match(html,new RegExp('id="'+id+'" class="secondary hidden"'));
- assert.match(ui,/architectRunAfterSaveProject===m\.projectId/);
- assert.match(ui,/function startSavedCustomStack\(\)/);
+ assert.match(ui,/info.customRunRequired===true&&msg.projectId===activeId&&architectRunAfterSaveProject===activeId/);
+ assert.match(ui,/function startSavedCustomStack\(\{afterSave=false,expectedSha=''\}=\{\}\)/);
+ assert.match(host,/customRunRequired:true,customSha:detected.sha/);
  assert.match(ui,/send\('architectCustomInstallRun'/);
  assert.match(host,/case 'architectCustomInstallRun':\{/);
  assert.match(host,/workflow\.cancel\(root\)/);
