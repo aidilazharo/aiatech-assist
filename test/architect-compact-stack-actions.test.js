@@ -149,3 +149,34 @@ test('secondary action becomes Reset Stack only after recorded approval',()=>{
  assert.match(reset,/expectedStackId:remote.id/);
  assert.doesNotMatch(reset,/reset --hard|resetWithProjectArchive/);
 });
+
+
+test('Reset Stack binds the displayed approval and revokes the shared revision without requiring a matching local checkout',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+ const begin=ui.slice(ui.indexOf('function architectBegin('),ui.indexOf('let architectCustomInfo='));
+ assert.match(begin,/binding.approvedSha=shared\?\.sha\|\|project\?\.techStackApproval\?\.sha/);
+ assert.match(begin,/binding.sharedApprovalId=shared\?\.id/);
+ assert.match(begin,/send\(action,\{stackId:[^\n]+projectId:activeId\}/);
+ const reset=host.slice(host.indexOf("case 'architectResetStack':{"),host.indexOf('if(!current.techStackId){',host.indexOf("case 'architectResetStack':{")));
+ assert.match(reset,/openingFlow.phase==='initialized'&&openingFlow.candidate\?\.id===requested/);
+ assert.match(reset,/msg.projectId!==resetProjectId/);
+ assert.match(reset,/const approved=remote\?\.approved\?remote:local.approved\?local:null/);
+ assert.match(reset,/approved.sha!==msg.approvedSha/);
+ assert.match(reset,/confirmed\?\.id/);
+ assert.match(reset,/sharedStack.event\(\{\.\.\.remote,approved:false,tested:false,server:false\}\)/);
+ assert.match(reset,/expectedStackId:remote.id/);
+ assert.match(reset,/prep\?\.root&&developerBRServer.insideWorktree/);
+ assert.match(reset,/A verified Solution Architect must revoke the shared approval/);
+ assert.doesNotMatch(reset,/reset --hard|resetWithProjectArchive/);
+});
+
+test('Architect diagnostic icons retain full size despite stack button padding',()=>{
+ const css=fs.readFileSync(path.join(__dirname,'../media/start.css'),'utf8');
+ const buttons=css.match(/#workView \.architect-simple-fields \.atgv-unified-log-control > button\{([^}]+)\}/);
+ const icons=css.match(/#workView \.architect-simple-fields \.atgv-unified-log-control > button > svg\{([^}]+)\}/);
+ assert.ok(buttons&&icons);
+ assert.match(buttons[1],/width:34px;min-width:34px/);
+ assert.match(buttons[1],/padding:0/);
+ assert.match(icons[1],/flex:0 0 18px;width:18px;height:18px;min-width:18px/);
+});
