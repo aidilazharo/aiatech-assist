@@ -10114,7 +10114,7 @@ function architectBegin(action,message,options={}){
  renderArchitectUnifiedAction();
  for(const id of ['architectSaveStack','architectApproveStack','architectServerToggle'])$(id).disabled=true;
  $('architectStopInstall').disabled=action!=='architectSaveStack'||$('architectStackSelect').value==='custom';
- send(action,{stackId:$('architectStackSelect').value,...options});return true;
+ send(action,{stackId:$('architectStackSelect').value,...options,projectId:activeId});return true;
 }
 let architectCustomInfo=null,architectCustomBusy=false,architectCustomRunning=false;
 let architectRunAfterSaveProject='';
@@ -10523,7 +10523,7 @@ $('architectStopInstall').addEventListener('click',()=>{
  const stop=$('architectStopInstall');
  if(stop.disabled)return;
  if(stop.dataset.phase==='reset'){
-  if(!activeId||architectActionBusy||architectCustomBusy||architectServerBusy||architectPrototypeBusy)return;
+  if(!activeId||!workspaceOpened||opening.phase!=='open'||architectActionBusy||architectCustomBusy||architectServerBusy||architectPrototypeBusy)return;
   architectBegin('architectResetStack','Resetting stack approval…',{approvalOnly:true});return;
  }
  if($('architectStackSelect').value==='custom'&&(architectCustomBusy||architectCustomRunning)){architectCustomOperation='STOPPING OR CANCELLING';send('architectCustomStop',{projectId:activeId,relative:$('architectCustomTarget').value});return;}
@@ -10697,7 +10697,7 @@ window.addEventListener('message',event=>{
  }
  if(msg.type==='architectErrorLogSaved'&&msg.projectId===activeId){$('architectBootstrapStatus').textContent=msg.message||'Error log saved.';}
  if(msg.type==='architectStackProgress'&&msg.projectId===activeId){architectLastMessage=msg.message||'Preparing stack…';$('architectBootstrapStatus').textContent=architectLastMessage;architectChecklistAdvance(architectLastMessage);}
- if(msg.type==='architectStackState'){
+ if(msg.type==='architectStackState'&&(!msg.projectId||msg.projectId===activeId)){
    const info=msg.value||{};if(info.message){architectLastMessage=info.message;$('architectApprovalStatus').textContent=info.message;$('architectBootstrapStatus').textContent=info.message;}
    const live=architectChecklistSession($('architectStackSelect').value);
    if(architectPendingAction==='architectSaveStack'&&$('architectStackSelect').value!=='custom')
@@ -10708,7 +10708,7 @@ window.addEventListener('message',event=>{
      for(let i=0;i<(current?.dependencyPackages?.length||0);i++)live.completed.add('package:'+i);
    }
    if(['architectApproveStack','architectApproveCustomStack'].includes(architectPendingAction))live.completed.add('approval');
-   if(architectPendingAction==='architectResetStack'){
+   if(architectPendingAction==='architectResetStack'&&info.approvalReset===true&&msg.projectId===activeId){
      live.completed.clear();
      architectStackDraft={projectId:activeId,stackId:'',manual:true};
      architectSaveSelectionChanged=true;
@@ -10729,7 +10729,7 @@ window.addEventListener('message',event=>{
    $('architectStopInstall').disabled=true;architectActionBusy=false;renderRoleWork();
    if(activeId)send('architectServerStatus',{requestId:++architectServerStatusRequest});
  }
- if(msg.type==='architectStackCancelled'||msg.type==='architectStackError'){
+ if((msg.type==='architectStackCancelled'||msg.type==='architectStackError')&&(!msg.projectId||msg.projectId===activeId)){
    architectRunAfterSaveProject='';
    if(msg.type==='architectStackError'&&msg.logAvailable)architectRecordErrorLog(msg);
    const live=architectChecklistSession($('architectStackSelect').value);

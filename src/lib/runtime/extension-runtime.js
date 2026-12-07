@@ -8680,7 +8680,7 @@ async function atgvJobCheckpoint(projectId,command,{step,inputHash,outputHash,pe
 }
 
 function isLongRunningHostProcess(command){
- return /^(?:processDiscoverySources|generateBusinessRequirements|generateDrafts|applyDiscoveryReview|brJiraSync|brJiraPreview|brJiraApprove|brJiraScanExternal|brJiraRefreshWorkStates|brRoleTaskRepairPublish|developerBrRun|developerBrPreviewDraft|developerBrStartServer|devCopilotStart|designGenerate|designRegenerateAffected|uxPipelineGenerate|uxDesignGenerate|uxFrameworkSync|architectCustomRun|architectCustomScan|architectCustomPull|architectRecommend|architectValidate|architectRunServer|architectRunPrototype|architectTestStack|architectBootstrap|architectCommit|architectPublish|architectSaveStack|architectCheckStackUpdates|architectPullStackUpdates|catalogPull|catalogCheck|catalogTest|syncDocuments|startupInstallModule|refreshConnectedSources|checkSoftwareUpdates|aiServiceRun|aiServiceInstall|pmJiraAssignableUsers|pmJiraSetAssignee|pmJiraTransition|pmApproveEffortBaseline|sync)$/.test(String(command||''));
+ return /^(?:processDiscoverySources|generateBusinessRequirements|generateDrafts|applyDiscoveryReview|brJiraSync|brJiraPreview|brJiraApprove|brJiraScanExternal|brJiraRefreshWorkStates|brRoleTaskRepairPublish|developerBrRun|developerBrPreviewDraft|developerBrStartServer|devCopilotStart|designGenerate|designRegenerateAffected|uxPipelineGenerate|uxDesignGenerate|uxFrameworkSync|architectCustomRun|architectCustomScan|architectCustomPull|architectRecommend|architectValidate|architectRunServer|architectRunPrototype|architectTestStack|architectBootstrap|architectCommit|architectPublish|architectSaveStack|architectResetStack|architectCheckStackUpdates|architectPullStackUpdates|catalogPull|catalogCheck|catalogTest|syncDocuments|startupInstallModule|refreshConnectedSources|checkSoftwareUpdates|aiServiceRun|aiServiceInstall|pmJiraAssignableUsers|pmJiraSetAssignee|pmJiraTransition|pmApproveEffortBaseline|sync)$/.test(String(command||''));
 }
 function hasActiveProjectProcess(id){
  return !!id&&([...activeHostProcesses.values()].some(job=>job.projectId===id)||activeDiscoveryMappingRun?.projectId===id);
@@ -10565,8 +10565,14 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         break;
       }
       case 'architectResetStack':{
-        requireOpened();architectErrorLogs.begin(activeProject.id,'reset');
-        const current=await registry.read(activeProject.id);
+        requireOpened();
+        const resetProjectId=activeProject?.id,resetEpoch=activationEpoch;
+        if(!resetProjectId||!registry||(msg.approvalOnly===true&&msg.projectId!==resetProjectId))throw Error('Project changed. Reopen the intended ATGV project before resetting its stack.');
+        const resetRegistry=registry,resetRoot=path.dirname(resetRegistry.fileFor(resetProjectId));
+        const checkResetSession=()=>{if(openingFlow.phase!=='open'||registry!==resetRegistry||activeProject?.id!==resetProjectId||activationEpoch!==resetEpoch)throw Error('Project changed during reset. Reopen the intended project and retry.');};
+        architectErrorLogs.begin(resetProjectId,'reset');
+        const current=await resetRegistry.read(resetProjectId);
+        checkResetSession();
         if(!current)throw Error('Project not found.');
         if(msg.approvalOnly===true){
           const projectId=current.id,prep=current.techStackPrepared,approval=current.techStackApproval;
@@ -10577,7 +10583,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           if(await uiWarning('Reset approval for '+current.techStackId+'? This stops this project’s ATGV-managed repository and output applications, revokes matching shared approval, and unlocks stack selection. Source files, output files, and Git branches are preserved. A different stack must pass Save Stack & Run and approval again.',{modal:true},action)!==action){
             await dashboard?.webview.postMessage({type:'architectStackCancelled',projectId,message:'Reset cancelled; approval unchanged.'});break;
           }
-          const check=()=>{if(activeProject?.id!==projectId||developerBrRun||architectInstallAbort)throw Error('Project or active work changed during reset. Retry.');};
+          const check=()=>{checkResetSession();if(developerBrRun||architectInstallAbort)throw Error('Active work changed during reset. Retry.');};
           check();
           // Wait for an existing shared-status read, then use a live CAS baseline.
           await sharedStackReads.get(projectId);
@@ -10594,7 +10600,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const latest=await registry.read(projectId);
           if(latest.updatedAt!==current.updatedAt)throw Error('Stack settings changed during confirmation. Retry reset.');
           architectServerOperationSerial++;
-          const source=developerGit.architectSourceLogs(),output=developerGit.localLogs(),app=require('../../project-development-sandbox').appPath(aiRoot());
+          const source=developerGit.architectSourceLogs(),output=developerGit.localLogs(),app=require('../../project-development-sandbox').appPath(resetRoot);
           if(source.running&&developerBRServer.insideWorktree(prep.root,source.cwd))await developerGit.stopArchitectSource();
           if(output.running&&(developerBRServer.insideWorktree(app,output.cwd)||developerBRServer.insideWorktree(prep.root,output.cwd)))await developerGit.stopLocal();
           check();
@@ -13714,10 +13720,14 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         break;
       }
       case 'openingSelect':{
+        // Ignore delayed selection messages from the previous opening screen.
+        // An open project must first leave through openingBack, which guards running jobs.
+        if(activeProject||openingFlow.phase==='open')break;
         ++startupSequence;
         if(openingLocked)throw new Error('Wait for the current project step to finish.');
-        openingGeneration++;
+        const generation=++openingGeneration;
         const project=await resolveOpeningProject(msg);
+        if(generation!==openingGeneration||activeProject||openingFlow.phase==='open'||openingLocked)break;
         openingFlow.select(project);
         await refreshDashboard();break;
       }
@@ -15985,7 +15995,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         details:e.diagnosticLogs||ownOutput||e.stack||e.message,
         version:require('../../../package.json').atgvDisplayVersion});
     }
-    if(['architectPublishLocalStack','architectSaveStack','architectResetStack','architectTestStack','architectApproveStack','architectApproveCustomStack'].includes(msg.command))await dashboard?.webview.postMessage({type:'architectStackError',projectId:activeProject?.id,command:msg.command,logAvailable:true,logKind:architectLogKinds[msg.command],logCount:architectErrorLogs.count(activeProject?.id),failedStep:/local preview port is occupied/i.test(String(e.message||''))?'server':undefined,message:architectErrorLogs.redact(e.message)});
+    if(['architectPublishLocalStack','architectSaveStack','architectResetStack','architectTestStack','architectApproveStack','architectApproveCustomStack'].includes(msg.command))await dashboard?.webview.postMessage({type:'architectStackError',projectId:msg.command==='architectResetStack'&&msg.projectId?msg.projectId:activeProject?.id,command:msg.command,logAvailable:!!activeProject?.id,logKind:architectLogKinds[msg.command],logCount:architectErrorLogs.count(activeProject?.id),failedStep:/local preview port is occupied/i.test(String(e.message||''))?'server':undefined,message:architectErrorLogs.redact(e.message)});
     if(['architectCheckStackUpdates','architectPullStackUpdates'].includes(msg.command))await dashboard?.webview.postMessage({type:'architectCatalogAction',projectId:activeProject?.id,success:false,logAvailable:true,logKind:'catalog',logCount:architectErrorLogs.count(activeProject?.id),message:architectErrorLogs.redact(e.message)});
     if(['architectRunServer','architectStopServer','architectServerStatus'].includes(msg.command))await dashboard?.webview.postMessage({type:'architectServerError',projectId:activeProject?.id,command:msg.command,logAvailable:true,logCount:architectErrorLogs.count(activeProject?.id),message:architectErrorLogs.redact(e.message)});
     if(['deleteBREverywhere','deleteJiraOnlyBRGroup','deleteJiraOnlyBROwned'].includes(msg.command)){

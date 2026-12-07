@@ -3737,3 +3737,12 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #workView #architectSaveStack[data-phase="approve"]:not(:disabled){background:var(--vscode-button-background,#1473bd)!important;border-color:var(--vscode-button-background,#1473bd)!important;color:var(--vscode-button-foreground,#fff)!important}
 #workView #architectSaveStack[data-phase="approved"]:disabled{background:#138c50!important;border-color:#138c50!important;color:#fff!important;opacity:1!important;filter:none!important;cursor:not-allowed;box-shadow:none}
 @keyframes atgvArchitectPreparing{to{transform:rotate(360deg)}}
+
+/* Architect stack status: align all explanatory rows with the controls and wrap long paths. */
+#workView .architect-progress-description{display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;align-items:start;gap:5px;text-align:left}
+#workView :is(#architectStackProgressText,#architectStackSummary,#architectApprovalStatus,#architectBootstrapStatus){width:100%;min-width:0;max-width:100%;box-sizing:border-box;margin:0;text-align:left;white-space:normal;overflow-wrap:anywhere;line-height:1.5}
+#workView .architect-simple-actions{display:block;padding-top:8px;text-align:left}
+#workView .architect-simple-actions:has(#architectApprovalStatus:empty){display:none}
+#workView #architectBootstrapStatus{margin-top:5px}
+#workView #architectBootstrapStatus:empty{display:none}
+#workView .architect-simple-fields #architectDownloadUnifiedLog{align-self:center}
