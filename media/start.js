@@ -5947,30 +5947,27 @@ $('bulkTimelineSave').addEventListener('click',()=>{
   send('saveBulkRoleTimelines',{updates,revision:timelineData.revision});
 });
 // A fit-to-width, read-only overview timeline. Dates and progress remain authoritative.
-function overviewGanttLayout(tasks,schedule={},today=new Date().toISOString().slice(0,10)){
+function overviewGanttLayout(tasks,_schedule={},today){
+ const local=new Date();
+ if(today===undefined)today=String(local.getFullYear())+'-'+String(local.getMonth()+1).padStart(2,'0')+'-'+String(local.getDate()).padStart(2,'0');
  const day=value=>{const text=String(value||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(text))return NaN;const ms=Date.parse(text+'T00:00:00Z');return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===text?ms/86400000:NaN;};
- const rows=(tasks||[]).map(task=>({...task,first:day(task.start),last:day(task.end)})).filter(task=>Number.isFinite(task.first)&&Number.isFinite(task.last)&&task.last>=task.first);
- if(!rows.length)return null;
- let start=Math.min(...rows.map(t=>t.first)),end=Math.max(...rows.map(t=>t.last+1));
- const plannedStart=day(schedule.startDate),plannedEnd=day(schedule.endDate);
- if(Number.isFinite(plannedStart))start=Math.min(start,plannedStart);
- if(Number.isFinite(plannedEnd))end=Math.max(end,plannedEnd+1);
- const span=Math.max(1,end-start),position=d=>Math.max(0,Math.min(100,(d-start)/span*100));
- const date=d=>new Date(d*86400000).toISOString().slice(0,10);
- const count=Math.min(5,span+1);
- const marks=Array.from({length:count},(_,i)=>{const d=start+Math.round((span-1)*i/Math.max(1,count-1));return {date:date(d),position:position(d)};}).filter((t,i,all)=>i===0||t.date!==all[i-1].date);
  const now=day(today);
- return {rows:rows.map(t=>({...t,left:position(t.first),width:position(t.last+1)-position(t.first),done:Math.max(0,Math.min(100,Number(t.progress)||0)),deps:Array.isArray(t.dependencies)?t.dependencies.map(String):String(t.dependencies||'').split(',').map(x=>x.trim()).filter(Boolean)})),marks,today:Number.isFinite(now)&&now>=start&&now<end?position(now):null,start:date(start),end:date(end-1)};
+ if(!Number.isFinite(now))return null;
+ const date=new Date(now*86400000).toISOString().slice(0,10);
+ const rows=(tasks||[]).map(task=>({...task,first:day(task.start),last:day(task.end)})).filter(task=>Number.isFinite(task.first)&&Number.isFinite(task.last)&&task.first<=now&&task.last>=now);
+ if(!rows.length)return null;
+ // Date-only schedules cannot establish intraday hours. Clip to today's full day.
+ return {rows:rows.map(t=>({...t,left:0,width:100,done:Math.max(0,Math.min(100,Number(t.progress)||0)),deps:Array.isArray(t.dependencies)?t.dependencies.map(String):String(t.dependencies||'').split(',').map(x=>x.trim()).filter(Boolean)})),marks:[{date,position:0}],today:null,start:date,end:date};
 }
 function renderOverviewFitGantt(root,layout){
  const make=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;};
  const dateLabel=value=>new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(value+'T00:00:00Z'));
  const chart=make('div','atgv-fit-gantt');
- chart.tabIndex=0;chart.setAttribute('role','region');chart.setAttribute('aria-label','Project schedule, scroll to view additional work items');
+ chart.tabIndex=0;chart.setAttribute('role','region');chart.setAttribute('aria-label','Work scheduled today, scroll to view additional work items');
  const header=make('div','atgv-fit-gantt-row atgv-fit-gantt-header');
  header.append(make('div','atgv-fit-gantt-name','Role / work item'));
  const axis=make('div','atgv-fit-gantt-axis');
- layout.marks.forEach((mark,i)=>{const label=make('span','atgv-fit-gantt-date',dateLabel(mark.date));label.style.left=mark.position+'%';label.dataset.index=String(i);if(i===0)label.classList.add('first');if(i===layout.marks.length-1)label.classList.add('last');axis.append(label);});
+ layout.marks.forEach((mark,i)=>{const label=make('span','atgv-fit-gantt-date','Today · '+dateLabel(mark.date));label.style.left=mark.position+'%';label.dataset.index=String(i);if(i===0)label.classList.add('first');if(layout.marks.length>1&&i===layout.marks.length-1)label.classList.add('last');axis.append(label);});
  header.append(axis);chart.append(header);
  const body=make('div','atgv-fit-gantt-body'),bars=new Map();
  for(const task of layout.rows){
@@ -6008,10 +6005,7 @@ function renderGantt(timeline){
   if(projectTasks.length)timeline={tasks:projectTasks};
   const layout=overviewGanttLayout(timeline?.tasks,projects.find(project=>project.id===activeId)?.schedule||{});
   if(layout){renderOverviewFitGantt(root,layout);return;}
-  const info=document.createElement('p');info.textContent=timeline?.tasks?.length?'Schedule table view (valid timeline dates unavailable).':'No role schedules are available. Configure role dates in Settings.';$('ganttFallback').append(info);
-  const table=document.createElement('table');const head=document.createElement('tr');
-  for(const text of ['Stage','Start','End','Progress']){const th=document.createElement('th');th.textContent=text;head.append(th);}table.append(head);
-  for(const t of timeline?.tasks||[]){const row=document.createElement('tr');for(const v of [t.name,t.start,t.end,t.progress+'%']){const td=document.createElement('td');td.textContent=v;row.append(td);}table.append(row);}$('ganttFallback').append(table);
+  const info=document.createElement('p');info.textContent='No work scheduled for today.';$('ganttFallback').append(info);
 }
 const designKinds=[['design','Product & UI Design'],['ux','User Experience Flows'],['mockup','Screen Mockups'],['architecture','Architecture Diagram'],['api','API Design'],['database','Database Design']];
 let pendingArchitectureImport=null,designEditMode=null,designPreviewZoom=1,designActiveScreen=0,designListScrollTop=0;
