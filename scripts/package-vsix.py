@@ -86,6 +86,54 @@ content_types.append('</Types>')
 types='\n'.join(content_types)+'\n'
 output=Path(os.environ.get('ATGV_VSIX_OUTPUT_DIR', str(root.parent))).resolve()/f'{pkg["name"]}-{semver}.vsix'
 output.parent.mkdir(parents=True, exist_ok=True)
+
+def previous_verified_vsix():
+    # The release runner keeps the previous verified local set until the new
+    # package passes integrity checks. Read it without modifying the archive.
+    folder=root/'release'/'local'
+    try:
+        if folder.is_symlink() or folder.parent.is_symlink() or not folder.is_dir():
+            return None
+        checksum=folder/'vsix.sha256'
+        if checksum.is_symlink() or not checksum.is_file() or checksum.stat().st_size>512:
+            return None
+        match=re.fullmatch(r'([a-f0-9]{64})  (atgv-aiatech-assist-\d+\.\d+\.\d+\.vsix)\s*',checksum.read_text(encoding='ascii'))
+        if not match:
+            return None
+        previous=folder/match[2]
+        if previous.is_symlink() or not previous.is_file() or previous.resolve()==output or previous.stat().st_size>128*1024*1024:
+            return None
+        digest=hashlib.sha256(previous.read_bytes()).hexdigest()
+        if digest!=match[1]:
+            return None
+        with zipfile.ZipFile(previous) as z:
+            manifest=json.loads(z.read('extension/package.json'))
+            if (manifest.get('publisher'),manifest.get('name'))!=(pkg['publisher'],pkg['name']):
+                return None
+            members={e.filename[len('extension/'):]:e.compress_size for e in z.infolist() if e.filename.startswith('extension/')}
+            return {'version':manifest['version'],'sourceSha':manifest.get('atgvBuild',{}).get('sourceSha'),
+                    'vsixBytes':previous.stat().st_size,'sha256':digest,'members':members}
+    except (OSError,ValueError,KeyError,TypeError,AttributeError,zipfile.BadZipFile,RuntimeError):
+        # First builds or missing historical archives are not release failures.
+        return None
+
+def compare_vsix(previous,current_bytes,details):
+    if not previous:
+        return {'status':'baseline_unavailable','deltaBytes':None,'deltaPercent':None,'severity':'unknown','largestGrowth':[],'largestReductions':[]}
+    old=previous['members']
+    new={entry['path']:entry['compressedBytes'] for entry in details}
+    delta=current_bytes-previous['vsixBytes']
+    percent=100*delta/previous['vsixBytes']
+    rows=[{'path':p,'previousCompressedBytes':old.get(p,0),'compressedBytes':new.get(p,0),
+           'deltaBytes':new.get(p,0)-old.get(p,0)} for p in sorted(old.keys()|new.keys())]
+    return {'status':'compared','previousVersion':previous['version'],'previousSourceSha':previous['sourceSha'],
+            'previousVsixBytes':previous['vsixBytes'],'previousSha256':previous['sha256'],
+            'deltaBytes':delta,'deltaPercent':round(percent,4),
+            'severity':'optimization_required' if percent>5 else 'investigate' if percent>=2 else 'normal',
+            'largestGrowth':sorted((r for r in rows if r['deltaBytes']>0),key=lambda r:-r['deltaBytes'])[:20],
+            'largestReductions':sorted((r for r in rows if r['deltaBytes']<0),key=lambda r:r['deltaBytes'])[:20]}
+
+previous_package=previous_verified_vsix()
 # Keep source files untouched. The build-only optimizers emit only modified
 # production assets to this isolated staging folder; all others are packaged
 # byte-for-byte from source. Node packages never enter the VSIX.
@@ -196,7 +244,11 @@ with tempfile.TemporaryDirectory(prefix='atgv-vsix-stage-') as staging:
             seen.setdefault(digest,[]).append(p)
     duplicates=[{'paths':paths,'sourceBytes':(root/paths[0]).stat().st_size}
                 for paths in seen.values() if len(paths)>1]
+    comparison=compare_vsix(previous_package,zippedBytes,details)
     report={'schema':1,'version':pkg['version'],
+            'sourceSha':packaged_manifest['atgvBuild'].get('sourceSha'),
+            'vsixSha256':hashlib.sha256(output.read_bytes()).hexdigest(),
+            'comparison':comparison,
             'vsixBytes':zippedBytes,'sizeBudgetBytes':target,'sizeBudgetEnforced':False,
             'aboveAdvisoryTarget':zippedBytes>target,
             'baselineVersion':budget['baselineVersion'],
@@ -221,6 +273,16 @@ with tempfile.TemporaryDirectory(prefix='atgv-vsix-stage-') as staging:
               '|---|---:|---:|---:|']
     for name,group in sorted(groups.items(),key=lambda kv:kv[1]['compressedBytes'],reverse=True):
         markdown.append('| '+name+' | '+f'{group["compressedBytes"]:,}'+' | '+f'{group["sourceBytes"]:,}'+' | '+str(group['files'])+' |')
+    if comparison['status']=='compared':
+        markdown.extend(['','#### Previous verified VSIX comparison','',
+                         '- Previous: '+f'{comparison["previousVsixBytes"]:,}'+' bytes (v'+comparison['previousVersion']+')',
+                         '- Change: '+f'{comparison["deltaBytes"]:+,}'+' bytes ('+f'{comparison["deltaPercent"]:+.2f}'+'%)',
+                         '- Status: '+comparison['severity'],
+                         '','| Growing member | Previous bytes | Current bytes | Increase |','|---|---:|---:|---:|'])
+        for item in comparison['largestGrowth'][:12]:
+            markdown.append('| '+item['path']+' | '+f'{item["previousCompressedBytes"]:,}'+' | '+f'{item["compressedBytes"]:,}'+' | '+f'{item["deltaBytes"]:+,}'+' |')
+    else:
+        markdown.extend(['','Previous verified local VSIX unavailable; no growth percentage claimed.'])
     markdown.extend(['','#### Largest compressed files','','| Path | Compressed bytes |','|---|---:|'])
     for item in report['files'][:12]:
         markdown.append('| '+item['path']+' | '+f'{item["compressedBytes"]:,}'+' |')
@@ -231,5 +293,9 @@ with tempfile.TemporaryDirectory(prefix='atgv-vsix-stage-') as staging:
     (dist/'vsix-size-report.md').write_text('\n'.join(markdown)+'\n',encoding='utf-8')
     print('Created: '+str(output)+' ('+f'{zippedBytes:,}'+' bytes) as '+identifier)
     print('Size audit: '+str(dist/'vsix-size-report.json'))
+    if comparison['status']=='compared':
+        print('VSIX_SIZE_CHANGE: '+comparison['severity']+' | '+f'{comparison["deltaBytes"]:+,}'+' bytes | '+f'{comparison["deltaPercent"]:+.2f}'+'%')
+    else:
+        print('VSIX_SIZE_CHANGE: baseline_unavailable')
     if zippedBytes>target:
         print('VSIX size advisory: '+f'{zippedBytes:,}'+' bytes exceeds the '+f'{target:,}'+'-byte optimization target. Review dist/vsix-size-report.md; packaging may continue.')
