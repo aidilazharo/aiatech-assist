@@ -3044,6 +3044,10 @@ async function roleConnectionAccess(roleId){
  return {...roleConnectionPolicy.evaluate(roleId,observed,project.id),issues:issues.slice(0,6)};
 }
 
+async function currentArchitectStackPolicy(project){
+ const config=effectiveConfig(project);
+ return architectRepository.stackSelectionPolicy(context.workspaceState,project.id,{projectRoot:path.dirname(registry.fileFor(project.id)),githubRepo:config.get('github.repo')});
+}
 async function dashboardState(){
   // Refresh the runtime snapshot from the authoritative SQLite-backed state.
   extensionSettings=normalizeExtensionSettings(context.globalState.get('atgvAssist.extensionSettings',{}));
@@ -3127,7 +3131,13 @@ async function dashboardState(){
   }
   const roleSteps=activeProject&&openingFlow.phase==='open'?await roleStepEngine.overview(registry,activeProject.id,currentWork.roles):{scopeId:'project',roles:[]};
   const consolidatedSdlc=activeProject&&openingFlow.phase==='open'?await roleStepEngine.consolidated(registry,activeProject.id,currentWork.roles):{roles:[],scopes:0,verifiedEvidence:0,outputs:0};
-  return {architectErrorLogCount:activeProject?.id?architectErrorLogs.count(activeProject.id):0,projectConnections,startupProjectMappings,startupPreferredMappingProjectId:startupMappingSelection(projects),emptyWorkspace:emptyWorkspace&&!unmanagedFolders.length,guideAutoShown,baMappingResumeAvailable,baSelectedSources,delivery,unifiedRepository,usedRoles,designState,approvedDesignHash,blueprintRegister,blueprintAssessment,health,aiService,unmanagedFolders,brState,exportRecoveryFailures:exportRecovery?.failures||[],jiraBrowseBaseUrl,roleSettings,timeline,modelStatus,recentProjects,projectReadiness,openingOffline,startupScan,startupSetup:await startupStatus(),serviceConfigured,serviceUrl,coordinationProvider:coordinationProvider(),remoteLinks:links,liveRemote:activeProject?.id===liveRemoteState.projectId?liveRemoteState:null,autoSync:!!(activeProject&&context.workspaceState.get('atgvAssist.autoSync.'+activeProject.id,false)),jiraAutoSync:!!(activeProject&&context.workspaceState.get('atgvAssist.jiraAutoSync.'+activeProject.id,false)),discovery:discoveryState,flow:flowState,type:'state',projects,techStacks,activeId:openingFlow.phase==='open'?activeProject?.id||null:null,opening:openingFlow.snapshot(),summary:openingFlow.phase==='open'?store?.summary()||{documents:0,chunks:0}:{documents:0,chunks:0},workspace:getWorkspace()?.uri.fsPath||null,extensionSettings,jiraTokenSaved,githubTokenSaved,catalog:await catalogUiState(),updates:updateStatus(),work:currentWork,roleSteps,consolidatedSdlc};
+  let architectStackPolicy=null;
+  if(openingFlow.phase==='open'&&activeProject){
+   const project=activeProject;
+   try{architectStackPolicy=await currentArchitectStackPolicy(project);}
+   catch(error){architectStackPolicy={projectId:project.id,checked:false,error:startupDiagnostics.safe(error.message).slice(0,240)};}
+  }
+  return {architectStackPolicy,architectErrorLogCount:activeProject?.id?architectErrorLogs.count(activeProject.id):0,projectConnections,startupProjectMappings,startupPreferredMappingProjectId:startupMappingSelection(projects),emptyWorkspace:emptyWorkspace&&!unmanagedFolders.length,guideAutoShown,baMappingResumeAvailable,baSelectedSources,delivery,unifiedRepository,usedRoles,designState,approvedDesignHash,blueprintRegister,blueprintAssessment,health,aiService,unmanagedFolders,brState,exportRecoveryFailures:exportRecovery?.failures||[],jiraBrowseBaseUrl,roleSettings,timeline,modelStatus,recentProjects,projectReadiness,openingOffline,startupScan,startupSetup:await startupStatus(),serviceConfigured,serviceUrl,coordinationProvider:coordinationProvider(),remoteLinks:links,liveRemote:activeProject?.id===liveRemoteState.projectId?liveRemoteState:null,autoSync:!!(activeProject&&context.workspaceState.get('atgvAssist.autoSync.'+activeProject.id,false)),jiraAutoSync:!!(activeProject&&context.workspaceState.get('atgvAssist.jiraAutoSync.'+activeProject.id,false)),discovery:discoveryState,flow:flowState,type:'state',projects,techStacks,activeId:openingFlow.phase==='open'?activeProject?.id||null:null,opening:openingFlow.snapshot(),summary:openingFlow.phase==='open'?store?.summary()||{documents:0,chunks:0}:{documents:0,chunks:0},workspace:getWorkspace()?.uri.fsPath||null,extensionSettings,jiraTokenSaved,githubTokenSaved,catalog:await catalogUiState(),updates:updateStatus(),work:currentWork,roleSteps,consolidatedSdlc};
 }
 async function publishBlueprintState(){
   if(!dashboard||!activeProject)return;
@@ -11370,6 +11380,10 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const cachedApproval=readRemoteView(approvalProjectId,approvalConfig,approvalToken,'shared-stack-status')?.value;
         if(cachedApproval?.approved&&cachedApproval.stackId!==id)throw Error('The shared approved technology stack is locked.');
         if(activeProject?.id!==approvalProjectId)throw Error('Project changed during stack selection.');
+        // Re-read the actual checkout before any catalog scaffold or local run.
+        const repositoryPolicy=await currentArchitectStackPolicy(activeProject);
+        if(activeProject?.id!==approvalProjectId)throw Error('Project changed during repository inspection.');
+        architectRepository.assertStackSelection(repositoryPolicy,id,{approvedStackId:localApproval.approved?localApproval.stackId:cachedApproval?.approved?cachedApproval.stackId:''});
         const existingProject=await registry.read(approvalProjectId),saved=existingProject?.techStackPrepared;
         const retained=developerGit.architectSourceLogs(),local=developerGit.localLogs();
         if(saved?.stackId===id&&stackGate.repositoryVerified(existingProject)&&((retained.running&&developerBRServer.insideWorktree(saved.root,retained.cwd)&&retained.head===saved.sha)||(local.running&&developerBRServer.insideWorktree(saved.root,local.cwd)&&local.head===saved.sha))){

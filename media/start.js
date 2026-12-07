@@ -1202,6 +1202,7 @@ setInterval(()=>{if(workspaceOpened)requestRoleConnectionAccess(true);},120000);
 
 function collapseExtensionSettings(){for(const details of document.querySelectorAll('#settingsView details.ext-settings-accordion'))details.open=false;}
 function collapseProjectSettings(){const panel=$('projectSettingsPanel');if(panel)panel.open=false;for(const details of document.querySelectorAll('#projectView details.ext-settings-accordion'))details.open=false;}
+let architectStackPolicy=null;
 function updateState(msg){
   if(activeId!==msg.activeId){mappingResumeAvailable=false;mappingRetryAvailable=false;if(baRequirementModalTarget)closeBARequirementModal(false);brDeletionBusy=false;hideBRDeletionProgress();roleJiraRequest++;baResumeCardReady=baHasRecoverableBR(msg.brState);baViewedStep=null;baPreflightInfo=null;mappingFailurePhase='';if(pmJiraTableInstance){pmJiraTableInstance.destroy?.();pmJiraTableInstance=null;} jiraInventoryRequest++;jiraInventoryLastChecked=0;jiraInventoryRunning=false;jiraInventoryLoaded=false;jiraInventoryError="";jiraInventoryItems=[];jiraInventoryProject="";jiraInventoryKey="";jiraInventoryViewerId="";jiraInventoryCached=false;jiraInventoryScope="";aiChangeResolutionView.receive({type:'aiChangeResolution/state',cases:[]});baShowChangeProposal=false;restoredMappingEpoch=null;discoveryImportProposal=null;discoveryImportQueue=[];brState=msg.brState||null;reviewStageState=null;reviewApplyRetry=null;reviewApplyRetryAvailable=false;deliveryInfo=null;deliveryDraftDirty=false;deliveryState={items:[]};sourceSelectedDigests=new Set(Array.isArray(msg.baSelectedSources)?msg.baSelectedSources:[]);opsOwnerDocs=[];opsOwnerLoaded=false;opsOwnerMe=null;opsOwnerBusy=false;handoffOwnerBusy=null;baOwnerState=null;selectedHandoffBrId=null;handoffOwnership={me:null,documents:[],scope:null};}
   workspaceFolderAvailable=!!msg.workspace;
@@ -1211,6 +1212,7 @@ function updateState(msg){
   if(!aiProviderLoaded){aiProviderLoaded=true;send('getAiProviderState');}
   const previousActivityProject=activeId;
   projects=msg.projects||[];activeId=msg.activeId||null;
+  architectStackPolicy=msg.architectStackPolicy?.projectId===activeId?msg.architectStackPolicy:null;
   if(previousActivityProject!==activeId)renderBACompletionOrderProgress();
   if(previousActivityProject!==activeId)resetAtgvActivity();
   healthData=msg.health||null;usedRoleIds=new Set(msg.usedRoles||[]);designState=msg.designState||null;approvedDesignHash=msg.approvedDesignHash||'';blueprintRegistry=msg.blueprintRegister||null;blueprintAssessment=msg.blueprintAssessment||null;extensionSettings=msg.extensionSettings||{};updateHeaderUserName(extensionSettings.jira?.email||extensionSettings.atlassian?.email||msg.startupSetup?.saved?.email);techStacks=msg.techStacks||[];renderCatalog(msg.catalog);jiraBrowseBaseUrl=msg.jiraBrowseBaseUrl||'';
@@ -3119,6 +3121,9 @@ function approvedArchitectStackId(project){
  if(shared?.approved===true&&shared.stackId)return shared.stackId;
  return prepared?.sha&&approval?.status==='approved'&&approval.stackId===project?.techStackId&&prepared.stackId===approval.stackId&&approval.sha===prepared.sha?approval.stackId:'';
 }
+function architectCustomRequired(){
+ return typeof architectStackPolicy!=='undefined'&&architectStackPolicy?.projectId===activeId&&architectStackPolicy.customOnly===true;
+}
 function architectStackSelection(project){
  if(architectStackDraft.projectId!==activeId)
   architectStackDraft={projectId:activeId,stackId:'',manual:false};
@@ -3127,6 +3132,9 @@ function architectStackSelection(project){
  if(approvedId){
   architectStackDraft={projectId:activeId,stackId:approvedId,manual:false};
   return approvedId;
+ }
+ if(architectCustomRequired()){
+  architectStackDraft={projectId:activeId,stackId:'custom',manual:false};return 'custom';
  }
  if(architectStackDraft.manual||architectActionBusy||architectCustomBusy)
   return known(architectStackDraft.stackId)?architectStackDraft.stackId:'';
@@ -3255,7 +3263,18 @@ function syncArchitectStackButtons(project){
   if(picker.options&&![...picker.options].some(option=>option.value===approvedId)){const option=document.createElement('option');option.value=approvedId;option.textContent=approvedId==='custom'?'Custom Stack':approvedId;picker.append(option);}
   picker.value=approvedId;architectStackDraft={projectId:activeId,stackId:approvedId,manual:false};architectSaveSelectionChanged=false;
  }
- picker.disabled=!!approvedId;picker.title=approvedId?'Technology stack is approved and locked.':'Select a technology stack';
+ const customRequired=architectCustomRequired(),policyNotice=$('architectStackPolicyNotice');
+ if(customRequired&&!approvedId){
+  picker.value='custom';architectStackDraft={projectId:activeId,stackId:'custom',manual:false};
+ }
+ for(const option of picker.options||[])option.disabled=approvedId?option.value!==approvedId:customRequired&&option.value!=='custom';
+ picker.disabled=!!approvedId;
+ picker.title=approvedId?'Technology stack is approved and locked.':customRequired?'Existing project repository requires Custom Stack.':'Select a technology stack';
+ if(policyNotice){
+  const policy=typeof architectStackPolicy==='undefined'?null:architectStackPolicy;
+  policyNotice.textContent=customRequired?(approvedId&&approvedId!=='custom'?'Existing approved stack is locked. Reset approval to select Custom Stack.':'Existing repository contains '+policy.count+' files/folders. Custom Stack is required.'):policy?.error?'Repository inspection unavailable: '+policy.error:'';
+  policyNotice.classList.toggle('hidden',!policyNotice.textContent);
+ }
  const stackId=picker.value;
  const prepared=project?.techStackPrepared;
  const savedStackId=prepared?.stackId||project?.techStackId;
@@ -10536,6 +10555,7 @@ window.addEventListener('message',event=>{
 $('architectStackSelect').addEventListener('change',event=>{
  const approvedId=approvedArchitectStackId(projects.find(p=>p.id===activeId));
  if(approvedId){event.target.value=approvedId;return;}
+ if(architectCustomRequired()&&event.target.value!=='custom'){event.target.value='custom';return;}
  architectSaveSelectionProjectId=activeId;architectSaveSelectionChanged=true;
  architectStackDraft={projectId:activeId,stackId:event.target.value,manual:true};
  architectChecklistSession(event.target.value);

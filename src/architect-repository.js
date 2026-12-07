@@ -263,6 +263,58 @@ async function ensureCustom(state,projectId,developerGit,options={}){
  }
  return {root:checked.root,branch:checked.branch,sha:checked.sha,mode,originMatches:developerGit.matchesGithubRepo(checked.remote,owner,repoName)};
 }
+// Count immediate project source entries, not Git internals or ATGV metadata.
+// Catalog scaffolds live in their own generated directories and are not an
+// existing application imported from the configured project repository.
+async function stackSelectionPolicy(state,projectId,{projectRoot,githubRepo}={}){
+ const empty={projectId,count:0,customOnly:false,checked:true};
+ if(!projectRoot)return empty;
+ const root=await fs.realpath(projectRoot),parent=path.join(root,'repository');
+ const stat=async file=>fs.lstat(file).catch(error=>error.code==='ENOENT'?null:Promise.reject(error));
+ const parentStat=await stat(parent);
+ if(!parentStat)return empty;
+ if(!parentStat.isDirectory()||parentStat.isSymbolicLink()||path.relative(root,await fs.realpath(parent))!=='repository')throw Error('Unsafe project repository parent.');
+ const generated=async folder=>{
+  const name=path.basename(folder);
+  if(!name.startsWith(projectId+'-')||!/-g\d+$/.test(name))return false;
+  // Recognize only ATGV's own catalog scaffold, not arbitrary source folders.
+  const marker=await stat(path.join(folder,'atgv.bootstrap.json'));
+  if(!marker?.isFile()||marker.isSymbolicLink())return false;
+  try{const data=JSON.parse(await fs.readFile(path.join(folder,'atgv.bootstrap.json'),'utf8'));
+   return data.schema===1&&data.stacks?.length===1&&name.startsWith(projectId+'-'+data.stacks[0]+'-g');
+  }catch{return false;}
+ };
+ const inspect=async folder=>{
+  const relative=path.relative(parent,folder);
+  if(relative&&(path.isAbsolute(relative)||relative.startsWith('..')||relative.includes(path.sep)))return null;
+  const entry=await stat(folder);
+  if(!entry)return null;
+  if(!entry.isDirectory()||entry.isSymbolicLink()||path.relative(folder,await fs.realpath(folder))!=='')throw Error('Unsafe project repository folder.');
+  if(relative&&await generated(folder))return null;
+  const entries=await fs.readdir(folder,{withFileTypes:true});
+  const count=entries.filter(item=>!['.git','.atgv','.DS_Store','desktop.ini','Thumbs.db'].includes(item.name)).length;
+  return {...empty,count,customOnly:count>5};
+ };
+ const name=String(githubRepo||'');
+ if(/^[-.A-Za-z0-9_]{1,100}$/.test(name)&&!['.','..'].includes(name)){
+  const configured=await inspect(path.join(parent,name));if(configured)return configured;
+ }
+ // A flat checkout under repository/ is supported by Custom Stack discovery.
+ const entries=await fs.readdir(parent,{withFileTypes:true});
+ if(entries.some(item=>item.name==='.git'||item.isFile()&&/^(?:package\.json|pom\.xml|[^/]+\.sln|[^/]+\.csproj|pyproject\.toml|go\.mod|Cargo\.toml|composer\.json|index\.html)$/i.test(item.name)))return await inspect(parent);
+ for(const prefix of ['atgvAssist.selectedRepositoryFolder.','atgvAssist.localRepo.','atgvAssist.bootstrapRepo.']){
+  const folder=state?.get(prefix+projectId);
+  if(typeof folder!=='string'||!path.isAbsolute(folder))continue;
+  const result=await inspect(path.resolve(folder));if(result)return result;
+ }
+ const candidates=await discoverCustomFolders({projectRoot:root});
+ const existing=[];
+ for(const candidate of candidates){const result=await inspect(candidate.root);if(result?.count)existing.push(result);}
+ return existing.find(item=>item.customOnly)||existing[0]||empty;
+}
+function assertStackSelection(policy,stackId,{approvedStackId=''}={}){
+ if(stackId!=='custom'&&policy.customOnly&&approvedStackId!==stackId)throw Error('Project repository contains more than five files/folders. Custom Stack is required; select Custom Stack and run it.');
+}
 // A catalog stack starts in its own new project-local Git folder. Never clone or replace an existing application.
 async function ensureLocal(state,projectId,developerGit,{projectRoot,stackId,generation=0}={}){
  if(!/^[a-z][a-z0-9-]{0,48}$/.test(projectId)||!/^[a-z][a-z0-9-]{0,48}$/.test(stackId)||stackId==='custom'||!Number.isSafeInteger(generation)||generation<0||generation>9999)throw Error('Invalid local stack identity.');
@@ -294,4 +346,4 @@ async function selectLocal(state,projectId,root){
  await state.update('atgvAssist.localRepo.'+projectId,root);
  await state.update('atgvAssist.bootstrapRepo.'+projectId,root);
 }
-module.exports={clearMissingSelections,matchingCustomFolders,resolve,ensure,ensureCustom,ensureLocal,selectLocal,discoverCustomFolders,chooseCustomFolder};
+module.exports={clearMissingSelections,matchingCustomFolders,resolve,ensure,ensureCustom,ensureLocal,selectLocal,discoverCustomFolders,chooseCustomFolder,stackSelectionPolicy,assertStackSelection};
