@@ -2706,12 +2706,24 @@ async function requireAutomaticStartup(projectId){
  if(!project||project.id!==projectId)throw Error('The saved project selection changed. Select a project from the list.');
 }
 function startupConnectionFailure(error){
+ if(error?.startupDiscoveryService==='Jira'||error?.startupDiscoveryService==='Confluence')
+  return error.startupDiscoveryService+' project discovery: '+startupConnectionFailure(error.cause);
  if(error?.githubDiagnostic)return 'HTTP '+error.status+': '+error.githubDiagnostic;
  const text=String(error?.message||error||''),status=/\bHTTP\s+(\d{3})\b/i.exec(text)?.[1];
  if(status){
   const advice=status==='401'||status==='403'?'Check the account, token and permissions.':status==='404'?'Check the service URL and account access.':status==='429'?'The service is rate limiting requests; retry later.':'Check the service and retry.';
   return `Server responded (HTTP ${status}). ${advice}`;
  }
+ if(/different saved Jira mapping/i.test(text))return 'The Confluence space already belongs to a different saved Jira project. Review the existing project mapping.';
+ if(/Connection settings changed during project discovery/i.test(text))return 'Connection settings changed during discovery. Select Next again.';
+ if(/Folder projects\/.*already belongs to a different project/i.test(text))return 'The local project folder belongs to a different project. Review the existing project.';
+ if(/Jira returned a different project key/i.test(text))return 'Jira returned a different project key. Check the saved Jira mapping.';
+ if(/Browse Projects permission is missing|Browse Projects permission.*not accessible|Jira project .*not accessible/i.test(text))return 'Jira project access could not be verified. Check its key and Browse Projects permission.';
+ if(/Could not confirm Jira permissions/i.test(text))return 'Jira permissions could not be confirmed. Check the account and project access.';
+ if(/Confluence .*Create Page permission was denied/i.test(text))return 'Confluence space is readable, but Create Page permission was denied or could not be confirmed.';
+ if(/Confluence returned a different space/i.test(text))return 'Confluence returned a different space identity. Check the saved space mapping.';
+ if(/Confluence space .*not accessible|Confluence space .*not found|Confluence space .*not readable/i.test(text))return 'Confluence space access could not be verified. Check its key and View Space permission.';
+ if(/Could not check Confluence permissions/i.test(text))return 'Confluence space permissions could not be confirmed. Check the account and space access.';
  if(/repository read permission denied|read permission denied/i.test(text))return 'GitHub repository read access denied. Grant Contents: read-only to the repository. Write access is optional.';
  const cause=String(error?.cause?.code||error?.code||'');
  if(/timeout|timed out/i.test(text+' '+String(error?.name||'')+' '+cause))return 'Connection timed out. Check the network, DNS, proxy or firewall.';
@@ -3569,16 +3581,25 @@ async function testExtensionGithub(msg){
 async function discoverConfiguredStartupProject(){
  if(!registry||!getWorkspace()||vscode.workspace.isTrusted===false||openingLocked||activeProject||openingFlow.phase!=='search')return null;
  const currentRegistry=registry,generation=openingGeneration,epoch=activationEpoch;
+ const savedProjects=await currentRegistry.list();
+ if(registry!==currentRegistry||generation!==openingGeneration||epoch!==activationEpoch||openingLocked||activeProject||openingFlow.phase!=='search')return null;
+ // Use exactly the same project scope as the startup mapping form. Discovery
+ // is not an opening or permission check: a saved project needs no re-registration.
+ const preferredId=startupMappingSelection(savedProjects);
+ const preferred=savedProjects.find(project=>project.id===preferredId);
+ if(preferred)return preferred;
+ // Only discover a new remote project when no saved project is selected.
  const config=effectiveConfig(null),jiraKey=String(config.get('jira.projectKey')||'').trim().toUpperCase(),spaceKey=String(config.get('confluence.spaceKey')||'').trim().toUpperCase();
  if(!jiraKey||!spaceKey)return null;
  const token=await readToken(globalSecretKey('atlassian'),globalCredentialEndpoint('atlassian'));
  if(!token)throw Error('Save an Atlassian credential before discovering the configured project.');
  const signature=()=>JSON.stringify([effectiveConfig(null).get('jira.baseUrl'),effectiveConfig(null).get('jira.email'),effectiveConfig(null).get('jira.projectKey'),effectiveConfig(null).get('confluence.baseUrl'),effectiveConfig(null).get('confluence.spaceKey'),effectiveConfig(null).get('github.owner'),effectiveConfig(null).get('github.repo')]);
  const baseline=signature();
- const [jira,space]=await Promise.all([
-  validateProjectConnection({kind:'jira',key:jiraKey,config,token}),
-  validateProjectConnection({kind:'confluence',key:spaceKey,config,token})
- ]);
+ const verify=async(kind,key)=>{
+  try{return await validateProjectConnection({kind,key,config,token});}
+  catch(cause){const error=new Error('Configured project verification failed',{cause});error.startupDiscoveryService=kind==='jira'?'Jira':'Confluence';throw error;}
+ };
+ const [jira,space]=await Promise.all([verify('jira',jiraKey),verify('confluence',spaceKey)]);
  const check=async()=>{
   if(registry!==currentRegistry||generation!==openingGeneration||epoch!==activationEpoch||activeProject||openingFlow.phase!=='search'||signature()!==baseline||await readToken(globalSecretKey('atlassian'),globalCredentialEndpoint('atlassian'))!==token)throw Error('Connection settings changed during project discovery. Retry Next.');
  };
@@ -9304,7 +9325,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           await dashboard?.webview.postMessage({type:'startupProjectDiscovery',status:'running',message:'Searching for the configured Jira project and Confluence space…'});
           try{
            const project=await discoverConfiguredStartupProject();
-           discoveryMessage=project?'Project '+project.name+' is available.':'No project keys configured. Existing projects are available.';
+           discoveryMessage=project?'Project '+project.name+' is available. Select Open Project to verify access.':'No project keys configured. Existing projects are available.';
           }catch(error){
            discoveryMessage='Automatic project discovery needs attention: '+startupConnectionFailure(error);
            await recordStartupDiagnostic({stage:'project-discovery',status:'failed',detail:startupConnectionFailure(error)});
