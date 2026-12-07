@@ -46,6 +46,8 @@ test('ATGV start keeps manual discovery available until the webview is ready',as
  const messages=[];
  const env={startupSequence:11,startupScan:null,activeProject:null,webviewCoreReady:false,
   dashboard:{webview:{postMessage:async msg=>messages.push(msg)}},
+  startupSavedConnectionFields:()=>({jiraUrl:'https://example.atlassian.net'}),
+  startupMappingHydration:async()=>({projectId:'saved-project',mapping:{jira:{key:'TC'},confluence:{key:'DOCS'}}}),
   refreshDashboard:async()=>messages.push({type:'refresh'})};
  vm.createContext(env);vm.runInContext(source.slice(begin,end),env);
  await env.finishManualProjectDiscovery(10);
@@ -58,6 +60,9 @@ test('ATGV start keeps manual discovery available until the webview is ready',as
  assert.equal(env.startupScan.message,'');
  assert.equal(env.activeProject,null);
  assert.deepEqual(messages.map(m=>m.type),['startupSavedFields','startupScan','refresh']);
+ assert.equal(messages[0].startupMapping.projectId,'saved-project');
+ assert.equal(messages[0].startupMapping.mapping.jira.key,'TC');
+ assert.equal(messages[0].startupMapping.mapping.confluence.key,'DOCS');
 });
 
 test('manual project opening remains available without automatic Start-screen login',()=>{
