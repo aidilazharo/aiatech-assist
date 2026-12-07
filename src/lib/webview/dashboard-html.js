@@ -73,7 +73,7 @@ function html(webview,{resumeLibrary=false}={}){
   const aiChangeResolutionCss=webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri,'media','ai-change-resolution.css'));
   const userGuideJs=webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri,'media','user-guide.js'));
   const userGuideControllerJs=webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri,'media','user-guide-controller.js'));
-  const brand=webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri,'media','atgv-mark.png'));
+  const brand=require('../../branding-logo').dataUri;
   const vendor=(folder,name)=>vendorAssets?webview.asWebviewUri(vscode.Uri.file(path.join(vendorAssets.dir,folder,name))):null;
   const sortableJs=vendor('sortablejs','sortablejs-1.15.7.min.js');
   const quillJs=vendor('quill','quill.js'),quillCss=vendor('quill','quill.snow.css');
