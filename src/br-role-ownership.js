@@ -38,6 +38,22 @@ class Store{
   return next;
  }
 }
+// Reserve the role with a versioned shared-page write before any task mutation.
+// A competing write fails closed; never retry with a different owner's record.
+async function reserve({store,epic,issueId,brId,roleId,accountId,accountName}){
+ const state=await store.read(),key=recordKey(epic,roleId),prior=state.documents[key];
+ if(prior&&(prior.issueId!==issueId||prior.brId!==brId))throw Error('BR identity changed; reconcile shared ownership.');
+ if(prior?.ownerId&&prior.ownerId!==accountId)throw Error('This BR role is already owned by '+(prior.ownerName||'another user')+'. Ask the Project Manager to transfer it.');
+ if(!prior?.ownerId)await store.set({state,epic,issueId,brId,roleId,actorId:accountId,targetId:accountId,targetName:accountName});
+ const confirmed=recordFor((await store.read()).documents,epic,roleId,issueId);
+ if(confirmed?.ownerId!==accountId||confirmed.brId!==brId)throw Error('Shared BR role reservation was not confirmed. Refresh before starting work.');
+ return confirmed;
+}
+async function requireReservation({store,epic,issueId,brId,roleId,accountId}){
+ const current=recordFor((await store.read()).documents,epic,roleId,issueId);
+ if(current?.ownerId!==accountId||current.brId!==brId)throw Error('Shared BR role ownership changed or is not verified. Refresh before continuing.');
+ return current;
+}
 function rootIdentity(root,projectKey,epic){
  if(root?.key!==epic||root.fields?.project?.key!==projectKey||!isBrRootType(root.fields?.issuetype?.name)||!/^\d+$/.test(String(root.id||'')))throw Error('Verified published Jira Epic required.');
  return String(root.id);
@@ -148,4 +164,4 @@ function overlay(rows,records,accountId,enabledRoles,register){
   return {...row,roleScopes:scopes};
  });
 }
-module.exports={Store,recordKey,recordFor,rootIdentity,candidates,scopeTargets,sync,overlay,validate};
+module.exports={Store,reserve,requireReservation,recordKey,recordFor,rootIdentity,candidates,scopeTargets,sync,overlay,validate};
