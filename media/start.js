@@ -11894,7 +11894,7 @@ function closeIndependentBRTransferDialog(){
 function syncIndependentBRTransferDialog(){
  const dialog=atgvIndependentBRTransferDialog;if(!dialog)return;
  const show=!atgvIndependentBRDetached&&view==='discovery'&&selectedRole==='business-analyst';
- if(show&&!dialog.open){dialog.showModal();dialog.querySelector('select').focus();}
+ if(show&&!dialog.open){dialog.showModal();(dialog.querySelector('select')||dialog.querySelector('button')).focus();}
  else if(!show&&dialog.open)dialog.close();
 }
 function renderIndependentBRTransferDialog(message,sendAnswer){
@@ -11918,6 +11918,18 @@ function renderIndependentBRTransferDialog(message,sendAnswer){
  dialog.addEventListener('cancel',event=>{event.preventDefault();dismiss();});
  submit.addEventListener('click',()=>{if(selection()){submit.disabled=true;sendAnswer(Number(select.value));}});
  atgvIndependentBRTransferDialog=dialog;syncIndependentBRTransferDialog();
+}
+function renderIndependentBRConfirmDialog(message,sendAnswer){
+ const dialog=document.createElement('dialog');dialog.id='atgvIndependentBRTransferDialog';dialog.className='atgv-br-transfer-dialog';dialog.setAttribute('aria-labelledby','atgvBRTransferTitle');dialog.setAttribute('aria-describedby','atgvBRTransferDescription');
+ const header=document.createElement('div');header.className='atgv-br-transfer-header';
+ const title=document.createElement('h2');title.id='atgvBRTransferTitle';title.textContent='Confirm action';header.append(title);
+ const close=document.createElement('button');close.type='button';close.className='secondary';close.textContent='×';close.setAttribute('aria-label','Close confirmation');header.append(close);
+ const description=document.createElement('p');description.id='atgvBRTransferDescription';description.textContent=message.title;
+ const footer=document.createElement('div');footer.className='atgv-br-transfer-actions';
+ const cancel=document.createElement('button');cancel.type='button';cancel.className='secondary';cancel.textContent='Cancel';
+ const confirm=document.createElement('button');confirm.type='button';confirm.textContent=message.label||'Confirm';footer.append(cancel,confirm);
+ const dismiss=()=>sendAnswer(null);close.addEventListener('click',dismiss);cancel.addEventListener('click',dismiss);dialog.addEventListener('cancel',event=>{event.preventDefault();dismiss();});confirm.addEventListener('click',()=>sendAnswer(true));
+ dialog.append(header,description,footer);document.body.append(dialog);atgvIndependentBRTransferDialog=dialog;syncIndependentBRTransferDialog();
 }
 function atgvIndependentBRSourceAction(workflow){return workflow?.source?'replace-source':'upload';}
 function atgvIndependentBRSectionsReady(workflow){return workflow?.publicationComplete===true;}
@@ -12045,7 +12057,7 @@ function atgvIndependentBRRender(message){
  // navigation focus; Resume returns to the existing pending interaction.
  if(!atgvIndependentBRDetached&&view!=='discovery')setView('discovery');
  closeIndependentBRTransferDialog();
- if(message.mode!=='transfer')root.replaceChildren();root.removeAttribute('aria-busy');let sent=false;
+ if(!['transfer','confirm'].includes(message.mode))root.replaceChildren();root.removeAttribute('aria-busy');let sent=false;
  function el(tag,text,parent=root,cls=''){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;parent.append(node);return node;}
  function sendAnswer(value){
   if(sent||atgvIndependentBRSession!==message)return;sent=true;closeIndependentBRTransferDialog();atgvIndependentBRDispatch=null;$('baNewRequirement').disabled=true;
@@ -12063,6 +12075,7 @@ function atgvIndependentBRRender(message){
  atgvIndependentBRDispatch=sendAnswer;
  renderBAIndependentResume();
  if(message.mode==='transfer'){renderIndependentBRTransferDialog(message,sendAnswer);return;}
+ if(message.mode==='confirm'){renderIndependentBRConfirmDialog(message,sendAnswer);return;}
  atgvIndependentBRHeader(message.workflow,message.items);
  if(!message.workflow)$('baNewRequirement').disabled=!message.items?.some(i=>i.action==='new');
  $('baAutoTitle').textContent=message.workflow?String(message.title||'').replace(/\.(?:pdf|docx?|xlsx?|txt|md|rtf|odt|csv)$/i,''):'';
@@ -12137,8 +12150,7 @@ function atgvIndependentBRRender(message){
  }else if(message.mode==='input'){
   const a=el('textarea');a.value=message.value||'';a.maxLength=message.maxLength;a.setAttribute('aria-label',message.title);a.rows=8;
   const bar=el('div',undefined,root,'atgv-independent-toolbar');const b=el('button','Save',bar);b.type='button';b.addEventListener('click',()=>sendAnswer(a.value));button('Cancel',null,bar);if(!atgvIndependentBRDetached)a.focus();
- }else if(message.mode==='confirm'){const bar=el('div',undefined,root,'atgv-independent-toolbar');button(message.label,true,bar,true);button('Cancel',null,bar);}
- else if(message.mode==='view'){el('pre',message.content);button('Back',true,root,true);}
+ }else if(message.mode==='view'){el('pre',message.content);button('Back',true,root,true);}
 }
 window.addEventListener('message',event=>{
  const m=event.data||{};
