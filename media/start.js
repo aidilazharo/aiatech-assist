@@ -1289,7 +1289,7 @@ function updateState(msg){
   $('jiraCredentialState').textContent=msg.jiraTokenSaved?'Token securely saved':'Token not configured';
   $('githubCredentialState').textContent=extensionSettings.github?.authentication==='vscode'?(msg.githubTokenSaved?'VS Code GitHub session available':'VS Code GitHub sign-in required'):(msg.githubTokenSaved?'Token securely saved':'Token not configured (optional)');
   settingsTokenState={jira:!!msg.jiraTokenSaved,github:!!msg.githubTokenSaved};settingsModelReady=msg.modelStatus?.state==='ready';updateExtensionSettingBadges();
-  renderRoleWork();renderDocumentGroups();renderOperationDocuments();renderKnowledgeState(msg.summary||{});renderLiveRemoteState(msg.liveRemote);renderOverviewConnections(msg.projectConnections);renderOverviewRoles(msg.summary||{});ensureBAJiraInventory();ensurePMJiraInventory();
+  renderRoleWork();renderDocumentGroups();renderOperationDocuments();renderKnowledgeState(msg.summary||{});renderLiveRemoteState(msg.liveRemote);renderOverviewConnections(msg.projectConnections);renderOverviewRoles(msg.summary||{});
 
   if(editingId&&!projects.some(p=>p.id===editingId)){editingId=null;navigate('overview');}
   // Repeated status/connection updates must not collapse the combined settings
@@ -1312,7 +1312,7 @@ function updateState(msg){
   else if(!workspaceOpened)document.body.classList.add('gate-mode');
   renderGate();
   renderRoleCredentialBanner();
-  if(opening.phase==='open')requestRoleConnectionAccess();
+  if(opening.phase==='open'&&workspaceOpened){ensureBAJiraInventory();ensurePMJiraInventory();requestRoleConnectionAccess();}
   if(typeof renderWorkspaceBreadcrumbs==='function')renderWorkspaceBreadcrumbs();
 }
 let navigationRefreshRequestId=0;
@@ -1916,7 +1916,7 @@ function renderBAJiraHierarchy(rows){
   const kids=item._isJiraIssue===false?[]:children.get(item.key)||[];
   const node=document.createElement(kids.length?'details':'div');node.className='ba-jira-tree-item';
   if(depth<2&&kids.length)node.open=true;
-  const line=document.createElement(kids.length?'summary':'div');line.className='ba-jira-tree-row';
+  const line=document.createElement(kids.length?'summary':'div');line.className='ba-jira-tree-row'+(item.baReviewProblem?' ba-jira-review-problem':item.baReviewPending?' ba-jira-review-pending':'');line.title=item.baReviewTitle||'';
   const button=document.createElement('button');button.type='button';button.className='jira-issue-inline-link';button.textContent=item._isJiraIssue===false?(item.brLabel||'Local BR'):item.key;
   button.addEventListener('click',event=>{event.stopPropagation();if(item._isJiraIssue===false)openBARequirementModal(item._brRoots?.[0]);else openJiraIssueModal(item.key);});
   const type=document.createElement('span');type.className='ba-jira-tree-type';type.textContent=item.type||'Issue';
@@ -2055,13 +2055,20 @@ function renderBADocumentGroups(groups,refs,issues){
   card.append(body);root.append(card);
  }
 }
+// Cached diagnostics are historical, not confirmed current failures.
+function baJiraRowReview(item,complete){
+ const reasons=Array.isArray(item.completionOrderProblems)?[...item.completionOrderProblems]:[];
+ if(complete&&(item._brRoots||[]).length>1)reasons.push('Multiple BR mappings for one Jira root');
+ const detail=[...new Set(reasons)].join(' · ');
+ return {problem:complete?detail:'',pending:!complete,title:complete?detail:['Awaiting live Jira verification',detail?'Previous check: '+detail:''].filter(Boolean).join(' · ')};
+}
 function renderBAJiraInventory(){
  const section=$('baJiraInventorySection'),statusNode=$('baJiraInventoryStatus'),root=$('baJiraInventoryTable');
  if(!section||!statusNode||!root)return;
  const key=projectConnectionsSnapshot.jira?.key||'';
  root.classList.add('ba-jira-project-table','atgv-jira-common-table');
  $('baJiraInventoryTitle').textContent='All Jira Project Items'+(key?' · '+key:'');
- $('baJiraInventoryRefresh').disabled=!activeId||!key||jiraInventoryRunning;
+ $('baJiraInventoryRefresh').disabled=!workspaceOpened||opening.phase!=='open'||!activeId||!key||jiraInventoryRunning;
  const hasDeleted=!!(brState?.deletedRequirements||[]).some(t=>t.remoteRecordsPreserved===true&&Array.isArray(t.jiraIssues)&&t.jiraIssues.some(i=>i.key));
  $('baReviewDeletedJira').classList.toggle('hidden',!hasDeleted);$('baReviewDeletedJira').disabled=!activeId||!key||jiraInventoryRunning;
  if(!activeId||!key){statusNode.textContent='Configure and test the Jira Project Key using the Jira card on Overview to list issues.';}
@@ -2075,7 +2082,7 @@ function renderBAJiraInventory(){
  const inScope=jiraInventoryProject===activeId&&jiraInventoryKey===key&&jiraInventoryScope==='ba';
  const allGroups=activeId?ATGVCompletedBRHistory.group(completedBARecords()):[];
  const liveItems=inScope?jiraInventoryItems:[];
- const complete=inScope&&jiraInventoryLoaded&&!jiraInventoryRunning&&!jiraInventoryError&&!jiraInventoryTruncated;
+ const complete=inScope&&jiraInventoryLoaded&&!jiraInventoryCached&&!jiraInventoryRunning&&!jiraInventoryError&&!jiraInventoryTruncated;
  const groups=ATGVBAJiraEpics.activeGroups(allGroups,liveItems,key,{complete,verification:inScope?brState?.startupJiraReconciliation?.verification:{}});
  const combined=ATGVBAJiraEpics.combine(liveItems,groups,key);
  // The Jira table contains only Jira records, never synthetic local approvals.
@@ -2106,10 +2113,9 @@ function renderBAJiraInventory(){
   const rootKey=(item._brRefs||[]).map(ref=>ref.rootKey).find(key=>epicOwners.has(key))||
    (String(item.type||'').toLowerCase()==='epic'?item.key:'');
   item.brOwner=rootKey?epicOwners.get(rootKey)||'':'';
-  const reasons=Array.isArray(item.completionOrderProblems)?[...item.completionOrderProblems]:[];
-  // Jira-only describes provenance; a successfully retrieved issue is not an error.
-  if(complete&&item._brRoots.length>1)reasons.push('Multiple BR mappings for one Jira root');
-  item.baReviewProblem=[...new Set(reasons)].join(' · ');
+  // Jira-only provenance, To Do and unassigned are not validation failures.
+  const review=baJiraRowReview(item,complete);
+  item.baReviewProblem=review.problem;item.baReviewPending=review.pending;item.baReviewTitle=review.title;
   item.completionOrder=(item.labels||[]).filter(l=>/^BR-[0-9]{3,8}-[A-Z][1-9][0-9]{0,3}$/.test(l)).join(', ');
  }
 
@@ -2153,7 +2159,7 @@ function renderBAJiraInventory(){
     return node;
    }},
   {key:'created',label:'Created',render:item=>{const stamp=document.createElement('time');const raw=String(item.created||'');const parsed=new Date(raw.replace(/([+-]\d{2})(\d{2})$/,'$1:$2'));stamp.title=raw;stamp.dateTime=Number.isNaN(parsed.getTime())?'':parsed.toISOString();stamp.textContent=Number.isNaN(parsed.getTime())?raw:(new Intl.DateTimeFormat(undefined,{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'})).format(parsed);return stamp;}}
- ],{label:'All Jira items and Business Requirements for '+(key||'project'),pageSize:5,sortKey:'completionOrder',pinFirst:item=>!!item.baReviewProblem,rowClass:item=>item.baReviewProblem?'ba-jira-review-problem':'',rowTitle:item=>item.baReviewProblem,onRowClick:item=>{if(item._isJiraIssue===false)openBARequirementModal(item._brRoots[0]);else openJiraIssueModal(item.key);}});
+ ],{label:'All Jira items and Business Requirements for '+(key||'project'),pageSize:5,sortKey:'completionOrder',pinFirst:item=>!!item.baReviewProblem,rowClass:item=>item.baReviewProblem?'ba-jira-review-problem':item.baReviewPending?'ba-jira-review-pending':'',rowTitle:item=>item.baReviewTitle,onRowClick:item=>{if(item._isJiraIssue===false)openBARequirementModal(item._brRoots[0]);else openJiraIssueModal(item.key);}});
 }
 // Project Manager My Work shares the exact paginated, project-scoped Jira scan with BA and Overview.
 // Calculations are based on Jira's real assignee, priority, status, and due date fields.
@@ -2341,7 +2347,7 @@ function renderPMDashboard(){
  ],{label:'Project Manager Jira work items',pageSize:5,sortKey:'',onRowClick:item=>openJiraIssueModal(item.key)});
 }
 function ensurePMJiraInventory(force=false){
- if(view!=='work'||selectedRole!=='project-manager')return;
+ if(!workspaceOpened||opening.phase!=='open'||view!=='work'||selectedRole!=='project-manager')return;
  renderPMDashboard();
  const key=projectConnectionsSnapshot.jira?.key||'';
  if(activeId&&key&&(jiraInventoryScope!==inventoryRoleScope()||!jiraInventoryRunning&&(force||jiraInventoryProject!==activeId||jiraInventoryKey!==key||Date.now()-jiraInventoryLastChecked>=300000)))searchJiraInventory();
@@ -2353,7 +2359,14 @@ $('pmOpenDocuments').addEventListener('click',()=>navigate('documents'));
 $('pmOpenApprovals').addEventListener('click',()=>navigate('operations'));
 $('pmOpenGantt').addEventListener('click',()=>navigate('overview'));
 
+let jiraInventoryRevalidationProject='',jiraOpeningRetryProject='',jiraOpeningRetryCount=0;
+function refreshRevalidatedJiraInventory(){
+ if(!workspaceOpened||opening.phase!=='open'||jiraInventoryRunning||jiraInventoryRevalidationProject!==activeId)return;
+ jiraInventoryRevalidationProject='';jiraInventoryLastChecked=0;
+ if(view==='baOverview'&&selectedRole==='business-analyst'||view==='work'&&selectedRole==='project-manager'||!$('jiraInventoryModal').classList.contains('hidden'))searchJiraInventory();
+}
 function searchJiraInventory(){
+ if(!workspaceOpened||opening.phase!=='open'){jiraInventoryLastChecked=0;return;}
  pmForecast=null;
  const key=projectConnectionsSnapshot.jira?.key||'';
  if(!activeId||!key){renderBAJiraInventory();return;}
@@ -2369,7 +2382,7 @@ function searchJiraInventory(){
  send('searchProjectJiraInventory',{projectId:activeId,roleId:selectedRole,requestId:jiraInventoryRequest});
 }
 function ensureBAJiraInventory(force=false){
- if(view!=='baOverview'||selectedRole!=='business-analyst')return;
+ if(!workspaceOpened||opening.phase!=='open'||view!=='baOverview'||selectedRole!=='business-analyst')return;
  renderBAJiraInventory();
  const key=projectConnectionsSnapshot.jira?.key||'';
  if(!activeId||!key)return;
@@ -2540,6 +2553,10 @@ window.addEventListener('message',event=>{
   if(view==='work')renderRoleWork();
   return;
  }
+ if(msg.type==='jiraInventoryRevalidated'){
+  if(msg.projectId!==activeId)return;
+  jiraInventoryRevalidationProject=msg.projectId;jiraInventoryLastChecked=0;refreshRevalidatedJiraInventory();return;
+ }
  if(msg.type==='projectDeliveryForecast'){
   if(msg.projectId!==activeId||msg.requestId!==jiraInventoryRequest)return;
   pmForecast=msg.forecast||null;renderPMDashboard();
@@ -2582,7 +2599,7 @@ window.addEventListener('message',event=>{
     const reviewStaleLinks=jiraLinkReconcileAfterRefreshRequest===msg.requestId;
     if(reviewStaleLinks)jiraLinkReconcileAfterRefreshRequest=0;
     if(Array.isArray(msg.items))jiraInventoryItems=msg.items;
-    jiraInventoryCached=false;setHeaderReadSync('jira',false,activeId);
+    jiraInventoryCached=false;jiraOpeningRetryProject='';jiraOpeningRetryCount=0;setHeaderReadSync('jira',false,activeId);
     const syncedSources=msg.sourceDocuments||{},orderProblems=msg.completionOrderProblems||{};
     for(const issue of jiraInventoryItems){
       issue.completionOrderProblems=orderProblems[issue.key]||[];
@@ -2594,6 +2611,7 @@ window.addEventListener('message',event=>{
     renderJiraInventory();renderBAJiraInventory();renderPMDashboard();
     if(jiraRoleAssignmentRefresh?.requestId===msg.requestId){const pending=jiraRoleAssignmentRefresh;jiraRoleAssignmentRefresh=null;if(pending.projectId===activeId&&pending.key===jiraModalKey)refreshJiraIssueModal();}
     if(reviewStaleLinks)send('reconcileBRJiraLinks',{brId:'*',projectId:activeId});
+    refreshRevalidatedJiraInventory();
  }
  if(msg.type==='jiraInventoryError'){
     if(jiraLinkReconcileAfterRefreshRequest===msg.requestId)jiraLinkReconcileAfterRefreshRequest=0;
@@ -2602,6 +2620,14 @@ window.addEventListener('message',event=>{
     $('jiraInventoryRefresh').disabled=false;
     $('jiraInventoryStatus').textContent=(jiraInventoryCached?'Saved SQLite records retained: ':'Jira search failed after '+jiraInventoryItems.length+' item(s): ')+jiraInventoryError;
     renderJiraInventory();renderBAJiraInventory();renderPMDashboard();
+    if(msg.openingPending===true){
+     if(jiraOpeningRetryProject!==activeId){jiraOpeningRetryProject=activeId;jiraOpeningRetryCount=0;}
+     if(jiraOpeningRetryCount<3){
+      jiraOpeningRetryCount++;
+      const project=activeId,request=msg.requestId;
+      setTimeout(()=>{if(activeId===project&&jiraInventoryRequest===request&&!jiraInventoryRunning&&workspaceOpened&&opening.phase==='open')searchJiraInventory();},1000*jiraOpeningRetryCount);
+     }
+    }else refreshRevalidatedJiraInventory();
  }
 });
 

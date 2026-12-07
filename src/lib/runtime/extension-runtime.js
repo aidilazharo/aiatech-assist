@@ -2049,7 +2049,9 @@ async function activateProject(id){
    void flushProjectActivity(project.id);
    sourceVaultTimer=setInterval(()=>{if(activeProject?.id===project.id&&!baForegroundBusy(project.id)){void syncConfluenceSourceVault(project.id,'periodic').then(()=>{if(!jiraSyncBusy&&activeProject?.id===project.id)return refreshPublishedRoleRegister(project.id,{repairRoles:true});}).catch(e=>report('Shared BR synchronization retry: '+e.message));void flushProjectActivity(project.id);void developerChatLogs(project.id);}},300000);
    sourceVaultTimer.unref?.();
-   void syncConfluenceSourceVault(project.id,'project-open').then(()=>refreshPublishedRoleRegister(project.id,{repairRoles:true})).catch(async error=>{
+   void syncConfluenceSourceVault(project.id,'project-open').then(()=>refreshPublishedRoleRegister(project.id,{repairRoles:true})).then(async()=>{
+    if(epoch===activationEpoch&&activeProject?.id===project.id&&openingFlow.phase==='open'&&!openingOffline)await dashboard?.webview.postMessage({type:'jiraInventoryRevalidated',projectId:project.id});
+   }).catch(async error=>{
     report('Confluence source recovery deferred: '+String(error.message||error));
     if(activeProject?.id===project.id)await dashboard?.webview.postMessage({type:'confluenceSourceVault',error:String(error.message||error).slice(0,350)});
    });
@@ -2085,6 +2087,7 @@ async function reconcileStartupPublishedJira(project,epoch){
    await dashboard?.webview.postMessage({type:'brUpdated',register:result.register});
    await refreshDashboard();
    const pending=result.pendingVerification||0,restored=result.brsRestored+result.linksRestored;
+   await dashboard?.webview.postMessage({type:'jiraInventoryRevalidated',projectId:project.id});
    await notice('Startup Jira verification: '+pending+' issue(s) are not visible. Published BRs and Jira links were preserved; '+restored+' restored from prior recovery copies.',false);
    report(`Startup Jira verification: ${pending} not visible, ${restored} restored; no local unlink or remote changes.`);
   }else if(result.conflicts)report('Startup Jira reconciliation retained recovery copies because a local mapping changed.');
@@ -12446,7 +12449,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       }
       case 'searchProjectJiraInventory':{
         const projectId=activeProject?.id||msg.projectId,requestId=msg.requestId,epoch=activationEpoch;
-        const currentRequest=()=>activeProject?.id===projectId&&activationEpoch===epoch&&jiraInventoryCurrentRequest===requestId;
+        const currentRequest=()=>openingFlow.phase==='open'&&activeProject?.id===projectId&&activationEpoch===epoch&&jiraInventoryCurrentRequest===requestId;
         let cached=null,binding='',scope='';
         const scanStarted=Date.now();
         jiraInventoryCurrentRequest=requestId;
@@ -12482,8 +12485,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           try{jiraLocalStore.saveMappings(registry,projectId,{site:jiraSite,register:await brWorkflow.load(registry,projectId)});}
           catch(error){report('Jira SQLite mapping index unavailable: '+String(error.message||error));}
           const result=await jiraProjectInventory.scanProject({config,token,projectKey:key,
-            shouldContinue:()=>activeProject?.id===projectId&&jiraInventoryCurrentRequest===requestId,
-            onPage:async batch=>{if(activeProject?.id===projectId&&jiraInventoryCurrentRequest===requestId){
+            shouldContinue:currentRequest,
+            onPage:async batch=>{if(currentRequest()){
               const visibleIssues=batch.issues.filter(issue=>!hiddenKeys.has(issue.key));completeItems.push(...visibleIssues);
               try{
                 jiraLocalStore.saveIssuePage(registry,projectId,{site:jiraSite,projectKey:key,issues:batch.issues});
@@ -12498,7 +12501,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             jiraLocalStore.finishScan(registry,projectId,{site:jiraSite,projectKey:key,count:result.count,completed:!result.truncated});
               connectedSync.checkpoint(registry,projectId,{provider:'jira',origin:jiraSite,scope:key,count:result.count,complete:!result.truncated});
           }catch(error){report('Jira SQLite sync state unavailable: '+String(error.message||error));}
-          if(activeProject?.id===projectId&&jiraInventoryCurrentRequest===requestId){
+          if(currentRequest()){
             pmLatestSnapshot=!result.cancelled&&!result.truncated?{projectId,requestId,projectKey:key,items:completeItems,at:Date.now()}:null;
             let forecast=null;
             try{const baseline=await projectEffortRegister.load(registry,projectId);
@@ -12526,7 +12529,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           }
         } catch(error){
           if(jiraInventoryCurrentRequest===requestId)
-            await dashboard?.webview.postMessage({type:'jiraInventoryError',projectId,requestId,message:String(error.message||error).slice(0,500)});
+            await dashboard?.webview.postMessage({type:'jiraInventoryError',projectId,requestId,openingPending:openingFlow.phase!=='open',message:String(error.message||error).slice(0,500)});
         }
         break;
       }

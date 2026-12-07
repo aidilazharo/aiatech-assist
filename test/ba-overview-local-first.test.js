@@ -51,3 +51,24 @@ test('background read uses the existing header and indeterminate progress',()=>{
  assert.match(css,/data-phase="local-first-sync"/);
  assert.match(css,/prefers-reduced-motion:reduce/);
 });
+
+ test('BA Jira colours distinguish verified problems from cached diagnostics',()=>{
+ const start=ui.indexOf('function baJiraRowReview('),end=ui.indexOf('function renderBAJiraInventory()',start);
+ const review=new Function(ui.slice(start,end)+';return baJiraRowReview;')();
+ const jiraOnly={_brRefs:[{kind:'jira'}],_brRoots:[],status:'To Do',assignee:'',completionOrderProblems:[]};
+ assert.deepEqual(review(jiraOnly,true),{problem:'',pending:false,title:''});
+ assert.equal(review({...jiraOnly,completionOrderProblems:['Missing order']},false).problem,'');
+ assert.equal(review({...jiraOnly,completionOrderProblems:['Missing order']},false).pending,true);
+ assert.equal(review({...jiraOnly,completionOrderProblems:['Missing order']},true).problem,'Missing order');
+ assert.equal(review({...jiraOnly,_brRoots:[{},{}]},true).problem,'Multiple BR mappings for one Jira root');
+ assert.match(ui,/rowClass:item=>item.baReviewProblem\?'ba-jira-review-problem':item.baReviewPending\?'ba-jira-review-pending'/);
+ assert.match(css,/ba-jira-review-pending/);
+});
+test('inventory waits for confirmed project opening and revalidates after startup recovery',()=>{
+ const s=part(ui,'function searchJiraInventory(){','function ensureBAJiraInventory(');
+ assert.match(s,/if\(!workspaceOpened\|\|opening.phase!=='open'\)/);
+ assert.match(runtime,/openingPending:openingFlow.phase!=='open'/);
+ assert.match(runtime,/type:'jiraInventoryRevalidated',projectId:project.id/);
+ assert.match(ui,/jiraOpeningRetryCount<3/);
+ assert.match(ui,/if\(msg.type==='jiraInventoryRevalidated'\)/);
+});

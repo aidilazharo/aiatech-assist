@@ -1275,3 +1275,8 @@ body.project-opening-mode #projectOpeningView{display:block;position:relative;fl
 #atgvIndependentBRTransferDialog select{box-sizing:border-box;width:100%;min-height:36px;font-family:inherit}
 #atgvIndependentBRTransferDialog .atgv-br-transfer-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
 #atgvIndependentBRTransferDialog button{width:auto;min-height:32px;font-family:inherit}
+
+/* A stale snapshot is not a confirmed Jira validation failure. */
+#baJiraInventoryTable tr.ba-jira-review-pending :is(td,td button,td small,td span,td time),
+#baJiraHierarchy .ba-jira-review-pending :is(button,span){color:var(--vscode-editorWarning-foreground,#eab34f)!important}
+#baJiraHierarchy .ba-jira-review-problem :is(button,span){color:var(--vscode-errorForeground,#f85149)!important}
