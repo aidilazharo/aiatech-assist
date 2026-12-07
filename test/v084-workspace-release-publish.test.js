@@ -13,6 +13,19 @@ test('publisher restricts repository pairs and release tag families',()=>{
  assert.equal(publisher.tagInfo('v0.0.8-source-build.38','library').version,'0.0.8');
  assert.throws(()=>publisher.tagInfo('v0.0.8-source-build.38','extension'),/exact/);
 });
+test('package-only extension tags require complete distribution artifacts',()=>{
+ const tag='v0.1.70-package-build.20261217',commit='f'.repeat(40);
+ assert.equal(publisher.tagInfo(tag,'extension').version,'0.1.70');
+ assert.ok(publisher.compareTags(tag,'v0.1.70-package-build.20261216','extension')>0);
+ assert.ok(publisher.compareTags('v0.1.71-build.1',tag,'extension')>0);
+ assert.throws(()=>publisher.tagInfo(tag,'library'),/exact/);
+ assert.throws(()=>publisher.tagInfo('v0.1.70-package-build.invalid','extension'),/exact/);
+ const pairs=publisher.required('extension','0.1.70');
+ const assets=pairs.flat().map(name=>({name}));
+ assert.deepEqual(publisher.requiredForRelease('extension',tag,assets,commit),pairs);
+ assert.throws(()=>publisher.requiredForRelease('extension',tag,assets.filter(a=>!a.name.endsWith('.zip')),commit),/Missing required release asset/);
+ assert.throws(()=>publisher.requiredForRelease('extension',tag,assets.filter(a=>a.name!=='source.sha256'),commit),/checksum/);
+});
 test('unmerged PR blocks all GitHub writes',async()=>{
  const calls=[];
  await assert.rejects(publisher.publish({source,destination,sourcePat:'a',destPat:'b',prNumber:2,tag:'v0.0.84-build.921',request:async(r,t,m,s)=>{calls.push(m);return {status:200,body:{merged:false,state:'open'}};}}),/must be merged/);
@@ -34,9 +47,9 @@ test('Workspace exposes automatic release queue status',()=>{
  assert.match(source,/id="checkReleaseSync"/);assert.match(source,/releaseQueue\.enqueue/);assert.doesNotMatch(source,/id="releasePrNumber"/);
 });
 
-for(const mode of ['matching','independent','local'])test('publishes and resumes a verified merged release: '+mode,async()=>{
+for(const mode of ['matching','independent','local','package'])test('publishes and resumes a verified merged release: '+mode,async()=>{
  const mismatch=mode!=='matching',local=mode==='local';
- const tag=local?'v0.0.84-local.aaaaaaaaaaaa':'v0.0.84-build.921',src='a'.repeat(40),merged='b'.repeat(40),st='c'.repeat(40),dt='d'.repeat(40);
+ const tag=local?'v0.0.84-local.aaaaaaaaaaaa':mode==='package'?'v0.0.84-package-build.922':'v0.0.84-build.921',src='a'.repeat(40),merged='b'.repeat(40),st='c'.repeat(40),dt='d'.repeat(40);
  const gitBlob=bytes=>crypto.createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
  const digest=bytes=>'sha256:'+crypto.createHash('sha256').update(bytes).digest('hex');
  const files=new Map();
@@ -82,6 +95,7 @@ for(const mode of ['matching','independent','local'])test('publishes and resumes
  const result=await publisher.publish(args);
  assert.equal(result.url,releaseUrl);assert.equal(result.assetCount,files.size);
  assert.equal(creates,1);assert.equal(uploads,files.size);assert.equal(publishes,1);
+ if(mode==='package')assert.match(draft.body,/full regression certification is not claimed/);
  await publisher.publish(args);
  assert.equal(creates,1);assert.equal(uploads,files.size);assert.equal(publishes,1);
 });

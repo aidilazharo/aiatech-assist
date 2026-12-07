@@ -23,7 +23,7 @@ function pairFor(source,destination){
 function tagInfo(tag,kind){
  const value=String(tag||'');
  const local=/^v(\d+)\.(\d+)\.(\d+)-local\.([a-f0-9]{7,40})$/.exec(value);
- const re=kind==='extension'?/^v(\d+)\.(\d+)\.(\d+)-build\.(\d+)$/:/^v(\d+)\.(\d+)\.(\d+)-source-build\.(\d+)$/;
+ const re=kind==='extension'?/^v(\d+)\.(\d+)\.(\d+)-(?:build|package-build)\.(\d+)$/:/^v(\d+)\.(\d+)\.(\d+)-source-build\.(\d+)$/;
  const canonical=/^v(\d+)\.(\d+)\.(\d+)$/.exec(value);
  const m=canonical||local||re.exec(value);
  if(!m||m.slice(1,canonical||local?4:5).some(n=>!Number.isSafeInteger(Number(n))))throw Error('Select the exact published ATGV source release tag.');
@@ -165,7 +165,7 @@ async function publish({source,destination,sourcePat,destPat,prNumber,tag,onProg
  if(assets.reduce((n,a)=>n+a.size,0)>80*1024*1024||new Set(manifestAssets.map(a=>a.name)).size!==assets.length)throw Error('Invalid merged release asset inventory.');
  const requirements=requiredForRelease(pair.kind,tag,assets,sourceCommit);
  const marker='ATGV-Sync: '+sourceCommit+' '+tag;
- const notes=marker+'\nDestination commit: '+merged+'\nReviewed PR: '+prUrl+(codeCommit!==sourceCommit?'\nArtifact source version: '+version+' @ '+sourceCommit+'\nCopied code version: '+codeVersion+' @ '+codeCommit+' (GitHub generated source archives describe the destination commit, not the older build).':'');
+ const notes=marker+'\nDestination commit: '+merged+'\nReviewed PR: '+prUrl+(pair.kind==='extension'&&/-package-build\./.test(tag)?'\nPackage integrity verified; full regression certification is not claimed.':'')+(codeCommit!==sourceCommit?'\nArtifact source version: '+version+' @ '+sourceCommit+'\nCopied code version: '+codeVersion+' @ '+codeCommit+' (GitHub generated source archives describe the destination commit, not the older build).':'');
  async function findExisting(){
   let existing=null;
   // Check all listed releases (including drafts) and refuse semantic downgrades.
