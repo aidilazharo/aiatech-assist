@@ -91,7 +91,7 @@ test('Changed endpoint, changed account token or altered proof cannot bypass ver
  assert.equal(x.sandbox.startupSessionVerified,false);
 });
 
-function webviewFixture(startPage=0){
+function webviewFixture(startPage=0,resumeCredentials=false){
  const nodes=new Map(),sent=[];
  const find=id=>{
   if(!nodes.has(id)){
@@ -108,6 +108,7 @@ function webviewFixture(startPage=0){
  const z=ui.indexOf('function renderStartupStackReadiness(',a);
  assert.ok(a>0&&z>a);
  const source=[
+  'const startupResumeCredentials='+JSON.stringify(resumeCredentials)+';',
   "const startupFieldMap={jiraUrl:'startupJiraUrl',email:'startupEmail',githubUrl:'startupGithubUrl',projectRepository:'startupProjectRepository'};",
   "let startupSetupRequired=true,startupPage="+startPage+",startupVerifying=false,startupInstallingModule='',startupConnectionVerified=false,startupConnectionEditSnapshot=null,startupScanComplete=true,startupFormInitialized=false,startupReturnToConnections=false,startupPrereqRequested=false,startupOpenStackId='',startupCopilotModalOpen=false; let gateBusy=false,gateError='',workspaceOpened=false,opening={phase:'search'};",
   "let startupProceedMode='',startupConnectionHealthError=false,startupConnectionCheckPending=false,startupConnectionTestFinished=false,startupMappingDraft=null; const startupConnectionCheckResults=new Map(); function resetStartupConnectionChecks(){}",
@@ -199,3 +200,23 @@ test('intermediate opening state refresh never resets user-visible progress',()=
  assert.match(ui,/if\(gateBusy\)\{document\.body\.classList\.add\('gate-mode'\);renderGate\(\);\}/);
  assert.match(ui,/const openingInProgress=gateBusy\|\|!!gateError\|\|workspaceOpened/);
 });
+
+ test('Automatic reload restores credentials and never starts another prerequisite scan',()=>{
+ const {find,client,sent}=webviewFixture(1,true);
+ const config={required:true,verified:true,saved:setup.DEFAULTS,defaults:setup.DEFAULTS};
+ client.renderStartupConfig(config);client.renderStartupConfig(config);
+ assert.equal(client.getPage(),1);
+ assert.equal(find('startupComputerCard').classList.contains('hidden'),true);
+ assert.equal(find('startupConnectionForm').classList.contains('hidden'),false);
+ assert.equal(find('startupPrevious').disabled,false);
+ assert.equal(find('startupProceed').textContent,'Next: Projects →');
+ assert.equal(client.isVerified(),true);
+ assert.equal(sent.some(message=>message.command==='startupReadiness'),false);
+ });
+ test('Restored navigation is not a credential verification proof',()=>{
+ const {find,client}=webviewFixture(1,true);
+ client.renderStartupConfig({required:true,verified:false,saved:setup.DEFAULTS,defaults:setup.DEFAULTS});
+ assert.equal(client.getPage(),1);assert.equal(client.isVerified(),false);
+ assert.equal(find('startupTestConnections').disabled,false);
+ assert.equal(find('startupProceed').disabled,true);
+ });
