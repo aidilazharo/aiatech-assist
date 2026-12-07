@@ -2636,6 +2636,25 @@ function startupSavedConnectionFields(){
   githubUrl:saved.github?.owner?'github.com/'+saved.github.owner:'',
   projectRepository:saved.github?.repo||startupSetup.DEFAULTS.projectRepository};
 }
+// Account proof stays independent of project mapping selection. Resolve the
+// saved project within this workspace, never borrow another project's keys.
+function startupMappingSelection(projects){
+ return require('../../overview-connections').startupMappingProject(projects,{
+  activeId:openingFlow.phase==='open'?activeProject?.id:'',
+  selectedId:context.workspaceState.get('atgvAssist.activeProject',''),
+  recentIds:context.workspaceState.get('atgvAssist.recentProjects',[])
+ });
+}
+async function startupMappingHydration(){
+ const projectRegistry=registry,workspace=getWorkspace()?.uri.fsPath;
+ const projects=projectRegistry?await projectRegistry.list():[];
+ if(projectRegistry!==registry||workspace!==getWorkspace()?.uri.fsPath)return null;
+ const projectId=startupMappingSelection(projects);
+ const project=projects.find(row=>row.id===projectId);
+ const mapping=project?require('../../overview-connections').overviewConnections(project,extensionSettings,cfg()):
+  {jira:{key:extensionSettings.jira?.projectKey||'',source:'extension'},confluence:{key:extensionSettings.confluence?.spaceKey||'',source:'extension'}};
+ return {projectId,mapping};
+}
 async function storedStartupVerification(){
  try{
   const raw=await context.secrets.get(STARTUP_VERIFIED_SECRET);
@@ -3075,7 +3094,7 @@ async function dashboardState(){
   }
   const roleSteps=activeProject&&openingFlow.phase==='open'?await roleStepEngine.overview(registry,activeProject.id,currentWork.roles):{scopeId:'project',roles:[]};
   const consolidatedSdlc=activeProject&&openingFlow.phase==='open'?await roleStepEngine.consolidated(registry,activeProject.id,currentWork.roles):{roles:[],scopes:0,verifiedEvidence:0,outputs:0};
-  return {architectErrorLogCount:activeProject?.id?architectErrorLogs.count(activeProject.id):0,projectConnections,startupProjectMappings,emptyWorkspace:emptyWorkspace&&!unmanagedFolders.length,guideAutoShown,baMappingResumeAvailable,baSelectedSources,delivery,unifiedRepository,usedRoles,designState,approvedDesignHash,blueprintRegister,blueprintAssessment,health,aiService,unmanagedFolders,brState,exportRecoveryFailures:exportRecovery?.failures||[],jiraBrowseBaseUrl,roleSettings,timeline,modelStatus,recentProjects,projectReadiness,openingOffline,startupScan,startupSetup:await startupStatus(),serviceConfigured,serviceUrl,coordinationProvider:coordinationProvider(),remoteLinks:links,liveRemote:activeProject?.id===liveRemoteState.projectId?liveRemoteState:null,autoSync:!!(activeProject&&context.workspaceState.get('atgvAssist.autoSync.'+activeProject.id,false)),jiraAutoSync:!!(activeProject&&context.workspaceState.get('atgvAssist.jiraAutoSync.'+activeProject.id,false)),discovery:discoveryState,flow:flowState,type:'state',projects,techStacks,activeId:openingFlow.phase==='open'?activeProject?.id||null:null,opening:openingFlow.snapshot(),summary:openingFlow.phase==='open'?store?.summary()||{documents:0,chunks:0}:{documents:0,chunks:0},workspace:getWorkspace()?.uri.fsPath||null,extensionSettings,jiraTokenSaved,githubTokenSaved,catalog:await catalogUiState(),updates:updateStatus(),work:currentWork,roleSteps,consolidatedSdlc};
+  return {architectErrorLogCount:activeProject?.id?architectErrorLogs.count(activeProject.id):0,projectConnections,startupProjectMappings,startupPreferredMappingProjectId:startupMappingSelection(projects),emptyWorkspace:emptyWorkspace&&!unmanagedFolders.length,guideAutoShown,baMappingResumeAvailable,baSelectedSources,delivery,unifiedRepository,usedRoles,designState,approvedDesignHash,blueprintRegister,blueprintAssessment,health,aiService,unmanagedFolders,brState,exportRecoveryFailures:exportRecovery?.failures||[],jiraBrowseBaseUrl,roleSettings,timeline,modelStatus,recentProjects,projectReadiness,openingOffline,startupScan,startupSetup:await startupStatus(),serviceConfigured,serviceUrl,coordinationProvider:coordinationProvider(),remoteLinks:links,liveRemote:activeProject?.id===liveRemoteState.projectId?liveRemoteState:null,autoSync:!!(activeProject&&context.workspaceState.get('atgvAssist.autoSync.'+activeProject.id,false)),jiraAutoSync:!!(activeProject&&context.workspaceState.get('atgvAssist.jiraAutoSync.'+activeProject.id,false)),discovery:discoveryState,flow:flowState,type:'state',projects,techStacks,activeId:openingFlow.phase==='open'?activeProject?.id||null:null,opening:openingFlow.snapshot(),summary:openingFlow.phase==='open'?store?.summary()||{documents:0,chunks:0}:{documents:0,chunks:0},workspace:getWorkspace()?.uri.fsPath||null,extensionSettings,jiraTokenSaved,githubTokenSaved,catalog:await catalogUiState(),updates:updateStatus(),work:currentWork,roleSteps,consolidatedSdlc};
 }
 async function publishBlueprintState(){
   if(!dashboard||!activeProject)return;
@@ -3153,7 +3172,10 @@ async function finishManualProjectDiscovery(sequence){
  if(sequence!==startupSequence||!webviewCoreReady)return;
  startupScan={status:'complete',percent:100,message:''};
  // Hydrate saved (non-secret) fields before heavier dashboard state is loaded.
- await dashboard?.webview.postMessage({type:'startupSavedFields',saved:typeof startupSavedConnectionFields==='function'?startupSavedConnectionFields():{}});
+ let startupMapping=null;
+ try{startupMapping=await startupMappingHydration();}catch(error){report('Startup project mapping hydration: '+error.message);}
+ if(sequence!==startupSequence||!webviewCoreReady)return;
+ await dashboard?.webview.postMessage({type:'startupSavedFields',saved:startupSavedConnectionFields(),startupMapping});
  await dashboard?.webview.postMessage({type:'startupScan',...startupScan});
  await refreshDashboard();
 }
