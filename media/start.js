@@ -12192,6 +12192,7 @@ setInterval(checkIndependentBRTransferNotices,30000);
 window.addEventListener('message',event=>{
  const m=event.data||{};
  if(m.type==='state'){queueMicrotask(()=>checkIndependentBRTransferNotices());return;}
+ if(m.type==='baIndependentTransferChanged'&&m.projectId===activeId){checkIndependentBRTransferNotices(true);return;}
  if(m.type!=='baIndependentTransferNoticesResult'||m.projectId!==activeId||m.requestId!==baTransferNoticeSequence||!workspaceOpened)return;
  const notices=Array.isArray(m.notices)?m.notices:[];
  const pending=notices.filter(item=>item.pending&&item.key);
