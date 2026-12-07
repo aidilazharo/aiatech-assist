@@ -3231,12 +3231,12 @@ function architectUnifiedActionState({busy,approvalBusy,approved,ready,selected,
  if(ready)return {label:'Approve for Development',disabled:false,phase:'approve'};
  return {label:switching?'Switch, Save & Run':'Save Stack & Run',disabled:!selected,phase:'save'};
 }
-function architectSecondaryActionState({approved,busy,resetting,canStop}){
+function architectSecondaryActionState({approved,ready,busy,resetting,canStop}){
  if(resetting)return {label:'Resetting Stack…',phase:'reset',disabled:true};
- if(approved)return {label:'Reset Stack',phase:'reset',disabled:!!busy};
+ if(approved||ready)return {label:'Reset Stack',phase:'reset',disabled:!!busy};
  return {label:'Stop Install',phase:'stop',disabled:!canStop};
 }
-function renderArchitectUnifiedAction({approved=false,ready=false,switching=false}={}){
+function renderArchitectUnifiedAction({approved=false,ready=false,verified=ready,switching=false}={}){
  const save=$('architectSaveStack');
  const busy=architectActionBusy||architectCustomBusy||architectServerBusy||architectPrototypeBusy||!!architectRunAfterSaveProject;
  const state=architectUnifiedActionState({busy,approvalBusy:['architectApproveStack','architectApproveCustomStack'].includes(architectPendingAction),approved,ready,selected:!!(activeId&&$('architectStackSelect').value),switching});
@@ -3250,11 +3250,11 @@ function renderArchitectUnifiedAction({approved=false,ready=false,switching=fals
  const resetting=architectActionBusy&&architectPendingAction==='architectResetStack';
  const custom=$('architectStackSelect').value==='custom';
  const canStop=!!(activeId&&(custom?(architectCustomBusy||architectCustomRunning):architectActionBusy&&architectPendingAction==='architectSaveStack'));
- const secondary=architectSecondaryActionState({approved:state.phase==='approved',busy,resetting,canStop});
+ const secondary=architectSecondaryActionState({approved,ready:verified,busy,resetting,canStop});
  if(stop.textContent!==secondary.label)stop.textContent=secondary.label;
  stop.dataset.phase=secondary.phase;
  stop.disabled=secondary.disabled;
- stop.title=secondary.phase==='reset'?'Revoke approval and unlock technology stack selection. Existing source files and Git branches are preserved.':'Stop installation or the custom application.';
+ stop.title=secondary.phase==='reset'?'Stop both applications, clear verification and revoke approval if present. Existing source files and Git branches are preserved.':'Stop installation or the custom application.';
  stop.setAttribute('aria-label',secondary.label);
 }
 function syncArchitectStackButtons(project){
@@ -3310,7 +3310,7 @@ function syncArchitectStackButtons(project){
     wrongOrigin?'Local Git origin differs from the configured repository. Verify Settings before publishing.':
     mockReady?(preview.status==='local-preview-only'?'Approve committed Git revision only. Local edits are preserved and excluded; exact revision runtime is unverified.':'Confirm and publish the mock-only handoff branch without mandatory test/build checks or merging main.'):
     'Complete Install & Run to start a local synthetic preview first.';
-  renderArchitectUnifiedAction({approved:handedOff,ready:!handoff.disabled,switching});
+  renderArchitectUnifiedAction({approved:handedOff,ready:!handoff.disabled,verified:milestones.prototype&&architectPairLiveReady(project,stackId),switching});
   if(!handoff.disabled)save.title='Approve the verified development handoff.';
   else if(handedOff)save.title='Development handoff approved.';
   updateArchitectServerControls(saved);
@@ -3323,7 +3323,7 @@ function syncArchitectStackButtons(project){
  // Approval is based on the saved Git revision, not test or server status.
  $('architectApproveStack').disabled=architectActionBusy||architectPrototypeBusy||!canRequestApproval||approved;
  $('architectApproveStack').title=!saved?'Save the selected stack first.':!canRequestApproval?'Select Save Stack & Run; all four live endpoints must be healthy for the same saved revision.':'Approve verified stack for Development.';
- renderArchitectUnifiedAction({approved,ready:!$('architectApproveStack').disabled,switching});
+ renderArchitectUnifiedAction({approved,ready:!$('architectApproveStack').disabled,verified:milestones.prototype&&architectPairLiveReady(project,stackId),switching});
  save.title=$('architectApproveStack').disabled?save.title:$('architectApproveStack').title;
 }
 
@@ -10184,6 +10184,7 @@ function architectBegin(action,message,options={}){
   const shared=state?.projectId===activeId&&!state.cached&&!state.error&&state.value?.approved?state.value:null;
   binding.approvedSha=shared?.sha||project?.techStackApproval?.sha||'';
   binding.sharedApprovalId=shared?.id||'';
+  binding.preparedSha=project?.techStackPrepared?.sha||'';
  }
  send(action,{stackId:$('architectStackSelect').value,...options,...binding,projectId:activeId});return true;
 }
