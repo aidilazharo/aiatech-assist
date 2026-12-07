@@ -180,3 +180,24 @@ test('Architect diagnostic icons retain full size despite stack button padding',
  assert.match(buttons[1],/padding:0/);
  assert.match(icons[1],/flex:0 0 18px;width:18px;height:18px;min-width:18px/);
 });
+
+
+test('a Custom Stack saved after reset continues into Install & Run despite stale running state',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+ const start=ui.indexOf('function startSavedCustomStack('),end=ui.indexOf("$('architectCustomMockRun').addEventListener",start);
+ assert.ok(start>=0&&end>start);
+ const sent=[],context={activeId:'demo',architectActionBusy:false,architectCustomBusy:false,
+  architectCustomRuntime:{projectId:'demo',running:true,staleEvidence:true},architectCustomInfo:null,architectCustomRunning:true,
+  architectCustomScanPending:false,architectCustomStage:0,architectCustomAiActive:false,architectCustomOperation:'',architectCustomLastError:'',
+  $:id=>({value:id==='architectStackSelect'?'custom':''}),architectCustomSetProgress(){},architectCustomNotify(){},renderArchitectCustomPanel(){},
+  send:(command,payload)=>sent.push({command,payload})};
+ const run=vm.runInNewContext(ui.slice(start,end)+'\nstartSavedCustomStack',context);
+ assert.equal(run(),false);
+ assert.equal(run({afterSave:true,expectedSha:'abc'}),true);
+ assert.equal(context.architectCustomRuntime.running,false);
+ assert.equal(sent.length,1);assert.equal(sent[0].command,'architectCustomInstallRun');assert.equal(sent[0].payload.expectedSha,'abc');
+ assert.equal(run({afterSave:true}),false,'duplicate launch blocked');
+ assert.match(host,/customRunRequired:true,customSha:detected.sha/);
+ assert.doesNotMatch(host,/Existing approval and validation preserved\. /);
+});
