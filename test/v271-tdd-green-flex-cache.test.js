@@ -47,7 +47,8 @@ test('Private OS-specific npm cache is stable across worktrees and never inside 
 });
 test('BR worktree dependency preparation verifies existing installs instead of forcibly reinstalling on restart',async()=>{
  const js=await fs.readFile(path.join(__dirname,'../src/developer-br-pipeline.js'),'utf8');
- assert.match(js,/installMode:'auto'/);
- assert.match(js,/preparedNpmTargets\.has\(key\)/);
+ assert.match(js,/installMode:'reuse'/);
+ assert.doesNotMatch(js,/preparedNpmTargets\.has\(key\)/);
+ assert.doesNotMatch(js,/await fs\.unlink\(nm\)/);
  assert.doesNotMatch(js,/installMode:'fresh'/);
 });
