@@ -3192,7 +3192,7 @@ async function finishManualProjectDiscovery(sequence){
  await refreshDashboard();
 }
 async function restart(){
-  return start({skipReload:true,preserveOpenProject:true});
+  return start({skipReload:true,preserveOpenProject:true,preserveStartupPage:true});
 }
 // Only a verified extension upgrade needs to reload the VS Code host.
 async function reloadAfterUpgrade(){
@@ -3289,6 +3289,9 @@ async function start(options={}){
     await uiInformation('ATGV has an active project operation. Finish it before restarting the interface.');
     return;
   }
+  // Explicit Start is a new wizard session; automatic reload and Restart retain
+  // the user's completed navigation step. Cached scan evidence stays separate.
+  if(options.preserveStartupPage!==true)await context.workspaceState.update('atgvAssist.startupWizardPage',undefined);
   startupSessionVerified=false;startupVerifiedSignature='';startupSessionProceedApproved=false;
   ++startupReadinessSequence;
   startupSessionId++;
@@ -9080,6 +9083,13 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const history=await require('../../dependency-recovery').read();
         const target=await vscode.window.showSaveDialog({title:'Save Dependency Installation History',defaultUri:vscode.Uri.file(path.join(require('node:os').homedir(),'atgv-dependency-history.json')),filters:{'JSON files':['json']}});
         if(target){await vscode.workspace.fs.writeFile(target,Buffer.from(JSON.stringify(history,null,2)+'\n'));await notice('Dependency installation history saved.');}
+        break;
+      }
+      case 'startupWizardPage':{
+        // UI navigation is not authorization or a successful prerequisite check.
+        if(msg.page!==0&&msg.page!==1)break;
+        if(!getWorkspace()||openingFlow.phase!=='search'||activeProject||openingLocked)break;
+        await context.workspaceState.update('atgvAssist.startupWizardPage',msg.page===1?1:undefined);
         break;
       }
       case 'startupReadiness':{
@@ -16597,7 +16607,7 @@ async function installationStartup(){
     // Reloading the window is not a destructive Reset: preserve tabs, files,
     // project identity, settings and secrets, then reopen the ATGV dashboard.
     await context.globalState.update('atgvAssist.installationSignature',signature);
-    await vscode.commands.executeCommand('atgvAssist.start',{skipReload:true});
+    await vscode.commands.executeCommand('atgvAssist.start',{skipReload:true,preserveStartupPage:true});
     return;
   }
 
@@ -16636,7 +16646,8 @@ async function installationStartup(){
   await context.globalState.update(pendingInstall,undefined);
   await context.workspaceState.update(pendingStart,undefined);
   await context.globalState.update(signatureKey,signature);
-  await vscode.commands.executeCommand('atgvAssist.start',{skipReload:true});
+  const resumeWizard=context.workspaceState.get('atgvAssist.startupWizardPage')===1;
+  await vscode.commands.executeCommand('atgvAssist.start',resumeWizard?{skipReload:true,preserveStartupPage:true}:{skipReload:true});
 }
 function activate(ctx){
   // VS Code SecretStorage retains only the non-exportable workspace vault key.
