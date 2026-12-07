@@ -75,3 +75,19 @@ test('combined startup and approval require frontend and backend for both folder
  await assert.rejects(()=>verify(repo,{...output,apiPort:null},options),/missing/);
  await assert.rejects(()=>verify(repo,output,{...options,http:async url=>({...await http(url),ok:!url.includes('4001')})}),/Output backend health/);
 });
+
+
+test('approval readiness is tied to live health, project, stack and saved revision',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const start=ui.indexOf('function architectPairLiveReady('),end=ui.indexOf('function syncArchitectStackButtons(',start);
+ const project={techStackId:'react',techStackPrepared:{sha:'abc',branch:'main'}};
+ const context={activeId:'demo',architectServerSnapshotProjectId:'demo',architectServerSnapshot:{pairHealthy:true,pairSha:'abc',pairBranch:'main',pairStackId:'react'}};
+ const ready=vm.runInNewContext(ui.slice(start,end)+'\narchitectPairLiveReady',context);
+ assert.equal(ready(project,'react'),true);
+ for(const [key,value] of [['pairHealthy',false],['pairSha','old'],['pairBranch','other'],['pairStackId','custom']]){
+  const before=context.architectServerSnapshot[key];context.architectServerSnapshot[key]=value;
+  assert.equal(ready(project,'react'),false,key);context.architectServerSnapshot[key]=before;
+ }
+ context.activeId='other';assert.equal(ready(project,'react'),false);
+ assert.match(ui,/canRequestApproval=milestones\.prototype&&architectPairLiveReady\(project,stackId\)/);
+});

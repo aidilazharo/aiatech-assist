@@ -6821,10 +6821,11 @@ async function requireArchitectPairLive(projectId,project){
  const gate=require('../../architect-stack-approval');gate.requireDualVerification(project);
  const source=developerGit.architectSourceLogs(),output=developerGit.localLogs(),prep=project.techStackPrepared,app=require('../../project-development-sandbox').appPath(aiRoot());
  if(!source.running||!output.running||source.head!==prep.sha||output.head!==prep.sha||!developerBRServer.insideWorktree(prep.root,source.cwd)||!developerBRServer.insideWorktree(app,output.cwd)||new URL(source.previewUrl).port===new URL(output.previewUrl).port)throw Error('Both repository and output prototype servers must be running on separate ports before approval.');
- await verifyArchitectEndpoints(source,output);
+ const endpoints=await verifyArchitectEndpoints(source,output);
  const currentSource=developerGit.architectSourceLogs(),currentOutput=developerGit.localLogs();
  if(!currentSource.running||!currentOutput.running||currentSource.pid!==source.pid||currentOutput.pid!==output.pid)throw Error('Application process changed during approval verification.');
  if(activeProject?.id!==projectId)throw Error('Project changed during approval verification.');
+ return endpoints;
 }
 
 async function launchOutputCustomMock(run,project,progress,check){
@@ -11365,7 +11366,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         // Save Stack or a role re-render previously left the checklist Pending.
         const serverSnapshot=finalServer.state||{running:false,healthy:false,message:'Server status unavailable'};
         await dashboard?.webview.postMessage({type:'architectServerState',projectId:updated.id,value:{...serverSnapshot,healthy:!!finalServer.proof}});
-        await dashboard?.webview.postMessage({type:'architectStackState',value:{message:'Stack installed and tested: '+(finalServer.state?.url||result.previewUrl)+' · '+result.branch+' '+(result.pushed?'pushed to GitHub':'already on GitHub')+' ('+result.repo.sha.slice(0,7)+'). '+(updated.techStackServerVerification?'Application server verified; run Prototype before Architect approval.':'Application server verification pending; use Run Server, then Run Prototype, then Approve for Developers.')}});
+        await dashboard?.webview.postMessage({type:'architectStackState',value:{message:'Stack installed and tested: '+(finalServer.state?.url||result.previewUrl)+' · '+result.branch+' '+(result.pushed?'pushed to GitHub':'already on GitHub')+' ('+result.repo.sha.slice(0,7)+'). '+(require('../../architect-stack-approval').prototypeVerified(updated)?'Repository and output frontend and backend verified. Approve for Developers is available after live checks.':'Startup verification pending; select Save Stack & Run to retry both applications.')}});
         break;
       }
       case 'architectPublishLocalStack':{
@@ -11564,6 +11565,17 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             }
           }catch(error){state={running:false,healthy:false,message:'Server unavailable: '+error.message};}
         }
+        // Saved proof is historical; approval also requires four fresh HTTP probes.
+        state={...state,pairHealthy:false};
+        if(serial===architectServerOperationSerial&&activeProject?.id===projectId&&project?.techStackPrepared){
+          try{
+            const latest=await registry.read(projectId);
+            if(latest.techStackPrepared?.sha===project.techStackPrepared.sha&&latest.techStackId===project.techStackId){
+              const endpoints=await requireArchitectPairLive(projectId,latest);
+              state={...state,pairHealthy:true,pairSha:latest.techStackPrepared.sha,pairBranch:latest.techStackPrepared.branch,pairStackId:latest.techStackId,pairEndpoints:endpoints};
+            }
+          }catch(error){state.pairMessage=error.message;}
+        }
         if(serial===architectServerOperationSerial&&activeProject?.id===projectId)
           await dashboard?.webview.postMessage({type:'architectServerStatus',projectId,requestId:msg.requestId,value:state});
         break;
@@ -11704,6 +11716,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const githubToken=await getGithubToken(project);
         if(!githubToken)throw Error('Connect GitHub in ATGV Settings with project repository write access before approving the Developer handoff.');
         if(activeProject?.id!==projectId)throw Error('Project changed before GitHub publication.');
+        await requireArchitectPairLive(projectId,await registry.read(projectId));
         await recordStackActivity(projectId,'Custom Stack development handoff','Publishing the approved Git SHA using configured GitHub authentication.');
         const published=await require('../../git-handoff-coordinator').publishApprovedStack({
           root,stackId:'custom',generation:Number(project.techStackGeneration||1),sha:validation.sha,
@@ -11752,6 +11765,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         if(activeProject?.id!==projectId||latest.updatedAt!==project.updatedAt)throw Error('Project changed during approval. Review the saved stack and retry.');
         const checked=await require('../../architect-preview-worktree').prepare({root,branch:project.techStackPrepared.branch,sha:proof.sha});
         if(checked.sha!==proof.sha)throw Error('Saved stack revision changed during approval.');
+        await requireArchitectPairLive(projectId,latest);
         const prior=latest.techStackApproval;
         const remote=prior?.remoteVerified===true&&prior.sha===proof.sha&&prior.remoteSha===proof.sha&&prior.root===root&&prior.stackId===proof.stackId?
           {remoteVerified:true,remoteSha:prior.remoteSha,remoteBranch:prior.remoteBranch}:{};
