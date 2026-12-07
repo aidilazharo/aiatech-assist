@@ -12169,6 +12169,31 @@ window.addEventListener('atgv:viewchange',()=>{
  }
  renderBAIndependentResume();
 });
+// Poll independent BR ownership across all workspace screens, not just the BA worklist.
+let baTransferNoticeProject='',baTransferNoticeSequence=0,baTransferNoticeLastCheck=0;
+const baTransferNoticeSeen=new Set();
+function checkIndependentBRTransferNotices(force=false){
+ if(!workspaceOpened||!activeId||document.hidden||!(roleSettings.enabled||[]).includes('business-analyst'))return;
+ if(baTransferNoticeProject!==activeId){baTransferNoticeProject=activeId;baTransferNoticeLastCheck=0;baTransferNoticeSeen.clear();}
+ const now=Date.now();if(!force&&now-baTransferNoticeLastCheck<30000)return;
+ baTransferNoticeLastCheck=now;
+ send('baIndependentTransferNotices',{projectId:activeId,requestId:++baTransferNoticeSequence});
+}
+window.addEventListener('atgv:viewchange',()=>checkIndependentBRTransferNotices());
+document.addEventListener('visibilitychange',()=>checkIndependentBRTransferNotices());
+setInterval(checkIndependentBRTransferNotices,30000);
+window.addEventListener('message',event=>{
+ const m=event.data||{};
+ if(m.type==='state'){queueMicrotask(()=>checkIndependentBRTransferNotices());return;}
+ if(m.type!=='baIndependentTransferNoticesResult'||m.projectId!==activeId||m.requestId!==baTransferNoticeSequence||!workspaceOpened)return;
+ for(const item of m.notices||[]){
+  if(!item.key||baTransferNoticeSeen.has(item.key))continue;
+  baTransferNoticeSeen.add(item.key);
+  notifyTop(item.pending?'BR ownership transfer received: '+item.title:'BR ownership transferred to you: '+item.title,{
+   success:!item.pending,persistent:true,route:{label:'View BR',action:()=>{if(activeId!==m.projectId)return;navigate('ba-overview');}}
+  });
+ }
+});
 let baIndependentOverviewSequence=0,baIndependentDeleteSequence=0,baIndependentDeletePending=null;
 let baOverviewDisplayProject='',baOverviewDisplayCached=false;
 function syncBAIndependentOverviewActions(){
