@@ -10355,8 +10355,10 @@ $('architectCustomActions').addEventListener('click',event=>{
  architectCustomBusy=true;architectCustomSetProgress(10,action==='fix-branch'?'Preparing fix branch':action==='install-dependencies'?'Checking dependencies':'Preparing mock preview');
  architectCustomNotify(message);renderArchitectCustomPanel();
 });
-function startSavedCustomStack(){
- if(!activeId||architectActionBusy||architectCustomBusy||(architectCustomRuntime.projectId===activeId&&architectCustomRuntime.running)||$('architectStackSelect').value!=='custom')return;
+function startSavedCustomStack({afterSave=false,expectedSha=''}={}){
+ if(!activeId||architectActionBusy||architectCustomBusy||(!afterSave&&architectCustomRuntime.projectId===activeId&&architectCustomRuntime.running)||$('architectStackSelect').value!=='custom')return false;
+ // Host has requested a fresh launch: discard stale runtime samples from before reset.
+ if(afterSave){architectCustomRunning=false;architectCustomRuntime={projectId:activeId,checked:false,running:false};}
  const current=architectCustomInfo?.projectId===activeId&&!architectCustomRuntime.staleEvidence?architectCustomInfo:null;
  const selected=current?.targets?.find(row=>row.relative===$('architectCustomTarget').value);
  architectCustomBusy=true;architectCustomScanPending=false;architectCustomStage=1;architectCustomAiActive=false;
@@ -10364,8 +10366,9 @@ function startSavedCustomStack(){
  architectCustomSetProgress(2,'Verifying checkout before requesting consent');
  architectCustomNotify('Checking the configured Git checkout and application target. ATGV will request explicit confirmation before running scripts; download the diagnostic log to troubleshoot.');
  renderArchitectCustomPanel();
- send('architectCustomInstallRun',{projectId:activeId,expectedSha:current?.sha||'',
+ send('architectCustomInstallRun',{projectId:activeId,expectedSha:expectedSha||current?.sha||'',
   relative:selected?.relative,previewUrl:selected?$('architectCustomPreviewUrl').value.trim():'',fullStackMode:'preview'});
+ return true;
 }
 $('architectCustomMockRun').addEventListener('click',()=>{
  if(!activeId||architectCustomBusy||!architectCustomInfo?.ready)return;
@@ -10415,11 +10418,7 @@ window.addEventListener('message',event=>{
   architectCustomNotify(text+' Scan complete does not mean the server is running.','complete');
   architectCustomSetProgress(100,'Repository scan / preparation complete (not server startup)');
   renderArchitectCustomPanel();architectCustomRequestStatus();
-  if(m.type==='architectCustomScanResult'&&architectRunAfterSaveProject===m.projectId){
-   architectRunAfterSaveProject='';
-   if($('architectStackSelect').value==='custom'&&!architectCustomRunning)startSavedCustomStack();
-   else if($('architectStackSelect').value==='custom')architectBegin('architectSaveStack','Checking repository and output applications…');
-  }
+
  }
  if(m.type==='architectCustomError'){
   architectCustomBusy=false;architectCustomScanPending=false;architectCustomOperation='';architectCustomAiActive=false;
@@ -10522,9 +10521,7 @@ $('architectSaveStack').addEventListener('click',()=>{
  $('architectApproveStack').disabled=true;
  if($('architectStackSelect').value==='custom'){
   if(architectCustomBusy||architectActionBusy||architectPrototypeBusy||architectServerBusy)return;
-  if(projects.find(p=>p.id===activeId)?.techStackId==='custom'&&!architectSaveSelectionChanged&&(architectCustomRunning||architectCustomRuntime.running)){architectBegin('architectSaveStack','Checking repository and output applications…');return;}
-  if(projects.find(p=>p.id===activeId)?.techStackId==='custom'&&!architectSaveSelectionChanged){startSavedCustomStack();return;}
-  architectCustomInfo=null;architectCustomRunning=false;architectRunAfterSaveProject=activeId;
+  architectCustomInfo=null;architectRunAfterSaveProject=activeId;
   if(!architectBegin('architectSaveStack','Preparing repository, installing dependencies and launching frontend and backend…'))architectRunAfterSaveProject='';
  }else architectBegin('architectSaveStack','Saving stack and starting repository and output applications…');
 });
@@ -10734,10 +10731,18 @@ window.addEventListener('message',event=>{
       architectSavePendingSelection.stackId===$('architectStackSelect').value){
       architectSaveSelectionProjectId=activeId;architectSaveSelectionChanged=false;
    }
+   const continueCustom=architectPendingAction==='architectSaveStack'&&info.customRunRequired===true&&msg.projectId===activeId&&architectRunAfterSaveProject===activeId;
+   architectRunAfterSaveProject='';
    architectSavePendingSelection=null;
    live.active='';live.failed='';architectPendingAction='';
    $('architectStopInstall').disabled=true;architectActionBusy=false;renderRoleWork();
-   if(activeId)send('architectServerStatus',{requestId:++architectServerStatusRequest});
+   if(continueCustom){
+    if(!startSavedCustomStack({afterSave:true,expectedSha:info.customSha||''})){
+     architectLastMessage='Custom Stack startup could not continue. Select Custom Stack and click Save Stack & Run again.';
+     $('architectBootstrapStatus').textContent=architectLastMessage;
+     syncArchitectStackButtons(projects.find(p=>p.id===activeId));
+    }
+   }else if(activeId)send('architectServerStatus',{requestId:++architectServerStatusRequest});
  }
  if((msg.type==='architectStackCancelled'||msg.type==='architectStackError')&&(!msg.projectId||msg.projectId===activeId)){
    architectRunAfterSaveProject='';
