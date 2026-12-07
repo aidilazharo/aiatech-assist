@@ -193,6 +193,12 @@ test('ATGV lifecycle commands and project dashboard save defaults and overrides'
     assert.ok(messages.some(m=>m.type==='openingProgress'&&m.stage==='files'));
     assert.equal(openingClones.length,1,'Opening again reuses the existing checkout');
                                                                               
+    const beforeSoftRestart=messages.length;
+    await commands.get('atgvAssist.restart')();
+    await until(()=>messages.slice(beforeSoftRestart).some(m=>m.type==='state'&&m.opening?.phase==='open'&&m.activeId==='finance-knowledge'));
+    assert.equal(workspaceState.get('atgvAssist.activeProject'),'finance-knowledge');
+    assert.equal(openingClones.length,1,'Restart must not clone the already open project again');
+    assert.ok(!messages.slice(beforeSoftRestart).some(m=>m.type==='state'&&m.opening?.phase==='search'),'Restart must retain the verified opening state');
     const beforeRestart=messages.length;
     await commands.get('atgvAssist.start')({skipReload:true});
     assert.match(panel.webview.html, /<html lang="en">/);
@@ -229,6 +235,11 @@ test('ATGV lifecycle commands and project dashboard save defaults and overrides'
     assert.equal(openingClones.length,1,'Offline opening must reuse the existing checkout');
     assert.ok(offlineRequests.some(url=>url.endsWith('/rest/api/3/myself')),'Jira outage triggers offline opening');
     assert.ok(!offlineRequests.some(url=>url.includes('/repos/aia-org/shared-docs')),'Offline opening must not probe the project repository');
+    const beforeOfflineRestart=messages.length;
+    await commands.get('atgvAssist.restart')();
+    await until(()=>messages.slice(beforeOfflineRestart).some(m=>m.type==='state'&&m.opening?.phase==='open'&&m.activeId==='claims'&&m.openingOffline===true));
+    assert.equal(workspaceState.get('atgvAssist.activeProject'),'claims');
+    assert.equal(openingClones.length,1,'Offline restart preserves the checkout');
                                                                         
                                                                         
                                                                              
