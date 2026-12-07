@@ -10786,7 +10786,8 @@ const STARTUP_CONNECTION_CHECK_LABELS=[
  ['project','Project repository · optional'],['extension','Extension distribution · optional'],['library','Library distribution · optional'],
  ['extension-releases','Extension releases · optional'],['library-releases','Library releases · optional']
 ];
-let startupVerifying=false,startupScanComplete=false,startupPage=0,startupInstallingModule='';
+const startupResumeCredentials=document.querySelector('meta[name="atgv-startup-page"]')?.content==='1';
+let startupVerifying=false,startupScanComplete=false,startupPage=startupResumeCredentials?1:0,startupInstallingModule='';
 let startupLastInstalledTool='';
 let startupStackData=null,startupOpenStackId='',startupStackPriorFocus=null;
 let startupCopilotBusy=false,startupCopilotModalOpen=false,startupCopilotPriorFocus=null;
@@ -11177,9 +11178,9 @@ function renderStartupConfig(config){
   startupConnectionVerified=config.verified===true;
   resetStartupConnectionChecks();
   startupFormInitialized=true;
-  // Always show the first Technology stack prerequisites screen on ATGV: Start,
-  // even when a previous session verified this machine and saved credentials.
-  startupPage=0;
+  // Fresh explicit Start begins at prerequisites; an automatic webview or
+  // host reload restores the page the user already reached.
+  if(typeof startupResumeCredentials==='undefined'||!startupResumeCredentials)startupPage=0;
  }else if(!startupConnectionEditSnapshot&&!startupVerifying&&!startupConnectionCheckPending&&!startupProceedMode){
   // Refresh saved state without overwriting a connection edit snapshot.
   const saved=config.saved||{},defaults=config.defaults||{};
@@ -11416,6 +11417,7 @@ $('startupConnectionLogDownload').addEventListener('click',()=>{
 $('startupPrevious').addEventListener('click',()=>{
  if(startupPage!==1||startupVerifying||startupInstallingModule||startupProceedMode)return;
  startupPage=0;$('startupPrerequisiteDetails').open=false;
+ send('startupWizardPage',{page:0});
  requestStartupReadiness();
  renderStartupPage();
  $('startupRefresh').focus();
@@ -11433,7 +11435,7 @@ $('startupProceed').addEventListener('click',()=>{
  if(startupVerifying||startupInstallingModule||startupProceedMode)return;
  if(startupPage===0){
   if(!startupScanComplete||Number($('startupScanToolTrack')?.getAttribute?.('aria-valuenow')??100)!==100)return;
-  startupPage=1;renderStartupPage();(startupConnectionVerified||startupConnectionTestFinished?$('startupEditConnections'):$('startupJiraUrl')).focus();return;
+  startupPage=1;renderStartupPage();send('startupWizardPage',{page:1});(startupConnectionVerified||startupConnectionTestFinished?$('startupEditConnections'):$('startupJiraUrl')).focus();return;
  }
  if(!startupConnectionVerified||startupConnectionCheckPending)return;
  requestStartupProceed();
@@ -11467,7 +11469,11 @@ window.addEventListener('message',event=>{
   clearStartupReadinessWatchdog();
   // A response arriving after a local watchdog failure is still usable.
   if(message.cached===true&&!message.error&&Array.isArray(message.value?.stacks)&&startupScanComplete&&!startupStackData)startupScanComplete=false;
-  if(message.cached===true&&!message.error&&Array.isArray(message.value?.stacks)){replayCachedStartupReadiness(message.value);return;}
+  if(message.cached===true&&!message.error&&Array.isArray(message.value?.stacks)){
+   if(typeof startupResumeCredentials!=='undefined'&&startupResumeCredentials){$('startupRefresh').disabled=false;renderStartupStackReadiness(message.value);}
+   else replayCachedStartupReadiness(message.value);
+   return;
+  }
   // Fresh results (including a manual rerun) retain their real scan progress.
   $('startupRefresh').disabled=false;
   if(message.error)startupReadinessFailed(message.error);
@@ -11580,6 +11586,7 @@ window.addEventListener('message',event=>{
 // The controller is ready to receive progress now. Do not wait for CSS,
 // the window load event, saved connection fields or dashboard hydration.
 queueMicrotask(()=>{
+ if(startupSetupRequired&&startupPage===1&&!workspaceOpened&&!gateBusy)renderStartupPage();
  if(startupSetupRequired&&startupPage===0&&!workspaceOpened&&!gateBusy)requestStartupReadiness();
 });
 
