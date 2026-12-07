@@ -11275,9 +11275,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           await dashboard?.webview.postMessage({type:'architectStackState',value:{message:'Repository and output frontend and backend verified. Approve for Developers is available.'}});break;
         }
         if(id==='custom'){
-          // Save only the Custom Stack selection and recover a missing/empty
-          // Git checkout. No catalog skeleton, package installation, project
-          // execution or remote push is permitted on this action.
+          // Prepare the Custom Stack checkout, then explicitly continue into
+          // Install & Run; the latter retains its own script-execution consent.
           const projectId=activeProject.id,current=await registry.read(projectId);
           if(!current)throw Error('The selected project no longer exists.');
           const oldId=current.techStackPrepared?.stackId||current.techStackId;
@@ -11343,22 +11342,14 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             throw error;
           }
           if(activeProject?.id===projectId)activeProject=updated;
-          await recordStackActivity(projectId,'Save Stack / complete','Custom Stack saved. Git SHA '+detected.sha+'; detected '+detected.targets.length+' target(s). '+(unchanged?'Existing revision evidence and approval preserved. ':'Changed or unsaved revision; approval must be verified. ')+'No application scripts executed.');
+          await recordStackActivity(projectId,'Save Stack / repository ready','Custom Stack checkout saved. Git SHA '+detected.sha+'; detected '+detected.targets.length+' target(s). '+(unchanged?'Existing checkout preserved. ':'Changed or unsaved revision. ')+'Continuing to Install & Run; application verification is pending.');
           const process=developerGit.localLogs();
           detected.running=!!(process.running&&detected.targets.some(item=>
             path.resolve(checkout.root,item.relative)===path.resolve(process.cwd||'')));
           await refreshDashboard();
           if(activeProject?.id===projectId){
-            const status=!detected.sha?'Git initialized; existing files preserved. Review and commit project source before Install & Run or approval. For an empty project, select a catalog technology stack.':checkout.mode==='cloned'
-              ?'Custom Stack saved. The project repository folder was created or verified empty and the configured GitHub repository cloned at '+checkout.root+'.'
-              :checkout.mode==='pulled'
-               ?'Custom Stack saved. Missing source files restored through a verified fast-forward of the configured GitHub repository at '+checkout.root+'.'
-               :checkout.mode==='initialized'?'Custom Stack saved. Git repository initialized or origin configured; existing files and commits preserved.'
-               :checkout.mode==='local-origin-mismatch'?'Custom Stack saved. Local source and Git origin preserved. Remote operations require matching GitHub settings.'
-               :switching?'Custom Stack saved on '+(detected.branch||'the current detached HEAD')+'. Checkout preserved and previous stack approval cleared.'
-               :'Custom Stack saved. Existing verified checkout preserved at '+checkout.root+'. '+(unchanged?'Existing approval and validation preserved. ':'')+'Use Pull Repository to update its code.';
-            await dashboard?.webview.postMessage({type:'architectStackState',value:{message:status}});
             await dashboard?.webview.postMessage({type:'architectCustomScanResult',projectId,value:detected});
+            await dashboard?.webview.postMessage({type:'architectStackState',projectId,value:{customRunRequired:true,customSha:detected.sha||'',message:'Custom Stack checkout ready. Preparing repository and output applications…'}});
           }
           break;
         }
