@@ -6,6 +6,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const diagnostic = require('./stack-process-diagnostics');
+const projectCommand = require('./developer-test-runner');
 const {nodeExecutable,npmCommand,mavenCommand} = require('./platform-process');
 const run = promisify(execFile);
 const {gitFailure}=require('./github-credential-validator');
@@ -357,7 +358,7 @@ function approvedCommand(target, operation) {
         return mavenCommand(operation === 'test' ? ['test'] : operation === 'build' ? ['package'] : ['spring-boot:run']);
     throw Error('Unsupported project runtime.');
 }
-async function executeLocal(root, { relative = '', operation = 'test', onDiagnostic = async()=>{} } = {}) {
+async function executeLocal(root, { relative = '', operation = 'test', phase = '', onDiagnostic = async()=>{}, onProgress = async()=>{} } = {}) {
     if(isPocPath(relative))throw Error('POC targets are excluded from application tests and builds.');
     const info = await inspectScripts(root), target = info.targets.find(t => t.relative === relative);
     if (!target)
@@ -367,17 +368,13 @@ async function executeLocal(root, { relative = '', operation = 'test', onDiagnos
     const cwd = path.join(info.repo.root, target.relative);
     const cmd = approvedCommand(target, operation);
     const at = new Date().toISOString(), head = info.repo.sha;
-    try {
-        const { stdout, stderr } = await run(cmd.bin, cmd.args, { cwd, timeout: 120000, maxBuffer: 4 * 1024 * 1024, windowsHide: true, shell: false,env:{...process.env} });
-        const details=diagnostic.capture({stage:operation,bin:cmd.bin,args:cmd.args,cwd,stdout,stderr,exitCode:0});
-        await onDiagnostic(details);
-        return { passed: true, operation, head, at, logs: (stdout + '\n' + stderr).slice(-20000), diagnosticLogs:details, relative };
-    }
-    catch (e) {
-        const details=diagnostic.capture({stage:operation,bin:cmd.bin,args:cmd.args,cwd,stdout:e.stdout,stderr:e.stderr,error:e});
-        await onDiagnostic(details);
-        return { passed: false, operation, head, at, logs: ((e.stdout || '') + '\n' + (e.stderr || '') + '\n' + e.message).slice(-96000), diagnosticLogs:details, relative };
-    }
+    const result=await projectCommand.runCommand(cmd.bin,cmd.args,{cwd,operation,phase,onProgress});
+    const {stdout,stderr,error,passed,exitCode,signal,failureCode,durationMs,timeoutMs}=result;
+    const command=diagnostic.commandLine(cmd.bin,cmd.args);
+    const metadata='Failure classification: '+(failureCode||'none')+'\nDuration: '+durationMs+' ms\nTimeout: '+timeoutMs+' ms\n';
+    const details=metadata+diagnostic.capture({stage:operation,bin:cmd.bin,args:cmd.args,cwd,stdout,stderr,exitCode:exitCode??undefined,signal:signal||'',error});
+    await onDiagnostic(details);
+    return {passed,operation,head,at,logs:(String(stdout||'')+'\n'+String(stderr||'')+(error?'\n'+error.message:'')+'\n'+metadata).slice(passed?-20000:-96000),diagnosticLogs:details,relative,command,cwd,exitCode,signal,failureCode,durationMs,timeoutMs};
 }
 // Legacy scaffolds pin the Vite/Angular API proxy to 3001. Set a runtime-only
 // proxy overlay instead of editing approved/committed source or stopping the port

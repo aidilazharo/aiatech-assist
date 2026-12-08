@@ -53,6 +53,10 @@ function evidenceRows(record,live){
   `#${i+1}  ${line(row.at,70)}  ${line(row.phase,45)}  ${line(row.operation,70)}  ${line(row.target,150)}  ${row.redVerified&&!row.passed?'EXPECTED RED':row.passed?'PASS':'FAIL'}`,
   row.exitCode!==undefined?`exit code: ${line(row.exitCode,30)}`:'',
   row.command?`command: ${line(row.command,240)}`:'',
+  row.cwd?`working directory: ${line(row.cwd,400)}`:'',
+  row.failureCode?`classification: ${line(row.failureCode,70)}`:'',
+  row.signal?`signal: ${line(row.signal,30)}`:'',
+  Number.isFinite(row.durationMs)?`duration: ${row.durationMs} ms; limit: ${row.timeoutMs??'unknown'} ms`:'',
   row.failureDetails?`failure: ${body(row.failureDetails,3500)}`:'',
   row.logs?`stdout/stderr excerpt (last 6000 chars):\n${body(row.logs,6000)}`:'No test output recorded.'
  ].filter(Boolean).join('\n')).join('\n\n');

@@ -485,9 +485,10 @@ async function runTests(worktree,original,onUpdate,checkStopped,phase){
  const evidence=[];
  for(const target of inspected.targets){
   checkStopped();await onUpdate(phase,`${phase.toUpperCase()}: running ${target.relative||'application'} tests…`);
-  const result=await git.executeLocal(worktree,{relative:target.relative,operation:'test'});
+  const result=await git.executeLocal(worktree,{relative:target.relative,operation:'test',phase,onProgress:message=>onUpdate(phase,`${target.relative||'application'}: ${message}`)});
+  checkStopped();
   const runnerLogs=String(result.logs||'');
-  evidence.push({phase:phase.toUpperCase(),target:target.relative,operation:'test',passed:result.passed,logs:runnerLogs.slice(-12000),failureDetails:result.passed?'':extractGreenFailureDetails(runnerLogs,7000),at:result.at});
+  evidence.push({phase:phase.toUpperCase(),target:target.relative,operation:'test',passed:result.passed,logs:runnerLogs.slice(-12000),failureDetails:result.passed?'':extractGreenFailureDetails(runnerLogs,7000),at:result.at,command:result.command,cwd:result.cwd,exitCode:result.exitCode,signal:result.signal,failureCode:result.failureCode,durationMs:result.durationMs,timeoutMs:result.timeoutMs});
  }
  return evidence;
 }
@@ -497,7 +498,8 @@ function verifyBaseline(evidence){
  const failed=evidence.filter(x=>!x.passed);
  if(failed.length){
   const targets=failed.map(row=>String(row.target||'application').replace(/[^A-Za-z0-9_./ -]/g,'?').slice(0,100));
-  throw Object.assign(Error('TDD baseline tests failed before generating RED tests. Failed target(s): '+targets.slice(0,5).join(', ')+'. Fix the approved stack baseline first. Test evidence is retained in the development record.'),{code:'ATGV_BASELINE_FAILED'});
+  const timing=failed.slice(0,5).map((row,i)=>row.failureCode==='TEST_TIMEOUT'?targets[i]+' timed out after '+Math.round((row.timeoutMs||0)/1000)+' seconds (TEST_TIMEOUT)':row.failureCode&&row.failureCode!=='TEST_FAILED'?targets[i]+' '+row.failureCode:'').filter(Boolean);
+  throw Object.assign(Error('TDD baseline tests failed before generating RED tests. Failed target(s): '+targets.slice(0,5).join(', ')+'. '+(timing.length?timing.join('; ')+'. Review test-runner diagnostics and retry after resolving the execution failure. ':'Fix the approved stack baseline first. ')+'Test evidence is retained in the development record.'),{code:'ATGV_BASELINE_FAILED'});
  }
  return true;
 }
@@ -657,8 +659,9 @@ function greenRecoveryPrompt(args){
 }
 function redInfrastructureFailure(evidence){return (evidence||[]).some(x=>{
   if(x.passed)return false;
+  if(x.failureCode&&x.failureCode!=='TEST_FAILED')return true;
   const logs=String(x.logs||'');
-  if(INFRA_FAILURE.test(logs))return true;
+  if(INFRA_FAILURE.test(logs)||/Failure classification: (?:TEST_TIMEOUT|PROCESS_OUTPUT_LIMIT|PROCESS_TERMINATED|PROCESS_START_FAILED)/i.test(logs))return true;
   // Vite may issue a nonfatal pre-bundling warning while the test genuinely
   // reaches its assertion. Never reject that valid RED solely for the warning.
   return /Failed to run dependency scan/i.test(logs)&&!/(?:AssertionError|ERR_ASSERTION|\bexpected\s*[:=]|\bactual\s*[:=]|\boperator\s*[:=])/i.test(logs);

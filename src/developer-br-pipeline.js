@@ -237,8 +237,9 @@ async function runChecks(worktree,original,onUpdate,checkStopped){
   if(!['test','build'].every(op=>target.scripts.includes(op)))throw Error('Missing test/build scripts for '+(target.relative||'root'));
   for(const operation of ['test','build']){
    checkStopped();await onUpdate(operation==='test'?'tests':'build',`Running ${operation} for ${target.relative||'application'}…`);
-   const result=await developerGit.executeLocal(worktree,{relative:target.relative,operation});
-   evidence.push({target:target.relative,operation,passed:result.passed,logs:String(result.logs||'').slice(-7500),at:result.at});
+   const result=await developerGit.executeLocal(worktree,{relative:target.relative,operation,phase:operation==='test'?'regression':'build',onProgress:message=>onUpdate(operation==='test'?'tests':'build',`${target.relative||'application'}: ${message}`)});
+   checkStopped();
+   evidence.push({target:target.relative,operation,passed:result.passed,logs:String(result.logs||'').slice(-7500),at:result.at,command:result.command,cwd:result.cwd,exitCode:result.exitCode,signal:result.signal,failureCode:result.failureCode,durationMs:result.durationMs,timeoutMs:result.timeoutMs});
    if(!result.passed)return {passed:false,evidence};
   }
  }
