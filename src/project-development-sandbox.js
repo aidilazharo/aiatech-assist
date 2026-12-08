@@ -33,10 +33,12 @@ async function verifiedOutputDirectory(root,app){
  if(!samePath(real,expected))throw Error('Unsafe output application folder: resolved outside the expected project output path.');
  return real;
 }
-async function verifyCheckout(root,app,repo,approval){
+async function verifyCheckout(root,app,repo,approval,baseSha=approval.sha){
  const real=await verifiedOutputDirectory(root,app);
+ if(!/^[a-f0-9]{40}$/.test(baseSha))throw Error('Invalid output baseline SHA.');
+ await git(repo.root,'merge-base','--is-ancestor',approval.sha,baseSha);
  const actual=await developer.repository(real);
- if(!samePath(actual.root,real)||actual.sha!==approval.sha||actual.branch||!samePath(await commonGitDirectory(real),await commonGitDirectory(repo.root)))throw Error('Output application is not the pinned detached project checkout.');
+ if(!samePath(actual.root,real)||actual.sha!==baseSha||actual.branch||!samePath(await commonGitDirectory(real),await commonGitDirectory(repo.root)))throw Error('Output application is not the pinned detached project checkout.');
  return real;
 }
 async function write(root,file,data){
@@ -134,7 +136,19 @@ async function prepare(root,repository,approval){
    saved=JSON.parse(await fs.readFile(metadata,'utf8'));
    if(saved.schema!==1||saved.sha!==approval.sha||!samePath(saved.repository,repo.root))throw Error('Output contains development based on a different stack. Preserve it and review migration before continuing.');
   }
-  await verifyCheckout(root,app,repo,approval);
+  // A journaled fast-forward may be interrupted before or after checkout.
+  // Recover only the exact previous or intended descendant SHA.
+  if(saved?.pendingBaseSha){
+   const previous=saved.baseSha||approval.sha,pending=saved.pendingBaseSha;
+   if(![previous,pending].every(v=>/^[a-f0-9]{40}$/.test(v)))throw Error('Invalid output synchronization journal.');
+   await git(repo.root,'merge-base','--is-ancestor',approval.sha,previous);
+   await git(repo.root,'merge-base','--is-ancestor',previous,pending);
+   const actual=await git(app,'rev-parse','HEAD');
+   if(actual!==previous&&actual!==pending)throw Error('Interrupted output synchronization requires manual reconciliation. Existing source preserved.');
+   await verifyCheckout(root,app,repo,approval,actual);
+   saved={...saved,baseSha:actual,pendingBaseSha:null};await write(root,metadata,saved);
+  }
+  await verifyCheckout(root,app,repo,approval,saved?.baseSha||approval.sha);
   // A crash between worktree creation and baseline persistence is recoverable
   // only after verifying the exact detached commit and shared Git directory.
   if(!saved){saved=newBaseline();await write(root,metadata,saved);}
@@ -144,8 +158,48 @@ async function prepare(root,repository,approval){
   await verifyCheckout(root,app,repo,approval);
   saved=newBaseline();await write(root,metadata,saved);
  }
- if(!saved.runtimeCopied&&await hydrateRuntime(repo,approval,app))await write(root,metadata,{...saved,runtimeCopied:true});
- return {worktree:app,branch:'',baseSha:approval.sha};
+ const baseSha=saved.baseSha||approval.sha;
+ if(!saved.runtimeCopied&&await hydrateRuntime(repo,{...approval,sha:baseSha},app))await write(root,metadata,{...saved,runtimeCopied:true});
+ return {worktree:app,branch:'',baseSha};
+}
+// Read the exact shared development ref without switching the Architect checkout.
+async function syncDevelopment(root,repository,approval,{owner,name,token,check=()=>{},onProgress=async()=>{}}={}){
+ const repo=await developer.repository(repository);
+ const workspace=await prepare(root,repository,approval);check();
+ if(!repo.remote){await onProgress('Local-only repository: no shared development branch to synchronize.');return {...workspace,status:'local-only'};}
+ const origin=await git(repo.root,'remote','get-url','--all','origin');
+ if(origin.includes('\n')||!developer.matchesGithubRepo(origin,owner,name))throw Error('Project GitHub origin differs from configured repository; synchronization blocked.');
+ await onProgress('Fetching the latest project development branch…');check();
+ const remoteRef='refs/heads/development',trackingRef='refs/remotes/origin/development';
+ let remote='origin',network=async(...args)=>git(repo.root,...args);
+ if(token){
+  const auth=require('./github-handoff-auth');
+  remote=auth.identity(owner,name);
+  if(await git(repo.root,'ls-remote','--get-url',remote)!==remote)throw Error('Git URL rewrite differs from configured GitHub repository. No credentials sent.');
+  const env=auth.authEnvironment(remote,token);
+  const execute=require('node:util').promisify(require('node:child_process').execFile);
+  network=async(...args)=>{
+   const result=await execute('git',args,{cwd:repo.root,env,windowsHide:true,timeout:90000,maxBuffer:1024*1024});
+   return String(result.stdout||'').trim();
+  };
+ }
+ let remoteSha;
+ try{
+  await network('fetch','--no-tags','--no-recurse-submodules','--no-write-fetch-head',remote,remoteRef+':'+trackingRef);
+  remoteSha=await git(repo.root,'rev-parse','--verify',trackingRef);
+  const verified=await network('ls-remote','--heads',remote,remoteRef);
+  if(verified!==remoteSha+'\t'+remoteRef)throw Error('Remote changed during fetch.');
+ }catch{throw Error('Unable to verify the latest origin/development branch. Check GitHub access and ensure the development branch exists. No fallback to main or stale cache.');}
+ check();
+ const metadata=path.join(await fs.realpath(root),'artifacts','output','baseline.json');
+ await checkPath(root,metadata);
+ let saved=JSON.parse(await fs.readFile(metadata,'utf8'));
+ if(saved.sha!==approval.sha||(saved.baseSha||saved.sha)!==workspace.baseSha||saved.pendingBaseSha)throw Error('Output baseline changed during synchronization. Retry after reconciling the local workspace.');
+ const result=await require('./project-development-sync').advance({app:workspace.worktree,git,approvedSha:approval.sha,baseSha:workspace.baseSha,remoteSha,check,record:async patch=>{
+  saved={...saved,...patch};await write(root,metadata,saved);
+ }});
+ await onProgress('Development branch synchronized · '+result.baseSha.slice(0,12)+(result.status==='advanced'?' · output updated':' · existing output retained'));
+ return {...workspace,...result};
 }
 // Explicit SA recovery only: remove failed application from its active path,
 // preserving the entire worktree and associated output evidence in a backup.
@@ -177,8 +231,8 @@ async function rebuildPrototype(root,repository,approval,{check=()=>{},onProgres
 // Recover only absent files from the exact approved revision and its local
 // runtime. Never reset, copy Git metadata or replace existing development files.
 async function recoverMissingStackFiles(root,repository,approval,{check=()=>{}}={}){
- const {worktree:app}=await prepare(root,repository,approval);
- const listing=(await git(app,'ls-tree','-r','-z',approval.sha)).split('\0').filter(Boolean);
+ const {worktree:app,baseSha}=await prepare(root,repository,approval);
+ const listing=(await git(app,'ls-tree','-r','-z',baseSha)).split('\0').filter(Boolean);
  const missing=[];
  for(const entry of listing){
   check();
@@ -197,10 +251,10 @@ async function recoverMissingStackFiles(root,repository,approval,{check=()=>{}}=
    const file=path.join(app,...name.split('/'));
    await checkPath(app,file);if(!await stat(file))batch.push(':(literal)'+name);
   }
-  if(batch.length){await git(app,'restore','--source='+approval.sha,'--worktree','--',...batch);restored+=batch.length;}
+  if(batch.length){await git(app,'restore','--source='+baseSha,'--worktree','--',...batch);restored+=batch.length;}
  }
  check();
- const runtime=await hydrateRuntime(await developer.repository(repository),approval,app);
+ const runtime=await hydrateRuntime(await developer.repository(repository),{...approval,sha:baseSha},app);
  check();return {restored,runtime};
 }
 // Startup smoke check, followed by one bounded missing-file repair and retry.
@@ -264,7 +318,7 @@ async function releaseIfComplete({root,repository,approval,requirements,owner,na
  const progressFile=path.join(root,'artifacts','output','progress.json');await checkPath(root,progressFile);
  const progress=await fs.readFile(progressFile,'utf8').then(JSON.parse,e=>e.code==='ENOENT'?null:Promise.reject(e));
  if(!requirements.length||!requirements.every(br=>br.approvedRevision&&progress?.requirements?.[br.id]?.revision===br.approvedRevision&&progress.requirements[br.id].stackSha===approval.sha&&progress.requirements[br.id].status==='verified-local'))return {status:'waiting'};
- const {worktree:app}=await prepare(root,repository,approval);check();
+ const {worktree:app,baseSha}=await prepare(root,repository,approval);check();
  const releaseFile=path.join(root,'artifacts','output','release.json');await checkPath(root,releaseFile);
  const previous=await fs.readFile(releaseFile,'utf8').then(JSON.parse,e=>e.code==='ENOENT'?null:Promise.reject(e));
  const inputDigest=crypto.createHash('sha256').update(JSON.stringify(requirements.map(br=>[br.id,br.approvedRevision,progress.requirements[br.id].completedAt]).sort())).digest('hex');
@@ -284,8 +338,8 @@ async function releaseIfComplete({root,repository,approval,requirements,owner,na
  let state={schema:1,branch,worktree:target,stackSha:approval.sha,inputDigest,status:'preparing',at:new Date().toISOString()};
  await write(root,file,state);
  try{
-  await onProgress('Creating local release branch from the approved stack.');
-  await git(repo.root,'worktree','add','--quiet','-b',branch,target,approval.sha);
+  await onProgress('Creating local release branch from the synchronized output baseline.');
+  await git(repo.root,'worktree','add','--quiet','-b',branch,target,baseSha);
   await copyRelease(root,app,target);check();
   const excluded=(await git(target,'ls-files','-z')).split('\0').filter(name=>name&&!isPocPath(name)&&!releaseSource(name));
   // Baseline tracked runtime and credential paths must not be included in release output.
@@ -305,4 +359,4 @@ async function releaseIfComplete({root,repository,approval,requirements,owner,na
   return state;
  }catch(error){await write(root,file,{...state,status:'failed-or-reconcile',error:String(error.message||error).slice(0,1000)}).catch(()=>{});throw error;}
 }
-module.exports={appPath,samePath,prepare,rebuildPrototype,copyStackRuntime,recoverMissingStackFiles,auditApplication,assertOutput,releaseSource,recordCompletion,releaseIfComplete};
+module.exports={appPath,samePath,prepare,syncDevelopment,rebuildPrototype,copyStackRuntime,recoverMissingStackFiles,auditApplication,assertOutput,releaseSource,recordCompletion,releaseIfComplete};

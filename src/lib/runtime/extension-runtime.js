@@ -7402,9 +7402,13 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
    if(atgvJobHash(current)!==approvedHandoffDigest)throw Error('Approved UI/UX handoff changed during generation. Restart Preview Draft.');
   };
   await progress('analyze','Preparing persistent project artifacts/output/application from the approved technology stack.');
-  const workspace=await sandbox.prepare(outputRoot,repoRoot,approval);
-  run.worktree=workspace.worktree;run.branch=workspace.branch;run.originalBaseSha=previewBase;
+  let workspace=await sandbox.prepare(outputRoot,repoRoot,approval);
+  run.worktree=workspace.worktree;run.branch=workspace.branch;
   const old=developerGit.localLogs();if(old.running&&developerBRServer.insideWorktree(run.worktree,old.cwd))await developerGit.stopLocal();
+  if(preDevelopment){
+   workspace=await sandbox.syncDevelopment(outputRoot,repoRoot,approval,{owner:config.get('github.owner'),name:config.get('github.repo'),token:await getGithubToken(project),check,onProgress:message=>progress('analyze',message)});
+  }
+  run.baseSha=workspace.baseSha;run.originalBaseSha=workspace.baseSha;
   const stopOutput=async()=>{const state=developerGit.localLogs();if(state.running&&developerBRServer.insideWorktree(run.worktree,state.cwd))await developerGit.stopLocal();};
   const auditOutput=async(auditOnly)=>{
    const auditRun=auditOnly?{...run,initial:true,files:[]}:run;
@@ -7421,7 +7425,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
    });
   };
   await sandbox.recordCompletion(outputRoot,br,{approvalSha:approval.sha},'in-progress');
-  if(preDevelopment&&rerun)await progress('analyze','Rerun: using the latest application source in output, without resetting or creating a branch.');
+  if(preDevelopment&&rerun)await progress('analyze','Rerun: using the synchronized application source in output, without resetting or creating a branch.');
   await progress('analyze','Using shared local output; existing source is preserved and no development branch is created.',{worktree:run.worktree,branch:run.branch});
   const target=await activeAiTarget('software-developer');
   const previewModelRecovery=require('../../developer-model-recovery');
@@ -7483,7 +7487,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   designSystemGuide=nativeDesignGuide+'\n'+designSystemGuide;
   await progress('plan',fallback?'AI-generated design fallback: using the BR, existing application and available references. No tests or builds will run.':`Preview Draft: loaded ${design.count} approved UI/UX handoff(s), ${design.screens} screen(s) and ${design.framework||'the approved design system'}. No tests or builds will run.`,{designHandoff:design.revisions,designFramework:design.framework,previewOnly:true});
   const previewCheckpointKey='developer.previewCheckpoint.'+projectId+'.'+brId;
-  const previewIdentity=atgvJobHash({projectId,brId,revision:br.approvedRevision,approvalSha:approval.sha,account:self?.accountId,repository:run.repositorySource,design:designSource.fingerprint,publication,initial,preDevelopment,worktree:run.worktree,preDevelopmentIntegrationVersion:preDevelopment?7:undefined});
+  const previewIdentity=atgvJobHash({projectId,brId,revision:br.approvedRevision,approvalSha:approval.sha,account:self?.accountId,repository:run.repositorySource,design:designSource.fingerprint,publication,initial,preDevelopment,worktree:run.worktree,outputBaseSha:run.baseSha===approval.sha?undefined:run.baseSha,preDevelopmentIntegrationVersion:preDevelopment?7:undefined});
   const savedPreview=context.workspaceState.get(previewCheckpointKey);
   const resumePreview=savedPreview?.identity===previewIdentity&&savedPreview.result?.brFrontendReady!==false&&(!rerun||savedPreview.status!=='complete');
   if(resumePreview){
@@ -7758,7 +7762,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  const priorCompleted=await developerTdd.lastCompletedRecord(recoveryBase,projectId,brId,br.approvedRevision);
  const repositoryReference=await committedRoleRepository(projectId,'software-developer');
  if(path.resolve(repositoryReference.root)!==path.resolve(repoRoot))throw Error('Project repository changed before development.');
- let nextBaseSha=approval.sha;
+ let nextBaseSha=(await sandbox.prepare(aiRoot(),repoRoot,approval)).baseSha;
  let failedCriterionIndex=require('../../developer-checkpoint-recovery').resumeIndex(storedTdd?.criteria);
  const hasFailedRecord=!!storedTdd&&storedTdd.status!=='complete'&&(failedCriterionIndex>=0||storedTdd.setupComplete===true);
  const resumeRequested=!restartFresh&&hasFailedRecord&&storedTdd?.checkpoint&&storedTdd.approvalSha===approval.sha&&storedTdd.revision===br.approvedRevision&&(!storedTdd.accountId||storedTdd.accountId===ownerSelf?.accountId)&&storedTdd.repositorySource?.sha===repositoryReference.sha;
@@ -7771,7 +7775,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  if(fromInitial&&!resumeRequested&&(!initialDraft?.initial||initialDraft.status!=='untested-preview'||initialDraft.revision!==br.approvedRevision||initialDraft.approvalSha!==approval.sha||(initialDraft.originalBaseSha||initialDraft.baseSha)!==nextBaseSha||initialDraft.repositorySource?.sha!==repositoryReference.sha))throw Error('Initial development is absent, not runtime-verified or stale. Recreate it for the current BR and repository.');
  if(initialDraft){
   await sandbox.assertOutput(aiRoot(),initialDraft.worktree,repoRoot,approval);
-  if(initialDraft.baseSha!==approval.sha||initialDraft.branch)throw Error('Initial output baseline changed.');
+  if(initialDraft.baseSha!==nextBaseSha||initialDraft.branch)throw Error('Initial output baseline changed.');
   await developerTdd.verifyCheckpoint(initialDraft.worktree,initialDraft.checkpoint);
  }
  // A completed run may still have its local server active: stop only the matching process.
