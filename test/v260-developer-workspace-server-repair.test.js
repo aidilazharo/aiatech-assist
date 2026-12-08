@@ -16,7 +16,7 @@ test('Developer title is hidden only for Developer role and toolbar tabs are com
   const label=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
   assert.match(screen,new RegExp('title="'+label+'" aria-label="'+label+'"'));
  }
- assert.match(screen,/id="developerBrStart"[^>]*>▶ Initial Development/);
+ assert.match(screen,/id="developerBrStart"[^>]*>Pre-Development/);
  assert.doesNotMatch(screen,/Generate, Test &amp; Run/);
 });
 test('Jira delivery review is not a visible accordion and requires explicit review modal confirmation',()=>{
@@ -30,11 +30,8 @@ test('Jira delivery review is not a visible accordion and requires explicit revi
 test('Development action changes from initial implementation to runtime, TDD, repair and delivery verification',()=>{
  assert.match(ui,/processing\?'■ Stop Development'/);
  assert.match(ui,/developerBrDone\?'Verify Delivery'/);
- assert.match(ui,/developerBrStage==='needs-attention'\?'↻ Fix Failed Tests'/);
- assert.match(ui,/fullReady\?'▶ Start Full Development'/);
- assert.match(ui,/developerBrServerRunning\?'▶ Start Full Development'/);
- assert.match(ui,/developerBrStage==='failed'\?'↻ Fix Runtime Issues':'▶ Run Application'/);
- assert.match(ui,/const fromInitial=fullReady\|\|developerBrInitial&&developerBrInitialReady&&developerBrServerRunning;/);
+ assert.match(ui,/action==='pre'\?'Pre-Development':action==='initial'\?'Initial Development':'Full Develop'/);
+ assert.match(ui,/const fromInitial=fullReady&&action==='full'/);
  assert.match(ui,/send\('developerBrPreviewDraft',\{brId:developerBrSelected,initial:true\}\)/);
  assert.match(ui,/function stopDeveloperBr\(\)/);
  assert.match(ui,/if\(developerBrBusy\)\{stopDeveloperBr\(\);return;\}/);

@@ -6,8 +6,8 @@ const path=require('node:path');
 const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
 const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
 test('reviewed preview exposes Full Development and passes fromInitial explicitly',()=>{
- assert.match(ui,/fullReady\?'▶ Start Full Development'/);
- assert.match(ui,/const fromInitial=fullReady\|\|/);
+ assert.match(ui,/action==='initial'\?'Initial Development':'Full Develop'/);
+ assert.match(ui,/const fromInitial=fullReady&&action==='full'/);
  assert.match(ui,/send\('developerBrRun',\{brId:developerBrSelected,fromInitial\}\)/);
  const flow=host.slice(host.indexOf('async function runDeveloperBrAutomation('),host.indexOf('async function runDeveloperDeliveryChecks('));
  assert.match(flow,/resumeRequested=!restartFresh/);

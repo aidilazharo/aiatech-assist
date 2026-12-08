@@ -4619,21 +4619,14 @@ function renderDeveloperBrStages(){
  const initialMode=typeof developerBrInitial!=='undefined'&&developerBrInitial;
  const initialReady=typeof developerBrInitialReady!=='undefined'&&developerBrInitialReady;
  const fullReady=developerBrPreviewOnly&&initialReady&&typeof developerBrPreviewVerified!=='undefined'&&developerBrPreviewVerified;
- start.textContent=developerBrStopping?'Stopping Development…':processing?'■ Stop Development':developerBrDone?'Verify Delivery':developerBrStage==='needs-attention'?'↻ Fix Failed Tests':fullReady?'▶ Start Full Development':initialMode&&initialReady?(developerBrServerRunning?'▶ Start Full Development':developerBrStage==='failed'?'↻ Fix Runtime Issues':'▶ Run Application'):developerBrPreviewOnly&&developerBrDraftReady?'▶ Start Full Development':developerBrCanRetry&&developerBrStage==='server-stopped'?'▶ Run Application':developerBrPreviewOnly?'↻ Initial Development':developerBrStage==='failed'||developerBrStage==='stopped'?'↻ Resume Development':'▶ Initial Development';
+ const action=developerNextStage();
+ start.textContent=developerBrStopping?'Stopping Development…':processing?'■ Stop Development':developerBrDone?'Verify Delivery':action==='pre'?'Pre-Development':action==='initial'?'Initial Development':'Full Develop';
  const scopeRoot=roleJiraItems.find(item=>item.brRoot&&item.brId===developerBrSelected),scopeTasks=roleTaskScope(scopeRoot,'software-developer',roleJiraItems);
  const ownsScope=roleJiraLoaded&&!roleJiraIncomplete&&roleJiraProject===activeId&&roleJiraRole==='software-developer'&&!!scopeRoot?.roleScopes?.['software-developer']?.count&&scopeTasks.length===scopeRoot.roleScopes['software-developer'].count&&scopeTasks.every(roleBrReservable)&&(scopeTasks.some(roleBrReady)||developerBrDone||fullReady);
  const partial=developerPartialScope();
  if(partial&&!processing&&!developerBrDone)start.textContent='▶ Start Ready Development';
  start.disabled=!developerBrSelected||developerBrStopping||developerBrAssignmentBusy||developerPartialPending||developerAiBusy||(!processing&&(developerBrServerBusy||!ownsScope));
- const pre=typeof document!=='undefined'?document.getElementById('developerBrPreDevelopment'):null;
- if(pre){
-  const attempted=typeof developerBrPreAttempted!=='undefined'&&developerBrPreAttempted;
-  const rerun=attempted||developerBrPreviewOnly&&!!developerBrWorktree||developerBrDone;
-  const canOwn=!!scopeRoot?.roleScopes?.['software-developer']?.count&&scopeTasks.length===scopeRoot.roleScopes['software-developer'].count&&scopeTasks.every(roleBrReservable);
-  pre.textContent=developerBrBusy&&developerBrPreMode?'Pre-development…':rerun?'↻ Rerun Pre-development':'Pre-development';
-  pre.title=rerun?'Regenerate selected BR from current output; automatically restart its local preview. No TDD or build.':'Generate untested frontend/backend in shared output and open the preview.';
-  pre.disabled=!developerBrSelected||developerBrBusy||developerBrServerBusy||developerBrStopping||developerBrAssignmentBusy||developerPartialPending||developerAiBusy||!roleJiraLoaded||roleJiraIncomplete||roleJiraProject!==activeId||roleJiraRole!=='software-developer'||!canOwn||!!partial;
- }
+ const pre=null; // Single stage-aware primary action.
  start.classList.toggle('is-stopping',developerBrStopping);
  start.classList.toggle('is-running',processing&&!developerBrStopping);
  start.title=processing?'Stop the current AI development process':!roleJiraLoaded||roleJiraProject!==activeId?'Refresh Jira tasks to verify Developer ownership.':!ownsScope?'Developer task ownership and mapping must be verified before starting.':(typeof developerBrRecovery!=='undefined'&&developerBrRecovery?.available)?'Resume from the failed criterion using persisted repair history and the currently selected AI model':developerBrDone?'Review required acceptance and delivery evidence':fullReady?'Continue the reviewed source in shared output with real TDD, tests, build and runtime verification':initialMode&&initialReady?'Run the initial application or begin full development after runtime readiness':'Start initial implementation without tests; delivery stays locked until TDD and verification';
@@ -4649,8 +4642,8 @@ function renderDeveloperBrStages(){
  const inDevelopment=developerBrBusy||developerBrServerRunning||developerBrServerBusy;
  const stop=$('developerBrStop');stop.disabled=!inDevelopment;stop.classList.toggle('hidden',true);
  $('developerBrOpenWorktree').disabled=developerBrBusy||!developerBrWorktree;
- $('developerBrOpenPreview').disabled=!developerBrServerRunning||!developerBrUrl;
- $('developerBrOpenPreview').classList.toggle('hidden',!developerBrServerRunning||!developerBrUrl);
+ $('developerBrOpenPreview').disabled=developerBrBusy||developerBrServerBusy||!developerBrSelected||!developerBrWorktree||!(developerBrServerRunning&&developerBrUrl||initialReady||developerBrCanRetry);
+ $('developerBrOpenPreview').classList.remove('hidden');
  $('developerBrRetryLocal').disabled=developerBrBusy||!developerBrCanRetry||!developerBrWorktree;
  const toggle=$('developerBrServerToggle');
  toggle.textContent=developerBrServerRunning?'■ Stop Server':developerBrServerBusy||developerBrBusy&&developerBrStage==='local'?'Starting Server…':'▶ Start Server';
@@ -4663,6 +4656,13 @@ function renderDeveloperBrStages(){
  // Assignment actions are rendered in Jira issue rows.
  $('developerBrJiraSelect').disabled=developerBrBusy||!matchingDeveloperBrTickets().length;
  syncBrDeliveryGate();
+}
+// Choose the next incomplete phase, including legacy in-progress TDD records.
+function developerNextStage(){
+ if(!developerBrPreviewOnly&&((typeof developerBrRecovery!=='undefined'&&developerBrRecovery?.available)||['needs-attention','failed','stopped','server-stopped'].includes(developerBrStage)))return 'full';
+ if(developerBrPreviewOnly&&typeof developerBrPreMode!=='undefined'&&developerBrPreMode)return typeof developerBrInitialReady!=='undefined'&&developerBrInitialReady&&typeof developerBrPreviewVerified!=='undefined'&&developerBrPreviewVerified?'initial':'pre';
+ if(developerBrPreviewOnly&&typeof developerBrInitial!=='undefined'&&developerBrInitial)return typeof developerBrInitialReady!=='undefined'&&developerBrInitialReady&&typeof developerBrPreviewVerified!=='undefined'&&developerBrPreviewVerified?'full':'initial';
+ return 'pre';
 }
 let developerBrFailedAt='analyze';
 function windowDeveloperBrFailedAt(){return developerBrFailedAt;}
@@ -4860,22 +4860,21 @@ $('developerBrStart').addEventListener('click',()=>{
   if(developerPartialPending||developerAiBusy)return;
   developerPartialPending=true;developerPartialBr=developerBrSelected;developerPartialKey='';$('developerPartialWork').classList.remove('hidden');$('developerPartialOutput').classList.add('hidden');$('developerPartialStatus').textContent='Assigning the BR and locating the next verified ready task…';renderDeveloperBrStages();send('roleBrStart',{brId:developerBrSelected,roleId:'software-developer'});return;
  }
+ const action=developerNextStage();
  const fullReady=developerBrPreviewOnly&&developerBrInitial&&developerBrInitialReady&&developerBrPreviewVerified;
- if(!fullReady&&(developerBrInitial&&developerBrInitialReady&&!developerBrServerRunning||developerBrCanRetry&&!developerBrPreviewOnly&&developerBrStage==='server-stopped')){
-  developerBrBusy=true;developerBrServerBusy=true;developerBrStage='local';renderDeveloperBrStages();send('developerBrStartServer',{brId:developerBrSelected});return;
- }
- const fromInitial=fullReady||developerBrInitial&&developerBrInitialReady&&developerBrServerRunning;
- const tdd=fromInitial||developerBrPreviewOnly&&developerBrDraftReady||!developerBrPreviewOnly&&(['needs-attention','failed','stopped'].includes(developerBrStage)||developerBrRecovery?.available);
+ const fromInitial=fullReady&&action==='full';
+ const rerun=developerBrPreAttempted&&action==='pre';
  resetDeveloperBr('analyze');developerBrBusy=true;developerBrStage='analyze';
- if(tdd){startDeveloperRecoverySession();$('developerBrStatus').textContent=fromInitial?'Starting Full Development from the reviewed output; running real TDD and validation…':'Resuming Full Development with real TDD…';renderDeveloperBrStages();send('developerBrRun',{brId:developerBrSelected,fromInitial});}
- else{developerBrInitial=true;developerBrPreviewOnly=true;$('developerBrStatus').textContent='Implementing initial development without tests or production build…';renderDeveloperBrStages();send('developerBrPreviewDraft',{brId:developerBrSelected,initial:true});}
-});
-$('developerBrPreDevelopment').addEventListener('click',()=>{
- if($('developerBrPreDevelopment').disabled||!developerBrSelected)return;
- const rerun=developerBrPreAttempted||developerBrPreviewOnly&&!!developerBrWorktree||developerBrDone;
- resetDeveloperBr('analyze');developerBrBusy=true;developerBrStage='analyze';developerBrInitial=true;developerBrPreviewOnly=true;developerBrPreMode=true;developerBrPreAttempted=true;
- $('developerBrStatus').textContent=rerun?'Rerunning Pre-development using existing output; stopping its preview and skipping TDD.':'Generating frontend and backend from approved UI/UX output; TDD stages will be skipped.';
- renderDeveloperBrStages();send('developerBrPreviewDraft',{brId:developerBrSelected,initial:true,preDevelopment:true,rerun});
+ if(action==='full'){
+  startDeveloperRecoverySession();
+  $('developerBrStatus').textContent=fromInitial?'Starting Full Development from the reviewed output; running real TDD and validation…':'Resuming Full Development with real TDD…';
+  renderDeveloperBrStages();send('developerBrRun',{brId:developerBrSelected,fromInitial});return;
+ }
+ developerBrInitial=true;developerBrPreviewOnly=true;developerBrPreMode=action==='pre';developerBrPreAttempted=developerBrPreMode;
+ $('developerBrStatus').textContent=action==='pre'?'Generating frontend and backend from approved UI/UX output; TDD stages will be skipped.':'Implementing initial development from the Pre-development output without tests or production build…';
+ renderDeveloperBrStages();
+ if(action==='pre')send('developerBrPreviewDraft',{brId:developerBrSelected,initial:true,preDevelopment:true,rerun});
+ else send('developerBrPreviewDraft',{brId:developerBrSelected,initial:true});
 });
 $('developerBrStop').addEventListener('click',stopDeveloperBr);
 $('developerBrServerToggle').addEventListener('click',()=>{
@@ -4887,7 +4886,13 @@ $('developerBrServerToggle').addEventListener('click',()=>{
  send('developerBrStartServer',{brId:developerBrSelected});
 });
 $('developerBrOpenWorktree').addEventListener('click',()=>send('developerBrOpenWorktree'));
-$('developerBrOpenPreview').addEventListener('click',()=>send('developerBrOpenPreview',{brId:developerBrSelected}));
+$('developerBrOpenPreview').addEventListener('click',()=>{
+ if($('developerBrOpenPreview').disabled||!developerBrSelected)return;
+ if(developerBrServerRunning&&developerBrUrl){send('developerBrOpenPreview',{brId:developerBrSelected,mockOnly:true});return;}
+ developerBrServerBusy=true;developerBrBusy=true;developerBrStage='local';
+ $('developerBrStatus').textContent='Starting development application with mock API…';renderDeveloperBrStages();
+ send('developerBrStartServer',{brId:developerBrSelected,mockOnly:true});
+});
 $('developerBrRetryLocal').addEventListener('click',()=>{if(developerBrBusy||!developerBrCanRetry)return;developerBrBusy=true;developerBrDone=false;developerBrUrl='';developerBrStage='local';$('developerBrStatus').textContent='Restarting server from the previously tested generated BR worktree…';renderDeveloperBrStages();send('developerBrRetryLocal',{brId:developerBrSelected});});
 for(const button of document.querySelectorAll('[data-developer-br-tab]'))button.addEventListener('click',()=>{developerBrTab=button.dataset.developerBrTab;if(developerBrTab==='server')send('developerBrLogs',{brId:developerBrSelected});renderDeveloperBrOutput();});
 for(const button of document.querySelectorAll('[data-developer-br-group]'))button.addEventListener('click',()=>{const group=button.dataset.developerBrGroup;developerBrTab=developerBrGroupSelection[group]||developerBrGroupDefault[group];if(developerBrTab==='server')send('developerBrLogs',{brId:developerBrSelected});renderDeveloperBrOutput();});

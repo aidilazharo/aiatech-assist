@@ -43,7 +43,7 @@ test('server control launches only matching tested, checkpointed initial or perm
  assert.match(body,/type:'developerBrBrowserOpened'/);
  assert.match(host,/case 'developerBrStop'/);
  assert.match(host,/type:'developerBrLogState'.*previewUrl:verified\?prior\.previewUrl/);
- assert.match(client,/send\('developerBrStartServer',\{brId:developerBrSelected\}\)/);
+ assert.match(client,/send\('developerBrStartServer',\{brId:developerBrSelected,mockOnly:true\}\)/);
 });
 
 const start=client.indexOf('function renderDeveloperBrStages(){');

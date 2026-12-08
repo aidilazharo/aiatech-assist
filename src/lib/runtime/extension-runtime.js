@@ -7013,7 +7013,7 @@ async function launchOutputCustomMock(run,project,progress,check){
  const selected=scan.targets.find(t=>t.relative===project.techStackCustomPreview?.relative&&t.mockable)||scan.targets.find(t=>t.mockable);
  const existing=developerGit.localLogs();
  if(existing.running&&(developerBRServer.insideWorktree(project.techStackPrepared.root,existing.cwd)||developerBRServer.insideWorktree(run.worktree,existing.cwd)))await developerGit.stopLocal();
- const brMock=run.preDevelopment?require('../../br-mock-contract'):null;
+ const brMock=(run.preDevelopment||run.brMockContract)?require('../../br-mock-contract'):null;
  const brMockContract=brMock&&run.brMockContract?brMock.parse(run.brMockContract):null;
  let brMockStore='',mockIssue=run.preDevelopment&&!brMockContract?'BR mock contract unavailable.':'';
  if(brMockContract?.resources.length)try{brMockStore=await brMock.prepareStore(path.join(context.globalStorageUri.fsPath,'developer-br-mock'),run.brMockScope);}catch(error){check();mockIssue='BR mock SQLite storage unavailable.';}
@@ -7532,6 +7532,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   }
   if(reusablePre){
    run.files=[...new Set([...approvedUiFiles,...Object.keys(priorPre.checkpoint.files)])];run.checkpoint=priorPre.checkpoint;run.summary=priorPre.summary||'Reused reviewed Pre-development application source.';
+   run.brMockContract=priorPre.brMockContract;run.brMockScope=priorPre.brMockScope;run.brPreviewRoute=priorPre.brPreviewRoute;run.brFrontendReady=priorPre.brFrontendReady;
    run.designHandoff=design.revisions;run.designFramework=design.framework;run.previewSourceReady=true;
    await progress('code','Reused verified Pre-development source and approved design. No duplicate AI generation required.',{files:run.files,worktree:run.worktree});
   }else if(resumePreview){
@@ -7848,7 +7849,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    await sandbox.assertOutput(aiRoot(),storedTdd.worktree,repoRoot,approval);
    // Restore any deferred locked tests left by an interrupted historical
    // harness regression run before validating the saved source checkpoint.
-   const interrupted=await require('../../developer-tdd-harness-recovery').restoreInterruptedDeferredTests({worktree:storedTdd.worktree,storageRoot:recoveryBase,projectId,brId,checkpoint:storedTdd.checkpoint});
+   const interrupted=await require('../../developer-tdd-harness-recovery').restoreInterruptedDeferredTests({worktree:storedTdd.worktree,storageRoot:recoveryBase,projectRoot:aiRoot(),projectId,brId,checkpoint:storedTdd.checkpoint});
    if(interrupted.restored)await progress('repair',`Recovered ${interrupted.restored} protected RED test file(s) after an interrupted isolated test run.`);
    await developerTdd.verifyCheckpoint(storedTdd.worktree,storedTdd.checkpoint);
    const currentBranch=await developerBR.runGit(storedTdd.worktree,'branch','--show-current');
@@ -8082,14 +8083,14 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    const review=await harnessRecovery.plan({worktree:run.worktree,criteria,failedIndex:failedCriterionIndex,
     brText,checkpoint:record.checkpoint,evidence:record.evidence,previousRebaselines:record.testHarnessRebaselines||[]});
    if(review.status==='review-required'){
-    const diagnostic=await harnessRecovery.prepareReview({worktree:run.worktree,storageRoot:recoveryBase,projectId,brId,checkpoint:record.checkpoint,review,criteria,failedIndex:failedCriterionIndex});
+    const diagnostic=await harnessRecovery.prepareReview({worktree:run.worktree,storageRoot:recoveryBase,projectRoot:aiRoot(),projectId,brId,checkpoint:record.checkpoint,review,criteria,failedIndex:failedCriterionIndex});
     record.testHarnessReview={criterion:criteria[failedCriterionIndex].id,folder:diagnostic.folder,issues:diagnostic.summary.issues,at:new Date().toISOString()};
     await progress('repair',`TDD ${criteria[failedCriterionIndex].id}: earlier locked test-harness defect verified, but current RED test is not proven defective. Created read-only local review copies; no locked tests modified.`,{harnessReview:{criterion:criteria[failedCriterionIndex].id,folder:diagnostic.folder,issues:diagnostic.summary.issues}});
     await save('needs-attention');
     throw Error('TDD legacy test-harness review required before retry. Verified source and tests copied to '+diagnostic.folder+'. '+review.reason);
    }
    if(review.status==='ready'||review.status==='ready-earlier-only'){
-    const archived=await harnessRecovery.archive({worktree:run.worktree,storageRoot:recoveryBase,projectId,brId,checkpoint:record.checkpoint,review});
+    const archived=await harnessRecovery.archive({worktree:run.worktree,storageRoot:recoveryBase,projectRoot:aiRoot(),projectId,brId,checkpoint:record.checkpoint,review});
     record.testHarnessRebaselines=[...(record.testHarnessRebaselines||[]),...archived.archives.map(row=>({...row,at:archived.at}))];
     const changed=new Set(archived.archives.map(row=>row.path));
     for(const item of criteria){
@@ -8122,7 +8123,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   }
   const harnessRecoveryForRuns=deferredLockedPaths.length?require('../../developer-tdd-harness-recovery'):null;
   const withEarlierOnlyTests=(cycleIndex,runTests)=>harnessRecoveryForRuns&&cycleIndex<preservedLaterIndex?
-   harnessRecoveryForRuns.withDeferredTests({worktree:run.worktree,storageRoot:recoveryBase,projectId,brId,checkpoint:record.checkpoint,files:deferredLockedPaths,run:runTests}):runTests();
+   harnessRecoveryForRuns.withDeferredTests({worktree:run.worktree,storageRoot:recoveryBase,projectRoot:aiRoot(),projectId,brId,checkpoint:record.checkpoint,files:deferredLockedPaths,run:runTests}):runTests();
   const lockedTests=[];
   if(resuming){
    for(const item of criteria.slice(0,failedCriterionIndex+1)){
@@ -12156,6 +12157,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const prior=developerBrLast?.projectId===activeProject.id&&developerBrLast?.brId===String(msg.brId||'')?developerBrLast:context.workspaceState.get('developer.initial.'+activeProject.id+'.'+String(msg.brId||''));
         if(!prior||prior.projectId!==activeProject.id||prior.brId!==String(msg.brId||'')||!prior.worktree||!(prior.checksPassed||prior.initial||prior.previewOnly&&require('../../developer-preview-mode').allowed(await registry.read(activeProject.id))))throw Error('No approved local application exists for this BR. Generate and test normally, or enable project-level draft preview.');
         const projectId=activeProject.id,project=await resolveDeveloperProjectApproval(projectId);
+        if(msg.mockOnly===true&&!approvedCustomMock(project))throw Error('Mock API preview is not supported by this approved stack; no real backend was started.');
         if(!prior.previewOnly&&prior.visualHandoff?.length&&prior.visualRegression?.passed!==true)throw Error('Mandatory visual verification has not passed. Correct the reported visual blocker, then use Start Development to rerun the verified completion workflow.');
         const approved=developerBR.approvedBr(await currentPublishedRoleRegister(projectId),prior.brId);
         if(approved.approvedRevision!==prior.revision)throw Error('BR approval revision changed. Generate a new implementation.');
@@ -12275,6 +12277,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       case 'developerBrOpenPreview':{
         requireOpened();const prior=developerBrLast;
         if(!prior||prior.projectId!==activeProject.id||!(['verified','untested-preview','partial-preview'].includes(prior.status))||prior.status==='untested-preview'&&!prior.initial&&!require('../../developer-preview-mode').allowed(await registry.read(activeProject.id))||!developerBR.allowedPreviewUrl(prior.previewUrl))throw Error('No permitted local application preview URL is available.');
+        if(msg.mockOnly===true&&prior.mockRuntime!==true)throw Error('The current server is not a verified mock API preview.');
         const state=developerGit.localLogs();if(!state.running||!developerBRServer.insideWorktree(prior.worktree,state.cwd))throw Error('The generated BR local server is no longer running. Use Retry Local Server.');
         if(msg.brId&&String(msg.brId)!==prior.brId)throw Error('The selected BR preview is not running. Start its Pre-development first.');
         const url=prior.preDevelopment&&prior.previewKind!=='mock-api'?require('../../developer-preview-mode').brPreviewUrl(prior.previewUrl,prior.brId,prior.brPreviewRoute):prior.previewUrl;

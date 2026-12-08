@@ -1,0 +1,34 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const path=require('node:path');
+const os=require('node:os');
+const crypto=require('node:crypto');
+const recovery=require('../src/developer-tdd-harness-recovery');
+test('shared project output resumes without a deferred journal and restores verified interrupted tests',async t=>{
+ const base=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-shared-red-'));
+ t.after(()=>fs.rm(base,{recursive:true,force:true}));
+ const projectRoot=path.join(base,'project'),storageRoot=path.join(base,'global'),worktree=path.join(projectRoot,'artifacts','output','application');
+ await fs.mkdir(worktree,{recursive:true});await fs.mkdir(storageRoot);
+ await fs.writeFile(path.join(worktree,'.git'),'gitdir: fixture');
+ const rel='sample.test.js',content='test original',sha256=crypto.createHash('sha256').update(content).digest('hex');
+ const args={projectRoot,storageRoot,worktree,projectId:'demo',brId:'BR-026',checkpoint:{files:{[rel]:sha256}}};
+ assert.deepEqual(await recovery.restoreInterruptedDeferredTests(args),{restored:0});
+ await assert.rejects(recovery.restoreInterruptedDeferredTests({...args,projectRoot:undefined}),/protected storage/);
+ const dir=path.join(storageRoot,'developer-red-harness-deferred','demo','BR-026','interrupted');await fs.mkdir(dir,{recursive:true});
+ const backup=crypto.createHash('sha256').update(rel).digest('hex')+'-'+rel;
+ await fs.writeFile(path.join(dir,backup),content);
+ await fs.writeFile(path.join(dir,'manifest.json'),JSON.stringify({worktree:await fs.realpath(worktree),projectId:'demo',brId:'BR-026',files:[{path:rel,sha256,backup}]}));
+ assert.deepEqual(await recovery.restoreInterruptedDeferredTests(args),{restored:1});
+ assert.equal(await fs.readFile(path.join(worktree,rel),'utf8'),content);
+});
+test('single development button and adjacent globe use existing scoped handlers',async()=>{
+ const root=path.join(__dirname,'..');
+ const html=await fs.readFile(path.join(root,'src/lib/webview/dashboard-html.js'),'utf8');
+ const ui=await fs.readFile(path.join(root,'media/start.js'),'utf8');
+ assert.doesNotMatch(html,/id="developerBrPreDevelopment"/);
+ assert.match(html,/id="developerBrStart"[^>]*>Pre-Development<\/button><button id="developerBrOpenPreview"/);
+ assert.match(ui,/function developerNextStage\(\)/);
+ assert.match(ui,/mockOnly:true/);
+});

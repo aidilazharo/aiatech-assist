@@ -8,6 +8,21 @@ const crypto=require('node:crypto');
 const guard=require('./developer-tdd-harness-guard');
 const {safeRelative}=require('./developer-br-pipeline');
 const sha=value=>crypto.createHash('sha256').update(value).digest('hex');
+// Backups always live in protected global storage. The source may be the
+// host-validated shared project output, but never an arbitrary record path.
+async function recoveryRoots(worktree,storageRoot,projectRoot){
+ const root=await fs.realpath(worktree),storage=await fs.realpath(storageRoot);
+ const relative=path.relative(storage,root);
+ if(relative&&relative!=='..'&&!relative.startsWith('..'+path.sep)&&!path.isAbsolute(relative))return {root,storage};
+ if(projectRoot){
+  const project=await fs.realpath(projectRoot),expected=path.resolve(project,'artifacts','output','application');
+  if(root!==storage&&path.relative(expected,root)===''&&path.relative(expected,path.resolve(worktree))===''){
+   await require('./ux-ticket-designs').checkPath(project,path.join(expected,'.git'));
+   if((await fs.lstat(root)).isDirectory()&&!(await fs.lstat(root)).isSymbolicLink())return {root,storage};
+  }
+ }
+ throw Error('Deferred RED recovery requires protected storage or the verified project output application.');
+}
 function failingEvidence(evidence){return (evidence||[]).filter(row=>row&&row.passed===false).map(row=>String(row.failureDetails||'')+'\n'+String(row.logs||'')).join('\n');}
 function matchesIssue(kind,logs){
  return kind==='unapproved-ui-network-assertion'?/(?:expected undefined to be defined|rejectedCreateResponse[^\n]{0,120}undefined)/i.test(logs):
@@ -34,10 +49,9 @@ async function plan({worktree,criteria=[],failedIndex,brText,checkpoint,evidence
  if(items.length>12)return {status:'review-required',items:[],reason:'Too many invalid harness files to rebaseline automatically.'};
  return {status:'ready',items,earliestIndex:Math.min(...items.map(item=>item.index))};
 }
-async function archive({worktree,storageRoot,projectId,brId,checkpoint,review}){
+async function archive({worktree,storageRoot,projectRoot,projectId,brId,checkpoint,review}){
  if(!['ready','ready-earlier-only'].includes(review?.status)||!review.items?.length)throw Error('Verified legacy harness plan is required before archival.');
- const root=await fs.realpath(worktree),storage=await fs.realpath(storageRoot);
- if(root===storage||root.startsWith(storage+path.sep)===false)throw Error('Recovery worktree must be inside protected ATGV global storage.');
+ const {root,storage}=await recoveryRoots(worktree,storageRoot,projectRoot);
  const safe=s=>String(s).replace(/[^a-zA-Z0-9_-]/g,'_');
  const folder=path.join(storage,'developer-red-harness-rebaselines',safe(projectId),safe(brId));
  const originals=[];
@@ -66,11 +80,10 @@ async function archive({worktree,storageRoot,projectId,brId,checkpoint,review}){
 // This is a non-destructive diagnostic fallback, NOT consent to unlock tests.
 // Review files are copied only from the checkpoint-verified worktree to
 // protected global storage; originals and the checkpoint stay unchanged.
-async function prepareReview({worktree,storageRoot,projectId,brId,checkpoint,review,criteria=[],failedIndex}){
+async function prepareReview({worktree,storageRoot,projectRoot,projectId,brId,checkpoint,review,criteria=[],failedIndex}){
  if(review?.status!=='review-required'||!Number.isInteger(failedIndex)||failedIndex<0)
   throw Error('A blocked, verified legacy-harness review is required.');
- const root=await fs.realpath(worktree),storage=await fs.realpath(storageRoot);
- if(root===storage||!root.startsWith(storage+path.sep))throw Error('Recovery worktree must be inside protected ATGV global storage.');
+ const {root,storage}=await recoveryRoots(worktree,storageRoot,projectRoot);
  const safe=s=>String(s).replace(/[^a-zA-Z0-9_-]/g,'_');
  const toCopy=new Set([...(review.items||[]).map(i=>i.path),...(criteria[failedIndex]?.testFiles||[])]);
  for(const app of ['src/App.tsx','src/App.jsx','server/index.mjs','server/index.js'])toCopy.add(app);
@@ -102,11 +115,10 @@ async function prepareReview({worktree,storageRoot,projectId,brId,checkpoint,rev
 // Exclude ONLY that later AC while executing the earlier RED/GREEN/REFACTOR
 // suite. The original test remains byte-identical and is restored in finally.
 // Never defer any earlier or currently regenerated acceptance tests.
-async function withDeferredTests({worktree,storageRoot,projectId,brId,checkpoint,files=[],run}){
+async function withDeferredTests({worktree,storageRoot,projectRoot,projectId,brId,checkpoint,files=[],run}){
  if(typeof run!=='function')throw Error('A verified test runner is required for deferred harness execution.');
  if(!files.length)return run();
- const root=await fs.realpath(worktree),storage=await fs.realpath(storageRoot);
- if(root===storage||!root.startsWith(storage+path.sep))throw Error('Deferred RED tests require a protected ATGV worktree.');
+ const {root,storage}=await recoveryRoots(worktree,storageRoot,projectRoot);
  const safe=s=>String(s).replace(/[^a-zA-Z0-9_-]/g,'_');
  const snapshot=[];
  for(const input of [...new Set(files)]){
@@ -155,9 +167,8 @@ async function withDeferredTests({worktree,storageRoot,projectId,brId,checkpoint
 // A VS Code crash during an excluded test run may bypass JavaScript finally.
 // Restore only files whose original SHA-256 is present in the saved checkpoint.
 // Refuse to replace changed worktree files and retain the journal on errors.
-async function restoreInterruptedDeferredTests({worktree,storageRoot,projectId,brId,checkpoint}){
- const root=await fs.realpath(worktree),storage=await fs.realpath(storageRoot);
- if(root===storage||!root.startsWith(storage+path.sep))throw Error('Deferred RED recovery requires protected storage.');
+async function restoreInterruptedDeferredTests({worktree,storageRoot,projectRoot,projectId,brId,checkpoint}){
+ const {root,storage}=await recoveryRoots(worktree,storageRoot,projectRoot);
  const safe=s=>String(s).replace(/[^a-zA-Z0-9_-]/g,'_');
  const base=path.join(storage,'developer-red-harness-deferred',safe(projectId),safe(brId));
  const entries=await fs.readdir(base,{withFileTypes:true}).catch(error=>{if(error.code==='ENOENT')return [];throw error;});
@@ -174,7 +185,11 @@ async function restoreInterruptedDeferredTests({worktree,storageRoot,projectId,b
    throw Error('Deferred RED recovery journal belongs to another worktree; no files modified.');
   const pending=[];
   for(const item of manifest.files||[]){
-   const rel=safeRelative(item.path),destination=path.join(root,rel),backup=path.join(dir,item.backup);
+   const rel=safeRelative(item.path),destination=path.join(root,rel);
+   if(item.backup!==sha(rel)+'-'+path.basename(rel))throw Error('Invalid deferred RED backup path.');
+   const backup=path.join(dir,item.backup);
+   await require('./ux-ticket-designs').checkPath(root,destination);
+   await require('./ux-ticket-designs').checkPath(storage,backup);
    if(item.sha256!==checkpoint?.files?.[rel])throw Error('Deferred RED restore checkpoint differs: '+rel);
    const content=await fs.readFile(backup);
    if(sha(content)!==item.sha256)throw Error('Deferred RED restore backup corrupted: '+rel);
