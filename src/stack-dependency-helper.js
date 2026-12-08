@@ -1,4 +1,5 @@
 'use strict';
+const {isPocPath}=require('./project-poc-policy');
 // Dependency repair for activated GitHub catalog applications. No stack-specific
 // package versions or scaffolds are embedded here: read the project's own
 // manifest and use its native package manager. Never install system SDKs,
@@ -18,6 +19,7 @@ const LIMIT=8*1024*1024;
 function commandFor(name,args){return name==='npm'?npmCommand(args):name==='mvn'?mavenCommand(args):{bin:name,args};}
 async function isFile(file){const st=await fs.lstat(file).catch(()=>null);return Boolean(st?.isFile()&&!st.isSymbolicLink());}
 async function directory(root,relative){
+ if(isPocPath(relative)||isPocPath(path.basename(root)))throw Error('POC directories are excluded from application dependency operations.');
  if(typeof relative!=='string'||relative.length>180||
    relative.split('/').length>3||relative.split('/').some(part=>part==='.'||part==='..'||part.startsWith('.')||part&&!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$/.test(part))||
    relative.startsWith('/')||relative.includes('\\')||relative.includes('//'))throw Error('Unsupported application directory.');
@@ -523,8 +525,10 @@ async function ensureForTarget(root,target,{runner=execute,onDiagnostic=async()=
 }
 async function ensureAll(root,targets,{onProgress=async()=>{},...options}={}){
  if(!Array.isArray(targets)||!targets.length)throw Error('No supported application targets. Save a stack from the GitHub catalog first.');
+ const applicationTargets=targets.filter(target=>!isPocPath(target?.relative));
+ if(!applicationTargets.length)throw Error('No non-POC application targets.');
  const output=[];
- for(const target of targets){
+ for(const target of applicationTargets){
   await onProgress('Checking dependencies: '+(target.relative||'repository root')+' ('+target.kind+')…');
   output.push(await ensureForTarget(root,target,{...options,onProgress}));
  }

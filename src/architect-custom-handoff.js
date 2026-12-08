@@ -1,4 +1,5 @@
 'use strict';
+const {isPocPath}=require('./project-poc-policy');
 // Custom Stack development-only handoff: validated application test/build results
 // and a live ATGV-owned synthetic preview, pinned to one clean Git commit.
 // No production database, identity-provider or external-service claim is made.
@@ -14,7 +15,7 @@ function localPreviewEvidence(root,result){
    !SHA.test(snapshot?.sha||'')||result.sha!==snapshot.sha||!snapshot.branch||result.branch!==snapshot.branch||
    path.resolve(root)!==path.resolve(snapshot.root||''))
   throw Error('A successful ATGV synthetic preview on a committed Git branch is required.');
- const target=snapshot.targets?.find(x=>x.relative===result.relative&&x.runnable);
+ const target=snapshot.targets?.find(x=>!isPocPath(x.relative)&&x.relative===result.relative&&x.runnable);
  if(!target||(target.mockable!==true&&target.mockApi!==true))throw Error('Unsupported Custom Stack preview target.');
  return {status:'local-preview-only',stackId:'custom',root:snapshot.root,branch:snapshot.branch,sha:snapshot.sha,
   relative:target.relative,url:custom.loopbackPreview(result.frontendUrl||result.url),mockOnly:true,
@@ -26,7 +27,7 @@ function matches(project){
   prep.root&&path.isAbsolute(prep.root)&&['verified','local-preview-only'].includes(preview?.status)&&
   (preview.status!=='verified'||FIX.test(prep.branch))&&preview.mockOnly===true&&
   preview.root===prep.root&&preview.sha===prep.sha&&preview.branch===prep.branch&&
-  preview.relative!==undefined&&typeof preview.relative==='string'&&
+  preview.relative!==undefined&&typeof preview.relative==='string'&&!isPocPath(preview.relative)&&
   preview.url===prep.previewUrl&&preview.at);
 }
 function previewEvidence(root,result){
@@ -36,7 +37,7 @@ function previewEvidence(root,result){
     result.sha!==snapshot.sha||result.branch!==snapshot.branch||
     path.resolve(root)!==path.resolve(snapshot.root||''))
   throw Error('A clean, committed, ATGV-verified local synthetic preview is required before preparing the Custom Stack handoff.');
- const target=snapshot.targets?.find(x=>x.relative===result.relative&&x.runnable);
+ const target=snapshot.targets?.find(x=>!isPocPath(x.relative)&&x.relative===result.relative&&x.runnable);
  if(!target||(target.mockable!==true&&target.mockApi!==true))
   throw Error('Custom Stack preview target is not a supported verified mock application.');
  const url=custom.loopbackPreview(result.url);
@@ -68,7 +69,7 @@ async function validate(root,{project,driver=developer,scanner=custom,deps=depen
   throw Error('Custom Stack handoff must use the saved project repository root.');
  const inspection=await scanner.scan(root,{driver});
  await verifyRuntime(project,inspection,{driver,http});
- const candidates=inspection.targets.filter(t=>t.runnable&&t.role!=='workspace');
+ const candidates=inspection.targets.filter(t=>!isPocPath(t.relative)&&t.runnable&&t.role!=='workspace');
  if(!candidates.length)throw Error('No runnable application targets were found for Custom Stack handoff.');
  // The handoff claims each real application has passed tests and build. Do not
  // silently skip a backend or treat "npm install" as equivalent to a test.
@@ -127,7 +128,7 @@ async function prepareHandoff(root,{project,driver=developer,scanner=custom,http
   const response=await http(preview.url,{redirect:'manual',signal:AbortSignal.timeout(3000)});
   if(!response?.ok||response.status>=300)throw Error('Local mock preview is not reachable.');
  }else await verifyRuntime(project,inspection,{driver,http});
- const targets=inspection.targets.filter(t=>t.runnable&&t.role!=='workspace');
+ const targets=inspection.targets.filter(t=>!isPocPath(t.relative)&&t.runnable&&t.role!=='workspace');
  if(!targets.length)throw Error('No runnable Custom Stack application targets found.');
  await onProgress(localOnly?'Local preview reachable; only committed Git revision is eligible for publication. Uncommitted changes are excluded.':'Verified clean Git revision and synthetic preview; test/build checks were not requested.');
  return {status:localOnly?'baseline-only':'preview-verified',scope:'development-mock',stackId:'custom',root:inspection.root,branch:inspection.branch,sha:inspection.sha,at:new Date().toISOString(),previewRelative:project.techStackCustomPreview.relative,previewUrl:project.techStackCustomPreview.url,results:[],targets:targets.map(x=>({relative:x.relative,kind:x.kind,framework:x.framework})),synthetic:true,liveBackendVerified:false,realDatabaseVerified:false};
@@ -138,7 +139,7 @@ function approval(project,validation,actor,remote,at=new Date().toISOString()){
  if(!['tested','preview-verified','baseline-only'].includes(validation?.status)||
    (project.techStackCustomPreview.status==='local-preview-only')!==(validation?.status==='baseline-only')||validation.scope!=='development-mock'||validation.stackId!=='custom'||
    validation.root!==prep.root||validation.sha!==prep.sha||validation.branch!==prep.branch||
-   validation.previewUrl!==project.techStackCustomPreview.url||!Array.isArray(validation.targets)||!validation.targets.length||
+   validation.previewUrl!==project.techStackCustomPreview.url||!Array.isArray(validation.targets)||!validation.targets.length||validation.targets.some(t=>isPocPath(t.relative))||
    !Array.isArray(validation.results)||(validation.status==='tested'?validation.results.length!==validation.targets.length*2:validation.results.length!==0))
   throw Error('The full Custom Stack test/build handoff evidence is required for this exact revision.');
  for(const target of validation.status==='tested'?validation.targets:[]){

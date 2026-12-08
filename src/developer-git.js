@@ -358,6 +358,7 @@ function approvedCommand(target, operation) {
     throw Error('Unsupported project runtime.');
 }
 async function executeLocal(root, { relative = '', operation = 'test', onDiagnostic = async()=>{} } = {}) {
+    if(isPocPath(relative))throw Error('POC targets are excluded from application tests and builds.');
     const info = await inspectScripts(root), target = info.targets.find(t => t.relative === relative);
     if (!target)
         throw Error('No matching application was found in the repository.');

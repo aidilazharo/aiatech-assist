@@ -1,4 +1,5 @@
 'use strict';
+const {isPocPath}=require('./project-poc-policy');
 // One user-approved local Custom Stack workflow. Never pushes or modifies main.
 const fs=require('node:fs/promises');
 const path=require('node:path');
@@ -21,7 +22,7 @@ const steps=Object.freeze([
 // Install & Run is a visual application preview when a runnable Vite frontend
 // exists. A previously selected API target must not silently replace the UI.
 function selectPreviewTarget(inspection,relative){
- const targets=inspection?.targets||[];
+ const targets=(inspection?.targets||[]).filter(t=>!isPocPath(t.relative));
  const requested=targets.find(x=>x.relative===relative&&x.runnable&&x.mockable&&x.role==='frontend');
  // Install & Run is an application preview, not a JSON health-check viewer.
  // Never fall back to NestJS/API-only when a frontend was requested or expected.
