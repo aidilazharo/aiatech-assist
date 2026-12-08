@@ -45,7 +45,7 @@ async function prepareCandidate({root,git,approvedSha,remoteSha,check=()=>{}}){
  if(!SHA.test(sha)||await git(root,'show','-s','--format=%T %P',sha)!==tree+' '+remoteSha+' '+approvedSha)throw Error('Existing reconciliation candidate does not match the reviewed merge.');
  return {sha,branch:ref.replace('refs/heads/','')};
 }
-async function reconcile({root,git,approvedSha,readRemote,publish,canWrite=false,baseSha=approvedSha,check=()=>{},onProgress=async()=>{}}){
+async function reconcile({root,git,approvedSha,readRemote,publish,canWrite=false,baseSha=approvedSha,check=()=>{},onProgress=async()=>{},resolveConflict,validateCandidate}){
  if(!SHA.test(String(approvedSha||''))||!SHA.test(String(baseSha||'')))throw Error('Invalid approved technology stack identity.');
  await git(root,'cat-file','-e',approvedSha+'^{commit}');
  check();
@@ -54,8 +54,30 @@ async function reconcile({root,git,approvedSha,readRemote,publish,canWrite=false
  if(remoteSha&&await ancestor(git,root,approvedSha,remoteSha))return {status:'current',remoteSha};
  if(remoteSha&&!await ancestor(git,root,remoteSha,approvedSha)){
   await onProgress('Development and approved stack diverged; preparing an isolated merge candidate for review.');check();
-  const candidate=await prepareCandidate({root,git,approvedSha,remoteSha,check});
-  throw Error('Development reconciliation requires validation. Local merge candidate '+candidate.branch+' @ '+candidate.sha.slice(0,12)+' is ready for review and testing. No remote changes were made.');
+  let candidate;
+  if(!canWrite||typeof validateCandidate!=='function'){
+   candidate=await prepareCandidate({root,git,approvedSha,remoteSha,check});
+   throw Error('Development reconciliation requires validation. Local merge candidate '+candidate.branch+' @ '+candidate.sha.slice(0,12)+' is ready for review and testing. No remote changes were made.');
+  }
+  if(!await ancestor(git,root,baseSha,remoteSha)&&baseSha!==approvedSha)throw Error('Remote development lost the previously synchronized output baseline; manual reconciliation required.');
+  const previous=remoteSha;
+  // The regular merge is preferred. Conflict resolution is restricted to a
+  // separate checkout, and never changes the shared branch until checks pass.
+  try{candidate=await prepareCandidate({root,git,approvedSha,remoteSha,check});}
+  catch(error){
+   if(!/have merge conflicts/.test(String(error.message))||typeof resolveConflict!=='function')throw error;
+   candidate=await require('./project-development-conflicts').resolveConflicts({root,git,approvedSha,remoteSha,resolve:resolveConflict,check,onProgress});
+  }
+  check();await onProgress('Validating the isolated development merge (unit tests and build)…');
+  const proof=await validateCandidate(candidate);check();
+  if(!proof?.passed)throw Error('Development merge failed validation. Both branches and local output are preserved.');
+  if(await git(root,'show','-s','--format=%P',candidate.sha)!==previous+' '+approvedSha)throw Error('Merge candidate parents changed.');
+  if(await readRemote()!==previous)throw Error('Development changed during merge validation. Retry against the latest remote revision.');
+  check();await publish(candidate.sha);check();
+  remoteSha=await readRemote();check();
+  if(!SHA.test(String(remoteSha||''))||!await ancestor(git,root,candidate.sha,remoteSha)||!await ancestor(git,root,approvedSha,remoteSha))throw Error('Published merge could not be verified.');
+  await onProgress('Validated development reconciliation published @ '+remoteSha.slice(0,12));
+  return {status:'merged',remoteSha};
  }
  if(baseSha!==approvedSha)throw Error('Development is missing or behind a previously synchronized output baseline. Reconcile the remote history before publishing; local work is preserved.');
  if(!canWrite)throw Error('Development needs the approved stack. Connect GitHub with project repository write access before retrying.');

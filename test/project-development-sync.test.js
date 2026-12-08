@@ -68,3 +68,34 @@ test('an older remote cannot replace a previously synchronized output baseline',
  const f=await fixture(t);let pushes=0;
  await assert.rejects(reconcile({root:f.repo,git,approvedSha:f.approvedSha,baseSha:f.remoteSha,readRemote:async()=>'',canWrite:true,publish:async()=>{pushes++;}}),/previously synchronized/);assert.equal(pushes,0);
 });
+
+test('validated divergent merge is published only after validation and remote recheck',async t=>{
+ const f=await fixture(t);await git(f.repo,'checkout','-b','approved',f.approvedSha);
+ await fs.writeFile(path.join(f.repo,'stack.txt'),'stack');await git(f.repo,'add','stack.txt');await git(f.repo,'commit','-m','stack');
+ const approvedSha=await git(f.repo,'rev-parse','HEAD');let remote=f.remoteSha,validated=false;
+ const result=await reconcile({root:f.repo,git,approvedSha,canWrite:true,readRemote:async()=>remote,
+ validateCandidate:async candidate=>{assert.equal(await git(f.repo,'show',candidate.sha+':stack.txt'),'stack');validated=true;return {passed:true};},
+ publish:async sha=>{assert.equal(validated,true);remote=sha;}});
+ assert.equal(result.status,'merged');assert.equal(result.remoteSha,remote);
+});
+test('failed merge validation never publishes',async t=>{
+ const f=await fixture(t);await git(f.repo,'checkout','-b','approved',f.approvedSha);
+ await fs.writeFile(path.join(f.repo,'stack.txt'),'stack');await git(f.repo,'add','stack.txt');await git(f.repo,'commit','-m','stack');
+ const approvedSha=await git(f.repo,'rev-parse','HEAD');let pushes=0;
+ await assert.rejects(reconcile({root:f.repo,git,approvedSha,canWrite:true,readRemote:async()=>f.remoteSha,validateCandidate:async()=>({passed:false}),publish:async()=>{pushes++;}}),/failed validation/);
+ assert.equal(pushes,0);
+});
+test('automatic conflict resolution preserves both sides and original worktrees',async t=>{
+ const {resolveConflicts,eligible}=require('../src/project-development-conflicts');
+ assert.equal(eligible('src/app.js'),true);assert.equal(eligible('.env'),false);assert.equal(eligible('package.json'),false);assert.equal(eligible('src/app.test.js'),false);
+ const f=await fixture(t);await git(f.repo,'checkout','-b','approved',f.approvedSha);
+ // Create an actual add/add source conflict on both branches.
+ await fs.writeFile(path.join(f.repo,'app.js'),'const approved = 1;\n');await git(f.repo,'add','app.js');await git(f.repo,'commit','-m','approved');
+ const approvedSha=await git(f.repo,'rev-parse','HEAD');
+ await git(f.repo,'checkout','development');await fs.writeFile(path.join(f.repo,'app.js'),'const development = 2;\n');await git(f.repo,'add','app.js');await git(f.repo,'commit','-m','development');
+ const remoteSha=await git(f.repo,'rev-parse','HEAD');
+ const candidate=await resolveConflicts({root:f.repo,git,approvedSha,remoteSha,resolve:async input=>input.development+input.approved});
+ t.after(async()=>{await git(f.repo,'worktree','remove',candidate.worktree).catch(()=>{});await fs.rm(path.dirname(candidate.worktree),{recursive:true,force:true});});
+ assert.equal(await git(f.repo,'show',candidate.sha+':app.js'),'const development = 2;\nconst approved = 1;');
+ assert.equal(await git(f.repo,'rev-parse','HEAD'),remoteSha);assert.equal(await git(f.app,'rev-parse','HEAD'),f.approvedSha);
+});
