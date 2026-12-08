@@ -82,6 +82,7 @@ function validate(s,projectId,id){
   typeof s.title!=='string'||s.title.length>220||!Array.isArray(s.requirements)||!Array.isArray(s.history))
   throw Error('Independent BR state is invalid or belongs to another project.');
  if(s.visibility!==undefined&&!['hide','show'].includes(s.visibility))throw Error('Invalid shared BR visibility.');
+ if(s.revisionOf!==undefined)require('./ba-independent-reconciliation').revisionLink(s);
  answersOf(s.answers);
  if(s.mappingCheckpoint!==undefined){const cp=s.mappingCheckpoint;if(!s.source||cp.sourceChecksum!==s.source.checksum||!Number.isSafeInteger(cp.total)||cp.total<1||cp.total>500||!Array.isArray(cp.parts)||cp.parts.length>cp.total||cp.parts.some(part=>!SHA.test(part.sectionHash)||Object.values(answersOf(part.answers)).some(value=>value.length>5000)))throw Error('Invalid source mapping checkpoint.');}
  if(s.automaticGeneralization!==undefined&&s.automaticGeneralization!==true)throw Error('Invalid automatic generalization mode.');
@@ -354,7 +355,12 @@ class CycleStore{
   if(revisionOf){
    const parent=await this.read(revisionOf.pageId);
    if(parent.revision!==revisionOf.revision||parent.state.id!==revisionOf.id||!publicationComplete(parent.state)||!sourceReplacementAllowed(parent.state,actor))throw Error('Published BR changed or is not eligible for a source revision. Reopen the current record.');
-   event(state,actor,'create-source-revision',{priorId:parent.state.id,priorPageId:parent.pageId,priorRevision:parent.revision,priorChecksum:parent.state.source.checksum});
+   const reconciliation=require('./ba-independent-reconciliation');
+   const inventory=await this.list();
+   if(inventory.errors.length)throw Error('Cannot verify existing source revisions. Refresh BR inventory before updating.');
+   if(inventory.rows.some(r=>!r.state.archivedAt&&reconciliation.revisionLink(r.state)?.priorPageId===parent.pageId))throw Error('An existing linked revision already exists. Open that BR and use Compare BR Revision before uploading another version.');
+   state.revisionOf={priorId:parent.state.id,priorPageId:parent.pageId,priorRevision:parent.revision,priorChecksum:parent.state.source.checksum};
+   event(state,actor,'create-source-revision',state.revisionOf);
   }else event(state,actor,'create');
   if(await this.actor()!==actor)throw Error('Verified account changed before creating the BR.');
   const page=await this.createPage({spaceId:this.spaceId,title:titleFor(this.projectId,state.id),bodyHtml:body(state)});
@@ -430,6 +436,7 @@ class CycleStore{
   const current=await this.read(pageId);
   if(current.revision!==revision)throw Error('This BR changed before journal initialization.');
   assertWritable(current.state,actor);
+  require('./ba-independent-reconciliation').assertCreateAllowed(current.state);
   const intent=publicationIntent.validate(current.state,current.state.publicationIntent);
   const checked=Date.parse(intent.checkedAt);
   if(checked>Date.now()+5000||Date.now()-checked>300000)throw Error('Refresh live Jira preflight before initializing the journal.');

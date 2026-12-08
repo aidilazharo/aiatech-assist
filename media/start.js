@@ -12218,9 +12218,10 @@ function atgvIndependentBRRender(message){
   if(w.transferAccepted)el('p','Ownership transfer accepted · synchronizing Jira',ownership,'muted');
   action('cancel',ownership);action('accept',ownership,true);action('reject',ownership);action('restore',ownership);
   const actions=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-actions');
-  action('journal-view',actions);action('legacy-recovery',actions);
+  action('journal-view',actions);action('legacy-recovery',actions);action('compare-br-revision',actions,true);
+  if(w.revisionPending)el('p','Source revision: review existing BR/Jira identities before publication. Duplicate creation is blocked.',actions,'muted');
   // Publication is automatic; the footer is a status indicator, not a manual trigger.
-  const publish=el('button',w.publicationComplete?'Approved and Published':'Approved and Publish',actions);publish.type='button';publish.disabled=true;publish.title=w.publicationComplete?'Jira publication verified.':w.publicationBlocked||'Automatic Jira publication pending or in progress.';
+  const publish=el('button',w.publicationComplete?'Approved and Published':w.revisionPending?'Reconciliation Required':'Approved and Publish',actions);publish.type='button';publish.disabled=true;publish.title=w.publicationComplete?'Jira publication verified.':w.publicationBlocked||'Automatic Jira publication pending or in progress.';
   const autoReview=get('review');
   const autoResolve=get('resolve-decisions');
   if(atgvIndependentBRStopping)return;

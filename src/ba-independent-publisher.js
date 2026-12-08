@@ -71,6 +71,7 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
  await verify();
  if(row.state.ownerId!==actor||row.state.archivedAt||row.state.transfer)throw Error('Only the current BR owner may publish.');
  if(complete(row.state))return row;
+ require('./ba-independent-reconciliation').assertCreateAllowed(row.state);
  if(!row.state.publicationJournal){
   await onPhase('Prepare and approve Jira plan');
   const plan=preview.prepare(row.state);
