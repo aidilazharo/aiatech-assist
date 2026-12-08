@@ -268,7 +268,7 @@ async function bootstrap({root,stackId,generation=0,baseBranch='main',token='',o
   const results=[];
   for(const operation of ['test','build']){
    await progress('Running '+operation+' checks…');
-   const result=await (effects.execute||developer.executeLocal)(root,{relative:target.relative,operation,onDiagnostic:remember});
+   const result=await (effects.execute||developer.executeLocal)(root,{relative:target.relative,operation,phase:operation==='test'?'baseline':'build',onProgress:progress,onDiagnostic:remember});
    if(!result.passed){
     remember(result.diagnosticLogs||('Operation '+operation+' failed: '+String(result.logs||'No output.')));
     throw Error(operation+' failed in '+(target.relative||'repository root')+'. Download All Error Logs for full stdout/stderr.');

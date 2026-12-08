@@ -358,7 +358,7 @@ function approvedCommand(target, operation) {
         return mavenCommand(operation === 'test' ? ['test'] : operation === 'build' ? ['package'] : ['spring-boot:run']);
     throw Error('Unsupported project runtime.');
 }
-async function executeLocal(root, { relative = '', operation = 'test', phase = '', onDiagnostic = async()=>{}, onProgress = async()=>{} } = {}) {
+async function executeLocal(root, { relative = '', operation = 'test', phase = '', onDiagnostic = async()=>{}, onProgress = async()=>{}, checkStopped = ()=>{} } = {}) {
     if(isPocPath(relative))throw Error('POC targets are excluded from application tests and builds.');
     const info = await inspectScripts(root), target = info.targets.find(t => t.relative === relative);
     if (!target)
@@ -368,13 +368,20 @@ async function executeLocal(root, { relative = '', operation = 'test', phase = '
     const cwd = path.join(info.repo.root, target.relative);
     const cmd = approvedCommand(target, operation);
     const at = new Date().toISOString(), head = info.repo.sha;
-    const result=await projectCommand.runCommand(cmd.bin,cmd.args,{cwd,operation,phase,onProgress});
+    let retryArgs=null;
+    if(operation==='test'&&target.kind==='npm'){
+     const manifest=JSON.parse(await fs.readFile(path.join(cwd,'package.json'),'utf8'));
+     // Forward arguments only to an exact, known Vitest script. Other
+     // frameworks, custom shell scripts and configured flags are untouched.
+     if(/^vitest\s+run$/.test(String(manifest.scripts?.test||'').trim()))retryArgs=[...cmd.args,'--','--maxWorkers=2'];
+    }
+    const result=await projectCommand.runWithRetry(cmd.bin,cmd.args,{cwd,operation,phase,onProgress,checkStopped},retryArgs);
     const {stdout,stderr,error,passed,exitCode,signal,failureCode,durationMs,timeoutMs}=result;
-    const command=diagnostic.commandLine(cmd.bin,cmd.args);
-    const metadata='Failure classification: '+(failureCode||'none')+'\nDuration: '+durationMs+' ms\nTimeout: '+timeoutMs+' ms\n';
-    const details=metadata+diagnostic.capture({stage:operation,bin:cmd.bin,args:cmd.args,cwd,stdout,stderr,exitCode:exitCode??undefined,signal:signal||'',error});
-    await onDiagnostic(details);
-    return {passed,operation,head,at,logs:(String(stdout||'')+'\n'+String(stderr||'')+(error?'\n'+error.message:'')+'\n'+metadata).slice(passed?-20000:-96000),diagnosticLogs:details,relative,command,cwd,exitCode,signal,failureCode,durationMs,timeoutMs};
+    const command=diagnostic.commandLine(cmd.bin,result.attemptCount===2?retryArgs:cmd.args);
+    const metadata='Failure classification: '+(failureCode||'none')+'\nDuration: '+durationMs+' ms\nTimeout: '+timeoutMs+' ms\nAttempts: '+result.attemptCount+'\n'+(result.attemptCount===2?'Previous failure: '+result.priorFailureCode+'; total duration: '+result.totalDurationMs+' ms\n':'');
+    const details=metadata+diagnostic.capture({stage:operation,bin:cmd.bin,args:result.attemptCount===2?retryArgs:cmd.args,cwd,stdout,stderr,exitCode:exitCode??undefined,signal:signal||'',error});
+    await onDiagnostic(result.attemptCount===2?'=== Prior resource-related attempt ===\n'+result.priorOutput+'\n'+details:details);
+    return {passed,operation,head,at,logs:(String(stdout||'')+'\n'+String(stderr||'')+(error?'\n'+error.message:'')+'\n'+metadata).slice(passed?-20000:-96000),diagnosticLogs:result.attemptCount===2?'=== Prior resource-related attempt ===\n'+result.priorOutput+'\n'+details:details,relative,command,cwd,exitCode,signal,failureCode,durationMs,timeoutMs,attemptCount:result.attemptCount,priorFailureCode:result.priorFailureCode,totalDurationMs:result.totalDurationMs};
 }
 // Legacy scaffolds pin the Vite/Angular API proxy to 3001. Set a runtime-only
 // proxy overlay instead of editing approved/committed source or stopping the port

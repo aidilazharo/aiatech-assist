@@ -48,3 +48,27 @@ test('timed-out runner cannot pass baseline or qualify as expected RED',async()=
  assert.equal(runner.classifyFailure({code:'ENOENT'},1,600000),'PROCESS_START_FAILED');
  assert.equal(runner.classifyFailure({signal:'SIGTERM'},1,600000),'PROCESS_TERMINATED');
 });
+
+test('only resource failures can trigger a single lower-worker retry',async()=>{
+ let count=0;
+ const opts={env:{},runner:async(_bin,args)=>{
+  count++;
+  if(count===1)throw Object.assign(Error('resource limit'),{code:1,stderr:'JavaScript heap out of memory'});
+  assert.deepEqual(args,['run','test','--','--maxWorkers=2']);
+  return {stdout:'all passed',stderr:''};
+ }};
+ const result=await runner.runWithRetry('npm',['run','test'],opts,['run','test','--','--maxWorkers=2']);
+ assert.equal(count,2);assert.equal(result.passed,true);assert.equal(result.attemptCount,2);
+ assert.equal(result.priorFailureCode,'TEST_FAILED');
+ assert.equal(runner.canRetry({passed:false,failureCode:'TEST_FAILED',stderr:'AssertionError: expected true'}),false);
+ assert.equal(runner.canRetry({passed:false,failureCode:'PROCESS_CANCELLED'}),false);
+});
+test('cancellation stops an owned real subprocess and never qualifies as RED',async()=>{
+ let cancel=false;
+ const timer=setTimeout(()=>{cancel=true;},200);
+ try{
+  const result=await runner.runCommand(process.execPath,['-e','setInterval(()=>{},1000)'],{env:process.env,checkStopped:()=>{if(cancel)throw Error('stop');}});
+  assert.equal(result.passed,false);assert.equal(result.failureCode,'PROCESS_CANCELLED');
+  assert.throws(()=>tdd.verifyRed([{...result,target:'app'}]),/invalid test or environment error/);
+ }finally{clearTimeout(timer);}
+});

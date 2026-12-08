@@ -485,10 +485,10 @@ async function runTests(worktree,original,onUpdate,checkStopped,phase){
  const evidence=[];
  for(const target of inspected.targets){
   checkStopped();await onUpdate(phase,`${phase.toUpperCase()}: running ${target.relative||'application'} tests…`);
-  const result=await git.executeLocal(worktree,{relative:target.relative,operation:'test',phase,onProgress:message=>onUpdate(phase,`${target.relative||'application'}: ${message}`)});
+  const result=await git.executeLocal(worktree,{relative:target.relative,operation:'test',phase,checkStopped,onProgress:message=>onUpdate(phase,`${target.relative||'application'}: ${message}`)});
   checkStopped();
   const runnerLogs=String(result.logs||'');
-  evidence.push({phase:phase.toUpperCase(),target:target.relative,operation:'test',passed:result.passed,logs:runnerLogs.slice(-12000),failureDetails:result.passed?'':extractGreenFailureDetails(runnerLogs,7000),at:result.at,command:result.command,cwd:result.cwd,exitCode:result.exitCode,signal:result.signal,failureCode:result.failureCode,durationMs:result.durationMs,timeoutMs:result.timeoutMs});
+  evidence.push({phase:phase.toUpperCase(),target:target.relative,operation:'test',passed:result.passed,logs:runnerLogs.slice(-12000),failureDetails:result.passed?'':extractGreenFailureDetails(runnerLogs,7000),at:result.at,command:result.command,cwd:result.cwd,exitCode:result.exitCode,signal:result.signal,failureCode:result.failureCode,durationMs:result.durationMs,timeoutMs:result.timeoutMs,attemptCount:result.attemptCount,priorFailureCode:result.priorFailureCode,totalDurationMs:result.totalDurationMs});
  }
  return evidence;
 }
@@ -661,7 +661,7 @@ function redInfrastructureFailure(evidence){return (evidence||[]).some(x=>{
   if(x.passed)return false;
   if(x.failureCode&&x.failureCode!=='TEST_FAILED')return true;
   const logs=String(x.logs||'');
-  if(INFRA_FAILURE.test(logs)||/Failure classification: (?:TEST_TIMEOUT|PROCESS_OUTPUT_LIMIT|PROCESS_TERMINATED|PROCESS_START_FAILED)/i.test(logs))return true;
+  if(INFRA_FAILURE.test(logs)||/Failure classification: (?:TEST_TIMEOUT|PROCESS_OUTPUT_LIMIT|PROCESS_TERMINATED|PROCESS_START_FAILED|PROCESS_CANCELLED)/i.test(logs))return true;
   // Vite may issue a nonfatal pre-bundling warning while the test genuinely
   // reaches its assertion. Never reject that valid RED solely for the warning.
   return /Failed to run dependency scan/i.test(logs)&&!/(?:AssertionError|ERR_ASSERTION|\bexpected\s*[:=]|\bactual\s*[:=]|\boperator\s*[:=])/i.test(logs);

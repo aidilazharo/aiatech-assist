@@ -88,7 +88,7 @@ async function validate(root,{project,driver=developer,scanner=custom,deps=depen
   await deps.ensureForTarget(root,current,{onProgress});
   for(const operation of ['test','build']){
    await onProgress('Running '+operation+' for '+(target.relative||'repository root')+'…');
-   const result=await driver.executeLocal(root,{relative:target.relative,operation,
+   const result=await driver.executeLocal(root,{relative:target.relative,operation,phase:operation==='test'?'baseline':'build',onProgress,
     onDiagnostic:async log=>onProgress(String(log||'').slice(-1200))});
    if(result?.passed!==true||result.head!==inspection.sha)
     throw Error('Custom Stack '+operation+' failed for '+(target.relative||'repository root')+

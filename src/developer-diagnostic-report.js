@@ -56,6 +56,7 @@ function evidenceRows(record,live){
   row.cwd?`working directory: ${line(row.cwd,400)}`:'',
   row.failureCode?`classification: ${line(row.failureCode,70)}`:'',
   row.signal?`signal: ${line(row.signal,30)}`:'',
+  row.attemptCount?`attempts: ${row.attemptCount}${row.priorFailureCode?'; prior failure: '+line(row.priorFailureCode,70):''}${Number.isFinite(row.totalDurationMs)?'; total duration: '+row.totalDurationMs+' ms':''}`:'',
   Number.isFinite(row.durationMs)?`duration: ${row.durationMs} ms; limit: ${row.timeoutMs??'unknown'} ms`:'',
   row.failureDetails?`failure: ${body(row.failureDetails,3500)}`:'',
   row.logs?`stdout/stderr excerpt (last 6000 chars):\n${body(row.logs,6000)}`:'No test output recorded.'
