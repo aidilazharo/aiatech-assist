@@ -7432,7 +7432,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   let workspace=await sandbox.prepare(outputRoot,repoRoot,approval);
   run.worktree=workspace.worktree;run.branch=workspace.branch;
   const old=developerGit.localLogs();if(old.running&&developerBRServer.insideWorktree(run.worktree,old.cwd))await developerGit.stopLocal();
-  if(preDevelopment){
+  if(initial||preDevelopment){
    workspace=await sandbox.syncDevelopment(outputRoot,repoRoot,approval,{owner:config.get('github.owner'),name:config.get('github.repo'),token:await getGithubToken(project),check,onProgress:message=>progress('analyze',message),...developmentReconciliationOptions({root:repoRoot,projectId,role:'software-developer',check,signal:abort.signal,onProgress:message=>progress('analyze',message)})});
   }
   run.baseSha=workspace.baseSha;run.originalBaseSha=workspace.baseSha;
@@ -7517,7 +7517,20 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   const previewIdentity=atgvJobHash({projectId,brId,revision:br.approvedRevision,approvalSha:approval.sha,account:self?.accountId,repository:run.repositorySource,design:designSource.fingerprint,publication,initial,preDevelopment,worktree:run.worktree,outputBaseSha:run.baseSha===approval.sha?undefined:run.baseSha,preDevelopmentIntegrationVersion:preDevelopment?7:undefined});
   const savedPreview=context.workspaceState.get(previewCheckpointKey);
   const resumePreview=savedPreview?.identity===previewIdentity&&savedPreview.result?.brFrontendReady!==false&&(!rerun||savedPreview.status!=='complete');
-  if(resumePreview){
+  const priorPre=initial&&!preDevelopment&&!rerun?context.workspaceState.get('developer.initial.'+projectId+'.'+brId):null;
+  let reusablePre=false;
+  if(priorPre?.preDevelopment&&priorPre.status==='untested-preview'&&priorPre.revision===br.approvedRevision&&priorPre.approvalSha===approval.sha&&priorPre.baseSha===run.baseSha&&priorPre.repositorySource?.sha===run.repositorySource.sha&&priorPre.designSourceFingerprint===designSource.fingerprint&&priorPre.worktree===run.worktree&&priorPre.checkpoint){
+   try{
+    await developerTdd.verifyCheckpoint(run.worktree,priorPre.checkpoint);
+    const reviewed=await draft.inspectRealPreview(run.worktree,handoff);
+    reusablePre=reviewed.passed===true&&!reviewed.skipped;
+   }catch(error){check();await progress('analyze','Pre-development checkpoint requires additional Initial Development validation. Existing files preserved.');}
+  }
+  if(reusablePre){
+   run.files=[...new Set([...approvedUiFiles,...Object.keys(priorPre.checkpoint.files)])];run.checkpoint=priorPre.checkpoint;run.summary=priorPre.summary||'Reused reviewed Pre-development application source.';
+   run.designHandoff=design.revisions;run.designFramework=design.framework;run.previewSourceReady=true;
+   await progress('code','Reused verified Pre-development source and approved design. No duplicate AI generation required.',{files:run.files,worktree:run.worktree});
+  }else if(resumePreview){
    await developerTdd.verifyCheckpoint(run.worktree,savedPreview.checkpoint);
    Object.assign(run,savedPreview.result);run.checkpoint=savedPreview.checkpoint;
    run.previewSourceReady=true;
@@ -7526,8 +7539,13 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
    if(initial){
     await context.workspaceState.update('developer.initial.'+projectId+'.'+brId,undefined);
     if(!preDevelopment){
-     await auditOutput(true);check();await stopOutput();
-     await progress('analyze','Output application startup audit passed. Beginning Initial Development.');
+     try{
+      await auditOutput(true);check();
+      await progress('analyze','Output application startup audit passed. Beginning Initial Development.');
+     }catch(error){
+      check();await progress('analyze','Existing output startup needs repair: '+startupDiagnostics.safe(String(error.message||error)).slice(0,500)+'. Continuing source preparation; final application startup must still pass.');
+     }finally{await stopOutput();}
+     check();
     }
    }
   if(preDevelopment){
@@ -7791,8 +7809,8 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  if(path.resolve(repositoryReference.root)!==path.resolve(repoRoot))throw Error('Project repository changed before development.');
  let nextBaseSha=(await sandbox.prepare(aiRoot(),repoRoot,approval)).baseSha;
  let failedCriterionIndex=require('../../developer-checkpoint-recovery').resumeIndex(storedTdd?.criteria);
- const hasFailedRecord=!!storedTdd&&storedTdd.status!=='complete'&&(failedCriterionIndex>=0||storedTdd.setupComplete===true);
- const resumeRequested=!restartFresh&&hasFailedRecord&&storedTdd?.checkpoint&&storedTdd.approvalSha===approval.sha&&storedTdd.revision===br.approvedRevision&&(!storedTdd.accountId||storedTdd.accountId===ownerSelf?.accountId)&&storedTdd.repositorySource?.sha===repositoryReference.sha;
+ const hasFailedRecord=!!storedTdd&&storedTdd.status!=='complete'&&(failedCriterionIndex>=0||storedTdd.setupComplete===true||storedTdd.preflightCheckpoint===true);
+ const resumeRequested=!restartFresh&&hasFailedRecord&&storedTdd?.checkpoint&&storedTdd.approvalSha===approval.sha&&storedTdd.revision===br.approvedRevision&&(!storedTdd.accountId||storedTdd.accountId===ownerSelf?.accountId)&&storedTdd.repositorySource?.sha===repositoryReference.sha&&(storedTdd.baseSha||approval.sha)===nextBaseSha;
  if(hasFailedRecord&&!resumeRequested&&!restartFresh&&storedTdd.checkpoint&&storedTdd.revision===br.approvedRevision&&storedTdd.approvalSha===approval.sha)throw Error('Saved development checkpoint identity changed. Existing work is preserved; explicit fresh development is required.');
  // Start Development is the explicit user action. When the saved checkpoint is
  // stale or absent, create a NEW isolated worktree and retain historic evidence;
@@ -7821,6 +7839,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  try{
   await progress('analyze','Validating approved BR, technology stack and local Git checkout…');
   let resuming=false;
+  let resumingPreflight=false;
   if(resumeRequested){
    await sandbox.assertOutput(aiRoot(),storedTdd.worktree,repoRoot,approval);
    // Restore any deferred locked tests left by an interrupted historical
@@ -7831,7 +7850,8 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    const currentBranch=await developerBR.runGit(storedTdd.worktree,'branch','--show-current');
    const currentSha=await developerBR.runGit(storedTdd.worktree,'rev-parse','HEAD');
    if(currentBranch!==storedTdd.branch||currentSha!==(storedTdd.baseSha||approval.sha))throw Error('TDD recovery Git branch or approved stack commit changed. Inspect the saved worktree before retrying.');
-   resuming=true;
+   resumingPreflight=storedTdd.preflightCheckpoint===true&&storedTdd.setupComplete!==true&&failedCriterionIndex<0;
+   resuming=!resumingPreflight;
    record=storedTdd;
    record.version=2;record.status='recovering';record.retryCount=(Number(record.retryCount)||0)+1;
    record.previousRunId=record.runId||'';record.runId=crypto.randomUUID();
@@ -7839,13 +7859,14 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    record.modelHistory=[...(Array.isArray(record.modelHistory)?record.modelHistory:[]),{at:new Date().toISOString(),runId:record.runId,model:selectedRecoveryModel,reason:'resumed failed criterion'}].slice(-50);
    record.repairHistory=Array.isArray(record.repairHistory)?record.repairHistory:[];
    record.issueLedger=Array.isArray(record.issueLedger)?record.issueLedger:developerTdd.mergeIssueLedger([],record.repairHistory);
-   run.worktree=record.worktree;run.branch=record.branch;run.files=[...new Set([...record.testFiles||[],...record.codeFiles||[]])];
+   run.worktree=record.worktree;run.branch=record.branch;run.baseSha=record.baseSha||approval.sha;run.files=[...new Set([...record.testFiles||[],...record.codeFiles||[]])];
    run.evidence=Array.isArray(record.evidence)?record.evidence.slice(-250):[];
    const resumingCriterion=record.criteria[failedCriterionIndex];
    await progress('repair',`Resuming ${resumingCriterion?.id||(failedCriterionIndex<0?'development planning':'final validation/runtime')} from the verified checkpoint (${record.retryCount} retry). Prior repair errors and passing criteria are retained.`,{branch:run.branch,worktree:run.worktree,cycleIndex:failedCriterionIndex+1,cycleTotal:record.criteria.length,criterionId:resumingCriterion?.id||'',jiraKey:approvedJiraKeys.includes(resumingCriterion?.jiraKey)?resumingCriterion.jiraKey:'',epicJiraKey});
   }else{
-   const workspace=await sandbox.prepare(aiRoot(),repoRoot,approval);
-   run.worktree=workspace.worktree;run.branch=workspace.branch;
+   // Keep the reviewed Initial Development or recovery checkpoint pinned.
+   const workspace=initialDraft?await sandbox.prepare(aiRoot(),repoRoot,approval):await sandbox.syncDevelopment(aiRoot(),repoRoot,approval,{owner:cfgProject.get('github.owner'),name:cfgProject.get('github.repo'),token:await getGithubToken(project),check,onProgress:message=>progress('analyze',message),...developmentReconciliationOptions({root:repoRoot,projectId,role:'software-developer',check,signal:abort.signal,onProgress:message=>progress('analyze',message)})});
+   run.worktree=workspace.worktree;run.branch=workspace.branch;run.baseSha=workspace.baseSha;
    record=developerTdd.newRecord({projectId,brId,revision:br.approvedRevision,branch:run.branch,worktree:run.worktree});
    record.accountId=ownerSelf?.accountId;record.approvalSha=approval.sha;record.repositorySource=roleRepository.identity(repositoryReference);record.baseSha=workspace.baseSha;record.previousCompletedRevision=priorCompleted?.revision||0;record.model=selectedRecoveryModel;
    record.modelHistory=[...(Array.isArray(storedTdd?.modelHistory)?storedTdd.modelHistory:[]),{at:new Date().toISOString(),runId:record.runId,model:selectedRecoveryModel,reason:restartFresh||startFreshFromStaleRecord?'new development from Start Development':'first development'}].slice(-50);
@@ -7874,7 +7895,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   const approvedDesignHandoff=await loadCurrentDeveloperHandoff(projectId,register,brId,br.approvedRevision,cfgProject,ownershipToken);
   require('../../developer-design-handoff').requireMappedDesign(register,brId,approvedDesignHandoff);
   const designSource=await developerDesignSource(projectId,aiRoot(),repositoryReference,register,brId,approvedDesignHandoff,target,abort.signal);
-  if(resuming&&record.designSourceFingerprint!==designSource.fingerprint)throw Error('Design evidence differs from the saved run. Start a fresh development run with the current references.');
+  if((resuming||resumingPreflight)&&record.designSourceFingerprint!==designSource.fingerprint)throw Error('Design evidence differs from the saved run. Start a fresh development run with the current references.');
   record.designSourceFingerprint=designSource.fingerprint;
   if(initialDraft){
    if(initialDraft.designSourceFingerprint!==designSource.fingerprint)throw Error('Initial design references changed. Review current design before TDD.');
@@ -7891,7 +7912,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   if(approvedUiFiles.length)await progress('plan','Installed or verified '+approvedUiFiles.length+' protected approved frontend files in the isolated TDD worktree.');
   await progress(resuming?'repair':'plan','Building the unified project artifacts for BA, SA, UI/UX and Developer before development planning…');
   let evidenceBundle;
-  if(resuming&&record.contextPath){
+  if((resuming||resumingPreflight)&&record.contextPath){
    const expectedContext=path.join(projectArtifactHub.hubRoot(registry,projectId),'development',brId,`revision-${br.approvedRevision}`,'context');
    if(path.resolve(record.contextPath)!==path.resolve(expectedContext))throw Error('Saved development context was moved outside the unified project artifact hub.');
    const manifest=await projectArtifactHub.verifyContext(expectedContext,{brId,revision:br.approvedRevision,stackSha:approval.sha});
@@ -7936,63 +7957,34 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   };
   await save(resuming?'recovering':'baseline');
   let source=await developerBR.snapshotSource(run.worktree);
+  // Migrate only exact catalog demo tests BEFORE requiring baseline success.
+  // Locked RED recovery never repeats migrations or test command repair.
   if(!resuming){
-   await progress('plan','Plan Development: validating the approved stack and its existing baseline tests…',{branch:run.branch,worktree:run.worktree});
+   const starter=require('../../developer-starter-test-migration');
+   await progress('plan','Plan Development: preparing verified starter-test migration and test discovery before baseline execution…');
+   const migrationOptions={worktree:run.worktree,approvedRepository:repoRoot,storageRoot:recoveryBase,projectId,brId,brText,stackId:project.techStackId};
+   const retiredDemoTest=await starter.retireReactDemoTest(migrationOptions);
+   if(retiredDemoTest){
+    record.starterTestMigration={path:retiredDemoTest.path,previousSha256:retiredDemoTest.previousSha256,archive:retiredDemoTest.archive};
+    await progress('plan','Archived exact catalog-only React task-demo assertions; retained BR-neutral mount smoke and mandatory BR-specific tests.');
+   }
+   const retiredDemoApiTest=await starter.retireReactDemoApiTest(migrationOptions);
+   if(retiredDemoApiTest){
+    record.starterApiTestMigration={path:retiredDemoApiTest.path,previousSha256:retiredDemoApiTest.previousSha256,archive:retiredDemoApiTest.archive};
+    await progress('plan','Archived exact catalog-only task API assertions; retained HTTP/SQLite smoke and mandatory BR-specific tests.');
+   }
+   const testScriptRepairs=await developerTdd.repairFixedFileTestCommands(run.worktree,repoRoot,{onProgress:message=>progress('plan',message)});
+   if(testScriptRepairs.length){
+    record.testScriptRepairs=[...(record.testScriptRepairs||[]),...testScriptRepairs];
+    await progress('plan','Safely expanded '+testScriptRepairs.length+' fixed-file Node test command(s) in the isolated output.');
+   }
+   // A setup-only retry must repeat the baseline, not jump to RED/GREEN.
+   await capture();record.preflightCheckpoint=true;await save('baseline');check();
+   await progress('plan','Plan Development: validating existing baseline tests…',{branch:run.branch,worktree:run.worktree});
    const baseline=await developerTdd.runTests(run.worktree,repoRoot,progress,check,'plan');
    run.evidence.push(...baseline);record.evidence.push(...baseline);await save('baseline');check();
    developerTdd.verifyBaseline(baseline);record.steps.baseline=true;await save('plan');check();
-   // Only the isolated BR worktree can be repaired. The approved checkout and
-   // existing tests are never modified; AI cannot change package scripts.
-   const testScriptRepairs=await developerTdd.repairFixedFileTestCommands(run.worktree,repoRoot,{onProgress:message=>progress('plan',message)});
-   if(testScriptRepairs.length){
-    await progress('plan',`Development readiness: safely expanded ${testScriptRepairs.length} fixed-file Node test command(s) inside the isolated worktree. Approved repository unchanged.`,{testScriptRepairs});
-    const repairedBaseline=await developerTdd.runTests(run.worktree,repoRoot,progress,check,'plan');
-    developerTdd.verifyBaseline(repairedBaseline);
-    run.evidence.push(...repairedBaseline);record.evidence.push(...repairedBaseline);
-    record.testScriptRepairs=testScriptRepairs;await save('plan');check();
-    source=await developerBR.snapshotSource(run.worktree);
-   }
-  }
-  // The catalog includes a TASK DEMO UI test, not an acceptance test for
-  // unrelated BRs. Retire it only when its exact known catalog digest matches.
-  // The original stays archived outside Git, and actual BR RED tests remain
-  // mandatory, discoverable and immutable after RED verification.
-  const retiredDemoTest=await require('../../developer-starter-test-migration').retireReactDemoTest({
-   worktree:run.worktree,approvedRepository:repoRoot,storageRoot:recoveryBase,
-   projectId,brId,brText,stackId:project.techStackId
-  });
-  if(retiredDemoTest){
-   await progress(resuming?'repair':'plan','Replaced exact catalog-only React task-demo assertions with a BR-neutral mount smoke test in the isolated worktree. Original archived; approved checkout untouched.',{starterTestMigration:{path:retiredDemoTest.path,previousSha256:retiredDemoTest.previousSha256}});
-   record.starterTestMigration={path:retiredDemoTest.path,previousSha256:retiredDemoTest.previousSha256,archive:retiredDemoTest.archive};
-   // During recovery the current criterion's locked RED tests are SUPPOSED
-   // to fail until GREEN; do not mislabel that as a broken baseline.
-   if(!resuming){
-    const scaffoldEvidence=await developerTdd.runTests(run.worktree,repoRoot,progress,check,'plan');
-    developerTdd.verifyBaseline(scaffoldEvidence);
-    run.evidence.push(...scaffoldEvidence);record.evidence.push(...scaffoldEvidence);
-   }
    source=await developerBR.snapshotSource(run.worktree);
-   if(resuming)await capture();
-   await save(resuming?'recovering':'plan');check();
-  }
-  // An exact catalog React task API test is no more a BR requirement than
-  // its demo UI test. Preserve it in protected storage and retain a real
-  // HTTP/SQLite bootstrap smoke test before generating RED tests.
-  const retiredDemoApiTest=await require('../../developer-starter-test-migration').retireReactDemoApiTest({
-   worktree:run.worktree,approvedRepository:repoRoot,storageRoot:recoveryBase,
-   projectId,brId,brText,stackId:project.techStackId
-  });
-  if(retiredDemoApiTest){
-   await progress(resuming?'repair':'plan','Archived the byte-verified React task-demo API regression; retained SQLite/HTTP bootstrap smoke and BR-specific locked tests.',{starterApiTestMigration:{path:retiredDemoApiTest.path,previousSha256:retiredDemoApiTest.previousSha256}});
-   record.starterApiTestMigration={path:retiredDemoApiTest.path,previousSha256:retiredDemoApiTest.previousSha256,archive:retiredDemoApiTest.archive};
-   if(!resuming){
-    const smokeEvidence=await developerTdd.runTests(run.worktree,repoRoot,progress,check,'plan');
-    developerTdd.verifyBaseline(smokeEvidence);
-    run.evidence.push(...smokeEvidence);record.evidence.push(...smokeEvidence);
-   }
-   source=await developerBR.snapshotSource(run.worktree);
-   if(resuming)await capture();
-   await save(resuming?'recovering':'plan');check();
   }
   const discovery=await developerTdd.discoverTestConfiguration(run.worktree,repoRoot,{onProgress:message=>progress(resuming?'repair':'plan',message)});
   record.testDiscovery=developerTdd.discoveryInstructions(discovery);
@@ -8030,7 +8022,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    throw Error('The Developer role skill changed since the saved TDD checkpoint. Restore its pinned version or start a fresh run; locked tests and source remain unchanged.');
   if(!resuming)record.harness=effectiveHarness;
   if(!resuming)record.roleSkillDigest=roleSkillDigest;
-  if(!resuming){await capture();record.setupComplete=true;await save('plan');}
+  if(!resuming){await capture();record.setupComplete=true;record.preflightCheckpoint=false;await save('plan');}
   // Setup-only checkpoints retain verified baseline and context but still need the AI plan.
   if(resuming&&failedCriterionIndex<0)resuming=false;
   let criteria;
@@ -8693,7 +8685,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    }}
  }catch(error){
   await runTrace('failure',abort.signal.aborted?'cancelled':'failed',workflowError(error));
-  const attention=!abort.signal.aborted&&error?.code==='TDD_REPAIR_BLOCKED';
+  const attention=!abort.signal.aborted&&['TDD_REPAIR_BLOCKED','ATGV_BASELINE_FAILED'].includes(error?.code);
   run.status=abort.signal.aborted?'stopped':attention?'needs-attention':'failed';developerBrLast={...run,abort:null};
   if(record){
    if(run.visualRegression)record.visualRegression=run.visualRegression;
