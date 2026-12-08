@@ -1,4 +1,5 @@
 'use strict';
+const {isPocPath}=require('./project-poc-policy');
 // Local output snapshots are review artifacts, never test or delivery evidence.
 const fs=require('node:fs/promises');
 const path=require('node:path');
@@ -82,7 +83,7 @@ async function begin(root,brId,revision,handoff,{aiFallback=false,reason=''}={})
 }
 function allowedSource(name){
  const parts=String(name).split('/');
- return !!name&&!path.isAbsolute(name)&&!name.includes('\\')&&!name.includes(':')&&parts.every(p=>p&&p!=='.'&&p!=='..'&&!/[\x00-\x1f]/.test(p)&&!(/^(?:\.git|\.atgv|node_modules|vendor|coverage|artifacts|\.env(?:\.|$)|\.npmrc|\.netrc|\.pypirc|\.ssh|secrets?|credentials?|id_(?:rsa|ed25519)|\.aws|\.azure)$/i.test(p)||/^\.env\./i.test(p)||/\.(?:pem|key|pfx|p12|jks|kdbx)$/i.test(p)));
+ return !!name&&!isPocPath(name)&&!path.isAbsolute(name)&&!name.includes('\\')&&!name.includes(':')&&parts.every(p=>p&&p!=='.'&&p!=='..'&&!/[\x00-\x1f]/.test(p)&&!(/^(?:\.git|\.atgv|node_modules|vendor|coverage|artifacts|\.env(?:\.|$)|\.npmrc|\.netrc|\.pypirc|\.ssh|secrets?|credentials?|id_(?:rsa|ed25519)|\.aws|\.azure)$/i.test(p)||/^\.env\./i.test(p)||/\.(?:pem|key|pfx|p12|jks|kdbx)$/i.test(p)));
 }
 // Export a complete tracked source tree plus generated files, not dependencies,
 // local credentials, Git history, or untracked user files. No code is executed.

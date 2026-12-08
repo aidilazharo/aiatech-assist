@@ -1,4 +1,5 @@
 'use strict';
+const {isPocPath}=require('./project-poc-policy');
 // Test-driven development gates for isolated approved-BR worktrees.
 // RED is evidence of a real new regression, never merely an AI claim.
 const fs=require('node:fs/promises');
@@ -279,7 +280,7 @@ async function discoverTestConfiguration(worktree,original,{onProgress=async()=>
   const walk=async(folder,relative='',depth=0)=>{
    if(depth>5||existing.length>=80)return;
    for(const row of await fs.readdir(folder,{withFileTypes:true}).catch(()=>[])){
-    if(['node_modules','.git','dist','build','.next','coverage'].includes(row.name))continue;
+    if(['node_modules','.git','dist','build','.next','coverage'].includes(row.name)||isPocPath(row.name))continue;
     const rel=[relative,row.name].filter(Boolean).join('/');
     if(row.isDirectory())await walk(path.join(folder,row.name),rel,depth+1);
     else if(row.isFile()&&isTestPath(rel))existing.push(rel);

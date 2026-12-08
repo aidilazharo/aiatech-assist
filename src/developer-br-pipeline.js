@@ -1,4 +1,5 @@
 'use strict';
+const {isPocPath}=require('./project-poc-policy');
 // BR-driven developer automation. Never pushes or modifies the original checkout.
 // Verified source-only commits are local to isolated BR worktrees.
 const fs=require('node:fs/promises');
@@ -24,6 +25,7 @@ function approvedBr(register,id){
 function safeRelative(input){
  const name=String(input||'').replace(/\\/g,'/');
  const segments=name.split('/');
+ if(isPocPath(name))throw Error('POC paths are excluded from development and must remain unchanged.');
  if(!name||name.length>210||path.posix.isAbsolute(name)||/^[A-Za-z]:/.test(name)||segments.some(s=>!safeSegment.test(s)||s==='.'||s==='..'))throw Error('Unsafe generated file path.');
  const lowercase=segments.map(s=>s.toLowerCase());
  if(lowercase.some(s=>['.git','node_modules','.vscode','.atgv','.github','.env','secrets','credentials','id_rsa','id_ed25519'].includes(s))||/\.(?:pem|key|p12|pfx|crt|lock)$/i.test(name)||/(^|\/)\.env/i.test(name))throw Error('Generated file path is protected.');
@@ -137,7 +139,7 @@ async function writeGenerated(worktree,files){
 }
 async function snapshotSource(worktree,maxFiles=20){
  const output=await runGit(worktree,'ls-files','--cached','--others','--exclude-standard');
- const names=[...new Set(output.split('\n').filter(Boolean))].filter(n=>!/(^|\/)(\.env|secret|credentials|node_modules|\.git)(\/|$)|\.(?:pem|key|p12|pfx)$|(?:lock\.json|yarn\.lock)$/i.test(n)).slice(0,5000);
+ const names=[...new Set(output.split('\n').filter(Boolean))].filter(n=>!isPocPath(n)&&!/(^|\/)(\.env|secret|credentials|node_modules|\.git)(\/|$)|\.(?:pem|key|p12|pfx)$|(?:lock\.json|yarn\.lock)$/i.test(n)).slice(0,5000);
  // AI receives the locked tests separately during GREEN. Prioritize the
  // implementation entry points so 12+ generated RED tests cannot push the
  // server and frontend source outside the bounded source-preview prompt.

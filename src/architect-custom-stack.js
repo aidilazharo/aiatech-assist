@@ -1,4 +1,5 @@
 'use strict';
+const {isPocPath}=require('./project-poc-policy');
 // Existing project source inspection, then explicitly approved local execution.
 // The scanner never copies a catalog starter, writes project source, or pushes Git.
 const fs=require('node:fs/promises');
@@ -42,6 +43,7 @@ async function scan(root,{driver=developer,fsApi=fs}={}){
  const entries=[];
  for(const target of found.targets||[]){
   const rel=String(target.relative||'');
+  if(isPocPath(rel)||isPocPath(path.basename(found.repo.root)))continue;
   if(rel.startsWith('/')||rel.includes('\\')||rel.includes('//')||rel.split('/').length>3||rel.split('/').some(x=>x==='.'||x==='..'||x.startsWith('.')))throw Error('Unsupported application location in custom scan.');
   const cwd=path.join(found.repo.root,rel);
   let pkg=null,viteConfig=false;

@@ -1,11 +1,12 @@
 'use strict';
+const {isPocPath}=require('./project-poc-policy');
 // Read committed repository evidence only. No source execution, network, secrets,
 // working-tree edits or guessed architecture relationships.
 const {execFile}=require('node:child_process'),{promisify}=require('node:util'),p=require('node:path');
 const run=promisify(execFile);
 const SHA=/^[a-f0-9]{40}$/;
 const cap=100;
-const allowed=file=>typeof file==='string'&&file.length<=240&&!/[\x00-\x1f\\:]/.test(file)&&!file.startsWith('/')&&file.split('/').every(part=>part&&part!=='.'&&part!=='..'&&!/^(?:node_modules|vendor|dist|build|coverage|\.git|\.env.*|secrets?|credentials?|tokens?|passwords?)(?:$|[._-])/i.test(part));
+const allowed=file=>typeof file==='string'&&!isPocPath(file)&&file.length<=240&&!/[\x00-\x1f\\:]/.test(file)&&!file.startsWith('/')&&file.split('/').every(part=>part&&part!=='.'&&part!=='..'&&!/^(?:node_modules|vendor|dist|build|coverage|\.git|\.env.*|secrets?|credentials?|tokens?|passwords?)(?:$|[._-])/i.test(part));
 function classify(paths){
  const sections={system:[],database:[],api:[],security:[],deployment:[],readiness:[]};
  const manifests=[];

@@ -1,4 +1,5 @@
 'use strict';
+const {isPocPath}=require('./project-poc-policy');
 const path=require('node:path'),fs=require('node:fs/promises'),crypto=require('node:crypto');
 const {execFile}=require('node:child_process'),{promisify}=require('node:util');
 const exec=promisify(execFile),naming=require('./repo-sync-pr'),api=require('./repo-sync-github-api'),gitRepo=require('./developer-git');
@@ -16,7 +17,7 @@ async function projectFolders(projectRoot){
  const folders=[];
  if(entries.some(e=>e.name==='.git'))folders.push({target:folderTarget('.'),label:'repository',root:parent});
  for(const entry of entries){
-  if(!entry.isDirectory()||entry.isSymbolicLink()||entry.name.startsWith('.')||/^(?:node_modules|dist|build|coverage|vendor|__pycache__)$/i.test(entry.name))continue;
+  if(!entry.isDirectory()||entry.isSymbolicLink()||entry.name.startsWith('.')||isPocPath(entry.name)||/^(?:node_modules|dist|build|coverage|vendor|__pycache__)$/i.test(entry.name))continue;
   const folder=path.join(parent,entry.name),st=await fs.lstat(folder).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
   if(!st?.isDirectory()||st.isSymbolicLink()||await fs.realpath(folder).catch(e=>e.code==='ENOENT'?'':Promise.reject(e))!==folder)continue;
   folders.push({target:folderTarget(entry.name),label:entry.name,root:folder});
@@ -58,7 +59,7 @@ async function managedSource(root,expected,{verify=verifiedRoot}={}){
  if(direct)return {root:direct.root,repo:expected,local:direct};
  const entries=await fs.readdir(canonical,{withFileTypes:true});
  const matches=[];
- for(const entry of entries.filter(e=>e.isDirectory()&&!e.isSymbolicLink()&&!e.name.startsWith('.')&&!/^(node_modules|dist|build|vendor|coverage)$/i.test(e.name)).slice(0,100)){
+ for(const entry of entries.filter(e=>e.isDirectory()&&!e.isSymbolicLink()&&!e.name.startsWith('.')&&!isPocPath(e.name)&&!/^(node_modules|dist|build|vendor|coverage)$/i.test(e.name)).slice(0,100)){
   const child=path.join(canonical,entry.name);
   const st=await fs.lstat(child).catch(()=>null);
   if(!st?.isDirectory()||st.isSymbolicLink()||await fs.realpath(child).catch(()=>null)!==child)continue;

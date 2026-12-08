@@ -1,4 +1,5 @@
 'use strict';
+const {isPocPath}=require('./project-poc-policy');
 // The Settings project checkout is the only bootstrap target. A configured
 // GitHub owner/repository is not by itself a local Git checkout.
 const fs=require('node:fs/promises');
@@ -129,7 +130,7 @@ async function discoverCustomFolders(options={}){
  if(entries.some(e=>e.name==='.git'||e.isFile()&&/^(?:package\.json|pom\.xml|[^/]+\.sln|[^/]+\.csproj|pyproject\.toml|go\.mod|Cargo\.toml|composer\.json|index\.html)$/i.test(e.name)))return [{root:parent,label:'repository',kind:'Project root'}];
  const folders=[];
  for(const entry of entries){
-  if(!entry.isDirectory()||entry.isSymbolicLink()||entry.name.startsWith('.')||/^(?:node_modules|dist|build|coverage|vendor|__pycache__)$/i.test(entry.name))continue;
+  if(!entry.isDirectory()||entry.isSymbolicLink()||entry.name.startsWith('.')||isPocPath(entry.name)||/^(?:node_modules|dist|build|coverage|vendor|__pycache__)$/i.test(entry.name))continue;
   const real=await fs.realpath(path.join(parent,entry.name));
   if(path.dirname(real)!==parent)continue;
   const children=await fs.readdir(real,{withFileTypes:true});
@@ -200,6 +201,7 @@ async function ensureCustom(state,projectId,developerGit,options={}){
  if(sub!=='repository'||path.isAbsolute(sub))
   throw Error('Repository folder resolves outside the active ATGV project.');
  const dest=options.selectedFolder?path.resolve(options.selectedFolder):path.join(parentReal,repoName);
+ if(isPocPath(path.relative(parentReal,dest)))throw Error('POC directories cannot be selected for the application stack.');
  if(options.selectedFolder&&!(await discoverCustomFolders(options)).some(x=>x.root===dest))throw Error('Selected repository folder is no longer available or safe.');
  let existing=await fs.lstat(dest).catch(error=>error.code==='ENOENT'?null:Promise.reject(error));
  if(existing&&(!existing.isDirectory()||existing.isSymbolicLink()))
@@ -286,13 +288,14 @@ async function stackSelectionPolicy(state,projectId,{projectRoot,githubRepo}={})
  };
  const inspect=async folder=>{
   const relative=path.relative(parent,folder);
+  if(isPocPath(relative))return null;
   if(relative&&(path.isAbsolute(relative)||relative.startsWith('..')||relative.includes(path.sep)))return null;
   const entry=await stat(folder);
   if(!entry)return null;
   if(!entry.isDirectory()||entry.isSymbolicLink()||path.relative(folder,await fs.realpath(folder))!=='')throw Error('Unsafe project repository folder.');
   if(relative&&await generated(folder))return null;
   const entries=await fs.readdir(folder,{withFileTypes:true});
-  const count=entries.filter(item=>!['.git','.atgv','.DS_Store','desktop.ini','Thumbs.db'].includes(item.name)).length;
+  const count=entries.filter(item=>!isPocPath(item.name)&&!['.git','.atgv','.DS_Store','desktop.ini','Thumbs.db'].includes(item.name)).length;
   return {...empty,count,customOnly:count>5};
  };
  const name=String(githubRepo||'');

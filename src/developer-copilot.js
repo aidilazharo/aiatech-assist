@@ -1,4 +1,5 @@
 'use strict';
+const {isPocPath}=require('./project-poc-policy');
 
 const AREAS = Object.freeze(['Frontend', 'API / Backend', 'Database', 'Integration', 'Testing']);
 
@@ -50,7 +51,7 @@ function sortIssues(issues) {
 
 function classifyPath(name) {
   const file = String(name || '').replace(/\\/g, '/').toLowerCase();
-  if (!file || file.startsWith('/') || file.split('/').includes('..')) return null;
+  if (!file || isPocPath(file) || file.startsWith('/') || file.split('/').includes('..')) return null;
   if (/(^|\/)(__tests__|tests?|specs?|e2e|cypress|playwright)(\/|$)|(?:\.test|\.spec)\.[jt]sx?$|(^|\/)(jest|vitest|pytest|coverage)/.test(file)) return 'Testing';
   if (/(^|\/)(migrations?|schema|database|db)(\/|$)|\.(?:sql|prisma)$/.test(file)) return 'Database';
   if (/(^|\/)(integrations?|adapters?|webhooks?|connectors?)(\/|$)/.test(file)) return 'Integration';

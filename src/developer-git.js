@@ -1,4 +1,5 @@
 'use strict';
+const {isPocPath}=require('./project-poc-policy');
 const { execFile, spawn } = require('node:child_process');
 const { promisify } = require('node:util');
 const fs = require('node:fs/promises');
@@ -298,10 +299,11 @@ async function inspectScripts(root) {
     // Discover real npm/.NET/Maven application folders, including common
     // multi-app repositories such as ReactTS_Frontend + NestJS_Backend.
     // Never recurse through dependency trees, symlinks, Git internals or docs.
+    if (isPocPath(path.basename(repo.root))) return {repo,targets:[]};
     const locations = new Set(['']);
     const excluded = new Set(['node_modules','dist','build','coverage','docs','test','tests','e2e','src','scripts','public','assets','vendor','fixtures','.git','.atgv']);
     const workspaceContainers = new Set(['apps','services','packages','modules','projects','applications','frontend','backend','client','server']);
-    const acceptable = name => /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$/.test(name) && !excluded.has(name.toLowerCase());
+    const acceptable = name => /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$/.test(name) && !excluded.has(name.toLowerCase()) && !isPocPath(name);
     const children = async folder => (await fs.readdir(folder,{withFileTypes:true}).catch(error=>error.code==='ENOENT'?[]:Promise.reject(error)))
         .filter(entry=>entry.isDirectory() && !entry.isSymbolicLink() && acceptable(entry.name)).slice(0,80);
     for (const entry of await children(repo.root)) {

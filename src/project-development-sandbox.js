@@ -1,4 +1,5 @@
 'use strict';
+const {isPocPath}=require('./project-poc-policy');
 // One detached, SHA-pinned worktree for all BRs. Never reset or overwrite it.
 // A release branch is created only after every current BR has passed locally.
 const fs=require('node:fs/promises');
@@ -48,7 +49,7 @@ async function write(root,file,data){
 // unlike releaseSource, this deliberately includes dependencies and build output.
 function runtimeAllowed(name){
  const parts=name.split('/');
- return !!name&&!path.isAbsolute(name)&&!name.includes('\\')&&!name.includes(':')&&parts.every(p=>p&&p!=='.'&&p!=='..'&&!/[\x00-\x1f]/.test(p)&&!/^(?:\.git|\.atgv|artifacts|\.env(?:\..*)?|\.npmrc|\.netrc|\.pypirc|\.ssh|secrets?|credentials?|id_(?:rsa|ed25519)|\.aws|\.azure)$/i.test(p)&&!/\.(?:pem|key|pfx|p12|jks|kdbx)$/i.test(p));
+ return !!name&&!isPocPath(name)&&!path.isAbsolute(name)&&!name.includes('\\')&&!name.includes(':')&&parts.every(p=>p&&p!=='.'&&p!=='..'&&!/[\x00-\x1f]/.test(p)&&!/^(?:\.git|\.atgv|artifacts|\.env(?:\..*)?|\.npmrc|\.netrc|\.pypirc|\.ssh|secrets?|credentials?|id_(?:rsa|ed25519)|\.aws|\.azure)$/i.test(p)&&!/\.(?:pem|key|pfx|p12|jks|kdbx)$/i.test(p));
 }
 function inside(root,file){const rel=path.relative(root,file);return rel!==''&&!path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep);}
 async function copyStackRuntime(source,target,tracked=new Set()){
@@ -286,7 +287,7 @@ async function releaseIfComplete({root,repository,approval,requirements,owner,na
   await onProgress('Creating local release branch from the approved stack.');
   await git(repo.root,'worktree','add','--quiet','-b',branch,target,approval.sha);
   await copyRelease(root,app,target);check();
-  const excluded=(await git(target,'ls-files','-z')).split('\0').filter(name=>name&&!releaseSource(name));
+  const excluded=(await git(target,'ls-files','-z')).split('\0').filter(name=>name&&!isPocPath(name)&&!releaseSource(name));
   // Baseline tracked runtime and credential paths must not be included in release output.
   for(let i=0;i<excluded.length;i+=100)await git(target,'rm','-f','--ignore-unmatch','--',...excluded.slice(i,i+100));
   await git(target,'-c','user.name=ATGV','-c','user.email=atgv-local@localhost','commit','--allow-empty','-m','ATGV completed application release');

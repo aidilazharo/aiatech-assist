@@ -1,4 +1,5 @@
 'use strict';
+const {isPocPath}=require('./project-poc-policy');
 // Shared, read-only committed source context for UX, Developer and UAT.
 // Never install packages, execute repository scripts, or read untracked files.
 const path=require('node:path');
@@ -7,7 +8,7 @@ const {runGit,safeRelative,isUnitTestFile,parseFileResponse}=require('./develope
 const SHA=/^[a-f0-9]{40}$/i;
 const sensitive=/(?:^|\/)(?:\.[^/]+|node_modules|dist|build|coverage|vendor|secrets?|credentials?|fixtures?|data|private)(?:\/|$)|(?:lock\.json|yarn\.lock|pnpm-lock\.yaml)$|(?:secret|credential|password|token)[^/]*\.(?:json|ya?ml|txt)$/i;
 const unsafeContent=/-----BEGIN [^-]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{15,}|(?:api[_-]?key|client[_-]?secret|password|access[_-]?token)\s*[:=]\s*["'][^"'\n]{8,}["']/i;
-function eligible(name){return !sensitive.test(name)&&/\.(?:[cm]?[jt]sx?|css|scss|sass|less|html|json|vue|svelte|sql|java|cs|xml|py|go|razor|md)$/i.test(name);}
+function eligible(name){return !isPocPath(name)&&!sensitive.test(name)&&/\.(?:[cm]?[jt]sx?|css|scss|sass|less|html|json|vue|svelte|sql|java|cs|xml|py|go|razor|md)$/i.test(name);}
 function priority(name,role){
  const n=name.toLowerCase();
  if(/(?:^|\/)(?:package\.json|pom\.xml|[^/]+\.csproj|vite\.config\.[^/]+|playwright\.config\.[^/]+|vitest\.config\.[^/]+)$/.test(n))return 0;
@@ -58,7 +59,7 @@ async function capture(root,{owner,name,role,driver,allowLocal=false,git=runGit,
  const rows=listing.split('\n').map(line=>line.match(/^(100(?:644|755)) blob [a-f0-9]+\s+(\d+)\t(.+)$/i)).filter(Boolean)
   .map(m=>({name:m[3],size:Number(m[2])})).filter(x=>eligible(x.name)&&x.size<=160000&&x.size>0);
  const names=rows.map(x=>x.name);
- const trackedPaths=listing.split('\n').map(line=>line.match(/^(?:100644|100755|120000|160000) (?:blob|commit) [a-f0-9]+\s+(?:\d+|-)\t(.+)$/i)?.[1]).filter(Boolean);
+ const trackedPaths=listing.split('\n').map(line=>line.match(/^(?:100644|100755|120000|160000) (?:blob|commit) [a-f0-9]+\s+(?:\d+|-)\t(.+)$/i)?.[1]).filter(name=>name&&!isPocPath(name));
  const candidates=rows.filter(x=>{try{return safeRelative(x.name)===x.name;}catch{return false;}});
  const selected=candidates.sort((a,b)=>priority(a.name,role)-priority(b.name,role)||a.name.localeCompare(b.name));
  let budget=24000;const previews=[],styleInputs=[];

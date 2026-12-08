@@ -1,4 +1,5 @@
 'use strict';
+const {isPocPath}=require('./project-poc-policy');
 // Resolve local application designs before consulting the committed repository.
 // A design snapshot is evidence only; never replace working application files.
 const fs=require('node:fs/promises');
@@ -19,6 +20,7 @@ function designFile(name){
  /(?:^|\/)(?:frontend|client|web|ui|pages|app|components|views|templates|layouts?|styles?|theme|tokens|design-system|navigation|routes?|assets|public)(?:\/|[.-])/i.test(name)&&/\.(?:[cm]?[jt]s|json|xml|kt|java|cs|php|py|md)$/i.test(name));
 }
 function visualFile(name){
+ if(isPocPath(name))return false;
  return /\.(?:css|scss|sass|less|tsx|jsx|vue|svelte|html|razor|cshtml|xaml|swift|dart)$/i.test(name)||
  /(?:^|\/)(?:components|views|templates|layouts?|styles?|theme|tokens|design-system|pages|ui)(?:\/|[.-])/i.test(name)&&/\.(?:[cm]?[jt]s|json|xml|kt|java|cs|php|py)$/i.test(name);
 }

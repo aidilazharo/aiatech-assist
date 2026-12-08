@@ -1,4 +1,5 @@
 'use strict';
+const {isPocPath}=require('./project-poc-policy');
 // Local-first repository indexing and bounded BR-targeted AI analysis; checkpoints contain summaries, never source bytes.
 const pipeline=require('./developer-br-pipeline');
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
@@ -70,7 +71,7 @@ async function scan(worktree,{sha,git=pipeline.runGit,analyze,onProgress=async()
  if(await git(worktree,'rev-parse','HEAD')!==sha)throw Error('Initial development branch does not match the selected project source.');
  const root=workingSource?await fs.realpath(worktree):'';
  const entries=workingSource?(await git(worktree,'ls-files','--cached','--others','--exclude-standard','-z')).split('\0').filter(Boolean).map(name=>({name})):(await git(worktree,'ls-tree','-r','-l',sha)).split('\n').flatMap(line=>{const m=line.match(/^100(?:644|755) blob [a-f0-9]+\s+(\d+)\t(.+)$/i);return m?[{name:m[2],size:Number(m[1])}]:[];});
- const paths=[...new Set(entries.map(e=>e.name))],metadata=new Map(entries.map(e=>[e.name,e]));
+ const paths=[...new Set(entries.map(e=>e.name))].filter(name=>!isPocPath(name)),metadata=new Map(entries.map(e=>[e.name,e]));
  const required=new Set(requiredPaths),terms=[...new Set(String(priorityText).toLowerCase().match(/[a-z][a-z0-9]{4,}/g)||[])].filter(t=>!['business','requirement','requirements','should','shall','system','application','provide','process','acceptance','criteria'].includes(t)).slice(0,80);
  const ranked=paths.filter(name=>sourceExt.test(name)&&!excluded.test(name)).sort((a,b)=>score(b,required,terms)-score(a,required,terms)||a.localeCompare(b));
  async function readSource(name){
@@ -198,7 +199,7 @@ async function previewContext(worktree,{sha,git=pipeline.runGit,requiredPaths=[]
  if(typeof read!=='function')throw Error('A guarded full-source reader is required.');
  const paths=[...new Set((await git(worktree,'ls-files','--cached','--others','--exclude-standard','-z')).split('\0').filter(Boolean))];
  const eligiblePaths=paths.filter(name=>{
-  try{return sourceExt.test(name)&&!excluded.test(name)&&pipeline.safeRelative(name)===name;}catch{return false;}
+  try{return !isPocPath(name)&&sourceExt.test(name)&&!excluded.test(name)&&pipeline.safeRelative(name)===name;}catch{return false;}
  });
  const eligible=new Set(eligiblePaths),context=Object.create(null),sourceDigests=Object.create(null),skipped=[];
  let budget=CONTEXT_BUDGET;
