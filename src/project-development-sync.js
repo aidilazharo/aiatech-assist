@@ -16,4 +16,57 @@ async function advance({app,git,approvedSha,baseSha,remoteSha,record,check=()=>{
  await record({baseSha:remoteSha,pendingBaseSha:null});check();
  return {status:'advanced',baseSha:remoteSha};
 }
-module.exports={advance};
+
+// Distinguish a negative ancestry result from Git operational failures.
+async function ancestor(git,root,a,b){
+ try{await git(root,'merge-base','--is-ancestor',a,b);return true;}
+ catch(error){if(Number(error.code)===1)return false;throw error;}
+}
+// An isolated merge candidate is a Git object/ref only: no shared checkout,
+// index, application files, or remote branches are touched.
+async function prepareCandidate({root,git,approvedSha,remoteSha,check=()=>{}}){
+ const base=await git(root,'merge-base',remoteSha,approvedSha).catch(()=> '');
+ if(!SHA.test(base))throw Error('Development and approved stack have no verified common history. No remote changes were made.');
+ let tree;
+ try{tree=await git(root,'merge-tree','--write-tree',remoteSha,approvedSha);}
+ catch(error){
+  if(Number(error.code)===1)throw Error('Development and approved stack have merge conflicts. Both branches and local output are preserved. Resolve and validate the merge before retrying.');
+  throw Error('Unable to prepare isolated merge candidate. Git 2.38 or newer is required. No remote changes were made.');
+ }
+ if(!SHA.test(tree))throw Error('Merge candidate tree was not verified.');
+ check();
+ const ref='refs/heads/atgv-reconcile/development-'+remoteSha.slice(0,12)+'-'+approvedSha.slice(0,12);
+ let sha=await git(root,'rev-parse','--verify',ref).catch(()=> '');
+ if(!sha){
+  sha=await git(root,'-c','user.name=ATGV','-c','user.email=atgv-local@localhost','commit-tree',tree,'-p',remoteSha,'-p',approvedSha,'-m','Prepare development stack reconciliation for review');
+  if(!SHA.test(sha))throw Error('Invalid reconciliation candidate commit.');
+  check();await git(root,'update-ref',ref,sha,'0'.repeat(40));
+ }
+ if(!SHA.test(sha)||await git(root,'show','-s','--format=%T %P',sha)!==tree+' '+remoteSha+' '+approvedSha)throw Error('Existing reconciliation candidate does not match the reviewed merge.');
+ return {sha,branch:ref.replace('refs/heads/','')};
+}
+async function reconcile({root,git,approvedSha,readRemote,publish,canWrite=false,baseSha=approvedSha,check=()=>{},onProgress=async()=>{}}){
+ if(!SHA.test(String(approvedSha||''))||!SHA.test(String(baseSha||'')))throw Error('Invalid approved technology stack identity.');
+ await git(root,'cat-file','-e',approvedSha+'^{commit}');
+ check();
+ let remoteSha=await readRemote();check();
+ if(remoteSha&&!SHA.test(remoteSha))throw Error('Invalid remote development SHA.');
+ if(remoteSha&&await ancestor(git,root,approvedSha,remoteSha))return {status:'current',remoteSha};
+ if(remoteSha&&!await ancestor(git,root,remoteSha,approvedSha)){
+  await onProgress('Development and approved stack diverged; preparing an isolated merge candidate for review.');check();
+  const candidate=await prepareCandidate({root,git,approvedSha,remoteSha,check});
+  throw Error('Development reconciliation requires validation. Local merge candidate '+candidate.branch+' @ '+candidate.sha.slice(0,12)+' is ready for review and testing. No remote changes were made.');
+ }
+ if(baseSha!==approvedSha)throw Error('Development is missing or behind a previously synchronized output baseline. Reconcile the remote history before publishing; local work is preserved.');
+ if(!canWrite)throw Error('Development needs the approved stack. Connect GitHub with project repository write access before retrying.');
+ const status=remoteSha?'fast-forwarded':'initialized';
+ await onProgress(remoteSha?'Fast-forwarding development to the approved stack…':'Initializing development from the approved stack…');
+ check();
+ if(await readRemote()!==remoteSha)throw Error('Development changed during reconciliation. Retry using the latest remote revision.');
+ check();await publish(approvedSha);
+ check();remoteSha=await readRemote();check();
+ if(!SHA.test(String(remoteSha||''))||!await ancestor(git,root,approvedSha,remoteSha))throw Error('Published development branch could not be verified.');
+ await onProgress('Approved stack integrated into development @ '+remoteSha.slice(0,12));
+ return {status,remoteSha};
+}
+module.exports={advance,reconcile,prepareCandidate};

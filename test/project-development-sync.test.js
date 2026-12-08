@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
 const {execFile}=require('node:child_process'),{promisify}=require('node:util');
-const {advance}=require('../src/project-development-sync');
+const {advance,reconcile}=require('../src/project-development-sync');
 const exec=promisify(execFile);
 const git=async(root,...args)=>(await exec('git',args,{cwd:root,env:{...process.env,GIT_TERMINAL_PROMPT:'0',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:os.devNull}})).stdout.trim();
 async function fixture(t){
@@ -27,4 +27,44 @@ test('unchanged remote baseline allows existing unfinished local work',async t=>
 });
 test('remote branch rewind or divergence is rejected',async t=>{
  const f=await fixture(t);await advance(f);await assert.rejects(advance({...f,baseSha:f.remoteSha,remoteSha:f.approvedSha}),/diverged/);assert.equal(await git(f.app,'rev-parse','HEAD'),f.remoteSha);
+});
+
+test('missing and behind development refs are initialized or fast-forwarded',async t=>{
+ const f=await fixture(t);
+ for(const initial of ['',f.approvedSha]){
+  let remote=initial,pushes=[];
+  const result=await reconcile({root:f.repo,git,approvedSha:f.remoteSha,readRemote:async()=>remote,canWrite:true,publish:async sha=>{pushes.push(sha);remote=sha;}});
+  assert.equal(result.status,initial?'fast-forwarded':'initialized');assert.equal(result.remoteSha,f.remoteSha);assert.deepEqual(pushes,[f.remoteSha]);
+ }
+});
+test('current development requires no write; unavailable write permission blocks publication',async t=>{
+ const f=await fixture(t);let pushes=0;
+ const options={root:f.repo,git,approvedSha:f.approvedSha,readRemote:async()=>f.remoteSha,publish:async()=>{pushes++;}};
+ assert.equal((await reconcile(options)).status,'current');
+ await assert.rejects(reconcile({...options,readRemote:async()=>''}),/write access/);assert.equal(pushes,0);
+});
+test('concurrent development changes block publication',async t=>{
+ const f=await fixture(t);let reads=0,pushes=0;
+ await assert.rejects(reconcile({root:f.repo,git,approvedSha:f.remoteSha,canWrite:true,readRemote:async()=>++reads===1?'':f.approvedSha,publish:async()=>{pushes++;}}),/changed during reconciliation/);
+ assert.equal(pushes,0);
+});
+test('diverged clean histories prepare an isolated candidate without publishing',async t=>{
+ const f=await fixture(t);await git(f.repo,'checkout','-b','approved',f.approvedSha);
+ await fs.writeFile(path.join(f.repo,'stack.txt'),'stack');await git(f.repo,'add','stack.txt');await git(f.repo,'commit','-m','stack');
+ const approvedSha=await git(f.repo,'rev-parse','HEAD');let pushes=0;
+ await assert.rejects(reconcile({root:f.repo,git,approvedSha,readRemote:async()=>f.remoteSha,canWrite:true,publish:async()=>{pushes++;}}),/Local merge candidate/);
+ const branch='refs/heads/atgv-reconcile/development-'+f.remoteSha.slice(0,12)+'-'+approvedSha.slice(0,12);
+ const candidate=await git(f.repo,'rev-parse',branch);
+ assert.equal(await git(f.repo,'show',candidate+':app.txt'),'remote');assert.equal(await git(f.repo,'show',candidate+':stack.txt'),'stack');
+ assert.equal(await git(f.repo,'branch','--show-current'),'approved');assert.equal(await git(f.app,'rev-parse','HEAD'),f.approvedSha);assert.equal(pushes,0);
+});
+test('merge conflicts do not mutate either checkout or publish',async t=>{
+ const f=await fixture(t);await git(f.repo,'checkout','-b','approved',f.approvedSha);
+ await fs.writeFile(path.join(f.repo,'app.txt'),'stack');await git(f.repo,'commit','-am','stack');const approvedSha=await git(f.repo,'rev-parse','HEAD');let pushes=0;
+ await assert.rejects(reconcile({root:f.repo,git,approvedSha,readRemote:async()=>f.remoteSha,canWrite:true,publish:async()=>{pushes++;}}),/merge conflicts/);
+ assert.equal(await fs.readFile(path.join(f.repo,'app.txt'),'utf8'),'stack');assert.equal(await fs.readFile(path.join(f.app,'app.txt'),'utf8'),'base');assert.equal(pushes,0);
+});
+test('an older remote cannot replace a previously synchronized output baseline',async t=>{
+ const f=await fixture(t);let pushes=0;
+ await assert.rejects(reconcile({root:f.repo,git,approvedSha:f.approvedSha,baseSha:f.remoteSha,readRemote:async()=>'',canWrite:true,publish:async()=>{pushes++;}}),/previously synchronized/);assert.equal(pushes,0);
 });

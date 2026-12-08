@@ -11959,7 +11959,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           (validation.status==='baseline-only'?'The local preview may include uncommitted edits. Only the committed Git revision will be published; all local edits remain untouched and excluded. The published revision runtime is UNVERIFIED.\n\n':'The local synthetic preview is healthy.\n\n')+
           'Real PostgreSQL, external authentication and integrations remain UNVERIFIED; this is NOT production approval.\n\n'+
           'ATGV will publish the exact verified SHA to a dedicated GitHub tech-stack/custom-vN handoff branch (or a safe SHA-pinned alias). '+
-          'No force-push or merge to main will occur.',
+          'The development branch will also be initialized or fast-forwarded to include the approved stack when safe. Divergent histories require reviewed integration. No force-push or merge to main will occur.',
           {modal:true},approve);
         if(decision!==approve){
           await dashboard?.webview.postMessage({type:'architectStackCancelled',projectId,message:'Custom Stack handoff approval cancelled. No branch published.'});
@@ -11980,6 +11980,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           root,stackId:'custom',generation:Number(project.techStackGeneration||1),sha:validation.sha,
           credentials:{owner,name,token:githubToken}});
         const signoff=handoff.approval(project,validation,actor,published);
+        await require('../../project-development-sandbox').reconcileDevelopment(root,signoff,{owner,name,token:githubToken,check:()=>{if(activeProject?.id!==projectId)throw Error('Project changed during stack reconciliation.');},onProgress:message=>recordStackActivity(projectId,'Development branch reconciliation',message)});
         if(activeProject?.id!==projectId)throw Error('The active project changed. Remote revision was published but local approval not recorded; reconcile before retrying.');
         const latest=await registry.read(projectId);
         require('../../architect-stack-approval').requireDualVerification(latest);
@@ -12017,7 +12018,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         await requireArchitectPairLive(projectId,project);
         const proof=gate.approval(project,repo,actor);
         const action='Approve Stack';
-        const confirmation=await uiWarning(`Approve ${proof.stackId}${proof.companionId?' + '+proof.companionId:''} for Developers?\n\nSaved Git revision ${proof.sha}. Test evidence: ${proof.testStatus}. Server evidence: ${proof.serverStatus}. Both repository server and output prototype startup are verified. Full regression tests are separate. Approval is for development, not production. This records local approval only. No GitHub push or merge will occur. You may publish the stack separately when ready.`,{modal:true},action);
+        const confirmation=await uiWarning(`Approve ${proof.stackId}${proof.companionId?' + '+proof.companionId:''} for Developers?\n\nSaved Git revision ${proof.sha}. Test evidence: ${proof.testStatus}. Server evidence: ${proof.serverStatus}. Both repository server and output prototype startup are verified. Full regression tests are separate. Approval is for development, not production. For a connected GitHub repository, ATGV will safely initialize or fast-forward development to include this approved commit. Divergent history requires review. No force-push or merge to main. Local-only repositories remain local.`,{modal:true},action);
         if(confirmation!==action)break;
         const latest=await registry.read(projectId);
         if(activeProject?.id!==projectId||latest.updatedAt!==project.updatedAt)throw Error('Project changed during approval. Review the saved stack and retry.');
@@ -12027,10 +12028,14 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const prior=latest.techStackApproval;
         const remote=prior?.remoteVerified===true&&prior.sha===proof.sha&&prior.remoteSha===proof.sha&&prior.root===root&&prior.stackId===proof.stackId?
           {remoteVerified:true,remoteSha:prior.remoteSha,remoteBranch:prior.remoteBranch}:{};
-        const updated=await registry.update(projectId,{...latest,techStackApproval:{...proof,...remote}});activeProject=updated;
+        const conf=effectiveConfig(latest);
+        const integration=await require('../../project-development-sandbox').reconcileDevelopment(root,proof,{owner:conf.get('github.owner'),name:conf.get('github.repo'),token:await getGithubToken(latest),check:()=>{if(activeProject?.id!==projectId)throw Error('Project changed during stack reconciliation.');},onProgress:message=>recordStackActivity(projectId,'Development branch reconciliation',message)});
+        const afterIntegration=await registry.read(projectId);
+        if(activeProject?.id!==projectId||afterIntegration.updatedAt!==latest.updatedAt)throw Error('Project changed during development reconciliation. Remote source preserved; retry approval.');
+        const updated=await registry.update(projectId,{...afterIntegration,techStackApproval:{...proof,...remote}});activeProject=updated;
         if(proof.serverStatus==='verified')try{await require('../../project-development-sandbox').prepare(aiRoot(),root,proof);}catch(error){report('Approved stack output preparation: '+error.message);}
         architectErrorLogs.clear(updated.id,'approval');
-        await dashboard?.webview.postMessage({type:'architectStackState',value:{message:'Approved '+proof.stackId+' locally @ '+proof.sha.slice(0,12)+'. GitHub publication optional.'}});
+        await dashboard?.webview.postMessage({type:'architectStackState',value:{message:'Approved '+proof.stackId+' @ '+proof.sha.slice(0,12)+(integration.status==='local-only'?'. Local-only approval.':'. Shared development branch verified.')}});
         await refreshDashboard();break;
       }
       case 'devCopilotArtifacts':{

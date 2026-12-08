@@ -163,13 +163,14 @@ async function prepare(root,repository,approval){
  return {worktree:app,branch:'',baseSha};
 }
 // Read the exact shared development ref without switching the Architect checkout.
-async function syncDevelopment(root,repository,approval,{owner,name,token,check=()=>{},onProgress=async()=>{}}={}){
+// Reconcile the exact configured project remote, without switching a checkout.
+async function reconcileDevelopment(repository,approval,{owner,name,token,baseSha=approval.sha,check=()=>{},onProgress=async()=>{}}={}){
  const repo=await developer.repository(repository);
- const workspace=await prepare(root,repository,approval);check();
- if(!repo.remote){await onProgress('Local-only repository: no shared development branch to synchronize.');return {...workspace,status:'local-only'};}
+ if(!samePath(await fs.realpath(approval.root),repo.root))throw Error('Approved stack repository identity differs from the project checkout.');
+ if(!repo.remote)return {status:'local-only',remoteSha:approval.sha};
  const origin=await git(repo.root,'remote','get-url','--all','origin');
- if(origin.includes('\n')||!developer.matchesGithubRepo(origin,owner,name))throw Error('Project GitHub origin differs from configured repository; synchronization blocked.');
- await onProgress('Fetching the latest project development branch…');check();
+ const pushOrigin=await git(repo.root,'remote','get-url','--push','--all','origin');
+ if([origin,pushOrigin].some(value=>value.includes('\n')||!developer.matchesGithubRepo(value,owner,name)))throw Error('Project GitHub origin differs from configured repository; synchronization blocked.');
  const remoteRef='refs/heads/development',trackingRef='refs/remotes/origin/development';
  let remote='origin',network=async(...args)=>git(repo.root,...args);
  if(token){
@@ -183,13 +184,32 @@ async function syncDevelopment(root,repository,approval,{owner,name,token,check=
    return String(result.stdout||'').trim();
   };
  }
- let remoteSha;
- try{
-  await network('fetch','--no-tags','--no-recurse-submodules','--no-write-fetch-head',remote,remoteRef+':'+trackingRef);
-  remoteSha=await git(repo.root,'rev-parse','--verify',trackingRef);
-  const verified=await network('ls-remote','--heads',remote,remoteRef);
-  if(verified!==remoteSha+'\t'+remoteRef)throw Error('Remote changed during fetch.');
- }catch{throw Error('Unable to verify the latest origin/development branch. Check GitHub access and ensure the development branch exists. No fallback to main or stale cache.');}
+ const readRemote=async()=>{
+  try{
+   const observed=await network('ls-remote','--heads',remote,remoteRef);
+   if(!observed)return '';
+   const match=/^([a-f0-9]{40})\trefs\/heads\/development$/.exec(observed);
+   if(!match)throw Error('Unexpected remote ref.');
+   await network('fetch','--no-tags','--no-recurse-submodules','--no-write-fetch-head',remote,remoteRef+':'+trackingRef);
+   const sha=await git(repo.root,'rev-parse','--verify',trackingRef);
+   if(sha!==match[1]||await network('ls-remote','--heads',remote,remoteRef)!==observed)throw Error('Remote changed during fetch.');
+   return sha;
+  }catch{throw Error('Unable to verify origin/development. Check GitHub access or changed remote history; no fallback to main or stale cache.');}
+ };
+ await onProgress('Checking the latest project development branch…');check();
+ return require('./project-development-sync').reconcile({root:repo.root,git,approvedSha:approval.sha,baseSha,readRemote,canWrite:!!token,check,onProgress,publish:async sha=>{
+  // Standard non-force push: branch protection and concurrent non-fast-forward
+  // changes remain authoritative. Never use a forced ref update.
+  try{await network('push',remote,sha+':'+remoteRef);}
+  catch{throw Error('Unable to publish approved stack to development. Check repository write permission, branch protection, or concurrent changes; no force-push was attempted.');}
+ }});
+}
+async function syncDevelopment(root,repository,approval,options={}){
+ const {check=()=>{},onProgress=async()=>{}}=options;
+ const workspace=await prepare(root,repository,approval);check();
+ const reconciled=await reconcileDevelopment(repository,approval,{...options,baseSha:workspace.baseSha});
+ if(reconciled.status==='local-only'){await onProgress('Local-only repository: no shared development branch to synchronize.');return {...workspace,status:'local-only'};}
+ const remoteSha=reconciled.remoteSha;
  check();
  const metadata=path.join(await fs.realpath(root),'artifacts','output','baseline.json');
  await checkPath(root,metadata);
@@ -359,4 +379,4 @@ async function releaseIfComplete({root,repository,approval,requirements,owner,na
   return state;
  }catch(error){await write(root,file,{...state,status:'failed-or-reconcile',error:String(error.message||error).slice(0,1000)}).catch(()=>{});throw error;}
 }
-module.exports={appPath,samePath,prepare,syncDevelopment,rebuildPrototype,copyStackRuntime,recoverMissingStackFiles,auditApplication,assertOutput,releaseSource,recordCompletion,releaseIfComplete};
+module.exports={appPath,samePath,prepare,syncDevelopment,reconcileDevelopment,rebuildPrototype,copyStackRuntime,recoverMissingStackFiles,auditApplication,assertOutput,releaseSource,recordCompletion,releaseIfComplete};
