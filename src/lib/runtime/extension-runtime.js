@@ -1552,6 +1552,20 @@ async function initialize(){
   tree?.refresh();await refreshDashboard();
 }
 function aiRoot(){if(!activeProject||!registry)throw Error('Open an ATGV project first.');return path.dirname(registry.fileFor(activeProject.id));}
+async function cleanArchitectStackRun(root,projectId,projectRoot=aiRoot()){
+ const epoch=activationEpoch,sessionRegistry=registry;
+ const check=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch||registry!==sessionRegistry||openingFlow.phase!=='open'||developerBrRun||architectInstallAbort)throw Error('Active project or development work changed during stack cleanup.');};
+ check();const cleanup=require('../../architect-clean-stack-run');await cleanup.plan({projectRoot,root});check();
+ const app=require('../../project-development-sandbox').appPath(projectRoot);
+ const source=developerGit.architectSourceLogs(),output=developerGit.localLogs();
+ if(source.running&&developerBRServer.insideWorktree(root,source.cwd))await developerGit.stopArchitectSource();
+ if(output.running&&developerBRServer.insideWorktree(app,output.cwd))await developerGit.stopLocal();
+ await require('../../architect-server').stopProjectManaged({root});check();
+ const a=developerGit.architectSourceLogs(),b=developerGit.localLogs();
+ if((a.running&&developerBRServer.insideWorktree(root,a.cwd))||(b.running&&(developerBRServer.insideWorktree(app,b.cwd)||developerBRServer.insideWorktree(root,b.cwd))))throw Error('Managed application is still running; cleanup blocked.');
+ await cleanup.reset({projectRoot,root,check});
+ await recordStackActivity(projectId,'Stack cleanup','Repository hard reset to local HEAD (if present); artifacts/output emptied.');
+}
 async function aiStatus(){if(!activeProject)return null;const epoch=activationEpoch,root=aiRoot();const config=await aiServiceConfig.read(root);if(epoch!==activationEpoch||!activeProject)return null;try{const data=await aiOrchestrator.readStatus(root);return {...data,config,worker:aiOrchestrator.workerId(),sync:data.file?(()=>{try{const m=new aiMemory.ProjectMemory(root);try{return m.get('shared-sync','Never');}finally{m.close();}}catch{return 'Unavailable';}})():'Never',nextRun:data.runs[0]?.started?new Date(new Date(data.runs[0].started).getTime()+config.interval*60000).toISOString():null};}catch(e){return {config,error:e.message,worker:aiOrchestrator.workerId(),runs:[],jobs:[],proposals:[]};}}
 async function aiSharedClient(){const {project,config}=current();const token=await getAtlassianToken(project);if(!token)throw Error('Atlassian token missing. Shared generation is disabled.');return new SharedMemory({config,token,projectId:project.id});}
 async function aiPull(){if(!activeProject||openingOffline)return;const epoch=activationEpoch,projectId=activeProject.id;try{const shared=await aiSharedClient(),remote=await shared.read();if(epoch!==activationEpoch||activeProject?.id!==projectId)return;const memory=new aiMemory.ProjectMemory(aiRoot());try{memory.importShared(remote.value.manifest,projectId);}finally{memory.close();}report('Confluence AI memory loaded for '+activeProject.id);}catch(e){report('Confluence AI memory deferred: '+e.message);}}
@@ -10750,7 +10764,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           checkResetSession();
           const action='Reset Stack';
           const targetStackId=approved?.stackId||prep.stackId;
-          if(await uiWarning('Reset stack '+targetStackId+'? This stops this project’s ATGV-managed repository and output applications, clears verification, revokes matching shared approval if present, and unlocks stack selection. Source files, output files, and Git branches are preserved. The stack must pass Save Stack & Run and approval again.',{modal:true},action)!==action){
+          if(await uiWarning('Reset stack '+targetStackId+'? This stops this project’s ATGV-managed repository and output applications, clears verification, revokes matching shared approval if present, and unlocks stack selection. Uncommitted tracked repository changes and all artifacts/output contents will be discarded. Git branch history is preserved. The stack must pass Save Stack & Run and approval again.',{modal:true},action)!==action){
             await dashboard?.webview.postMessage({type:'architectStackCancelled',projectId,message:'Reset cancelled; approval unchanged.'});break;
           }
           const check=()=>{checkResetSession();if(openingOffline||developerBrRun||architectInstallAbort)throw Error('Active work changed during reset. Retry.');};
@@ -10772,6 +10786,9 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           if(source.running&&prep?.root&&developerBRServer.insideWorktree(prep.root,source.cwd))await developerGit.stopArchitectSource();
           if(output.running&&(developerBRServer.insideWorktree(app,output.cwd)||(prep?.root&&developerBRServer.insideWorktree(prep.root,output.cwd))))await developerGit.stopLocal();
           check();
+          const cleanupRoot=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{projectRoot:resetRoot,githubOwner:effectiveConfig(current).get('github.owner'),githubRepo:effectiveConfig(current).get('github.repo'),allowLocalOrigin:true});
+          await cleanArchitectStackRun(cleanupRoot,projectId,resetRoot);
+          check();
           const patch={...latest,techStackApproval:null,techStackValidation:null,techStackServerVerification:null,techStackPrototypeVerification:null,techStackCustomPreview:null};
           // Revoke shared approval before unlocking; retain source/branch for
           // the existing safe stack-switch workflow on the next Save Stack.
@@ -10788,7 +10805,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           architectErrorLogs.clear(projectId,'reset');
           await refreshDashboard();
           await dashboard?.webview.postMessage({type:'sharedStackStatus',projectId,value:verifiedRemote,local:sharedStack.snapshot(activeProject)});
-          await dashboard?.webview.postMessage({type:'architectStackState',projectId,value:{approvalReset:true,shared:verifiedRemote,message:'Stack reset. Choose a technology stack and click Save Stack & Run. Source files and Git branches preserved.'}});
+          await dashboard?.webview.postMessage({type:'architectStackState',projectId,value:{approvalReset:true,shared:verifiedRemote,message:'Stack reset. Repository hard reset and artifacts/output emptied. Choose a technology stack and click Save Stack & Run.'}});
           break;
         }
         if(!current.techStackId){
@@ -11379,6 +11396,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         await recordStackActivity(activeProject.id,'Save Stack','Selected '+id+'. Checking settings and configured Git repository.');
         stackGate.selection(id,'');
         const approvalProjectId=activeProject.id;
+        if(msg.projectId!==approvalProjectId)throw Error('Project changed before Save Stack & Run.');
         const localApproval=sharedStack.snapshot(await registry.read(approvalProjectId));
         if(localApproval.approved&&localApproval.stackId!==id)throw Error('The approved technology stack is locked.');
         // A shared approval also locks selection when the local checkout is not yet prepared.
@@ -11391,22 +11409,12 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         if(activeProject?.id!==approvalProjectId)throw Error('Project changed during repository inspection.');
         architectRepository.assertStackSelection(repositoryPolicy,id,{approvedStackId:localApproval.approved?localApproval.stackId:cachedApproval?.approved?cachedApproval.stackId:''});
         const existingProject=await registry.read(approvalProjectId),saved=existingProject?.techStackPrepared;
-        const retained=developerGit.architectSourceLogs(),local=developerGit.localLogs();
-        if(saved?.stackId===id&&stackGate.repositoryVerified(existingProject)&&((retained.running&&developerBRServer.insideWorktree(saved.root,retained.cwd)&&retained.head===saved.sha)||(local.running&&developerBRServer.insideWorktree(saved.root,local.cwd)&&local.head===saved.sha))){
-          if(developerBrRun)throw Error('Development is running; stack startup blocked.');
-          let endpoints=null;
-          if(stackGate.prototypeVerified(existingProject))try{endpoints=await requireArchitectPairLive(approvalProjectId,existingProject);}catch{}
-          if(!endpoints)await startArchitectOutputPair(approvalProjectId,{allowRebuild:true,trace});
-          else await openArchitectPairBrowsers(approvalProjectId,endpoints);
-          // Both branches already performed all four checks; approval rechecks.
-          await refreshDashboard();
-          await dashboard?.webview.postMessage({type:'architectStackState',projectId:approvalProjectId,value:{message:'Both environments verified. Approve for Development is available.'}});break;
-        }
         if(saved?.stackId===id&&id!=='custom'){
-          if(developerBrRun||retained.running||local.running)throw Error('Stop the existing managed application before restarting the saved stack.');
+          if(developerBrRun)throw Error('Stop active development before restarting the saved stack.');
           const action='Save Stack & Run';
-          if(await uiWarning('Run the saved project repository and output application scripts locally? Existing source and development files are preserved.',{modal:true},action)!==action){await dashboard?.webview.postMessage({type:'architectStackCancelled',projectId:approvalProjectId,message:'Startup cancelled.'});break;}
+          if(await uiWarning('Hard-reset tracked repository files to local HEAD, empty artifacts/output, and run the saved project repository and fresh output application?',{modal:true},action)!==action){await dashboard?.webview.postMessage({type:'architectStackCancelled',projectId:approvalProjectId,message:'Startup cancelled.'});break;}
           if(activeProject?.id!==approvalProjectId)throw Error('Project changed before startup.');
+          await cleanArchitectStackRun(saved.root,approvalProjectId);
           const server=require('../../architect-server');
           await server.start({root:saved.root,stackId:id,prepared:saved,openBrowser:async()=>true});
           const state=await server.verify({root:saved.root,stackId:id});
@@ -11446,7 +11454,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             archivePlan=await stackHistory.planProjectStackArchive(projectFolder,oldId,{workspaceRoot,projectId});
             const action='Switch & Save Stack';
             const proceed=await uiWarning('Switch from '+oldId+' to Custom Stack?\n\n'+
-              'ATGV will scan the current checkout on '+(repo.branch||'a detached HEAD')+' and preserve its branch, commits and local edits. '+
+              'ATGV will hard-reset tracked files on '+(repo.branch||'a detached HEAD')+', empty artifacts/output, and preserve branch history. '+
               'The previous stack documents will be archived and its validation and approval cleared.\n\nRepository: '+root,
               {modal:true},action);
             if(proceed!==action){
@@ -11461,6 +11469,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             checkout=await architectRepository.ensureCustom(context.workspaceState,projectId,developerGit,{...repoOptions,selectedFolder,initializeExisting:true,token:await getGithubToken(activeProject)});
           }
           await recordStackActivity(projectId,'Save Stack / repository','Checkout mode: '+checkout.mode+'; directory: '+checkout.root);
+          await cleanArchitectStackRun(checkout.root,projectId);
           const detected=await require('../../architect-custom-stack').scan(checkout.root);
           detected.branches=await require('../../architect-custom-repair').branches(checkout.root);
           if(switching&&(detected.branch!==checkout.branch||detected.sha!==checkout.sha))
@@ -11506,7 +11515,9 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const action='Prepare Local Stack';
           const consent=await uiWarning('Create and initialize a dedicated local Git repository for '+id+' under this project, copy the catalog skeleton, install dependencies, run tests and start the application? Existing repositories and remote branches will be preserved. No code is pushed until you select Publish to GitHub.',{modal:true},action);
           if(consent!==action){await dashboard?.webview.postMessage({type:'architectStackCancelled',projectId,message:'Local stack preparation cancelled.'});break;}
+          if(prior?.root)await cleanArchitectStackRun(prior.root,projectId);
           const root=await architectRepository.ensureLocal(context.workspaceState,projectId,developerGit,{projectRoot:aiRoot(),stackId:id,generation});
+          if(!prior?.root||path.relative(prior.root,root)!=='')await cleanArchitectStackRun(root,projectId);
           const orchestrator=require('../../architect-stack-bootstrap');
           const progress=async message=>{architectErrorLogs.append(projectId,'save','Stage: '+message);return dashboard?.webview.postMessage({type:'architectStackProgress',projectId,message});};
           const controller=new AbortController();architectInstallAbort=controller;let result;
@@ -11544,14 +11555,14 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           // Check repository identity, branch ancestry, local edits and the exact
           // HEAD before consent. No branch/file changes occur on a rejected plan.
           const resetService=require('../../architect-stack-reset');
-          const plan=await resetService.plan({root,project:priorPrepared,baseBranch});
+          const plan=await resetService.plan({root,project:priorPrepared,baseBranch,force:true});
           const workspaceRoot=getWorkspace().uri.fsPath,projectFolder=path.join(workspaceRoot,'projects',current.id);
           const archivePlan=await resetService.planProjectStackArchive(projectFolder,oldId,{workspaceRoot,projectId:current.id});
           const action='Switch & Save Stack';
           const oldName=oldId;
           const proceed=await uiWarning('Switch technology stack from '+oldName+' to '+id+'?\n\n'+
             'Current branch: '+plan.currentBranch+'\nBase branch: '+plan.baseBranch+'\nNew bootstrap generation: '+plan.nextGeneration+'\n\n'+
-            'The checkout must be clean. ATGV will stop its own app server if running, return to '+plan.baseBranch+', preserve all previous local and remote branches, archive old stack metadata, copy the new skeleton from the GitHub catalog, install dependencies, run tests and the app, and push a new bootstrap branch only after validation succeeds.\n\n'+
+            'ATGV will stop its own app server, preserve dirty changes in a recovery stash, hard-reset the checkout, empty artifacts/output, return to '+plan.baseBranch+', preserve all previous local and remote branches, archive old stack metadata, copy the new skeleton from the GitHub catalog, install dependencies, run tests and the app, and push a new bootstrap branch only after validation succeeds.\n\n'+
             'No existing GitHub branch will be deleted, force-pushed or overwritten. This will execute third-party packages and application code locally. Continue?',{modal:true},action);
           if(proceed!==action){await dashboard?.webview.postMessage({type:'architectStackCancelled',projectId:activeProject.id,message:'Stack switch cancelled. Existing stack, approval and Git branch are unchanged.'});break;}
           // Stack switch is also a reset of the old project revision. Stop
@@ -11559,7 +11570,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           architectServerOperationSerial++;
           const stopped=await require('../../architect-server').stopProjectManaged({root});
           architectErrorLogs.append(activeProject.id,'save','Server cleanup: '+stopped.message);
-          const {result,archive}=await resetService.resetWithProjectArchive({root,project:priorPrepared,baseBranch,expectedPlan:plan,
+          const {result,archive}=await resetService.resetWithProjectArchive({root,project:priorPrepared,baseBranch,expectedPlan:plan,force:true,
             projectFolder,workspaceRoot,projectId:current.id,stackId:oldId,expectedArchivePlan:archivePlan});
           try{preparedProject=await registry.update(activeProject.id,{...current,techStackId:'',techStackCompanionId:'',techStackPrepared:null,techStackValidation:null,techStackServerVerification:null,techStackApproval:null,techStackGeneration:result.nextGeneration});}
           catch(error){error.message+=' Git is already on '+result.baseBranch+'. '+(archive.folder?'Previous stack records are in '+archive.folder+'. ':'')+'Retry Reset Tech Stack to finish updating project settings.';throw error;}
@@ -11573,6 +11584,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const proceed=await uiWarning('Save Stack will check origin/'+baseBranch+', create a bootstrap branch (without modifying the base branch), copy the selected application skeleton, install dependencies, execute tests and build, start the local app, open your browser, then commit and push only the generated starter files after success.\n\nThis runs downloaded dependencies and application code on your computer and writes a NEW remote GitHub branch. Existing applications, dirty repositories and unrelated files are not overwritten or committed. Continue?',{modal:true},action);
           if(proceed!==action){await dashboard?.webview.postMessage({type:'architectStackCancelled',projectId:activeProject.id,message:'Stack preparation cancelled; no action was started.'});break;}
         }
+        await cleanArchitectStackRun(root,current.id);
         const orchestrator=require('../../architect-stack-bootstrap');
         const progress=async stage=>{architectErrorLogs.append(activeProject.id,'save','Stage: '+stage);return dashboard?.webview.postMessage({type:'architectStackProgress',projectId:activeProject.id,message:stage});};
         const controller=new AbortController();architectInstallAbort=controller;let result;

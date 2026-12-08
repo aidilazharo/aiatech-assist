@@ -142,6 +142,9 @@ test('secondary action becomes Reset Stack after both environments verify, befor
  assert.equal(state({ready:true}).disabled,false);
  assert.equal(state({ready:true,busy:true}).disabled,true);
  assert.equal(state({ready:false,approved:false,canStop:false}).disabled,true);
+ assert.equal(state({canStop:false}).hidden,true);
+ assert.equal(state({canStop:true}).hidden,false);
+ assert.match(ui,/stop.hidden=!!secondary.hidden/);
  assert.equal(state({approved:true}).label,'Reset Stack');
  assert.equal(state({approved:true}).disabled,false);
  assert.equal(state({resetting:true}).disabled,true);
@@ -155,7 +158,7 @@ test('secondary action becomes Reset Stack after both environments verify, befor
  assert.match(reset,/techStackApproval:null/);
  assert.match(reset,/techStackPrototypeVerification:null/);
  assert.match(reset,/expectedStackId:remote.id/);
- assert.doesNotMatch(reset,/reset --hard|resetWithProjectArchive/);
+ assert.match(reset,/await cleanArchitectStackRun\(cleanupRoot,projectId,resetRoot\)/);
 });
 
 
@@ -176,7 +179,7 @@ test('Reset Stack binds the displayed approval and revokes the shared revision w
  assert.match(reset,/expectedStackId:remote.id/);
  assert.match(reset,/prep\?\.root&&developerBRServer.insideWorktree/);
  assert.match(reset,/A verified Solution Architect must revoke the shared approval/);
- assert.doesNotMatch(reset,/reset --hard|resetWithProjectArchive/);
+ assert.match(reset,/await cleanArchitectStackRun\(cleanupRoot,projectId,resetRoot\)/);
 });
 
 test('Architect diagnostic icons retain full size despite stack button padding',()=>{

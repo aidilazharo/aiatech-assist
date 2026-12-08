@@ -3234,7 +3234,7 @@ function architectUnifiedActionState({busy,approvalBusy,approved,ready,selected,
 function architectSecondaryActionState({approved,ready,busy,resetting,canStop}){
  if(resetting)return {label:'Resetting Stack…',phase:'reset',disabled:true};
  if(approved||ready)return {label:'Reset Stack',phase:'reset',disabled:!!busy};
- return {label:'Stop Install',phase:'stop',disabled:!canStop};
+ return {label:'Stop Install',phase:'stop',disabled:!canStop,hidden:!canStop};
 }
 function renderArchitectUnifiedAction({approved=false,ready=false,verified=ready,switching=false}={}){
  const save=$('architectSaveStack');
@@ -3249,12 +3249,14 @@ function renderArchitectUnifiedAction({approved=false,ready=false,verified=ready
  const stop=$('architectStopInstall');
  const resetting=architectActionBusy&&architectPendingAction==='architectResetStack';
  const custom=$('architectStackSelect').value==='custom';
- const canStop=!!(activeId&&(custom?(architectCustomBusy||architectCustomRunning):architectActionBusy&&architectPendingAction==='architectSaveStack'));
+ const canStop=!!(activeId&&(architectActionBusy&&architectPendingAction==='architectSaveStack'||custom&&(architectCustomBusy||architectCustomRunning&&architectCustomRuntime.projectId===activeId&&architectCustomRuntime.running&&!architectCustomRuntime.staleEvidence)));
  const secondary=architectSecondaryActionState({approved,ready:verified,busy,resetting,canStop});
  if(stop.textContent!==secondary.label)stop.textContent=secondary.label;
  stop.dataset.phase=secondary.phase;
  stop.disabled=secondary.disabled;
- stop.title=secondary.phase==='reset'?'Stop both applications, clear verification and revoke approval if present. Existing source files and Git branches are preserved.':'Stop installation or the custom application.';
+ stop.hidden=!!secondary.hidden;
+ stop.classList.toggle('hidden',!!secondary.hidden);
+ stop.title=secondary.phase==='reset'?'Stop both applications, hard-reset tracked repository files, clear artifacts/output and revoke approval if present.':'Stop installation or the custom application.';
  stop.setAttribute('aria-label',secondary.label);
 }
 function syncArchitectStackButtons(project){
