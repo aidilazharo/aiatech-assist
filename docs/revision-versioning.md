@@ -9,17 +9,13 @@ developer diagnostic report and Ubuntu build log display it. Rebuilding the same
 commit does not increase it. Dirty, shallow and standalone checkouts omit the
 suffix rather than guessing. The next weekday version boundary resets the count.
 
-The existing SHA-256 build identity still verifies same-version updates. Official
-GitHub tags, source ZIP paths, VSIX filenames and checksum filenames remain
-canonical numeric names for compatibility with existing release and mirror gates.
-Alphabetic release tags, suffixed artifact names and Library release revisions are
-not enabled by this change.
+The existing SHA-256 build identity still verifies same-version updates. GitHub tags and canonical numeric assets remain compatible with older clients. Same-base revisions also publish alphabetic VSIX and source ZIP aliases, and verified updater downloads use the manifest suffix. Library versions are unchanged.
 
 ## Server-only publication
 
 The two GitHub build/release workflows are retired. Run the repository's
 `scripts/build-atgv-release.sh` from the dedicated server using the existing
-external launcher. The shell script owns weekday version advancement, both
+external launcher. The shell script advances the numeric base once per actual server weekday before regression, even if tests fail. Weekends retain the numeric base. The dated commit marker prevents duplicate increments. It owns both
 build gates, local artifacts and immutable GitHub release publication.
 Canonical base tags remain numeric; additional revisions use compatible
 `-build.N` tags and show the alphabetical revision in the release title and

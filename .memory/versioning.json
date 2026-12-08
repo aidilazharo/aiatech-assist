@@ -24,6 +24,11 @@
       "id": "VERSION-0003",
       "status": "accepted",
       "decision": "For server-managed releases, increment the base semantic version at most once per Malaysian weekday only after both full regression suites pass before 06:00. If tests fail, are skipped, or do not finish in the permitted window, keep the current base and continue publishing package-verified VSIX builds with unique immutable build tags. Never increment on Saturday or Sunday. This supersedes VERSION-0001 reuse prohibition for same-base artifact builds and VERSION-0002 per-release increment for server-managed publication; never skip or downgrade base versions."
+    },
+    {
+      "id": "VERSION-0004",
+      "status": "accepted",
+      "decision": "Effective 2026-12-09, advance the numeric base once per actual server weekday even when full tests fail or source is unchanged. Never increment on weekends. Run regression independently and never certify failed tests. Keep alphabetic same-base revisions in update and download displays; numeric manifest and compatibility assets remain canonical. Supersedes the test-dependent increment rule in VERSION-0003."
     }
   ],
   "initialVersion": "0.0.0",

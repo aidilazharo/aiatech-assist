@@ -14,8 +14,8 @@
 # Run daily full regression whenever due, with retries and repair available 24 hours.
 # Rebuild a verified same-version VSIX each weekend day, even if regression fails or source is unchanged.
 # Publish package-verified extension releases before full regression; only tested tags certify regression success.
-# Advance the base only on an eligible weekday after that day's full tests pass.
-# A failed full test blocks the increment; verified issue repairs still require regression evidence.
+# Advance the base once each server weekday, independently of regression results.
+# A failed full test blocks regression certification, not the weekday version increment.
 # Never stash or force-push.
 # ATGV_TEST_TIMEOUT=1800, ATGV_COMMAND_TIMEOUT=600, ATGV_CODEX_TIMEOUT=1200.
 # ATGV_CODEX_MODEL=gpt-6.2-astra (or auto to use CLI/config default).
@@ -162,9 +162,8 @@ print("Immutable tested and package-only release tag allocation tests: PASS")
 release_nodes = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
 gate = release_nodes['advance_weekday']
 gate_calls = [n for n in ast.walk(gate) if isinstance(n, ast.Call)]
-before = [n.lineno for n in gate_calls if isinstance(n.func, ast.Name) and n.func.id == 'before_increment']
-bump = [n.lineno for n in gate_calls if isinstance(n.func, ast.Name) and n.func.id == 'must' and any(isinstance(a, ast.Constant) and a.value == 'scripts/set-version.js' for a in n.args)]
-assert len(before) == len(bump) == 1 and before[0] < bump[0]
+assert not any(isinstance(n.func,ast.Name) and n.func.id in ('before_increment','seconds_until_test_cutoff','remote_tags') for n in gate_calls)
+assert sum(isinstance(n.func,ast.Name) and n.func.id=='must' and any(isinstance(a,ast.Constant) and a.value=='scripts/set-version.js' for a in n.args) for n in gate_calls)==1
 for name in ('build_extension','build_library','build_extension_source'):
     assert any(a.arg == 'full_tests' for a in release_nodes[name].args.args)
     assert any(isinstance(n, ast.If) and isinstance(n.test, ast.Name) and n.test.id == 'full_tests' for n in ast.walk(release_nodes[name]))
@@ -173,73 +172,44 @@ notes = local_env['release_test_notes']
 assert 'skipped' in notes('package-only') and 'before' in notes('pre-version') and 'passed' in notes('full')
 assert 'build_extension(pkg, full_tests=False, prepared=daily_full)' in body
 assert 'build_library(lib_source, full_tests=False)' in body
-print("Pre-version full test gate, fast packaging and truthful release evidence: PASS")
-# Mock the actual gate to prove that a failing suite cannot mutate the version.
+print("Independent weekday increment, fast packaging and truthful release evidence: PASS")
+# Exercise the actual weekday increment independently of regression and publication.
 from types import SimpleNamespace
 with tempfile.TemporaryDirectory() as folder:
-    gate_root = Path(folder)
-    (gate_root / 'package.json').write_text('{"version":"0.1.67"}')
-    old_sha, source_sha, new_sha = 'a'*40, 'b'*40, 'c'*40
-    events = []
-    scenario = {'weekday':1,'marker':False,'changed':True,'tags':True,'dirty':False,'head':source_sha}
+    gate_root=Path(folder)
+    source_sha,new_sha='b'*40,'c'*40
+    events=[]
+    scenario={'weekday':2,'marker':False,'dirty':False,'head':source_sha}
     class FakeDateTime:
         @staticmethod
         def now():
-            return SimpleNamespace(astimezone=lambda:SimpleNamespace(weekday=lambda:scenario['weekday'],date=lambda:dt.date(2026,12,1)))
+            return SimpleNamespace(astimezone=lambda:SimpleNamespace(weekday=lambda:scenario['weekday'],date=lambda:dt.date(2026,12,9)))
     def fake_git(*args):
-        if args[0]=='log': return 'existing' if scenario['marker'] else ''
-        if args[0]=='rev-parse': return old_sha
-        if args[0]=='diff': return 'src/example.js' if scenario['changed'] else ''
-        raise AssertionError(args)
+        assert args[0]=='log'
+        return 'existing' if scenario['marker'] else ''
     def fake_must(*args):
         events.append(args)
         if args[:2]==('git','commit'): scenario['head']=new_sha
-    def fake_test():
-        events.append(('FULL_TEST',))
-    gate_env={'dt':SimpleNamespace(datetime=FakeDateTime,timezone=dt.timezone,timedelta=dt.timedelta),
-        'json':json,'re':re,'REPO':gate_root,'EXT':'test/repo','git':fake_git,
-        'remote_tags':lambda root:{'v0.1.67':old_sha} if scenario['tags'] else {},
-        'must':fake_must,'capture':lambda *a,**kw:SimpleNamespace(returncode=0),
+    gate_env={'dt':SimpleNamespace(datetime=FakeDateTime),'REPO':gate_root,'git':fake_git,'must':fake_must,
         'fail':test_fail,'require_remote':lambda *a:None,'head':lambda:scenario['head'],
-        'clean':lambda:not scenario['dirty'],'log':lambda *a:None,'seconds_until_test_cutoff':lambda: 0 if scenario.get('cutoff') else 100,
-        'release_details':lambda *a:{'isDraft':False,'isPrerelease':False,'assets':[{'name':name,'size':1} for name in ('atgv-aiatech-assist-0.1.67.vsix','ATGV-AIATECH-Assist-v0.1.67-Source.zip','vsix.sha256','source.sha256')]}}
+        'clean':lambda:not scenario['dirty'],'log':lambda *a:None}
     exec(compile(ast.Module(body=[gate],type_ignores=[]),'<version-gate-tests>','exec'),gate_env)
     advance=gate_env['advance_weekday']
-    def no_version_change():
-        assert not any(e[:2]==('node','scripts/set-version.js') for e in events)
-        assert not any(e[:2]==('git','push') for e in events)
-    for field,value in [('weekday',5),('weekday',6),('marker',True),('tags',False),('cutoff',True)]:
-        events.clear();original=scenario.get(field,False);scenario[field]=value
-        assert advance(source_sha,fake_test)==source_sha
-        assert ('FULL_TEST',) not in events
-        no_version_change()
+    for field,value in [('weekday',5),('weekday',6),('marker',True)]:
+        events.clear();original=scenario[field];scenario[field]=value
+        assert advance(source_sha)==source_sha and not events
         scenario[field]=original
-    events.clear()
-    def failed_tests():
-        fake_test()
-        raise RuntimeError('regression failure')
-    try:
-        advance(source_sha,failed_tests)
-    except RuntimeError:
-        pass
-    else:
-        raise AssertionError('Failed tests permitted a version increase')
-    no_version_change()
-    events.clear();scenario['dirty']=True
-    try:
-        advance(source_sha,fake_test)
-    except RuntimeError:
-        pass
-    else:
-        raise AssertionError('Dirty checkout permitted a version increase')
-    no_version_change();scenario['dirty']=False
-    events.clear()
-    assert advance(source_sha,fake_test)==new_sha
-    assert events.index(('FULL_TEST',)) < events.index(('node','scripts/set-version.js')) < events.index(('git','push','origin','main'))
-    events.clear();scenario['head']=source_sha;scenario['changed']=False
-    assert advance(source_sha,fake_test)==new_sha
-    assert events.index(('FULL_TEST',)) < events.index(('node','scripts/set-version.js'))
-print("Weekday version gate including unchanged source: PASS")
+    scenario['dirty']=True
+    try: advance(source_sha)
+    except RuntimeError: pass
+    else: raise AssertionError('Dirty checkout permitted a version increase')
+    assert not events
+    scenario['dirty']=False
+    assert advance(source_sha)==new_sha
+    assert events.index(('node','scripts/set-version.js'))<events.index(('git','push','origin','main'))
+    scenario['marker']=True;events.clear()
+    assert advance(new_sha)==new_sha and not events
+print("Weekday version gate independent of test outcomes: PASS")
 # Exercise the daily gate independently of weekday, source and version changes.
 import os, stat
 daily_env = {'Path': Path, 'dt': dt, 'os': os, 'stat': stat}
@@ -284,7 +254,7 @@ assert "security tests run separately" in body
 assert "'--draft=false', '--prerelease=false','--latest'" in body
 assert "existing.get('isPrerelease') is False" in body
 assert 'no regression certification' in notes('package-only')
-assert body.index('copy(attempt_checkpoint,attempt_marker)') < body.index('        before_version_increment()') < body.index('ext_source=advance_weekday(')
+assert body.index('ext_source=advance_weekday(ext_source)') < body.index('copy(attempt_checkpoint,attempt_marker)') < body.index('        before_version_increment()')
 assert body.index('    if not stable_ready or daily_full_blocked(test_day,attempt_marker,passed_marker):') < body.index("    publish_verified_release(REPO,EXT,'extension',ext_source,pkg['version'],ext_assets+reports")
 assert body.index('ext_source=advance_weekday(') < body.index("copy(daily_checkpoint,BASE/'.atgv-last-full-test-day')")
 assert "and not weekend_rebuild and read_checkpoint(BASE/'.atgv-last-published-sources')" in body
@@ -383,7 +353,7 @@ assert not set(design_env['DESIGN_TESTS']) & design_env['DESIGN_REPAIR_PATHS']
 assert 'scripts/build-atgv-release.sh' not in design_env['DESIGN_REPAIR_PATHS']
 assert 'design-system/atgv-ui-theme.json' not in design_env['DESIGN_REPAIR_PATHS']
 assert 'repair_once(REPO,EXT,ext_source,pkg,failure=e,design=True)' in body
-assert body.index('            design_consistency_gate()',body.index('    def before_version_increment():')) < body.index('ext_source=advance_weekday(')
+assert body.index('ext_source=advance_weekday(ext_source)') < body.index('            design_consistency_gate()',body.index('    def before_version_increment():'))
 print("Mandatory design gate and fail-closed repair scope: PASS")
 CHECK_PY
     exit 0
@@ -1154,8 +1124,8 @@ def save_verified_extension(pkg, source, output, full_tests=False):
     return (output, checksum, archive, source_checksum), revision
 
 
-# Advance the base once per Malaysian weekday after full tests pass, even without source changes.
-# Preserve the existing verified-release baseline and duplicate-increment safeguards.
+# Advance once per actual server weekday, even without source changes or passing tests.
+# Preserve exact-main and duplicate-increment safeguards.
 def read_checkpoint(path):
     if path.is_symlink(): raise RuntimeError('Unsafe checkpoint symlink: '+str(path))
     if not path.exists(): return ''
@@ -1180,46 +1150,13 @@ def daily_full_blocked(day, checkpoint, passed_checkpoint):
     passed=read_checkpoint(passed_checkpoint)
     return bool(attempt and attempt<=day and attempt>passed)
 
-def advance_weekday(source, before_increment):
+def advance_weekday(source):
     now=dt.datetime.now().astimezone()
-    if now.weekday()>=5 or seconds_until_test_cutoff()<=3: return source
+    if now.weekday()>=5: return source
     marker='release: advance scheduled version '+now.date().isoformat()+' [skip ci]'
     if git('log','-1','--format=%H','--fixed-strings','--grep='+marker): return source
-    version=json.loads((REPO/'package.json').read_text())['version']
-    tags=remote_tags(REPO)
-    base='v'+version
-    # The first shell publication may already have an alphabetic revision.
-    # A revision tag is also a valid released baseline for daily rollover.
-    candidates=[tag for tag in tags if re.fullmatch(re.escape(base)+r'(?:-build\.\d+)?',tag)]
-    if not candidates:
-        for tag in tags:
-            if not re.fullmatch(re.escape(base)+r'-package-build\.\d+',tag): continue
-            probe=capture('gh','release','view',tag,'--repo',EXT,'--json','isDraft,isPrerelease,body,assets',cwd=BASE,check=False)
-            if probe.returncode:
-                if re.search(r'(?:release not found|HTTP 404)',probe.stderr,re.I): continue
-                fail('Cannot verify previous package-only release.')
-            candidate_row=json.loads(probe.stdout)
-            if candidate_row.get('isDraft') is False and candidate_row.get('isPrerelease') is False and 'ATGV shell verified source: '+tags[tag]+'.' in str(candidate_row.get('body','')) and 'no regression certification' in str(candidate_row.get('body','')):
-                candidates.append(tag)
-    if not candidates: return source
-    base=max(candidates,key=lambda tag:int(tag.rsplit('.',1)[1]) if '-build.' in tag else 0)
-    previous=tags[base]
-    must('git','fetch','--no-tags','origin','refs/tags/'+base)
-    if git('rev-parse','FETCH_HEAD^{commit}')!=previous: fail('Base release tag identity mismatch.')
-    if capture('git','merge-base','--is-ancestor',previous,source,check=False).returncode: fail('Base release is not an ancestor of main.')
-    # A tag alone is not a verified publication; require the full existing release.
-    row=release_details(EXT,base)
-    if '-package-build.' in base and ('ATGV shell verified source: '+previous+'.' not in str(row.get('body','')) or 'no regression certification' not in str(row.get('body',''))): fail('Previous package-only release evidence is missing.')
-    if row.get('isDraft') or row.get('isPrerelease') or not {'atgv-aiatech-assist-'+version+'.vsix','ATGV-AIATECH-Assist-v'+version+'-Source.zip','vsix.sha256','source.sha256'} <= {x.get('name') for x in row.get('assets',[]) if x.get('size',0)>0}:
-        fail('Previous base release is not complete; reconcile it before advancing.')
     require_remote(REPO,source)
-    # The callback must finish every required test before any version file is changed.
-    before_increment()
-    require_remote(REPO,source)
-    if head()!=source or not clean(): fail('Source changed during pre-version tests; version unchanged.')
-    if seconds_until_test_cutoff()<=3:
-        log('TEST_WINDOW_CLOSED: no base version increment.')
-        return source
+    if head()!=source or not clean(): fail('Source changed or checkout dirty; version unchanged.')
     must('node','scripts/set-version.js')
     must('git','add','--','package.json','README.md','RELEASE.md','src/lib/webview/dashboard-html.js')
     must('git','diff','--cached','--check')
@@ -1228,7 +1165,7 @@ def advance_weekday(source, before_increment):
     if not clean(): fail('Unexpected changes after weekday version increment.')
     must('git','push','origin','main')
     require_remote(REPO,candidate)
-    log('Weekday base version advanced: '+candidate)
+    log('Weekday base version advanced independently of regression: '+candidate)
     return candidate
 
 def remote_tags(checkout):
@@ -1346,6 +1283,19 @@ def publish_verified_release(checkout,repository,kind,source,version,assets,revi
         log('RELEASE_RECOVERY: preserving existing release and allocating a new tag | '+repository+' '+tag)
         excluded.add(tag)
         tag=next_release_tag(version,tag_kind,tags,source,revision,excluded)
+    if kind=='extension' and revision:
+        if not re.fullmatch(r'[A-Z]{1,12}',revision): fail('Invalid release revision suffix.')
+        # Keep canonical numeric assets for older clients; publish verified revision-named copies too.
+        aliases=[]
+        for original in assets:
+            if original.name not in ('atgv-aiatech-assist-'+version+'.vsix','ATGV-AIATECH-Assist-v'+version+'-Source.zip'): continue
+            suffix_name=original.name.replace(version,version+'.'+revision,1)
+            alias=original.with_name(suffix_name)
+            if alias.is_symlink(): fail('Unsafe revision asset path.')
+            if not alias.exists(): copy(original,alias)
+            if sha(alias)!=sha(original): fail('Revision asset differs from verified package.')
+            aliases.append(alias)
+        assets=tuple(assets)+tuple(aliases)
     names={p.name for p in assets}
     if len(names)!=len(assets) or any(not p.is_file() or p.is_symlink() or not p.stat().st_size for p in assets): fail('Incomplete verified release assets.')
     title=('ATGV v' if kind=='extension' else 'SDLC Library v')+version+('.'+revision if revision else '')+(' — package verified / regression not certified' if preview else '')
@@ -2008,6 +1958,10 @@ try:
     weekend_marker=BASE/'.atgv-last-weekend-vsix-day'
     preview_marker=BASE/'.atgv-last-package-published-sources'
     tested_marker=BASE/'.atgv-last-tested-sources'
+    if not IDLE_ISSUES_ONLY:
+        failure_phase='version'
+        ext_source=advance_weekday(ext_source)
+        pkg=preflight()
     daily_full=daily_full_due(BUILD_MODE,test_now,passed_marker)
     pair=ext_source+' '+lib_source
     if IDLE_ISSUES_ONLY:
@@ -2120,11 +2074,9 @@ try:
         log('VSIX_PRIORITY: verified package-only release published before full regression.')
         before_version_increment()
         if seconds_until_test_cutoff()<=3: defer_nightly_work()
-        # Already tested this exact pair in this session. No duplicate suite
-        # when the weekday version gate calls its pre-increment callback.
-        ext_source=advance_weekday(ext_source,lambda: None)
+        # The daily version was advanced before packaging and testing.
         tested_checkpoint=RUN/'tested-sources'
-        stable_evidence='pre-version' if ext_source!=before_source else 'full'
+        stable_evidence='full'
         tested_checkpoint.write_text(ext_source+' '+lib_source+' '+stable_evidence+'\n',encoding='utf-8')
         copy(tested_checkpoint,tested_marker)
         stable_ready=True

@@ -242,8 +242,11 @@ async function inspectReleaseBuild(release,{request=getBytes}={}){
 }
 async function downloadVerified(release,{directory,request=getBytes,onProgress=async()=>{}}={}){
  if(!directory)throw Error('Verified release and local staging directory required.');
- const filename=`atgv-aiatech-assist-${release.version}.vsix`;
  const vsix=await verifiedBytes(release,{request,onProgress});
+ let identity=null;
+ try{identity=buildIdentity.identity(buildIdentity.readManifest(vsix),release.version);}catch{/* Legacy numeric-only packages keep their canonical filename. */}
+ const revision=identity?.revision;
+ const filename=`atgv-aiatech-assist-${release.version}${typeof revision==='string'&&/^[A-Z]{1,12}$/.test(revision)?'.'+revision:''}.vsix`;
  await onProgress('staging');
  await fs.mkdir(directory,{recursive:true});
  const target=path.join(directory,filename);

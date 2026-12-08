@@ -1,9 +1,11 @@
-# ATGV AIATECH Assist v0.1.70
+# ATGV AIATECH Assist v0.1.71
 
 ## Changes
 
-- Describe verified changes in this release.
+- Advance numeric base once per server weekday regardless of full regression result; weekends retain the numeric base.
+- Preserve alphabetic same-version build identity in update offers and revision-named release downloads.
+- Keep regression certification separate from verified package publication.
 
 ## Validation
 
-- Record Node regressions, Windows checks, VSIX verification and release provenance.
+- Full regression and server VSIX publication are not yet verified for this source revision.

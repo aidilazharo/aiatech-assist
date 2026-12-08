@@ -1019,7 +1019,7 @@ async function performVerifiedExtensionInstall(operation){
  }
 }
 async function offerBrandedExtensionUpgrade(release){
- if(!dashboard)return vscode.window.showInformationMessage('ATGV v'+release.version+(release.sameVersion?' has an updated build. Install update?':' is available. Install upgrade?'),{modal:true},'Install Upgrade','Later');
+ if(!dashboard)return vscode.window.showInformationMessage('ATGV v'+require('../../version-policy').displayVersion({version:release.version,atgvBuild:release.buildIdentity})+(release.sameVersion?' has an updated build. Install update?':' is available. Install upgrade?'),{modal:true},'Install Upgrade','Later');
  const requestId=crypto.randomUUID();
  return new Promise(resolve=>{
   // Do not time out a still-visible offer: otherwise Install can become inert
@@ -1028,7 +1028,7 @@ async function offerBrandedExtensionUpgrade(release){
   const timer=null;
   pendingExtensionUpgradeOffers.set(requestId,{resolve,timer});
   Promise.resolve(dashboard.webview.postMessage({type:'extensionUpgradeOffer',requestId,
-    currentVersion:require('../../../package.json').version,version:release.version,
+    currentVersion:require('../../version-policy').displayVersion(require('../../../package.json')),version:require('../../version-policy').displayVersion({version:release.version,atgvBuild:release.buildIdentity}),
     publishedAt:release.publishedAt,sameVersion:!!release.sameVersion,legacyBuild:!!release.legacyBuild,
      currentBuildSha:require('../../../package.json').atgvBuild?.sourceSha||require('../../../package.json').atgvBuild?.contentSha256||'',
      nextBuildSha:release.buildIdentity?.sourceSha||release.buildIdentity?.contentSha256||'',
@@ -1063,7 +1063,11 @@ async function checkExtensionRelease({prompt=false,interactive=false,forcePrompt
   const result=checked.release;extensionReleaseWarnings=[...checked.errors,...(checked.branchWarnings||[])];
   extensionLatest=checked.latest;extensionRelease=null;
   const comparison=result?releaseUpdater.compareVersion(result.version,installed):null;
-  if(comparison>0)extensionRelease=result;
+  if(comparison>0){
+   const remote=await releaseUpdater.inspectReleaseBuild(result,{request}).catch(()=>null);
+   extensionRelease=remote?{...result,buildIdentity:remote}:result;
+   if(remote&&extensionLatest?.tag===result.tag&&extensionLatest?.repository===result.repository)extensionLatest={...extensionLatest,revision:remote.revision||''};
+  }
   else if(comparison===0){
    const remote=await releaseUpdater.inspectReleaseBuild(result,{request});
    if(buildIdentity.eligibleBuild(manifest,remote))extensionRelease={...result,sameVersion:true,legacyBuild:!manifest.atgvBuild,buildIdentity:remote};
