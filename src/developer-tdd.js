@@ -768,7 +768,14 @@ async function lastCompletedRecord(base,projectId,brId,beforeRevision){
 }
 async function captureCheckpoint(worktree,files){
  const root=await fs.realpath(worktree),hashes={};
- const unique=[...new Set((files||[]).filter(Boolean).map(x=>pipeline.safeRelative(x)))];
+ // Discovered paths are filtered in snapshotSource; explicit generated and
+ // previously checkpointed paths must still be rejected, never silently skipped.
+ const unique=[...new Set((files||[]).filter(Boolean).map((name,index)=>{
+  try{return pipeline.safeRelative(name);}catch(error){
+   if(error.code==='ATGV_PROTECTED_SOURCE_PATH')error.message+=' TDD checkpoint entry '+(index+1)+'. Protected files were not checkpointed.';
+   throw error;
+  }
+ }))];
  if(unique.length>2000)throw Error('TDD checkpoint has too many source files.');
  for(const relative of unique){
   const full=path.join(root,relative),stat=await fs.lstat(full).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));

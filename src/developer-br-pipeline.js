@@ -28,8 +28,27 @@ function safeRelative(input){
  if(isPocPath(name))throw Error('POC paths are excluded from development and must remain unchanged.');
  if(!name||name.length>210||path.posix.isAbsolute(name)||/^[A-Za-z]:/.test(name)||segments.some(s=>!safeSegment.test(s)||s==='.'||s==='..'))throw Error('Unsafe generated file path.');
  const lowercase=segments.map(s=>s.toLowerCase());
- if(lowercase.some(s=>['.git','node_modules','.vscode','.atgv','.github','.env','secrets','credentials','id_rsa','id_ed25519'].includes(s))||/\.(?:pem|key|p12|pfx|crt|lock)$/i.test(name)||/(^|\/)\.env/i.test(name))throw Error('Generated file path is protected.');
+ // Keep the protected-path policy strict for writes and checkpoint verification.
+ // Report a fixed category, not an untrusted filename which could contain a secret.
+ const protectedSegment=lowercase.find(s=>['.git','node_modules','.vscode','.atgv','.github','.env','secrets','credentials','id_rsa','id_ed25519'].includes(s));
+ const protectedExtension=/\.(?:pem|key|p12|pfx|crt|lock)$/i.test(name);
+ const environmentPath=/(^|\/)\.env/i.test(name);
+ if(protectedSegment||protectedExtension||environmentPath){
+  const category=protectedSegment|| (environmentPath?'environment file':'key, certificate or lockfile');
+  const error=Error('Generated file path is protected. Blocked category: '+category+'.');
+  error.code='ATGV_PROTECTED_SOURCE_PATH';
+  throw error;
+ }
  return name;
+}
+// Repository enumeration is not a request to edit every discovered path.
+ // Apply exactly the same path guard before exposing a filename or content to AI
+ // or using it as an implicit TDD checkpoint candidate. Explicit paths still fail
+ // closed in parseFileResponse, writeGenerated and captureCheckpoint.
+function isSnapshotSourcePath(name){
+ try{if(safeRelative(name)!==name)return false;}catch{return false;}
+ // Preserve the existing extra source-context exclusions (including npm lockfiles).
+ return !/(^|\/)(\.env|secret|credentials|node_modules|\.git)(\/|$)|\.(?:pem|key|p12|pfx)$|(?:lock\.json|yarn\.lock)$/i.test(name);
 }
 // Recognize executable unit-test source files across the approved catalog stacks.
 // A README or fixture in a tests directory is not a unit-test file.
@@ -53,8 +72,12 @@ function parseFileResponse(raw,{requireUnitTest=true}={}){
  try{parsed=JSON.parse(text);}catch{throw Error('AI did not return a valid JSON file manifest. Nothing was written.');}
  if(!parsed||!Array.isArray(parsed.files)||parsed.files.length<1||parsed.files.length>MAX_FILES)throw Error('AI file manifest must contain 1–32 files.');
  const names=new Set();let bytes=0;
- const files=parsed.files.map(row=>{
-  const file=safeRelative(row?.path);
+ const files=parsed.files.map((row,index)=>{
+  let file;
+  try{file=safeRelative(row?.path);}catch(error){
+   if(error.code==='ATGV_PROTECTED_SOURCE_PATH')error.message+=' AI manifest entry '+(index+1)+'. Return application source only.';
+   throw error;
+  }
   if(names.has(file.toLowerCase()))throw Error('AI returned duplicate file paths.');
   names.add(file.toLowerCase());
   if(typeof row?.content!=='string')throw Error('AI file content must be a UTF-8 string.');
@@ -139,7 +162,7 @@ async function writeGenerated(worktree,files){
 }
 async function snapshotSource(worktree,maxFiles=20){
  const output=await runGit(worktree,'ls-files','--cached','--others','--exclude-standard');
- const names=[...new Set(output.split('\n').filter(Boolean))].filter(n=>!isPocPath(n)&&!/(^|\/)(\.env|secret|credentials|node_modules|\.git)(\/|$)|\.(?:pem|key|p12|pfx)$|(?:lock\.json|yarn\.lock)$/i.test(n)).slice(0,5000);
+ const names=[...new Set(output.split('\n').filter(Boolean))].filter(isSnapshotSourcePath).slice(0,5000);
  // AI receives the locked tests separately during GREEN. Prioritize the
  // implementation entry points so 12+ generated RED tests cannot push the
  // server and frontend source outside the bounded source-preview prompt.
