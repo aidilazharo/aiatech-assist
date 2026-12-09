@@ -504,14 +504,24 @@ function workflowTrace(command,{projectId='',roleId='',brId='',key=''}={}){
 }
 function workflowError(error){return {detail:startupDiagnostics.safe(String(error?.message||error||'Unknown failure')).slice(0,1200),errorCode:String(error?.code||error?.name||'').slice(0,80)};}
 async function exportStartupDiagnostics(){
- const content=await startupDiagnostics.report(context.globalStorageUri.fsPath);
+ // Local download includes detailed role evidence. Public send below deliberately
+ // continues to use startupDiagnostics.report only.
+ const projectId=activeProject?.id||'',storage=context.globalStorageUri.fsPath;
+ const project=projectId?await registry.read(projectId).catch(()=>({})):{};
+ const current=developerBrRun||developerBrLast;
+ const live=current?.projectId===projectId?current:null;
+ const state=developerGit.localLogs();
+ const owned=!!(live?.worktree&&state.cwd&&developerBRServer.insideWorktree(live.worktree,state.cwd));
+ const ledger=await startupDiagnostics.report(storage);
+ const content=await require('../../unified-local-diagnostics').createReport({base:storage,projectId,project,live,server:owned?{...state,owned:true}:null,ledger});
  const uri=await vscode.window.showSaveDialog({
   title:'Save ATGV Unified Diagnostic Log',
-  defaultUri:vscode.Uri.file(path.join(require('node:os').homedir(),'atgv-unified-diagnostics.log')),
+  defaultUri:vscode.Uri.file(path.join(require('node:os').homedir(),'atgv-unified-diagnostics-'+new Date().toISOString().replace(/[:.]/g,'-')+'.log')),
   filters:{'Text logs':['log','txt']},saveLabel:'Save Unified Log'
  });
- if(uri){await vscode.workspace.fs.writeFile(uri,Buffer.from(content,'utf8'));
-  await dashboard?.webview.postMessage({type:'startupDiagnosticSaved',message:'Unified error log saved to '+uri.fsPath});
+ if(uri){if((activeProject?.id||'')!==projectId)throw Error('Project changed during diagnostic export. Retry for the active project.');
+  await vscode.workspace.fs.writeFile(uri,Buffer.from(content,'utf8'));
+  await dashboard?.webview.postMessage({type:'startupDiagnosticSaved',message:'Unified troubleshooting log saved to '+uri.fsPath});
  }
 }
 let unifiedLogSending=false,unifiedLogUncertain=false;

@@ -67,7 +67,13 @@ async function report(base){
   ''
  ];
  if(!lines.length)header.push('No startup diagnostic events recorded yet.');
- else for(let i=0;i<lines.length;i++){
+ else {
+  const failures=lines.filter(row=>/^(?:failed|failure|error|timeout|denied|unreachable|needs-attention|blocked|corrupted)$/i.test(String(row.status||'')));
+  header.push('Retained events: '+lines.length+'; recorded failure events: '+failures.length+' (history rotates; counts are not unique incidents).','Recent failure index (latest 20):');
+  for(const row of failures.slice(-20))header.push([row.time,row.tool||row.stage,row.projectId,row.brId,row.phase,row.errorCode,row.detail].filter(Boolean).map(v=>safe(v).replace(/[\r\n]+/g,' ').slice(0,600)).join(' | '));
+  header.push('');
+ }
+ for(let i=0;i<lines.length;i++){
   const event=lines[i];
   header.push('========== EVENT '+(i+1)+' / '+lines.length+' ==========');
   for(const [k,v] of Object.entries(event))header.push(k+': '+safe(v));
