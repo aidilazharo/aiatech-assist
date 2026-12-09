@@ -26,3 +26,10 @@ test('stop and stale revision never imply completion',async()=>{
  assert.deepEqual(queue.rows.map(r=>r.status),['Ready','Ready']);
  assert.equal(q.recordStatus({status:'complete',revision:1,approvalSha:'a',checkpoint:{}},2,'a'),'Ready');
 });
+
+test('completed records require matching current output completion evidence',()=>{
+ const record={status:'complete',revision:1,approvalSha:'a',checkpoint:{files:{a:'hash'}}};
+ assert.equal(q.recordStatus(record,1,'a'),'Ready');
+ assert.equal(q.recordStatus(record,1,'a',{revision:1,stackSha:'a',status:'in-progress'}),'Ready');
+ assert.equal(q.recordStatus(record,1,'a',{revision:1,stackSha:'a',status:'verified-local'}),'Completed');
+});

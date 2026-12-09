@@ -8622,7 +8622,8 @@ async function runDeveloperDocument(document){
   const order=require('../../jira-completion-order'),live=await order.liveRows(config,token);check();
   const result=await refreshPublishedRoleRegister(projectId,{config,token,items:live,complete:true});check();
   queue.rows=service.sort(service.members(result.register,result.independentRoots,queue.document),result.register,live,order);
-  for(const row of queue.rows){const record=await developerTdd.loadRecord(context.globalStorageUri.fsPath,projectId,row.brId);row.status=service.recordStatus(record,row.revision,approval.sha);row.error=row.status==='Error'?String(record.lastError||'').slice(0,500):'';}
+  const completed=await require('../../project-development-sandbox').completionEvidence(aiRoot());check();
+  for(const row of queue.rows){const record=await developerTdd.loadRecord(context.globalStorageUri.fsPath,projectId,row.brId);row.status=service.recordStatus(record,row.revision,approval.sha,completed[row.brId]);row.error=row.status==='Error'?String(record.lastError||'').slice(0,500):'';}
   queue.phase='Developing';await update();check();
   queue.phase=await service.execute(queue,{check,update,run:async row=>{
    check();const current=await resolveDeveloperProjectApproval(projectId);
@@ -8636,17 +8637,20 @@ async function runDeveloperDocument(document){
 async function developerDocumentStatus(msg){
  requireOpened();const projectId=activeProject.id,service=require('../../developer-document-queue');
  const project=await registry.read(projectId),approvalSha=project.techStackPrepared?.sha,rows=[];
+ if(activeProject?.id!==projectId)return;
+ const completed=await require('../../project-development-sandbox').completionEvidence(aiRoot()).catch(()=>({}));
  for(const item of (Array.isArray(msg.items)?msg.items:[]).slice(0,1000)){
   if(!/^BR-\d{1,6}$/.test(String(item?.brId||''))||!item.revision)continue;
   const record=await developerTdd.loadRecord(context.globalStorageUri.fsPath,projectId,item.brId);
-  let state=service.recordStatus(record,item.revision,approvalSha);
+  let state=service.recordStatus(record,item.revision,approvalSha,completed[item.brId]);
   if(developerBrRun?.projectId===projectId&&developerBrRun.brId===item.brId)state='In Progress';
   rows.push({brId:item.brId,revision:item.revision,status:state});
  }
  if(activeProject?.id!==projectId)return;
  const live=developerDocumentQueue?.projectId===projectId?developerDocumentQueue:null;
  const saved=context.workspaceState.get('developer.documentQueue.'+projectId);
- const queue=live?{document:live.document,rows:live.rows,current:live.current,running:true,phase:live.phase,error:live.error}:saved&&saved.approvalSha===approvalSha?{...saved,running:false,current:'',phase:saved.running?'Stopped':saved.phase,rows:(saved.rows||[]).map(r=>r.status==='In Progress'?{...r,status:'Ready',error:'Interrupted; resume from checkpoint.'}:r)}:null;
+ const statusById=new Map(rows.map(r=>[r.brId,r]));
+ const queue=live?{document:live.document,rows:live.rows,current:live.current,running:true,phase:live.phase,error:live.error}:saved&&saved.approvalSha===approvalSha?{...saved,running:false,current:'',phase:saved.running?'Stopped':saved.phase,rows:(saved.rows||[]).filter(r=>statusById.get(r.brId)?.revision===r.revision).map(r=>{const current=statusById.get(r.brId).status;return {...r,status:current,error:current==='Error'?r.error||'Development requires attention.':r.status==='In Progress'?'Interrupted; resume from checkpoint.':''};})}:null;
  await dashboard?.webview.postMessage({type:'developerDocumentStatuses',projectId,requestId:msg.requestId,rows,queue});
 }
 async function runDeveloperDeliveryChecks(key){

@@ -33,9 +33,9 @@ function sort(members,register,rows,order){
  }
  return result;
 }
-function recordStatus(record,revision,approvalSha){
+function recordStatus(record,revision,approvalSha,completion){
  if(!record||record.revision!==revision||record.approvalSha!==approvalSha)return 'Ready';
- if(record.status==='complete'&&record.checkpoint)return 'Completed';
+ if(record.status==='complete'&&record.checkpoint&&completion?.revision===revision&&completion.stackSha===approvalSha&&completion.status==='verified-local')return 'Completed';
  if(['failed','needs-attention'].includes(record.status))return 'Error';
  return 'Ready';
 }

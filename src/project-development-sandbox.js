@@ -328,6 +328,16 @@ async function copyRelease(root,app,target){
  for(let i=0;i<copied.length;i+=100)await git(target,'add','--',...copied.slice(i,i+100));
  return copied;
 }
+async function completionEvidence(root){
+ const file=path.join(root,'artifacts','output','progress.json');await checkPath(root,file);
+ const app=await stat(appPath(root));
+ if(!app?.isDirectory()||app.isSymbolicLink())return {};
+ const meta=await stat(file);if(!meta)return {};
+ if(!meta.isFile()||meta.isSymbolicLink()||meta.nlink!==1||meta.size>4*1024*1024)throw Error('Unsafe development progress evidence.');
+ const value=JSON.parse(await fs.readFile(file,'utf8'));
+ if(value.schema!==1||!value.requirements||typeof value.requirements!=='object')throw Error('Invalid development progress evidence.');
+ return value.requirements;
+}
 async function recordCompletion(root,br,record,status='verified-local'){
  const file=path.join(root,'artifacts','output','progress.json');await checkPath(root,file);
  const prior=await fs.readFile(file,'utf8').then(JSON.parse,e=>e.code==='ENOENT'?{schema:1,requirements:{}}:Promise.reject(e));
@@ -379,4 +389,4 @@ async function releaseIfComplete({root,repository,approval,requirements,owner,na
   return state;
  }catch(error){await write(root,file,{...state,status:'failed-or-reconcile',error:String(error.message||error).slice(0,1000)}).catch(()=>{});throw error;}
 }
-module.exports={appPath,samePath,prepare,syncDevelopment,reconcileDevelopment,rebuildPrototype,copyStackRuntime,recoverMissingStackFiles,auditApplication,assertOutput,releaseSource,recordCompletion,releaseIfComplete};
+module.exports={appPath,samePath,prepare,syncDevelopment,reconcileDevelopment,rebuildPrototype,copyStackRuntime,recoverMissingStackFiles,auditApplication,assertOutput,releaseSource,recordCompletion,completionEvidence,releaseIfComplete};
