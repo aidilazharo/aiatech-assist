@@ -406,6 +406,7 @@ const uxTicketDesigns=require('../../ux-ticket-designs');
 const uxDesignPipeline=require('../../ux-design-pipeline');
 const uxPipelineRunning=new Set();
 const uxPipelineControllers=new Map();
+let uxDocumentQueue=null;
 const uxFrameworkKey=(projectId,key)=>'atgvAssist.uxDesignFramework.'+projectId+'.'+key;
 const uxDesignReferences=require('../../ux-design-references');
 const developerCompletion=require('../../developer-delivery-completion');
@@ -8801,7 +8802,7 @@ async function atgvJobCheckpoint(projectId,command,{step,inputHash,outputHash,pe
 }
 
 function isLongRunningHostProcess(command){
- return /^(?:processDiscoverySources|generateBusinessRequirements|generateDrafts|applyDiscoveryReview|brJiraSync|brJiraPreview|brJiraApprove|brJiraScanExternal|brJiraRefreshWorkStates|brRoleTaskRepairPublish|developerBrRun|developerBrPreviewDraft|developerBrStartServer|devCopilotStart|designGenerate|designRegenerateAffected|uxPipelineGenerate|uxDesignGenerate|uxFrameworkSync|architectCustomRun|architectCustomScan|architectCustomPull|architectRecommend|architectValidate|architectRunServer|architectRunPrototype|architectTestStack|architectBootstrap|architectCommit|architectPublish|architectSaveStack|architectResetStack|architectCheckStackUpdates|architectPullStackUpdates|catalogPull|catalogCheck|catalogTest|syncDocuments|startupInstallModule|refreshConnectedSources|checkSoftwareUpdates|aiServiceRun|aiServiceInstall|pmJiraAssignableUsers|pmJiraSetAssignee|pmJiraTransition|pmApproveEffortBaseline|sync)$/.test(String(command||''));
+ return /^(?:processDiscoverySources|generateBusinessRequirements|generateDrafts|applyDiscoveryReview|brJiraSync|brJiraPreview|brJiraApprove|brJiraScanExternal|brJiraRefreshWorkStates|brRoleTaskRepairPublish|developerBrRun|developerBrPreviewDraft|developerBrStartServer|devCopilotStart|designGenerate|designRegenerateAffected|uxPipelineGenerate|uxDocumentRun|uxDesignGenerate|uxFrameworkSync|architectCustomRun|architectCustomScan|architectCustomPull|architectRecommend|architectValidate|architectRunServer|architectRunPrototype|architectTestStack|architectBootstrap|architectCommit|architectPublish|architectSaveStack|architectResetStack|architectCheckStackUpdates|architectPullStackUpdates|catalogPull|catalogCheck|catalogTest|syncDocuments|startupInstallModule|refreshConnectedSources|checkSoftwareUpdates|aiServiceRun|aiServiceInstall|pmJiraAssignableUsers|pmJiraSetAssignee|pmJiraTransition|pmApproveEffortBaseline|sync)$/.test(String(command||''));
 }
 function hasActiveProjectProcess(id){
  return !!id&&([...activeHostProcesses.values()].some(job=>job.projectId===id)||activeDiscoveryMappingRun?.projectId===id);
@@ -9714,6 +9715,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         break;
       }
       case 'uxFrameworkSave':{
+        if(uxDocumentQueue)throw Error('Stop document generation before changing a design system.');
         requireOpened();const key=developerArtifacts.safeKey(msg.key),framework=String(msg.framework||'');
         const frameworks=await sdlcCatalog.designFrameworks(getWorkspace()?.uri.fsPath);
         if(!frameworks.some(entry=>entry.id===framework))throw Error('Selected framework is not in the activated Library. Pull Library and retry.');
@@ -9875,6 +9877,24 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         if(!opened)throw Error('The prototype could not be opened in your external browser.');
         await dashboard?.webview.postMessage({type:'uxPrototypeBrowserOpened',projectId:activeProject.id,key});break;
       }
+      case 'uxDocumentStatus':{
+        requireOpened();const projectId=activeProject.id,root=aiRoot(),rows=[];
+        const saved=context.workspaceState.get('ux.documentQueue.'+projectId),live=uxDocumentQueue?.projectId===projectId?uxDocumentQueue:null;
+        const known=new Map((saved?.rows||[]).map(r=>[r.key,r]));
+        for(const item of (Array.isArray(msg.items)?msg.items:[]).slice(0,1000)){
+         if(!item?.key||!item.brId)continue;
+         const key=developerArtifacts.safeKey(item.key),prior=known.get(key);
+         const record=await uxDesignPipeline.read(root,key,{includeComparison:false}).catch(()=>null);
+         const status=record?.exists&&['review','approved'].includes(record.status)&&record.sourceBrId===item.brId&&prior?.revision===item.revision&&prior.hash===record.sourceBRHash?'Completed':prior?.revision===item.revision&&prior.status==='Error'?'Error':'Ready';
+         rows.push({key,brId:item.brId,revision:item.revision,status});
+        }
+        if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'uxDocumentStatuses',projectId,requestId:msg.requestId,rows,queue:live?{document:live.document,framework:live.framework,rows:live.rows,current:live.current,running:true,phase:live.phase,error:live.error}:saved?{...saved,running:false,current:'',phase:saved.running?'Stopped':saved.phase,rows:(saved.rows||[]).map(r=>r.status==='In Progress'?{...r,status:'Ready',error:'Interrupted; select the document to resume.'}:r)}:null});
+        break;
+      }
+      case 'uxDocumentStop':{
+        const queue=uxDocumentQueue;if(queue?.projectId===activeProject?.id){queue.stop=true;const row=queue.rows.find(r=>r.brId===queue.current);const run=row&&uxPipelineControllers.get(queue.projectId+':'+row.key);if(run&&run.phase!=='committing')run.controller.abort();}
+        break;
+      }
       case 'uxPipelineStop':{
         requireOpened();const key=developerArtifacts.safeKey(msg.key),projectId=activeProject.id;
         const run=uxPipelineControllers.get(projectId+':'+key);
@@ -9910,13 +9930,16 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         }catch(error){atgvJobError=error;await trace?.('br-mapping-repair','failed',{detail:String(error.message||error)});await dashboard?.webview.postMessage({type:'uxBrMappingRepaired',projectId,key,error:String(error.message||error).slice(0,500)});}
         break;
       }
+      case 'uxDocumentRun':
       case 'uxPipelineGenerate':{
+        const generateOne=async(msg,documentQueue=null)=>{
         requireOpened();requireOnline();const key=developerArtifacts.safeKey(msg.key),projectId=activeProject.id;
+        if(uxDocumentQueue&&uxDocumentQueue!==documentQueue)throw Error('Stop document design generation before starting a separate BR.');
         const root=aiRoot(),runningId=projectId+':'+key;
         if(uxPipelineRunning.has(runningId))throw Error('A UI/UX generation is already running for this ticket.');
         uxPipelineRunning.add(runningId);
         const run={controller:new AbortController(),phase:'generating'};uxPipelineControllers.set(runningId,run);
-        const checkStop=()=>{if(run.controller.signal.aborted){const e=Error('UI/UX generation stopped. No new workflow was published.');e.name='AbortError';throw e;}};
+        const checkStop=()=>{if(activeProject?.id!==projectId)throw Error('Project changed during UI/UX generation.');if(run.controller.signal.aborted||documentQueue?.stop&&run.phase!=='committing'){const e=Error('UI/UX generation stopped. No new workflow was published.');e.name='AbortError';throw e;}};
         try{
           checkStop();const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
           if(!token)throw Error('Connect Jira in Settings before generating UI/UX.');
@@ -9932,8 +9955,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
            if(activeProject?.id!==projectId)throw Error('Project changed before UI/UX revision synchronization.');
            await trace?.('revision-reconciliation','complete',{detail:'Stale UI/UX generation request; latest saved revision returned without modifying the design.'});
            await dashboard?.webview.postMessage({type:'uxPipelineLoaded',projectId,key,value:prior,revisionConflict:true});
-           atgvJobError=Error('Stale UI/UX revision refreshed; generation was not performed.');
-           break;
+           throw Error('Stale UI/UX revision refreshed; generation was not performed.');
           }
           if(prior.exists&&prior.status!=='rejected'&&msg.regenerate!==true)throw Error('Select Generate New Version to regenerate the current design without deleting its history.');
           if(msg.regenerate===true&&!prior.exists)throw Error('No existing design revision found. Reload before generating.');
@@ -9943,7 +9965,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const repositoryReference=await uxDesignRepository(projectId,{reference:reference.exists,existing:existingProjectScreens.length>0||prior.exists&&prior.status!=='rejected'});
           await trace?.('design-source','complete',{dataSource:String(repositoryReference.mode||'requirements'),detail:'Existing design: '+!!repositoryReference.hasDesign});
           const target=await activeAiTarget('ux-designer');
-          const savedFramework=context.workspaceState.get(uxFrameworkKey(projectId,key),'aia-qi');
+          const savedFramework=documentQueue?String(msg.framework||''):context.workspaceState.get(uxFrameworkKey(projectId,key),'aia-qi');
           const workspace=getWorkspace()?.uri.fsPath;
           const availableFrameworks=await sdlcCatalog.designFrameworks(workspace);
           // Match the same activated fallback returned by uxFrameworkRead.
@@ -9955,6 +9977,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const order=require('../../jira-completion-order'),ownership=require('../../br-ownership');
           const selectedBr=ownership.fromKey(roleRegister,key);
           if(!selectedBr)throw Error('Refresh Jira to recover the published BR mapping.');
+          if(documentQueue&&require('../../developer-design-handoff').scopedInputs(roleRegister,selectedBr).hash!==msg.expectedBRHash)throw Error('Approved BR changed during document design generation. Refresh the queue.');
           const selectedScope=ownership.roleTree(roleRegister,selectedBr,'ux-designer');
           const orderRows=await order.liveRows(config,token);
           const liveOrder=order.project(orderRows),liveByKey=new Map(liveOrder.map(row=>[row.key,row]));
@@ -10035,17 +10058,64 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const mock=await uxTicketDesigns.save(root,key,'mockup',validatedMockup,priorMockup.revision,{...meta,actor:meta.designer,nativeMockups});
           const result=await uxDesignPipeline.generate(root,key,{flow,wireframe:wire.design,mockup:mock.design},prior.revision,{...meta,wireframeRevision:wire.revision,mockupRevision:mock.revision});
           const outputPath=path.relative(root,await require('../../project-predevelopment-output').savePrototype(root,result)).replaceAll('\\','/');
+          if(documentQueue)await context.workspaceState.update(uxFrameworkKey(projectId,key),designFramework);
           await trace?.('output-saved','complete',{outputPath,itemCount:result.prototype?.screens?.length||0});
           await dashboard?.webview.postMessage({type:'uxDesignLoaded',projectId,value:wire});
           await dashboard?.webview.postMessage({type:'uxDesignLoaded',projectId,value:mock});
           await dashboard?.webview.postMessage({type:'uxPipelineLoaded',projectId,key,value:result,generated:true,outputPath});
+          return {status:'complete'};
         }catch(err){
-          if(run.controller.signal.aborted){atgvJobError=Object.assign(Error('UI/UX generation cancelled.'),{name:'AbortError'});await dashboard?.webview.postMessage({type:'uxPipelineStopped',projectId,key});}
-          else throw err;
+          if(run.controller.signal.aborted||documentQueue?.stop&&run.phase!=='committing'){await dashboard?.webview.postMessage({type:'uxPipelineStopped',projectId,key});return {status:'stopped'};}
+          throw err;
         }finally{uxPipelineRunning.delete(runningId);uxPipelineControllers.delete(runningId);}
+        };
+        if(msg.command==='uxPipelineGenerate'){const outcome=await generateOne(msg);if(outcome.status==='stopped')atgvJobError=Object.assign(Error('UI/UX generation cancelled.'),{name:'AbortError'});break;}
+        requireOpened();requireOnline();
+        if(uxDocumentQueue||uxPipelineRunning.size)throw Error('Another UI/UX generation is active.');
+        const projectId=activeProject.id,root=aiRoot(),service=require('../../developer-document-queue'),handoff=require('../../developer-design-handoff'),policy=require('../../ux-document-queue');
+        const queue={projectId,document:String(msg.document||'').trim(),framework:String(msg.framework||''),rows:[],current:'',phase:'Planning',running:true,stop:false,error:''};
+        uxDocumentQueue=queue;
+        const update=async()=>{const snapshot={projectId,document:queue.document,framework:queue.framework,rows:queue.rows.map(r=>({...r})),current:queue.current,running:queue.running,phase:queue.phase,error:queue.error};await context.workspaceState.update('ux.documentQueue.'+projectId,snapshot);await dashboard?.webview.postMessage({type:'uxDocumentQueue',...snapshot});};
+        const check=()=>{if(queue.stop||activeProject?.id!==projectId)throw Object.assign(Error('Document UI/UX generation stopped or project changed.'),{name:'AbortError'});};
+        try{
+         await update();check();
+         const frameworks=await sdlcCatalog.designFrameworks(getWorkspace()?.uri.fsPath);
+         if(!frameworks.some(f=>f.id===queue.framework))throw Error('Choose an activated design system.');
+         const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);if(!token)throw Error('Connect Jira before generating document designs.');
+         const order=require('../../jira-completion-order'),live=await order.liveRows(config,token);check();
+         const result=await refreshPublishedRoleRegister(projectId,{config,token,items:live,complete:true});check();
+         const register=result.register;
+         queue.rows=service.sort(service.members(register,result.independentRoots,queue.document),register,live,order);
+         for(const row of queue.rows){
+          check();row.hash=handoff.scopedInputs(register,row.brId).hash;
+          const record=await uxDesignPipeline.read(root,row.key,{includeComparison:false});
+          const ref=await uxDesignReferences.readBundle(root,row.key);
+          row.status=policy.status(record,row,ref.sha256);
+          if(row.status==='Completed'){
+           try{await require('../../project-predevelopment-output').savePrototype(root,record);}
+           catch(error){row.status='Error';row.error='Cannot restore saved design output: '+String(error.message||error).slice(0,350);}
+          }
+         }
+         queue.phase='Designing';await update();check();
+         queue.phase=await service.execute(queue,{check,update,run:async row=>{
+          check();
+          const current=await currentPublishedRoleRegister(projectId,{targetEpic:row.key});check();
+          if(handoff.scopedInputs(current,row.brId).hash!==row.hash)throw Error('Approved BR changed; refresh the document queue.');
+          const prior=await uxDesignPipeline.read(root,row.key,{includeComparison:false});
+          const ref=await uxDesignReferences.readBundle(root,row.key);check();
+          if(policy.status(prior,row,ref.sha256)==='Completed'){
+           await require('../../project-predevelopment-output').savePrototype(root,prior);return {status:'complete'};
+          }
+          if(prior.exists&&prior.status!=='rejected')throw Error('Existing design is stale or incomplete. Review it and Generate New Version individually; existing history preserved.');
+          return generateOne({key:row.key,expectedRevision:prior.revision,framework:queue.framework,expectedBRHash:row.hash,regenerate:false},queue);
+         }});
+        }catch(error){queue.phase=queue.stop||activeProject?.id!==projectId?'Stopped':'Paused';queue.error=String(error.message||error).slice(0,700);}
+        finally{queue.running=false;queue.current='';if(uxDocumentQueue===queue)uxDocumentQueue=null;await update();}
+        if(queue.phase==='Paused')atgvJobError=Error(queue.error||queue.rows.find(r=>r.status==='Error')?.error||'Document design paused.');
         break;
       }
       case 'uxPipelineDecide':{
+        if(uxDocumentQueue)throw Error('Stop document generation before reviewing a design.');
         requireOpened();requireOnline();const key=developerArtifacts.safeKey(msg.key),decision=String(msg.decision||'');
         if(!['approved','rejected'].includes(decision))throw Error('Select Approve or Disapprove.');
         const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
@@ -10094,6 +10164,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         break;
       }
       case 'uxPipelineDelete':{
+        if(uxDocumentQueue)throw Error('Stop document generation before deleting a design.');
         requireOpened();
         const projectId=activeProject.id,key=developerArtifacts.safeKey(msg.key);
         if(uxPipelineRunning.has(projectId+':'+key))throw Error('Stop UI/UX generation before deleting the design.');
@@ -16208,6 +16279,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
     if(msg.command==='saveDiagram')await dashboard?.webview.postMessage({type:'diagramSaveError',message:e.message});
     if(['designDelete','designOpenMockupBrowser'].includes(msg.command))await dashboard?.webview.postMessage({type:'designActionError',message:e.message});
     if(msg.command.startsWith('delivery'))await dashboard?.webview.postMessage({type:'deliveryOperationError',message:e.message});
+    if(msg.command==='uxDocumentRun')await dashboard?.webview.postMessage({type:'uxDocumentQueue',projectId:activeProject?.id,document:msg.document,rows:[],running:false,current:'',phase:'Paused',error:e.message});
     if(String(msg.command||'').startsWith('uxDesign')||String(msg.command||'').startsWith('uxPipeline')||String(msg.command||'').startsWith('uxFramework')||msg.command==='uxPrototypeOpenBrowser')await dashboard?.webview.postMessage({type:'uxDesignError',projectId:activeProject?.id,key:String(msg.key||''),command:msg.command,message:e.message});
     if(activeProject?.id&&/^architect(?:SaveStack|Custom|TestStack|RunServer|StopServer|ApproveStack)/.test(msg.command||''))await recordStackActivity(activeProject.id,'Technology Stack / error',String(e.stack||e.message||e));
     const architectLogKinds={architectPublishLocalStack:'save',architectSaveStack:'save',architectResetStack:'reset',architectTestStack:'test',architectRunServer:'server',architectRunPrototype:'server',architectStopServer:'server',architectServerStatus:'server',architectApproveStack:'approval',architectApproveCustomStack:'approval',architectCheckStackUpdates:'catalog',architectPullStackUpdates:'catalog'};
