@@ -99,7 +99,7 @@ function todayRecord(row,day){
  const repairHistory=(Array.isArray(row.repairHistory)?row.repairHistory:[]).filter(x=>dayPolicy.includes(day,x?.at));
  const updated=dayPolicy.includes(day,row.updatedAt||row.createdAt||row.startedAt);
  if(!updated&&!evidence.length&&!repairHistory.length)return null;
- return {...row,evidence,repairHistory,lastError:repairHistory.length?repairHistory.at(-1).message:undefined,failureMessage:undefined};
+ return {...row,evidence,repairHistory,lastError:repairHistory.length?repairHistory.at(-1).message:undefined,failureMessage:updated&&row.failureMessage?row.failureMessage:undefined};
 }
 async function createReport({base,projectId='',project={},live=null,server=null,ledger='',day=dayPolicy.localDay(),readRecords=records,readBA=ba.read,readStack=stack.read,readArchitect=(id,filter)=>architect.get(id,'all',filter)}={}){
  const out=['ATGV AIATECH Assist — Unified Troubleshooting Log (local/private)',

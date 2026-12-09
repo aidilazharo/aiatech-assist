@@ -4827,9 +4827,12 @@ function startDeveloperRecoverySession(){
 function scheduleDeveloperRecovery(info){
  const job=developerRecoveryJob;if(!job||job.phase!=='checking')return;
  clearDeveloperRecoveryTimer();
- const proof=window.ATGVDeveloperRecovery.evidence(info,job,developerRecoveryContext());
+ const checkpointBlocked=job.errorCode==='ATGV_CHECKPOINT_CHANGED'||/TDD recovery checkpoint changed:/.test(job.error||'');
+ const proof=checkpointBlocked?null:window.ATGVDeveloperRecovery.evidence(info,job,developerRecoveryContext());
  if(!proof){finishDeveloperRecovery(true,'No verified automatic recovery path.');developerBrBusy=false;
-   if(info?.baselineBlocked)$('developerBrStatus').textContent='Baseline tests failed before RED. '+(info.baselineSummary||'Review the failing test evidence.')+' Download Troubleshooting Log; retry Full Develop after repair.';
+   if(job.errorCode==='ATGV_CHECKPOINT_CHANGED'||/TDD recovery checkpoint changed:/.test(job.error||'')){
+    $('developerBrStatus').textContent='Source checkpoint changed — '+String(job.error||'Review the current output source.').slice(0,1000)+' The earlier baseline failure is retained in history, not the current blocker.';
+   }else if(info?.baselineBlocked)$('developerBrStatus').textContent='Baseline tests failed before RED. '+(info.baselineSummary||'Review the failing test evidence.')+' Download Troubleshooting Log; retry Full Develop after repair.';
    return;
   }
  if(!developerRecoveryController.begin(developerRecoveryScope(job),proof)){
@@ -5011,7 +5014,7 @@ ${row.message||''}`).join('\n\n')||info.lastError||'No repair attempts recorded.
   if(developerRecoveryJob){
    const job=developerRecoveryJob;
    if(!developerBrPreviewOnly&&job.phase==='running'&&msg.stage!=='stopped'&&window.ATGVDeveloperRecovery.sameScope(job,developerRecoveryContext())){
-    developerRecoveryController.finish(developerRecoveryScope(job));job.stage=developerBrStage;job.error=String(msg.message||'');job.phase='checking';
+    developerRecoveryController.finish(developerRecoveryScope(job));job.stage=developerBrStage;job.error=String(msg.message||'');job.errorCode=String(msg.errorCode||'');job.phase='checking';
     // Hold the stop control while the host reads persisted recovery evidence.
     developerBrBusy=true;
     clearDeveloperRecoveryTimer();developerRecoveryTimer=setTimeout(()=>{if(developerRecoveryJob===job&&job.phase==='checking'){finishDeveloperRecovery(true,'Recovery lookup exceeded 60 seconds.');developerBrBusy=false;renderDeveloperBrStages();$('developerBrStatus').textContent='Auto-repair paused — recovery lookup timed out. Previous test evidence retained; retry or download Troubleshooting Log.';}},60000);

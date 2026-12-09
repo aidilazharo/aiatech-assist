@@ -8,3 +8,9 @@ test('baseline-only recovery accepts only newer scoped draft hashes and no test 
  assert.equal(canReconcile(args),true);
  for(const changed of [{record:{...record,setupComplete:true}},{record:{...record,criteria:[{}]}},{draft:{...draft,revision:2}},{draft:{...draft,designSourceFingerprint:'other'}},{actual:{files:{[file]:'unknown'}}},{isTestPath:()=>true}])assert.equal(canReconcile({...args,...changed}),false);
 });
+test('current checkpoint mismatch wins over stale baseline recovery information',()=>{
+ const fs=require('node:fs'),path=require('node:path'),ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const source=ui.slice(ui.indexOf('function scheduleDeveloperRecovery(info)'),ui.indexOf("job.phase='waiting';",ui.indexOf('function scheduleDeveloperRecovery(info)')));
+ assert.match(source,/checkpointBlocked\?null:/);
+ assert.match(source,/The earlier baseline failure is retained in history, not the current blocker/);
+});

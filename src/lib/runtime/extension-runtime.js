@@ -8801,7 +8801,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    await developerTdd.saveRecord(recoveryBase,record).catch(e=>report('TDD recovery save: '+e.message));
   }
   if(run.worktree){const log=developerGit.localLogs();const relative=path.relative(run.worktree,log.cwd||'');if(log.running&&(relative===''||relative&&!relative.startsWith('..')&&!path.isAbsolute(relative)))await developerGit.stopLocal();}
-  await dashboard?.webview.postMessage({type:'developerBrFailed',projectId,brId,stage:run.status,message:String(error.message||error).slice(0,1250),files:run.files,evidence:run.evidence,worktree:run.worktree,branch:run.branch,serverLogs:error.serverLogs||developerGit.localLogs().logs.slice(-6500),canRetry:attention||run.checksPassed===true&&!['UI_VISUAL_MISMATCH','UI_VISUAL_UNAVAILABLE'].includes(error.code)});
+  await dashboard?.webview.postMessage({type:'developerBrFailed',projectId,brId,stage:run.status,errorCode:String(error.code||''),message:String(error.message||error).slice(0,1250),files:run.files,evidence:run.evidence,worktree:run.worktree,branch:run.branch,serverLogs:error.serverLogs||developerGit.localLogs().logs.slice(-6500),canRetry:attention||run.checksPassed===true&&!['UI_VISUAL_MISMATCH','UI_VISUAL_UNAVAILABLE'].includes(error.code)});
  }finally{if(developerBrRun===run)developerBrRun=null;}
 }
 async function runDeveloperDeliveryChecks(key){
