@@ -7003,7 +7003,7 @@ ollamaModelSelect.addEventListener('change',()=>{
 });
 function submitAIProvider(command){
  if(aiProviderBusy)return;
- const selection=aiProviderForm();aiProviderEditing=false;setProviderBusy(true);
+ const selection=aiProviderForm();aiProviderEditing=false;ollamaDiscoveryRequest++;setProviderBusy(true);
  resetProviderResult(command==='testAiProvider'?'Saving and testing '+selection.provider+'…':'Saving provider…');
  send(command,{...selection,requestId:++aiProviderRequest});
 }
@@ -7033,7 +7033,7 @@ window.addEventListener('message',event=>{
   return;
  }
  if(msg.requestId!==undefined&&msg.requestId!==aiProviderRequest)return;
- if(msg.type==='aiProviderState')renderAIProviderState(msg.state);
+ if(msg.type==='aiProviderState'&&(!aiProviderBusy||msg.requestId===aiProviderRequest))renderAIProviderState(msg.state);
  if(msg.type==='aiProviderAction'){
   if(msg.provider&&msg.provider!==read('aiProviderChoice'))return;
   if(msg.action==='saveAiProvider'||msg.action==='testAiProvider'){setProviderBusy(false);if(!msg.success)aiProviderEditing=true;}
