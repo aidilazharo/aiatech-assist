@@ -8051,7 +8051,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   const localRequest=async(prompt,schema,maxChars,phase,criterion)=>{
    check();aiDiagnosticProjects.set(target,projectId);
    await progress(phase,'Ollama request · '+prompt.length+' chars · '+localEngine.CONTEXT+' context tokens',{criterionId:criterion});
-   return requestDeveloperAI(target,prompt,maxChars,{json:true,outputSchema:schema,signal:abort.signal,diagnostics:false,diagnosticRole:'software-developer',timeoutMs:600000,onAiProgress:async event=>{check();await progress(phase,'Ollama '+(event.done?'response complete':'generating')+' · '+event.chars+' chars'+(event.generatedTokens?' · '+event.generatedTokens+' output tokens':''),{criterionId:criterion});}});
+   return requestDeveloperAI(target,prompt,maxChars,{json:true,outputSchema:schema,signal:abort.signal,diagnostics:false,diagnosticRole:'software-developer',timeoutMs:600000,onAiProgress:async event=>{check();const ms=(name,value)=>Number.isFinite(value)?' · '+name+' '+Math.round(value/1000)+'s':'';const stats=event.done?ms('load',event.loadMs)+ms('prompt evaluation',event.promptMs)+ms('generation',event.generationMs)+(Number.isFinite(event.tokensPerSecond)?' · '+event.tokensPerSecond.toFixed(1)+' tokens/s':''):'';await progress(phase,'Ollama '+(event.done?'response complete':'generating')+' · '+event.chars+' chars'+(event.generatedTokens?' · '+event.generatedTokens+' output tokens':'')+ms('first output',event.firstOutputMs)+stats,{criterionId:criterion});}});
   };
   const recoverDeveloperManifest=async(prompt,maxChars,{kind,allowEmpty=false,phase,criterion,offset=0,maxAttempts=3,focused=false}={})=>{
    const result=await modelRecovery.run({primary:target,vscodeApi:vscode,prompt,signal:abort.signal,check,offset,maxAttempts,
@@ -8274,14 +8274,19 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    let testBefore=[],candidateTestFiles=[],accepted=false,feedback=String(record.lastError||'').slice(-3000),changed=false;
    // Preserve test bytes across implementation repairs, but do not add an
    // unverified new test to the durable checkpoint if all attempts fail.
-   let activeBefore=[];
+   let activeBefore=[],localCache=null;
+   if(developmentPolicy.local){
+    const scope={projectId,brId,criterion:criterion.id,account:self?.accountId||'',worktree:run.worktree};
+    const identity={...scope,revision:br.approvedRevision,approval:approval.sha,design:designSource.fingerprint,context:record.contextDigest,model:target.modelId,endpoint:target.endpoint,baseline:Object.entries(record.checkpoint.files).sort(([a],[b])=>a.localeCompare(b)),engine:2};
+    localCache=await require('../../ollama-candidate-cache').open(context.globalStorageUri.fsPath,scope,identity);
+   }
    try{
     let previousFailure='';
     for(let attempt=0;attempt<developmentPolicy.attempts;attempt++){
      check();
      await progress('green',(attempt?'Implement / repair ':'Implement ')+cycleLabel+' — attempt '+(attempt+1)+'/'+developmentPolicy.attempts,cycleExtra);
      const source=await greenContext.sourceContext({worktree:run.worktree,criterion,brId,lockedTestSources:cycleTests,git:developerBR.runGit,readSource:require('../../developer-preview-mode').recoverySource,isTestPath:developerTdd.isTestPath,check,policy:developmentPolicy});
-     let candidate;
+     let candidate,candidateApplied=false;
      try{
       const routeTrace=developerTdd.httpContractEvidence(cycleTests,source).summary;
       const args={brId,revision:br.approvedRevision,stackId:project.techStackId,criterion,brText,source,lockedTestSources:cycleTests,approvedDesignHandoff,feedback:feedback+'\n'+routeTrace,designRule:require('../../design-source-policy').RULE,designGuide:designSource.guide,policy:developmentPolicy};
@@ -8289,7 +8294,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
       let raw;
       if(developmentPolicy.local){
        const schema=require('../../developer-preview-mode');
-       raw=await localEngine.generate({args,request:(prompt,format,max)=>localRequest(prompt,format,max,phase,criterion.id),readOriginal:name=>schema.recoverySource(run.worktree,name),guard:developerTdd.guardManifest,requirements:brDriven.relevantRequirements,rankFiles:redContext.rankFiles,isTestPath:developerTdd.isTestPath,planSchema:schema.PLAN_SCHEMA,manifestSchema:schema.MANIFEST_SCHEMA,check,onProgress:message=>progress(phase,message,cycleExtra)});
+       raw=await localEngine.generate({args,request:(prompt,format,max)=>localRequest(prompt,format,max,phase,criterion.id),readOriginal:name=>schema.recoverySource(run.worktree,name),guard:developerTdd.guardManifest,requirements:brDriven.relevantRequirements,rankFiles:redContext.rankFiles,isTestPath:developerTdd.isTestPath,planSchema:schema.PLAN_SCHEMA,manifestSchema:schema.MANIFEST_SCHEMA,cache:localCache,check,onProgress:message=>progress(phase,message,cycleExtra)});
       }else raw=await recoverDeveloperManifest(brDriven.implementationPrompt(args),850000,{kind:'code',allowEmpty:true,phase,criterion:criterion.id,offset:attempt,maxAttempts:1,focused:true});
       candidate=developerTdd.guardManifest(raw,{kind:'code',allowEmpty:true});check();
       await assertDeveloperDesignSource(projectId,aiRoot(),designSource,repositoryReference);
@@ -8302,6 +8307,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
       const mount=developerTdd.reactMountContractViolations(candidate.files,html);
       if(mount.length)throw Error('Invalid browser mount: '+mount.join('; '));
       if(candidate.files.length)await developerBR.writeGenerated(run.worktree,candidate.files);
+      candidateApplied=true;
       await developerTdd.assertLockedTests([...lockedTests,...cycleTests]);
       await progress('refactor','Validate & Test '+cycleLabel+': checking real implemented behavior.',cycleExtra);
       if(!cycleTests.length){
@@ -8356,6 +8362,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
       record.steps.red=true;record.steps.green=true;record.steps.refactor=true;
       await capture();await save('green');
       accepted=true;activeBefore=[];testBefore=[];
+      if(localCache)await localCache.clear().catch(error=>report('Local candidate cache cleanup failed: '+String(error.code||'cleanup error')));
       lockedTests.push(...cycleTests.filter(row=>!lockedTests.some(old=>old.relative===row.relative)));
       if(changed)newFeatures++;else alreadyImplemented++;
       implementationSummary=[implementationSummary,candidate.summary].filter(Boolean).join(' | ').slice(0,5000);
@@ -8371,7 +8378,8 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
       if(testBefore.length&&!cycleTests.length){await developerTdd.restoreChanges(testBefore);testBefore=[];candidateTestFiles=[];}
       check();if(modelRecovery.terminal(error,abort.signal))throw error;
       await developerTdd.assertLockedTests([...lockedTests,...cycleTests]);
-      feedback=String(error.message||error).slice(-9000);
+      feedback=String(error.message||error).slice(0,9000);
+      if(localCache){if(candidateApplied){await localEngine.markRepair(localCache,feedback);await progress('repair','Unverified local candidate quarantined for targeted repair; passing checkpoint unchanged.',cycleExtra);}else if(candidate){await localCache.clear();}}
       await track('repair','failed',criterion.id,attempt+1,feedback,'implementation-validation');
       await progress('refactor','Validation / repair '+cycleLabel+': '+feedback.slice(0,420),cycleExtra);
       if(developmentPolicy.mode==='fast'&&feedback===previousFailure){await progress('refactor','Identical failure repeated. Preserving checkpoint instead of retrying.',cycleExtra);break;}

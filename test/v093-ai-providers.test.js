@@ -208,7 +208,7 @@ test('local development preserves the model and reports sanitized provider failu
  const target={kind:'ollama',endpoint:'http://127.0.0.1:11434',modelId:'qwen3.5:4b',localDevelopment:true};
  const {classification,terminal}=require('../src/developer-model-recovery');
  await assert.rejects(sendAiText({target,prompt:'Test',request:async(url,options)=>{
-  assert.equal(options.timeoutMs,600000);assert.equal(options.data.think,false);assert.equal(options.data.keep_alive,'30m');assert.ok(options.data.options.num_ctx>=8192);
+  assert.equal(options.timeoutMs,600000);assert.equal(options.data.think,false);assert.equal(options.data.keep_alive,'30m');assert.equal(options.data.options.num_ctx,4096);
   throw Object.assign(Error('server private data memory allocation failed'),{status:500});
  }}),error=>error.code==='ATGV_AI_PROVIDER_REQUEST'&&terminal(error)&&/memory/.test(classification(error))&&!classification(error).includes('private data'));
 });
@@ -224,9 +224,9 @@ test('final Ollama wire budget rejects oversized inputs before network calls',as
  let called=false;
  await assert.rejects(sendAiText({target,prompt:'x'.repeat(105212),request:async()=>{called=true;return {message:{content:'READY'}}}}),e=>e.code==='ATGV_AI_LOCAL_BUDGET');
  assert.equal(called,false);
- await sendAiText({target,prompt:'short',request:async(url,opts)=>{assert.equal(opts.data.options.num_ctx,8192);assert.equal(opts.data.options.num_predict,4096);return {message:{content:'READY'}}}});
+ await sendAiText({target,prompt:'short',request:async(url,opts)=>{assert.equal(opts.data.options.num_ctx,4096);assert.equal(opts.data.options.num_predict,1536);return {message:{content:'READY'}}}});
 });
-test('local file planner uses bounded complete-file stages and no writes',async()=>{
+test('local file planner uses bounded patch stages and no writes',async()=>{
  const engine=require('../src/ollama-local-development');
  const args={brId:'BR-001',criterion:{id:'AC-02',description:'Store product'},source:{files:['a.ts','b.ts'],previews:[{path:'a.ts',content:'const a=1;'},{path:'b.ts',content:'const b=1;'}]},designGuide:'x'.repeat(100000)};
  const calls=[];
@@ -234,9 +234,9 @@ test('local file planner uses bounded complete-file stages and no writes',async(
   calls.push(prompt);assert.ok(prompt.length<=engine.PROMPT_LIMIT);
   if(schema.name==='plan')return JSON.stringify({summary:'Implement backend and frontend',paths:['a.ts','b.ts']});
   const p=prompt.includes('EXACT TARGET: a.ts')?'a.ts':'b.ts';
-  return JSON.stringify({summary:'changed',files:[{path:p,content:'const changed=2;'}]});
+  return JSON.stringify({path:p,edits:[{before:p==='a.ts'?'const a=1;':'const b=1;',after:'const changed=2;'}]});
  }});
- assert.equal(calls.length,3);assert.deepEqual(JSON.parse(raw).files.map(f=>f.path),['a.ts','b.ts']);assert.match(calls[1],/FULL ORIGINAL SOURCE/);
+ assert.equal(calls.length,3);assert.deepEqual(JSON.parse(raw).files.map(f=>f.path),['a.ts','b.ts']);assert.match(calls[1],/SOURCE EXCERPT/);
  assert.throws(()=>engine.fit('x'.repeat(16001),[]),e=>e.code==='ATGV_AI_LOCAL_BUDGET');
 });
 test('Ollama streaming preserves complete response and rejects incomplete output',async()=>{
@@ -248,4 +248,46 @@ test('Ollama streaming preserves complete response and rejects incomplete output
  assert.equal(result.message.content,'READY');assert.equal(events.at(-1).done,true);
  await assert.rejects(streamChat('http://localhost:11434/api/chat',{data:{},timeoutMs:1000,maxChars:100,fetchImpl:async()=>response(['{"message":{"content":"partial"}}\n'])}),/ended before completion/);
  assert.equal(networkCode({cause:{cause:{code:'UND_ERR_HEADERS_TIMEOUT'}}}),'UND_ERR_HEADERS_TIMEOUT');
+});
+
+test('local exact patches preserve unmodified source and reject ambiguous or overlapping anchors',()=>{
+ const {applyPatch}=require('../src/ollama-local-development');
+ const source='const a=1;\r\nconst b=2;\r\n';
+ assert.equal(applyPatch(source,{path:'a.ts',edits:[{before:'const b=2;',after:'const b=3;'}]},'a.ts',[source.replace(/\r\n/g,'\n')]),'const a=1;\r\nconst b=3;\r\n');
+ assert.throws(()=>applyPatch('aa aa',{path:'a.ts',edits:[{before:'aa',after:'bb'}]},'a.ts',['aa aa']),/ambiguous/);
+ assert.throws(()=>applyPatch('abcdef',{path:'a.ts',edits:[{before:'abc',after:'x'},{before:'bcd',after:'y'}]},'a.ts',['abcdef']),/Overlapping/);
+ assert.throws(()=>applyPatch('abcdef',{path:'a.ts',edits:[{before:'abc',after:'x'}]},'a.ts',['def']),/displayed source/);
+});
+test('local candidate cache resumes interrupted generation and repairs only selected files',async()=>{
+ const engine=require('../src/ollama-local-development'),{open}=require('../src/ollama-candidate-cache');
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'atgv-candidate-'));
+ try{
+  const cache=await open(root,{project:'p',br:'BR-001',ac:'AC-02'},{revision:1,baseline:'a'});
+  const args={brId:'BR-001',criterion:{id:'AC-02',description:'Store product'},source:{files:['a.ts','b.ts'],previews:[{path:'a.ts',content:'const a=1;'},{path:'b.ts',content:'const b=1;'}]}};
+  const params={args,cache,requirements:()=>'',rankFiles:n=>n.map(name=>({name,test:false})),isTestPath:()=>false,planSchema:{name:'plan'},manifestSchema:{name:'manifest'},guard:raw=>JSON.parse(raw),readOriginal:async p=>p==='a.ts'?'const a=1;':'const b=1;'};
+  const patch=(p,b,a)=>JSON.stringify({path:p,edits:[{before:b,after:a}]});
+  await assert.rejects(engine.generate({...params,request:async(prompt,schema)=>{
+   if(schema.name==='plan')return JSON.stringify({summary:'Implement both files',paths:['a.ts','b.ts']});
+   if(prompt.includes('EXACT TARGET: a.ts'))return patch('a.ts','const a=1;','const a=2;');
+   throw Error('disconnected');
+  }}),/disconnected/);
+  let requests=0;
+  const result=JSON.parse(await engine.generate({...params,request:async(prompt)=>{requests++;assert.match(prompt,/EXACT TARGET: b.ts/);return patch('b.ts','const b=1;','const b=2;');}}));
+  assert.equal(requests,1);assert.equal(result.files.length,2);
+  await engine.markRepair(cache,'Assertion failure: expected product');
+  const repaired=JSON.parse(await engine.generate({...params,request:async(prompt,schema)=>{
+   if(schema.name==='plan')return JSON.stringify({summary:'Repair only second file',paths:['b.ts']});
+   return patch('b.ts','const b=2;','const b=3;');
+  }}));
+  assert.deepEqual(repaired.files,[{path:'a.ts',content:'const a=2;'},{path:'b.ts',content:'const b=3;'}]);
+  assert.equal(await (await open(root,{project:'p',br:'BR-001',ac:'AC-02'},{revision:2,baseline:'a'})).load(),null);
+  await cache.clear();assert.equal(await cache.load(),null);
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+test('local streaming rejects responses arriving beyond the wall-clock deadline',async()=>{
+ const {streamChat}=require('../src/ollama-local-development');
+ const enc=new TextEncoder();
+ await assert.rejects(streamChat('http://localhost:11434/api/chat',{data:{},timeoutMs:10,maxChars:100,fetchImpl:async()=>{
+  await new Promise(r=>setTimeout(r,30));return {ok:true,body:new ReadableStream({start(c){c.enqueue(enc.encode('{"message":{"content":"READY"},"done":true}\n'));c.close();}})};
+ }}),/timed out/);
 });
