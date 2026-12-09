@@ -291,3 +291,23 @@ test('local streaming rejects responses arriving beyond the wall-clock deadline'
   await new Promise(r=>setTimeout(r,30));return {ok:true,body:new ReadableStream({start(c){c.enqueue(enc.encode('{"message":{"content":"READY"},"done":true}\n'));c.close();}})};
  }}),/timed out/);
 });
+
+test('Full Development scopes candidate cache to verified Jira account and resets it on explicit fresh start',()=>{
+ const host=read('src/lib/runtime/extension-runtime.js');
+ assert.match(host,/const scope=\{projectId,brId,criterion:criterion\.id,account:ownerSelf\?\.accountId/);
+ assert.match(host,/if\(!scope\.account\)throw Error/);
+ assert.match(host,/if\(restartFresh\)await localCache\.clear\(\)/);
+});
+test('incomplete cached candidate is never returned as a complete manifest',async()=>{
+ const engine=require('../src/ollama-local-development');
+ let state={stage:'complete',plan:{summary:'Implement both files',paths:['a.ts','b.ts']},files:[{path:'a.ts',content:'const a=2;',base:'const a=1;'}],prior:[]};
+ const cache={digest:v=>v,load:async()=>state,clear:async()=>{state=null;},save:async v=>{state=v;}};
+ const args={brId:'BR-001',criterion:{id:'AC-02',description:'Store product'},source:{files:['a.ts','b.ts'],previews:[{path:'a.ts',content:'const a=1;'},{path:'b.ts',content:'const b=1;'}]}};
+ let calls=0;
+ const raw=await engine.generate({args,cache,requirements:()=>'',rankFiles:n=>n.map(name=>({name,test:false})),isTestPath:()=>false,guard:raw=>JSON.parse(raw),planSchema:{name:'plan'},manifestSchema:{name:'manifest'},readOriginal:async p=>p==='a.ts'?'const a=1;':'const b=1;',request:async(prompt,schema)=>{
+  calls++;if(schema.name==='plan')return JSON.stringify({summary:'Implement both files',paths:['a.ts','b.ts']});
+  const p=prompt.includes('EXACT TARGET: a.ts')?'a.ts':'b.ts';
+  return JSON.stringify({path:p,edits:[{before:p==='a.ts'?'const a=1;':'const b=1;',after:'const updated=3;'}]});
+ }});
+ assert.equal(calls,3);assert.equal(JSON.parse(raw).files.length,2);
+});

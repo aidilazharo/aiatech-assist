@@ -8276,9 +8276,11 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    // unverified new test to the durable checkpoint if all attempts fail.
    let activeBefore=[],localCache=null;
    if(developmentPolicy.local){
-    const scope={projectId,brId,criterion:criterion.id,account:self?.accountId||'',worktree:run.worktree};
+    const scope={projectId,brId,criterion:criterion.id,account:ownerSelf?.accountId||'',worktree:run.worktree};
+    if(!scope.account)throw Error('Verified Jira account required for local candidate recovery.');
     const identity={...scope,revision:br.approvedRevision,approval:approval.sha,design:designSource.fingerprint,context:record.contextDigest,model:target.modelId,endpoint:target.endpoint,baseline:Object.entries(record.checkpoint.files).sort(([a],[b])=>a.localeCompare(b)),engine:2};
     localCache=await require('../../ollama-candidate-cache').open(context.globalStorageUri.fsPath,scope,identity);
+    if(restartFresh)await localCache.clear();
    }
    try{
     let previousFailure='';

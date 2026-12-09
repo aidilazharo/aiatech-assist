@@ -6,10 +6,14 @@ const MAX=3*1024*1024;
 const digest=value=>crypto.createHash('sha256').update(value===null?'null:':'text:'+String(value)).digest('hex');
 function keyFor(value){return digest(JSON.stringify(value));}
 async function open(root,scope,identity){
+ if(!scope||!identity)throw Error('Local candidate cache identity is required');
+ await fs.mkdir(root,{recursive:true,mode:0o700});
  const base=await fs.realpath(root),dir=path.join(base,'ollama-candidate-cache');
  await fs.mkdir(dir,{mode:0o700}).catch(e=>{if(e.code!=='EEXIST')throw e;});
  const st=await fs.lstat(dir);
- if(!st.isDirectory()||st.isSymbolicLink()||await fs.realpath(dir)!==dir)throw Error('Unsafe local candidate cache directory');
+ const actual=await fs.realpath(dir);
+ const compare=p=>process.platform==='win32'?p.toLowerCase():p;
+ if(!st.isDirectory()||st.isSymbolicLink()||compare(actual)!==compare(dir))throw Error('Unsafe local candidate cache directory');
  const file=path.join(dir,keyFor(scope)+'.json'),id=keyFor(identity);
  const inspect=async()=>{
   const s=await fs.lstat(file).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
