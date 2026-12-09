@@ -8065,12 +8065,76 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    }
    // A setup-only retry must repeat the baseline, not jump to RED/GREEN.
    await capture();record.preflightCheckpoint=true;await save('baseline');check();
-   await progress('plan','Plan Development: validating existing baseline tests…',{branch:run.branch,worktree:run.worktree});
+   const isolation=require('../../developer-baseline-isolation');
+   const changed=await isolation.changedPaths(run.worktree);check();
+   const retainBaseline=async rows=>{run.evidence.push(...rows);record.evidence.push(...rows);await save('baseline');check();};
+   const baselineFailure=(message,cause)=>Object.assign(Error('TDD baseline tests failed before generating RED tests. '+message+' Download the Developer Troubleshooting Log for failed assertions and runner output.'),{code:'ATGV_BASELINE_FAILED',cause});
+   // Verify the exact Git ancestor separately from BR-generated shared output.
+   // Do not advance or reset a verified checkpoint merely to obtain a clean tree.
+   if(changed.length){
+    await progress('plan','Clean baseline: testing isolated Git revision '+run.baseSha.slice(0,12)+'; preserving '+changed.length+' changed output paths.');
+    let clean;
+    try{
+     clean=await isolation.cleanBaseline({repository:repoRoot,baseSha:run.baseSha,approvalSha:approval.sha,storageRoot:recoveryBase,check,progress:message=>progress('plan',message),runTests:checkout=>developerTdd.runTests(checkout,repoRoot,async(_stage,message)=>progress('plan','Clean baseline: '+message),check,'plan')});
+     await retainBaseline(clean);developerTdd.verifyBaseline(clean);
+    }catch(error){check();record.baselineDiagnosis={kind:'clean-baseline-failed-or-unavailable',sha:run.baseSha};await save('baseline');throw baselineFailure('The isolated committed baseline did not pass or could not be verified at '+run.baseSha.slice(0,12)+'. Existing BR source was preserved. '+String(error.message||error).slice(0,700),error);}
+    record.baselineDiagnosis={kind:'clean-baseline-passed',sha:run.baseSha};await save('baseline');
+    await progress('plan','Clean Git baseline passed; validating retained BR output separately.');
+   }
+   await progress('plan','Plan Development: validating existing baseline tests in retained output…',{branch:run.branch,worktree:run.worktree});
    const baseline=await developerTdd.runTests(run.worktree,repoRoot,progress,check,'plan');
-   run.evidence.push(...baseline);record.evidence.push(...baseline);await save('baseline');check();
+   await retainBaseline(baseline);
    try{developerTdd.verifyBaseline(baseline);}catch(error){
-    await runTrace('baseline-diagnosis','failed',{detail:'Existing application baseline failed before new BR RED tests. BR defect is not established; review test assertions, implementation, runner and approved requirement contract.',errorCode:error.code||'ATGV_BASELINE_FAILED'});
-    throw error;
+    if(!changed.length||record.baselineDiagnosis?.kind!=='clean-baseline-passed'){
+     await runTrace('baseline-diagnosis','failed',{detail:'Committed baseline or runner failed; generated BR regression not established.',errorCode:error.code||'ATGV_BASELINE_FAILED'});
+     throw error;
+    }
+    record.baselineDiagnosis={kind:'retained-output-regression',sha:run.baseSha,failedTargets:baseline.filter(row=>!row.passed).map(row=>row.target)};await save('baseline');
+    await runTrace('baseline-diagnosis','failed',{detail:'Clean committed baseline passed; retained output failed before RED. Repair only selected BR integration, not the approved stack or existing tests.',errorCode:'ATGV_BASELINE_FAILED'});
+    if(baseline.some(row=>!row.passed&&row.failureCode!=='TEST_FAILED'))throw baselineFailure('Clean Git baseline passed, but retained output had an execution failure. Existing BR work retained; inspect runner diagnostics.',error);
+    const failedTargets=record.baselineDiagnosis.failedTargets;
+    const draft=require('../../developer-preview-mode'),rows=[];
+    const knownPaths=completedInitial&&savedInitial.baseSha===run.baseSha&&Array.isArray(savedInitial.files)?savedInitial.files:[];
+    // Load only changed, safe application source in failed targets; do not give
+    // the model authority over untouched source or previously locked tests.
+    for(const name of changed.filter(isolation.repairablePath).filter(name=>failedTargets.some(target=>!target||name.startsWith(target+'/'))).slice(0,80)){
+     check();try{const content=await draft.recoverySource(run.worktree,name);if(content!==null)rows.push({path:name,content});}catch(readError){check();}
+    }
+    const scoped=[];let budget=140000;
+    for(const row of isolation.scopedRows(rows,{brId,knownPaths,failedTargets}).slice(0,12)){if(row.content.length<=budget){scoped.push(row);budget-=row.content.length;}}
+    if(!scoped.length)throw baselineFailure('Clean Git baseline passed; retained output failed, but no safely attributable '+brId+' source files were found. Other BR work and tests preserved.',error);
+    const tests=[];
+    for(const row of baseline.filter(row=>!row.passed)){
+     for(const m of (String(row.logs||'')+'\n'+String(row.failureDetails||'')).matchAll(/\b(?:FAIL\s+|❯\s+)([A-Za-z0-9_./-]+\.(?:test|spec)\.[cm]?[jt]sx?)/g)){
+      const name=[row.target,m[1]].filter(Boolean).join('/');
+      if(tests.some(t=>t.path===name)||tests.length>=6||!developerTdd.isTestPath(name))continue;
+      try{const content=await draft.recoverySource(run.worktree,name);if(content!==null&&content.length<=18000)tests.push({path:name,content});}catch(readError){check();}
+     }
+    }
+    await progress('plan','Clean baseline passed; repairing retained '+brId+' integration: '+scoped.map(row=>row.path).join(', '));
+    let before=[],verified=false,attempted=false;
+    try{
+     const raw=await recoverDeveloperManifest(isolation.repairPrompt({brId,brText,rows:scoped,baseline,tests}),500000,{kind:'code',allowEmpty:true,phase:'plan',criterion:'baseline-integration',maxAttempts:1});check();
+     const repair=developerTdd.guardManifest(raw,{kind:'code',allowEmpty:true});
+     isolation.assertRepairScope(repair.files,scoped);
+     before=await developerTdd.snapshotBeforeChanges(run.worktree,repair.files);
+     if(before.some(row=>!row.exists||row.content!==scoped.find(file=>file.path===row.relative)?.content))throw Error('BR repair source changed during generation.');
+     const violations=developerTdd.publicContractViolations(repair.files,before);
+     if(violations.length)throw Error('Public contracts must be preserved: '+violations.join('; '));
+     require('../../design-source-policy').guardVisualFiles(repair.files,designSource);
+     await assertDeveloperDesignSource(projectId,aiRoot(),designSource,repositoryReference);check();
+     attempted=true;await developerBR.writeGenerated(run.worktree,repair.files);
+     const retest=(await developerTdd.runTests(run.worktree,repoRoot,progress,check,'plan')).map(row=>({...row,phase:'OUTPUT_BASELINE_REPAIR'}));
+     await retainBaseline(retest);developerTdd.verifyBaseline(retest);verified=true;
+     record.codeFiles=[...new Set([...record.codeFiles,...repair.files.map(row=>row.path)])];run.files=[...new Set([...run.files,...repair.files.map(row=>row.path)])];
+     record.baselineDiagnosis={kind:'output-regression-repaired',sha:run.baseSha,files:repair.files.map(row=>row.path)};
+    }catch(repairError){
+     if(attempted&&!verified)await developerTdd.restoreChanges(before);
+     check();record.baselineDiagnosis={...record.baselineDiagnosis,kind:'output-regression-repair-failed'};await save('baseline');
+     throw baselineFailure('Clean Git baseline passed; guarded BR integration repair did not pass. Original BR source retained. '+String(repairError.message||repairError).slice(0,700),repairError);
+    }
+    await capture();await save('baseline');check();
+    await progress('plan','Retained BR output regression repaired and full existing tests passed. Continuing Full Development without restarting draft stages.');
    }record.steps.baseline=true;await save('plan');check();
    source=await developerBR.snapshotSource(run.worktree);
   }
