@@ -343,11 +343,26 @@ function criterionText(criterion){return `${criterion.id}: ${criterion.descripti
 // marker is inserted as a syntax error: module imports resolve before runtime
 // throws, so a runtime throw alone would falsely report undiscovered tests.
 // Restore the original bytes in all cases; never retain discovery-probe tests.
-async function proveDiscoveredPassingTests({worktree,original,files,onUpdate,checkStopped}){
+async function proveDiscoveredPassingTests({worktree,original,files,onUpdate,checkStopped,discovery,onEvidence=async()=>{}}){
  const names=(files||[]).map(f=>f.path);
  if(!names.length||names.some(name=>!/\.[cm]?[jt]sx?$/i.test(name)))return false;
  for(let i=0;i<files.length;i++){
   checkStopped();
+  const name=String(files[i].path).replace(/\\/g,'/');
+  const target=(discovery?.targets||[]).filter(t=>!t.relative||name.startsWith(t.relative+'/')).sort((a,b)=>b.relative.length-a.relative.length)[0];
+  if(target?.kind==='npm'&&require('./developer-focused-test').supported(target.command)){
+   const local=target.relative?name.slice(target.relative.length+1):name;
+   await onUpdate('red','RED discovery: executing '+name+' with approved Vitest configuration…');
+   const result=await git.executeLocal(worktree,{relative:target.relative,operation:'test',phase:'red',focusedTest:local,checkStopped,onProgress:message=>onUpdate('red',message)});
+   checkStopped();
+   const proof=result.focusedExecution||{verified:false,reason:'No structured execution evidence'};
+   const summary='Focused test '+name+': '+proof.reason+'; passed='+Number(proof.passed||0)+'; failed='+Number(proof.failed||0)+'; skipped/unknown='+Number(proof.skippedOrUnknown||0);
+   const row={phase:'RED_DISCOVERY',target:target.relative,operation:'test',passed:result.passed,focusedPath:name,focusedExecution:proof,logs:String(result.logs||'').slice(-3500)+'\n'+summary, failureDetails:[summary,proof.details].filter(Boolean).join('\n').slice(0,4200),at:result.at,command:result.command,cwd:result.cwd,exitCode:result.exitCode,failureCode:result.failureCode,durationMs:result.durationMs,timeoutMs:result.timeoutMs,attemptCount:result.attemptCount};
+   await onEvidence(row);
+   await onUpdate('red',summary);
+   if(!proof.verified||redInfrastructureFailure([row]))return false;
+   continue;
+  }
   const marker=`ATGV_TDD_TEST_DISCOVERY_PROBE_${i}_${crypto.randomBytes(4).toString('hex')}`;
   const snapshots=await snapshotBeforeChanges(worktree,[files[i]]);
   if(!snapshots[0].exists)return false;
@@ -355,8 +370,9 @@ async function proveDiscoveredPassingTests({worktree,original,files,onUpdate,che
   try{
    const content=snapshots[0].content;
    await fs.writeFile(snapshots[0].full,`const ${marker} = ;\n${content}`,'utf8');
-   const proof=await runTests(worktree,original,onUpdate,checkStopped,'red');
-   discovered=proof.some(row=>!row.passed&&String(row.logs||'').includes(marker));
+   const proof=await runTests(worktree,original,onUpdate,checkStopped,'red',{probeMarker:marker});
+   discovered=proof.some(row=>!row.passed&&(row.probeFound===true||(row.probeFound===undefined&&String(row.logs||'').includes(marker))));
+   for(const row of proof)await onEvidence({...row,phase:'RED_DISCOVERY',focusedPath:name,probeVerified:discovered});
   }finally{await restoreChanges(snapshots);}
   if(!discovered)return false;
  }
@@ -479,16 +495,16 @@ function greenPrompt({brText,brId,revision,stackId,source,redEvidence,criterion,
 function refactorPrompt({brText,source,criterion,approvedDesignHandoff}){
  return `${require('./design-source-policy').RULE}\nYou are the REFACTOR phase of strict TDD. All RED tests are now GREEN. Improve code readability, modularity and maintainability WITHOUT changing external behavior, API contracts, dependencies, user experience, or the locked test files. Never add emoji in generated source code, UI copy or comments. Use the existing source structure; never change any test file, package.json, configuration, credentials, lockfiles or deployment script. If no safe refactor is necessary, return {"summary":"No safe refactor necessary","files":[]}. Otherwise return JSON ONLY {"summary":"...","files":[{"path":"src/feature.js","content":"complete replacement"}]}, max 32 files. No markdown fences. Every refactor will be regression-tested and automatically rolled back if tests fail. Do not claim tests were run.\nSELECTED CRITERION:\n${criterion?criterionText(criterion):"Approved BR"}\nBR:\n${String(brText).slice(0,9000)}\nAPPROVED UI/UX HANDOFF (do not redesign):\n${JSON.stringify(approvedDesignHandoff||[]).slice(0,14000)}\nFILES:\n${JSON.stringify(source?.files||[]).slice(0,10000)}\nSOURCE:\n${JSON.stringify(source?.previews||[]).slice(0,45000)}`;
 }
-async function runTests(worktree,original,onUpdate,checkStopped,phase){
+async function runTests(worktree,original,onUpdate,checkStopped,phase,{probeMarker=''}={}){
  const inspected=await pipeline.attachDependencies(worktree,original,{onProgress:message=>onUpdate(phase,message)});
  if(!inspected.targets.length||inspected.targets.some(t=>!t.scripts.includes('test')))throw Error('TDD requires an existing, runnable test command for every approved application target.');
  const evidence=[];
  for(const target of inspected.targets){
   checkStopped();await onUpdate(phase,`${phase.toUpperCase()}: running ${target.relative||'application'} tests…`);
-  const result=await git.executeLocal(worktree,{relative:target.relative,operation:'test',phase,checkStopped,onProgress:message=>onUpdate(phase,`${target.relative||'application'}: ${message}`)});
+  const result=await git.executeLocal(worktree,{relative:target.relative,operation:'test',phase,checkStopped,probeMarker,onProgress:message=>onUpdate(phase,`${target.relative||'application'}: ${message}`)});
   checkStopped();
   const runnerLogs=String(result.logs||'');
-  evidence.push({phase:phase.toUpperCase(),target:target.relative,operation:'test',passed:result.passed,logs:runnerLogs.slice(-12000),failureDetails:result.passed?'':extractGreenFailureDetails(runnerLogs,7000),at:result.at,command:result.command,cwd:result.cwd,exitCode:result.exitCode,signal:result.signal,failureCode:result.failureCode,durationMs:result.durationMs,timeoutMs:result.timeoutMs,attemptCount:result.attemptCount,priorFailureCode:result.priorFailureCode,totalDurationMs:result.totalDurationMs});
+  evidence.push({phase:phase.toUpperCase(),target:target.relative,operation:'test',passed:result.passed,probeFound:result.probeFound,logs:runnerLogs.slice(-12000),failureDetails:result.passed?'':extractGreenFailureDetails(runnerLogs,7000),at:result.at,command:result.command,cwd:result.cwd,exitCode:result.exitCode,signal:result.signal,failureCode:result.failureCode,durationMs:result.durationMs,timeoutMs:result.timeoutMs,attemptCount:result.attemptCount,priorFailureCode:result.priorFailureCode,totalDurationMs:result.totalDurationMs});
  }
  return evidence;
 }

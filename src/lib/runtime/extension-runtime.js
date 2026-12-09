@@ -8411,14 +8411,27 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
     try{
      const written=await developerBR.writeGenerated(run.worktree,redManifest.files);
      check();
-     const discovered=await withEarlierOnlyTests(cycleIndex,()=>developerTdd.proveDiscoveredPassingTests({worktree:run.worktree,original:repoRoot,files:redManifest.files,onUpdate:progress,checkStopped:check}));
+     const discoveryEvidence=[];
+     const discovered=await withEarlierOnlyTests(cycleIndex,()=>developerTdd.proveDiscoveredPassingTests({worktree:run.worktree,original:repoRoot,files:redManifest.files,discovery,onUpdate:progress,checkStopped:check,onEvidence:async row=>{
+      discoveryEvidence.push(row);run.evidence.push(row);record.evidence.push(row);
+     }}));
      if(!discovered){
-      redRetryFeedback=`The approved test command did not execute all generated files: ${redManifest.files.map(f=>f.path).join(', ')}. Config: ${JSON.stringify(developerTdd.discoveryInstructions(discovery))}. Use only matched paths; do not edit test scripts.`;
+      const failedProof=discoveryEvidence.filter(row=>row.focusedExecution&&!row.focusedExecution.verified).map(row=>row.focusedPath+': '+row.focusedExecution.reason+(row.focusedExecution.details?' · '+row.focusedExecution.details.slice(0,1000):''));
+      redRetryFeedback=`Could not verify execution of generated tests: ${redManifest.files.map(f=>f.path).join(', ')}. Evidence: ${failedProof.join('; ')||'No verified execution evidence'}. Use actual runner configuration and existing test style; do not edit test scripts.`;
       await developerTdd.restoreChanges(beforeRed);
-      await progress('red',`TDD RED ${cycleLabel}: generated files were not executed by the test runner. Regenerating (attempt ${redAttempt+1}/3).`,cycleExtra);
+      await progress('red',`TDD RED ${cycleLabel}: execution evidence could not be verified. Regenerating (attempt ${redAttempt+1}/3).`,cycleExtra);
       continue;
      }
      const red=await withEarlierOnlyTests(cycleIndex,()=>developerTdd.runTests(run.worktree,repoRoot,progress,check,'red'));
+     const focused=discoveryEvidence.filter(row=>row.focusedExecution);
+     const allFocused=focused.length===redManifest.files.length;
+     if(allFocused&&focused.every(row=>row.focusedExecution.failed===0)!==developerTdd.redTestsUnexpectedlyPassed(red)){
+      redRetryFeedback='Focused and full-suite execution disagree; investigate the runner or integration regression. Do not generate implementation for an unrelated failure.';
+      record.evidence.push(...red);run.evidence.push(...red);
+      await developerTdd.restoreChanges(beforeRed);
+      await progress('red',`TDD RED ${cycleLabel}: focused/full-suite results disagree; candidate not locked.`,cycleExtra);
+      continue;
+     }
      if(developerTdd.redTestsUnexpectedlyPassed(red)){
       if(discovered){
        // Genuine passing test, confirmed executable by a temporary discovery probe:

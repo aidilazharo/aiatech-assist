@@ -358,7 +358,7 @@ function approvedCommand(target, operation) {
         return mavenCommand(operation === 'test' ? ['test'] : operation === 'build' ? ['package'] : ['spring-boot:run']);
     throw Error('Unsupported project runtime.');
 }
-async function executeLocal(root, { relative = '', operation = 'test', phase = '', onDiagnostic = async()=>{}, onProgress = async()=>{}, checkStopped = ()=>{} } = {}) {
+async function executeLocal(root, { relative = '', operation = 'test', phase = '', onDiagnostic = async()=>{}, onProgress = async()=>{}, checkStopped = ()=>{}, focusedTest = '', probeMarker = '' } = {}) {
     if(isPocPath(relative))throw Error('POC targets are excluded from application tests and builds.');
     const info = await inspectScripts(root), target = info.targets.find(t => t.relative === relative);
     if (!target)
@@ -368,12 +368,21 @@ async function executeLocal(root, { relative = '', operation = 'test', phase = '
     const cwd = path.join(info.repo.root, target.relative);
     const cmd = approvedCommand(target, operation);
     const at = new Date().toISOString(), head = info.repo.sha;
-    let retryArgs=null;
+    let retryArgs=null, reportDir='', reportFile='';
+    const focused=require('./developer-focused-test');
+    if(focusedTest&&(operation!=='test'||target.kind!=='npm'))throw Error('Unsupported focused test runner.');
     if(operation==='test'&&target.kind==='npm'){
      const manifest=JSON.parse(await fs.readFile(path.join(cwd,'package.json'),'utf8'));
      // Forward arguments only to an exact, known Vitest script. Other
      // frameworks, custom shell scripts and configured flags are untouched.
-     if(/^vitest\s+run$/.test(String(manifest.scripts?.test||'').trim())){
+     if(focusedTest){
+      if(!focused.supported(manifest.scripts?.test))throw Error('Approved test command does not support focused Vitest execution.');
+      // Validate the candidate before creating the private report directory.
+      focused.focusArgs(focusedTest,'report.json');
+      reportDir=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'atgv-red-report-'));
+      reportFile=path.join(reportDir,'results.json');
+      cmd.args=[...cmd.args,...focused.focusArgs(focusedTest,reportFile)];
+     }else if(/^vitest\s+run$/.test(String(manifest.scripts?.test||'').trim())){
       // The shared ReactTS frontend has a large jsdom suite; avoid Windows
       // worker oversubscription on the first run, without skipping any tests.
       if(process.platform==='win32'&&path.basename(cwd).toLowerCase()==='reactts_frontend'){
@@ -382,13 +391,20 @@ async function executeLocal(root, { relative = '', operation = 'test', phase = '
       }else retryArgs=[...cmd.args,'--','--maxWorkers=2'];
      }
     }
-    const result=await projectCommand.runWithRetry(cmd.bin,cmd.args,{cwd,operation,phase,onProgress,checkStopped},retryArgs);
+    let result, focusedExecution;
+    try{
+     result=await projectCommand.runWithRetry(cmd.bin,cmd.args,{cwd,operation,phase,onProgress,checkStopped},retryArgs);
+     if(reportFile){
+      const raw=await fs.stat(reportFile).then(stat=>stat.isFile()&&stat.size<=16*1024*1024?fs.readFile(reportFile,'utf8'):'').catch(()=> '');
+      focusedExecution=focused.inspectReport(raw,cwd,focusedTest,result);
+     }
+    }finally{if(reportDir)await fs.rm(reportDir,{recursive:true,force:true});}
     const {stdout,stderr,error,passed,exitCode,signal,failureCode,durationMs,timeoutMs}=result;
     const command=diagnostic.commandLine(cmd.bin,result.attemptCount===2?retryArgs:cmd.args);
     const metadata='Failure classification: '+(failureCode||'none')+'\nDuration: '+durationMs+' ms\nTimeout: '+timeoutMs+' ms\nAttempts: '+result.attemptCount+'\n'+(result.attemptCount===2?'Previous failure: '+result.priorFailureCode+'; total duration: '+result.totalDurationMs+' ms\n':'');
     const details=metadata+diagnostic.capture({stage:operation,bin:cmd.bin,args:result.attemptCount===2?retryArgs:cmd.args,cwd,stdout,stderr,exitCode:exitCode??undefined,signal:signal||'',error});
     await onDiagnostic(result.attemptCount===2?'=== Prior resource-related attempt ===\n'+result.priorOutput+'\n'+details:details);
-    return {passed,operation,head,at,logs:(String(stdout||'')+'\n'+String(stderr||'')+(error?'\n'+error.message:'')+'\n'+metadata).slice(passed?-20000:-96000),diagnosticLogs:result.attemptCount===2?'=== Prior resource-related attempt ===\n'+result.priorOutput+'\n'+details:details,relative,command,cwd,exitCode,signal,failureCode,durationMs,timeoutMs,attemptCount:result.attemptCount,priorFailureCode:result.priorFailureCode,totalDurationMs:result.totalDurationMs};
+    return {passed,operation,head,at,focusedExecution,probeFound:probeMarker?(!passed&&[stdout,stderr,error?.message].some(value=>String(value||'').includes(probeMarker))):undefined,logs:(String(stdout||'')+'\n'+String(stderr||'')+(error?'\n'+error.message:'')+'\n'+metadata).slice(passed?-20000:-96000),diagnosticLogs:result.attemptCount===2?'=== Prior resource-related attempt ===\n'+result.priorOutput+'\n'+details:details,relative,command,cwd,exitCode,signal,failureCode,durationMs,timeoutMs,attemptCount:result.attemptCount,priorFailureCode:result.priorFailureCode,totalDurationMs:result.totalDurationMs};
 }
 // Legacy scaffolds pin the Vite/Angular API proxy to 3001. Set a runtime-only
 // proxy overlay instead of editing approved/committed source or stopping the port
