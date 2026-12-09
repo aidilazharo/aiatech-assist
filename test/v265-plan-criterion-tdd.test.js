@@ -58,7 +58,7 @@ test('development stage and actual workflow have planning before RED, criterion-
  assert.match(client,/completed\+' of 9 steps'/);
  assert.ok(workflow.indexOf("await progress('plan'")<workflow.indexOf('developerTdd.planningPrompt('));
  assert.ok(workflow.indexOf('developerTdd.parsePlan(planRaw)')<workflow.indexOf('for(let cycleIndex=0;'));
- assert.ok(workflow.indexOf('developerTdd.verifyBaseline(baseline)')<workflow.indexOf('developerTdd.testsOnlyPrompt('));
+ assert.ok(workflow.indexOf('developerTdd.verifyBaseline(baseline)')<workflow.indexOf('brDriven.implementationPrompt('));
  assert.match(workflow,/for\(let cycleIndex=0;cycleIndex<criteria\.length;cycleIndex\+\+\)/);
  assert.match(workflow,/proveDiscoveredPassingTests/);
  assert.match(workflow,/already-implemented/);

@@ -28,10 +28,10 @@ test('RED retry prompt includes actual passed-test feedback without weakening sa
 test('RED uses bounded retry with rollback before regenerating GREEN',()=>{
  const start=extension.indexOf('async function runDeveloperBrAutomation('),end=extension.indexOf('async function runDeveloperDeliveryChecks(',start);
  const generation=extension.slice(start,end);
- assert.match(generation,/for\(let redAttempt=0;redAttempt<3;redAttempt\+\+\)/);
- assert.match(generation,/developerTdd\.redTestsUnexpectedlyPassed\(red\)/);
- assert.match(generation,/developerTdd\.restoreChanges\(beforeRed\)/);
- assert.ok(generation.indexOf('if(!verifiedRed)throw Error')<generation.indexOf("await progress('green'"));
+ assert.match(generation,/for\(let attempt=0;attempt<6;attempt\+\+\)/);
+ assert.match(generation,/brDriven\.acceptancePrompt/);
+ assert.match(generation,/developerTdd\.restoreChanges\(testBefore\)/);
+ assert.ok(generation.indexOf('writeGenerated(run.worktree,candidate.files)')<generation.indexOf('brDriven.acceptancePrompt('));
 });
 test('only the tabbed work area and delivery controls hide before BR selection',()=>{
  const detail=extension.indexOf('id="developerBrDetails"');

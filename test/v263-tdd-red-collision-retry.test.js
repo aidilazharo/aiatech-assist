@@ -18,9 +18,9 @@ test('RED retries explicitly prohibit replacement of existing tests',()=>{
  assert.match(prompt,/RETRY 2/);
  const extension=fs.readFileSync(path.join(root,'test/generated/extension-source.txt'),'utf8');
  const generation=extension.slice(extension.indexOf('async function runDeveloperBrAutomation('),extension.indexOf('async function runDeveloperDeliveryChecks('));
- assert.match(generation,/redCollisions=developerTdd\.collidingTestPaths/);
- assert.match(generation,/after 3 attempts/);
- assert.ok(generation.indexOf('collidingTestPaths(redManifest.files,source.files)')<generation.indexOf('writeGenerated(run.worktree,redManifest.files)'));
+ assert.match(generation,/developerTdd\.collidingTestPaths\(files,testSource\.files\)/);
+ assert.match(generation,/attempt<6/);
+ assert.ok(generation.indexOf('collidingTestPaths(files,testSource.files)')<generation.indexOf('writeGenerated(run.worktree,files)'));
 });
 test('TDD progress callbacks use stage and message, rather than object coercion',()=>{
  const a=fs.readFileSync(path.join(root,'src/developer-tdd.js'),'utf8');

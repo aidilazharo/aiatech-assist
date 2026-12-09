@@ -66,7 +66,7 @@ test('v297 extension wires resume, model selection, locked tests and diagnostics
  assert.match(host,/storedTdd\.worktree/);
  assert.match(host,/failedCriterionIndex/);
  assert.match(host,/developerTdd\.appendRepairEvent\(/);
- assert.match(host,/if\(resuming&&cycleIndex<failedCriterionIndex\)continue;/);
+ assert.match(host,/if\(brDriven\.completed\(criterion\)\)continue;/);
  assert.match(host,/developerBrRecoveryInfo/);
  assert.doesNotMatch(view,/developerBrChangeRecoveryModel/);
  assert.match(view,/openModelPicker/);

@@ -4562,7 +4562,7 @@ function developerStageRingModel({stage,initial,preview,preDevelopment=false,rea
   if(['local','verify'].includes(active))return model('Application Readiness',active==='verify'?1:0,2,'#2563eb');
   return model('Initial Development',Math.min(completed,2),2,'#2563eb');
  }
- if(['red','green','refactor'].includes(active))return model('TDD — '+active.toUpperCase(),Math.max(0,cycleIndex-1),cycleTotal,active==='red'?'#dc2626':active==='green'?'#16a34a':'#d97706');
+ if(['red','green','refactor'].includes(active))return model(({red:'Analyze Existing Code',green:'Implementation',refactor:'Validate & Repair'})[active],Math.max(0,cycleIndex-1),cycleTotal,active==='refactor'?'#d97706':'#2563eb');
  if(['tests','build','local','verify','server-stopped'].includes(active))return model('Requirements Validation',Math.max(0,completed-5),4,'#9333ea');
  return model('Initial Development',Math.min(completed,2),2,'#64748b');
 }
@@ -4629,7 +4629,7 @@ function renderDeveloperBrStages(){
  const pre=null; // Single stage-aware primary action.
  start.classList.toggle('is-stopping',developerBrStopping);
  start.classList.toggle('is-running',processing&&!developerBrStopping);
- start.title=processing?'Stop the current AI development process':!roleJiraLoaded||roleJiraProject!==activeId?'Refresh Jira tasks to verify Developer ownership.':!ownsScope?'Developer task ownership and mapping must be verified before starting.':(typeof developerBrRecovery!=='undefined'&&developerBrRecovery?.available)?'Resume from the failed criterion using persisted repair history and the currently selected AI model':developerBrDone?'Review required acceptance and delivery evidence':fullReady?'Continue the reviewed source in shared output with real TDD, tests, build and runtime verification':initialMode&&initialReady?'Run the initial application or begin full development after runtime readiness':'Start initial implementation without tests; delivery stays locked until TDD and verification';
+ start.title=processing?'Stop the current AI development process':!roleJiraLoaded||roleJiraProject!==activeId?'Refresh Jira tasks to verify Developer ownership.':!ownsScope?'Developer task ownership and mapping must be verified before starting.':(typeof developerBrRecovery!=='undefined'&&developerBrRecovery?.available)?'Resume from the failed criterion using persisted repair history and the currently selected AI model':developerBrDone?'Review required acceptance and delivery evidence':fullReady?'Continue the reviewed source in shared output with BR-driven implementation, tests, build and runtime verification':initialMode&&initialReady?'Run the initial application or begin full development after runtime readiness':'Start initial implementation without tests; delivery stays locked until acceptance tests and verification';
  const toolbar=start.closest?.('.developer-br-topbar');
  if(toolbar){
   let reason=toolbar.querySelector('.atgv-developer-action-reason');
@@ -4832,14 +4832,14 @@ function scheduleDeveloperRecovery(info){
  if(!proof){finishDeveloperRecovery(true,'No verified automatic recovery path.');developerBrBusy=false;
    if(job.errorCode==='ATGV_CHECKPOINT_CHANGED'||/TDD recovery checkpoint changed:/.test(job.error||'')){
     $('developerBrStatus').textContent='Source checkpoint changed — '+String(job.error||'Review the current output source.').slice(0,1000)+' The earlier baseline failure is retained in history, not the current blocker.';
-   }else if(info?.baselineBlocked)$('developerBrStatus').textContent='Baseline tests failed before RED. '+(info.baselineSummary||'Review the failing test evidence.')+' Download Troubleshooting Log; retry Full Develop after repair.';
+   }else if(info?.baselineBlocked)$('developerBrStatus').textContent='Baseline tests failed before implementation. '+(info.baselineSummary||'Review the failing test evidence.')+' Download Troubleshooting Log; retry Full Develop after repair.';
    return;
   }
  if(!developerRecoveryController.begin(developerRecoveryScope(job),proof)){
   finishDeveloperRecovery(true,'Repeated unsuccessful recovery.');developerBrBusy=false;$('developerBrStatus').textContent='Auto-repair paused — review required. No sufficient verified progress; review repair history.';return;
  }
  job.phase='waiting';developerBrBusy=true;developerBrDone=false;
- $('developerBrStatus').textContent='AI recovery · '+info.criterion+' · Resuming verified TDD checkpoint…';renderDeveloperBrStages();
+ $('developerBrStatus').textContent='AI recovery · '+info.criterion+' · Resuming verified development checkpoint…';renderDeveloperBrStages();
  developerRecoveryTimer=setTimeout(()=>{
   developerRecoveryTimer=null;
   if(developerRecoveryJob!==job)return;
@@ -4879,7 +4879,7 @@ $('developerBrStart').addEventListener('click',()=>{
   renderDeveloperBrStages();send('developerBrRun',{brId:developerBrSelected,fromInitial});return;
  }
  developerBrInitial=true;developerBrPreviewOnly=true;developerBrPreMode=action==='pre';developerBrPreAttempted=developerBrPreMode;
- $('developerBrStatus').textContent=action==='pre'?'Generating frontend and backend from approved UI/UX output; TDD stages will be skipped.':'Implementing initial development from the Pre-development output without tests or production build…';
+ $('developerBrStatus').textContent=action==='pre'?'Generating frontend and backend from approved UI/UX output; Full Development validation will be skipped.':'Implementing initial development from the Pre-development output without tests or production build…';
  renderDeveloperBrStages();
  if(action==='pre')send('developerBrPreviewDraft',{brId:developerBrSelected,initial:true,preDevelopment:true,rerun});
  else send('developerBrPreviewDraft',{brId:developerBrSelected,initial:true});

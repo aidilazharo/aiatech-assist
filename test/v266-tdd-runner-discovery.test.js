@@ -89,8 +89,8 @@ test('extension validates generated paths and proves execution before accepting 
  const start=source.indexOf('async function runDeveloperBrAutomation(');
  const end=source.indexOf('async function runDeveloperDeliveryChecks(',start);
  const run=source.slice(start,end);
- assert.ok(run.indexOf('discoverTestConfiguration(')<run.indexOf('testsOnlyPrompt('));
- assert.ok(run.indexOf('allowedDiscoveredPaths(')<run.indexOf('snapshotBeforeChanges(run.worktree,redManifest.files)'));
- assert.ok(run.indexOf('proveDiscoveredPassingTests(')<run.indexOf('developerTdd.verifyRed(red)'));
- assert.match(run,/const undiscoveredPaths/);
+ assert.ok(run.indexOf('discoverTestConfiguration(')<run.indexOf('brDriven.acceptancePrompt('));
+ assert.ok(run.indexOf('allowedDiscoveredPaths(')<run.indexOf('snapshotBeforeChanges(run.worktree,files)'));
+ assert.ok(run.indexOf('proveDiscoveredPassingTests(')<run.indexOf('const results=await developerTdd.runTests',run.indexOf('proveDiscoveredPassingTests(')));
+ assert.match(run,/allowedDiscoveredPaths\(files,discovery\)/);
 });

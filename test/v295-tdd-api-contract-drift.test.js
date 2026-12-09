@@ -13,7 +13,7 @@ test('RED rejects invented exact mocked API URLs not approved by BR or existing 
  assert.deepEqual(tdd.unsupportedMockApiContractPaths(mocked,criterion,personBr,{previews:[{path:'src/App.jsx',content:'export default function App() {}'}]}),[{path:mocked[0].path,routes:['/api/tasks']}]);
  const prompt=tdd.testsOnlyPrompt({brId:'BR-009',revision:1,stackId:'react',brText:personBr,source:{files:[],previews:[]},criterion});
  assert.match(prompt,/Do not hard-code a mocked fetch\/spy calledWith URL/);
- assert.match(host,/developerTdd\.unsupportedMockApiContractPaths\(redManifest\.files,criterion,brText,cycleSource\)/);
+ assert.match(host,/developerTdd\.unsupportedMockApiContractPaths\(files,criterion,brText,testSource\)/);
  assert.match(host,/unsupported mocked API contract; regenerating behavior tests/);
 });
 
@@ -34,8 +34,8 @@ test('GREEN invalidates undocumented spy assertions after reaching the mocked co
  assert.equal(tdd.invalidLockedTestHarnessEvidence(failure,locked,context).kind,'unapproved-api-contract');
  assert.equal(tdd.invalidLockedTestHarnessEvidence(failure,locked,{...context,brText:personBr+' Use /api/tasks'}),null);
  assert.equal(tdd.invalidLockedTestHarnessEvidence([{passed:false,logs:'TestingLibraryElementError: Unable to find an element with the text: Ada Lovelace'}],locked,context),null);
- assert.match(host,/invalidLockedTestHarnessEvidence\(failed,cycleTests,\{criterion,brText,source:cycleSource\}\)/);
- assert.match(host,/await developerTdd\.restoreChanges\(cycleRedBefore\)/);
+ assert.match(host,/invalidLockedTestHarnessEvidence\(failed,cycleTests,\{criterion,brText,source\}\)/);
+ assert.match(host,/await developerTdd\.restoreChanges\(testBefore\)/);
 });
 
 test('a missing displayed person name remains a real GREEN defect, with diagnostic guidance',()=>{

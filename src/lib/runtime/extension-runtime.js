@@ -7863,7 +7863,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  let failedCriterionIndex=require('../../developer-checkpoint-recovery').resumeIndex(storedTdd?.criteria);
  const hasFailedRecord=!!storedTdd&&storedTdd.status!=='complete'&&(failedCriterionIndex>=0||storedTdd.setupComplete===true||storedTdd.preflightCheckpoint===true);
  const resumeRequested=!restartFresh&&hasFailedRecord&&storedTdd?.checkpoint&&storedTdd.approvalSha===approval.sha&&storedTdd.revision===br.approvedRevision&&(!storedTdd.accountId||storedTdd.accountId===ownerSelf?.accountId)&&storedTdd.repositorySource?.sha===repositoryReference.sha&&(storedTdd.baseSha||approval.sha)===nextBaseSha;
- if(hasFailedRecord&&!resumeRequested&&!restartFresh&&storedTdd.checkpoint&&storedTdd.revision===br.approvedRevision&&storedTdd.approvalSha===approval.sha)throw Error('Saved development checkpoint identity changed. Existing work is preserved; explicit fresh development is required.');
+ if(hasFailedRecord&&!resumeRequested&&!restartFresh&&storedTdd.revision===br.approvedRevision&&storedTdd.approvalSha===approval.sha)throw Error('Saved development checkpoint identity changed. Existing work is preserved; explicit fresh development is required.');
  // Start Development is the explicit user action. When the saved checkpoint is
  // stale or absent, create a NEW isolated worktree and retain historic evidence;
  // never overwrite the failed checkpoint or quietly consider it verified.
@@ -8140,7 +8140,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   }
   const discovery=await developerTdd.discoverTestConfiguration(run.worktree,repoRoot,{onProgress:message=>progress(resuming?'repair':'plan',message)});
   record.testDiscovery=developerTdd.discoveryInstructions(discovery);
-  await progress('plan','Plan Development: discovered approved test commands, installed dependencies and supported RED test paths.',{testDiscovery:record.testDiscovery});
+  await progress('plan','Plan Development: discovered approved test commands, installed dependencies and supported acceptance-test paths.',{testDiscovery:record.testDiscovery});
   let finalDesignGuide=designSource.guide;
   if(approvedDesignHandoff?.some(item=>item.kind==='ux-ticket')){
    const workspaceRoot=getWorkspace()?.uri.fsPath;
@@ -8183,7 +8183,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    if(!Array.isArray(criteria)||!criteria.length||failedCriterionIndex<0)throw Error('Saved TDD recovery plan is incomplete.');
    await track('retry','started',criteria[failedCriterionIndex]?.id||'final-validation',record.retryCount,'Resuming from the last verified source checkpoint and locked RED tests.');
   }else{
-   await progress('plan','Plan Development: mapping each BR acceptance criterion to an independently verifiable TDD cycle…');
+   await progress('plan','Plan Development: mapping each BR acceptance criterion to an independently verifiable acceptance criterion…');
    const planRaw=await requestDeveloperAI(target,developerTdd.planningPrompt({brText,brId,revision:br.approvedRevision,stackId:project.techStackId,source,approvedDesignHandoff,jiraItems:publishedJiraItems,developmentEvidence})+developerRoleGuide+(catalogHarness.phases.plan||''),230000,{json:true,signal:abort.signal});check();
    criteria=developerTdd.parsePlan(planRaw,approvedJiraKeys);
    record.criteria=criteria;record.steps.plan=true;
@@ -8191,535 +8191,141 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    await capture();await save('red');
    await progress('plan',`Development plan prepared: ${criteria.length} acceptance criteria. Checking existing behavior before generating feature code…`,{criteria,epicJiraKey});
   }
-  // Controlled RED-only rebaseline for an invalid AI-authored current test.
-  // The stored checkpoint was verified before any worktree changes. Original
-  // bytes are archived with SHA-256 in protected storage; earlier ACs remain.
-  let currentRedContractRebaselined=false;
-  const originallyFailedIndex=failedCriterionIndex;
-  let preservedLaterIndex=-1;
-  let deferredLockedPaths=[];
-  const hasLockedCurrent=()=>resuming&&!!criteria[failedCriterionIndex]?.testFiles?.length&&criteria[failedCriterionIndex].status!=='green-verified';
-  if(hasLockedCurrent()){
-   const current=criteria[failedCriterionIndex];
-   const previousRebaselines=(record.testContractRebaselines||[]).filter(row=>row.criterion===current.id);
-   if(previousRebaselines.length>=1){
-    const pendingReview=developerTdd.reviewRedTestContract(brText,await developerTdd.snapshotBeforeChanges(run.worktree,current.testFiles.map(path=>({path}))).then(rows=>rows.map(row=>({path:row.relative,content:row.content}))));
-    if(pendingReview.status==='contract-review-required')throw Error(`TDD ${current.id}: repeated invalid RED test contract after a controlled rebaseline. Review the approved BR and archived test artifacts; no further tests were modified.`);
-   }else{
-    const audited=await developerTdd.archiveInvalidRedContract({worktree:run.worktree,storageRoot:recoveryBase,projectId,brId,criterion:current,brText,checkpoint:record.checkpoint});
-    if(audited){
-     currentRedContractRebaselined=true;
-     record.testContractRebaselines=[...(record.testContractRebaselines||[]),audited];
-     const oldPaths=new Set(audited.archives.map(row=>row.path));
-     record.testFiles=(record.testFiles||[]).filter(path=>!oldPaths.has(path));
-     run.files=run.files.filter(path=>!oldPaths.has(path));
-     current.testFiles=[];current.status='regenerating-red';record.steps.red=false;
-     await progress('repair',`TDD ${current.id}: archived conflicting RED tests and returned to audited RED generation; approved API ${audited.approvedRoutes.map(row=>row.method+' '+row.path).join(', ')}. No previous AC source or tests modified.`,{contractRebaseline:{criterion:current.id,conflicts:audited.conflicts,archiveCount:audited.archives.length}});
-     await track('red','invalidated',current.id,1,'Checkpoint-verified RED tests contradicted explicit approved BR method/path. Archived original tests; re-generating RED tests.','api-contract-rebaseline');
-     await capture();await save('red');check();
-    }
-   }
-  }
-  // Older, already-locked RED tests may predate the AC-05/AC-06 harness
-  // guard. If BOTH the earlier completed criterion and the current blocked
-  // criterion have proven harness defects in the actual failed runner logs,
-  // archive their checkpoint-verified originals and return to the earliest
-  // affected RED cycle. Never silently rewrite passing RED tests or source.
-  if(hasLockedCurrent()&&!currentRedContractRebaselined){
-   const harnessRecovery=require('../../developer-tdd-harness-recovery');
-   const review=await harnessRecovery.plan({worktree:run.worktree,criteria,failedIndex:failedCriterionIndex,
-    brText,checkpoint:record.checkpoint,evidence:record.evidence,previousRebaselines:record.testHarnessRebaselines||[]});
-   if(review.status==='review-required'){
-    const diagnostic=await harnessRecovery.prepareReview({worktree:run.worktree,storageRoot:recoveryBase,projectRoot:aiRoot(),projectId,brId,checkpoint:record.checkpoint,review,criteria,failedIndex:failedCriterionIndex});
-    record.testHarnessReview={criterion:criteria[failedCriterionIndex].id,folder:diagnostic.folder,issues:diagnostic.summary.issues,at:new Date().toISOString()};
-    await progress('repair',`TDD ${criteria[failedCriterionIndex].id}: earlier locked test-harness defect verified, but current RED test is not proven defective. Created read-only local review copies; no locked tests modified.`,{harnessReview:{criterion:criteria[failedCriterionIndex].id,folder:diagnostic.folder,issues:diagnostic.summary.issues}});
-    await save('needs-attention');
-    throw Error('TDD legacy test-harness review required before retry. Verified source and tests copied to '+diagnostic.folder+'. '+review.reason);
-   }
-   if(review.status==='ready'||review.status==='ready-earlier-only'){
-    const archived=await harnessRecovery.archive({worktree:run.worktree,storageRoot:recoveryBase,projectRoot:aiRoot(),projectId,brId,checkpoint:record.checkpoint,review});
-    record.testHarnessRebaselines=[...(record.testHarnessRebaselines||[]),...archived.archives.map(row=>({...row,at:archived.at}))];
-    const changed=new Set(archived.archives.map(row=>row.path));
-    for(const item of criteria){
-     if(!(item.testFiles||[]).some(name=>changed.has(name)))continue;
-     item.testFiles=[];item.status='regenerating-red';
-    }
-    record.testFiles=(record.testFiles||[]).filter(name=>!changed.has(name));
-    run.files=run.files.filter(name=>!changed.has(name));
-    failedCriterionIndex=review.earliestIndex;
-    if(review.status==='ready-earlier-only'){
-     preservedLaterIndex=review.preservedIndex;
-     deferredLockedPaths=[...(criteria[preservedLaterIndex]?.testFiles||[])];
-     if(!deferredLockedPaths.length)throw Error('Cannot defer a failed criterion without its verified locked RED tests.');
-     record.testHarnessDeferredCriterion=criteria[preservedLaterIndex].id;
-    }
-    currentRedContractRebaselined=true; // regenerate only invalid RED; preserve other locked tests
-    record.notes.push('Audited RED harness recovery: '+archived.archives.map(row=>row.criterion+' '+row.kind).join('; ')+(deferredLockedPaths.length?'; preserving '+criteria[preservedLaterIndex].id+' locked tests':''));
-    await progress('repair',`TDD: archived ${archived.archives.length} checkpoint-verified invalid RED harness file(s); restarting from ${criteria[failedCriterionIndex].id}. Accepted application code and earlier valid criteria are preserved.`,{harnessRebaseline:archived.archives.map(row=>({criterion:row.criterion,path:row.path,kind:row.kind,sha256:row.sha256}))});
-    await capture();await save('red');check();
-   }
-  }
-  // A resumed historical harness rebaseline can have an unfinished earlier
-  // criterion and a later original failing criterion, whose RED tests are
-  // valid and protected. Regenerate only the earlier invalid test.
-  if(resuming&&!deferredLockedPaths.length){
-   const later=criteria.findIndex((item,index)=>index>failedCriterionIndex&&item.status==='needs-attention'&&Array.isArray(item.testFiles)&&item.testFiles.length);
-   if(later>=0&&record.testHarnessDeferredCriterion===criteria[later].id){
-    preservedLaterIndex=later;deferredLockedPaths=[...criteria[later].testFiles];
-   }
-  }
-  const harnessRecoveryForRuns=deferredLockedPaths.length?require('../../developer-tdd-harness-recovery'):null;
-  const withEarlierOnlyTests=(cycleIndex,runTests)=>harnessRecoveryForRuns&&cycleIndex<preservedLaterIndex?
-   harnessRecoveryForRuns.withDeferredTests({worktree:run.worktree,storageRoot:recoveryBase,projectRoot:aiRoot(),projectId,brId,checkpoint:record.checkpoint,files:deferredLockedPaths,run:runTests}):runTests();
-  const lockedTests=[];
-  if(resuming){
-   for(const item of criteria.slice(0,failedCriterionIndex+1)){
-    if(item===criteria[failedCriterionIndex]&&(currentRedContractRebaselined||item.status==='regenerating-red'||item.status==='pending'&&!item.testFiles?.length))continue;
-    if(!Array.isArray(item.testFiles)||!item.testFiles.length)throw Error('Recovery is missing verified RED tests for '+item.id+'.');
-    if(item!==criteria[failedCriterionIndex]&&!['complete','already-implemented'].includes(item.status))throw Error('Recovery has an incomplete earlier TDD criterion: '+item.id+'.');
-    lockedTests.push(...await developerTdd.snapshotBeforeChanges(run.worktree,item.testFiles.map(path=>({path}))));
-   }
-   if(deferredLockedPaths.length){
-    lockedTests.push(...await developerTdd.snapshotBeforeChanges(run.worktree,deferredLockedPaths.map(path=>({path}))));
-   }
-   await developerTdd.assertLockedTests(lockedTests);
-  }
-  const redHarnessRegenerations=new Map();
-  const redHarnessFeedback=new Map();
-  let implementationSummary='';
-  let newFeatures=0,alreadyImplemented=0;
-  criterionCycle: for(let cycleIndex=0;cycleIndex<criteria.length;cycleIndex++){
-   check();
-   const criterion=criteria[cycleIndex];
-   if(resuming&&cycleIndex<failedCriterionIndex)continue;
-   const cycleLabel=`${criterion.id} (${cycleIndex+1}/${criteria.length})`;
+  const brDriven=require('../../developer-br-driven');
+  const greenContext=require('../../developer-green-context');
+  const redContext=require('../../developer-red-context');
+  brDriven.migration(record);
+  // Preserve every checkpointed test, even if it belongs to an unfinished
+  // criterion. Old RED evidence is historical; no new failing test is required.
+  const lockedTests=await developerTdd.snapshotBeforeChanges(run.worktree,[...new Set([...(record.testFiles||[]),...criteria.flatMap(c=>c.testFiles||[])])].map(path=>({path})));
+  if(lockedTests.some(row=>!row.exists))throw Error('Saved acceptance test is missing; source and checkpoint preserved. Review before continuing Full Development.');
+  await developerTdd.assertLockedTests(lockedTests);
+  await save('green');
+  let implementationSummary='',newFeatures=0,alreadyImplemented=criteria.filter(brDriven.completed).length;
+  const recordEvidence=rows=>{run.evidence.push(...rows);record.evidence.push(...rows);};
+  for(let cycleIndex=0;cycleIndex<criteria.length;cycleIndex++){
+   check();const criterion=criteria[cycleIndex];
+   if(brDriven.completed(criterion))continue;
+   const cycleLabel=criterion.id+' ('+(cycleIndex+1)+'/'+criteria.length+')';
    const cycleExtra={cycleIndex:cycleIndex+1,cycleTotal:criteria.length,criterion:criterion.description,criterionId:criterion.id,jiraKey:approvedJiraKeys.includes(criterion.jiraKey)?criterion.jiraKey:'',epicJiraKey};
-   if(cycleExtra.jiraKey&&!['complete','already-implemented'].includes(criterion.status))await require('../../jira-completion-order').assertReady(cfgProject,ownershipToken,cycleExtra.jiraKey);
-   await progress('red',`TDD RED ${cycleLabel}: testing ${criterion.description} against the current application…`,cycleExtra);
-   // Every cycle starts from the last verified GREEN implementation and passing tests.
+   if(cycleExtra.jiraKey)await require('../../jira-completion-order').assertReady(cfgProject,ownershipToken,cycleExtra.jiraKey);
    record.lastFailedCriterion=criterion.id;
-   if(!resuming||cycleIndex!==failedCriterionIndex){await capture();await save('red');}
-   const resumeRefactor=resuming&&criterion.status==='green-verified';
-   if(!resumeRefactor){
-   const redContext=require('../../developer-red-context');
-   const cycleSource=await redContext.context({worktree:run.worktree,criterion,brId,source:await developerBR.snapshotSource(run.worktree),git:developerBR.runGit,readSource:require('../../developer-preview-mode').recoverySource,isTestPath:developerTdd.isTestPath,check});
-   await progress('red','RED source context: '+cycleSource.focusedPaths.length+' complete relevant source/test files; '+cycleSource.files.length+' protected existing paths.',cycleExtra);
-   let redManifest=null,redCollisions=[],redRetryFeedback=redHarnessFeedback.get(cycleIndex)||'',verifiedRed=null,cycleTests=null,cycleRedBefore=null;
-   let implemented=false;
-   const resumeThisCriterion=resuming&&((cycleIndex===failedCriterionIndex&&!currentRedContractRebaselined&&criterion.status!=='regenerating-red'&&criterion.testFiles?.length)||(cycleIndex===preservedLaterIndex&&deferredLockedPaths.length));
-   if(resumeThisCriterion){
-    cycleTests=await developerTdd.snapshotBeforeChanges(run.worktree,criterion.testFiles.map(path=>({path})));
-    cycleRedBefore=cycleTests.map(item=>({...item,exists:false,content:undefined}));
-    verifiedRed=(record.evidence||[]).filter(item=>item.redVerified).slice(-10);
-    if(!verifiedRed.length)throw Error('Recovery is missing verified RED execution evidence.');
-    criterion.status='red-verified';
-    await progress('repair',`TDD ${cycleLabel}: restored ${cycleTests.length} locked RED files, verified source checkpoint and ${record.repairHistory.length} historical repair events.`,cycleExtra);
-   }
-   for(let redAttempt=0;redAttempt<3;redAttempt++){
-    if(resumeThisCriterion)break; 
-    check();
-    try{
-    const focused=redAttempt>0||Boolean(resuming&&criterion.status==='regenerating-red');
-    const feedback=redRetryFeedback||String(record.lastError||'').slice(0,800);
-    const redPrompt=focused?redContext.compactPrompt({brId,revision:br.approvedRevision,criterion,brText,source:cycleSource,discovery:developerTdd.discoveryInstructions(discovery),approvedDesignHandoff,feedback,attempt:redAttempt}):developerTdd.testsOnlyPrompt({brText,brId,revision:br.approvedRevision,stackId:project.techStackId,source:cycleSource,criterion,discovery,approvedDesignHandoff,developmentEvidence,collisions:redCollisions,attempt:redAttempt+(redHarnessRegenerations.get(cycleIndex)||0),retryFeedback:redRetryFeedback})+developerRoleGuide+(catalogHarness.phases.red||'');
-    if(focused)await progress('red','RED recovery: focused one-file acceptance-test request; previous failure context retained.',cycleExtra);
-    const redRaw=await recoverDeveloperManifest(redPrompt,260000,{kind:'test',phase:'red',criterion:criterion.id,offset:redAttempt,maxAttempts:1,focused});check();
-    redManifest=developerTdd.guardManifest(redRaw,{kind:'test'});
-    }catch(error){
-     check();if(error.code!=='AI_MODEL_RECOVERY_EXHAUSTED')throw error;
-     redRetryFeedback=String(error.message).slice(0,500);
-     criterion.status='regenerating-red';await track('red','failed',criterion.id,redAttempt+1,redRetryFeedback,'manifest');
-     await progress('red',`TDD RED ${cycleLabel}: ${redRetryFeedback}; attempt ${redAttempt+1}/3.`,cycleExtra);
-     continue;
-    }
-    redCollisions=developerTdd.collidingTestPaths(redManifest.files,cycleSource.files);
-    if(redCollisions.length){
-     redRetryFeedback=`Protected existing test paths: ${redCollisions.join(', ')}. Create new test files only.`;
-     await progress('red',`TDD RED ${cycleLabel}: filename collision, asking AI for new test paths (attempt ${redAttempt+1}/3).`,cycleExtra);
-     continue;
-    }
-    const redEmojiPaths=developerTdd.emojiManifestPaths(redManifest.files);
-    if(redEmojiPaths.length){
-     redRetryFeedback=`Rejected emoji test data in ${redEmojiPaths.join(', ')}. For person-name CRUD use ordinary person names with no emoji, café examples or invented stress cases; keep only explicit BR validation tests.`;
-     await progress('red',`TDD RED ${cycleLabel}: emoji fixture is outside the approved development-code policy; regenerating (${redAttempt+1}/3).`,cycleExtra);
-     continue;
-    }
-    const unrelatedRedFixtures=developerTdd.unrelatedPersonFixturePaths(redManifest.files,brText);
-    if(unrelatedRedFixtures.length){
-     redRetryFeedback=`Generated tests contain unrelated example data: ${unrelatedRedFixtures.map(row=>row.path+': '+row.reasons.join(', ')).join('; ')}. Use BR-grounded person names and only documented acceptance cases.`;
-     await progress('red',`TDD RED ${cycleLabel}: unrelated example data rejected; regenerating (${redAttempt+1}/3).`,cycleExtra);
-     continue;
-    }
-    // Pre-lock API contract gate: a RED test may only hardcode a method/URL
-    // that the approved BR explicitly defines. An undocumented /api/names
-    // cannot become immutable when the BR specifies POST /api/people.
-    const redApiReview=developerTdd.reviewRedTestContract(brText,redManifest.files);
-    if(redApiReview.status==='contract-review-required'){
-     redRetryFeedback=`RED test contains unapproved API endpoint(s): ${redApiReview.conflicts.map(c=>c.file+': '+c.unsupported.map(r=>r.method+' '+r.path).join(', ')).join('; ')}. The approved BR explicitly requires ${redApiReview.approvedRoutes.map(r=>r.method+' '+r.path).join('; ')}. Regenerate the RED tests with ONLY those approved HTTP methods and URLs; do not invent aliases. Do not change the BR or application to satisfy a mistaken test.`;
-     await progress('red',`TDD RED ${cycleLabel}: generated API route differs from the approved BR; rejecting the test BEFORE locking (attempt ${redAttempt+1}/3).`,{...cycleExtra,redApiReview:{conflicts:redApiReview.conflicts,approvedRoutes:redApiReview.approvedRoutes}});
-     continue;
-    }
-    const unsupportedDeleteStatus=developerTdd.unsupportedDeleteStatusPaths(redManifest.files,criterion,brText);
-    if(unsupportedDeleteStatus.length){
-     redRetryFeedback=`Rejected an invented HTTP 204 requirement in ${unsupportedDeleteStatus.join(', ')}. The approved BR does not require a specific HTTP status for deletion: 200 and 204 can both mean success. Verify the record is actually removed and inaccessible instead of enforcing 204. If the BR explicitly defines a status, follow it.`;
-     await progress('red',`TDD RED ${cycleLabel}: unsupported DELETE status assertion detected; regenerating behavior tests (attempt ${redAttempt+1}/3).`,cycleExtra);
-     continue;
-    }
-    const unsupportedApiCalls=developerTdd.unsupportedMockApiContractPaths(redManifest.files,criterion,brText,cycleSource);
-    if(unsupportedApiCalls.length){
-     redRetryFeedback=`Rejected an undocumented mocked API route in ${unsupportedApiCalls.map(item=>item.path+': '+item.routes.join(', ')).join('; ')}. The BR and existing code do not require these internal fetch URLs. Test observable person-name creation/list/edit/delete behavior against the real approved interface or existing API, without invented spy arguments.`;
-     await progress('red',`TDD RED ${cycleLabel}: unsupported mocked API contract; regenerating behavior tests (attempt ${redAttempt+1}/3).`,cycleExtra);
-     continue;
-    }
-    const fragileMarkup=developerTdd.fragileMarkupTestPaths(redManifest.files);
-    if(fragileMarkup.length){
-     redRetryFeedback=`Rejected fragile markup/source-regex assertions in ${fragileMarkup.join(', ')}. JSX handlers may contain >, Delete buttons can include icons, and a saved-name heading may be outside its list. These tests do not prove user behavior. Generate executable API or rendered-UI behavior tests using available project dependencies; do not read source and regex-match tags.`;
-     await progress('red',`TDD RED ${cycleLabel}: brittle UI-source assertions detected; regenerating behavior tests (attempt ${redAttempt+1}/3).`,cycleExtra);
-     continue;
-    }
-    const invalidHarness=developerTdd.inspectGeneratedRedTests(redManifest.files,brText);
-    if(invalidHarness.length){
-     redRetryFeedback=`Generated RED test harness is invalid: ${invalidHarness.map(x=>x.file+' ['+x.kind+']: '+x.message).join('; ')}. Keep the approved API and observable UI assertions independent. Use originalFetch (captured before spying) or an isolated real server for persistence tests. No locked tests have been changed.`;
-     await progress('red',`TDD RED ${cycleLabel}: unsafe fetch mock or unapproved invalid-input network assertion; regenerating test BEFORE locking (attempt ${redAttempt+1}/3).`,{...cycleExtra,invalidHarness:invalidHarness.map(x=>({file:x.file,kind:x.kind}))});
-     continue;
-    }
-    const badWaitForImports=developerTdd.invalidWaitForImportPaths(redManifest.files);
-    if(badWaitForImports.length){
-     redRetryFeedback=`Rejected unsupported waitFor imports in ${badWaitForImports.join(', ')}. The helper must come from a compatible installed testing-library module, or use a supported findByText/findByRole query. Do not import waitFor from user-event, React, Vitest or node:test.`;
-     await progress('red',`TDD RED ${cycleLabel}: unsupported waitFor test-helper import; regenerating test (${redAttempt+1}/3).`,cycleExtra);
-     continue;
-    }
-    const unsafeBootstrap=developerTdd.unsafeBrowserBootstrapTestPaths(redManifest.files);
-    if(unsafeBootstrap.length){
-     redRetryFeedback=`Rejected Node tests that import or mount the React browser entry point: ${unsafeBootstrap.join(', ')}. Browser bootstrap files such as src/main.jsx execute createRoot during import and require an actual DOM root. Test an import-safe App component with an installed DOM/browser runner, or test observable backend behavior with the approved Node runner. Never treat createRoot(null) or Vite dependency scan errors as RED evidence.`;
-     await progress('red',`TDD RED ${cycleLabel}: unsafe React browser bootstrap test detected; regenerating behavioral tests (attempt ${redAttempt+1}/3).`,cycleExtra);
-     continue;
-    }
-    const undiscoveredPaths=developerTdd.allowedDiscoveredPaths(redManifest.files,discovery);
-    if(undiscoveredPaths.length){
-     redRetryFeedback=`Generated paths are outside the approved test script glob: ${undiscoveredPaths.join(', ')}. Allowed: ${JSON.stringify(developerTdd.discoveryInstructions(discovery))}.`;
-     await progress('red',`TDD RED ${cycleLabel}: test paths not matched by the approved runner (${undiscoveredPaths.join(', ')}). Regenerating (attempt ${redAttempt+1}/3).`,cycleExtra);
-     continue;
-    }
-    const beforeRed=await developerTdd.snapshotBeforeChanges(run.worktree,redManifest.files);
-    if(beforeRed.some(row=>row.exists)){
-     redCollisions=beforeRed.filter(row=>row.exists).map(row=>row.relative);
-     redRetryFeedback='Protected existing files (including ignored paths): '+redCollisions.join(', ')+'. Create a NEW test file only.';
-     await progress('red','RED candidate would overwrite existing files; rejected before writing.',cycleExtra);
-     continue;
-    }
-    try{
-     const written=await developerBR.writeGenerated(run.worktree,redManifest.files);
-     check();
-     const discoveryEvidence=[];
-     const discovered=await withEarlierOnlyTests(cycleIndex,()=>developerTdd.proveDiscoveredPassingTests({worktree:run.worktree,original:repoRoot,files:redManifest.files,discovery,onUpdate:progress,checkStopped:check,onEvidence:async row=>{
-      discoveryEvidence.push(row);run.evidence.push(row);record.evidence.push(row);
-     }}));
-     if(!discovered){
-      const failedProof=discoveryEvidence.filter(row=>row.focusedExecution&&!row.focusedExecution.verified).map(row=>row.focusedPath+': '+row.focusedExecution.reason+(row.focusedExecution.details?' · '+row.focusedExecution.details.slice(0,1000):''));
-      redRetryFeedback=`Could not verify execution of generated tests: ${redManifest.files.map(f=>f.path).join(', ')}. Evidence: ${failedProof.join('; ')||'No verified execution evidence'}. Use actual runner configuration and existing test style; do not edit test scripts.`;
-      await developerTdd.restoreChanges(beforeRed);
-      await progress('red',`TDD RED ${cycleLabel}: execution evidence could not be verified. Regenerating (attempt ${redAttempt+1}/3).`,cycleExtra);
-      continue;
-     }
-     const red=await withEarlierOnlyTests(cycleIndex,()=>developerTdd.runTests(run.worktree,repoRoot,progress,check,'red'));
-     const focused=discoveryEvidence.filter(row=>row.focusedExecution);
-     const allFocused=focused.length===redManifest.files.length;
-     if(allFocused&&focused.every(row=>row.focusedExecution.failed===0)!==developerTdd.redTestsUnexpectedlyPassed(red)){
-      redRetryFeedback='Focused and full-suite execution disagree; investigate the runner or integration regression. Do not generate implementation for an unrelated failure.';
-      record.evidence.push(...red);run.evidence.push(...red);
-      await developerTdd.restoreChanges(beforeRed);
-      await progress('red',`TDD RED ${cycleLabel}: focused/full-suite results disagree; candidate not locked.`,cycleExtra);
-      continue;
-     }
-     if(developerTdd.redTestsUnexpectedlyPassed(red)){
-      if(discovered){
-       // Genuine passing test, confirmed executable by a temporary discovery probe:
-       // this criterion is already implemented; no fake RED or GREEN code is needed.
-       cycleTests=await developerTdd.snapshotBeforeChanges(run.worktree,redManifest.files);
-       lockedTests.push(...cycleTests);
-       record.testFiles=[...new Set([...record.testFiles,...written])];
-       run.files=[...new Set([...run.files,...written])];
-       run.evidence.push(...red.map(row=>({...row,phase:'EXISTING',alreadyImplemented:true})));
-       record.evidence.push(...red.map(row=>({...row,phase:'EXISTING',alreadyImplemented:true})));
-       criterion.status='already-implemented';criterion.testFiles=written;
-       alreadyImplemented++;implemented=true;await capture();await save('red');
-       await progress('red',`TDD RED ${cycleLabel}: verified passing tests. Already implemented; no new feature code required.`,cycleExtra);
-       break;
-      }
-      redRetryFeedback=developerTdd.redPassRetryFeedback(red,redManifest.files)+' Test discovery probe did NOT confirm that the test runner loaded every new test file.';
-      await developerTdd.restoreChanges(beforeRed);
-      await progress('red',`TDD RED ${cycleLabel}: tests were not discovered. Regenerating executable tests (attempt ${redAttempt+1}/3).`,cycleExtra);
-      continue;
-     }
-     if(developerTdd.redInfrastructureFailure(red)){
-      redRetryFeedback=(developerTdd.invalidKeyboardTestEvidence(red)?'Invalid user-event keyboard descriptor in the generated RED test. Regenerate this test using valid literal typing (e.g. user.type(input, name)) and never pass malformed brace/key descriptors to user.keyboard(). This is a test-authoring error, NOT missing application functionality. ':/\bwaitFor\b[^\n]{0,55}is not a function/i.test(red.map(x=>x.logs||'').join('\n'))?'Generated test tried to call unavailable waitFor. Use a helper exported by an installed testing-library version or a supported findByText/findByRole query; this is not missing implementation. ':'RED failed due to a test-runner, import, DOM bootstrap or Vite dependency-scan error rather than a verified missing feature. Do not import the React browser entry point into Node/SSR tests; use an import-safe component and a valid DOM fixture or test existing API behavior. ')+ 'Logs: '+red.map(x=>String(x.logs||'').slice(-3000)).join('\n').slice(-5500);
-      await developerTdd.restoreChanges(beforeRed);
-      await progress('red',`TDD RED ${cycleLabel}: invalid tests or imports. Regenerating (attempt ${redAttempt+1}/3).`,cycleExtra);
-      continue;
-     }
-     verifiedRed=developerTdd.verifyRed(red);
-     cycleRedBefore=beforeRed;
-     cycleTests=await developerTdd.snapshotBeforeChanges(run.worktree,redManifest.files);
-     lockedTests.push(...cycleTests);
-     run.files=[...new Set([...run.files,...written])];
-     record.testFiles=[...new Set([...record.testFiles,...written])];
-     criterion.testFiles=written;criterion.status='red-verified';
-     run.evidence.push(...verifiedRed);record.evidence.push(...verifiedRed);record.steps.red=true;await capture();await save('green');check();
-     break;
-    }catch(error){
-     // Never retain malformed/unverified test files; a stopped run retains verified work.
-     if(!verifiedRed&&!implemented)await developerTdd.restoreChanges(beforeRed);
-     throw error;
-    }
-   }
-   if(implemented)continue;
-   if(!verifiedRed){criterion.status='regenerating-red';record.lastFailedCriterion=criterion.id;await capture();await save('red');const blocked=Error(redCollisions.length?`RED ${cycleLabel} could not generate unique test paths after 3 attempts. Conflicts: ${redCollisions.join(', ')}.`:`RED ${cycleLabel} could not validate its tests after 3 attempts. ${redRetryFeedback.slice(0,550)} GREEN is blocked until the approved runner executes real tests.`);blocked.code='TDD_REPAIR_BLOCKED';throw blocked;}
-   await progress('green',`TDD GREEN ${cycleLabel}: implementing the smallest change that passes the verified failing tests…`,cycleExtra);
-   let greenPassed=false;
-   let invalidLockedTest=null;
-   const greenFailures=[];
-   const greenManifestDigests=new Map();
-   const greenContext=require('../../developer-green-context');
-   let consecutiveEmptyGreen=0,emptyManifestBlocked=false,greenCandidates=0;
-   const priorEmptyGreen=greenContext.isEmptyManifest(record.lastError)||(record.repairHistory||[]).some(item=>item.criterion===criterion.id&&item.category==='manifest'&&greenContext.isEmptyManifest(item.message));
-   // A quarantined GREEN candidate can be repaired iteratively without
-   // committing broken code. The first snapshot of every touched source file
-   // remains the last verified GREEN checkpoint for a full rollback.
-   const greenRepairSession=developerTdd.createGreenRepairSession();
+   // All existing tests and source remain unchanged until a candidate passes.
+   await capture();await save('green');
+   await progress('red','Analyze Existing Code '+cycleLabel+': '+criterion.description,cycleExtra);
+   let cycleTests=lockedTests.filter(row=>(criterion.testFiles||[]).includes(row.relative));
+   let testBefore=[],candidateTestFiles=[],accepted=false,feedback=String(record.lastError||'').slice(-3000),changed=false;
+   // Preserve test bytes across implementation repairs, but do not add an
+   // unverified new test to the durable checkpoint if all attempts fail.
+   let activeBefore=[];
    try{
-   for(let attempt=0;attempt<developerTdd.GREEN_MAX_ATTEMPTS;attempt++){
-    check();const codeSource=await developerBR.snapshotSource(run.worktree,attempt>=developerTdd.GREEN_IMPLEMENTATION_ATTEMPTS?55:35);
-    // Ordinary GREEN attempts start clean. Late recovery attempts operate on
-    // quarantined failing code, never on a verified/accepted new baseline.
-    const recovering=attempt>=developerTdd.GREEN_IMPLEMENTATION_ATTEMPTS;
-    if(attempt===developerTdd.GREEN_IMPLEMENTATION_ATTEMPTS){
-     criterion.status='recovering';await save('green');
-     await progress('repair',`TDD AUTO-REPAIR ${cycleLabel}: GREEN failed ${developerTdd.GREEN_IMPLEMENTATION_ATTEMPTS} times. Diagnosing the locked assertions and repairing the quarantined implementation safely (round 1/${developerTdd.GREEN_RECOVERY_ATTEMPTS})…`,cycleExtra);
-    }
-    const priorHistory=(record.repairHistory||[]).filter(item=>item.criterion===criterion.id&&item.outcome==='failed').slice(-12).map(item=>`${item.at} ${item.category}: ${item.message}`).join('\n');
-    const repairLog=([priorHistory,...greenFailures.slice(recovering?-4:-2).map((failure,i)=>`Previous failed candidate ${i+1}: ${failure}`)].filter(Boolean).join('\n')).slice(recovering?-18000:-12000);
-    const stagedRepair=greenRepairSession.hasChanges();
-    // Locked test paths and the live source route inventory give the AI a
-    // concrete method/URL/server-factory starting point on repeated 404s.
-    // They never authorize changing the test or inventing BR requirements.
-    const httpContractTrace=developerTdd.httpContractEvidence(cycleTests||[],codeSource).summary;
-    const promptArgs={brText,brId,revision:br.approvedRevision,stackId:project.techStackId,source:codeSource,criterion,approvedDesignHandoff,developmentEvidence,redEvidence:verifiedRed,lockedTestSources:cycleTests||[],repairLog,httpContractTrace,stagedRepair};
-    // Invalid or unrelated AI output is a prompt/manifest defect, not a failed
-    // GREEN implementation. Give AI a bounded, explicit scope-correction pass
-    // without spending the next test-repair attempt or touching the worktree.
-    let result=null;
-    let rejectedManifestFeedback='';
-    let focusedGreenSource=null;
-    for(let manifestPass=0;manifestPass<3;manifestPass++){
+    for(let attempt=0;attempt<6;attempt++){
      check();
-     const scopedArgs={...promptArgs,rejectedManifestFeedback};
-     const focused=priorEmptyGreen||consecutiveEmptyGreen>0||manifestPass>0||recovering;
-     const repairPrompt=recovering?developerTdd.greenRecoveryPrompt(scopedArgs):developerTdd.greenPrompt(scopedArgs);
-     const scopeReminder='\nFINAL SCOPE CHECK: Generate ONLY features of the explicitly approved BR and selected acceptance criterion. The stack starter may contain sample tasks, to-do lists or café examples; those are NOT approved capabilities. Do not emit them or emoji. If the BR concerns person names, output only person-name-related changes and preserve protected contracts. Any rejected manifest must be regenerated from the BR, not repeated unchanged.';
+     await progress('green',(attempt?'Implement / repair ':'Implement ')+cycleLabel+' — attempt '+(attempt+1)+'/6',cycleExtra);
+     const source=await greenContext.sourceContext({worktree:run.worktree,criterion,brId,lockedTestSources:cycleTests,git:developerBR.runGit,readSource:require('../../developer-preview-mode').recoverySource,isTestPath:developerTdd.isTestPath,check});
+     let candidate;
      try{
-      if(focused&&!focusedGreenSource){
-       focusedGreenSource=await greenContext.sourceContext({worktree:run.worktree,criterion,brId,source:codeSource,lockedTestSources:cycleTests,git:developerBR.runGit,readSource:require('../../developer-preview-mode').recoverySource,isTestPath:developerTdd.isTestPath,check});
-      }
-      const request=focused?greenContext.compactPrompt({...scopedArgs,source:focusedGreenSource,attempt:attempt+manifestPass,designRule:require('../../design-source-policy').RULE,designGuide:designSource.guide})+scopeReminder:repairPrompt+developerRoleGuide+(catalogHarness.phases[recovering?'repair':'green']||'')+scopeReminder+'\n'+greenContext.CONTRACT;
-      if(focused)await progress(recovering?'repair':'green',`GREEN recovery: focused ${criterion.id} request; ${focusedGreenSource.previews.length} complete production files, ${focusedGreenSource.imports.length} direct test imports; locked RED unchanged.`,cycleExtra);
-      const raw=await recoverDeveloperManifest(request,850000,{kind:'code',phase:recovering?'repair':'green',criterion:criterion.id,offset:attempt+manifestPass,maxAttempts:1,focused});check();
-      const candidate=developerTdd.guardManifest(raw,{kind:'code'});
+      const routeTrace=developerTdd.httpContractEvidence(cycleTests,source).summary;
+      const prompt=brDriven.implementationPrompt({brId,revision:br.approvedRevision,stackId:project.techStackId,criterion,brText,source,lockedTestSources:cycleTests,approvedDesignHandoff,feedback:feedback+'\n'+routeTrace,designRule:require('../../design-source-policy').RULE,designGuide:designSource.guide});
+      const raw=await recoverDeveloperManifest(prompt,850000,{kind:'code',allowEmpty:true,phase:attempt?'repair':'green',criterion:criterion.id,offset:attempt,maxAttempts:1,focused:true});
+      candidate=developerTdd.guardManifest(raw,{kind:'code',allowEmpty:true});check();
       await assertDeveloperDesignSource(projectId,aiRoot(),designSource,repositoryReference);
       require('../../design-source-policy').guardVisualFiles(candidate.files,designSource);
-      const emojiFiles=developerTdd.emojiManifestPaths(candidate.files);
-      if(emojiFiles.length)throw Error('Generated source contains emoji in '+emojiFiles.join(', ')+'. Use plain UI labels and BR-grounded person-name data instead.');
-      const unrelatedGreenFixtures=developerTdd.unrelatedPersonFixturePaths(candidate.files,brText);
-      if(unrelatedGreenFixtures.length)throw Error('Generated source contains examples not grounded in the approved person-name BR: '+unrelatedGreenFixtures.map(row=>row.path+': '+row.reasons.join(', ')).join('; '));
-      result=candidate;consecutiveEmptyGreen=0;greenCandidates++;
+      if(developerTdd.emojiManifestPaths(candidate.files).length||developerTdd.unrelatedPersonFixturePaths(candidate.files,brText).length)throw Error('Candidate contains unapproved fixtures or emoji.');
+      activeBefore=await developerTdd.snapshotBeforeChanges(run.worktree,candidate.files);
+      const conflicts=developerTdd.publicContractViolations(candidate.files,activeBefore);
+      if(conflicts.length)throw Error('Existing public contract would be broken: '+conflicts.join('; '));
+      const html=candidate.files.find(f=>f.path==='index.html')?.content??await fs.readFile(path.join(run.worktree,'index.html'),'utf8').catch(e=>e.code==='ENOENT'?'':Promise.reject(e));
+      const mount=developerTdd.reactMountContractViolations(candidate.files,html);
+      if(mount.length)throw Error('Invalid browser mount: '+mount.join('; '));
+      if(candidate.files.length)await developerBR.writeGenerated(run.worktree,candidate.files);
+      await developerTdd.assertLockedTests([...lockedTests,...cycleTests]);
+      await progress('refactor','Validate & Test '+cycleLabel+': checking real implemented behavior.',cycleExtra);
+      if(!cycleTests.length){
+       const testSource=await redContext.context({worktree:run.worktree,criterion,brId,source:await developerBR.snapshotSource(run.worktree),git:developerBR.runGit,readSource:require('../../developer-preview-mode').recoverySource,isTestPath:developerTdd.isTestPath,check});
+       const testPrompt=brDriven.acceptancePrompt({brId,criterion,brText,source:testSource,discovery:developerTdd.discoveryInstructions(discovery),feedback});
+       const rawTests=await recoverDeveloperManifest(testPrompt,260000,{kind:'test',phase:'refactor',criterion:criterion.id,offset:attempt,maxAttempts:1,focused:true});
+       const testManifest=developerTdd.guardManifest(rawTests,{kind:'test'});
+       const files=testManifest.files;
+       const bad=[...developerTdd.collidingTestPaths(files,testSource.files),...developerTdd.allowedDiscoveredPaths(files,discovery),...developerTdd.emojiManifestPaths(files),...developerTdd.invalidWaitForImportPaths(files),...developerTdd.unsafeBrowserBootstrapTestPaths(files),...developerTdd.fragileMarkupTestPaths(files)];
+       if(bad.length||developerTdd.inspectGeneratedRedTests(files,brText).length||developerTdd.unrelatedPersonFixturePaths(files,brText).length||developerTdd.unsupportedDeleteStatusPaths(files,criterion,brText).length||developerTdd.unsupportedMockApiContractPaths(files,criterion,brText,testSource).length)throw Error('Generated acceptance test has invalid path, harness or unsupported contract: '+bad.join(', '));
+       testBefore=await developerTdd.snapshotBeforeChanges(run.worktree,files);
+       if(testBefore.some(row=>row.exists)){testBefore=[];throw Error('Acceptance tests must use new paths; existing tests protected.');}
+       candidateTestFiles=await developerBR.writeGenerated(run.worktree,files);
+       cycleTests=await developerTdd.snapshotBeforeChanges(run.worktree,files);
+      }
+      // Targeted execution of original/new tests proves real test discovery.
+      // An expected failure is NOT required. The full suite must also pass.
+      const focused=[];
+      const discovered=await developerTdd.proveDiscoveredPassingTests({worktree:run.worktree,original:repoRoot,files:cycleTests.map(row=>({path:row.relative})),discovery,onUpdate:(_stage,msg)=>progress('refactor',msg,cycleExtra),checkStopped:check,onEvidence:async row=>{focused.push(row);recordEvidence([{...row,phase:'ACCEPTANCE_DISCOVERY',criterionId:criterion.id}]);}});
+      if(!discovered){
+       // Only discard newly generated unverified tests. Never rewrite legacy
+       // or prior accepted test files when evidence is insufficient.
+       if(testBefore.length){await developerTdd.restoreChanges(testBefore);testBefore=[];candidateTestFiles=[];cycleTests=[];}
+       throw Error('Acceptance execution could not be verified: '+focused.map(x=>x.focusedExecution?.reason||x.failureDetails||'missing runner evidence').join('; ').slice(0,2500));
+      }
+      const failedFocused=focused.filter(row=>row.focusedExecution?.failed>0);
+      if(failedFocused.length)throw Error(failedFocused.map(row=>row.failureDetails||row.logs||'Acceptance assertion failed').join('\n').slice(0,6500));
+      const results=await developerTdd.runTests(run.worktree,repoRoot,(_stage,msg)=>progress('refactor',msg,cycleExtra),check,'green');
+      recordEvidence(results.map(row=>({...row,phase:'ACCEPTANCE',criterionId:criterion.id})));
+      if(!results.length||results.some(row=>!row.passed)){
+       const failed=results.filter(row=>!row.passed);
+       const invalid=developerTdd.invalidLockedTestHarnessEvidence(failed,cycleTests,{criterion,brText,source});
+       if(invalid){
+        if(testBefore.length){await developerTdd.restoreChanges(testBefore);testBefore=[];cycleTests=[];candidateTestFiles=[];}
+        throw Error('Test harness issue (not a production defect): '+invalid.message);
+       }
+       throw Error(failed.map(row=>row.failureDetails||developerTdd.extractGreenFailureDetails(row.logs||'Regression failed',3000)).join('\n').slice(0,9000)||'No passing regression evidence.');
+      }
+      await developerTdd.assertLockedTests([...lockedTests,...cycleTests]);check();
+      // Durable commit point: accepted implementation + verified new tests.
+      const codeFiles=candidate.files.map(f=>f.path);
+      criterion.codeFiles=[...new Set([...(criterion.codeFiles||[]),...codeFiles])];
+      criterion.testFiles=cycleTests.map(row=>row.relative);
+      record.testFiles=[...new Set([...(record.testFiles||[]),...criterion.testFiles])];
+      record.codeFiles=[...new Set([...(record.codeFiles||[]),...codeFiles])];
+      run.files=[...new Set([...run.files,...codeFiles,...candidateTestFiles])];
+      changed=codeFiles.length>0;
+      criterion.status=changed?'complete':'already-implemented';
+      record.steps.red=true;record.steps.green=true;record.steps.refactor=true;
+      await capture();await save('green');
+      accepted=true;activeBefore=[];testBefore=[];
+      lockedTests.push(...cycleTests.filter(row=>!lockedTests.some(old=>old.relative===row.relative)));
+      if(changed)newFeatures++;else alreadyImplemented++;
+      implementationSummary=[implementationSummary,candidate.summary].filter(Boolean).join(' | ').slice(0,5000);
+      await track('validation','passed',criterion.id,attempt+1,'Acceptance and full regression passed; verified source accepted.','verified');
+      await progress('refactor','Acceptance verified '+cycleLabel+' — '+(changed?'implementation accepted':'existing behavior confirmed'),cycleExtra);
       break;
      }catch(error){
+      if(accepted)throw error;
+      // Roll back only the candidate, keeping newly authored tests for repair.
+      if(activeBefore.length){await developerTdd.restoreChanges(activeBefore);activeBefore=[];}
+      if(testBefore.length&&!cycleTests.length){await developerTdd.restoreChanges(testBefore);testBefore=[];candidateTestFiles=[];}
       check();if(modelRecovery.terminal(error,abort.signal))throw error;
-      rejectedManifestFeedback=`AI code manifest rejected: ${String(error.message||error).slice(0,1000)}`;
-      await track(recovering?'repair':'green','failed',criterion.id,attempt+1,rejectedManifestFeedback,'manifest');
-      consecutiveEmptyGreen=greenContext.isEmptyManifest(error.message)?consecutiveEmptyGreen+1:0;
-      if(consecutiveEmptyGreen>=4){emptyManifestBlocked=true;await progress('repair','GREEN generation blocked: four consecutive empty manifests. No additional unchanged requests; last verified checkpoint preserved.',cycleExtra);break;}
-      await progress(recovering?'repair':'green',`TDD ${cycleLabel}: ${rejectedManifestFeedback.slice(0,245)}; ${manifestPass<2?'regenerating from approved BR':'manifest corrections exhausted'} (${manifestPass+1}/3 scope checks, GREEN attempt ${attempt+1}/${developerTdd.GREEN_MAX_ATTEMPTS})`,cycleExtra);
+      await developerTdd.assertLockedTests([...lockedTests,...cycleTests]);
+      feedback=String(error.message||error).slice(-9000);
+      await track('repair','failed',criterion.id,attempt+1,feedback,'implementation-validation');
+      await progress('refactor','Validation / repair '+cycleLabel+': '+feedback.slice(0,420),cycleExtra);
      }
     }
-    if(!result){
-     greenFailures.push(rejectedManifestFeedback);
-     if(emptyManifestBlocked)break;
-     continue;
-    }
-    // No-op/repeated identical AI candidates cannot repair a real route.
-    // Stop redundant API test runs and request a different repair strategy.
-    const greenDigest=crypto.createHash('sha256').update(JSON.stringify(result.files.map(f=>({path:f.path,content:f.content})).sort((a,b)=>a.path.localeCompare(b.path)))).digest('hex');
-    const repeated=(greenManifestDigests.get(greenDigest)||0)+1;
-    greenManifestDigests.set(greenDigest,repeated);
-    if(repeated>=2){
-     const note=`Identical GREEN manifest repeated without correcting ${criterion.id} (sha256 ${greenDigest.slice(0,12)}). Repeating the same source cannot fix the locked tests; use a new repair strategy.`;
-     greenFailures.push(note);
-     await track('repair','failed',criterion.id,attempt+1,note,'repeated-noop-implementation');
-     await progress('repair',`TDD ${cycleLabel}: stopped repeated unchanged AI implementation; retaining verified source and locked tests.`,cycleExtra);
-     break;
-    }
-    const beforeGreen=await developerTdd.snapshotBeforeChanges(run.worktree,result.files);
-    const contractViolations=developerTdd.publicContractViolations(result.files,beforeGreen);
-    // Validate React mount IDs before executing tests. This catches a common
-    // createRoot(null) failure immediately, without altering locked RED tests.
-    const candidateHtml=result.files.find(f=>f.path.replace(/\\/g,'/')==='index.html');
-    const indexHtml=candidateHtml?.content??await fs.readFile(path.join(run.worktree,'index.html'),'utf8').catch(e=>e.code==='ENOENT'?'':Promise.reject(e));
-    const mountViolations=developerTdd.reactMountContractViolations(result.files,indexHtml);
-    if(mountViolations.length){
-     const details='Invalid React browser mount: '+mountViolations.join('; ');
-     greenFailures.push(details);
-     await progress(recovering?'repair':'green',`TDD ${recovering?'AUTO-REPAIR':'GREEN'} ${cycleLabel}: rejected React mount mismatch (${attempt+1}/${developerTdd.GREEN_MAX_ATTEMPTS}) — ${details.slice(0,340)}`,cycleExtra);
-     if(attempt+1<developerTdd.GREEN_MAX_ATTEMPTS)await progress(recovering?'repair':'green',`TDD ${cycleLabel}: retrying with ${greenRepairSession.hasChanges()?'the quarantined implementation':'the last passing source'}…`,cycleExtra);
-     continue;
-    }
-
-    if(contractViolations.length){
-     const details='Existing public API contract would be broken: '+contractViolations.join('; ')+'. Preserve existing exports and return shapes; do not rewrite baseline tests.';
-     greenFailures.push(details);
-     await progress(recovering?'repair':'green',`TDD ${recovering?'AUTO-REPAIR':'GREEN'} ${cycleLabel}: rejected incompatible source (${attempt+1}/${developerTdd.GREEN_MAX_ATTEMPTS}) — ${details.slice(0,260)}`,cycleExtra);
-     if(attempt+1<developerTdd.GREEN_MAX_ATTEMPTS)await progress(recovering?'repair':'green',`TDD ${cycleLabel}: correcting the rejected manifest against ${greenRepairSession.hasChanges()?'the quarantined repair':'the last passing baseline'}…`,cycleExtra);
-     continue;
-    }
-    let green;
-    const quarantineCandidate=attempt>=developerTdd.GREEN_IMPLEMENTATION_ATTEMPTS-1;
-    if(quarantineCandidate)greenRepairSession.remember(beforeGreen);
-    try{
-     await developerBR.writeGenerated(run.worktree,result.files);
-     await developerTdd.assertLockedTests(lockedTests);
-     green=await withEarlierOnlyTests(cycleIndex,()=>developerTdd.runTests(run.worktree,repoRoot,progress,check,'green'));
-     await developerTdd.assertLockedTests(lockedTests);
-    }catch(error){
-     if(greenRepairSession.hasChanges())await greenRepairSession.rollback();
-     else await developerTdd.restoreChanges(beforeGreen);
-     await developerTdd.assertLockedTests(lockedTests);
-     throw error;
-    }
-    run.evidence.push(...green);record.evidence.push(...green);
-    const failed=green.filter(row=>!row.passed);
-    if(!failed.length){
-     greenPassed=true;
-     // The tests now prove the entire quarantined patch chain, not merely the
-     // files named by the final repair response.
-     const verifiedFiles=[...new Set([...greenRepairSession.commit(),...result.files.map(f=>f.path)])];
-     run.files=[...new Set([...run.files,...verifiedFiles])];
-     criterion.codeFiles=[...new Set([...criterion.codeFiles,...verifiedFiles])];
-     record.codeFiles=[...new Set([...record.codeFiles,...verifiedFiles])];
-     implementationSummary=[implementationSummary,result.summary].filter(Boolean).join(' | ').slice(0,5000);
-     await track(recovering?'repair':'green','passed',criterion.id,attempt+1,'Locked tests and current criterion passed. Verified source accepted.','verified');
-     criterion.status='green-verified';await capture();await save('refactor');
-     break;
-    }
-    const details=failed.map(row=>`${row.target||'root'}: ${String(row.failureDetails||developerTdd.extractGreenFailureDetails(row.logs||'Test runner did not return logs',2500)).slice(0,2500)}\nRUNNER OUTPUT (last 1400 characters):\n${String(row.logs||'').slice(-1400)}`).join('\n').slice(0,5600);
-    // A failing candidate is NEVER accepted. Standard retries roll it back.
-    // Late recovery may keep it only in quarantine for the NEXT targeted edit;
-    // the original verified source is restored if all retries fail.
-    invalidLockedTest=developerTdd.invalidLockedTestHarnessEvidence(failed,cycleTests,{criterion,brText,source:cycleSource});
-    if(invalidLockedTest){
-     if(greenRepairSession.hasChanges())await greenRepairSession.rollback();
-     else await developerTdd.restoreChanges(beforeGreen);
-    }else if(!quarantineCandidate){
-     await developerTdd.restoreChanges(beforeGreen);
-    }
-    await developerTdd.assertLockedTests(lockedTests);
-    if(invalidLockedTest){
-     await progress('repair',`TDD TEST-HARNESS RECOVERY ${cycleLabel}: ${invalidLockedTest.message} Current GREEN candidate reverted; returning to RED validation.`,cycleExtra);
-     break;
-    }
-    // Classification must inspect full test-runner evidence. A compact assertion
-    // summary can omit the whatwg-url/tr46 frames that identify recursion.
-    const completeFailureEvidence=failed.flatMap(row=>[row.failureDetails||'',row.logs||'']).join('\n');
-    const diagnosis=developerTdd.diagnoseGreenFailure(completeFailureEvidence);
-    const candidateRouteSource={previews:[...(codeSource.previews||[]).filter(old=>!result.files.some(file=>file.path.replace(/\\/g,'/')===String(old.path||'').replace(/\\/g,'/'))),...result.files.filter(file=>!developerTdd.isTestPath(file.path))]};
-    const routeEvidence=diagnosis.kind==='http-route-not-found'||diagnosis.kind==='http-contract'
-     ?developerTdd.httpContractEvidence(cycleTests||[],candidateRouteSource):null;
-    greenFailures.push(`${details}\nFAILURE CATEGORY: ${diagnosis.kind}. REPAIR STRATEGY: ${diagnosis.advice}\n${routeEvidence?'HTTP ROUTE TRACE:\n'+routeEvidence.summary+'\n':''}${quarantineCandidate?'QUARANTINED SOURCE CHANGE (present in next repair iteration)':'PREVIOUS REJECTED SOURCE CANDIDATE (reverted)'}:\n${developerTdd.rejectedGreenCandidate(result.files,beforeGreen,2200)}`);
-    const diagnostic=developerTdd.summarizeGreenFailure(completeFailureEvidence);
-    const apiRouteLabel=routeEvidence?.testRoutes?.slice(0,2).map(r=>`${r.method} ${r.url}`).join(', ')||'';
-    const routeSuffix=apiRouteLabel?` [locked test route: ${apiRouteLabel}]`:'';
-    await track(recovering?'repair':'green','failed',criterion.id,attempt+1,`${diagnostic}${routeSuffix}. ${diagnosis.advice}`,diagnosis.kind);
-    await progress(recovering?'repair':'green',`TDD ${recovering?'AUTO-REPAIR':'GREEN'} ${cycleLabel}: ${diagnosis.kind} ${attempt+1}/${developerTdd.GREEN_MAX_ATTEMPTS} — ${diagnostic}${routeSuffix}; ${quarantineCandidate?'candidate quarantined for targeted self-repair':'failed source rolled back'}`,{...cycleExtra,evidence:green});
-    if(attempt+1<developerTdd.GREEN_MAX_ATTEMPTS)await progress(recovering?'repair':'green',`TDD ${cycleLabel}: ${greenRepairSession.hasChanges()?'self-repairing the quarantined implementation':'retrying from the verified source'} (attempt ${attempt+2}/${developerTdd.GREEN_MAX_ATTEMPTS})…`,cycleExtra);
-   }
    }finally{
-    // Even on cancellation, invalid test-harness detection, or an AI error,
-    // never leak an unverified implementation into the development worktree.
-    if(!greenPassed&&greenRepairSession.hasChanges()){
-     await greenRepairSession.rollback();
+    if(!accepted){
+     if(activeBefore.length)await developerTdd.restoreChanges(activeBefore);
+     if(testBefore.length)await developerTdd.restoreChanges(testBefore);
      await developerTdd.assertLockedTests(lockedTests);
     }
    }
-   if(invalidLockedTest){
-    // The current criterion's tests were not valid after they reached an
-    // additional code path in GREEN. Preserve every older GREEN criterion and
-    // all earlier locked tests. Remove only the uncommitted/current RED files
-    // using their pre-write snapshots, then regenerate RED with explicit logs.
-    const count=redHarnessRegenerations.get(cycleIndex)||0;
-    const limit=2;
-    if(count<limit&&cycleRedBefore&&cycleTests?.length&&cycleRedBefore.every(row=>row.exists===false)){
-     await developerTdd.assertLockedTests(lockedTests);
-     await developerTdd.restoreChanges(cycleRedBefore);
-     lockedTests.splice(lockedTests.length-cycleTests.length,cycleTests.length);
-     const rejected=new Set((criterion.testFiles||[]).map(x=>String(x).toLowerCase()));
-     run.files=run.files.filter(x=>!rejected.has(String(x).toLowerCase()));
-     record.testFiles=record.testFiles.filter(x=>!rejected.has(String(x).toLowerCase()));
-     criterion.testFiles=[];criterion.status='regenerating-red';
-     for(const evidence of verifiedRed||[]){evidence.invalidated=true;evidence.redVerified=false;}
-     const next=count+1;
-     redHarnessRegenerations.set(cycleIndex,next);
-     resuming=false; // The invalid current RED files were removed. Rebuild only this AC.
-     redHarnessFeedback.set(cycleIndex,`PREVIOUS VERIFIED RED TEST WAS FOUND INVALID DURING GREEN. ${invalidLockedTest.message} Do not reproduce the previous error. Use the approved test command and actual installed package exports; verify real UI/API behavior instead of inventing errors. Runner details: ${greenFailures.slice(-2).join(' ').slice(-2500)}`);
-     record.notes.push(`TDD ${cycleLabel}: current RED test harness ${invalidLockedTest.kind} was invalidated after GREEN; safely re-generating criterion tests (${next}/${limit}). Earlier locked tests preserved.`);
-     await save('red');
-     await progress('repair',`TDD AUTO-REPAIR ${cycleLabel}: rebuilding invalid RED tests (${next}/${limit}); prior passing criteria and code are preserved.`,cycleExtra);
-     cycleIndex--;continue criterionCycle;
-    }
-    criterion.status='needs-attention';
-    record.notes.push(`TDD ${cycleLabel}: invalid RED test harness could not be automatically regenerated safely (${count}/${limit}). No test was weakened.`);
-    await save('red');
-    const blocked=new Error(`TDD ${cycleLabel} needs attention: invalid test harness (${invalidLockedTest.kind}) after bounded RED regeneration. ${invalidLockedTest.message} Last passing source and earlier locked tests remain protected.`);
-    blocked.code='TDD_REPAIR_BLOCKED';throw blocked;
-   }
-   if(!greenPassed){
-    criterion.status='needs-attention';record.status='needs-attention';record.lastFailedCriterion=criterion.id;record.lastError=greenFailures.at(-1)||'';
-    record.notes.push(`TDD ${cycleLabel}: ${greenCandidates} valid code manifests received (not a test-pass claim). No failing source accepted.${emptyManifestBlocked?' Stopped repeated empty manifests before further redundant requests.':''}`);
-    await track('repair','blocked',criterion.id,developerTdd.GREEN_MAX_ATTEMPTS,developerTdd.summarizeGreenFailure(record.lastError,1200),'needs-attention');
+   if(!accepted){
+    criterion.status='needs-attention';record.status='needs-attention';record.lastError=feedback;
     await capture();await save('green');
-    const blocked=new Error(`TDD ${cycleLabel} needs attention. ${emptyManifestBlocked?'AI GREEN generation returned repeated empty manifests; no further unchanged requests.':`GREEN/repair budget exhausted (${greenCandidates} valid manifests received).`} Last passing source and locked tests are preserved; resume Full Development at ${criterion.id}. Last failure: ${developerTdd.summarizeGreenFailure(greenFailures.at(-1)||'Unknown failure',750)}`);
-    blocked.code='TDD_REPAIR_BLOCKED';throw blocked;
+    const error=Error('Full Development '+cycleLabel+' needs attention. Verified source and previous acceptance tests preserved. Resume implementation at '+criterion.id+'. Last failure: '+feedback.slice(0,750));
+    error.code='TDD_REPAIR_BLOCKED';throw error;
    }
-   newFeatures++;criterion.status='green-verified';record.steps.green=true;await capture();await save('refactor');check();
-   }else await progress('repair','Verified GREEN checkpoint reused; resuming at REFACTOR.',cycleExtra);
-   await progress('refactor',`TDD REFACTOR ${cycleLabel}: improving implementation while preserving all passing tests…`,cycleExtra);
-   const refSource=await developerBR.snapshotSource(run.worktree,35);
-   let ref={files:[]};
-   try{
-    const refRaw=await recoverDeveloperManifest(developerTdd.refactorPrompt({brText,source:refSource,criterion,approvedDesignHandoff})+developerRoleGuide+(catalogHarness.phases.refactor||''),500000,{kind:'refactor',allowEmpty:true,phase:'refactor',criterion:criterion.id});check();
-    ref=developerTdd.guardManifest(refRaw,{kind:'refactor',allowEmpty:true});
-   }catch(error){
-    check();if(error.code!=='AI_MODEL_RECOVERY_EXHAUSTED')throw error;
-    await track('refactor','failed',criterion.id,3,'Optional refactor generation exhausted; verified GREEN source retained.','manifest');
-    await progress('refactor','Optional refactor skipped after bounded model recovery; keeping verified GREEN implementation.',cycleExtra);
-   }
-   await assertDeveloperDesignSource(projectId,aiRoot(),designSource,repositoryReference);
-   require('../../design-source-policy').guardVisualFiles(ref.files,designSource);
-   if(ref.files.length){
-    const before=await developerTdd.snapshotBeforeChanges(run.worktree,ref.files);
-    try{
-     const written=await developerBR.writeGenerated(run.worktree,ref.files);
-     await developerTdd.assertLockedTests(lockedTests);
-     const refEvidence=await withEarlierOnlyTests(cycleIndex,()=>developerTdd.runTests(run.worktree,repoRoot,progress,check,'refactor'));
-     run.evidence.push(...refEvidence);record.evidence.push(...refEvidence);
-     if(!refEvidence.every(row=>row.passed))throw Error('Refactor failed regression tests.');
-     run.files=[...new Set([...run.files,...written])];record.codeFiles=[...new Set([...record.codeFiles,...written])];
-    }catch(e){await developerTdd.restoreChanges(before);await progress('refactor',`TDD REFACTOR ${cycleLabel}: unsafe refactor rolled back; keeping verified GREEN source.`,cycleExtra);}
-   }
-   criterion.status='complete';record.steps.refactor=true;await capture();await save('red');check();
   }
   record.lastFailedCriterion='';record.steps.red=true;record.steps.green=true;record.steps.refactor=true;record.status='criteria-complete';
-  record.notes.push(`Criteria: ${criteria.length}, new implementations: ${newFeatures}, existing behavior verified: ${alreadyImplemented}.`);
+  record.notes.push('BR-driven criteria: '+criteria.length+', new implementations: '+newFeatures+', verified existing: '+alreadyImplemented+'.');
   await capture();await save('tests');
-  await progress('refactor',`TDD criteria complete: ${newFeatures} implemented, ${alreadyImplemented} verified as existing. Running final checks…`,{criteria});
+  await progress('refactor','All acceptance criteria verified. Running final regression and build checks.',{criteria});
   // The approved designer's interactive prototype is NOT the delivered UI.
   // Before declaring the application build complete, integrate its actual
   // screens into the runnable app, test against locked RED tests, and reject
@@ -8794,16 +8400,16 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
     await progress('code','Final application draft-only BR annotations hidden in source; verifying normal functionality.');
    }
   }
-  await progress('tests','TDD completed. Running final unit-test regression and production build…',{evidence:run.evidence});
+  await progress('tests','Acceptance validation completed. Running final unit-test regression and production build…',{evidence:run.evidence});
   const checked=await developerBR.runChecks(run.worktree,repoRoot,progress,check);
   run.evidence.push(...checked.evidence.map(e=>({...e,phase:'FINAL'})));
   record.evidence.push(...checked.evidence.map(e=>({...e,phase:'FINAL'})));await save('build');
-  if(!checked.passed)throw Error('Final unit tests or production build failed after TDD. Review actual check results.');
+  if(!checked.passed)throw Error('Final unit tests or production build failed. Review actual check results.');
   await developerTdd.assertLockedTests(lockedTests);
   record.steps.build=true;await capture();await save('local');
-  run.checksPassed=true;run.summary=implementationSummary||`All ${alreadyImplemented} acceptance criteria verified as already implemented; no new feature code required.`;
+  run.checksPassed=true;run.summary=implementationSummary||`${criteria.length} acceptance criteria verified; final regression and build passed.`;
   run.tdd=record;
-  await progress('build','TDD tests and build passed with recorded RED, GREEN and REFACTOR evidence.',{files:run.files,evidence:run.evidence,summary:run.summary});check();
+  await progress('build','Acceptance tests, full regression and production build passed.',{files:run.files,evidence:run.evidence,summary:run.summary});check();
   await progress('local','Unit tests and build passed. Starting the actual generated BR application server…',{evidence:run.evidence});check();
   try{
    await launchGeneratedBrServer(run,project,progress,check);
