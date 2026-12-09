@@ -1030,6 +1030,7 @@ async function offerBrandedExtensionUpgrade(release){
   Promise.resolve(dashboard.webview.postMessage({type:'extensionUpgradeOffer',requestId,
     currentVersion:require('../../version-policy').displayVersion(require('../../../package.json')),version:require('../../version-policy').displayVersion({version:release.version,atgvBuild:release.buildIdentity}),
     publishedAt:release.publishedAt,sameVersion:!!release.sameVersion,legacyBuild:!!release.legacyBuild,
+     currentBuiltAt:require('../../../package.json').atgvBuild?.builtAt||'',nextBuiltAt:release.buildIdentity?.builtAt||'',
      currentBuildSha:require('../../../package.json').atgvBuild?.sourceSha||require('../../../package.json').atgvBuild?.contentSha256||'',
      nextBuildSha:release.buildIdentity?.sourceSha||release.buildIdentity?.contentSha256||'',
      currentContentSha256:require('../../../package.json').atgvBuild?.contentSha256||'',nextContentSha256:release.buildIdentity?.contentSha256||''})).then(success=>{

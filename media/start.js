@@ -11839,6 +11839,23 @@ window.addEventListener('message',event=>{
 
 let displayedExtensionUpgrade=null;
 let extensionUpgradeInstallState='ready';
+// Use the verified package build timestamp, not its mutable GitHub tag or hash.
+// Do not invent a time for legacy packages without trustworthy metadata.
+function extensionUpgradeReleaseAge(timestamp,now=Date.now()){
+ if(typeof timestamp!=='string'||!timestamp.trim())return 'Release date unavailable';
+ const date=Date.parse(timestamp);
+ if(!Number.isFinite(date)||date>now+60000)return 'Release date unavailable';
+ const minutes=Math.floor(Math.max(0,now-date)/60000),hours=Math.floor(minutes/60),days=Math.floor(hours/24);
+ const ago=(count,unit)=>'Released '+count+' '+unit+(count===1?'':'s')+' ago';
+ if(minutes<1)return 'Released just now';
+ if(minutes<60)return ago(minutes,'minute');
+ if(hours<24)return ago(hours,'hour');
+ if(days===1)return 'Released yesterday';
+ if(days<7)return ago(days,'day');
+ if(days<30)return ago(Math.floor(days/7),'week');
+ if(days<365)return ago(Math.floor(days/30),'month');
+ return ago(Math.floor(days/365),'year');
+}
 function renderExtensionUpgradeInstallState(state,title='',description=''){
  extensionUpgradeInstallState=state;
  const busy=state==='installing',failed=state==='failed';
@@ -11851,7 +11868,7 @@ function renderExtensionUpgradeInstallState(state,title='',description=''){
  $('extensionUpgradeLater').disabled=busy;
  const install=$('extensionUpgradeInstall');
  install.disabled=busy;
- install.textContent=busy?'Installing…':failed?'Retry Install':'Install Upgrade';
+ install.textContent=busy?'Installing…':failed?'Retry Install':'Update Now';
  if(busy)progress.focus();
 }
 function closeExtensionUpgrade(action='Later',notify=true){
@@ -11911,18 +11928,13 @@ window.addEventListener('message',event=>{
  if(displayedExtensionUpgrade)closeExtensionUpgrade('Later');
  displayedExtensionUpgrade=message.requestId;
  renderExtensionUpgradeInstallState('ready');
- const renderUpgradeVersion=(id,version,hash)=>{
-  const node=$(id);
-  node.textContent='v'+String(version||'?');
-  if(!message.sameVersion||!hash)return;
-  const build=document.createElement('span');
-  build.className='atgv-upgrade-build-hash';
-  build.textContent=String(hash).slice(0,8);
-  node.append(build);
+ const renderUpgradeVersion=(id,ageId,version,timestamp)=>{
+  $(id).textContent='v'+String(version||'?');
+  $(ageId).textContent=extensionUpgradeReleaseAge(timestamp);
  };
- renderUpgradeVersion('extensionUpgradeCurrent',message.currentVersion,message.currentContentSha256||message.currentBuildSha);
- renderUpgradeVersion('extensionUpgradeNext',message.version,message.nextContentSha256||message.nextBuildSha);
- $('extensionUpgradeDescription').textContent='ATGV v'+String(message.version||'?')+(message.legacyBuild?' has a verified build. Your installed build identity is unavailable; approve this one-time migration only if you want to replace it.':message.sameVersion?' has an updated build.':' is available.');
+ renderUpgradeVersion('extensionUpgradeCurrent','extensionUpgradeCurrentAge',message.currentVersion,message.currentBuiltAt);
+ renderUpgradeVersion('extensionUpgradeNext','extensionUpgradeNextAge',message.version,message.nextBuiltAt||(!message.sameVersion?message.publishedAt:''));
+ $('extensionUpgradeDescription').textContent=message.legacyBuild?'Your installed build details are unavailable. Update to the verified latest build to complete this one-time migration.':'Update to the latest build for improvements and fixes.';
  const modal=$('extensionUpgradeModal');modal.classList.remove('hidden');modal.setAttribute('aria-hidden','false');
  $('extensionUpgradeInstall').focus();
 });

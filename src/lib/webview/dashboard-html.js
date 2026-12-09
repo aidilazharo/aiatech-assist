@@ -109,16 +109,16 @@ function html(webview,{resumeLibrary=false}={}){
   <div id="hostDialog" class="modal-overlay hidden" aria-hidden="true"><div class="modal-card atgv-host-modal" role="dialog" aria-modal="true" aria-labelledby="hostDialogTitle"><h2 id="hostDialogTitle">Confirm action</h2><p id="hostDialogMessage" class="atgv-host-message"></p><a id="hostDialogViewDetails" href="#" class="atgv-dialog-details hidden">View Full Deletion Preview</a><label id="hostDialogInputLabel" class="hidden" for="hostDialogInput">Value</label><input id="hostDialogInput" class="hidden" type="text" autocomplete="off"><select id="hostDialogSelect" class="hidden" aria-label="Choose an option"></select><div id="hostDialogRadio" class="hidden atgv-folder-radio-list" role="radiogroup" aria-label="Repository folders"></div><p id="hostDialogError" class="muted" role="alert"></p><div class="stack actions"><button id="hostDialogCancel" type="button" class="secondary">Cancel</button><button id="hostDialogConfirm" type="button">Confirm</button></div></div></div>
   <div id="extensionUpgradeModal" class="modal-overlay hidden" aria-hidden="true"><div class="modal-card atgv-upgrade-modal" role="dialog" aria-modal="true" aria-labelledby="extensionUpgradeTitle" aria-describedby="extensionUpgradeDescription">
     <div class="atgv-upgrade-brand"><img src="${brand}" alt="ATGV AIATECH Assist logo"><div><strong>AIATECH ASSIST</strong><span>SECURE EXTENSION UPDATE</span></div></div>
-    <span class="atgv-upgrade-kicker">UPDATE AVAILABLE</span><h2 id="extensionUpgradeTitle">A new version is ready</h2>
-    <p id="extensionUpgradeDescription">Install the new version of ATGV?</p>
-    <div class="atgv-upgrade-versions"><div><small>INSTALLED</small><strong id="extensionUpgradeCurrent">—</strong></div><span aria-hidden="true">→</span><div><small>AVAILABLE</small><strong id="extensionUpgradeNext">—</strong></div></div>
+    <span class="atgv-upgrade-kicker">UPDATE AVAILABLE</span><h2 id="extensionUpgradeTitle">A new update is available</h2>
+    <p id="extensionUpgradeDescription">Update to the latest build for improvements and fixes.</p>
+    <div class="atgv-upgrade-versions"><div><small>CURRENT VERSION</small><strong id="extensionUpgradeCurrent">—</strong><span class="atgv-upgrade-release-age" id="extensionUpgradeCurrentAge">Release date unavailable</span></div><span aria-hidden="true">→</span><div><small>LATEST VERSION</small><strong id="extensionUpgradeNext">—</strong><span class="atgv-upgrade-release-age" id="extensionUpgradeNextAge">Release date unavailable</span></div></div>
     
     <div id="extensionUpgradeProgress" class="atgv-upgrade-progress hidden" role="status" aria-live="polite" aria-atomic="true" tabindex="-1">
       <div class="atgv-upgrade-progress-track" aria-hidden="true"><span class="atgv-upgrade-progress-indicator"></span></div>
       <strong id="extensionUpgradeProgressTitle">Preparing verified extension update…</strong>
       <p id="extensionUpgradeProgressMessage">Installation status will appear here.</p>
     </div>
-    <div class="atgv-upgrade-actions"><button type="button" id="extensionUpgradeLater" class="secondary">Later</button><button type="button" id="extensionUpgradeInstall">Install Upgrade</button></div>
+    <div class="atgv-upgrade-actions"><button type="button" id="extensionUpgradeLater" class="secondary">Remind Me Later</button><button type="button" id="extensionUpgradeInstall">Update Now</button></div>
   </div></div>
   <div id="startupStackModal" class="modal-overlay hidden" aria-hidden="true"><div class="modal-card startup-stack-modal-card" role="dialog" aria-modal="true" aria-labelledby="startupStackModalTitle" aria-describedby="startupStackModalDescription">
     <div class="startup-stack-modal-header"><div><h2 id="startupStackModalTitle">Technology stack requirements</h2><p id="startupStackModalDescription" class="muted">Host tools and project modules for the selected stack</p></div><button type="button" id="startupStackModalClose" class="secondary" aria-label="Close stack requirements">Close</button></div>
