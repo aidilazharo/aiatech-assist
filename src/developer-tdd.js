@@ -799,7 +799,7 @@ async function verifyCheckpoint(worktree,checkpoint){
  if(!entries.length||entries.length>2000)throw Error('Invalid TDD recovery checkpoint.');
  const current=await captureCheckpoint(worktree,entries.map(([name])=>name));
  const different=entries.filter(([name,expected])=>current.files[name]!==expected).map(([name])=>name);
- if(different.length)throw Error('TDD recovery checkpoint changed: '+different.slice(0,7).join(', ')+'. Inspect the worktree; ATGV will not overwrite these changes.');
+ if(different.length)throw Object.assign(Error('TDD recovery checkpoint changed: '+different.slice(0,7).join(', ')+'. Inspect the worktree; ATGV will not overwrite these changes.'),{code:'ATGV_CHECKPOINT_CHANGED',different,current});
  return true;
 }
 function safeRepairEvent(event){

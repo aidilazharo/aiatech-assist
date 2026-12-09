@@ -8,6 +8,7 @@ const dev=require('./developer-diagnostic-report');
 const architect=require('./architect-error-logs');
 const ba=require('./ba-process-diagnostics');
 const stack=require('./architect-stack-activity');
+const dayPolicy=require('./diagnostic-local-day');
 const PROJECT=/^[a-z0-9][a-z0-9_-]{0,109}$/i, BR=/^BR-\d{1,6}$/;
 const LIMIT=12, FILE_LIMIT=20*1024*1024, SCAN_LIMIT=2000;
 function clean(value,max=1200){
@@ -92,8 +93,17 @@ async function records(base,projectId){
  }
  return {items,note:'Latest distinct runs: '+items.length+'; candidate files: '+list.length+'; unsafe/unreadable or scan-limited files: '+omitted+'. Export limits: '+LIMIT+' runs, 20 MiB per source record; older runs may be omitted.'};
 }
-async function createReport({base,projectId='',project={},live=null,server=null,ledger='',readRecords=records,readBA=ba.read,readStack=stack.read,readArchitect=id=>architect.get(id,'all')}={}){
+function todayRecord(row,day){
+ if(!row)return null;
+ const evidence=(Array.isArray(row.evidence)?row.evidence:[]).filter(x=>dayPolicy.includes(day,x?.at));
+ const repairHistory=(Array.isArray(row.repairHistory)?row.repairHistory:[]).filter(x=>dayPolicy.includes(day,x?.at));
+ const updated=dayPolicy.includes(day,row.updatedAt||row.createdAt||row.startedAt);
+ if(!updated&&!evidence.length&&!repairHistory.length)return null;
+ return {...row,evidence,repairHistory,lastError:repairHistory.length?repairHistory.at(-1).message:undefined,failureMessage:undefined};
+}
+async function createReport({base,projectId='',project={},live=null,server=null,ledger='',day=dayPolicy.localDay(),readRecords=records,readBA=ba.read,readStack=stack.read,readArchitect=(id,filter)=>architect.get(id,'all',filter)}={}){
  const out=['ATGV AIATECH Assist — Unified Troubleshooting Log (local/private)',
+  'Report date: '+day.date+' ('+day.timezone+', UTC offset '+day.offsetMinutes+' minutes). Current day only; earlier stored recovery history is unchanged.',
   field('Exported',new Date().toISOString()),field('Runtime',process.platform+'/'+process.arch+' Node '+process.version),
   'Includes bounded diagnostics, not raw source files or environment variables. Process output can contain project data; inspect before sharing. Public issue submission remains a separate metadata-only report.'];
  if(PROJECT.test(projectId)){
@@ -105,18 +115,18 @@ async function createReport({base,projectId='',project={},live=null,server=null,
   const capture=async(title,load)=>{try{out.push(section(title,await load()));}catch(e){out.push(section(title,'Unavailable: '+clean(e?.code||e?.message||'read failed',300)));}};
   await capture('DEVELOPER TEST / BUILD / RECOVERY EVIDENCE',async()=>{
    const found=await readRecords(base,projectId);
-   const current=live?.projectId===projectId&&BR.test(live.brId)?live:null;
-   const items=found.items.filter(row=>row.projectId===projectId&&BR.test(row.brId));
+   const current=live?.projectId===projectId&&BR.test(live.brId)?todayRecord(live,day):null;
+   const items=found.items.filter(row=>row.projectId===projectId&&BR.test(row.brId)).map(row=>todayRecord(row,day)).filter(Boolean);
    // A live run can have new results not yet persisted. Include it separately.
-   return found.note+'\n'+(current?section('LIVE DEVELOPER RUN',recordText(current)):'')+items.map(row=>section('SAVED DEVELOPER RUN '+row.brId,recordText(row))).join('\n');
+   return 'Current-day saved runs included: '+items.length+'. '+found.note+'\n'+(current?section('LIVE DEVELOPER RUN',recordText(current)):'')+items.map(row=>section('SAVED DEVELOPER RUN '+row.brId,recordText(row))).join('\n');
   });
   await capture('CURRENT OWNED APPLICATION SERVER',async()=>server?.owned===true?[
-   field('Running',server.running),field('PID',server.pid),field('Working directory',server.cwd),field('Exit code',server.exitCode),field('Signal',server.signal),field('Local server stdout/stderr',server.logs,24000)
+   field('Running',server.running),field('PID',server.pid),field('Working directory',server.cwd),field('Exit code',server.exitCode),field('Signal',server.signal),field('Local server stdout/stderr (timestamped current-day lines only)',dayPolicy.datedLines(day,server.logs)||'No date-attributed server output; undated output excluded.',24000)
   ].join('\n'):'No server proven to belong to this project/BR. Unrelated server output excluded.');
-  await capture('SOLUTION ARCHITECT PERSISTENT STACK ACTIVITY',async()=>clean((await readStack(base,projectId))?.content,90000));
-  await capture('SOLUTION ARCHITECT RECENT ERROR DETAILS',async()=>clean((await readArchitect(projectId))?.content,90000));
+  await capture('SOLUTION ARCHITECT PERSISTENT STACK ACTIVITY',async()=>clean(dayPolicy.datedLines(day,(await readStack(base,projectId))?.content),90000));
+  await capture('SOLUTION ARCHITECT RECENT ERROR DETAILS',async()=>clean((await readArchitect(projectId,stamp=>dayPolicy.includes(day,stamp)))?.content,90000));
   await capture('BUSINESS ANALYST PROCESS EVENTS',async()=>{
-   const events=await readBA(base,projectId);
+   const events=(await readBA(base,projectId)).filter(row=>dayPolicy.includes(day,row.at));
    return 'Retained events: '+events.length+'; showing latest 150.\n'+events.slice(-150).map(row=>[row.at,row.stage,row.action,row.status,row.step,row.key,row.durationMs,row.details].map(v=>clean(v,800)).join(' | ')).join('\n');
   });
  }else out.push('No active project: project-specific diagnostics unavailable.');
@@ -125,4 +135,4 @@ async function createReport({base,projectId='',project={},live=null,server=null,
  out.push(section('UNIFIED WORKFLOW EVENT HISTORY',clean(ledger,4*1024*1024)));
  return out.join('\n')+'\n';
 }
-module.exports={createReport,records,clean,evidence,recordText};
+module.exports={createReport,records,clean,evidence,recordText,todayRecord};

@@ -56,8 +56,8 @@ function store({projectId,kind,stackId='',repository='',branch='',error='',detai
  return {available:true,kind,count:history.get(projectKey).length};
 }
 function count(projectId){return history.get(String(projectId))?.length||0;}
-function combined(projectId){
- const items=history.get(String(projectId))||[];
+function combined(projectId,filter=()=>true){
+ const items=(history.get(String(projectId))||[]).filter(item=>filter(item.createdAt));
  if(!items.length)return null;
  const header=[
   'ATGV AIATECH Assist — Unified Technology Stack Error Report',
@@ -77,7 +77,7 @@ function combined(projectId){
  const content=truncated?header+'\n[Earlier diagnostic output omitted; latest 1 MiB retained]\n'+full.slice(-COMBINED_LIMIT):full;
  return {content:redact(content),createdAt:items[items.length-1].createdAt,kind:'all',projectId:String(projectId),count:items.length,truncated};
 }
-function get(projectId,kind){return kind==='all'?combined(projectId):entries.get(String(projectId)+'|'+kindKey(kind))||null;}
+function get(projectId,kind,filter){return kind==='all'?combined(projectId,filter):entries.get(String(projectId)+'|'+kindKey(kind))||null;}
 function clear(projectId,kind){const key=String(projectId)+'|'+kindKey(kind);entries.delete(key);traces.delete(key);}
 function filename(projectId,kind){
  const safe=String(projectId||'project').toLowerCase().replace(/[^a-z0-9_-]/g,'-').slice(0,45)||'project';

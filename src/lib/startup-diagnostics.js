@@ -50,15 +50,19 @@ function append(base,event){
  appendChain=pending;
  return pending;
 }
-async function report(base){
+async function report(base,{day=require('../diagnostic-local-day').localDay()}={}){
  await appendChain.catch(()=>{});
  let lines;
  try{lines=(await fs.readFile(filename(base),'utf8')).trim().split('\n').filter(Boolean).map(line=>{
   try{return JSON.parse(line);}catch{return {stage:'diagnostic',status:'corrupted',detail:'A diagnostic entry could not be parsed.'};}
  });}
  catch(e){if(e.code!=='ENOENT')throw e;lines=[];}
+ const retained=lines.length;
+ lines=lines.filter(row=>require('../diagnostic-local-day').includes(day,row.time));
  const header=[
   'ATGV AIATECH Assist — Unified Startup, Prerequisite, Project Opening and BA Publication Diagnostics',
+  'Report date: '+day.date+' ('+day.timezone+', UTC offset '+day.offsetMinutes+' minutes)',
+  'Current calendar day only; '+(retained-lines.length)+' earlier, later or undated events excluded. Stored history is unchanged.',
   'Exported: '+new Date().toISOString(),
   'Platform: '+process.platform+' / '+os.release(),
   'Includes startup, connections, BA publication, shared role inventory, UI/UX, Developer and other SDLC workflow stages.',

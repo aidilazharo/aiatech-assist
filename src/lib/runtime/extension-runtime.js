@@ -512,8 +512,9 @@ async function exportStartupDiagnostics(){
  const live=current?.projectId===projectId?current:null;
  const state=developerGit.localLogs();
  const owned=!!(live?.worktree&&state.cwd&&developerBRServer.insideWorktree(live.worktree,state.cwd));
- const ledger=await startupDiagnostics.report(storage);
- const content=await require('../../unified-local-diagnostics').createReport({base:storage,projectId,project,live,server:owned?{...state,owned:true}:null,ledger});
+ const day=require('../../diagnostic-local-day').localDay();
+ const ledger=await startupDiagnostics.report(storage,{day});
+ const content=await require('../../unified-local-diagnostics').createReport({base:storage,projectId,project,live,server:owned?{...state,owned:true}:null,ledger,day});
  const uri=await vscode.window.showSaveDialog({
   title:'Save ATGV Unified Diagnostic Log',
   defaultUri:vscode.Uri.file(path.join(require('node:os').homedir(),'atgv-unified-diagnostics-'+new Date().toISOString().replace(/[:.]/g,'-')+'.log')),
@@ -7885,6 +7886,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  let record=null;
  try{
   await progress('analyze','Validating approved BR, technology stack and local Git checkout…');
+  await runTrace('br-validation','complete',{detail:'Approved BR revision '+String(br.approvedRevision)+' and assigned Developer scope verified. Business content has not been independently proven correct.'});
   let resuming=false;
   let resumingPreflight=false;
   if(resumeRequested){
@@ -7893,7 +7895,18 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    // harness regression run before validating the saved source checkpoint.
    const interrupted=await require('../../developer-tdd-harness-recovery').restoreInterruptedDeferredTests({worktree:storedTdd.worktree,storageRoot:recoveryBase,projectRoot:aiRoot(),projectId,brId,checkpoint:storedTdd.checkpoint});
    if(interrupted.restored)await progress('repair',`Recovered ${interrupted.restored} protected RED test file(s) after an interrupted isolated test run.`);
-   await developerTdd.verifyCheckpoint(storedTdd.worktree,storedTdd.checkpoint);
+   try{await developerTdd.verifyCheckpoint(storedTdd.worktree,storedTdd.checkpoint);}catch(error){
+    const safe=error.code==='ATGV_CHECKPOINT_CHANGED'&&storedTdd.accountId===ownerSelf?.accountId&&require('../../developer-preflight-reconcile').canReconcile({record:storedTdd,draft:savedInitial,actual:error.current,different:error.different,isTestPath:developerTdd.isTestPath});
+    if(!safe){
+     await runTrace('checkpoint','failed',{detail:'Source integrity mismatch (not a BR validation failure): '+String(error.message||error).slice(0,800),errorCode:error.code||'ATGV_CHECKPOINT_UNVERIFIED'});
+     throw error;
+    }
+    await developerTdd.verifyCheckpoint(savedInitial.worktree,savedInitial.checkpoint);check();
+    // Prior run remains archived. Re-run baseline and never carry passing RED
+    // evidence across changed source. No source file is overwritten here.
+    storedTdd.checkpoint=error.current;
+    await progress('repair','Verified changed source against the newer completed Initial Development checkpoint. Retained previous failure history; restarting Full Development baseline only.');
+   }
    const currentBranch=await developerBR.runGit(storedTdd.worktree,'branch','--show-current');
    const currentSha=await developerBR.runGit(storedTdd.worktree,'rev-parse','HEAD');
    if(currentBranch!==storedTdd.branch||currentSha!==(storedTdd.baseSha||approval.sha))throw Error('TDD recovery Git branch or approved stack commit changed. Inspect the saved worktree before retrying.');
@@ -8048,7 +8061,10 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    await progress('plan','Plan Development: validating existing baseline tests…',{branch:run.branch,worktree:run.worktree});
    const baseline=await developerTdd.runTests(run.worktree,repoRoot,progress,check,'plan');
    run.evidence.push(...baseline);record.evidence.push(...baseline);await save('baseline');check();
-   developerTdd.verifyBaseline(baseline);record.steps.baseline=true;await save('plan');check();
+   try{developerTdd.verifyBaseline(baseline);}catch(error){
+    await runTrace('baseline-diagnosis','failed',{detail:'Existing application baseline failed before new BR RED tests. BR defect is not established; review test assertions, implementation, runner and approved requirement contract.',errorCode:error.code||'ATGV_BASELINE_FAILED'});
+    throw error;
+   }record.steps.baseline=true;await save('plan');check();
    source=await developerBR.snapshotSource(run.worktree);
   }
   const discovery=await developerTdd.discoverTestConfiguration(run.worktree,repoRoot,{onProgress:message=>progress(resuming?'repair':'plan',message)});
@@ -8772,8 +8788,8 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    }}
  }catch(error){
   await runTrace('failure',abort.signal.aborted?'cancelled':'failed',workflowError(error));
-  const attention=!abort.signal.aborted&&['TDD_REPAIR_BLOCKED','ATGV_BASELINE_FAILED'].includes(error?.code);
-  run.status=abort.signal.aborted?'stopped':attention?'needs-attention':'failed';developerBrLast={...run,abort:null};
+  const attention=!abort.signal.aborted&&['TDD_REPAIR_BLOCKED','ATGV_BASELINE_FAILED','ATGV_CHECKPOINT_CHANGED'].includes(error?.code);
+  run.status=abort.signal.aborted?'stopped':attention?'needs-attention':'failed';run.failureMessage=String(error.message||error).slice(0,2200);run.updatedAt=new Date().toISOString();developerBrLast={...run,abort:null};
   if(record){
    if(run.visualRegression)record.visualRegression=run.visualRegression;
    record.status=run.status;record.lastError=String(error.message||error).slice(0,2200);
