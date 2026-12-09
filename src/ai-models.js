@@ -43,6 +43,13 @@ function modelsEndpoint(endpoint) {
     url.hash = '';
     return url.toString();
 }
+const OLLAMA_DEFAULT_ENDPOINT = 'http://127.0.0.1:11434';
+async function discoverOllamaModels(endpoint = OLLAMA_DEFAULT_ENDPOINT, request = requestJson) {
+    const base = validateUrl(String(endpoint || OLLAMA_DEFAULT_ENDPOINT).trim(), { local: true }).replace(/\/+$/, '');
+    const found = await request(base + '/api/tags', { timeoutMs: 10000 });
+    if (!Array.isArray(found?.models)) throw Error('Ollama did not return an installed model catalog.');
+    return [...new Set(found.models.filter(m => m && !m.remote_host && !m.remote_model).map(m => String(m.name || m.model || '').trim()).filter(id => id && !/(embedding|rerank|whisper|moderation|text-to-speech|\btts\b|dall-e|(?:[:\-])cloud$)/i.test(id)))].sort();
+}
 async function resolveAiTarget({ vscodeApi, config = {}, secret = '', request = requestJson, runtimeRoot = '', projectDirectory = '' } = {}) {
     const provider = String(config.provider || 'auto');
     if (provider === 'none')
@@ -86,7 +93,7 @@ async function resolveAiTarget({ vscodeApi, config = {}, secret = '', request = 
     }
     if (!['ollama', 'openai-compatible'].includes(provider))
         throw Error('Unsupported AI provider: ' + provider);
-    const endpoint = String(config.endpoint || '').trim();
+    const endpoint = String(config.endpoint || (provider === 'ollama' ? OLLAMA_DEFAULT_ENDPOINT : '')).trim();
     if (!endpoint)
         throw Error('Configure an approved AI model endpoint in ATGV settings.');
     validateUrl(endpoint, { local: true });
@@ -94,9 +101,7 @@ async function resolveAiTarget({ vscodeApi, config = {}, secret = '', request = 
         throw Error('Set the approved model API key in Knowledge & RAG Settings.');
     let id = String(config.model || '').trim();
     if (!id || id === 'auto') {
-        const url = provider === 'ollama' ? validateUrl(endpoint, { local: true }).replace(/\/$/, '') + '/api/tags' : modelsEndpoint(endpoint);
-        const found = await request(url, provider === 'openai-compatible' ? { token: secret } : {});
-        const available = provider === 'ollama' ? found.models : found.data;
+        const available = provider === 'ollama' ? (await discoverOllamaModels(endpoint, request)).map(name => ({name})) : (await request(modelsEndpoint(endpoint), { token: secret })).data;
         const candidates = (Array.isArray(available) ? available : []).map(m => ({ id: String(m?.id || m?.name || m?.model || ''), name: String(m?.name || m?.id || m?.model || ''), version: m?.version || '' }))
             .filter(m => m.id && !/(embedding|rerank|whisper|moderation|text-to-speech|\btts\b|dall-e)/i.test(m.id));
         const chosen = selectLatest(candidates);
@@ -132,7 +137,7 @@ async function scheduledTargets(target,vscodeApi,prompt,system){
  }
  return targets.map(t=>{
   const providerKey=t.kind==='vscode'?'vscode:'+modelVendor(t.model).toLowerCase():'endpoint:'+t.kind+':'+String(t.endpoint||'local');
-  return {target:t,providerKey,key:providerKey+':'+(t.kind==='vscode'?modelIdentity(t.model):String(t.modelId||t.name||''))};
+  return {target:t,providerKey,key:t.kind==='ollama'?providerKey:providerKey+':'+(t.kind==='vscode'?modelIdentity(t.model):String(t.modelId||t.name||''))};
  });
 }
 async function sendAiTextOnce(options={}){
@@ -152,7 +157,7 @@ async function sendAiTextOnce(options={}){
   finally{lease.release(failure);}
  }
 }
-async function sendAiTextDirect({ vscodeApi, target, prompt, system = '', maxChars = 60000, json = false, outputSchema, request = requestJson, signal, timeoutMs = 25000 } = {}) {
+async function sendAiTextDirect({ vscodeApi, target, prompt, system = '', maxChars = 60000, json = false, outputSchema, request = requestJson, signal, timeoutMs = target?.kind === 'ollama' ? 600000 : 25000 } = {}) {
     if (!target)
         throw Error('An AI model must be selected first.');
     if (signal?.aborted)
@@ -213,7 +218,7 @@ async function sendAiTextDirect({ vscodeApi, target, prompt, system = '', maxCha
         }
         else if (target.kind === 'ollama') {
             const endpoint = validateUrl(target.endpoint, { local: true }).replace(/\/$/, '') + '/api/chat';
-            const result = await request(endpoint, { method: 'POST', data: { model: target.modelId, stream: false, ...(outputSchema ? {format:outputSchema.schema} : json ? { format: 'json' } : {}), messages }, signal, timeoutMs });
+            const result = await request(endpoint, { method: 'POST', data: { model: target.modelId, stream: false, options: {temperature: 0.1, ...(target.contextWindow ? {num_ctx: target.contextWindow} : {})}, ...(outputSchema ? {format:outputSchema.schema} : json ? { format: 'json' } : {}), messages }, signal, timeoutMs });
             if(result.done_reason==='length')throw Error('AI provider reached its output token limit.');
             text = String(result.message?.content || '');
         }
@@ -313,4 +318,4 @@ async function sendAiText(options={}){
   failure.code='AI_PREVIEW_RECOVERY_EXHAUSTED';throw failure;
  }
 }
-module.exports = { selectLatest, selectedModel, modelIdentity, rankModel, modelsEndpoint, resolveAiTarget, sendAiText, modelLabel, modelVendor };
+module.exports = { selectLatest, selectedModel, modelIdentity, rankModel, modelsEndpoint, resolveAiTarget, sendAiText, modelLabel, modelVendor, discoverOllamaModels, OLLAMA_DEFAULT_ENDPOINT };

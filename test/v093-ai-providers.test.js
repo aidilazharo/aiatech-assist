@@ -59,7 +59,8 @@ test('Codex runtime uses child process isolation, not a shell or arbitrary scrip
 test('AI provider UI, backend and metadata are connected',()=>{
  const extension=read('test/generated/extension-source.txt'),ui=read('media/start.js'),manifest=JSON.parse(read('package.json'));
  for(const id of ['aiProvidersSection','aiProviderChoice','aiProviderSave','aiProviderTest','aiCodexInstall'])assert.ok(extension.includes('id="'+id+'"'));
- for(const cmd of ['getAiProviderState','saveAiProvider','testAiProvider','installCodexRuntime'])assert.ok(ui.includes("send('"+cmd+"'"));
+ for(const cmd of ['getAiProviderState','installCodexRuntime'])assert.ok(ui.includes("send('"+cmd+"'"));
+ for(const cmd of ['saveAiProvider','testAiProvider'])assert.ok(ui.includes("submitAIProvider('"+cmd+"'"));
  assert.ok(manifest.contributes.configuration.properties['atgvAssist.rag.provider'].enum.includes('codex'));
 });
 
@@ -162,4 +163,31 @@ test('schema fallback never retries authorization or unrelated bad requests',asy
 test('Ollama truncated outputs are rejected before manifest parsing',async()=>{
  const target={kind:'ollama',endpoint:'http://localhost:11434',modelId:'test'};
  await assert.rejects(sendAiText({target,prompt:'generate',request:async()=>({done_reason:'length',message:{content:'{"files":['}})}),/output token limit/);
+});
+
+test('Ollama detects installed generation models without cloud or embedding entries',async()=>{
+ const {discoverOllamaModels}=require('../src/ai-models');
+ const calls=[];
+ const models=await discoverOllamaModels('http://127.0.0.1:11434',async(url,opts)=>{
+  calls.push({url,opts});return {models:[{name:'qwen2.5-coder:7b'},{model:'qwen3.5:4b'},{name:'qwen2.5-coder:7b'},{name:'nomic-embed-text:latest',remote_host:'https://example.com'},{name:'qwen:cloud'},{name:'embedding-model'}]};
+ });
+ assert.deepEqual(models,['qwen2.5-coder:7b','qwen3.5:4b']);
+ assert.equal(calls[0].url,'http://127.0.0.1:11434/api/tags');
+ assert.equal(calls[0].opts.timeoutMs,10000);
+});
+test('Ollama auto resolution uses the default local endpoint and never calls VS Code Copilot',async()=>{
+ const target=await resolveAiTarget({config:{provider:'ollama'},vscodeApi:{lm:{selectChatModels(){throw Error('Copilot must not be called');}}},request:async()=>({models:[{name:'qwen2.5-coder:7b'}]})});
+ assert.equal(target.kind,'ollama');assert.equal(target.modelId,'qwen2.5-coder:7b');
+ await sendAiText({target,prompt:'Return READY',request:async(url,opts)=>{
+  assert.equal(url,'http://127.0.0.1:11434/api/chat');assert.equal(opts.data.model,'qwen2.5-coder:7b');assert.equal(opts.timeoutMs,600000);
+  return {message:{content:'READY'}};
+ }});
+});
+test('provider settings save current form before testing and scope conflicts prevent silent fallback',()=>{
+ const ui=read('media/start.js'),host=read('src/lib/runtime/extension-runtime.js');
+ assert.match(ui,/send\(command,\{\.\.\.selection,requestId:/);
+ assert.match(host,/case 'testAiProvider':\{[\s\S]*?await saveAiProviderSelection\(msg\);[\s\S]*?const target=await activeAiTarget\(\)/);
+ assert.match(host,/Conflicting Workspace settings/);
+ assert.match(host,/provider!=='auto'&&target.kind!==provider/);
+ assert.match(ui,/msg.requestId!==ollamaDiscoveryRequest/);
 });

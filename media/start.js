@@ -6933,30 +6933,116 @@ $('githubForm').addEventListener('submit',e=>{
   e.preventDefault();if($('saveGithub').disabled)return;
   send('saveGithub',{settings:{owner:read('githubOwner'),repo:read('githubRepository'),branch:read('githubRepository')?'main':'',authentication:$('githubAuthentication')?.value||'pat'}});
 });
-let aiProviderEditing=false,aiProviderLoaded=false;
-function renderAIProviderState(data){
- if(!data)return;settingsAiTested=false;
- if(!aiProviderEditing){$('aiProviderChoice').value=data.provider||'auto';$('aiProviderModel').value=data.model||'';$('aiProviderEndpoint').value=data.endpoint||'';$('aiCodexTransport').value=data.codexTransport||'https';}
- const chosen=read('aiProviderChoice');
- $('aiProviderState').textContent=chosen==='codex'?(data.codexInstalled?`Codex runtime: ${data.codexVersion||'installed'}. Connection: ${data.codexTransport==='default'?'Codex default (WebSocket possible)':'HTTPS only'}. Run Test AI Connection to verify sign-in.`:'Codex runtime not detected. Use Install Codex Automatically.'):['openai','anthropic','azure-openai','openai-compatible'].includes(chosen)?`API key: ${data.tokenSaved?'saved':'not saved'}. Run Test AI Connection.`:'Use Test AI Connection to confirm availability.';
- updateExtensionSettingBadges();
- $('aiCodexInstall').classList.toggle('hidden',!!data.codexInstalled||read('aiProviderChoice')!=='codex');$('aiCopilotSdkInstall').classList.toggle('hidden',!!data.copilotSdkInstalled||read('aiProviderChoice')!=='copilot-sdk');
- $('aiProviderToken').closest('.field').classList.toggle('hidden',!['openai','anthropic','azure-openai','openai-compatible'].includes(read('aiProviderChoice')));syncAIProviderFields();
+let aiProviderEditing=false,aiProviderLoaded=false,aiProviderRequest=0,aiProviderBusy=false,ollamaCatalogEndpoint='',ollamaDiscoveryRequest=0;
+const ollamaDefaultEndpoint='http://127.0.0.1:11434';
+const ollamaModelSelect=document.createElement('select');
+ollamaModelSelect.id='aiOllamaModels';ollamaModelSelect.setAttribute('aria-label','Installed Ollama model');ollamaModelSelect.classList.add('hidden');
+$('aiProviderModel').insertAdjacentElement('afterend',ollamaModelSelect);
+function aiProviderForm(){return {provider:read('aiProviderChoice'),model:read('aiProviderModel'),endpoint:read('aiProviderEndpoint'),token:read('aiProviderToken'),codexTransport:read('aiCodexTransport')};}
+function providerFeedback(message='',state=''){
+ $('aiProviderState').textContent=message;
+ $('aiProviderState').className='test-status'+(state?' '+state:'');
+}
+function setProviderBusy(busy){
+ aiProviderBusy=busy;
+ for(const id of ['aiProviderChoice','aiProviderModel','aiProviderEndpoint','aiProviderToken','aiCodexTransport','aiProviderSave','aiProviderTest','aiProviderRefresh','aiOllamaModels'])$(id).disabled=busy;
+}
+function resetProviderResult(message=''){
+ settingsAiTested=false;providerFeedback(message);updateExtensionSettingBadges();
+}
+function clearOllamaCatalog(){
+ ollamaDiscoveryRequest++;ollamaCatalogEndpoint='';
+ ollamaModelSelect.replaceChildren();ollamaModelSelect.classList.add('hidden');$('aiProviderModel').classList.remove('hidden');
 }
 function syncAIProviderFields(){
  const provider=read('aiProviderChoice');
  $('aiCodexTransportField').classList.toggle('hidden',provider!=='codex');
  $('aiProviderEndpointField').classList.toggle('hidden',!['azure-openai','ollama','openai-compatible'].includes(provider));
- $('aiProviderModel').placeholder=provider==='codex'||provider==='copilot-sdk'?'Optional: use the provider default model':'Enter approved model ID';
+ $('aiProviderToken').closest('.field').classList.toggle('hidden',!['openai','anthropic','azure-openai','openai-compatible'].includes(provider));
+ $('aiProviderModel').placeholder=provider==='ollama'?'Detect installed models or enter model ID':provider==='codex'||provider==='copilot-sdk'?'Optional: use the provider default model':'Enter approved model ID';
+ const hasCatalog=provider==='ollama'&&ollamaCatalogEndpoint===read('aiProviderEndpoint')&&ollamaModelSelect.options.length>0;
+ ollamaModelSelect.classList.toggle('hidden',!hasCatalog);$('aiProviderModel').classList.toggle('hidden',hasCatalog);
+ if(hasCatalog)ollamaModelSelect.value=read('aiProviderModel')||'auto';
 }
-$('aiProviderChoice').addEventListener('change',()=>{aiProviderEditing=true;const p=read('aiProviderChoice');$('aiCodexInstall').classList.toggle('hidden',p!=='codex');$('aiCopilotSdkInstall').classList.toggle('hidden',p!=='copilot-sdk');$('aiProviderToken').closest('.field').classList.toggle('hidden',!['openai','anthropic','azure-openai','openai-compatible'].includes(p));syncAIProviderFields();});
-for(const id of ['aiProviderModel','aiProviderEndpoint','aiCodexTransport'])$(id).addEventListener('input',()=>{aiProviderEditing=true;});
-$('aiProviderSave').addEventListener('click',()=>{aiProviderEditing=false;send('saveAiProvider',{provider:read('aiProviderChoice'),model:read('aiProviderModel'),endpoint:read('aiProviderEndpoint'),token:read('aiProviderToken'),codexTransport:read('aiCodexTransport')});$('aiProviderState').textContent='Saving provider…';});
-$('aiProviderTest').addEventListener('click',()=>{$('aiProviderState').textContent='Testing selected saved provider…';send('testAiProvider');});
-$('aiCodexInstall').addEventListener('click',()=>{$('aiProviderState').textContent='Preparing installation request…';send('installCodexRuntime');});
-$('aiCopilotSdkInstall').addEventListener('click',()=>{$('aiProviderState').textContent='Installing Copilot SDK…';send('installCopilotSdk');});
-$('aiProviderRefresh').addEventListener('click',()=>send('getAiProviderState'));
-window.addEventListener('message',event=>{const msg=event.data||{};if(msg.type==='aiProviderState')renderAIProviderState(msg.state);if(msg.type==='aiProviderAction'){$('aiProviderState').textContent=msg.message||'';$('aiProviderState').className=msg.success?'test-status success':'test-status error';if(msg.success){$('aiProviderToken').value='';settingsAiTested=true;}else settingsAiTested=false;updateExtensionSettingBadges();}});
+function detectOllamaModels(){
+ if(read('aiProviderChoice')!=='ollama'||aiProviderBusy)return;
+ if(!read('aiProviderEndpoint'))$('aiProviderEndpoint').value=ollamaDefaultEndpoint;
+ const endpoint=read('aiProviderEndpoint');
+ send('discoverOllamaModels',{endpoint,requestId:++ollamaDiscoveryRequest});
+}
+function renderAIProviderState(data){
+ if(!data)return;
+ if(!aiProviderEditing){
+  const prior=read('aiProviderChoice'),priorEndpoint=read('aiProviderEndpoint');
+  $('aiProviderChoice').value=data.provider||'auto';$('aiProviderModel').value=data.model||'';$('aiProviderEndpoint').value=data.endpoint||(data.provider==='ollama'?ollamaDefaultEndpoint:'');$('aiCodexTransport').value=data.codexTransport||'https';
+  if(prior!==read('aiProviderChoice')||priorEndpoint!==read('aiProviderEndpoint'))clearOllamaCatalog();
+ }
+ const chosen=read('aiProviderChoice');
+ if(!aiProviderBusy&&!aiProviderEditing){
+  const info=chosen==='ollama'?'Ollama (Local) · '+(read('aiProviderModel')||'Auto model')+' · No API key required. Run Test Connection.':chosen==='codex'?(data.codexInstalled?'Codex runtime: '+(data.codexVersion||'installed')+'. Run Test Connection to verify sign-in.':'Codex runtime not detected. Use Install Codex Automatically.'):['openai','anthropic','azure-openai','openai-compatible'].includes(chosen)?'API key: '+(data.tokenSaved?'saved':'not saved')+'. Run Test Connection.':'Use Test Connection to confirm availability.';
+  if(!settingsAiTested)providerFeedback(data.conflicts?.length?'Workspace overrides: '+data.conflicts.join(', ')+'. '+info:info,data.conflicts?.length?'error':'');
+ }
+ $('aiCodexInstall').classList.toggle('hidden',!!data.codexInstalled||chosen!=='codex');$('aiCopilotSdkInstall').classList.toggle('hidden',!!data.copilotSdkInstalled||chosen!=='copilot-sdk');
+ syncAIProviderFields();updateExtensionSettingBadges();
+ if(chosen==='ollama'&&!ollamaCatalogEndpoint&&!aiProviderBusy)detectOllamaModels();
+}
+$('aiProviderChoice').addEventListener('change',()=>{
+ aiProviderEditing=true;aiProviderRequest++;clearOllamaCatalog();const p=read('aiProviderChoice');
+ $('aiProviderModel').value='';$('aiProviderToken').value='';
+ $('aiProviderEndpoint').value=p==='ollama'?ollamaDefaultEndpoint:'';
+ $('aiCodexInstall').classList.toggle('hidden',p!=='codex');$('aiCopilotSdkInstall').classList.toggle('hidden',p!=='copilot-sdk');
+ resetProviderResult('Selected '+p+'. Test Connection saves and tests this selection.');syncAIProviderFields();if(p==='ollama')detectOllamaModels();
+});
+for(const id of ['aiProviderModel','aiProviderEndpoint','aiCodexTransport','aiProviderToken'])$(id).addEventListener('input',()=>{
+ aiProviderEditing=true;aiProviderRequest++;resetProviderResult('Settings changed. Test Connection will save and verify them.');
+ if(id==='aiProviderEndpoint')clearOllamaCatalog();
+});
+$('aiProviderEndpoint').addEventListener('change',()=>detectOllamaModels());
+ollamaModelSelect.addEventListener('change',()=>{
+ $('aiProviderModel').value=ollamaModelSelect.value;aiProviderEditing=true;aiProviderRequest++;resetProviderResult('Selected '+ollamaModelSelect.value+'. Run Test Connection.');
+});
+function submitAIProvider(command){
+ if(aiProviderBusy)return;
+ const selection=aiProviderForm();aiProviderEditing=false;setProviderBusy(true);
+ resetProviderResult(command==='testAiProvider'?'Saving and testing '+selection.provider+'…':'Saving provider…');
+ send(command,{...selection,requestId:++aiProviderRequest});
+}
+$('aiProviderSave').addEventListener('click',()=>submitAIProvider('saveAiProvider'));
+$('aiProviderTest').addEventListener('click',()=>submitAIProvider('testAiProvider'));
+$('aiCodexInstall').addEventListener('click',()=>{providerFeedback('Preparing installation request…');send('installCodexRuntime');});
+$('aiCopilotSdkInstall').addEventListener('click',()=>{providerFeedback('Installing Copilot SDK…');send('installCopilotSdk');});
+$('aiProviderRefresh').addEventListener('click',()=>{
+ if(read('aiProviderChoice')==='ollama'){resetProviderResult('Detecting installed Ollama models…');detectOllamaModels();}
+ else send('getAiProviderState',{requestId:++aiProviderRequest});
+});
+window.addEventListener('message',event=>{
+ const msg=event.data||{};
+ if(msg.type==='ollamaModelCatalog'){
+  if(msg.requestId!==ollamaDiscoveryRequest||read('aiProviderChoice')!=='ollama'||msg.endpoint!==read('aiProviderEndpoint'))return;
+  if(aiProviderBusy)return;
+  if(msg.error){clearOllamaCatalog();resetProviderResult();providerFeedback('Ollama: '+msg.error,'error');return;}
+  const models=Array.isArray(msg.models)?msg.models:[];
+  const previous=read('aiProviderModel');ollamaCatalogEndpoint=msg.endpoint;
+  ollamaModelSelect.replaceChildren();
+  for(const value of ['auto',...models]){const option=document.createElement('option');option.value=value;option.textContent=value==='auto'?'Auto — installed generation model':value;ollamaModelSelect.appendChild(option);}
+  if(previous&&previous!=='auto'&&!models.includes(previous)){const option=document.createElement('option');option.value=previous;option.textContent=previous+' (not detected)';ollamaModelSelect.appendChild(option);}
+  if(!previous||previous==='auto')$('aiProviderModel').value=models.length===1?models[0]:'auto';
+  if(!models.length){clearOllamaCatalog();providerFeedback('Ollama has no installed local generation models. Run ollama pull first.','error');return;}
+  syncAIProviderFields();
+  if(!settingsAiTested)providerFeedback('Ollama detected '+models.length+' installed model(s) · '+read('aiProviderModel')+' · Run Test Connection.');
+  return;
+ }
+ if(msg.requestId!==undefined&&msg.requestId!==aiProviderRequest)return;
+ if(msg.type==='aiProviderState')renderAIProviderState(msg.state);
+ if(msg.type==='aiProviderAction'){
+  if(msg.provider&&msg.provider!==read('aiProviderChoice'))return;
+  if(msg.action==='saveAiProvider'||msg.action==='testAiProvider'){setProviderBusy(false);if(!msg.success)aiProviderEditing=true;}
+  providerFeedback(msg.message||'',msg.success?'success':'error');
+  if(msg.success)$('aiProviderToken').value='';
+  settingsAiTested=!!msg.success&&msg.action==='testAiProvider';updateExtensionSettingBadges();
+  if(msg.success&&read('aiProviderChoice')==='ollama'&&!ollamaCatalogEndpoint)detectOllamaModels();
+ }
+});
 $('catalogAuth').addEventListener('change',()=>$('catalogTokenField').classList.add('hidden'));
 $('catalogForm').addEventListener('submit',event=>{event.preventDefault();$('catalogStatus').textContent='Saving catalog settings…';send('catalogSave',{config:catalogFormConfig(),token:read('catalogToken')});});
 $('catalogTest').addEventListener('click',()=>{$('catalogStatus').textContent='Testing GitHub connection…';send('catalogTest',{config:catalogFormConfig(),token:read('catalogToken')});});

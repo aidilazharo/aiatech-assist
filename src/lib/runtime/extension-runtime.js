@@ -369,7 +369,7 @@ const {OwnershipRegistry}=require('../../ownership');
 const {JiraConfluenceCoordination}=require('../../atlassian-coordination');
 const {OfflineAtlassianOwnership,isConnectivityFailure}=require('../../offline-atlassian-ownership');
 const {modelAvailability,inactive}=require('../../model-status');
-const {resolveAiTarget,sendAiText,selectLatest,modelIdentity,rankModel,modelVendor,modelLabel}=require('../../ai-models');
+const {resolveAiTarget,sendAiText,selectLatest,modelIdentity,rankModel,modelVendor,modelLabel,discoverOllamaModels,OLLAMA_DEFAULT_ENDPOINT}=require('../../ai-models');
 const {checkCodex,installCodex}=require('../../ai-provider-runtime');
 const aiMemory=require('../../../service/ai/memory');
 const workspaceMemory=require('../../workspace-memory');
@@ -1224,11 +1224,56 @@ function scheduleSoftwareUpdates(){
 }
 const aiRuntimeRoot=()=>path.join(context.globalStorageUri.fsPath,'ai-runtimes');
 const aiSecretKey=provider=>provider==='openai-compatible'?'atgvAssist.llmToken':`atgvAssist.aiKey.${provider}`;
+const AI_PROVIDER_KEYS=['rag.provider','rag.model','rag.endpoint','ai.codexTransport','ai.selectedModel'];
+function providerSettingConflicts(conf,desired){
+ return Object.entries(desired).filter(([key,value])=>{
+  const entry=conf.inspect(key);
+  if(!entry)return false;
+  const override=entry.workspaceFolderValue??entry.workspaceValue;
+  return override!==undefined&&override!==value;
+ }).map(([key])=>'atgvAssist.'+key);
+}
 async function aiProviderState(){
  const conf=cfg(),provider=conf.get('rag.provider','auto');
  const key=await context.secrets.get(aiSecretKey(provider));
  const codex=await checkCodex(aiRuntimeRoot());
- return {provider,model:conf.get('rag.model',''),endpoint:conf.get('rag.endpoint',''),codexTransport:conf.get('ai.codexTransport','https'),tokenSaved:!!key,codexInstalled:codex.installed,codexVersion:codex.version||'',codexReason:codex.reason||'',copilotSdkInstalled:await copilotRepairSdk.installed(context.globalStorageUri.fsPath)};
+ const conflicts=providerSettingConflicts(conf,Object.fromEntries(AI_PROVIDER_KEYS.map(k=>[k,conf.inspect(k)?.globalValue??conf.inspect(k)?.defaultValue])));
+ return {provider,model:conf.get('rag.model',''),endpoint:conf.get('rag.endpoint',''),codexTransport:conf.get('ai.codexTransport','https'),conflicts,tokenSaved:!!key,codexInstalled:codex.installed,codexVersion:codex.version||'',codexReason:codex.reason||'',copilotSdkInstalled:await copilotRepairSdk.installed(context.globalStorageUri.fsPath)};
+}
+async function saveAiProviderSelection(msg){
+ const provider=String(msg.provider||'auto');
+ if(!['auto','none','codex','copilot-sdk','openai','anthropic','azure-openai','ollama','openai-compatible'].includes(provider))throw Error('Unsupported AI provider.');
+ let model=String(msg.model||'').trim();
+ const endpoint=String(msg.endpoint||'').trim()||(provider==='ollama'?OLLAMA_DEFAULT_ENDPOINT:'');
+ const token=String(msg.token||'').trim(),codexTransport=String(msg.codexTransport||'https');
+ if(!['https','default'].includes(codexTransport))throw Error('Invalid Codex connection mode.');
+ if(model.length>180||endpoint.length>800||token.length>1000)throw Error('AI provider settings exceed the permitted size.');
+ if(['openai','anthropic','azure-openai'].includes(provider)&&(!model||model==='auto'))throw Error('Enter the approved model or deployment first.');
+ if(provider==='azure-openai'&&!endpoint.startsWith('https://'))throw Error('Azure OpenAI requires an approved HTTPS endpoint.');
+ if(['openai','anthropic','azure-openai','openai-compatible'].includes(provider)&&!token&&!await context.secrets.get(aiSecretKey(provider)))throw Error('Save an API key for this provider first.');
+ if(token&&!['openai','anthropic','azure-openai','openai-compatible'].includes(provider))throw Error('This provider uses its existing sign-in or local service. Do not enter an API key here.');
+ const conf=cfg();
+ const desired={'rag.provider':provider,'rag.model':model,'ai.codexTransport':codexTransport,'ai.selectedModel':''};
+ if(endpoint)desired['rag.endpoint']=endpoint;
+ // Check before any writes. Workspace settings must not silently override the user's selected provider.
+ let conflicts=providerSettingConflicts(conf,desired);
+ if(conflicts.length)throw Error('Conflicting Workspace settings: '+conflicts.join(', ')+'. Remove or align these overrides in VS Code Workspace Settings and retry.');
+ if(provider==='ollama'&&(!model||model==='auto')){
+  const models=await discoverOllamaModels(endpoint);
+  if(!models.length)throw Error('Ollama is running but no local generation models are installed. Run ollama pull first.');
+  if(models.length===1)desired['rag.model']=model=models[0];
+ }
+ conflicts=providerSettingConflicts(conf,desired);
+ if(conflicts.length)throw Error('Conflicting Workspace settings: '+conflicts.join(', ')+'. Remove or align these overrides and retry.');
+ if(token)await context.secrets.store(aiSecretKey(provider),token);
+ // Publish provider last; a test never starts against a partially saved selection.
+ for(const [key,value] of Object.entries(desired).filter(([key])=>key!=='rag.provider'))await conf.update(key,value,vscode.ConfigurationTarget.Global);
+ await conf.update('rag.provider',provider,vscode.ConfigurationTarget.Global);
+ const effective=cfg();
+ const mismatch=Object.entries(desired).filter(([key,value])=>effective.get(key)!==value).map(([key])=>'atgvAssist.'+key);
+ invalidateModelStatus();
+ if(mismatch.length)throw Error('Effective VS Code settings differ from the selected provider: '+mismatch.join(', ')+'. Check Workspace Settings.');
+ return provider;
 }
 const aiDiagnosticProjects=new WeakMap();
 async function activeAiTarget(role=''){
@@ -1339,6 +1384,7 @@ async function postModelChoices(){
  }catch(error){await dashboard?.webview.postMessage({type:'modelChoices',provider,selected,models:[],error:'Could not list models: '+error.message});}
 }
 async function setSelectedModel(choice){
+ if(cfg().get('rag.provider','auto')!=='auto')throw Error('The selected provider is not VS Code Auto. Change it explicitly in AI Provider Settings before choosing a VS Code model.');
  const requested=String(choice||'');
  if(requested.length>500)throw Error('Invalid AI model selection.');
  if(requested){
@@ -15412,33 +15458,32 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       }
       case 'test':requireOnline();await activateIfNeeded(msg.id);await testConnections();await notice('Connection test finished; see ATGV output.');break;
       case 'sync':requireOpened();await activateIfNeeded(msg.id);{const result=await syncAll();await dashboard?.webview.postMessage({type:'knowledgeSyncResult',...result});await notice(result.message);}break;
-      case 'getAiProviderState':await dashboard?.webview.postMessage({type:'aiProviderState',state:await aiProviderState()});break;
+      case 'getAiProviderState':await dashboard?.webview.postMessage({type:'aiProviderState',requestId:msg.requestId,state:await aiProviderState()});break;
+      case 'discoverOllamaModels':{
+        const endpoint=String(msg.endpoint||OLLAMA_DEFAULT_ENDPOINT).trim();
+        if(endpoint.length>800)throw Error('AI provider endpoint exceeds the permitted size.');
+        const models=await discoverOllamaModels(endpoint);
+        await dashboard?.webview.postMessage({type:'ollamaModelCatalog',requestId:msg.requestId,endpoint,models});
+        break;
+      }
       case 'saveAiProvider':{
-        const provider=String(msg.provider||'auto');
-        if(!['auto','none','codex','copilot-sdk','openai','anthropic','azure-openai','ollama','openai-compatible'].includes(provider))throw Error('Unsupported AI provider.');
-        const model=String(msg.model||'').trim(),endpoint=String(msg.endpoint||'').trim(),token=String(msg.token||'').trim(),codexTransport=String(msg.codexTransport||'https');
-        if(!['https','default'].includes(codexTransport))throw Error('Invalid Codex connection mode.');
-        if(model.length>180||endpoint.length>800||token.length>1000)throw Error('AI provider settings exceed the permitted size.');
-        if(['openai','anthropic','azure-openai'].includes(provider)&&(!model||model==='auto'))throw Error('Enter the approved model or deployment first.');
-        if(['azure-openai'].includes(provider)&&!endpoint.startsWith('https://'))throw Error('Azure OpenAI requires an approved HTTPS endpoint.');
-        if(['openai','anthropic','azure-openai','openai-compatible'].includes(provider)&&!token&&!await context.secrets.get(aiSecretKey(provider)))throw Error('Save an API key for this provider first.');
-        if(token&&!['openai','anthropic','azure-openai','openai-compatible'].includes(provider))throw Error('This provider uses its existing sign-in or local service. Do not enter an API key here.');
-        if(token)await context.secrets.store(aiSecretKey(provider),token);
-        await cfg().update('ai.codexTransport',codexTransport,vscode.ConfigurationTarget.Global);
-        await cfg().update('rag.model',model,vscode.ConfigurationTarget.Global);
-        if(endpoint)await cfg().update('rag.endpoint',endpoint,vscode.ConfigurationTarget.Global);
-        await cfg().update('rag.provider',provider,vscode.ConfigurationTarget.Global);
-        await cfg().update('ai.selectedModel','',vscode.ConfigurationTarget.Global);
-        invalidateModelStatus();
-        await dashboard?.webview.postMessage({type:'aiProviderAction',message:'Provider settings saved. Use Test AI Connection before running project AI tasks.',success:true});
-        await dashboard?.webview.postMessage({type:'aiProviderState',state:await aiProviderState()});
+        const provider=await saveAiProviderSelection(msg);
+        await dashboard?.webview.postMessage({type:'aiProviderState',requestId:msg.requestId,state:await aiProviderState()});
+        await dashboard?.webview.postMessage({type:'aiProviderAction',requestId:msg.requestId,provider,action:msg.command,message:'Provider settings saved. Run Test Connection to verify inference.',success:true});
         await refreshDashboard();break;
       }
       case 'testAiProvider':{
+        // Always persist the actual form selection before testing it.
+        const provider=msg.provider===undefined?cfg().get('rag.provider','auto'):await saveAiProviderSelection(msg);
         const target=await activeAiTarget();
-        const result=await aiAnswer(target,'Return the exact word READY.',1200,{diagnostics:false});
-        await dashboard?.webview.postMessage({type:'aiProviderAction',success:true,message:`${target.label} responded: ${result.slice(0,120)}`});
-        break;
+        if(cfg().get('rag.provider','auto')!==provider||(provider!=='auto'&&target.kind!==provider))throw Error('AI provider changed before the connection test. Retry the selected provider.');
+        if(target.kind==='ollama')target.contextWindow=8192;
+        const started=Date.now();
+        const result=await aiAnswer(target,'Return the exact word READY.',1200,{diagnostics:false,...(target.kind==='ollama'?{timeoutMs:600000}:{})});
+        if(result.trim()!=='READY')throw Error(target.label+' returned an unexpected connection-test response.');
+        await dashboard?.webview.postMessage({type:'aiProviderState',requestId:msg.requestId,state:await aiProviderState()});
+        await dashboard?.webview.postMessage({type:'aiProviderAction',requestId:msg.requestId,provider,action:msg.command,success:true,message:target.label+' · Connected · '+(target.kind==='ollama'?'Local service (no API key) · ':'')+((Date.now()-started)/1000).toFixed(1)+'s'});
+        await refreshDashboard();break;
       }
       case 'installCodexRuntime':{
         if(!vscode.workspace.isTrusted)throw Error('Codex runtime installation requires a trusted VS Code workspace.');
@@ -16066,7 +16111,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       return;
     }
     if(String(msg.command||'').startsWith('catalog'))await dashboard?.webview.postMessage({type:'catalogAction',action:msg.command,success:false,message:e.message});
-    if(['getAiProviderState','saveAiProvider','testAiProvider','installCodexRuntime','installCopilotSdk'].includes(msg.command))await dashboard?.webview.postMessage({type:'aiProviderAction',success:false,message:e.message});
+    if(msg.command==='discoverOllamaModels'){await dashboard?.webview.postMessage({type:'ollamaModelCatalog',requestId:msg.requestId,endpoint:msg.endpoint,models:[],error:e.message});return;}
+    if(['getAiProviderState','saveAiProvider','testAiProvider','installCodexRuntime','installCopilotSdk'].includes(msg.command)){await dashboard?.webview.postMessage({type:'aiProviderAction',requestId:msg.requestId,provider:msg.provider,action:msg.command,success:false,message:e.message});report('AI provider settings: '+e.message);return;}
     if(msg.command==='saveDiagram')await dashboard?.webview.postMessage({type:'diagramSaveError',message:e.message});
     if(['designDelete','designOpenMockupBrowser'].includes(msg.command))await dashboard?.webview.postMessage({type:'designActionError',message:e.message});
     if(msg.command.startsWith('delivery'))await dashboard?.webview.postMessage({type:'deliveryOperationError',message:e.message});
