@@ -189,10 +189,10 @@ function brPreviewRoute(brId){
 }
 function brPreviewUrl(base,brId,route){
  const expected=brPreviewRoute(brId);
- if(route!==expected)throw Error('BR preview route is missing or stale. Run Pre-development again.');
+ if(typeof route!=='string'||!/^\/[a-zA-Z0-9][a-zA-Z0-9/_-]*$/.test(route)||route.includes('//')||/\/$/.test(route)||(/^\/br-\d+$/i.test(route)&&route!==expected))throw Error('BR preview route is missing or stale. Run Pre-development again.');
  const url=new URL(base);
  if(!['http:','https:'].includes(url.protocol)||!['127.0.0.1','localhost','[::1]'].includes(url.hostname)||url.username||url.password)throw Error('Unsafe local BR preview URL.');
- url.pathname=expected;url.search='';url.hash='';return url.toString();
+ url.pathname=route;url.search='';url.hash='';return url.toString();
 }
 // A literal route and navigation reference must occur in the reachable
 // frontend source. This is structural evidence, not browser testing.
@@ -214,6 +214,43 @@ function brRouteEvidence(sources,route){
  }
  return {route,registered:routes.length>0,linked:links.length>0,routeFiles:routes,navFiles:links};
 }
+// Select a native route only when its component's import closure contains
+// changed executable source. Never select a generic home or unrelated route.
+function nativePreviewCandidates(sources,edges,changed,prior,expected){
+ const clean=s=>String(s||'').replace(/\/\*[\s\S]*?\*\/|(?:^|\s)\/\/[^\r\n]*/gm,' ');
+ const matches=[];
+ const changedSet=new Set(changed);
+ function touches(start){
+  const seen=new Set(),queue=[start];
+  for(let i=0;i<queue.length;i++){
+   const file=queue[i];if(seen.has(file))continue;seen.add(file);
+   if(changedSet.has(file))return true;
+   for(const e of edges.get(file)||[])if(!seen.has(e.path))queue.push(e.path);
+  }
+  return false;
+ }
+ const pathPattern=/\bpath\s*[:=]\s*(?:\{\s*)?(['"])(\/?[a-zA-Z0-9][a-zA-Z0-9/_-]*)\1/g;
+ for(const file of sources){
+  const code=clean(file.content),found=[...code.matchAll(pathPattern)];
+  for(const [i,m] of found.entries()){
+   const route='/'+m[2].replace(/^\/+/,'');
+   if(/\/$|\/\/|^\/(?:home|signin|login|logout|design-system)(?:\/|$)/i.test(route)||(/^\/br-\d+$/i.test(route)&&route!==expected))continue;
+   const tail=code.slice(m.index+m[0].length,Math.min(found[i+1]?.index??code.length,m.index+1800));
+   const binding=tail.match(/\b(?:element|Component|component|lazy|loadComponent)\s*[:=]/);
+   if(!binding)continue;
+   const part=tail.slice(binding.index);
+   // Bind literal lazy imports or imported component names used in JSX/object routes.
+   const deps=(edges.get(file.path)||[]).filter(e=>part.includes("'"+e.spec+"'")||part.includes('"'+e.spec+'"')||e.names.some(n=>new RegExp('\\b'+n+'\\b').test(part)));
+   if(!deps.some(e=>touches(e.path)))continue;
+   const old=prior.get(file.path);
+   const original=old?String(old.content||''):file.content;
+   const existed=[...clean(original).matchAll(pathPattern)].some(x=>'/'+x[2].replace(/^\/+/,'')===route);
+   const linked=sources.some(s=>new RegExp('\\b(?:to|href)\\s*[:=]\\s*(?:\\{\\s*)?([\\x22\\x27\\x60])'+route+'\\1(?=[\\s,/>}])').test(clean(s.content)));
+   if(existed||linked)matches.push({route,registered:true,linked,existing:existed,routeFiles:[file.path]});
+  }
+ }
+ return [...new Map(matches.map(e=>[e.route,e])).values()];
+}
 async function inspectPreDevelopment(worktree,handoff,{files=[],before=[],frontendRoots=[],check=()=>{},brId=''}={}){
  const fs=require('node:fs/promises'),path=require('node:path'),pipeline=require('./developer-br-pipeline');
  const base=await fs.realpath(worktree),prior=new Map(before.map(row=>[row.relative,row]));
@@ -227,8 +264,9 @@ async function inspectPreDevelopment(worktree,handoff,{files=[],before=[],fronte
   // deferred to Full Development, rather than blocking the local draft.
   return {passed:true,issues:[],designWarnings:[],missingScreens:[],filesChecked:executable.length,warning:'Framework-specific route integration not established by static inspection.'};
  }
- const problems=[],designWarnings=[],missing=[],reachable=new Map(),screenSource=[],routeEvidence=[];
- const previewRoute=brId?brPreviewRoute(brId):'';
+ const problems=[],designWarnings=[],missing=[],reachable=new Map(),screenSource=[],routeEvidence=[],nativeRoutes=[];
+ const expectedRoute=brId?brPreviewRoute(brId):'';
+ let previewRoute='';
  async function read(relative){
   try{if(pipeline.safeRelative(relative)!==relative)return null;}catch{return null;}
   let full=base;
@@ -248,7 +286,7 @@ async function inspectPreDevelopment(worktree,handoff,{files=[],before=[],fronte
   let entry=null;
   for(const name of entryNames){const source=await read(prefix+name);if(source!==null){entry={path:prefix+name,content:source};break;}}
   if(!entry){problems.push('Actual browser entry not found in '+(root||'.')+'; repair the existing frontend, not a parallel application.');continue;}
-  const queue=[entry],attempted=new Set([entry.path]),rootSources=[];
+  const queue=[entry],queued=new Set([entry.path]),resolved=new Map(),edges=new Map(),rootSources=[];
   for(let cursor=0;cursor<queue.length&&cursor<2500;cursor++){
    check();const file=queue[cursor];reachable.set(file.path,file.content);
    rootSources.push({path:file.path.slice(prefix.length),content:file.content});
@@ -259,19 +297,37 @@ async function inspectPreDevelopment(worktree,handoff,{files=[],before=[],fronte
     if(!target.startsWith(prefix+'src/')||target.includes('/../'))continue;
     const bare=target.replace(/\.[cm]?[jt]sx?$/,'');
     for(const candidate of [...new Set([target,...ext.map(x=>bare+x),...ext.map(x=>target+'/index'+x)])]){
-     if(attempted.has(candidate))continue;attempted.add(candidate);
-     const content=await read(candidate);if(content!==null){queue.push({path:candidate,content});break;}
+     if(!resolved.has(candidate))resolved.set(candidate,await read(candidate));
+     const content=resolved.get(candidate);
+     if(content===null)continue;
+     if(!queued.has(candidate)){queued.add(candidate);queue.push({path:candidate,content});}
+     const prefixText=code.slice(Math.max(0,m.index-500),m.index);
+     const declaration=prefixText.match(/\bimport\s+([^;]*?)\s*$/);
+     const names=declaration?[...declaration[1].matchAll(/\b([A-Z][A-Za-z0-9_$]*)\b/g)].map(x=>x[1]).filter(n=>/^[A-Za-z][A-Za-z0-9]*$/.test(n)):[];
+     const list=edges.get(file.path)||[];list.push({path:candidate,spec,names});edges.set(file.path,list);
+     break;
     }
    }
   }
   if(queue.length>2500)problems.push('Frontend import graph exceeded the bounded source integration limit.');
-  if(previewRoute)routeEvidence.push(brRouteEvidence(rootSources,previewRoute));
+  if(expectedRoute){
+   routeEvidence.push(brRouteEvidence(rootSources,expectedRoute));
+   nativeRoutes.push(...nativePreviewCandidates(rootSources.map(f=>({...f,path:prefix+f.path})),edges,executable.map(f=>f.path),prior,expectedRoute));
+  }
   const approved=await require('./developer-approved-ui').inspect(path.join(base,root),handoff,rootSources);
   designWarnings.push(...approved.issues);
  }
  const frontendChanges=executable.filter(file=>frontendRoots.some(root=>file.path.startsWith((root?root+'/':'')+'src/')));
- if((previewRoute||frontendChanges.length)&&!frontendChanges.some(file=>reachable.has(file.path)))problems.push('BR frontend changes are not connected to the actual running application. Register the feature in its existing routes and navigation; do not return a disconnected module.');
- if(previewRoute&&!routeEvidence.some(e=>e.registered&&e.linked))problems.push('Missing BR preview entry '+previewRoute+'. Register a real route with its BR component and add a visible navigation link to the same path in the existing permission-aware application shell. Do not redirect to the generic home or reuse an unrelated page.');
+ if((expectedRoute||frontendChanges.length)&&(!frontendChanges.length||frontendChanges.some(file=>!reachable.has(file.path))))problems.push('BR frontend changes are not connected to the actual running application. Import and use the generated feature in its actual existing page, form or route; do not return a disconnected module.');
+ if(expectedRoute){
+  const unique=[...new Map(nativeRoutes.map(e=>[e.route,e])).values()];
+  const exact=unique.find(e=>e.route===expectedRoute&&e.linked);
+  const native=unique.filter(e=>e.route!==expectedRoute);
+  if(exact)previewRoute=exact.route;
+  else if(native.length===1)previewRoute=native[0].route;
+  else problems.push(native.length?'Multiple affected native routes: '+native.map(e=>e.route).join(', ')+'. Supply a single unambiguous integrated preview entry for the BR.':'No integrated BR preview route found. Connect the changed source to an existing feature route or register a real new feature route with appropriate navigation. Do not create an unrelated page or redirect to home.');
+  routeEvidence.push(...unique);
+ }
  for(const name of names)if(!screenRepresented(name,screenSource)){missing.push(name);designWarnings.push('Approved reference screen/state "'+name.slice(0,100)+'" was not identified by static label inspection. It may be implemented as a component state; review in Full Development.');}
  return {passed:!problems.length,skipped:false,issues:problems,designWarnings,missingScreens:missing,filesChecked:reachable.size,changedFiles:executable.map(file=>file.path),previewRoute,routeEvidence};
 }
@@ -383,4 +439,4 @@ async function recoverySource(worktree,name,{scan,git=require('./developer-br-pi
  return content;
 }
 
-module.exports={brPreviewRoute,brPreviewUrl,brRouteEvidence,inspectPreDevelopment,PREDEVELOPMENT_IMPLEMENTATION_RULE,resolvePreviewHandoff,fallbackPrompt,publicationIdentity,assertPublicationIdentity,recoverySource,MANIFEST_SCHEMA,PLAN_SCHEMA,manifestMode,recoverSourceManifest,allowed,requireAllowed,requireApprovedHandoff,draftPrompt,inspectRealPreview,status,manifestFeedback,MANIFEST_CONTRACT,frontendTargets,mergeCandidate,isFrontendFile,frontendRepairPrompt,complementaryPrompt};
+module.exports={nativePreviewCandidates,brPreviewRoute,brPreviewUrl,brRouteEvidence,inspectPreDevelopment,PREDEVELOPMENT_IMPLEMENTATION_RULE,resolvePreviewHandoff,fallbackPrompt,publicationIdentity,assertPublicationIdentity,recoverySource,MANIFEST_SCHEMA,PLAN_SCHEMA,manifestMode,recoverSourceManifest,allowed,requireAllowed,requireApprovedHandoff,draftPrompt,inspectRealPreview,status,manifestFeedback,MANIFEST_CONTRACT,frontendTargets,mergeCandidate,isFrontendFile,frontendRepairPrompt,complementaryPrompt};

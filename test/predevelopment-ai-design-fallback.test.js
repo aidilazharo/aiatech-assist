@@ -51,3 +51,22 @@ test('Pre-development prompt includes linked design as reference, not a fidelity
  const prompt=draft.fallbackPrompt({brId:'BR-026',revision:1,brText:'Create product records',stackId:'custom',source:{files:['src/App.tsx']},approvedDesignHandoff:[{screens:[{name:'Product List — Empty State'}]}]});
  assert.match(prompt,/Product List — Empty State/);assert.match(prompt,/advisory/);assert.match(prompt,/share one routed component/);
 });
+
+test('existing feature route accepts integrated validation without adding a BR menu',async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-native-feature-'));
+ try{
+  const helper={path:'src/features/products/validation.ts',content:'export const valid=(x)=>Boolean(x)'};
+  const files=[
+   {path:'src/main.tsx',content:"import {routes} from './routes'; console.log(routes);"},
+   {path:'src/routes.tsx',content:"export const routes=[{path:'products',lazy:()=>import('./features/products/ProductPage')}]"},
+   {path:'src/features/products/ProductPage.tsx',content:"import {valid} from './validation'; export function ProductPage(){return <button disabled={!valid('x')}>Save</button>}"},
+   helper
+  ];
+  for(const file of files){const full=path.join(root,file.path);await fs.mkdir(path.dirname(full),{recursive:true});await fs.writeFile(full,file.content);}
+  const result=await draft.inspectPreDevelopment(root,[],{files:[helper],frontendRoots:[''],brId:'BR-028'});
+  assert.equal(result.passed,true,result.issues.join('; '));assert.equal(result.previewRoute,'/products');
+  await fs.writeFile(path.join(root,'src/features/products/ProductPage.tsx'),'export function ProductPage(){return <button>Save</button>}');
+  const detached=await draft.inspectPreDevelopment(root,[],{files:[helper],frontendRoots:[''],brId:'BR-028'});
+  assert.equal(detached.passed,false);assert.match(detached.issues.join('; '),/not connected/);
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});

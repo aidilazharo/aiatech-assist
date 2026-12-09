@@ -34,7 +34,7 @@ test('pre-development requires BR source integration before server launch withou
  const flow=host.slice(host.indexOf('async function runDeveloperDraftPreview('),host.indexOf('async function runDeveloperBrAutomation('));
  assert.match(flow,/review=await draft\.inspectPreDevelopment\(run\.worktree,handoff,\{files:manifest\.files,before,frontendRoots,check,brId\}\)/);
  assert.match(flow,/if\(!review\.passed\|\|review\.skipped\)throw Error/);
- assert.match(flow,/const previewIdentity=atgvJobHash\(\{[^}]*design:designSource\.fingerprint,[^}]*preDevelopmentIntegrationVersion:preDevelopment\?7:undefined\}\)/);
+ assert.match(flow,/const previewIdentity=atgvJobHash\(\{[^}]*design:designSource\.fingerprint,[^}]*preDevelopmentIntegrationVersion:preDevelopment\?8:undefined\}\)/);
  assert.match(flow,/PREDEVELOPMENT_IMPLEMENTATION_RULE/);
  assert.ok(flow.indexOf('review=await draft.inspectPreDevelopment')<flow.lastIndexOf('await launchUntestedDraftServer'));
  assert.match(flow,/Pre-development design review warning \(not a gate\)/);
@@ -43,7 +43,7 @@ test('pre-development requires BR source integration before server launch withou
 
 test('Pre-development opens the selected BR route for automatic and manual preview, not a generic home',()=>{
  const flow=host.slice(host.indexOf('async function runDeveloperDraftPreview('),host.indexOf('async function runDeveloperBrAutomation('));
- assert.match(flow,/BR PREVIEW ROUTE \(MANDATORY\)/);
+ assert.match(flow,/BR PREVIEW ROUTE: Classify/);
  assert.match(flow,/run\.brPreviewRoute=review\.previewRoute/);
  assert.match(flow,/brPreviewRoute:run\.brPreviewRoute/);
  assert.match(host,/run\.previewUrl=draft\.brPreviewUrl\(proof\.url,run\.brId,run\.brPreviewRoute\)/);
