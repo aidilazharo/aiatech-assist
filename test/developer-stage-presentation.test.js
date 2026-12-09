@@ -29,3 +29,19 @@ test('webview and host use checkpoint routing and full-development annotation po
  assert.match(rt,/stagePolicy\.DRAFT_GUIDE/);assert.match(rt,/\.FULL_GUIDE/);
  assert.match(rt,/presentation\.hideDraftMarkers\(before,brId\)/);
 });
+
+test('legacy subtitle is upgraded without changing normal heading and hidden for Full Development',()=>{
+ const source='<h1>Products</h1><p className="hint">BR-026 · Local pre-development draft</p>';
+ const red=p.upgradeLegacySubtitle(source,'BR-026','Create product records');
+ assert.match(red,/Products/);
+ assert.match(red,/data-atgv-br-preview="BR-026"/);
+ assert.match(red,/#dc2626/);
+ assert.match(red,/BR-026 · Create product records/);
+ assert.doesNotMatch(red,/Local pre-development draft/);
+ for(const input of [red,source]){
+  const final=p.hideDraftMarkers(input,'BR-026');
+  assert.match(final,/Products/);
+  assert.doesNotMatch(final,/Local pre-development draft|Create product records/);
+  assert.match(final,/data-atgv-br-reference="BR-026"/);
+ }
+});

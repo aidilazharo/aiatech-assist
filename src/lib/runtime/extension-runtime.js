@@ -7757,6 +7757,26 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
     await new Promise(resolve=>setTimeout(resolve,160));check();
    }
   }
+  // Reused draft source may predate the new BR label format. Upgrade only the
+  // exact historical subtitle in the selected BR's generated files.
+  if(initial&&String(br.title||br.name||'').trim()){
+   const labels=[];
+   for(const file of [...new Set(run.files||[])]){
+    if(!/\.(?:jsx|tsx|html)$/i.test(file)||developerTdd.isTestPath(file))continue;
+    const before=await require('../../developer-diagnostic-report').safeRead(run.worktree,file);
+    if(before===null)continue;
+    const after=stagePolicy.upgradeLegacySubtitle(before,brId,br.title||br.name,{html:/\.html$/i.test(file)});
+    if(after!==before)labels.push({path:file,content:after});
+   }
+   if(labels.length){
+    require('../../design-source-policy').guardVisualFiles(labels,designSource);
+    await developerBR.writeGenerated(run.worktree,labels);
+    run.checkpoint=await developerTdd.captureCheckpoint(run.worktree,run.files);
+    const savedLabelCheckpoint=context.workspaceState.get(previewCheckpointKey);
+    if(savedLabelCheckpoint?.identity===previewIdentity)await context.workspaceState.update(previewCheckpointKey,{...savedLabelCheckpoint,checkpoint:run.checkpoint});
+    await progress('code','Updated existing draft BR subtitle to small red BR number and title.');
+   }
+  }
   // Only prepare dependencies; never execute test or production build scripts.
   await progress('local','Preparing dependencies and local runtime (no tests or production build).',{files:run.files,worktree:run.worktree,branch:run.branch});
   if(!(preDevelopment&&approvedCustomMock(project)))await developerBR.attachDependencies(run.worktree,repoRoot,{onProgress:message=>progress('local',message)});check();
@@ -7858,7 +7878,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  const run={projectId,brId,revision:br.approvedRevision,approvalSha:approval.sha,abort,worktree:'',files:[],evidence:[],previewUrl:'',branch:'',status:'running',checksPassed:false};
  developerBrRun=run;
  const runTrace=workflowTrace('developerFullWorkflow',{projectId,brId});void runTrace('start','started');
- const progress=async(stage,message,extra={})=>{if(activeProject?.id!==projectId)throw Error('Active project changed during generation.');await runTrace(String(stage),'progress',{detail:startupDiagnostics.safe(message).slice(0,500),itemCount:Array.isArray(extra.files)?extra.files.length:undefined});await dashboard?.webview.postMessage({type:'developerBrProgress',projectId,brId,stage,message,...extra});};
+ const progress=async(stage,message,extra={})=>{if(activeProject?.id!==projectId)throw Error('Active project changed during generation.');await runTrace(String(stage),'progress',{detail:startupDiagnostics.safe(message).slice(0,500),itemCount:Array.isArray(extra.files)?extra.files.length:undefined});await dashboard?.webview.postMessage({type:'developerBrProgress',projectId,brId,stage,message,previewOnly:false,initial:false,preDevelopment:false,...extra});};
  const check=()=>{if(abort.signal.aborted)throw Error('Stopped by user. Generated worktree is retained for review.');if(activeProject?.id!==projectId)throw Error('Active project changed; stopped to protect project isolation.');};
  const checkpointRecovery=require('../../developer-checkpoint-recovery');
  const requestDeveloperAI=(...args)=>checkpointRecovery.withCooldown(()=>aiAnswer(...args),{signal:abort.signal,check,onCooldown:event=>progress('analyze',event.reason+' · waiting 60 seconds before automatic resume (retry '+event.retry+'/2). Completed checkpoints retained.')});
@@ -8626,6 +8646,28 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
     }
    }
    if(!completed)throw Error('Final approved UI/UX implementation did not pass after three attempts. A mockup or scaffold cannot be delivered as the finished application. Last failure: '+feedback.slice(0,700));
+  }
+  // Preserve BR traceability in source, not the final rendered application.
+  // Clean explicit markers and exact legacy subtitles before final verification,
+  // including resumed runs and BRs whose criteria were already implemented.
+  {
+   const presentation=require('../../developer-stage-presentation'),changes=[];
+   for(const file of [...new Set([...(record.codeFiles||[]),...(run.files||[]),...Object.keys(record.checkpoint?.files||{})])]){
+    if(!/\.(?:jsx|tsx|html)$/i.test(file)||developerTdd.isTestPath(file))continue;
+    check();
+    const before=await require('../../developer-diagnostic-report').safeRead(run.worktree,file);
+    if(before===null)continue;
+    const after=presentation.hideDraftMarkers(before,brId);
+    if(after!==before)changes.push({path:file,content:after});
+   }
+   if(changes.length){
+    require('../../design-source-policy').guardVisualFiles(changes,designSource);
+    await developerBR.writeGenerated(run.worktree,changes);
+    record.codeFiles=[...new Set([...record.codeFiles,...changes.map(x=>x.path)])];
+    await developerTdd.assertLockedTests(lockedTests);
+    await capture();await save('tests');
+    await progress('code','Final application draft-only BR annotations hidden in source; verifying normal functionality.');
+   }
   }
   await progress('tests','TDD completed. Running final unit-test regression and production build…',{evidence:run.evidence});
   const checked=await developerBR.runChecks(run.worktree,repoRoot,progress,check);

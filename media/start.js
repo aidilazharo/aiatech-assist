@@ -4867,7 +4867,7 @@ $('developerBrStart').addEventListener('click',()=>{
  }
  const action=developerNextStage();
  const fullReady=developerBrPreviewOnly&&developerBrInitial&&developerBrInitialReady&&developerBrPreviewVerified;
- const fromInitial=action==='full'&&(fullReady||developerBrSavedStage==='full');
+ const fromInitial=action==='full'&&fullReady; // host also restores valid saved Initial checkpoints
  const rerun=developerBrPreAttempted&&action==='pre';
  resetDeveloperBr('analyze');developerBrSavedStage=action==='full'?'full':action==='initial'?'initial':'';developerBrBusy=true;developerBrStage='analyze';
  if(action==='full'){
@@ -4959,9 +4959,11 @@ ${row.message||''}`).join('\n\n')||info.lastError||'No repair attempts recorded.
   else if(msg.epicJiraKey&&!developerBrJiraCriterion)setCurrentDeveloperJira({epicJiraKey:msg.epicJiraKey});
   if(Number.isInteger(msg.cycleTotal)&&msg.cycleTotal>0){developerBrCycleIndex=Number(msg.cycleIndex)||0;developerBrCycleTotal=msg.cycleTotal;}
   if(msg.previewOnly===true)developerBrPreviewOnly=true;
+  else if(msg.previewOnly===false){developerBrPreviewOnly=false;developerBrSavedStage='full';}
   if(msg.preDevelopment===true){developerBrPreMode=true;developerBrPreAttempted=true;}
   else if(msg.preDevelopment===false)developerBrPreMode=false;
   if(msg.initial===true)developerBrInitial=true;
+  else if(msg.initial===false){developerBrInitial=false;developerBrInitialReady=false;}
   if(msg.stage==='initial-ready'||msg.stage==='complete'&&msg.initial===true)developerBrInitialReady=true;
   if(msg.stage==='partial'){developerBrPreviewVerified=false;developerBrDraftReady=false;}
   if(msg.stage==='complete'&&msg.initial===true&&msg.previewOnly===true&&msg.previewUrl){
