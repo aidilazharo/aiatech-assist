@@ -7400,6 +7400,14 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
  const approval=require('../../architect-stack-approval').requireDeveloperApproval(project);
  const register=await currentPublishedRoleRegister(projectId);
  const br=developerBR.approvedBr(register,brId),publication=draft.publicationIdentity(register,brId);
+ // A stale webview must not regenerate an already completed draft stage.
+ const stagePolicy=require('../../developer-stage-presentation');
+ const stageScope={projectId,brId,revision:br.approvedRevision,approvalSha:approval.sha};
+ const savedStage=context.workspaceState.get('developer.initial.'+projectId+'.'+brId);
+ const stageRecord=await developerTdd.loadRecord(context.globalStorageUri.fsPath,projectId,brId);
+ const nextStage=stagePolicy.nextStage({scope:stageScope,saved:savedStage,record:stageRecord});
+ if(initial&&nextStage==='full')return runDeveloperBrAutomation(brId,{fromInitial:!!savedStage?.initial&&!savedStage?.preDevelopment});
+ if(preDevelopment&&nextStage==='initial')return runDeveloperDraftPreview(brId,{initial:true,preDevelopment:false,rerun:false});
  const config=effectiveConfig(activeProject);
  // Preserve the same Jira whole-BR assignment gate as normal development.
  const token=await getAtlassianToken(activeProject);
@@ -7607,10 +7615,10 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
    const focused=!preDevelopment&&!fallback&&attempt>0&&focusNext&&rejectedFiles.length>0&&frontendRoots.length>0&&frontendTargets.entryFiles.length>0;
    const contextSource=initialScan?.context||currentSource.previews;
    if(focused)await progress('code',pendingComplement?'Retrying complementary API/persistence implementation from the preserved frontend candidate.':'Targeted frontend repair: '+frontendTargets.entryFiles.join(', '));
-   const prompt=((preDevelopment||fallback)?draft.fallbackPrompt({brId,revision:br.approvedRevision,brText:brWorkflow.asMarkdown(br),stackId:project.techStackId,source:currentSource,designSystemGuide,retryLog:designFailure,rejectedFiles,frontendRoots,approvedDesignHandoff:handoff}):focused?draft.frontendRepairPrompt({brId,brText:brWorkflow.asMarkdown(br),handoff,targets:frontendTargets,context:contextSource,candidate:rejectedFiles,feedback:designFailure,designSystemGuide}):draft.draftPrompt({brId,revision:br.approvedRevision,brText:brWorkflow.asMarkdown(br),stackId:project.techStackId,source:currentSource,approvedDesignHandoff:handoff,designSystemGuide,retryLog:designFailure,rejectedFiles,frontendRoots})+'\n'+designSource.guide+nativeDesignGuide+prototypeSourceGuide+'\nFINAL SOURCE OUTPUT CONTRACT: '+draft.MANIFEST_CONTRACT)+(initialScan?'\nPROJECT SOURCE ANALYSIS (BR-targeted AI summaries and local candidate paths; not exhaustive AI review): '+JSON.stringify(initialScan.findings)+'\nFULL EXISTING FILES AVAILABLE FOR UPDATE: '+JSON.stringify(initialScan.context)+'\nModify only existing files supplied in full, or add new files when required. Preserve all unrelated project code.':'')+(approvedUiFiles.length&&!preDevelopment?sharedUi.guidance(handoff):'')+(preDevelopment?draft.PREDEVELOPMENT_IMPLEMENTATION_RULE+'\nBR PREVIEW ROUTE (MANDATORY): '+draft.brPreviewRoute(brId)+'. Register this exact path in the actual router, bound to the selected BR feature, with a visible sidebar/navigation link labelled '+brId+' and the BR feature name. Use existing authentication, permissions, layout and localization conventions; do not weaken access controls. For nested React Router routes use a root-relative path or its equivalent relative segment under a pathless protected layout. Implement all selected BR functionality; never create a placeholder or redirect to the existing home page.':'');
+   const prompt=((preDevelopment||fallback)?draft.fallbackPrompt({brId,revision:br.approvedRevision,brText:brWorkflow.asMarkdown(br),stackId:project.techStackId,source:currentSource,designSystemGuide,retryLog:designFailure,rejectedFiles,frontendRoots,approvedDesignHandoff:handoff}):focused?draft.frontendRepairPrompt({brId,brText:brWorkflow.asMarkdown(br),handoff,targets:frontendTargets,context:contextSource,candidate:rejectedFiles,feedback:designFailure,designSystemGuide}):draft.draftPrompt({brId,revision:br.approvedRevision,brText:brWorkflow.asMarkdown(br),stackId:project.techStackId,source:currentSource,approvedDesignHandoff:handoff,designSystemGuide,retryLog:designFailure,rejectedFiles,frontendRoots})+'\n'+designSource.guide+nativeDesignGuide+prototypeSourceGuide+'\nFINAL SOURCE OUTPUT CONTRACT: '+draft.MANIFEST_CONTRACT)+(initialScan?'\nPROJECT SOURCE ANALYSIS (BR-targeted AI summaries and local candidate paths; not exhaustive AI review): '+JSON.stringify(initialScan.findings)+'\nFULL EXISTING FILES AVAILABLE FOR UPDATE: '+JSON.stringify(initialScan.context)+'\nModify only existing files supplied in full, or add new files when required. Preserve all unrelated project code.':'')+(approvedUiFiles.length&&!preDevelopment?sharedUi.guidance(handoff):'')+(preDevelopment?draft.PREDEVELOPMENT_IMPLEMENTATION_RULE+'\nBR PREVIEW ROUTE (MANDATORY): '+draft.brPreviewRoute(brId)+'. Register this exact path in the actual router, bound to the selected BR feature, with a visible sidebar/navigation link labelled with the normal BR feature name and separate small red '+brId+' badge. Use existing authentication, permissions, layout and localization conventions; do not weaken access controls. For nested React Router routes use a root-relative path or its equivalent relative segment under a pathless protected layout. Implement all selected BR functionality; never create a placeholder or redirect to the existing home page.':'');
    let raw='',manifest,hasComplement=!focused||candidateHasComplement;
    try{
-    raw=focused&&pendingComplement?JSON.stringify({summary:'Preserved guarded frontend candidate',files:rejectedFiles}):await requestDeveloperAI(attemptModel,prompt,850000,{...recoveryOptions,json:true,signal:abort.signal,diagnosticRole:'software-developer',diagnostics:true});check();
+    raw=focused&&pendingComplement?JSON.stringify({summary:'Preserved guarded frontend candidate',files:rejectedFiles}):await requestDeveloperAI(attemptModel,prompt+'\n'+stagePolicy.DRAFT_GUIDE+' Exact selected BR: '+brId+' · '+String(br.title||br.name||''),850000,{...recoveryOptions,json:true,signal:abort.signal,diagnosticRole:'software-developer',diagnostics:true});check();
     manifest=developerTdd.guardManifest(raw,{kind:'code'});
     if(focused){
      if(!pendingComplement&&manifest.files.some(file=>!draft.isFrontendFile(file,frontendRoots)))throw Error('Focused frontend repair must return actual frontend source files only.');
@@ -7832,8 +7840,11 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  // stale or absent, create a NEW isolated worktree and retain historic evidence;
  // never overwrite the failed checkpoint or quietly consider it verified.
  const startFreshFromStaleRecord=hasFailedRecord&&!resumeRequested&&!restartFresh;
- const initialDraft=fromInitial&&!resumeRequested?context.workspaceState.get('developer.initial.'+projectId+'.'+brId):null;
- if(fromInitial&&!resumeRequested&&(!initialDraft?.initial||initialDraft.status!=='untested-preview'||initialDraft.revision!==br.approvedRevision||initialDraft.approvalSha!==approval.sha||(initialDraft.originalBaseSha||initialDraft.baseSha)!==nextBaseSha||initialDraft.repositorySource?.sha!==repositoryReference.sha))throw Error('Initial development is absent, not runtime-verified or stale. Recreate it for the current BR and repository.');
+ const savedInitial=context.workspaceState.get('developer.initial.'+projectId+'.'+brId);
+ const completedInitial=!!(savedInitial?.initial&&!savedInitial.preDevelopment&&savedInitial.status==='untested-preview'&&savedInitial.checkpoint&&savedInitial.projectId===projectId&&savedInitial.brId===brId&&savedInitial.revision===br.approvedRevision&&savedInitial.approvalSha===approval.sha);
+ // Restore completed Initial Development even if the webview lost its flags.
+ const initialDraft=!resumeRequested&&!restartFresh&&completedInitial?savedInitial:null;
+ if(fromInitial&&!resumeRequested&&!restartFresh&&!hasFailedRecord&&(!initialDraft?.initial||initialDraft.status!=='untested-preview'||initialDraft.revision!==br.approvedRevision||initialDraft.approvalSha!==approval.sha||(initialDraft.originalBaseSha||initialDraft.baseSha)!==nextBaseSha||initialDraft.repositorySource?.sha!==repositoryReference.sha))throw Error('Initial development is absent, not runtime-verified or stale. Recreate it for the current BR and repository.');
  if(initialDraft){
   await sandbox.assertOutput(aiRoot(),initialDraft.worktree,repoRoot,approval);
   if(initialDraft.baseSha!==nextBaseSha||initialDraft.branch)throw Error('Initial output baseline changed.');
@@ -7949,7 +7960,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   const modelRecovery=require('../../developer-model-recovery');
   const recoverDeveloperManifest=async(prompt,maxChars,{kind,allowEmpty=false,phase,criterion,offset=0,maxAttempts=3}={})=>{
    const result=await modelRecovery.run({primary:target,vscodeApi:vscode,prompt,signal:abort.signal,check,offset,maxAttempts,
-    request:async (model,text)=>{aiDiagnosticProjects.set(model,projectId);return requestDeveloperAI(model,text,maxChars,{json:true,signal:abort.signal,diagnosticRole:'software-developer'});},
+    request:async (model,text)=>{aiDiagnosticProjects.set(model,projectId);return requestDeveloperAI(model,text+'\n'+require('../../developer-stage-presentation').FULL_GUIDE,maxChars,{json:true,signal:abort.signal,diagnosticRole:'software-developer'});},
     validate:raw=>developerTdd.guardManifest(raw,{kind,allowEmpty}),
     onAttempt:async event=>{
      check();
@@ -7976,6 +7987,24 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   // Migrate only exact catalog demo tests BEFORE requiring baseline success.
   // Locked RED recovery never repeats migrations or test command repair.
   if(!resuming){
+   // Strip only explicit, BR-scoped preview spans from checkpointed draft source.
+   // Older untagged annotations are addressed by the Full Development AI prompts.
+   if(initialDraft){
+    const presentation=require('../../developer-stage-presentation'),changes=[];
+    for(const file of Object.keys(initialDraft.checkpoint.files||{})){
+     if(!/\.(?:jsx|tsx|html)$/i.test(file)||developerTdd.isTestPath(file))continue;
+     const before=await require('../../developer-diagnostic-report').safeRead(run.worktree,file);
+     if(before===null)continue;
+     const after=presentation.hideDraftMarkers(before,brId);
+     if(after!==before)changes.push({path:file,content:after});
+    }
+    if(changes.length){
+     require('../../design-source-policy').guardVisualFiles(changes,designSource);
+     await developerBR.writeGenerated(run.worktree,changes);
+     record.codeFiles=[...new Set([...record.codeFiles,...changes.map(x=>x.path)])];
+     await progress('plan','Removed draft-only visible BR badges; retained BR references in source metadata.');
+    }
+   }
    const starter=require('../../developer-starter-test-migration');
    await progress('plan','Plan Development: preparing verified starter-test migration and test discovery before baseline execution…');
    const migrationOptions={worktree:run.worktree,approvedRepository:repoRoot,storageRoot:recoveryBase,projectId,brId,brText,stackId:project.techStackId};
@@ -12152,7 +12181,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const events=(record?.repairHistory||[]).slice(-25).map(item=>({at:item.at,phase:item.phase,outcome:item.outcome,category:item.category,criterion:item.criterion,attempt:item.attempt,model:item.model,message:item.message}));
         const baselineBlocked=!!(validRevision&&record?.preflightCheckpoint===true&&record.setupComplete!==true&&!failed&&/TDD baseline tests failed before generating RED tests/.test(String(record.lastError||'')));
         const baselineSummary=baselineBlocked?require('../../developer-diagnostic-report').redact(String(record.lastError||'')).slice(0,1000):'';
-        await dashboard?.webview.postMessage({type:'developerBrRecoveryInfo',projectId,brId,value:{baselineBlocked,baselineSummary,available:!!failed&&validRevision&&!!record?.checkpoint,criterion:failed?.id||record?.lastFailedCriterion||'',jiraKey:recoveryJiraKeys.has(failed?.jiraKey)?failed.jiraKey:'',epicJiraKey:recoveryEpic,retryCount:Number(record?.retryCount)||0,issueStats:developerTdd.summarizeIssueLedger(Array.isArray(record?.issueLedger)?record.issueLedger:developerTdd.mergeIssueLedger([],record?.repairHistory)),model:record?.model||'',modelHistory:(record?.modelHistory||[]).slice(-15),canRestart:!!failed,events,lastError:String(record?.lastError||'').slice(0,1600),requiresNewRevision:!!failed&&!validRevision}});
+        const nextDevelopmentStage=require('../../developer-stage-presentation').nextStage({scope:{projectId,brId,revision:br?.approvedRevision,approvalSha:project.techStackPrepared?.sha},saved:context.workspaceState.get('developer.initial.'+projectId+'.'+brId),record});
+        await dashboard?.webview.postMessage({type:'developerBrRecoveryInfo',projectId,brId,value:{nextDevelopmentStage,baselineBlocked,baselineSummary,available:!!failed&&validRevision&&!!record?.checkpoint,criterion:failed?.id||record?.lastFailedCriterion||'',jiraKey:recoveryJiraKeys.has(failed?.jiraKey)?failed.jiraKey:'',epicJiraKey:recoveryEpic,retryCount:Number(record?.retryCount)||0,issueStats:developerTdd.summarizeIssueLedger(Array.isArray(record?.issueLedger)?record.issueLedger:developerTdd.mergeIssueLedger([],record?.repairHistory)),model:record?.model||'',modelHistory:(record?.modelHistory||[]).slice(-15),canRestart:!!failed,events,lastError:String(record?.lastError||'').slice(0,1600),requiresNewRevision:!!failed&&!validRevision}});
         break;
       }
       case 'developerBrPreviewDraft':{const outcome=await runDeveloperDraftPreview(String(msg.brId||''),{initial:msg.initial===true||msg.preDevelopment===true,preDevelopment:msg.preDevelopment===true,rerun:msg.rerun===true});if(outcome?.error)atgvJobError=outcome.error;break;}
@@ -12324,6 +12354,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const attempted=context.workspaceState.get('developer.preAttempt.'+activeProject.id+'.'+selectedBr);
         const savedPreview=context.workspaceState.get('developer.initial.'+activeProject.id+'.'+selectedBr);
         const previewVerified=!!(prior?.initial&&prior.checkpoint&&savedPreview?.status==='untested-preview'&&savedPreview.revision===prior.revision&&savedPreview.approvalSha===prior.approvalSha&&savedPreview.worktree===prior.worktree);
+        // The recovery-info lookup supplies the current approved revision.
+        // Do not infer stage completion from a running local server.
         const state=developerGit.localLogs();
         const matching=prior&&prior.projectId===activeProject.id&&prior.brId===String(msg.brId||'');
         const owned=matching&&developerBRServer.insideWorktree(prior.worktree,state.cwd);
