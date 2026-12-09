@@ -8480,6 +8480,9 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    let invalidLockedTest=null;
    const greenFailures=[];
    const greenManifestDigests=new Map();
+   const greenContext=require('../../developer-green-context');
+   let consecutiveEmptyGreen=0,emptyManifestBlocked=false,greenCandidates=0;
+   const priorEmptyGreen=greenContext.isEmptyManifest(record.lastError)||(record.repairHistory||[]).some(item=>item.criterion===criterion.id&&item.category==='manifest'&&greenContext.isEmptyManifest(item.message));
    // A quarantined GREEN candidate can be repaired iteratively without
    // committing broken code. The first snapshot of every touched source file
    // remains the last verified GREEN checkpoint for a full rollback.
@@ -8507,13 +8510,20 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
     // without spending the next test-repair attempt or touching the worktree.
     let result=null;
     let rejectedManifestFeedback='';
+    let focusedGreenSource=null;
     for(let manifestPass=0;manifestPass<3;manifestPass++){
      check();
      const scopedArgs={...promptArgs,rejectedManifestFeedback};
+     const focused=priorEmptyGreen||consecutiveEmptyGreen>0||manifestPass>0||recovering;
      const repairPrompt=recovering?developerTdd.greenRecoveryPrompt(scopedArgs):developerTdd.greenPrompt(scopedArgs);
      const scopeReminder='\nFINAL SCOPE CHECK: Generate ONLY features of the explicitly approved BR and selected acceptance criterion. The stack starter may contain sample tasks, to-do lists or café examples; those are NOT approved capabilities. Do not emit them or emoji. If the BR concerns person names, output only person-name-related changes and preserve protected contracts. Any rejected manifest must be regenerated from the BR, not repeated unchanged.';
      try{
-      const raw=await recoverDeveloperManifest(repairPrompt+developerRoleGuide+(catalogHarness.phases[recovering?'repair':'green']||'')+scopeReminder,850000,{kind:'code',phase:recovering?'repair':'green',criterion:criterion.id,offset:attempt+manifestPass,maxAttempts:1});check();
+      if(focused&&!focusedGreenSource){
+       focusedGreenSource=await greenContext.sourceContext({worktree:run.worktree,criterion,brId,source:codeSource,lockedTestSources:cycleTests,git:developerBR.runGit,readSource:require('../../developer-preview-mode').recoverySource,isTestPath:developerTdd.isTestPath,check});
+      }
+      const request=focused?greenContext.compactPrompt({...scopedArgs,source:focusedGreenSource,attempt:attempt+manifestPass,designRule:require('../../design-source-policy').RULE,designGuide:designSource.guide})+scopeReminder:repairPrompt+developerRoleGuide+(catalogHarness.phases[recovering?'repair':'green']||'')+scopeReminder+'\n'+greenContext.CONTRACT;
+      if(focused)await progress(recovering?'repair':'green',`GREEN recovery: focused ${criterion.id} request; ${focusedGreenSource.previews.length} complete production files, ${focusedGreenSource.imports.length} direct test imports; locked RED unchanged.`,cycleExtra);
+      const raw=await recoverDeveloperManifest(request,850000,{kind:'code',phase:recovering?'repair':'green',criterion:criterion.id,offset:attempt+manifestPass,maxAttempts:1,focused});check();
       const candidate=developerTdd.guardManifest(raw,{kind:'code'});
       await assertDeveloperDesignSource(projectId,aiRoot(),designSource,repositoryReference);
       require('../../design-source-policy').guardVisualFiles(candidate.files,designSource);
@@ -8521,17 +8531,20 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
       if(emojiFiles.length)throw Error('Generated source contains emoji in '+emojiFiles.join(', ')+'. Use plain UI labels and BR-grounded person-name data instead.');
       const unrelatedGreenFixtures=developerTdd.unrelatedPersonFixturePaths(candidate.files,brText);
       if(unrelatedGreenFixtures.length)throw Error('Generated source contains examples not grounded in the approved person-name BR: '+unrelatedGreenFixtures.map(row=>row.path+': '+row.reasons.join(', ')).join('; '));
-      result=candidate;
+      result=candidate;consecutiveEmptyGreen=0;greenCandidates++;
       break;
      }catch(error){
       check();if(modelRecovery.terminal(error,abort.signal))throw error;
       rejectedManifestFeedback=`AI code manifest rejected: ${String(error.message||error).slice(0,1000)}`;
       await track(recovering?'repair':'green','failed',criterion.id,attempt+1,rejectedManifestFeedback,'manifest');
+      consecutiveEmptyGreen=greenContext.isEmptyManifest(error.message)?consecutiveEmptyGreen+1:0;
+      if(consecutiveEmptyGreen>=4){emptyManifestBlocked=true;await progress('repair','GREEN generation blocked: four consecutive empty manifests. No additional unchanged requests; last verified checkpoint preserved.',cycleExtra);break;}
       await progress(recovering?'repair':'green',`TDD ${cycleLabel}: ${rejectedManifestFeedback.slice(0,245)}; ${manifestPass<2?'regenerating from approved BR':'manifest corrections exhausted'} (${manifestPass+1}/3 scope checks, GREEN attempt ${attempt+1}/${developerTdd.GREEN_MAX_ATTEMPTS})`,cycleExtra);
      }
     }
     if(!result){
      greenFailures.push(rejectedManifestFeedback);
+     if(emptyManifestBlocked)break;
      continue;
     }
     // No-op/repeated identical AI candidates cannot repair a real route.
@@ -8669,10 +8682,10 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    }
    if(!greenPassed){
     criterion.status='needs-attention';record.status='needs-attention';record.lastFailedCriterion=criterion.id;record.lastError=greenFailures.at(-1)||'';
-    record.notes.push(`TDD ${cycleLabel}: exhausted ${developerTdd.GREEN_MAX_ATTEMPTS} guarded AI implementation and repair candidates. No failing source accepted.`);
+    record.notes.push(`TDD ${cycleLabel}: ${greenCandidates} valid code manifests received (not a test-pass claim). No failing source accepted.${emptyManifestBlocked?' Stopped repeated empty manifests before further redundant requests.':''}`);
     await track('repair','blocked',criterion.id,developerTdd.GREEN_MAX_ATTEMPTS,developerTdd.summarizeGreenFailure(record.lastError,1200),'needs-attention');
-    await save('green');
-    const blocked=new Error(`TDD ${cycleLabel} needs attention after ${developerTdd.GREEN_IMPLEMENTATION_ATTEMPTS} GREEN + ${developerTdd.GREEN_RECOVERY_ATTEMPTS} automatic repair attempts with a quarantined implementation checkpoint. Last passing source and locked tests are preserved. Last test failure: ${developerTdd.summarizeGreenFailure(greenFailures.at(-1)||'Unknown test failure',750)}`);
+    await capture();await save('green');
+    const blocked=new Error(`TDD ${cycleLabel} needs attention. ${emptyManifestBlocked?'AI GREEN generation returned repeated empty manifests; no further unchanged requests.':`GREEN/repair budget exhausted (${greenCandidates} valid manifests received).`} Last passing source and locked tests are preserved; resume Full Development at ${criterion.id}. Last failure: ${developerTdd.summarizeGreenFailure(greenFailures.at(-1)||'Unknown failure',750)}`);
     blocked.code='TDD_REPAIR_BLOCKED';throw blocked;
    }
    newFeatures++;criterion.status='green-verified';record.steps.green=true;await capture();await save('refactor');check();
