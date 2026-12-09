@@ -13,7 +13,7 @@ function completed(criterion){return ['complete','already-implemented'].includes
 function developmentPolicy(target,mode='auto'){
  const local=target?.kind==='ollama';
  const fast=mode==='fast'||(mode!=='standard'&&local);
- return {mode:fast?'fast':'standard',local,attempts:fast?2:6,sourceBudget:local?16000:56000,sourceFiles:local?5:22,testBudget:local?12000:42000,testFiles:local?5:24};
+ return {mode:fast?'fast':'standard',local,attempts:fast?2:6,sourceBudget:local?16000:56000,sourceFiles:local?5:22,testBudget:local?6000:42000,testFiles:local?3:24};
 }
 // The discovery probe for other runners proves selection, not behavior.
 // Only a real structured passing assertion for EVERY requested test allows
@@ -52,6 +52,11 @@ function implementationPrompt(args){
 }
 function acceptancePrompt({brId,criterion,brText,source,discovery,feedback,policy}){
  const local=policy?.local===true;
+ if(local){
+  const engine=require('./ollama-local-development');
+  const base=['Generate one NEW executable behavioral acceptance test for the selected criterion. Never edit existing tests or production/config, skip tests, or fake behavior. Use actual source and existing test conventions.','BR '+brId+' / '+JSON.stringify({id:criterion?.id,description:criterion?.description,acceptance:criterion?.acceptance}),'Approved BR excerpt: '+relevantRequirements(brText,criterion,1800),'Approved runner: '+JSON.stringify(discovery).slice(0,1800),'Prior feedback: '+String(feedback||'').slice(-800),'Return JSON {summary,files:[{path,content}]} with complete runnable test source.'].join('\n');
+  return engine.fit(base,(source?.previews||[]).map(row=>'Complete source '+row.path+':\n'+row.content));
+ }
  return [
  'Generate new behavioral acceptance tests AFTER inspecting the implemented application. Test the selected approved criterion, not an invented feature. The tests may pass immediately. Never force failure, change existing tests, skip, mark todo, mock away the behavior under test, or change production source/configuration.',
  'BR '+brId+' / '+JSON.stringify(criterion),

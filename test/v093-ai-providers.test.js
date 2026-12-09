@@ -218,3 +218,34 @@ test('Fast policy retains the final full regression and protected tests',()=>{
  assert.match(host,/ATGV_FINAL_REGRESSION_FAILED/);
  assert.match(host,/await developerTdd\.assertLockedTests/);
 });
+
+test('final Ollama wire budget rejects oversized inputs before network calls',async()=>{
+ const target={kind:'ollama',modelId:'qwen3.5:4b',endpoint:'http://127.0.0.1:11434',localDevelopment:true};
+ let called=false;
+ await assert.rejects(sendAiText({target,prompt:'x'.repeat(105212),request:async()=>{called=true;return {message:{content:'READY'}}}}),e=>e.code==='ATGV_AI_LOCAL_BUDGET');
+ assert.equal(called,false);
+ await sendAiText({target,prompt:'short',request:async(url,opts)=>{assert.equal(opts.data.options.num_ctx,8192);assert.equal(opts.data.options.num_predict,4096);return {message:{content:'READY'}}}});
+});
+test('local file planner uses bounded complete-file stages and no writes',async()=>{
+ const engine=require('../src/ollama-local-development');
+ const args={brId:'BR-001',criterion:{id:'AC-02',description:'Store product'},source:{files:['a.ts','b.ts'],previews:[{path:'a.ts',content:'const a=1;'},{path:'b.ts',content:'const b=1;'}]},designGuide:'x'.repeat(100000)};
+ const calls=[];
+ const raw=await engine.generate({args,requirements:()=>'',rankFiles:n=>n.map(name=>({name,test:false})),isTestPath:()=>false,planSchema:{name:'plan'},manifestSchema:{name:'manifest'},guard:raw=>JSON.parse(raw),readOriginal:async p=>p==='a.ts'?'const a=1;':'const b=1;',request:async(prompt,schema)=>{
+  calls.push(prompt);assert.ok(prompt.length<=engine.PROMPT_LIMIT);
+  if(schema.name==='plan')return JSON.stringify({summary:'Implement backend and frontend',paths:['a.ts','b.ts']});
+  const p=prompt.includes('EXACT TARGET: a.ts')?'a.ts':'b.ts';
+  return JSON.stringify({summary:'changed',files:[{path:p,content:'const changed=2;'}]});
+ }});
+ assert.equal(calls.length,3);assert.deepEqual(JSON.parse(raw).files.map(f=>f.path),['a.ts','b.ts']);assert.match(calls[1],/FULL ORIGINAL SOURCE/);
+ assert.throws(()=>engine.fit('x'.repeat(16001),[]),e=>e.code==='ATGV_AI_LOCAL_BUDGET');
+});
+test('Ollama streaming preserves complete response and rejects incomplete output',async()=>{
+ const {streamChat,networkCode}=require('../src/ollama-local-development');
+ const enc=new TextEncoder();
+ const response=chunks=>({ok:true,body:new ReadableStream({start(c){for(const s of chunks)c.enqueue(enc.encode(s));c.close();}})});
+ const events=[];
+ const result=await streamChat('http://localhost:11434/api/chat',{data:{},timeoutMs:1000,maxChars:100,onProgress:e=>events.push(e),fetchImpl:async()=>response(['{"message":{"content":"RE','ADY"},"done":false}\n','{"done":true,"eval_count":2}\n'])});
+ assert.equal(result.message.content,'READY');assert.equal(events.at(-1).done,true);
+ await assert.rejects(streamChat('http://localhost:11434/api/chat',{data:{},timeoutMs:1000,maxChars:100,fetchImpl:async()=>response(['{"message":{"content":"partial"}}\n'])}),/ended before completion/);
+ assert.equal(networkCode({cause:{cause:{code:'UND_ERR_HEADERS_TIMEOUT'}}}),'UND_ERR_HEADERS_TIMEOUT');
+});

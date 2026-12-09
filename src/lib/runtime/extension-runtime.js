@@ -1315,7 +1315,8 @@ const aiAnswer=async(target,prompt,maxChars,options={})=>{
  const root=projectId&&registry?path.dirname(registry.fileFor(projectId)):null;
  const finished=beginAiActivity();
  try{
-  if(diagnostics&&root){
+  const lightweight=target?.kind==='ollama'&&target.localDevelopment;
+  if(diagnostics&&root&&!lightweight){
    let evidence='';
    try{
     const storage=context.globalStorageUri.fsPath;
@@ -1331,8 +1332,8 @@ const aiAnswer=async(target,prompt,maxChars,options={})=>{
    if(evidence)prompt=String(prompt)+'\n\n'+evidence;
   }
   const studied=roleStudyContexts.get(projectId+':'+diagnosticRole);
-  if(studied?.epoch===activationEpoch&&studied.result.projectId===projectId){requestOptions.signal?.throwIfAborted();prompt=String(prompt)+'\n\n'+studied.result.context;}
-  if(diagnosticRole!=='shared'&&roleExpertProfiles.roleProfile(diagnosticRole,projectRole)){
+  if(!lightweight&&studied?.epoch===activationEpoch&&studied.result.projectId===projectId){requestOptions.signal?.throwIfAborted();prompt=String(prompt)+'\n\n'+studied.result.context;}
+  if(!lightweight&&diagnosticRole!=='shared'&&roleExpertProfiles.roleProfile(diagnosticRole,projectRole)){
    const persona=roleExpertProfiles.expertPersona(diagnosticRole,projectRole);
    if(!String(prompt).includes(persona))prompt=persona+'\n\n'+String(prompt);
    const workspace=getWorkspace()?.uri.fsPath;
@@ -8046,9 +8047,15 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   const save=async(phase)=>{record.phase=phase;await developerTdd.saveRecord(context.globalStorageUri.fsPath,record);await projectArtifactHub.persistDeveloperRecord(registry,projectId,record);};
   const capture=async()=>{const snapshot=await developerBR.snapshotSource(run.worktree);const names=[...new Set([...snapshot.files.filter(name=>/\.(?:js|jsx|ts|tsx|mjs|cjs|json|html|css|sql|py|go|java|cs|php|rb|vue|svelte)$/i.test(name)&&!/lock(?:file)?\.(?:json|yaml|yml)$/i.test(name)),...record.testFiles,...record.codeFiles])];record.checkpoint=await developerTdd.captureCheckpoint(run.worktree,names);};
   const modelRecovery=require('../../developer-model-recovery');
+  const localEngine=require('../../ollama-local-development');
+  const localRequest=async(prompt,schema,maxChars,phase,criterion)=>{
+   check();aiDiagnosticProjects.set(target,projectId);
+   await progress(phase,'Ollama request · '+prompt.length+' chars · '+localEngine.CONTEXT+' context tokens',{criterionId:criterion});
+   return requestDeveloperAI(target,prompt,maxChars,{json:true,outputSchema:schema,signal:abort.signal,diagnostics:false,diagnosticRole:'software-developer',timeoutMs:600000,onAiProgress:async event=>{check();await progress(phase,'Ollama '+(event.done?'response complete':'generating')+' · '+event.chars+' chars'+(event.generatedTokens?' · '+event.generatedTokens+' output tokens':''),{criterionId:criterion});}});
+  };
   const recoverDeveloperManifest=async(prompt,maxChars,{kind,allowEmpty=false,phase,criterion,offset=0,maxAttempts=3,focused=false}={})=>{
    const result=await modelRecovery.run({primary:target,vscodeApi:vscode,prompt,signal:abort.signal,check,offset,maxAttempts,
-    request:async (model,text)=>{aiDiagnosticProjects.set(model,projectId);return requestDeveloperAI(model,text+'\n'+(kind==='test'?require('../../developer-red-context').CONTRACT:require('../../developer-stage-presentation').FULL_GUIDE),maxChars,{json:true,signal:abort.signal,diagnosticRole:'software-developer',...(model.kind==='ollama'?{outputSchema:require('../../developer-preview-mode').MANIFEST_SCHEMA,timeoutMs:600000}:{}),...(focused?{diagnostics:false}: {})});},
+    request:async (model,text)=>{aiDiagnosticProjects.set(model,projectId);if(model.kind==='ollama')return localRequest(text,require('../../developer-preview-mode').MANIFEST_SCHEMA,Math.min(maxChars,20000),phase,criterion);return requestDeveloperAI(model,text+'\n'+(kind==='test'?require('../../developer-red-context').CONTRACT:require('../../developer-stage-presentation').FULL_GUIDE),maxChars,{json:true,signal:abort.signal,diagnosticRole:'software-developer',...(focused?{diagnostics:false}: {})});},
     validate:raw=>developerTdd.guardManifest(raw,{kind,allowEmpty}),
     onAttempt:async event=>{
      check();
@@ -8277,8 +8284,13 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
      let candidate;
      try{
       const routeTrace=developerTdd.httpContractEvidence(cycleTests,source).summary;
-      const prompt=brDriven.implementationPrompt({brId,revision:br.approvedRevision,stackId:project.techStackId,criterion,brText,source,lockedTestSources:cycleTests,approvedDesignHandoff,feedback:feedback+'\n'+routeTrace,designRule:require('../../design-source-policy').RULE,designGuide:designSource.guide,policy:developmentPolicy});
-      const raw=await recoverDeveloperManifest(prompt,developmentPolicy.local?48000:850000,{kind:'code',allowEmpty:true,phase:attempt?'repair':'green',criterion:criterion.id,offset:attempt,maxAttempts:1,focused:true});
+      const args={brId,revision:br.approvedRevision,stackId:project.techStackId,criterion,brText,source,lockedTestSources:cycleTests,approvedDesignHandoff,feedback:feedback+'\n'+routeTrace,designRule:require('../../design-source-policy').RULE,designGuide:designSource.guide,policy:developmentPolicy};
+      const phase=attempt?'repair':'green';
+      let raw;
+      if(developmentPolicy.local){
+       const schema=require('../../developer-preview-mode');
+       raw=await localEngine.generate({args,request:(prompt,format,max)=>localRequest(prompt,format,max,phase,criterion.id),readOriginal:name=>schema.recoverySource(run.worktree,name),guard:developerTdd.guardManifest,requirements:brDriven.relevantRequirements,rankFiles:redContext.rankFiles,isTestPath:developerTdd.isTestPath,planSchema:schema.PLAN_SCHEMA,manifestSchema:schema.MANIFEST_SCHEMA,check,onProgress:message=>progress(phase,message,cycleExtra)});
+      }else raw=await recoverDeveloperManifest(brDriven.implementationPrompt(args),850000,{kind:'code',allowEmpty:true,phase,criterion:criterion.id,offset:attempt,maxAttempts:1,focused:true});
       candidate=developerTdd.guardManifest(raw,{kind:'code',allowEmpty:true});check();
       await assertDeveloperDesignSource(projectId,aiRoot(),designSource,repositoryReference);
       require('../../design-source-policy').guardVisualFiles(candidate.files,designSource);
@@ -8562,7 +8574,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    }}
  }catch(error){
   await runTrace('failure',abort.signal.aborted?'cancelled':'failed',workflowError(error));
-  const attention=!abort.signal.aborted&&['TDD_REPAIR_BLOCKED','ATGV_BASELINE_FAILED','ATGV_CHECKPOINT_CHANGED','ATGV_AI_PROVIDER_REQUEST','ATGV_FINAL_REGRESSION_FAILED'].includes(error?.code);
+  const attention=!abort.signal.aborted&&['TDD_REPAIR_BLOCKED','ATGV_BASELINE_FAILED','ATGV_CHECKPOINT_CHANGED','ATGV_AI_PROVIDER_REQUEST','ATGV_AI_LOCAL_BUDGET','ATGV_FINAL_REGRESSION_FAILED'].includes(error?.code);
   run.status=abort.signal.aborted?'stopped':attention?'needs-attention':'failed';run.failureMessage=String(error.message||error).slice(0,2200);run.updatedAt=new Date().toISOString();developerBrLast={...run,abort:null};
   if(record){
    if(run.visualRegression)record.visualRegression=run.visualRegression;

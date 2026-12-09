@@ -157,12 +157,12 @@ async function sendAiTextOnce(options={}){
   finally{lease.release(failure);}
  }
 }
-async function sendAiTextDirect({ vscodeApi, target, prompt, system = '', maxChars = 60000, json = false, outputSchema, request = requestJson, signal, timeoutMs = target?.kind === 'ollama' ? 600000 : 25000 } = {}) {
+async function sendAiTextDirect({ vscodeApi, target, prompt, system = '', maxChars = 60000, json = false, outputSchema, request = requestJson, signal, onAiProgress, timeoutMs = target?.kind === 'ollama' ? 600000 : 25000 } = {}) {
     if (!target)
         throw Error('An AI model must be selected first.');
     if (signal?.aborted)
         throw Object.assign(new Error('AI request stopped.'), { name: 'AbortError' });
-    const decisions=memoryForPrompt(prompt);
+    const decisions=target.kind==='ollama'&&target.localDevelopment?'':memoryForPrompt(prompt);
     if(decisions)prompt=String(prompt)+'\n\n'+decisions;
     if(outputSchema)prompt=String(prompt)+'\n\nFINAL RESPONSE SCHEMA (output one JSON object only; no markdown): '+JSON.stringify(outputSchema.schema);
     let text = '';
@@ -221,18 +221,20 @@ async function sendAiTextDirect({ vscodeApi, target, prompt, system = '', maxCha
             // Use an explicit bounded context for developer tasks; avoid silently
             // squeezing a larger prompt into 8K. Other roles retain existing behavior.
             const inputChars=messages.reduce((n,m)=>n+String(m.content||'').length,0)+JSON.stringify(outputSchema?.schema||'').length;
-            const localContext=target.localDevelopment?Math.min(32768,Math.max(8192,Math.ceil((inputChars/3+4096)/4096)*4096)):target.contextWindow;
-            const data={model:target.modelId,stream:false,keep_alive:'30m',options:{temperature:0.1,...(localContext?{num_ctx:localContext}:{})},...(outputSchema?{format:outputSchema.schema}:json?{format:'json'}:{}),messages};
+            const local=require('./ollama-local-development');
+            if(target.localDevelopment)local.assertBudget(messages,outputSchema?.schema);
+            const localContext=target.localDevelopment?local.CONTEXT:target.contextWindow;
+            const data={model:target.modelId,stream:false,keep_alive:'30m',options:{temperature:0.1,...(localContext?{num_ctx:localContext}:{}),...(target.localDevelopment?{num_predict:local.OUTPUT}:{})},...(outputSchema?{format:outputSchema.schema}:json?{format:'json'}:{}),messages};
             if(target.localDevelopment&&/^qwen3(?:[.:\-]|$)/i.test(target.modelId||''))data.think=false;
             let result;
-            try{result=await request(endpoint,{method:'POST',data,signal,timeoutMs});}
+            try{result=target.localDevelopment&&request===requestJson?await local.streamChat(endpoint,{data,signal,timeoutMs,maxChars,onProgress:onAiProgress}):await request(endpoint,{method:'POST',data,signal,timeoutMs});}
             catch(error){
                 if(signal?.aborted)throw error;
                 const status=Number(error?.status||error?.statusCode)||0;
-                const code=String(error?.cause?.code||error?.code||'');
+                const code=local.networkCode(error);
                 const message=String(error?.message||'');
-                const reason=error?.name==='TimeoutError'||/timeout|timed out/i.test(message)?'request timed out':/memory|allocat/i.test(message)?'insufficient model memory or allocation failed':/context length|context window|too many tokens/i.test(message)?'context capacity exceeded':/model.*not found/i.test(message)?'model not found':/ECONNREFUSED|ENOTFOUND|ECONNRESET|UND_ERR_SOCKET|EPIPE/i.test(code)?'local connection failure ('+code+')':status?'HTTP '+status:'local request failed';
-                const wrapped=Error('Ollama '+reason+' · model '+target.modelId+' · timeout '+timeoutMs+'ms · input '+inputChars+' chars',{cause:error});wrapped.code='ATGV_AI_PROVIDER_REQUEST';wrapped.status=status;throw wrapped;
+                const reason=error?.name==='TimeoutError'||/timeout|timed out/i.test(message)?'request timed out':/memory|allocat/i.test(message)?'insufficient model memory or allocation failed':/context length|context window|too many tokens/i.test(message)?'context capacity exceeded':/model.*not found/i.test(message)?'model not found':code?'local connection failure ('+code+')':status?'HTTP '+status:/stream ended before completion/i.test(message)?'stream disconnected before completion':/invalid Ollama stream/i.test(message)?'invalid stream response':/allowed size/i.test(message)?'response size limit':error?.name==='TypeError'?'network or fetch failure':'local request failed';
+                const wrapped=Error('Ollama '+reason+' · model '+target.modelId+' · timeout '+timeoutMs+'ms · input '+inputChars+' chars'+(status?' · HTTP '+status:'')+(code?' · '+code:''),{cause:error});wrapped.code='ATGV_AI_PROVIDER_REQUEST';wrapped.status=status;throw wrapped;
             }
             if(result.done_reason==='length')throw Error('AI provider reached its output token limit.');
             text = String(result.message?.content || '');
