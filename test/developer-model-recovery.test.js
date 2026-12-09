@@ -38,3 +38,18 @@ test('outer retry offset rotates models without expanding the existing attempt b
  const controller=new AbortController();controller.abort();
  await assert.rejects(recovery.run({...f,prompt:'test',signal:controller.signal,request:async()=>{throw Error('must not execute');}}),{name:'AbortError'});
 });
+
+test('single-model retries report no rotation and record only safe response metadata',async()=>{
+ const f=fixture(),events=[],calls=[];
+ f.vscodeApi.lm.selectChatModels=async()=>[f.primary.model];
+ await assert.rejects(recovery.run({...f,prompt:'test',offset:1,maxAttempts:1,request:async t=>{calls.push(t);return '{"summary":"private response","files":[]}';},validate:raw=>tdd.guardManifest(raw,{kind:'test'}),onAttempt:async e=>events.push(e)}),{code:'AI_MODEL_RECOVERY_EXHAUSTED'});
+ assert.equal(calls[0].allowModelFallback,false);
+ assert.match(events[0].reason,/no model change/);
+ assert.equal(events[1].fileCount,0);assert.ok(events[1].responseChars>0);
+ assert.doesNotMatch(JSON.stringify(events),/private response/);
+});
+test('explicit recovery model cannot be silently reselected by downstream scheduler',async()=>{
+ const f=fixture();f.primary.allowModelFallback=true;
+ await recovery.run({...f,prompt:'test',maxAttempts:1,request:async t=>{assert.equal(t.allowModelFallback,false);return valid;}});
+ assert.equal(f.primary.allowModelFallback,true);
+});

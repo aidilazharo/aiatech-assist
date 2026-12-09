@@ -7998,14 +7998,14 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   const save=async(phase)=>{record.phase=phase;await developerTdd.saveRecord(context.globalStorageUri.fsPath,record);await projectArtifactHub.persistDeveloperRecord(registry,projectId,record);};
   const capture=async()=>{const snapshot=await developerBR.snapshotSource(run.worktree);const names=[...new Set([...snapshot.files.filter(name=>/\.(?:js|jsx|ts|tsx|mjs|cjs|json|html|css|sql|py|go|java|cs|php|rb|vue|svelte)$/i.test(name)&&!/lock(?:file)?\.(?:json|yaml|yml)$/i.test(name)),...record.testFiles,...record.codeFiles])];record.checkpoint=await developerTdd.captureCheckpoint(run.worktree,names);};
   const modelRecovery=require('../../developer-model-recovery');
-  const recoverDeveloperManifest=async(prompt,maxChars,{kind,allowEmpty=false,phase,criterion,offset=0,maxAttempts=3}={})=>{
+  const recoverDeveloperManifest=async(prompt,maxChars,{kind,allowEmpty=false,phase,criterion,offset=0,maxAttempts=3,focused=false}={})=>{
    const result=await modelRecovery.run({primary:target,vscodeApi:vscode,prompt,signal:abort.signal,check,offset,maxAttempts,
-    request:async (model,text)=>{aiDiagnosticProjects.set(model,projectId);return requestDeveloperAI(model,text+'\n'+require('../../developer-stage-presentation').FULL_GUIDE,maxChars,{json:true,signal:abort.signal,diagnosticRole:'software-developer'});},
+    request:async (model,text)=>{aiDiagnosticProjects.set(model,projectId);return requestDeveloperAI(model,text+'\n'+(kind==='test'?require('../../developer-red-context').CONTRACT:require('../../developer-stage-presentation').FULL_GUIDE),maxChars,{json:true,signal:abort.signal,diagnosticRole:'software-developer',...(focused?{diagnostics:false}: {})});},
     validate:raw=>developerTdd.guardManifest(raw,{kind,allowEmpty}),
     onAttempt:async event=>{
      check();
-     const detail=phase+' '+criterion+' · '+event.model+' · '+event.reason;
-     record.modelHistory=[...(record.modelHistory||[]),{at:new Date().toISOString(),runId:record.runId,model:event.model,reason:detail,status:event.status}].slice(-80);
+     const detail=phase+' '+criterion+' · '+event.model+' · model ID: '+event.modelId+' · eligible models: '+event.eligibleModels+' · '+event.reason+(event.responseChars!==undefined?' · response chars: '+event.responseChars+' · manifest files: '+(event.fileCount??'unknown'):'');
+     record.modelHistory=[...(record.modelHistory||[]),{at:new Date().toISOString(),runId:record.runId,model:event.model,modelId:event.modelId,eligibleModels:event.eligibleModels,responseChars:event.responseChars,fileCount:event.fileCount,reason:detail,status:event.status}].slice(-80);
      record.model=event.model;
      await projectDiagnosticArtifacts.appendDiagnostic(path.dirname(registry.fileFor(projectId)),projectId,'software-developer',{stage:phase,action:'model-manifest-'+event.attempt,status:event.status,key:brId,details:detail}).catch(()=>{});
      await progress(phase,'AI '+event.status+' · '+detail,{criterionId:criterion});
@@ -8301,7 +8301,9 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    if(!resuming||cycleIndex!==failedCriterionIndex){await capture();await save('red');}
    const resumeRefactor=resuming&&criterion.status==='green-verified';
    if(!resumeRefactor){
-   const cycleSource=await developerBR.snapshotSource(run.worktree);
+   const redContext=require('../../developer-red-context');
+   const cycleSource=await redContext.context({worktree:run.worktree,criterion,brId,source:await developerBR.snapshotSource(run.worktree),git:developerBR.runGit,readSource:require('../../developer-preview-mode').recoverySource,isTestPath:developerTdd.isTestPath,check});
+   await progress('red','RED source context: '+cycleSource.focusedPaths.length+' complete relevant source/test files; '+cycleSource.files.length+' protected existing paths.',cycleExtra);
    let redManifest=null,redCollisions=[],redRetryFeedback=redHarnessFeedback.get(cycleIndex)||'',verifiedRed=null,cycleTests=null,cycleRedBefore=null;
    let implemented=false;
    const resumeThisCriterion=resuming&&((cycleIndex===failedCriterionIndex&&!currentRedContractRebaselined&&criterion.status!=='regenerating-red'&&criterion.testFiles?.length)||(cycleIndex===preservedLaterIndex&&deferredLockedPaths.length));
@@ -8317,7 +8319,11 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
     if(resumeThisCriterion)break; 
     check();
     try{
-    const redRaw=await recoverDeveloperManifest(developerTdd.testsOnlyPrompt({brText,brId,revision:br.approvedRevision,stackId:project.techStackId,source:cycleSource,criterion,discovery,approvedDesignHandoff,developmentEvidence,collisions:redCollisions,attempt:redAttempt+(redHarnessRegenerations.get(cycleIndex)||0),retryFeedback:redRetryFeedback})+developerRoleGuide+(catalogHarness.phases.red||''),260000,{kind:'test',phase:'red',criterion:criterion.id,offset:redAttempt,maxAttempts:1});check();
+    const focused=redAttempt>0||Boolean(resuming&&criterion.status==='regenerating-red');
+    const feedback=redRetryFeedback||String(record.lastError||'').slice(0,800);
+    const redPrompt=focused?redContext.compactPrompt({brId,revision:br.approvedRevision,criterion,brText,source:cycleSource,discovery:developerTdd.discoveryInstructions(discovery),approvedDesignHandoff,feedback,attempt:redAttempt}):developerTdd.testsOnlyPrompt({brText,brId,revision:br.approvedRevision,stackId:project.techStackId,source:cycleSource,criterion,discovery,approvedDesignHandoff,developmentEvidence,collisions:redCollisions,attempt:redAttempt+(redHarnessRegenerations.get(cycleIndex)||0),retryFeedback:redRetryFeedback})+developerRoleGuide+(catalogHarness.phases.red||'');
+    if(focused)await progress('red','RED recovery: focused one-file acceptance-test request; previous failure context retained.',cycleExtra);
+    const redRaw=await recoverDeveloperManifest(redPrompt,260000,{kind:'test',phase:'red',criterion:criterion.id,offset:redAttempt,maxAttempts:1,focused});check();
     redManifest=developerTdd.guardManifest(redRaw,{kind:'test'});
     }catch(error){
      check();if(error.code!=='AI_MODEL_RECOVERY_EXHAUSTED')throw error;
@@ -8396,6 +8402,12 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
      continue;
     }
     const beforeRed=await developerTdd.snapshotBeforeChanges(run.worktree,redManifest.files);
+    if(beforeRed.some(row=>row.exists)){
+     redCollisions=beforeRed.filter(row=>row.exists).map(row=>row.relative);
+     redRetryFeedback='Protected existing files (including ignored paths): '+redCollisions.join(', ')+'. Create a NEW test file only.';
+     await progress('red','RED candidate would overwrite existing files; rejected before writing.',cycleExtra);
+     continue;
+    }
     try{
      const written=await developerBR.writeGenerated(run.worktree,redManifest.files);
      check();

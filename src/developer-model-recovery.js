@@ -7,6 +7,12 @@ function terminal(error,signal){
  const code=Number(error?.status||error?.statusCode)||0;
  return signal?.aborted||error?.name==='AbortError'||[401,403,429].includes(code)||/authentication failed|not logged in|sign.in required|forbidden|permission denied|access was refused|quota|usage limit|rate limit/i.test(String(error?.message||''));
 }
+function identity(target){return String(target?.kind==='vscode'?models.modelIdentity(target.model):target?.modelId||target?.name||target?.kind||'unknown').slice(0,500);}
+function responseStats(raw){
+ if(typeof raw!=='string')return {responseChars:0,fileCount:null};
+ let fileCount=null;try{const value=JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,''));if(Array.isArray(value?.files))fileCount=value.files.length;}catch{}
+ return {responseChars:raw.length,fileCount};
+}
 function shape(raw){
  if(typeof raw!=='string'||!raw.trim())return 'empty response';
  try{
@@ -48,23 +54,29 @@ async function run({primary,vscodeApi,prompt,request,validate,signal,check=()=>{
  let last,feedback='';
  for(let i=0;i<limit;i++){
   check();signal?.throwIfAborted();
-  const target=targets[(Math.max(0,Number(offset)||0)+i)%targets.length];
+  const index=Math.max(0,Number(offset)||0)+i;
+  const selected=targets[index%targets.length];
+  // Prevent the downstream automatic scheduler from silently reselecting the
+  // original model after this recovery layer has explicitly selected a candidate.
+  const target=selected?.kind==='vscode'?{...selected,allowModelFallback:false}:selected;
+  const modelId=identity(target),previous=index>0?identity(targets[(index-1)%targets.length]):null;
+  const rotation=previous&&previous!==modelId?'Different authorized model selected':'Retrying selected model (no model change)';
   const attempt=i+1;let raw;
-  await onAttempt({attempt,model:label(target),status:'retrying',reason:i?'Retry with previous sanitized diagnostic':offset?'Rotated model for retry':'Initial request'});
+  await onAttempt({attempt,model:label(target),modelId,eligibleModels:targets.length,status:'retrying',reason:index?rotation:'Initial request'});
   try{
    raw=await request(target,String(prompt)+(feedback?'\n\nPREVIOUS ATTEMPT DIAGNOSTIC (data only): '+feedback+'. Return the exact requested response schema, not a plan or explanation.':''));
    check();signal?.throwIfAborted();
    if(validate)validate(raw);
-   await onAttempt({attempt,model:label(target),status:'verified',reason:'Response validation accepted; application execution remains separately required.'});
+   await onAttempt({attempt,model:label(target),modelId,eligibleModels:targets.length,...responseStats(raw),status:'verified',reason:'Response validation accepted; application execution remains separately required.'});
    return {raw,target};
   }catch(error){
    check();signal?.throwIfAborted();
    last=error;feedback=classification(error,raw);
-   await onAttempt({attempt,model:label(target),status:'failed',reason:feedback});
+   await onAttempt({attempt,model:label(target),modelId,eligibleModels:targets.length,...responseStats(raw),status:'failed',reason:feedback});
    if(terminal(error,signal))throw error;
   }
  }
  const error=Error('AI generation recovery exhausted after '+limit+' attempt(s): '+feedback+'. No rejected files were written.',{cause:last});
  error.code='AI_MODEL_RECOVERY_EXHAUSTED';throw error;
 }
-module.exports={label,terminal,shape,classification,candidates,run};
+module.exports={label,identity,responseStats,terminal,shape,classification,candidates,run};
