@@ -178,7 +178,7 @@
  function statusElement(document,state){
   if(!state)return null;
   const node=document.createElement('span');node.textContent=state;node.className='atgv-br-option-status';
-  const colors={'Ready':'#2196f3','In Progress':'#e5a339','Completed':'#22a06b','Blocked':'var(--vscode-descriptionForeground)'};
+  const colors={'Ready':'#2196f3','In Progress':'#e5a339','Completed':'#22a06b','Error':'#ef6464','Blocked':'var(--vscode-descriptionForeground)'};
   Object.assign(node.style,{color:colors[state]||'var(--vscode-descriptionForeground)',fontSize:'11px',marginLeft:'auto',whiteSpace:'nowrap',flexShrink:'0',textAlign:'right'});
   return node;
  }

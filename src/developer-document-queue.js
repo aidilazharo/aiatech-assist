@@ -1,0 +1,57 @@
+'use strict';
+const history=require('../media/completed-br-history');
+const {priorityRank}=require('./developer-copilot');
+function members(register,roots,name){
+ name=String(name||'').trim();
+ if(!name||name===history.unknownDocument||name.length>1000)throw Error('Select a verified source document.');
+ const byId=new Map((roots||[]).map(r=>[r.id||r.brId,r]));
+ const selected=(register?.brs||[]).filter(br=>history.documentName(br,byId.get(br.id))===name&&br.approvedContent&&br.approvedRevision&&!['cancelled','canceled','retired','rejected'].includes(String(br.status||'').toLowerCase()));
+ if(!selected.length)throw Error('No approved BRs for this document.');
+ const ids=new Set(selected.map(br=>br.id)),digests=new Set();
+ for(const root of roots||[])if(root.sourceDocument?.name===name&&!ids.has(root.id||root.brId))throw Error('Document contains a BR without a verified published snapshot; refresh Jira first.');
+ for(const br of selected){
+  const d=byId.get(br.id)?.sourceDocument?.digests;
+  const values=Array.isArray(d)&&d.length?d:[br.source?.digest||br.source?.checksum||br.approval?.sourceDigest].filter(Boolean);
+  if(values.length)digests.add(JSON.stringify([...new Set(values)].sort()));
+ }
+ if(digests.size>1)throw Error('Multiple source documents share this filename; select individual BRs until the sources are reconciled.');
+ return selected;
+}
+function sort(members,register,rows,order){
+ const byKey=new Map(rows.map(r=>[r.key,r])),projected=new Map(order.project(rows).map(r=>[r.key,r]));
+ const entries=members.map(br=>{
+  const key=register.synced?.[br.id]?.key,root=byKey.get(key);
+  if(!root)throw Error('Missing verified Jira root for '+br.id);
+  return {brId:br.id,revision:br.approvedRevision,title:String(br.approvedContent.title||br.title||br.id),key,priority:String(root.priority||root.fields?.priority?.name||'Not set'),dependencies:order.directDependencies(root).map(k=>projected.get(k)?.completionBrRoot||k).filter(k=>k!==key)};
+ });
+ const remaining=new Map(entries.map(r=>[r.key,r])),result=[];
+ if(remaining.size!==entries.length)throw Error('Duplicate Jira BR root.');
+ while(remaining.size){
+  const ready=[...remaining.values()].filter(r=>r.dependencies.every(k=>!remaining.has(k))).sort((a,b)=>priorityRank(a.priority)-priorityRank(b.priority)||a.brId.localeCompare(b.brId,undefined,{numeric:true}));
+  if(!ready.length)throw Error('Circular document BR dependencies.');
+  const next=ready[0];result.push(next);remaining.delete(next.key);
+ }
+ return result;
+}
+function recordStatus(record,revision,approvalSha){
+ if(!record||record.revision!==revision||record.approvalSha!==approvalSha)return 'Ready';
+ if(record.status==='complete'&&record.checkpoint)return 'Completed';
+ if(['failed','needs-attention'].includes(record.status))return 'Error';
+ return 'Ready';
+}
+async function execute(queue,{run,check=()=>{},update=async()=>{}}){
+ for(const row of queue.rows){
+  if(queue.stop)break;check();
+  if(row.status==='Completed')continue;
+  queue.current=row.brId;row.status='In Progress';row.error='';await update();
+  try{
+   const outcome=await run(row);
+   if(outcome?.status==='complete')row.status='Completed';
+   else if(queue.stop||outcome?.status==='stopped'){row.status='Ready';row.error='Stopped; checkpoint retained.';queue.stop=true;}
+   else{row.status='Error';row.error=String(outcome?.error||'Full Development did not verify completion.').slice(0,700);}
+  }catch(error){row.status=queue.stop?'Ready':'Error';row.error=String(error?.message||error).slice(0,700);}
+  await update();if(queue.stop||row.status==='Error')break;
+ }
+ queue.current='';return queue.rows.every(r=>r.status==='Completed')?'Completed':queue.stop?'Stopped':'Paused';
+}
+module.exports={members,sort,recordStatus,execute};

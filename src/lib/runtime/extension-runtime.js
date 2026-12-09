@@ -652,7 +652,7 @@ async function askAiSendConsent(_message,{signal}={}){
  return !signal?.aborted;
 }
 
-let developerBrRun=null,developerBrLast=null;
+let developerBrRun=null,developerBrLast=null,developerDocumentQueue=null;
 let workspaceOverridePath=null,startupScan={status:'idle',percent:0,message:''},startupSequence=0;
 let ownershipRetryTimer=null,ownershipOfflineUntil=0,aiServiceTimer=null,aiServiceBusy=false,autoSyncTimer=null,sourceVaultTimer=null,sourceVaultBusy=false,jiraMonitorTimer=null,jiraMonitorBusy=false,autoSyncBusy=false,context,output,tree,registry,activeProject,store,dashboard,ready=Promise.resolve(),activationEpoch=0,extensionSettings={},pendingTests={jira:null,github:null},openingFlow=new OpeningFlow(),discoveredSpaces=[],discoveredJiraProjects=[],openingLocked=false,openingGeneration=0,openingOffline=false,verifiedConnections=new Map(),approvedJiraPreviewRevision=null,approvedJiraPreviewBinding=null,jiraSyncBusy=false,jiraPreviewValidation=null,roleRepairPreviewContext=null,roleRepairBusy=false;
 const cfg=()=>vscode.workspace.getConfiguration('atgvAssist');
@@ -7438,6 +7438,7 @@ function developmentReconciliationOptions({root,projectId,role,check,signal,onPr
 }
 async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false,rerun=false}={}){
  requireOpened();
+ if(developerDocumentQueue)throw Error('Stop the document queue before starting a separate BR.');
  if(developerBrRun)throw Error('A development run is already active. Stop it before starting an untested preview.');
  const projectId=activeProject.id;
  let project=await registry.read(projectId);
@@ -7871,14 +7872,18 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   return {status:run.status,error:abort.signal.aborted?Object.assign(Error('Draft preview cancelled.'),{name:'AbortError'}):error};
  }finally{if(developerBrRun===run)developerBrRun=null;}
 }
-async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=false}={}){
+async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=false,documentQueue=null,expectedRevision=null}={}){
  requireOpened();
+ const checkQueue=()=>{if(developerDocumentQueue&&developerDocumentQueue!==documentQueue)throw Error('Stop the document queue before starting a separate BR.');if(documentQueue&&(documentQueue.stop||activeProject?.id!==documentQueue.projectId||developerDocumentQueue!==documentQueue))throw Object.assign(Error('Document development stopped or project changed.'),{name:'AbortError'});};
+ checkQueue();
  if(developerBrRun)throw Error('Another BR generation is in progress. Stop it before starting a new BR.');
  const projectId=activeProject.id;
  const project=await resolveDeveloperProjectApproval(projectId);
  const approval=require('../../architect-stack-approval').requireDeveloperApproval(project);
  const register=await currentPublishedRoleRegister(projectId);
  const br=developerBR.approvedBr(register,brId);
+ if(expectedRevision!==null&&br.approvedRevision!==expectedRevision)throw Error('Approved BR revision changed during document development. Refresh the queue.');
+ checkQueue();
  // Authoritative Jira mapping is the BA-published path register, never an AI-invented key.
  const publishedJiraItems=require('../../br-ownership').roleTree(register,brId,'software-developer').entries.map(item=>({...item,title:String(register.synced?.[item.path]?.title||register.roleTaskMappings?.[item.path]?.title||'').slice(0,180)})).slice(0,150);
  const approvedJiraKeys=[...new Set(publishedJiraItems.map(row=>row.key))];
@@ -7933,10 +7938,11 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  if(running.running&&(developerBRServer.insideWorktree(sandbox.appPath(aiRoot()),running.cwd)||previous?.projectId===projectId&&previous.worktree&&developerBRServer.insideWorktree(previous.worktree,running.cwd)))await developerGit.stopLocal();
  const abort=new AbortController();
  const run={projectId,brId,revision:br.approvedRevision,approvalSha:approval.sha,abort,worktree:'',files:[],evidence:[],previewUrl:'',branch:'',status:'running',checksPassed:false};
+ checkQueue();if(developerBrRun)throw Error('Another BR started during preflight.');
  developerBrRun=run;
  const runTrace=workflowTrace('developerFullWorkflow',{projectId,brId});void runTrace('start','started');
  const progress=async(stage,message,extra={})=>{if(activeProject?.id!==projectId)throw Error('Active project changed during generation.');await runTrace(String(stage),'progress',{detail:startupDiagnostics.safe(message).slice(0,500),itemCount:Array.isArray(extra.files)?extra.files.length:undefined});await dashboard?.webview.postMessage({type:'developerBrProgress',projectId,brId,stage,message,previewOnly:false,initial:false,preDevelopment:false,...extra});};
- const check=()=>{if(abort.signal.aborted)throw Error('Stopped by user. Generated worktree is retained for review.');if(activeProject?.id!==projectId)throw Error('Active project changed; stopped to protect project isolation.');};
+ const check=()=>{checkQueue();if(abort.signal.aborted)throw Error('Stopped by user. Generated worktree is retained for review.');if(activeProject?.id!==projectId)throw Error('Active project changed; stopped to protect project isolation.');};
  const checkpointRecovery=require('../../developer-checkpoint-recovery');
  const requestDeveloperAI=(...args)=>args[0]?.kind==='ollama'?aiAnswer(...args):checkpointRecovery.withCooldown(()=>aiAnswer(...args),{signal:abort.signal,check,onCooldown:event=>progress('analyze',event.reason+' · waiting 60 seconds before automatic resume (retry '+event.retry+'/2). Completed checkpoints retained.')});
  let record=null;
@@ -8599,6 +8605,49 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   if(run.worktree){const log=developerGit.localLogs();const relative=path.relative(run.worktree,log.cwd||'');if(log.running&&(relative===''||relative&&!relative.startsWith('..')&&!path.isAbsolute(relative)))await developerGit.stopLocal();}
   await dashboard?.webview.postMessage({type:'developerBrFailed',projectId,brId,stage:run.status,errorCode:String(error.code||''),message:String(error.message||error).slice(0,1250),files:run.files,evidence:run.evidence,worktree:run.worktree,branch:run.branch,serverLogs:error.serverLogs||developerGit.localLogs().logs.slice(-6500),canRetry:attention||run.checksPassed===true&&!['UI_VISUAL_MISMATCH','UI_VISUAL_UNAVAILABLE'].includes(error.code)});
  }finally{if(developerBrRun===run)developerBrRun=null;}
+ return {status:run.status==='verified'&&record?.status==='complete'?'complete':run.status,error:run.failureMessage||''};
+}
+async function runDeveloperDocument(document){
+ requireOpened();if(developerBrRun||developerDocumentQueue)throw Error('Another development run is active.');
+ const projectId=activeProject.id,queue={projectId,document:String(document||'').trim(),rows:[],current:'',running:true,stop:false,phase:'Planning',error:''};
+ developerDocumentQueue=queue;
+ const service=require('../../developer-document-queue');
+ const update=async()=>{const snapshot={projectId,document:queue.document,rows:queue.rows.map(r=>({...r})),current:queue.current,running:queue.running,phase:queue.phase,error:queue.error,approvalSha:queue.approvalSha};await context.workspaceState.update('developer.documentQueue.'+projectId,snapshot);await dashboard?.webview.postMessage({type:'developerDocumentQueue',...snapshot});};
+ const check=()=>{if(activeProject?.id!==projectId||queue.stop)throw Object.assign(Error('Document development stopped or project changed.'),{name:'AbortError'});};
+ try{
+  await update();check();
+  const project=await resolveDeveloperProjectApproval(projectId),approval=require('../../architect-stack-approval').requireDeveloperApproval(project);queue.approvalSha=approval.sha;
+  const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
+  if(!token)throw Error('Connect Jira before developing a document.');
+  const order=require('../../jira-completion-order'),live=await order.liveRows(config,token);check();
+  const result=await refreshPublishedRoleRegister(projectId,{config,token,items:live,complete:true});check();
+  queue.rows=service.sort(service.members(result.register,result.independentRoots,queue.document),result.register,live,order);
+  for(const row of queue.rows){const record=await developerTdd.loadRecord(context.globalStorageUri.fsPath,projectId,row.brId);row.status=service.recordStatus(record,row.revision,approval.sha);row.error=row.status==='Error'?String(record.lastError||'').slice(0,500):'';}
+  queue.phase='Developing';await update();check();
+  queue.phase=await service.execute(queue,{check,update,run:async row=>{
+   check();const current=await resolveDeveloperProjectApproval(projectId);
+   if(require('../../architect-stack-approval').requireDeveloperApproval(current).sha!==approval.sha)throw Error('Approved stack changed during document development.');
+   check();return runDeveloperBrAutomation(row.brId,{documentQueue:queue,expectedRevision:row.revision});
+  }});
+ }catch(error){queue.phase=queue.stop||activeProject?.id!==projectId?'Stopped':'Paused';queue.error=String(error.message||error).slice(0,700);}
+ finally{queue.running=false;queue.current='';if(developerDocumentQueue===queue)developerDocumentQueue=null;await update();}
+ return {status:queue.phase,error:queue.error||queue.rows.find(r=>r.status==='Error')?.error||''};
+}
+async function developerDocumentStatus(msg){
+ requireOpened();const projectId=activeProject.id,service=require('../../developer-document-queue');
+ const project=await registry.read(projectId),approvalSha=project.techStackPrepared?.sha,rows=[];
+ for(const item of (Array.isArray(msg.items)?msg.items:[]).slice(0,1000)){
+  if(!/^BR-\d{1,6}$/.test(String(item?.brId||''))||!item.revision)continue;
+  const record=await developerTdd.loadRecord(context.globalStorageUri.fsPath,projectId,item.brId);
+  let state=service.recordStatus(record,item.revision,approvalSha);
+  if(developerBrRun?.projectId===projectId&&developerBrRun.brId===item.brId)state='In Progress';
+  rows.push({brId:item.brId,revision:item.revision,status:state});
+ }
+ if(activeProject?.id!==projectId)return;
+ const live=developerDocumentQueue?.projectId===projectId?developerDocumentQueue:null;
+ const saved=context.workspaceState.get('developer.documentQueue.'+projectId);
+ const queue=live?{document:live.document,rows:live.rows,current:live.current,running:true,phase:live.phase,error:live.error}:saved&&saved.approvalSha===approvalSha?{...saved,running:false,current:'',phase:saved.running?'Stopped':saved.phase,rows:(saved.rows||[]).map(r=>r.status==='In Progress'?{...r,status:'Ready',error:'Interrupted; resume from checkpoint.'}:r)}:null;
+ await dashboard?.webview.postMessage({type:'developerDocumentStatuses',projectId,requestId:msg.requestId,rows,queue});
 }
 async function runDeveloperDeliveryChecks(key){
  key=developerArtifacts.safeKey(key);
@@ -12039,6 +12088,9 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         await dashboard?.webview.postMessage({type:'developerBrRecoveryInfo',projectId,brId,value:{nextDevelopmentStage,baselineBlocked,baselineSummary,available:!!failed&&validRevision&&!!record?.checkpoint,criterion:failed?.id||record?.lastFailedCriterion||'',jiraKey:recoveryJiraKeys.has(failed?.jiraKey)?failed.jiraKey:'',epicJiraKey:recoveryEpic,retryCount:Number(record?.retryCount)||0,issueStats:developerTdd.summarizeIssueLedger(Array.isArray(record?.issueLedger)?record.issueLedger:developerTdd.mergeIssueLedger([],record?.repairHistory)),model:record?.model||'',modelHistory:(record?.modelHistory||[]).slice(-15),canRestart:!!failed,events,lastError:String(record?.lastError||'').slice(0,1600),requiresNewRevision:!!failed&&!validRevision}});
         break;
       }
+      case 'developerDocumentStatus':await developerDocumentStatus(msg);break;
+      case 'developerDocumentRun':{const outcome=await runDeveloperDocument(msg.document);if(outcome.status==='Paused')atgvJobError=Error(outcome.error||'Document development paused.');break;}
+      case 'developerDocumentStop':{if(developerDocumentQueue?.projectId===activeProject?.id){developerDocumentQueue.stop=true;if(developerBrRun?.projectId===activeProject.id)developerBrRun.abort.abort();}break;}
       case 'developerBrPreviewDraft':{const outcome=await runDeveloperDraftPreview(String(msg.brId||''),{initial:msg.initial===true||msg.preDevelopment===true,preDevelopment:msg.preDevelopment===true,rerun:msg.rerun===true});if(outcome?.error)atgvJobError=outcome.error;break;}
       case 'developerBrRun':{
         const restartFresh=msg.restartFresh===true;
@@ -12052,7 +12104,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       case 'developerBrRetryLocal':
       case 'developerBrStartServer':{
         requireOpened();
-        if(developerBrRun)throw Error('Another BR generation or server startup is running.');
+        if(developerBrRun||developerDocumentQueue)throw Error('Another BR or document development or server startup is running.');
         // The globe is intentionally independent of the full-development record.
         // A failed baseline must remain failed even when an untested mock UI opens.
         if(msg.command==='developerBrStartServer'&&msg.mockOnly===true){
@@ -12091,7 +12143,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             }
             check();
             run={...candidate,abort,checkpoint,status:'running',previewOnly:true,previewUrl:'',checksPassed:false};
-            if(developerBrRun)throw Error('Another BR generation or server startup is running.');
+            if(developerBrRun||developerDocumentQueue)throw Error('Another BR or document development or server startup is running.');
             developerBrRun=run;
             await notify('Starting the saved development application with mock API…',true);
             const progress=async(_stage,message)=>{check();await notify(message,true);};
@@ -12217,6 +12269,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         await dashboard?.webview.postMessage({type:'developerBrLogState',projectId:activeProject.id,brId:String(msg.brId||''),running:verified,previewUrl:verified?prior.previewUrl:'',worktree:matching?prior.worktree:'',branch:matching?prior.branch:'',files:matching?prior.files:[],evidence:matching?prior.evidence:[],summary:matching?prior.summary||'':'',architecture:matching&&prior.worktree?await developerBRArchitecture.inspect(prior.worktree,prior.files):null,canRetry:!!(matching&&(prior.checksPassed||prior.partialPreview)),checksPassed:!!(matching&&prior.checksPassed===true),developmentVerified:!!(verified&&prior.status==='verified'&&prior.checksPassed===true&&!prior.previewOnly),partialPreview:!!(matching&&prior.partialPreview),partialReason:matching?prior.partialReason||'':'',previewOnly:!!(matching&&prior.previewOnly),preDevelopment:!!(matching&&prior.preDevelopment),preDevelopmentAttempted:!!attempted,previewVerified,initial:!!(matching&&prior.initial),initialReady:!!(matching&&prior.initial&&prior.checkpoint),serverLogs:owned?state.logs.slice(-6500):'No running server belongs to the selected generated BR worktree.'});break;
       }
       case 'developerBrStop':{
+        if(developerDocumentQueue?.projectId===activeProject?.id)developerDocumentQueue.stop=true;
         if(developerBrRun&&developerBrRun.projectId===activeProject.id)developerBrRun.abort.abort();
         const ownedWorktree=(developerBrRun?.projectId===activeProject.id?developerBrRun:developerBrLast?.projectId===activeProject.id?developerBrLast:null)?.worktree;
         const logs=developerGit.localLogs();const diff=ownedWorktree?path.relative(ownedWorktree,logs.cwd||''):null;
@@ -16172,6 +16225,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       await dashboard?.webview.postMessage({type:'brDeletionProgress',projectId,phase:'failed',message:'Deletion stopped: '+String(e.message||e).slice(0,450),deleted:0,total:0});
       await recordStartupDiagnostic({stage:'ba-group-deletion',tool:'BR deletion',projectId,status:'failed',detail:String(e.message||e).slice(0,350)}).catch(()=>{});
     }
+    if(msg.command==='developerDocumentRun')await dashboard?.webview.postMessage({type:'developerDocumentQueue',projectId:activeProject?.id,document:msg.document,rows:[],running:false,current:'',phase:'Paused',error:e.message});
     if(['developerBrRun','developerBrPreviewDraft'].includes(msg.command))await dashboard?.webview.postMessage({type:'developerBrFailed',projectId:activeProject?.id,brId:msg.brId,stage:'failed',previewOnly:msg.command==='developerBrPreviewDraft',preDevelopment:msg.preDevelopment===true,message:e.message});
     if(msg.command==='developerBrStartServer'&&msg.mockOnly===true)await dashboard?.webview.postMessage({type:'developerBrMockPreviewStatus',projectId:activeProject?.id,brId:msg.brId||'',pending:false,message:'Mock preview failed: '+e.message+'. TDD progress is unchanged.'});
     else if(['developerBrRetryLocal','developerBrStartServer','developerBrStop','developerBrOpenPreview'].includes(msg.command))await dashboard?.webview.postMessage({type:'developerBrActionError',projectId:activeProject?.id,brId:msg.brId||developerBrLast?.brId||'',message:e.message});
