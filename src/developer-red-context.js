@@ -14,23 +14,27 @@ function rankFiles(names,{criterion,brId,isTestPath}){
   return {name,score,test:isTestPath(name),entry:/^(?:app|routes|router|index)\.[cm]?[jt]sx?$/.test(leaf)};
  }).sort((a,b)=>b.score-a.score||Number(b.entry)-Number(a.entry)||a.name.localeCompare(b.name));
 }
-async function context({worktree,criterion,brId,source,git,readSource,isTestPath,check=()=>{}}){
+async function context({worktree,criterion,brId,source,git,readSource,isTestPath,check=()=>{},policy={}}){
  // Complete Git-visible inventory prevents collision with tests outside snapshotSource's cap.
  const names=[...new Set((await git(worktree,'ls-files','--cached','--others','--exclude-standard','-z')).split('\0').filter(Boolean))];
  check();
  const ranked=rankFiles(names,{criterion,brId,isTestPath});
  const selected=[...ranked.filter(r=>!r.test&&r.score>0).slice(0,10),...ranked.filter(r=>r.test&&r.score>0).slice(0,5),...ranked.filter(r=>!r.test&&r.entry).slice(0,3),...ranked.filter(r=>r.test&&r.score===0).slice(0,2)];
- const previews=[],seen=new Set();let budget=42000;
+ const previews=[],seen=new Set();let budget=policy.testBudget||42000;
+ const cap=policy.testFiles||24;
+ // Alternate production source and existing runner examples for small contexts.
+ if(policy.local){const production=selected.filter(row=>!row.test),tests=selected.filter(row=>row.test);selected.splice(0,selected.length,...[production[0],tests[0],...production.slice(1),...tests.slice(1)].filter(Boolean));}
  for(const row of selected){
-  check();if(seen.has(row.name))continue;seen.add(row.name);
+  check();if(previews.length>=cap)break;if(seen.has(row.name))continue;seen.add(row.name);
   let content;try{content=await readSource(worktree,row.name);}catch{check();continue;}
   if(typeof content!=='string'||content.length>18000||content.length>budget)continue;
   previews.push({path:row.name,content});budget-=content.length;
  }
  // Preserve general context when source matching cannot identify a complete file.
  for(const row of source?.previews||[]){
+  if(previews.length>=cap)break;
   if(seen.has(row.path)||typeof row.content!=='string'||row.content.length>budget)continue;
-  previews.push(row);budget-=row.content.length;if(previews.length>=24)break;
+  previews.push(row);budget-=row.content.length;if(previews.length>=cap)break;
  }
  return {files:names,previews,focusedPaths:previews.filter(p=>seen.has(p.path)).map(p=>p.path)};
 }

@@ -191,3 +191,30 @@ test('provider settings save current form before testing and scope conflicts pre
  assert.match(host,/provider!=='auto'&&target.kind!==provider/);
  assert.match(ui,/msg.requestId!==ollamaDiscoveryRequest/);
 });
+
+test('Fast development defers only proven passing focused tests',()=>{
+ const {developmentPolicy,canDeferRegression}=require('../src/developer-br-driven');
+ const fast=developmentPolicy({kind:'ollama'}),standard=developmentPolicy({kind:'ollama'},'standard');
+ assert.equal(fast.attempts,2);assert.equal(standard.attempts,6);assert.equal(developmentPolicy({kind:'vscode'}).mode,'standard');
+ const files=[{relative:'src/feature.test.ts'}];
+ const proof={focusedPath:files[0].relative,passed:true,focusedExecution:{verified:true,passed:1,failed:0,skippedOrUnknown:0}};
+ assert.equal(canDeferRegression(fast,files,[proof]),true);
+ assert.equal(canDeferRegression(standard,files,[proof]),false);
+ assert.equal(canDeferRegression(fast,files,[{...proof,probeVerified:true,focusedExecution:undefined}]),false);
+ assert.equal(canDeferRegression(fast,files,[{...proof,focusedExecution:{...proof.focusedExecution,failed:1}}]),false);
+ assert.equal(canDeferRegression(fast,[...files,{relative:'other.test.ts'}],[proof]),false);
+});
+test('local development preserves the model and reports sanitized provider failures',async()=>{
+ const target={kind:'ollama',endpoint:'http://127.0.0.1:11434',modelId:'qwen3.5:4b',localDevelopment:true};
+ const {classification,terminal}=require('../src/developer-model-recovery');
+ await assert.rejects(sendAiText({target,prompt:'Test',request:async(url,options)=>{
+  assert.equal(options.timeoutMs,600000);assert.equal(options.data.think,false);assert.equal(options.data.keep_alive,'30m');assert.ok(options.data.options.num_ctx>=8192);
+  throw Object.assign(Error('server private data memory allocation failed'),{status:500});
+ }}),error=>error.code==='ATGV_AI_PROVIDER_REQUEST'&&terminal(error)&&/memory/.test(classification(error))&&!classification(error).includes('private data'));
+});
+test('Fast policy retains the final full regression and protected tests',()=>{
+ const host=read('src/lib/runtime/extension-runtime.js');
+ assert.match(host,/brDriven\.canDeferRegression\(developmentPolicy,cycleTests,focused\)/);
+ assert.match(host,/ATGV_FINAL_REGRESSION_FAILED/);
+ assert.match(host,/await developerTdd\.assertLockedTests/);
+});

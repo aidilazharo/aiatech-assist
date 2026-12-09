@@ -7898,6 +7898,8 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  const target=await activeAiTarget('software-developer');
  // Record the actual resolved provider/model, not the configured preference
  // (which can be empty/auto and changes between retry sessions).
+ const developmentPolicy=require('../../developer-br-driven').developmentPolicy(target,cfg().get('ai.developmentMode','auto'));
+ if(developmentPolicy.local)target.localDevelopment=true;
  const selectedRecoveryModel=String(target.label||target.name||target.modelId||'Unknown AI model').slice(0,180);
  const recoveryBase=context.globalStorageUri.fsPath;
  const storedTdd=await developerTdd.loadRecord(recoveryBase,projectId,brId);
@@ -7935,7 +7937,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  const progress=async(stage,message,extra={})=>{if(activeProject?.id!==projectId)throw Error('Active project changed during generation.');await runTrace(String(stage),'progress',{detail:startupDiagnostics.safe(message).slice(0,500),itemCount:Array.isArray(extra.files)?extra.files.length:undefined});await dashboard?.webview.postMessage({type:'developerBrProgress',projectId,brId,stage,message,previewOnly:false,initial:false,preDevelopment:false,...extra});};
  const check=()=>{if(abort.signal.aborted)throw Error('Stopped by user. Generated worktree is retained for review.');if(activeProject?.id!==projectId)throw Error('Active project changed; stopped to protect project isolation.');};
  const checkpointRecovery=require('../../developer-checkpoint-recovery');
- const requestDeveloperAI=(...args)=>checkpointRecovery.withCooldown(()=>aiAnswer(...args),{signal:abort.signal,check,onCooldown:event=>progress('analyze',event.reason+' · waiting 60 seconds before automatic resume (retry '+event.retry+'/2). Completed checkpoints retained.')});
+ const requestDeveloperAI=(...args)=>args[0]?.kind==='ollama'?aiAnswer(...args):checkpointRecovery.withCooldown(()=>aiAnswer(...args),{signal:abort.signal,check,onCooldown:event=>progress('analyze',event.reason+' · waiting 60 seconds before automatic resume (retry '+event.retry+'/2). Completed checkpoints retained.')});
  let record=null;
  try{
   await progress('analyze','Validating approved BR, technology stack and local Git checkout…');
@@ -8046,7 +8048,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   const modelRecovery=require('../../developer-model-recovery');
   const recoverDeveloperManifest=async(prompt,maxChars,{kind,allowEmpty=false,phase,criterion,offset=0,maxAttempts=3,focused=false}={})=>{
    const result=await modelRecovery.run({primary:target,vscodeApi:vscode,prompt,signal:abort.signal,check,offset,maxAttempts,
-    request:async (model,text)=>{aiDiagnosticProjects.set(model,projectId);return requestDeveloperAI(model,text+'\n'+(kind==='test'?require('../../developer-red-context').CONTRACT:require('../../developer-stage-presentation').FULL_GUIDE),maxChars,{json:true,signal:abort.signal,diagnosticRole:'software-developer',...(focused?{diagnostics:false}: {})});},
+    request:async (model,text)=>{aiDiagnosticProjects.set(model,projectId);return requestDeveloperAI(model,text+'\n'+(kind==='test'?require('../../developer-red-context').CONTRACT:require('../../developer-stage-presentation').FULL_GUIDE),maxChars,{json:true,signal:abort.signal,diagnosticRole:'software-developer',...(model.kind==='ollama'?{outputSchema:require('../../developer-preview-mode').MANIFEST_SCHEMA,timeoutMs:600000}:{}),...(focused?{diagnostics:false}: {})});},
     validate:raw=>developerTdd.guardManifest(raw,{kind,allowEmpty}),
     onAttempt:async event=>{
      check();
@@ -8241,6 +8243,8 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   const greenContext=require('../../developer-green-context');
   const redContext=require('../../developer-red-context');
   brDriven.migration(record);
+  record.developmentMode=developmentPolicy.mode;
+  await progress('plan',developmentPolicy.mode==='fast'?'Fast Development: focused acceptance first, full regression at final BR verification; maximum two implementation attempts per criterion.':'Standard Development: full regression per acceptance criterion.');
   // Preserve every checkpointed test, even if it belongs to an unfinished
   // criterion. Old RED evidence is historical; no new failing test is required.
   const lockedTests=await developerTdd.snapshotBeforeChanges(run.worktree,[...new Set([...(record.testFiles||[]),...criteria.flatMap(c=>c.testFiles||[])])].map(path=>({path})));
@@ -8265,15 +8269,16 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    // unverified new test to the durable checkpoint if all attempts fail.
    let activeBefore=[];
    try{
-    for(let attempt=0;attempt<6;attempt++){
+    let previousFailure='';
+    for(let attempt=0;attempt<developmentPolicy.attempts;attempt++){
      check();
-     await progress('green',(attempt?'Implement / repair ':'Implement ')+cycleLabel+' — attempt '+(attempt+1)+'/6',cycleExtra);
-     const source=await greenContext.sourceContext({worktree:run.worktree,criterion,brId,lockedTestSources:cycleTests,git:developerBR.runGit,readSource:require('../../developer-preview-mode').recoverySource,isTestPath:developerTdd.isTestPath,check});
+     await progress('green',(attempt?'Implement / repair ':'Implement ')+cycleLabel+' — attempt '+(attempt+1)+'/'+developmentPolicy.attempts,cycleExtra);
+     const source=await greenContext.sourceContext({worktree:run.worktree,criterion,brId,lockedTestSources:cycleTests,git:developerBR.runGit,readSource:require('../../developer-preview-mode').recoverySource,isTestPath:developerTdd.isTestPath,check,policy:developmentPolicy});
      let candidate;
      try{
       const routeTrace=developerTdd.httpContractEvidence(cycleTests,source).summary;
-      const prompt=brDriven.implementationPrompt({brId,revision:br.approvedRevision,stackId:project.techStackId,criterion,brText,source,lockedTestSources:cycleTests,approvedDesignHandoff,feedback:feedback+'\n'+routeTrace,designRule:require('../../design-source-policy').RULE,designGuide:designSource.guide});
-      const raw=await recoverDeveloperManifest(prompt,850000,{kind:'code',allowEmpty:true,phase:attempt?'repair':'green',criterion:criterion.id,offset:attempt,maxAttempts:1,focused:true});
+      const prompt=brDriven.implementationPrompt({brId,revision:br.approvedRevision,stackId:project.techStackId,criterion,brText,source,lockedTestSources:cycleTests,approvedDesignHandoff,feedback:feedback+'\n'+routeTrace,designRule:require('../../design-source-policy').RULE,designGuide:designSource.guide,policy:developmentPolicy});
+      const raw=await recoverDeveloperManifest(prompt,developmentPolicy.local?48000:850000,{kind:'code',allowEmpty:true,phase:attempt?'repair':'green',criterion:criterion.id,offset:attempt,maxAttempts:1,focused:true});
       candidate=developerTdd.guardManifest(raw,{kind:'code',allowEmpty:true});check();
       await assertDeveloperDesignSource(projectId,aiRoot(),designSource,repositoryReference);
       require('../../design-source-policy').guardVisualFiles(candidate.files,designSource);
@@ -8288,9 +8293,9 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
       await developerTdd.assertLockedTests([...lockedTests,...cycleTests]);
       await progress('refactor','Validate & Test '+cycleLabel+': checking real implemented behavior.',cycleExtra);
       if(!cycleTests.length){
-       const testSource=await redContext.context({worktree:run.worktree,criterion,brId,source:await developerBR.snapshotSource(run.worktree),git:developerBR.runGit,readSource:require('../../developer-preview-mode').recoverySource,isTestPath:developerTdd.isTestPath,check});
-       const testPrompt=brDriven.acceptancePrompt({brId,criterion,brText,source:testSource,discovery:developerTdd.discoveryInstructions(discovery),feedback});
-       const rawTests=await recoverDeveloperManifest(testPrompt,260000,{kind:'test',phase:'refactor',criterion:criterion.id,offset:attempt,maxAttempts:1,focused:true});
+       const testSource=await redContext.context({worktree:run.worktree,criterion,brId,source:await developerBR.snapshotSource(run.worktree),git:developerBR.runGit,readSource:require('../../developer-preview-mode').recoverySource,isTestPath:developerTdd.isTestPath,check,policy:developmentPolicy});
+       const testPrompt=brDriven.acceptancePrompt({brId,criterion,brText,source:testSource,discovery:developerTdd.discoveryInstructions(discovery),feedback,policy:developmentPolicy});
+       const rawTests=await recoverDeveloperManifest(testPrompt,developmentPolicy.local?20000:260000,{kind:'test',phase:'refactor',criterion:criterion.id,offset:attempt,maxAttempts:1,focused:true});
        const testManifest=developerTdd.guardManifest(rawTests,{kind:'test'});
        const files=testManifest.files;
        const bad=[...developerTdd.collidingTestPaths(files,testSource.files),...developerTdd.allowedDiscoveredPaths(files,discovery),...developerTdd.emojiManifestPaths(files),...developerTdd.invalidWaitForImportPaths(files),...developerTdd.unsafeBrowserBootstrapTestPaths(files),...developerTdd.fragileMarkupTestPaths(files)];
@@ -8312,6 +8317,8 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
       }
       const failedFocused=focused.filter(row=>row.focusedExecution?.failed>0);
       if(failedFocused.length)throw Error(failedFocused.map(row=>row.failureDetails||row.logs||'Acceptance assertion failed').join('\n').slice(0,6500));
+      const deferred=brDriven.canDeferRegression(developmentPolicy,cycleTests,focused);
+      if(!deferred){
       const results=await developerTdd.runTests(run.worktree,repoRoot,(_stage,msg)=>progress('refactor',msg,cycleExtra),check,'green');
       recordEvidence(results.map(row=>({...row,phase:'ACCEPTANCE',criterionId:criterion.id})));
       if(!results.length||results.some(row=>!row.passed)){
@@ -8323,8 +8330,9 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
        }
        throw Error(failed.map(row=>row.failureDetails||developerTdd.extractGreenFailureDetails(row.logs||'Regression failed',3000)).join('\n').slice(0,9000)||'No passing regression evidence.');
       }
+      }else await progress('refactor','Focused acceptance passed; full regression deferred to final BR verification.',cycleExtra);
       await developerTdd.assertLockedTests([...lockedTests,...cycleTests]);check();
-      // Durable commit point: accepted implementation + verified new tests.
+      // Durable local checkpoint, not delivery approval. Final regression remains mandatory.
       const codeFiles=candidate.files.map(f=>f.path);
       criterion.codeFiles=[...new Set([...(criterion.codeFiles||[]),...codeFiles])];
       criterion.testFiles=cycleTests.map(row=>row.relative);
@@ -8339,7 +8347,9 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
       lockedTests.push(...cycleTests.filter(row=>!lockedTests.some(old=>old.relative===row.relative)));
       if(changed)newFeatures++;else alreadyImplemented++;
       implementationSummary=[implementationSummary,candidate.summary].filter(Boolean).join(' | ').slice(0,5000);
-      await track('validation','passed',criterion.id,attempt+1,'Acceptance and full regression passed; verified source accepted.','verified');
+      criterion.regression=deferred?'pending-final':'passed';
+      await save('green');
+      await track('validation','passed',criterion.id,attempt+1,deferred?'Focused acceptance passed; full regression pending final BR gate.':'Acceptance and full regression passed; verified source accepted.','verified');
       await progress('refactor','Acceptance verified '+cycleLabel+' — '+(changed?'implementation accepted':'existing behavior confirmed'),cycleExtra);
       break;
      }catch(error){
@@ -8352,6 +8362,8 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
       feedback=String(error.message||error).slice(-9000);
       await track('repair','failed',criterion.id,attempt+1,feedback,'implementation-validation');
       await progress('refactor','Validation / repair '+cycleLabel+': '+feedback.slice(0,420),cycleExtra);
+      if(developmentPolicy.mode==='fast'&&feedback===previousFailure){await progress('refactor','Identical failure repeated. Preserving checkpoint instead of retrying.',cycleExtra);break;}
+      previousFailure=feedback;
      }
     }
    }finally{
@@ -8450,7 +8462,8 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   const checked=await developerBR.runChecks(run.worktree,repoRoot,progress,check);
   run.evidence.push(...checked.evidence.map(e=>({...e,phase:'FINAL'})));
   record.evidence.push(...checked.evidence.map(e=>({...e,phase:'FINAL'})));await save('build');
-  if(!checked.passed)throw Error('Final unit tests or production build failed. Review actual check results.');
+  if(!checked.passed)throw Object.assign(Error('Final unit tests or production build failed. Acceptance checkpoints retained; delivery is blocked. Review actual check results.'),{code:'ATGV_FINAL_REGRESSION_FAILED'});
+  for(const criterion of criteria)if(criterion.regression==='pending-final')criterion.regression='passed';
   await developerTdd.assertLockedTests(lockedTests);
   record.steps.build=true;await capture();await save('local');
   run.checksPassed=true;run.summary=implementationSummary||`${criteria.length} acceptance criteria verified; final regression and build passed.`;
@@ -8549,7 +8562,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    }}
  }catch(error){
   await runTrace('failure',abort.signal.aborted?'cancelled':'failed',workflowError(error));
-  const attention=!abort.signal.aborted&&['TDD_REPAIR_BLOCKED','ATGV_BASELINE_FAILED','ATGV_CHECKPOINT_CHANGED'].includes(error?.code);
+  const attention=!abort.signal.aborted&&['TDD_REPAIR_BLOCKED','ATGV_BASELINE_FAILED','ATGV_CHECKPOINT_CHANGED','ATGV_AI_PROVIDER_REQUEST','ATGV_FINAL_REGRESSION_FAILED'].includes(error?.code);
   run.status=abort.signal.aborted?'stopped':attention?'needs-attention':'failed';run.failureMessage=String(error.message||error).slice(0,2200);run.updatedAt=new Date().toISOString();developerBrLast={...run,abort:null};
   if(record){
    if(run.visualRegression)record.visualRegression=run.visualRegression;

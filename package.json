@@ -124,6 +124,12 @@
           "default": 5,
           "description": "Maximum retrieved chunks included in answer context."
         },
+        "atgvAssist.ai.developmentMode": {
+          "type": "string",
+          "enum": ["auto", "fast", "standard"],
+          "default": "auto",
+          "description": "Auto uses Fast for Ollama and Standard for other providers. Fast requires real focused acceptance and final full regression/build; Standard runs full regression per criterion. Both preserve protected files and tests."
+        },
         "atgvAssist.ai.preferredVendor": {
           "type": "string",
           "default": "",

@@ -5,7 +5,7 @@ const models=require('./ai-models');
 function label(target){return String(target?.label||target?.name||target?.model?.id||target?.modelId||target?.kind||'Unknown model').slice(0,180);}
 function terminal(error,signal){
  const code=Number(error?.status||error?.statusCode)||0;
- return signal?.aborted||error?.name==='AbortError'||[401,403,429].includes(code)||/authentication failed|not logged in|sign.in required|forbidden|permission denied|access was refused|quota|usage limit|rate limit/i.test(String(error?.message||''));
+ return signal?.aborted||error?.name==='AbortError'||error?.code==='ATGV_AI_PROVIDER_REQUEST'||[401,403,429].includes(code)||/authentication failed|not logged in|sign.in required|forbidden|permission denied|access was refused|quota|usage limit|rate limit/i.test(String(error?.message||''));
 }
 function identity(target){return String(target?.kind==='vscode'?models.modelIdentity(target.model):target?.modelId||target?.name||target?.kind||'unknown').slice(0,500);}
 function responseStats(raw){
@@ -27,11 +27,14 @@ function classification(error,raw){
   const reason=/1–32 files|1-32 files|include files/.test(message)?'required nonempty bounded files array':/unit.test|executable test|RED phase/i.test(message)?'executable test required':/duplicate file|casing/i.test(message)?'duplicate or conflicting file paths':/unsafe|protected|host-managed/i.test(message)?'unsafe or protected file path':/UTF-8|content must/i.test(message)?'invalid file content':/too large|allowed size/i.test(message)?'manifest size limit':/configuration|dependency manifests/i.test(message)?'protected configuration':/valid JSON/i.test(message)?'invalid JSON':'manifest validation failed';
   return 'manifest rejected ('+shape(raw)+'); '+reason;
  }
- if(/timeout|timed out/i.test(message))return 'provider timeout';
+ if(error?.code==='ATGV_AI_PROVIDER_REQUEST')return message.slice(0,350);
+ if(error?.name==='TimeoutError'||/timeout|timed out/i.test(message))return 'provider timeout';
  if(/output token|incomplete response|allowed size/i.test(message))return 'provider output limit';
  if(/empty text|empty response/i.test(message))return 'provider empty response';
  if(terminal(error))return 'provider authorization, quota or cancellation';
- return 'provider request failed';
+ const status=Number(error?.status||error?.statusCode)||0;
+ const code=String(error?.cause?.code||error?.code||'');
+ return 'provider request failed'+(status?' (HTTP '+status+')':/^(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|UND_ERR_SOCKET|EPIPE)$/.test(code)?' ('+code+')':'');
 }
 async function candidates(primary,vscodeApi){
  if(primary?.kind!=='vscode'||primary.selectionMode==='manual'||!vscodeApi?.lm?.selectChatModels)return [primary];

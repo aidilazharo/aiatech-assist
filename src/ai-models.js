@@ -153,7 +153,7 @@ async function sendAiTextOnce(options={}){
    signal?.throwIfAborted();
    await onModelAssigned?.(lease.target);
    return await sendAiTextDirect({...options,target:lease.target});
-  }catch(error){failure=error;if(attempt>=1||signal?.aborted||!classify(error))throw error;}
+  }catch(error){failure=error;if(target.kind==='ollama'||attempt>=1||signal?.aborted||!classify(error))throw error;}
   finally{lease.release(failure);}
  }
 }
@@ -218,7 +218,22 @@ async function sendAiTextDirect({ vscodeApi, target, prompt, system = '', maxCha
         }
         else if (target.kind === 'ollama') {
             const endpoint = validateUrl(target.endpoint, { local: true }).replace(/\/$/, '') + '/api/chat';
-            const result = await request(endpoint, { method: 'POST', data: { model: target.modelId, stream: false, options: {temperature: 0.1, ...(target.contextWindow ? {num_ctx: target.contextWindow} : {})}, ...(outputSchema ? {format:outputSchema.schema} : json ? { format: 'json' } : {}), messages }, signal, timeoutMs });
+            // Use an explicit bounded context for developer tasks; avoid silently
+            // squeezing a larger prompt into 8K. Other roles retain existing behavior.
+            const inputChars=messages.reduce((n,m)=>n+String(m.content||'').length,0)+JSON.stringify(outputSchema?.schema||'').length;
+            const localContext=target.localDevelopment?Math.min(32768,Math.max(8192,Math.ceil((inputChars/3+4096)/4096)*4096)):target.contextWindow;
+            const data={model:target.modelId,stream:false,keep_alive:'30m',options:{temperature:0.1,...(localContext?{num_ctx:localContext}:{})},...(outputSchema?{format:outputSchema.schema}:json?{format:'json'}:{}),messages};
+            if(target.localDevelopment&&/^qwen3(?:[.:\-]|$)/i.test(target.modelId||''))data.think=false;
+            let result;
+            try{result=await request(endpoint,{method:'POST',data,signal,timeoutMs});}
+            catch(error){
+                if(signal?.aborted)throw error;
+                const status=Number(error?.status||error?.statusCode)||0;
+                const code=String(error?.cause?.code||error?.code||'');
+                const message=String(error?.message||'');
+                const reason=error?.name==='TimeoutError'||/timeout|timed out/i.test(message)?'request timed out':/memory|allocat/i.test(message)?'insufficient model memory or allocation failed':/context length|context window|too many tokens/i.test(message)?'context capacity exceeded':/model.*not found/i.test(message)?'model not found':/ECONNREFUSED|ENOTFOUND|ECONNRESET|UND_ERR_SOCKET|EPIPE/i.test(code)?'local connection failure ('+code+')':status?'HTTP '+status:'local request failed';
+                const wrapped=Error('Ollama '+reason+' · model '+target.modelId+' · timeout '+timeoutMs+'ms · input '+inputChars+' chars',{cause:error});wrapped.code='ATGV_AI_PROVIDER_REQUEST';wrapped.status=status;throw wrapped;
+            }
             if(result.done_reason==='length')throw Error('AI provider reached its output token limit.');
             text = String(result.message?.content || '');
         }
@@ -264,7 +279,7 @@ async function sendAiText(options={}){
  const guard=require('./developer-tdd').guardManifest;
  const check=()=>options.signal?.throwIfAborted();
  const allowEmpty=mode==='backend';
- const request=(target,prompt,outputSchema,maxChars)=>sendAiTextOnce({...options,target,prompt,outputSchema,maxChars,timeoutMs:Math.max(options.timeoutMs||0,120000)});
+ const request=(target,prompt,outputSchema,maxChars)=>sendAiTextOnce({...options,target,prompt,outputSchema,maxChars,timeoutMs:target.kind==='ollama'?(options.timeoutMs||600000):Math.max(options.timeoutMs||0,120000)});
  const report=async event=>{check();if(options.recoveryDiagnostic)await options.recoveryDiagnostic(event);check();};
  let activeTarget=options.target;
  let stageName='batch',reason='provider request failed',lastError;

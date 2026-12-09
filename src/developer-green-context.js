@@ -16,7 +16,7 @@ function importPaths(tests,names){
  }
  return [...result];
 }
-async function sourceContext({worktree,criterion,brId,source,lockedTestSources,git,readSource,isTestPath,check=()=>{}}){
+async function sourceContext({worktree,criterion,brId,source,lockedTestSources,git,readSource,isTestPath,check=()=>{},policy={}}){
  const names=[...new Set((await git(worktree,'ls-files','--cached','--others','--exclude-standard','-z')).split('\0').filter(Boolean))];
  const ranked=red.rankFiles(names,{criterion,brId,isTestPath}).filter(x=>!x.test);
  const allowed=new Set(ranked.map(x=>x.name));
@@ -24,9 +24,9 @@ async function sourceContext({worktree,criterion,brId,source,lockedTestSources,g
  const relevant=ranked.filter(x=>x.score>0).slice(0,18).map(x=>x.name);
  const integration=ranked.filter(x=>/(?:^|\/)(?:app\.module|app\.factory|routes|router|api-client|http-client|api|auth|access|permissions|orm-config|database)\.[cm]?[jt]sx?$/i.test(x.name)).slice(0,9).map(x=>x.name);
  const order=[...new Set([...imports,...relevant,...integration,...ranked.filter(x=>x.entry).slice(0,3).map(x=>x.name)])];
- let remaining=56000;const previews=[];
+ let remaining=policy.sourceBudget||56000;const previews=[];
  for(const name of order){
-  check();if(previews.length>=22)break;
+  check();if(previews.length>=(policy.sourceFiles||22))break;
   let content;try{content=await readSource(worktree,name);}catch{check();continue;}
   if(typeof content!=='string'||!content.trim()||content.length>24000||content.length>remaining)continue;
   previews.push({path:name,content});remaining-=content.length;
