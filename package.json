@@ -2,8 +2,8 @@
   "name": "atgv-aiatech-assist",
   "displayName": "ATGV AIATECH Assist",
   "description": "",
-  "version": "0.1.71",
-  "atgvDisplayVersion": "0.1.71",
+  "version": "0.1.72",
+  "atgvDisplayVersion": "0.1.72",
   "publisher": "aia-my",
   "private": true,
   "license": "UNLICENSED",
@@ -126,7 +126,11 @@
         },
         "atgvAssist.ai.developmentMode": {
           "type": "string",
-          "enum": ["auto", "fast", "standard"],
+          "enum": [
+            "auto",
+            "fast",
+            "standard"
+          ],
           "default": "auto",
           "description": "Auto uses Fast for Ollama and Standard for other providers. Fast requires real focused acceptance and final full regression/build; Standard runs full regression per criterion. Both preserve protected files and tests."
         },
@@ -135,7 +139,14 @@
           "default": "",
           "description": "Optional vendor preference (e.g. openai, anthropic, copilot) for Auto model selection. Blank searches all accessible VS Code model providers."
         },
-        "atgvAssist.ai.roleModels": {"type":"object","default":{},"additionalProperties":{"type":"string"},"description":"Optional role-specific VS Code model identities. Use auto for automatic assignment; absent roles inherit the header model selection. Supported keys include business-analyst, ux-designer and software-developer."},
+        "atgvAssist.ai.roleModels": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Optional role-specific VS Code model identities. Use auto for automatic assignment; absent roles inherit the header model selection. Supported keys include business-analyst, ux-designer and software-developer."
+        },
         "atgvAssist.ai.selectedModel": {
           "type": "string",
           "default": "",
