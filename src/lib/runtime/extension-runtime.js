@@ -12127,10 +12127,12 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         requireOpened();
         const brId=String(msg.brId||'');
         if(!/^BR-\d{1,6}$/.test(brId))throw Error('Invalid BR recovery lookup.');
-        const record=await developerTdd.loadRecord(context.globalStorageUri.fsPath,activeProject.id,brId);
+        const projectId=activeProject.id;
+        const record=await developerTdd.loadRecord(context.globalStorageUri.fsPath,projectId,brId);
         const failed=(record?.criteria||[]).find(item=>item.status==='needs-attention');
-        const project=await registry.read(activeProject.id);
-        const register=await currentPublishedRoleRegister(activeProject.id);
+        const project=await registry.read(projectId);
+        const register=await currentPublishedRoleRegister(projectId);
+        if(activeProject?.id!==projectId)break;
         const br=register.brs.find(item=>item.id===brId);
         let recoveryJiraKeys=new Set();
         // Preserve recovery diagnostics for stale/unpublished BRs without showing foreign role or parent keys.
@@ -12138,7 +12140,9 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const recoveryEpic=String(register.synced?.[brId]?.key||'');
         const validRevision=!!br&&br.approvedRevision===record?.revision&&project.techStackPrepared?.sha===record?.approvalSha;
         const events=(record?.repairHistory||[]).slice(-25).map(item=>({at:item.at,phase:item.phase,outcome:item.outcome,category:item.category,criterion:item.criterion,attempt:item.attempt,model:item.model,message:item.message}));
-        await dashboard?.webview.postMessage({type:'developerBrRecoveryInfo',projectId:activeProject.id,brId,value:{available:!!failed&&validRevision&&!!record?.checkpoint,criterion:failed?.id||record?.lastFailedCriterion||'',jiraKey:recoveryJiraKeys.has(failed?.jiraKey)?failed.jiraKey:'',epicJiraKey:recoveryEpic,retryCount:Number(record?.retryCount)||0,issueStats:developerTdd.summarizeIssueLedger(Array.isArray(record?.issueLedger)?record.issueLedger:developerTdd.mergeIssueLedger([],record?.repairHistory)),model:record?.model||'',modelHistory:(record?.modelHistory||[]).slice(-15),canRestart:!!failed,events,lastError:String(record?.lastError||'').slice(0,1600),requiresNewRevision:!!failed&&!validRevision}});
+        const baselineBlocked=!!(validRevision&&record?.preflightCheckpoint===true&&record.setupComplete!==true&&!failed&&/TDD baseline tests failed before generating RED tests/.test(String(record.lastError||'')));
+        const baselineSummary=baselineBlocked?require('../../developer-diagnostic-report').redact(String(record.lastError||'')).slice(0,1000):'';
+        await dashboard?.webview.postMessage({type:'developerBrRecoveryInfo',projectId,brId,value:{baselineBlocked,baselineSummary,available:!!failed&&validRevision&&!!record?.checkpoint,criterion:failed?.id||record?.lastFailedCriterion||'',jiraKey:recoveryJiraKeys.has(failed?.jiraKey)?failed.jiraKey:'',epicJiraKey:recoveryEpic,retryCount:Number(record?.retryCount)||0,issueStats:developerTdd.summarizeIssueLedger(Array.isArray(record?.issueLedger)?record.issueLedger:developerTdd.mergeIssueLedger([],record?.repairHistory)),model:record?.model||'',modelHistory:(record?.modelHistory||[]).slice(-15),canRestart:!!failed,events,lastError:String(record?.lastError||'').slice(0,1600),requiresNewRevision:!!failed&&!validRevision}});
         break;
       }
       case 'developerBrPreviewDraft':{const outcome=await runDeveloperDraftPreview(String(msg.brId||''),{initial:msg.initial===true||msg.preDevelopment===true,preDevelopment:msg.preDevelopment===true,rerun:msg.rerun===true});if(outcome?.error)atgvJobError=outcome.error;break;}

@@ -499,7 +499,8 @@ function verifyBaseline(evidence){
  if(failed.length){
   const targets=failed.map(row=>String(row.target||'application').replace(/[^A-Za-z0-9_./ -]/g,'?').slice(0,100));
   const timing=failed.slice(0,5).map((row,i)=>row.failureCode==='TEST_TIMEOUT'?targets[i]+' timed out after '+Math.round((row.timeoutMs||0)/1000)+' seconds (TEST_TIMEOUT)':row.failureCode&&row.failureCode!=='TEST_FAILED'?targets[i]+' '+row.failureCode:'').filter(Boolean);
-  throw Object.assign(Error('TDD baseline tests failed before generating RED tests. Failed target(s): '+targets.slice(0,5).join(', ')+'. '+(timing.length?timing.join('; ')+'. Review test-runner diagnostics and retry after resolving the execution failure. ':'Fix the approved stack baseline first. ')+'Test evidence is retained in the development record.'),{code:'ATGV_BASELINE_FAILED'});
+  const outcomes=failed.slice(0,5).map((row,i)=>targets[i]+': '+(row.failureCode==='TEST_TIMEOUT'?'timeout':row.failureCode==='TEST_FAILED'?'test process failed':String(row.failureCode||'failure').replace(/[^A-Z_]/g,'').slice(0,50)||'failure')+(Number.isInteger(row.exitCode)?' (exit '+row.exitCode+')':'')+(Number.isFinite(row.durationMs)?' after '+Math.round(row.durationMs/1000)+'s':''));
+  throw Object.assign(Error('TDD baseline tests failed before generating RED tests. Failed target(s): '+targets.slice(0,5).join(', ')+'. '+(timing.length?timing.join('; ')+'. Review test-runner diagnostics and retry after resolving the execution failure. ':'Fix the approved stack baseline first. ')+'Result: '+outcomes.join('; ')+'. Test evidence is retained in the development record. Download the Developer Troubleshooting Log for failed assertions and runner output.'),{code:'ATGV_BASELINE_FAILED'});
  }
  return true;
 }

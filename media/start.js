@@ -4826,7 +4826,10 @@ function scheduleDeveloperRecovery(info){
  const job=developerRecoveryJob;if(!job||job.phase!=='checking')return;
  clearDeveloperRecoveryTimer();
  const proof=window.ATGVDeveloperRecovery.evidence(info,job,developerRecoveryContext());
- if(!proof){finishDeveloperRecovery(true,'No verified automatic recovery path.');developerBrBusy=false;return;}
+ if(!proof){finishDeveloperRecovery(true,'No verified automatic recovery path.');developerBrBusy=false;
+   if(info?.baselineBlocked)$('developerBrStatus').textContent='Baseline tests failed before RED. '+(info.baselineSummary||'Review the failing test evidence.')+' Download Troubleshooting Log; retry Full Develop after repair.';
+   return;
+  }
  if(!developerRecoveryController.begin(developerRecoveryScope(job),proof)){
   finishDeveloperRecovery(true,'Repeated unsuccessful recovery.');developerBrBusy=false;$('developerBrStatus').textContent='Auto-repair paused — review required. No sufficient verified progress; review repair history.';return;
  }
@@ -5003,7 +5006,7 @@ ${row.message||''}`).join('\n\n')||info.lastError||'No repair attempts recorded.
     developerRecoveryController.finish(developerRecoveryScope(job));job.stage=developerBrStage;job.error=String(msg.message||'');job.phase='checking';
     // Hold the stop control while the host reads persisted recovery evidence.
     developerBrBusy=true;
-    clearDeveloperRecoveryTimer();developerRecoveryTimer=setTimeout(()=>{if(developerRecoveryJob===job&&job.phase==='checking'){finishDeveloperRecovery(true,'Recovery evidence timed out.');developerBrBusy=false;renderDeveloperBrStages();$('developerBrStatus').textContent='Auto-repair paused — recovery evidence unavailable.';}},15000);
+    clearDeveloperRecoveryTimer();developerRecoveryTimer=setTimeout(()=>{if(developerRecoveryJob===job&&job.phase==='checking'){finishDeveloperRecovery(true,'Recovery lookup exceeded 60 seconds.');developerBrBusy=false;renderDeveloperBrStages();$('developerBrStatus').textContent='Auto-repair paused — recovery lookup timed out. Previous test evidence retained; retry or download Troubleshooting Log.';}},60000);
    }else finishDeveloperRecovery(true,'Operation stopped or context changed.');
   }
   if(developerBrSelected&&!developerBrPreviewOnly)send('developerBrRecoveryInfo',{brId:developerBrSelected});
