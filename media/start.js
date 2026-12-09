@@ -4888,9 +4888,9 @@ $('developerBrServerToggle').addEventListener('click',()=>{
 $('developerBrOpenWorktree').addEventListener('click',()=>send('developerBrOpenWorktree'));
 $('developerBrOpenPreview').addEventListener('click',()=>{
  if($('developerBrOpenPreview').disabled||!developerBrSelected)return;
- if(developerBrServerRunning&&developerBrUrl){send('developerBrOpenPreview',{brId:developerBrSelected,mockOnly:true});return;}
- developerBrServerBusy=true;developerBrBusy=true;developerBrStage='local';
- $('developerBrStatus').textContent='Starting development application with mock API…';renderDeveloperBrStages();
+ // Mock preview is a runtime operation, not a TDD stage transition.
+ developerBrServerBusy=true;
+ $('developerBrStatus').textContent='Opening development application with mock API…';renderDeveloperBrStages();
  send('developerBrStartServer',{brId:developerBrSelected,mockOnly:true});
 });
 $('developerBrRetryLocal').addEventListener('click',()=>{if(developerBrBusy||!developerBrCanRetry)return;developerBrBusy=true;developerBrDone=false;developerBrUrl='';developerBrStage='local';$('developerBrStatus').textContent='Restarting server from the previously tested generated BR worktree…';renderDeveloperBrStages();send('developerBrRetryLocal',{brId:developerBrSelected});});
@@ -4914,9 +4914,16 @@ function onDeveloperBrMessage(msg){
   return true;
  }
  if(msg.projectId!==activeId||msg.brId&&msg.brId!==developerBrSelected)return false;
- if(!['developerBrIssueStats','developerBrRecoveryInfo','developerBrProgress','developerBrFailed','developerBrCancelled','developerBrStopped','developerBrLogState','developerBrBrowserOpened','developerBrActionError','developerBrAssignmentResult','developerBrDiagnosticSaved'].includes(msg.type))return false;
+ if(!['developerBrIssueStats','developerBrRecoveryInfo','developerBrProgress','developerBrFailed','developerBrCancelled','developerBrStopped','developerBrLogState','developerBrBrowserOpened','developerBrMockPreviewStatus','developerBrActionError','developerBrAssignmentResult','developerBrDiagnosticSaved'].includes(msg.type))return false;
  if(msg.type==='developerBrDiagnosticSaved'){
   $('developerBrStatus').textContent=msg.message||'Troubleshooting log saved.';return true;
+ }
+ if(msg.type==='developerBrMockPreviewStatus'){
+  developerBrServerBusy=msg.pending===true;
+  if(typeof msg.serverLogs==='string')developerBrServerLogs=msg.serverLogs;
+  $('developerBrStatus').textContent=msg.message||'Mock application preview.';
+  developerBrActivity.push(new Date().toLocaleTimeString()+' · Mock preview · '+String(msg.message||''));
+  renderDeveloperBrStages();renderDeveloperBrOutput();return true;
  }
  if(msg.type==='developerBrIssueStats'){
   updateDeveloperIssueStats(msg.value);
@@ -5007,11 +5014,15 @@ ${row.message||''}`).join('\n\n')||info.lastError||'No repair attempts recorded.
   finishDeveloperRecovery(true,'Stopped by developer.');
   developerBrStopping=!!msg.pending;developerBrUrl='';developerBrDone=false;developerBrBusy=!!msg.pending;developerBrServerRunning=false;developerBrServerBusy=false;developerBrCanRetry=developerBrCanRetry||developerBrEvidence.length>0;
   if(developerBrPreviewOnly){developerBrDraftReady=false;developerBrDraftPhase='local';}
-  if(developerBrCanRetry&&!msg.pending)developerBrStage='server-stopped';
+  if(developerBrCanRetry&&!msg.pending&&!['failed','needs-attention','stopped'].includes(developerBrStage))developerBrStage='server-stopped';
   $('developerBrStatus').textContent=msg.message||'Local server stopped. Start Server to run it again.';
  }else if(msg.type==='developerBrLogState'){
   if(msg.preDevelopmentAttempted===true)developerBrPreAttempted=true;
   if(typeof msg.serverLogs==='string')developerBrServerLogs=msg.serverLogs;
+  // A failed TDD run must not be promoted by polling a local server or by a retry flag.
+  if(!developerBrPreviewOnly&&['failed','needs-attention','stopped'].includes(developerBrStage)){
+   renderDeveloperBrStages();renderDeveloperBrOutput();return true;
+  }
   if(msg.worktree&&(!developerBrWorktree||developerBrWorktree===msg.worktree)){
    developerBrWorktree=msg.worktree;
    if(msg.branch)developerBrBranch=msg.branch;
@@ -5025,10 +5036,10 @@ ${row.message||''}`).join('\n\n')||info.lastError||'No repair attempts recorded.
    if(msg.initial===true){developerBrInitial=true;developerBrInitialReady=!!msg.initialReady;developerBrPreviewVerified=msg.previewVerified===true;}
    if(!developerBrBusy){
     developerBrServerRunning=!!msg.running&&!!msg.previewUrl;
-    developerBrDone=developerBrServerRunning&&!developerBrPreviewOnly;
+    developerBrDone=developerBrServerRunning&&!developerBrPreviewOnly&&msg.developmentVerified===true;
     developerBrUrl=developerBrServerRunning?msg.previewUrl:'';
     if(developerBrPreviewOnly&&developerBrServerRunning){developerBrDraftPhase='verify';developerBrDraftReady=!msg.partialPreview;}
-    developerBrStage=developerBrServerRunning?'verify':developerBrInitialReady?'initial-ready':developerBrCanRetry?'server-stopped':developerBrStage;
+    developerBrStage=developerBrServerRunning&&(developerBrPreviewOnly||msg.developmentVerified===true)?'verify':developerBrInitialReady?'initial-ready':msg.checksPassed===true?'server-stopped':developerBrStage;
     if(developerBrServerRunning)$('developerBrStatus').textContent=msg.partialPreview?('PARTIAL UNTESTED PREVIEW: '+(msg.partialReason||'Only one component is available.')+' '+developerBrUrl):(developerBrPreviewOnly?'UNTESTED PREVIEW ONLY — no AC, test or build approval. ':'Generated application is running at ')+developerBrUrl+'. Open Browser to review the implementation.';
     else if(developerBrInitialReady){developerBrDraftPhase='local';$('developerBrStatus').textContent=developerBrPreviewVerified?'Reviewed preview source retained. Start Full Development or rerun Pre-development.':'Initial implementation ready. Run Application before Full Development.';}
     else if(developerBrCanRetry)$('developerBrStatus').textContent='Tested application is ready. Click Start Server to run and open it in your browser.';
@@ -5042,7 +5053,9 @@ ${row.message||''}`).join('\n\n')||info.lastError||'No repair attempts recorded.
  }else if(msg.type==='developerBrActionError'){
   finishDeveloperRecovery(true,'Server action failed.');
   developerBrStopping=false;developerBrServerBusy=false;developerBrBusy=false;developerBrServerRunning=false;developerBrDone=false;
-  developerBrStage=developerBrCanRetry?'server-stopped':'failed';
+  if(!['failed','needs-attention','stopped'].includes(developerBrStage)){
+   developerBrStage=developerBrCanRetry&&developerBrStages.indexOf(developerBrStage)>=developerBrStages.indexOf('local')?'server-stopped':'failed';
+  }
   $('developerBrStatus').textContent='Server action failed: '+String(msg.message||'Review Server Logs.');
  }
  renderDeveloperBrStages();renderDeveloperBrOutput();return true;

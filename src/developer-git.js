@@ -373,7 +373,14 @@ async function executeLocal(root, { relative = '', operation = 'test', phase = '
      const manifest=JSON.parse(await fs.readFile(path.join(cwd,'package.json'),'utf8'));
      // Forward arguments only to an exact, known Vitest script. Other
      // frameworks, custom shell scripts and configured flags are untouched.
-     if(/^vitest\s+run$/.test(String(manifest.scripts?.test||'').trim()))retryArgs=[...cmd.args,'--','--maxWorkers=2'];
+     if(/^vitest\s+run$/.test(String(manifest.scripts?.test||'').trim())){
+      // The shared ReactTS frontend has a large jsdom suite; avoid Windows
+      // worker oversubscription on the first run, without skipping any tests.
+      if(process.platform==='win32'&&path.basename(cwd).toLowerCase()==='reactts_frontend'){
+       cmd.args=[...cmd.args,'--','--maxWorkers=2'];
+       retryArgs=[...cmd.args.slice(0,-1),'--maxWorkers=1'];
+      }else retryArgs=[...cmd.args,'--','--maxWorkers=2'];
+     }
     }
     const result=await projectCommand.runWithRetry(cmd.bin,cmd.args,{cwd,operation,phase,onProgress,checkStopped},retryArgs);
     const {stdout,stderr,error,passed,exitCode,signal,failureCode,durationMs,timeoutMs}=result;

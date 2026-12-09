@@ -12155,6 +12155,61 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       case 'developerBrStartServer':{
         requireOpened();
         if(developerBrRun)throw Error('Another BR generation or server startup is running.');
+        // The globe is intentionally independent of the full-development record.
+        // A failed baseline must remain failed even when an untested mock UI opens.
+        if(msg.command==='developerBrStartServer'&&msg.mockOnly===true){
+          const projectId=activeProject.id,brId=String(msg.brId||'');
+          const notify=(message,pending=false,extra={})=>dashboard?.webview.postMessage({type:'developerBrMockPreviewStatus',projectId,brId,message,pending,...extra});
+          const abort=new AbortController();
+          let run;
+          try{
+            const project=await resolveDeveloperProjectApproval(projectId);
+            if(!approvedCustomMock(project))throw Error('Mock API preview is not supported by this approved stack; no real backend was started.');
+            const approval=require('../../architect-stack-approval').requireDeveloperApproval(project);
+            const register=await currentPublishedRoleRegister(projectId),approved=developerBR.approvedBr(register,brId);
+            const token=await getAtlassianToken(activeProject),cfg=effectiveConfig(activeProject);
+            if(!token)throw Error('Connect Jira before opening this BR preview.');
+            const self=await requestJson(`${baseAtlassian(cfg)}/rest/api/3/myself`,{token,basicEmail:String(cfg.get('jira.email')||'').trim()});
+            await require('../../br-ownership').verifyOwner({register,brId,projectKey:validProjectKey(cfg.get('jira.projectKey')),accountId:self?.accountId,readIssue:key=>jiraReadIssue(cfg,token,key)});
+            const saved=context.workspaceState.get('developer.initial.'+projectId+'.'+brId);
+            const live=developerBrLast?.projectId===projectId&&developerBrLast?.brId===brId?developerBrLast:null;
+            const current=row=>row?.projectId===projectId&&row.brId===brId&&row.revision===approved.approvedRevision&&row.approvalSha===approval.sha&&!!row.worktree;
+            const check=()=>{if(abort.signal.aborted||activeProject?.id!==projectId)throw Error('Mock preview stopped or project changed.');};
+            check();
+            const sandbox=require('../../project-development-sandbox');
+            const candidate=current(saved)&&saved.initial&&saved.checkpoint?saved:current(live)&&live.checksPassed?live:null;
+            if(!candidate)throw Error('No current BR preview checkpoint exists. Complete Pre-development or Initial Development first.');
+            await sandbox.assertOutput(aiRoot(),candidate.worktree,approval.root,approval);
+            const record=await developerTdd.loadRecord(context.globalStorageUri.fsPath,projectId,brId);
+            let checkpoint=candidate.checkpoint;
+            try{
+              if(!checkpoint)throw Error('No preview checkpoint.');
+              await developerTdd.verifyCheckpoint(candidate.worktree,checkpoint);
+            }catch(error){
+              // Full Development may have legitimately changed the shared output
+              // after the initial preview. Use only its exact persisted checkpoint.
+              if(!current(record)||record.worktree!==candidate.worktree||!record.checkpoint||record.baseSha!==candidate.baseSha||!(record.preflightCheckpoint===true||record.status==='complete'))throw error;
+              checkpoint=record.checkpoint;await developerTdd.verifyCheckpoint(candidate.worktree,checkpoint);
+            }
+            check();
+            run={...candidate,abort,checkpoint,status:'running',previewOnly:true,previewUrl:'',checksPassed:false};
+            if(developerBrRun)throw Error('Another BR generation or server startup is running.');
+            developerBrRun=run;
+            await notify('Starting the saved development application with mock API…',true);
+            const progress=async(_stage,message)=>{check();await notify(message,true);};
+            const proof=await launchOutputCustomMock(run,project,progress,check);
+            check();
+            if(!run.mockRuntime||run.previewKind!=='frontend'||!developerBR.allowedPreviewUrl(proof.url))throw Error('Mock frontend is not available; no application was opened.');
+            const url=run.preDevelopment?require('../../developer-preview-mode').brPreviewUrl(proof.url,brId,run.brPreviewRoute):proof.url;
+            if(!developerBR.allowedPreviewUrl(url))throw Error('Invalid mock preview URL.');
+            const opened=await vscode.env.openExternal(vscode.Uri.parse(url));
+            await notify((opened?'Mock application opened.':'Mock application running; browser could not open.')+(run.partialPreview?' Partial mock: '+run.partialReason:'')+' TDD progress is unchanged.',false,{serverLogs:proof.serverLogs});
+          }catch(error){
+            atgvJobError=error;
+            await notify('Mock preview failed: '+String(error.message||error).slice(0,1000)+'. TDD progress is unchanged.');
+          }finally{if(run&&developerBrRun===run)developerBrRun=null;}
+          break;
+        }
         const prior=developerBrLast?.projectId===activeProject.id&&developerBrLast?.brId===String(msg.brId||'')?developerBrLast:context.workspaceState.get('developer.initial.'+activeProject.id+'.'+String(msg.brId||''));
         if(!prior||prior.projectId!==activeProject.id||prior.brId!==String(msg.brId||'')||!prior.worktree||!(prior.checksPassed||prior.initial||prior.previewOnly&&require('../../developer-preview-mode').allowed(await registry.read(activeProject.id))))throw Error('No approved local application exists for this BR. Generate and test normally, or enable project-level draft preview.');
         const projectId=activeProject.id,project=await resolveDeveloperProjectApproval(projectId);
@@ -12259,7 +12314,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const matching=prior&&prior.projectId===activeProject.id&&prior.brId===String(msg.brId||'');
         const owned=matching&&developerBRServer.insideWorktree(prior.worktree,state.cwd);
         const verified=!!(owned&&state.running&&['verified','untested-preview','partial-preview'].includes(prior.status)&&developerBR.allowedPreviewUrl(prior.previewUrl));
-        await dashboard?.webview.postMessage({type:'developerBrLogState',projectId:activeProject.id,brId:String(msg.brId||''),running:verified,previewUrl:verified?prior.previewUrl:'',worktree:matching?prior.worktree:'',branch:matching?prior.branch:'',files:matching?prior.files:[],evidence:matching?prior.evidence:[],summary:matching?prior.summary||'':'',architecture:matching&&prior.worktree?await developerBRArchitecture.inspect(prior.worktree,prior.files):null,canRetry:!!(matching&&(prior.checksPassed||prior.partialPreview)),partialPreview:!!(matching&&prior.partialPreview),partialReason:matching?prior.partialReason||'':'',previewOnly:!!(matching&&prior.previewOnly),preDevelopment:!!(matching&&prior.preDevelopment),preDevelopmentAttempted:!!attempted,previewVerified,initial:!!(matching&&prior.initial),initialReady:!!(matching&&prior.initial&&prior.checkpoint),serverLogs:owned?state.logs.slice(-6500):'No running server belongs to the selected generated BR worktree.'});break;
+        await dashboard?.webview.postMessage({type:'developerBrLogState',projectId:activeProject.id,brId:String(msg.brId||''),running:verified,previewUrl:verified?prior.previewUrl:'',worktree:matching?prior.worktree:'',branch:matching?prior.branch:'',files:matching?prior.files:[],evidence:matching?prior.evidence:[],summary:matching?prior.summary||'':'',architecture:matching&&prior.worktree?await developerBRArchitecture.inspect(prior.worktree,prior.files):null,canRetry:!!(matching&&(prior.checksPassed||prior.partialPreview)),checksPassed:!!(matching&&prior.checksPassed===true),developmentVerified:!!(verified&&prior.status==='verified'&&prior.checksPassed===true&&!prior.previewOnly),partialPreview:!!(matching&&prior.partialPreview),partialReason:matching?prior.partialReason||'':'',previewOnly:!!(matching&&prior.previewOnly),preDevelopment:!!(matching&&prior.preDevelopment),preDevelopmentAttempted:!!attempted,previewVerified,initial:!!(matching&&prior.initial),initialReady:!!(matching&&prior.initial&&prior.checkpoint),serverLogs:owned?state.logs.slice(-6500):'No running server belongs to the selected generated BR worktree.'});break;
       }
       case 'developerBrStop':{
         if(developerBrRun&&developerBrRun.projectId===activeProject.id)developerBrRun.abort.abort();
@@ -16218,7 +16273,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       await recordStartupDiagnostic({stage:'ba-group-deletion',tool:'BR deletion',projectId,status:'failed',detail:String(e.message||e).slice(0,350)}).catch(()=>{});
     }
     if(['developerBrRun','developerBrPreviewDraft'].includes(msg.command))await dashboard?.webview.postMessage({type:'developerBrFailed',projectId:activeProject?.id,brId:msg.brId,stage:'failed',previewOnly:msg.command==='developerBrPreviewDraft',preDevelopment:msg.preDevelopment===true,message:e.message});
-    if(['developerBrRetryLocal','developerBrStartServer','developerBrStop','developerBrOpenPreview'].includes(msg.command))await dashboard?.webview.postMessage({type:'developerBrActionError',projectId:activeProject?.id,brId:msg.brId||developerBrLast?.brId||'',message:e.message});
+    if(msg.command==='developerBrStartServer'&&msg.mockOnly===true)await dashboard?.webview.postMessage({type:'developerBrMockPreviewStatus',projectId:activeProject?.id,brId:msg.brId||'',pending:false,message:'Mock preview failed: '+e.message+'. TDD progress is unchanged.'});
+    else if(['developerBrRetryLocal','developerBrStartServer','developerBrStop','developerBrOpenPreview'].includes(msg.command))await dashboard?.webview.postMessage({type:'developerBrActionError',projectId:activeProject?.id,brId:msg.brId||developerBrLast?.brId||'',message:e.message});
     if(msg.command==='devCopilotStart')await dashboard?.webview.postMessage({type:'devCopilotStartError',projectId:activeProject?.id,key:msg.key,message:e.message});
     if(['developerTaskDetail','developerArtifactRead','developerArtifactSave','developerDeliveryPreview','developerDeliveryRunChecks','developerDeliveryComplete'].includes(msg.command))await dashboard?.webview.postMessage({type:'developerTaskError',command:msg.command,message:e.message});
     if(['getDocumentOwnership','documentOwnershipAction'].includes(msg.command))await dashboard?.webview.postMessage({type:'documentOwnershipError',message:e.message});
