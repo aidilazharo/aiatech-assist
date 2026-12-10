@@ -7254,8 +7254,8 @@ async function launchUntestedDraftServer(run,project,progress,check,{auditOnly=f
  run.apiUrl=ports.apiUrl;run.apiPort=ports.apiPort;
  await progress('local',`UNTESTED PREVIEW: started local app PID ${started.pid} at ${ports.previewUrl}${ports.apiUrl?' · API '+ports.apiUrl:''}; waiting for frontend HTTP only (API and acceptance tests not verified).`,{previewOnly:true,worktree:run.worktree,branch:run.branch});
  await progress('verify','UNTESTED PREVIEW: checking frontend HTTP readiness only. Acceptance criteria and API contracts are not tested.',{previewOnly:true});
- if(run.initial)await progress('verify','Checking all required frontend and backend HTTP endpoints before TDD.',{previewOnly:true,initial:true});
- const proof=await developerBRServer.waitForGeneratedServer({endpoints:run.initial?endpoints:endpoints.slice(0,1),worktree:run.worktree,pid:started.pid,readServer:developerGit.localLogs,signal:run.abort.signal,onUpdate:async state=>{check();await progress('verify',state.message,{previewOnly:true,serverLogs:state.serverLogs});}});
+ if(run.initial&&!run.preDevelopment)await progress('verify','Initial Development smoke test: checking all required frontend and backend HTTP endpoints before TDD.',{previewOnly:true,initial:true});
+ const proof=await developerBRServer.waitForGeneratedServer({endpoints:run.initial&&!run.preDevelopment?endpoints:endpoints.slice(0,1),worktree:run.worktree,pid:started.pid,readServer:developerGit.localLogs,signal:run.abort.signal,onUpdate:async state=>{check();await progress('verify',state.message,{previewOnly:true,serverLogs:state.serverLogs});}});
  check();if(auditOnly)return proof;
  if(run.initial)run.checkpoint=await developerTdd.captureCheckpoint(run.worktree,run.files);
  run.previewUrl=run.preDevelopment?draft.brPreviewUrl(proof.url,run.brId,run.brPreviewRoute):proof.url;run.status='untested-preview';run.previewOnly=true;run.checksPassed=false;
@@ -8432,6 +8432,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   const recordEvidence=rows=>{run.evidence.push(...rows);record.evidence.push(...rows);};
   for(let cycleIndex=0;cycleIndex<criteria.length;cycleIndex++){
    check();const criterion=criteria[cycleIndex];
+   if(documentQueue)await assertDocumentDeveloperOpen(cfgProject,ownershipToken,developerScope);
    if(brDriven.completed(criterion))continue;
    const cycleLabel=criterion.id+' ('+(cycleIndex+1)+'/'+criteria.length+')';
    const cycleExtra={cycleIndex:cycleIndex+1,cycleTotal:criteria.length,criterion:criterion.description,criterionId:criterion.id,jiraKey:approvedJiraKeys.includes(criterion.jiraKey)?criterion.jiraKey:'',epicJiraKey};
@@ -8820,6 +8821,46 @@ async function documentDeveloperCompleted(config,token,scope){
 async function assertDocumentDeveloperOpen(config,token,scope){
  if(await documentDeveloperCompleted(config,token,scope))throw Object.assign(Error('All Developer Jira tasks are completed; this BR is locked.'),{code:'ATGV_DEVELOPER_COMPLETED'});
 }
+async function reconcileDocumentDeveloperCompletion({projectId,config,token,row,record,approval,scope,check}){
+ const order=require('../../jira-completion-order'),ownership=require('../../br-ownership'),sync=require('../../developer-br-jira-sync');
+ const sandbox=require('../../project-development-sandbox'),root=aiRoot();
+ let execution=null,completion=null;
+ try{
+  if(!record?.checkpoint||record.status!=='complete'||record.revision!==row.revision||record.approvalSha!==approval.sha||record.isolatedWorkspace)throw Error('Verified current full-development evidence is required.');
+  const self=await requestJson(baseAtlassian(config)+'/rest/api/3/myself',{token,basicEmail:String(config.get('jira.email')||'').trim()});
+  execution=await acquireSharedRoleExecution({projectId,config,token,brId:row.brId,roleId:'software-developer',self,localOnly:true});
+  check();await sandbox.assertOutput(root,record.worktree,approval.root,approval);
+  await developerTdd.verifyCheckpoint(record.worktree,record.checkpoint);
+  const evidence=(await sandbox.completionEvidence(root))[row.brId];
+  if(evidence?.status!=='verified-local'||evidence.revision!==row.revision||evidence.stackSha!==approval.sha)throw Error('Local completion evidence changed; no Jira updates were attempted.');
+  completion=await acquireSharedRoleExecution({projectId,config,token,brId:row.brId,roleId:'software-developer',self,completionOnly:true});
+  const eligible=sync.completedKeys(record.criteria||[],scope.entries.map(e=>e.key));
+  const service=await cumulativeReleaseService(projectId,config);
+  const trace=workflowTrace('developerDocumentJiraReconcile',{projectId,brId:row.brId});
+  let pending=scope.entries.filter(e=>eligible.includes(e.key)),warnings=[];
+  for(let pass=0;pending.length&&pass<scope.entries.length;pass++){
+   const retry=[];warnings=[];
+   for(const entry of pending)try{
+    check();await completion.assertHeld();
+    const live=await jiraReadIssue(config,token,entry.key);
+    if(live.key!==entry.key||live.fields?.project?.key!==validProjectKey(config.get('jira.projectKey'))||!ownership.matchesRoleTask(entry,live))throw Error('Jira role mapping changed.');
+    if(order.done(live))continue;
+    await order.assertReady(config,token,entry.key);
+    await service.verifyIntegrated(approval.root,entry.key,{required:true});
+    await assignSharedCompleted({execution:completion,entry,config,token,check});
+    const result=await sync.sync({entry,phase:'complete',projectKey:validProjectKey(config.get('jira.projectKey')),accountId:self.accountId,read:key=>jiraReadIssue(config,token,key),transitions:key=>jiraAvailableTransitions(config,token,key),move:(key,id,updated)=>jiraMove(config,token,key,id,updated),validate:ownership.matchesRoleTask,completionTransition:order.completionTransition,verifyDelivery:async key=>{await order.assertReady(config,token,key);await service.verifyIntegrated(approval.root,key,{required:true});},check});
+    if(result.reason)throw Error(result.reason);
+    await trace('jira-status-sync','complete',{jiraKey:entry.key,detail:result.status});
+   }catch(error){check();retry.push(entry);warnings.push(entry.key+': '+String(error.message||error).slice(0,200));}
+   if(retry.length===pending.length)break;pending=retry;
+  }
+  record.jiraCompletionVerified=await documentDeveloperCompleted(config,token,scope);
+  record.jiraCompletionWarning=record.jiraCompletionVerified?'':warnings.join('; ')||'Some mapped Developer tasks do not yet have verified acceptance or delivery evidence.';
+  await developerTdd.saveRecord(context.globalStorageUri.fsPath,record);
+  return record.jiraCompletionVerified?{status:'complete',completedBy:record.completedBy||self.displayName}:{status:'pending-jira',error:record.jiraCompletionWarning};
+ }catch(error){check();return {status:'pending-jira',error:String(error.message||error).slice(0,600)};}
+ finally{await releaseSharedRoleExecution(completion);await releaseSharedRoleExecution(execution);}
+}
 async function runDeveloperDocument(document){
  requireOpened();if(developerBrRun||developerDocumentQueue)throw Error('Another development run is active.');
  const projectId=activeProject.id,queue={projectId,document:String(document||'').trim(),rows:[],current:'',running:true,stop:false,phase:'Planning',error:''};
@@ -8855,7 +8896,7 @@ async function runDeveloperDocument(document){
    const readRecord=()=>developerTdd.loadRecord(context.globalStorageUri.fsPath,projectId,row.brId);
    const saved=()=>context.workspaceState.get('developer.initial.'+projectId+'.'+row.brId);
    const next=async()=>require('../../developer-stage-presentation').nextStage({scope:{projectId,brId:row.brId,revision:row.revision,approvalSha:approval.sha},saved:saved(),record:await readRecord()});
-   if(row.localVerified)return {status:'pending-jira',error:'Full development already verified locally; complete the existing delivery integration and Jira transitions before rerunning.'};
+   if(row.localVerified){row.developmentStage='full';queue.phase='Reconciling verified Jira completion';await update();return reconcileDocumentDeveloperCompletion({projectId,config,token,row,record:await readRecord(),approval,scope,check});}
    return require('../../developer-document-stages').advance({next,check,update:async stage=>{row.developmentStage=stage;queue.phase=({pre:'Pre-development',initial:'Initial Development · smoke test',full:'Full Development · TDD and full tests'})[stage];await update();},
     preview:async stage=>{
      const outcome=await runDeveloperDraftPreview(row.brId,{initial:true,preDevelopment:stage==='pre',documentQueue:queue,expectedRevision:row.revision});
@@ -8878,8 +8919,9 @@ async function developerDocumentStatus(msg){
   if(!/^BR-\d{1,6}$/.test(String(item?.brId||''))||!item.revision)continue;
   const record=await developerTdd.loadRecord(context.globalStorageUri.fsPath,projectId,item.brId);
   let state=service.recordStatus(record,item.revision,approvalSha,completed[item.brId]);
+  const localVerified=state==='Completed';if(localVerified&&!record?.jiraCompletionVerified)state='Ready';
   if(developerBrRun?.projectId===projectId&&developerBrRun.brId===item.brId)state='In Progress';
-  rows.push({brId:item.brId,revision:item.revision,status:state,error:state==='Error'?String(record?.lastError||'Development requires attention.').slice(0,700):'',interrupted:record?.status==='running'&&state!=='In Progress',completedBy:state==='Completed'?record?.completedBy||'':'',assignmentWarning:state==='Completed'?Object.keys(record?.completionAssignmentPending||{}).join(', '):''});
+  rows.push({brId:item.brId,revision:item.revision,status:state,localVerified,error:state==='Error'?String(record?.lastError||'Development requires attention.').slice(0,700):localVerified&&!record?.jiraCompletionVerified?String(record?.jiraCompletionWarning||'Jira completion pending').slice(0,700):'',interrupted:record?.status==='running'&&state!=='In Progress',completedBy:state==='Completed'?record?.completedBy||'':'',assignmentWarning:state==='Completed'?Object.keys(record?.completionAssignmentPending||{}).join(', '):''});
  }
  if(activeProject?.id!==projectId)return;
  const live=developerDocumentQueue?.projectId===projectId?developerDocumentQueue:null;

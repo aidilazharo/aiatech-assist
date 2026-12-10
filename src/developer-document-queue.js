@@ -78,6 +78,6 @@ async function execute(queue,{run,check=()=>{},update=async()=>{}}){
   }
   if(queue.stop)break;check();
  }
- settleInactiveRows(queue);return queue.rows.every(r=>r.status==='Completed')?'Completed':queue.stop?'Stopped':'Completed with errors';
+ settleInactiveRows(queue);return queue.rows.every(r=>r.status==='Completed')?'Completed':queue.stop?'Stopped':queue.rows.some(r=>r.status==='Error')?'Completed with errors':queue.rows.some(r=>r.localVerified)?'Awaiting Jira completion':'Ready';
 }
 module.exports={members,sort,sortEntries,recordStatus,execute,settleInactiveRows};

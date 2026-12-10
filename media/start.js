@@ -4952,8 +4952,9 @@ function renderDeveloperDocumentSummary(){
  panel.replaceChildren();panel.hidden=!developerDocumentSelected;if(panel.hidden)return;
  const matching=developerDocumentState?.document===developerDocumentSelected&&developerDocumentState.projectId===activeId;
  const rows=matching&&developerDocumentState.rows?.length?developerDocumentState.rows:Array.from(select.options).filter(o=>o.dataset.documentName===developerDocumentSelected&&!o.dataset.documentSelection).map(o=>({brId:o.value,title:o.textContent,status:o.dataset.state||'Ready',priority:o.dataset.priority||''}));
- const title=document.createElement('div');title.style.cssText='font-weight:bold;margin-bottom:6px';title.textContent=developerDocumentSelected+' · '+developerDocumentProgress(rows)+' completed'+(matching&&developerDocumentState.phase?' · '+developerDocumentState.phase:'');panel.append(title);
- for(const [index,item] of rows.entries()){
+ const verifiedRows=rows.map(r=>{const root=roleJiraItems.find(row=>row.brRoot&&row.brId===r.brId),p=developerDocumentTaskProgress(root,roleJiraItems,roleJiraIncomplete||!roleJiraLoaded||roleJiraProject!==activeId||roleJiraRole!=='software-developer');return p?.jiraStatus==='Completed'?{...r,status:'Completed'}:r;});
+ const title=document.createElement('div');title.style.cssText='font-weight:bold;margin-bottom:6px';title.textContent=developerDocumentSelected+' · '+developerDocumentProgress(verifiedRows)+' completed'+(matching&&developerDocumentState.phase?' · '+developerDocumentState.phase:'');panel.append(title);
+ for(const [index,item] of verifiedRows.entries()){
   const line=document.createElement('div');line.style.cssText='display:flex;gap:8px;align-items:center;padding:4px 0';const label=document.createElement('span');label.textContent=(index+1)+'. '+(String(item.title||'').startsWith(item.brId)?item.title:item.brId+' · '+item.title)+(item.priority?' · Priority: '+item.priority:'');label.style.minWidth='0';label.style.overflowWrap='anywhere';line.append(label);
   const root=roleJiraItems.find(row=>row.brRoot&&row.brId===item.brId);
   const progress=developerDocumentTaskProgress(root,roleJiraItems,roleJiraIncomplete||!roleJiraLoaded||roleJiraProject!==activeId||roleJiraRole!=='software-developer');
@@ -5004,7 +5005,7 @@ function handleDeveloperDocumentState(msg){
  }
  const state=developerDocumentState;
  if(state?.running&&state.current&&developerBrSelected!==state.current&&!state.rows?.find(r=>r.brId===state.current)?.waiting){
-  developerBrSelected=state.current;resetDeveloperBr('analyze');developerBrBusy=true;developerBrSavedStage='full';
+  developerBrSelected=state.current;resetDeveloperBr('analyze');developerBrBusy=true;developerBrSavedStage=state.rows?.find(r=>r.brId===state.current)?.developmentStage||'pre';
  }
  if(msg.type==='developerDocumentQueue'&&!msg.running){developerBrBusy=false;developerBrStopping=false;developerBrServerBusy=false;developerDocumentStatusRequest='';if(['Stopped','Paused'].includes(msg.phase)&&!developerBrDone&&!developerBrServerRunning&&!['failed','needs-attention'].includes(developerBrStage))developerBrStage='stopped';$('developerBrStatus').textContent=msg.error||('Document development '+String(msg.phase||'stopped').toLowerCase()+'. Checkpoints retained.');}
  renderDeveloperBrChoices();return true;
