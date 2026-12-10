@@ -6,17 +6,42 @@
 const crypto=require('node:crypto');
 const ROLES=new Set(['software-developer','ux-designer']);
 const SLOT='active';
+const BUSY='ATGV_SHARED_EXECUTION_BUSY';
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function blockerLabel(record){return String(record.brId||'another BR')+' · '+String(record.accountName||record.accountId||'another user');}
+function busy(store,record){
+ const error=Object.assign(Error('Shared project execution already active: '+String(record.accountName||record.accountId||'another user')+' · '+String(record.brId||'')+'. Stop the active run if needed; an interrupted lock must be verified before reconciliation.'),{code:BUSY,blocker:blockerLabel(record)});
+ error.wait=async({check=()=>{},onWaiting=async()=>{},sleep=delay,pollMs=15000}={})=>{
+  for(;;){
+   check();const state=await store.read();check();const active=state.documents[SLOT];
+   if(!active)return;
+   await onWaiting(blockerLabel(active));
+   // Keep cancellation responsive between remote reads, without clearing a live or stale lock.
+   for(let remaining=pollMs;remaining>0;remaining-=1000){check();await sleep(Math.min(remaining,1000));}
+  }
+ };
+ return error;
+}
 function assertIdentity({accountId,roleId,brId}){
  if(typeof accountId!=='string'||!accountId.trim()||accountId.length>255||!ROLES.has(roleId)||!/^BR-\d{1,6}$/.test(brId))throw Error('Verified project execution identity required.');
 }
 async function acquire(store,input){
  assertIdentity(input);
  const state=await store.read(),old=state.documents[SLOT];
- if(old)throw Error('Shared project execution already active: '+String(old.accountName||old.accountId||'another user')+' · '+String(old.brId||'')+'. If interrupted, ask an administrator to verify the process has stopped before clearing the execution registry.');
+ if(old)throw busy(store,old);
  const record={runId:crypto.randomUUID(),accountId:input.accountId,accountName:String(input.accountName||input.accountId).slice(0,160),roleId:input.roleId,brId:input.brId,startedAt:new Date().toISOString()};
- await store.save(state,{...state.documents,[SLOT]:record});
+ try{await store.save(state,{...state.documents,[SLOT]:record});}catch(error){
+  // A competing acquisition can win the versioned write. Treat it as busy,
+  // not a BR failure; an ambiguous successful write still requires proof.
+  const latest=await store.read(),winner=latest.documents[SLOT];
+  if(winner&&winner.runId!==record.runId)throw busy(store,winner);
+  if(winner?.runId!==record.runId)throw error;
+ }
  const assertHeld=async()=>{const current=(await store.read()).documents[SLOT];if(current?.runId!==record.runId||current.accountId!==record.accountId)throw Error('Shared project execution lock changed. Stop and reconcile before continuing.');};
- const release=async()=>{const current=await store.read();if(current.documents[SLOT]?.runId!==record.runId)return false;const next={...current.documents};delete next[SLOT];await store.save(current,next);return true;};
+ const release=async()=>{let failure;for(let attempt=0;attempt<3;attempt++){
+  try{const current=await store.read();if(current.documents[SLOT]?.runId!==record.runId)return false;const next={...current.documents};delete next[SLOT];await store.save(current,next);return true;}
+  catch(error){failure=error;if(attempt<2)await delay(500*(attempt+1));}
+ }throw failure;};
  // An uncertain write must fail closed, not run without the shared lock.
  await assertHeld();
  return {...record,assertHeld,release};
@@ -43,4 +68,4 @@ async function assignCompleted({entry,projectKey,accountId,readIssue,setAssignee
  const after=await read();if(after.fields.assignee?.accountId!==accountId)throw Error('Completion assignment not verified for '+entry.key);
  return {changed:true,preserved:false};
 }
-module.exports={acquire,store,terminal,assignCompleted};
+module.exports={acquire,store,terminal,assignCompleted,BUSY};

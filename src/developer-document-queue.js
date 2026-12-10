@@ -46,14 +46,28 @@ async function execute(queue,{run,check=()=>{},update=async()=>{}}){
  for(const row of queue.rows){
   if(queue.stop)break;check();
   if(row.status==='Completed')continue;
-  queue.current=row.brId;row.status='In Progress';row.error='';await update();
+  const workingPhase=queue.phase;queue.current=row.brId;
+  for(;;){
+  if(queue.stop)break;check();row.status='In Progress';row.error='';delete row.waiting;await update();
   try{
    const outcome=await run(row);
    if(outcome?.status==='complete'){row.status='Completed';if(outcome.completedBy)row.completedBy=outcome.completedBy;if(outcome.assignmentWarning)row.assignmentWarning=outcome.assignmentWarning;}
    else if(queue.stop||outcome?.status==='stopped'){row.status='Ready';row.error='Stopped; checkpoint retained.';queue.stop=true;}
    else{row.status='Error';row.error=String(outcome?.error||'Full Development did not verify completion.').slice(0,700);}
-  }catch(error){row.status=queue.stop?'Ready':'Error';row.error=String(error?.message||error).slice(0,700);}
-  delete row.executingUser;await update();if(queue.stop)break;check();
+  }catch(error){
+   if(error?.code===require('./shared-role-execution').BUSY&&typeof error.wait==='function'&&!queue.stop){
+    row.status='Ready';row.error='';delete row.executingUser;
+    const waiting=async blocker=>{row.waiting='Waiting for '+blocker;queue.phase=row.waiting;await update();};
+    await waiting(error.blocker||'active project execution');
+    try{await error.wait({check:()=>{if(queue.stop)throw Object.assign(Error('Document queue stopped'),{name:'AbortError'});check();},onWaiting:waiting});}
+    catch(waitError){if(!queue.stop)throw waitError;delete row.waiting;queue.phase=workingPhase;await update();break;}
+    delete row.waiting;queue.phase=workingPhase;await update();continue;
+   }
+   row.status=queue.stop?'Ready':'Error';row.error=String(error?.message||error).slice(0,700);
+  }
+  delete row.executingUser;await update();break;
+  }
+  if(queue.stop)break;check();
  }
  queue.current='';return queue.rows.every(r=>r.status==='Completed')?'Completed':queue.stop?'Stopped':'Completed with errors';
 }

@@ -86,3 +86,10 @@ test('each document BR counts only its verified Developer Jira tasks, never work
  assert.match(ui,/Priority: '\+item\.priority/);
  assert.match(ui,/count\.className='developer-document-task-count'/);
 });
+
+test('document queue waits on active project execution without marking BRs failed',async()=>{
+ const {BUSY}=require('../src/shared-role-execution');const queue={phase:'Designing',rows:[{brId:'BR-037',status:'Ready'},{brId:'BR-038',status:'Ready'}]};let attempts=0;const seen=[];
+ const result=await q.execute(queue,{update:async()=>seen.push({phase:queue.phase,states:queue.rows.map(r=>r.status)}),run:async row=>{
+  if(++attempts===1)throw Object.assign(Error('busy'),{code:BUSY,blocker:'BR-029 · Developer',wait:async({onWaiting})=>onWaiting('BR-029 · Developer')});return {status:'complete'};
+ }});assert.equal(result,'Completed');assert.equal(attempts,3);assert.ok(seen.some(s=>s.phase.startsWith('Waiting for BR-029')&&s.states.every(x=>x==='Ready')));assert.ok(seen.every(s=>!s.states.includes('Error')));
+});

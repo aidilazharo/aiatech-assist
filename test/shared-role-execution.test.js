@@ -21,3 +21,16 @@ test('completion assignment replaces old owner only for nonterminal verified tas
  assert.equal(issue.fields.assignee.accountId,'new');assert.equal(writes,1);
  issue.fields.status={name:'Done',statusCategory:{key:'done'}};assert.equal((await execution.assignCompleted({...args,accountId:'other'})).preserved,true);assert.equal(writes,1);
 });
+
+test('busy lock waits without overwriting active owner and resumes only after release',async()=>{
+ const s=store(),a=await execution.acquire(s,actor('a'));let busy;
+ try{await execution.acquire(s,actor('b','ux-designer'));}catch(error){busy=error;}
+ assert.equal(busy.code,execution.BUSY);let polls=0;
+ await busy.wait({pollMs:1,onWaiting:async label=>{assert.match(label,/BR-035/);},sleep:async()=>{polls++;await a.release();}});
+ assert.equal(polls,1);const b=await execution.acquire(s,actor('b','ux-designer'));await b.release();
+});
+test('waiting for a lock can be stopped without modifying its owner',async()=>{
+ const s=store(),a=await execution.acquire(s,actor('a'));let busy;
+ try{await execution.acquire(s,actor('b'));}catch(error){busy=error;}
+ let stop=false;await assert.rejects(busy.wait({pollMs:1,check:()=>{if(stop)throw Error('stop');},sleep:async()=>{stop=true;}}),/stop/);await a.assertHeld();await a.release();
+});

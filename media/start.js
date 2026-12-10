@@ -4075,6 +4075,7 @@ function renderUxDocumentSummary(){
  for(const [i,r] of rows.entries()){
   const line=document.createElement('div');line.style.cssText='display:flex;align-items:center;gap:8px;padding:4px 0';
   const label=document.createElement('span');label.textContent=(i+1)+'. '+(String(r.title||'').startsWith(r.brId)?r.title:r.brId+' · '+r.title)+(r.priority?' · '+r.priority:'');label.style.overflowWrap='anywhere';label.style.minWidth='0';line.append(label);
+  if(r.waiting){const waiting=document.createElement('span');waiting.className='muted';waiting.textContent=r.waiting;line.append(waiting);}
   if(r.completedBy||r.executingUser){const by=document.createElement('span');by.className='muted';by.textContent=(r.completedBy?'Completed by ':'Running: ')+(r.completedBy||r.executingUser);line.append(by);}
   const state=ATGVCompletedBRHistory.statusElement(document,r.status);if(state)line.append(state);
   if(r.assignmentWarning){const warning=document.createElement('span');warning.className='muted';warning.textContent='Jira assignment pending';warning.title=r.assignmentWarning;line.append(warning);}
@@ -4929,6 +4930,7 @@ function renderDeveloperDocumentSummary(){
   count.textContent=progress?progress.completed+'/'+progress.total:'—/—';
   count.title=progress?progress.completed+' of '+progress.total+' verified Developer Jira tasks completed; '+(progress.total-progress.completed)+' not completed':'Developer Jira task count unavailable until the complete verified scope is loaded';
   count.setAttribute('aria-label',count.title);line.append(count);
+  if(item.waiting){const waiting=document.createElement('span');waiting.className='muted';waiting.textContent=item.waiting;line.append(waiting);}
   if(item.completedBy||item.executingUser){const by=document.createElement('span');by.className='muted';by.textContent=(item.completedBy?'Completed by ':'Running: ')+(item.completedBy||item.executingUser);line.append(by);}
   const displayStatus=item.status==='Error'||item.status==='In Progress'?item.status:progress?.jiraStatus||item.status;
   const state=ATGVCompletedBRHistory.statusElement(document,displayStatus);if(state){state.title='Developer Jira: '+(progress?.jiraStatus||'Not verified')+' · Local development: '+item.status;line.append(state);}
