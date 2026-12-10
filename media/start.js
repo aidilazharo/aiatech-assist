@@ -3959,11 +3959,11 @@ function renderUxTicketMenu(pickerId='uxSelectedTicket'){
  let host=document.getElementById(hostId);
  if(!host){
   host=document.createElement('div');host.id=hostId;
-  Object.assign(host.style,{position:'relative',width:'100%',minWidth:'0'});
+  Object.assign(host.style,{position:'relative',width:'100%',minWidth:'0',maxWidth:'100%'});
   const trigger=document.createElement('button');trigger.type='button';trigger.className='secondary';trigger.setAttribute('aria-label','Select Business Requirement');trigger.setAttribute('aria-expanded','false');
-  Object.assign(trigger.style,{width:'100%',display:'flex',alignItems:'center',justifyContent:'space-between',gap:'8px',textAlign:'left',minHeight:'36px'});
+  Object.assign(trigger.style,{width:'100%',display:'flex',alignItems:'center',justifyContent:'space-between',gap:'8px',textAlign:'left',minHeight:'36px',minWidth:'0',maxWidth:'100%',overflow:'hidden'});
   const list=document.createElement('div');list.id=isUx?'uxTicketStatusOptions':'roleBrStatusOptions';list.hidden=true;
-  Object.assign(list.style,{position:'absolute',top:'100%',left:'0',right:'0',zIndex:'30',maxHeight:'320px',overflowY:'auto',background:'var(--vscode-dropdown-background, #252526)',border:'1px solid var(--vscode-dropdown-border, #555)',borderRadius:'6px',padding:'4px',boxShadow:'0 4px 14px #0005'});
+  Object.assign(list.style,{position:'absolute',top:'100%',left:'0',right:'0',zIndex:'30',maxHeight:'320px',overflowY:'auto',overflowX:'hidden',minWidth:'0',maxWidth:'100%',boxSizing:'border-box',background:'var(--vscode-dropdown-background, #252526)',border:'1px solid var(--vscode-dropdown-border, #555)',borderRadius:'6px',padding:'4px',boxShadow:'0 4px 14px #0005'});
   trigger.setAttribute('aria-controls',list.id);host.append(trigger,list);picker.parentElement.insertBefore(host,picker.nextSibling);
   const close=()=>{list.hidden=true;trigger.setAttribute('aria-expanded','false');};
   trigger.addEventListener('click',()=>{if(trigger.disabled)return;list.hidden=!list.hidden;trigger.setAttribute('aria-expanded',String(!list.hidden));if(!list.hidden)list.querySelector('button:not(:disabled)')?.focus();});
@@ -3974,13 +3974,13 @@ function renderUxTicketMenu(pickerId='uxSelectedTicket'){
  const trigger=host.firstElementChild,list=host.lastElementChild,selected=Array.from(picker.options).find(o=>o.value===picker.value);
  const content=(element,option,arrow=false)=>{
   const label=document.createElement('span');label.textContent=option?.dataset?.label||option?.textContent||'Select a Business Requirement';
-  Object.assign(label.style,{flex:'1',minWidth:'0',overflowWrap:'anywhere',textAlign:'left'});
+  Object.assign(label.style,{display:'block',flex:'1 1 0%',minWidth:'0',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',textAlign:'left'});label.title=label.textContent;
   element.append(label);
-  if(option?.dataset?.roleLocked==='true'){const locked=document.createElement('span');locked.textContent='Assigned / locked';locked.className='muted';locked.title=option.title||'';element.append(locked);}
+  if(option?.dataset?.roleLocked==='true'){const locked=document.createElement('span');locked.textContent='Assigned / locked';locked.className='muted';locked.title=option.title||'';Object.assign(locked.style,{flexShrink:'0',whiteSpace:'nowrap'});element.append(locked);}
   const status=ATGVCompletedBRHistory.statusElement(document,option?.dataset?.state);if(status)element.append(status);
-  if(arrow){const chevron=document.createElement('span');chevron.className='atgv-br-chevron';chevron.textContent='⌄';chevron.setAttribute('aria-hidden','true');element.append(chevron);}
+  if(arrow){const chevron=document.createElement('span');chevron.className='atgv-br-chevron';chevron.textContent='⌄';chevron.setAttribute('aria-hidden','true');chevron.style.flexShrink='0';element.append(chevron);}
  };
- trigger.replaceChildren();content(trigger,selected,true);trigger.disabled=picker.disabled;
+ trigger.replaceChildren();content(trigger,selected,true);trigger.title=selected?.dataset?.label||selected?.textContent||'';trigger.disabled=picker.disabled;
  trigger.setAttribute('aria-busy',String(['loading','refreshing'].includes(picker.dataset?.brLoadState)));
  list.replaceChildren();
  let previousDocumentGroup=null;
@@ -3988,9 +3988,9 @@ function renderUxTicketMenu(pickerId='uxSelectedTicket'){
   if(!option.value)continue;
   previousDocumentGroup=ATGVCompletedBRHistory.appendDocumentHeading(document,list,option,previousDocumentGroup);
   const item=document.createElement('div'),button=document.createElement('button');button.type='button';button.className='secondary';button.disabled=option.disabled;
-  Object.assign(button.style,{width:'100%',display:'flex',alignItems:'center',gap:'8px',textAlign:'left',padding:'7px 8px',margin:'0',border:'0',background:'transparent'});
+  Object.assign(button.style,{width:'100%',display:'flex',alignItems:'center',gap:'8px',textAlign:'left',padding:'7px 8px',margin:'0',border:'0',background:'transparent',minWidth:'0',maxWidth:'100%',overflow:'hidden',boxSizing:'border-box'});
   content(button,option);
-  button.title=option.title||'';if(option.disabled&&option.title)button.setAttribute('aria-label',(option.dataset.label||option.textContent)+': '+option.title);
+  button.title=(option.dataset.label||option.textContent)+(option.title?' — '+option.title:'');if(option.disabled&&option.title)button.setAttribute('aria-label',(option.dataset.label||option.textContent)+': '+option.title);
   button.addEventListener('click',()=>{if(option.disabled||picker.disabled)return;picker.value=option.value;list.hidden=true;trigger.setAttribute('aria-expanded','false');trigger.focus();picker.dispatchEvent(new Event('change'));});
   item.append(button);
   list.append(item);
@@ -4031,7 +4031,9 @@ function renderUxDocumentSummary(){
  if(!panel){panel=document.createElement('div');panel.id='uxDocumentSummary';panel.style.cssText='padding:8px 12px;margin:8px 0;border:1px solid var(--vscode-dropdown-border,#444);border-radius:5px';$('uxDesignWorkspace').append(panel);}
  panel.replaceChildren();panel.hidden=!uxDocumentSelected;if(panel.hidden)return;
  const matching=uxDocumentState?.projectId===activeId&&uxDocumentState.document===uxDocumentSelected;
- const rows=matching&&uxDocumentState.rows?.length?uxDocumentState.rows:Array.from(picker.options).filter(o=>o.dataset.documentName===uxDocumentSelected&&!o.dataset.documentSelection).map(o=>({brId:o.dataset.brId,key:o.value,title:o.dataset.label,status:o.dataset.state,priority:o.dataset.priority}));
+ const options=Array.from(picker.options).filter(o=>o.dataset.documentName===uxDocumentSelected&&!o.dataset.documentSelection);
+ const savedRows=new Map(matching?(uxDocumentState.rows||[]).map(r=>[r.key,r]):[]);
+ const rows=options.map(o=>savedRows.get(o.value)||({brId:o.dataset.brId,key:o.value,title:o.dataset.label,status:o.dataset.state,priority:o.dataset.priority}));
  const complete=rows.filter(r=>r.status==='Completed').length;
  const title=document.createElement('div');title.style.cssText='font-weight:bold;margin-bottom:6px';title.textContent=uxDocumentSelected+' · '+complete+'/'+rows.length+' designs completed'+(matching&&uxDocumentState.phase?' · '+uxDocumentState.phase:'');panel.append(title);
  const note=document.createElement('div');note.className='muted';note.style.marginBottom='6px';note.textContent='Completed means design generated and saved. Designer approval remains separate.';panel.append(note);

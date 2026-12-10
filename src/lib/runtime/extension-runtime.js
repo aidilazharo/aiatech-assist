@@ -742,9 +742,9 @@ async function refreshUxFrameworkCatalog(workspace, projectId, { force = false, 
         uxCatalogAutoRefreshAt.set(key,{at:Date.now(),failed:false});
         return;
       }
-      const token=await catalogToken(conf,{interactive});
-      if (!current?.checkout) await ensureWorkspaceLibrary(workspace);
-      const snapshot=await sdlcCatalog.syncGitWorkspace(conf,token,workspace,context.globalStorageUri.fsPath);
+      const resolved=await resolveLibrarySource(conf,{interactive,accept:async ({config,token,remote})=>sdlcCatalog.syncGitWorkspace(config,token,workspace,context.globalStorageUri.fsPath,{expectedSha:remote.sha,allowApprovedFallback:true})});
+      await persistConnectionSettings({library:resolved.config});
+      const snapshot=resolved.accepted;
       const available=await sdlcCatalog.designFrameworkAvailability(workspace);
       if (activeProject?.id===projectId && getWorkspace()?.uri.fsPath===workspace)
         await dashboard?.webview.postMessage({type:'uxFrameworkCatalogChanged',projectId,...available,autoRefreshed:true});
@@ -10098,24 +10098,44 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          if(!frameworks.some(f=>f.id===queue.framework))throw Error('Choose an activated design system.');
          const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);if(!token)throw Error('Connect Jira before generating document designs.');
          const order=require('../../jira-completion-order'),live=await order.liveRows(config,token);check();
-         const result=await refreshPublishedRoleRegister(projectId,{config,token,items:live,complete:true});check();
-         const register=result.register;
-         queue.rows=service.sort(service.members(register,result.independentRoots,queue.document),register,live,order);
+         const discoveryRegister=await brWorkflow.load(registry,projectId);
+         const self=await requestJson(baseAtlassian(config)+'/rest/api/3/myself',{token,basicEmail:String(config.get('jira.email')||'').trim()});check();
+         const result=await refreshPublishedRoleRegister(projectId,{config,token,register:discoveryRegister,items:live,complete:true,accountId:self?.accountId||''});check();
+         const register=result.register,projectKey=validProjectKey(config.get('jira.projectKey'));
+         const independentById=new Map((result.independentRoots||[]).map(row=>[row.id,row]));
+         const enriched=require('../../role-jira-inventory').enrich(live,register,self?.accountId||'',{projectKey,discoveryRegister,verifyMarker:(id,issue)=>independentById.has(id)?issue.key===independentById.get(id).key&&issue.labels?.includes(independentById.get(id).marker):issue.labels?.includes(jiraScopedMarker(discoveryRegister,config,id))||issue.labels?.includes(jiraMarker(config,id))||issue.labels?.includes(jiraMarker(config,id,projectId))});
+         const legacySourceDocuments=confluenceBRRecovery.sourceMetadata(discoveryRegister,enriched);
+         const visible=order.project(enriched).filter(row=>!row.brHidden&&row.key?.startsWith(projectKey+'-')).map(row=>{const source=independentById.get(row.brId);const meta=source?.key===row.key&&row.labels?.includes(source.marker)?source.sourceDocument:legacySourceDocuments[row.key];return meta?.name?{...row,sourceDocument:meta}:row;});
+         queue.rows=policy.members(register,visible,queue.document,order);
+         const ownership=require('../../br-ownership');
+         const verifyRow=(current,row)=>{
+          const br=current.brs?.find(item=>item.id===row.brId);
+          if(row.duplicate||!ownership.publishedSnapshot(current,br)||current.synced?.[row.brId]?.key!==row.key||!ownership.roleTree(current,row.brId,'ux-designer').entries.length)throw Error(row.brId+': current published UI/UX task mapping is not verified. Refresh Jira for this BR.');
+          return br;
+         };
          for(const row of queue.rows){
-          check();row.hash=handoff.scopedInputs(register,row.brId).hash;
-          const record=await uxDesignPipeline.read(root,row.key,{includeComparison:false});
-          const ref=await uxDesignReferences.readBundle(root,row.key);
-          row.status=policy.status(record,row,ref.sha256);
-          if(row.status==='Completed'){
-           try{await require('../../project-predevelopment-output').savePrototype(root,record);}
-           catch(error){row.status='Error';row.error='Cannot restore saved design output: '+String(error.message||error).slice(0,350);}
-          }
+          check();row.status='Ready';
+          try{
+           let current=register,br;
+           try{br=verifyRow(current,row);}catch(error){
+            if(row.duplicate)throw error;
+            current=await currentPublishedRoleRegister(projectId,{targetEpic:row.key,accountId:self?.accountId||''});check();
+            br=verifyRow(current,row);
+           }
+           row.revision=br.approvedRevision;row.hash=handoff.scopedInputs(current,row.brId).hash;
+           const record=await uxDesignPipeline.read(root,row.key,{includeComparison:false});
+           const ref=await uxDesignReferences.readBundle(root,row.key);
+           row.status=policy.status(record,row,ref.sha256);
+           if(row.status==='Completed')await require('../../project-predevelopment-output').savePrototype(root,record);
+          }catch(error){check();row.status='Error';row.error=String(error.message||error).slice(0,500);row.verificationError=!row.hash?row.error:'';}
          }
          queue.phase='Designing';await update();check();
          queue.phase=await service.execute(queue,{check,update,run:async row=>{
           check();
-          const current=await currentPublishedRoleRegister(projectId,{targetEpic:row.key});check();
-          if(handoff.scopedInputs(current,row.brId).hash!==row.hash)throw Error('Approved BR changed; refresh the document queue.');
+          if(row.verificationError)throw Error(row.verificationError);
+          const current=await currentPublishedRoleRegister(projectId,{targetEpic:row.key,accountId:self?.accountId||''});check();
+          const br=verifyRow(current,row);
+          if(br.approvedRevision!==row.revision||handoff.scopedInputs(current,row.brId).hash!==row.hash)throw Error('Approved BR changed; refresh the document queue.');
           const prior=await uxDesignPipeline.read(root,row.key,{includeComparison:false});
           const ref=await uxDesignReferences.readBundle(root,row.key);check();
           if(policy.status(prior,row,ref.sha256)==='Completed'){

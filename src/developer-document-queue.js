@@ -24,6 +24,9 @@ function sort(members,register,rows,order){
   if(!root)throw Error('Missing verified Jira root for '+br.id);
   return {brId:br.id,revision:br.approvedRevision,title:String(br.approvedContent.title||br.title||br.id),key,priority:String(root.priority||root.fields?.priority?.name||'Not set'),dependencies:order.directDependencies(root).map(k=>projected.get(k)?.completionBrRoot||k).filter(k=>k!==key)};
  });
+ return sortEntries(entries);
+}
+function sortEntries(entries){
  const remaining=new Map(entries.map(r=>[r.key,r])),result=[];
  if(remaining.size!==entries.length)throw Error('Duplicate Jira BR root.');
  while(remaining.size){
@@ -54,4 +57,4 @@ async function execute(queue,{run,check=()=>{},update=async()=>{}}){
  }
  queue.current='';return queue.rows.every(r=>r.status==='Completed')?'Completed':queue.stop?'Stopped':'Completed with errors';
 }
-module.exports={members,sort,recordStatus,execute};
+module.exports={members,sort,sortEntries,recordStatus,execute};
