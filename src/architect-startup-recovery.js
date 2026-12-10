@@ -7,6 +7,9 @@ const crypto=require('node:crypto');
 const {checkPath}=require('./ux-ticket-designs');
 const artifacts=require('./project-artifacts');
 const stat=p=>fs.lstat(p).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
+// Custom-stack mock commits are deliberately local-only; recovery must not
+// fetch or push their generated refs, even when the source origin is valid.
+function localCustomFixBranch(branch){return /^fix\/atgv-custom-stack-[a-f0-9]{10}$/.test(branch||'');}
 function retryable(error){
  return !/cancel|abort|project changed|permission denied|access denied|unauthori[sz]ed|forbidden|unsafe|another.*running|currently managed|refusing|credential|authentication|node\.js.*missing/i.test(String(error?.message||error));
 }
@@ -43,14 +46,25 @@ async function recoverRepository({projectRoot,selected,owner,name,branch,driver,
   const repo=await driver.repository(target).catch(()=>null);
   return repo&&path.relative(repo.root,target)===''&&driver.matchesGithubRepo(repo.remote,owner,name)?repo:null;
  };
+ const refreshVerified=async(target,repo)=>{
+  if(!refresh)return repo;
+  check();
+  if(localCustomFixBranch(repo.branch)){
+   if(!/^[a-f0-9]{40}$/i.test(String(repo.sha||'')))throw Error('Local custom stack branch has no verified commit. No remote fetch attempted.');
+   await onProgress('Preserving local-only custom stack branch '+repo.branch+' at '+repo.sha.slice(0,12)+'; remote pull skipped. Retrying startup from local source.');
+   const unchanged=await verify(target);
+   if(!unchanged||unchanged.branch!==repo.branch||unchanged.sha!==repo.sha)throw Error('Local custom stack revision changed during recovery.');
+   return unchanged;
+  }
+  await onProgress('Repository origin verified; pulling latest '+repo.branch+' with fast-forward only.');
+  await pull(target,{expectedSha:repo.sha,owner,name,driver});
+  const updated=await verify(target);
+  if(!updated)throw Error('Repository identity changed during pull.');
+  return updated;
+ };
  let current=await verify(folder);
  if(current){
-  if(refresh){
-   await onProgress('Repository origin verified; pulling latest '+current.branch+' with fast-forward only.');
-   await pull(folder,{expectedSha:current.sha,owner,name,driver});
-   current=await verify(folder);
-   if(!current)throw Error('Repository identity changed during pull.');
-  }
+  current=await refreshVerified(folder,current);
   return {root:folder,sha:current.sha,branch:current.branch};
  }
  // Inspect canonical destination before moving any selected wrong checkout.
@@ -64,10 +78,15 @@ async function recoverRepository({projectRoot,selected,owner,name,branch,driver,
   }
  }
  if(canonicalRepo){
-  if(refresh)await pull(canonical,{expectedSha:canonicalRepo.sha,owner,name,driver});
+  await refreshVerified(canonical,canonicalRepo);
  }else{
   check();await onProgress('Cloning configured repository '+owner+'/'+name+'…');
-  await clone(parent,owner,name,branch||'');
+  // A missing checkout cannot be reconstructed from an unpublished local ref.
+  // Clone the configured origin's default branch, then let Save Stack recreate
+  // its local preview; never pretend the old commit was recovered.
+  const cloneBranch=localCustomFixBranch(branch)?'':branch||'';
+  if(localCustomFixBranch(branch))await onProgress('Local-only custom stack branch is unavailable; cloning the remote default branch. Local preview will be prepared again.');
+  await clone(parent,owner,name,cloneBranch);
  }
  check();const verified=await verify(canonical);
  if(!verified)throw Error('Recovered repository does not match configured GitHub origin.');

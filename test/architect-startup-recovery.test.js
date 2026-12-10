@@ -40,3 +40,32 @@ test('unsafe repository destinations and active processes block replacement',asy
   await assert.rejects(recovery.recoverRepository({...opts,selected:undefined,driver:{localLogs:()=>({running:true})}}),/Stop the currently managed application/);
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
+
+test('startup recovery preserves local-only custom fix branch without remote pull',async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-sa-local-fix-'));
+ try{
+  const folder=path.join(root,'repository','correct'),branch='fix/atgv-custom-stack-bb1c7d6b40',sha='a'.repeat(40),messages=[];
+  await fs.mkdir(folder,{recursive:true});await fs.writeFile(path.join(folder,'local.txt'),'preserve local preview');
+  const driver={localLogs:()=>({running:false}),repository:async target=>({root:target,remote:'owner/correct',branch,sha,clean:true}),matchesGithubRepo:(remote,owner,name)=>remote===owner+'/'+name};
+  const opts={projectRoot:root,selected:folder,owner:'owner',name:'correct',branch,driver,refresh:true,
+   clone:async()=>assert.fail('Must not clone a valid local checkout'),pull:async()=>assert.fail('Must not fetch local-only branch'),onProgress:async message=>messages.push(message)};
+  let launches=0;
+  const result=await recovery.retryOnce({launch:async retry=>{launches++;if(!retry)throw Error('HTTP startup failed');return 'ready';},recover:async()=>{
+   const recovered=await recovery.recoverRepository(opts);assert.equal(recovered.branch,branch);assert.equal(recovered.sha,sha);
+  }});
+  assert.equal(result,'ready');assert.equal(launches,2);
+  assert.equal(await fs.readFile(path.join(folder,'local.txt'),'utf8'),'preserve local preview');
+  assert.ok(messages.some(x=>x.includes('remote pull skipped')));
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});
+test('missing checkout with stale local fix branch clones remote default instead of nonexistent ref',async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-sa-local-fix-clone-'));
+ try{
+  const folder=path.join(root,'repository','correct');
+  const driver={localLogs:()=>({running:false}),repository:async target=>({root:target,remote:'owner/correct',branch:'main',sha:'b'.repeat(40)}),matchesGithubRepo:(remote,owner,name)=>remote===owner+'/'+name};
+  let clones=0;
+  const result=await recovery.recoverRepository({projectRoot:root,owner:'owner',name:'correct',branch:'fix/atgv-custom-stack-bb1c7d6b40',driver,refresh:true,
+   clone:async(parent,owner,name,branch)=>{assert.equal(branch,'');clones++;await fs.mkdir(path.join(parent,name));},pull:async()=>assert.fail('Must not pull missing checkout')});
+  assert.equal(clones,1);assert.equal(result.root,folder);assert.equal(result.branch,'main');
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});
