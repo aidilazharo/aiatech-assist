@@ -4852,6 +4852,14 @@ function developerDocumentProgress(rows){
  const completed=rows.filter(row=>row.status==='Completed').length;
  return completed+'/'+rows.length;
 }
+// Count the actual verified Developer Jira scope, not the nine workflow stages.
+function developerDocumentTaskProgress(root,rows,incomplete){
+ const scope=root?.roleScopes?.['software-developer'],keys=scope?.keys;
+ if(incomplete||!Number.isInteger(scope?.count)||scope.count<1||!Array.isArray(keys)||keys.length!==scope.count||new Set(keys).size!==keys.length)return null;
+ const tasks=roleTaskScope(root,'software-developer',rows);
+ if(tasks.length!==scope.count||tasks.some(task=>task.brRoot||task.brId!==root.brId||task.taskRole!=='software-developer'||task.roleMappingVerified!==true||task.publishedSnapshotReady!==true))return null;
+ return {completed:tasks.filter(task=>uxTicketState(task)==='Completed').length,total:tasks.length};
+}
 function renderDeveloperDocumentSummary(){
  const select=$('developerBrSelect'),toolbar=$('developerBrStart')?.closest('.developer-br-topbar')||select?.parentElement?.parentElement;
  if(!toolbar)return;
@@ -4862,7 +4870,13 @@ function renderDeveloperDocumentSummary(){
  const rows=matching&&developerDocumentState.rows?.length?developerDocumentState.rows:Array.from(select.options).filter(o=>o.dataset.documentName===developerDocumentSelected&&!o.dataset.documentSelection).map(o=>({brId:o.value,title:o.textContent,status:o.dataset.state||'Ready',priority:o.dataset.priority||''}));
  const title=document.createElement('div');title.style.cssText='font-weight:bold;margin-bottom:6px';title.textContent=developerDocumentSelected+' · '+developerDocumentProgress(rows)+' completed'+(matching&&developerDocumentState.phase?' · '+developerDocumentState.phase:'');panel.append(title);
  for(const [index,item] of rows.entries()){
-  const line=document.createElement('div');line.style.cssText='display:flex;gap:8px;align-items:center;padding:4px 0';const label=document.createElement('span');label.textContent=(index+1)+'. '+(String(item.title||'').startsWith(item.brId)?item.title:item.brId+' · '+item.title)+(item.priority?' · '+item.priority:'');label.style.minWidth='0';label.style.overflowWrap='anywhere';line.append(label);
+  const line=document.createElement('div');line.style.cssText='display:flex;gap:8px;align-items:center;padding:4px 0';const label=document.createElement('span');label.textContent=(index+1)+'. '+(String(item.title||'').startsWith(item.brId)?item.title:item.brId+' · '+item.title)+(item.priority?' · Priority: '+item.priority:'');label.style.minWidth='0';label.style.overflowWrap='anywhere';line.append(label);
+  const root=roleJiraItems.find(row=>row.brRoot&&row.brId===item.brId);
+  const progress=developerDocumentTaskProgress(root,roleJiraItems,roleJiraIncomplete||!roleJiraLoaded||roleJiraProject!==activeId||roleJiraRole!=='software-developer');
+  const count=document.createElement('span');count.className='developer-document-task-count';
+  count.textContent=progress?progress.completed+'/'+progress.total:'—/—';
+  count.title=progress?progress.completed+' of '+progress.total+' verified Developer Jira tasks completed; '+(progress.total-progress.completed)+' not completed':'Developer Jira task count unavailable until the complete verified scope is loaded';
+  count.setAttribute('aria-label',count.title);line.append(count);
   const state=ATGVCompletedBRHistory.statusElement(document,item.status);if(state)line.append(state);
   if(item.error){line.title=item.error;if(item.status==='Error'){const error=document.createElement('div');error.style.cssText='font-size:11px;color:var(--vscode-errorForeground,#ef6464);overflow-wrap:anywhere';error.textContent=item.error;panel.append(line,error);continue;}}
   panel.append(line);
@@ -4889,6 +4903,9 @@ function handleDeveloperDocumentState(msg){
   developerDocumentState={...msg,stopRequested:!!(msg.running&&previous?.stopRequested)};
   if(msg.running||previous?.document===msg.document||developerDocumentSelected===msg.document)developerDocumentSelected=msg.document;
   for(const row of msg.rows||[])developerDocumentStatusMap.set(row.brId,row);
+  // Queue completion is not itself Jira completion evidence. Refresh the
+  // actual role inventory when a BR finishes or the active BR changes.
+  if(selectedRole==='software-developer'&&previous?.current&&(previous.current!==msg.current||!msg.running))loadRoleJiraIssues(true);
  }
  const state=developerDocumentState;
  if(state?.running&&state.current&&developerBrSelected!==state.current){

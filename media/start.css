@@ -3705,6 +3705,7 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #workView .developer-br-rich-picker:after{z-index:1;right:12px}
 #workView .developer-br-rich-picker .developer-br-rich-trigger{display:flex;align-items:center;justify-content:flex-start;gap:6px;width:100%;min-width:0;min-height:36px;padding:6px 28px 6px 9px;border:1px solid var(--vscode-dropdown-border,var(--atgv-line));border-radius:6px;background:var(--vscode-dropdown-background,#38393e);color:var(--vscode-dropdown-foreground,#f4f4f5);font:inherit;font-size:13px;text-align:left}
 #workView .developer-br-rich-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:0 1 auto}
+#workView .developer-document-task-count{flex:none;white-space:nowrap;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--vscode-descriptionForeground,#b7b7b7)}
 #workView .developer-br-document-progress{flex:none;white-space:nowrap;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--vscode-descriptionForeground,#b7b7b7)}
 #workView .developer-br-ux-ready{color:var(--vscode-testing-iconPassed,#43b96b);font-size:12px;font-weight:600;white-space:nowrap;flex:none}
 #workView .developer-br-rich-list{position:fixed;inset:auto;margin:0;box-sizing:border-box;overflow:auto;padding:4px;border:1px solid var(--vscode-dropdown-border,var(--atgv-line));border-radius:6px;background:var(--vscode-dropdown-background,#38393e);color:var(--vscode-dropdown-foreground,#f4f4f5);box-shadow:0 6px 20px #0005}

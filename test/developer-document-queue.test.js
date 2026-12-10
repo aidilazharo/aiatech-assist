@@ -67,3 +67,22 @@ test('document dropdown shows live completed/total BR count outside truncated ti
  assert.match(ui,/option\.textContent=option\.dataset\.documentLabel\+' · '\+option\.dataset\.documentProgress/);
  assert.match(css,/\.developer-br-document-progress\{flex:none;white-space:nowrap/);
 });
+
+test('each document BR counts only its verified Developer Jira tasks, never workflow stages',()=>{
+ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const start=ui.indexOf('function developerDocumentTaskProgress('),end=ui.indexOf('function renderDeveloperDocumentSummary(',start);
+ const count=vm.runInNewContext(ui.slice(start,end)+'\ndeveloperDocumentTaskProgress',{
+  roleTaskScope:(root,role,rows)=>root.roleScopes[role].keys.map(key=>rows.find(row=>row.key===key)).filter(Boolean),
+  uxTicketState:row=>row.status
+ });
+ const rows=Array.from({length:9},(_,i)=>({key:'TC-'+(i+1),brId:'BR-035',taskRole:'software-developer',roleMappingVerified:true,publishedSnapshotReady:true,status:i===0?'Completed':'Ready'}));
+ const root={brId:'BR-035',roleScopes:{'software-developer':{count:9,keys:rows.map(row=>row.key)}}};
+ let result=count(root,rows,false);assert.equal(result.completed,1);assert.equal(result.total,9);
+ rows[1].status='In Progress';rows[2].status='Cancelled';assert.equal(count(root,rows,false).completed,1);
+ rows[1].status='Completed';assert.equal(count(root,rows,false).completed,2);
+ assert.equal(count(root,rows,true),null);assert.equal(count(root,rows.slice(1),false),null);
+ rows[0].roleMappingVerified=false;assert.equal(count(root,rows,false),null);
+ assert.match(ui,/Priority: '\+item\.priority/);
+ assert.match(ui,/count\.className='developer-document-task-count'/);
+});
