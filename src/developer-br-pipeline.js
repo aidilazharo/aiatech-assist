@@ -124,7 +124,7 @@ async function completeFileResponse(raw,{requestTests,context}){
  return {...mergeGeneratedFiles(initial,tests),testRetryUsed:true};
 }
 async function runGit(root,...args){
- const {stdout}=await gitExec('git',['-C',root,...args],{timeout:45000,maxBuffer:1024*1024,windowsHide:true,env:{...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'Never'}});
+ const {stdout}=await gitExec('git',['-C',root,...(process.platform==='win32'?['-c','core.longpaths=true']:[]),...args],{timeout:45000,maxBuffer:1024*1024,windowsHide:true,env:{...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'Never'}});
  return String(stdout||'').trim();
 }
 async function createWorktree({root,approvedSha,baseSha=approvedSha,baseDirectory,brId,allowDirty=false}){

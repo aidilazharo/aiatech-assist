@@ -22,7 +22,7 @@ function jiraKey(input) { const key = String(input || '').trim().toUpperCase(); 
     throw Error('Enter a valid Jira issue key (e.g. CLAIM-101).'); return key; }
 function branchName(key, summary = '') { const safe = String(summary).normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 45).replace(/-$/, ''); return `feature/${jiraKey(key).toLowerCase()}${safe ? '-' + safe : ''}`; }
 async function git(root, ...args) {
-    const { stdout, stderr } = await run('git', ['-C', root, ...args], { timeout: 45000, maxBuffer: 2 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never' } });
+    const { stdout, stderr } = await run('git', ['-C', root, ...(process.platform==='win32'?['-c','core.longpaths=true']:[]), ...args], { timeout: 45000, maxBuffer: 2 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never' } });
     return (stdout || stderr || '').trim();
 }
 async function remoteGit(root,args,token=''){

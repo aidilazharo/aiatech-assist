@@ -295,17 +295,59 @@ async function auditApplication({launch,stop,repair,check=()=>{},onProgress=asyn
  }
 }
 // Deterministic, private BR workspace. Never move or overwrite legacy output.
-function isolatedRootPath(root,brId,revision,approval){
+function isolatedIdentity(brId,revision,approval){
  if(!/^BR-\d{1,6}$/.test(String(brId))||!/^\d{1,20}$/.test(String(revision))||!/^[a-f0-9]{40}$/.test(String(approval?.sha)))throw Error('Invalid independent BR workspace identity.');
- return path.resolve(root,'artifacts','private','br-development',brId,'revision-'+revision+'-'+approval.sha);
+ return {brId:String(brId),revision:String(revision),sha:approval.sha};
 }
-async function isolatedRoot(root,brId,revision,approval){
+function isolatedRootPath(root,brId,revision,approval,attempt=0){
+ const identity=isolatedIdentity(brId,revision,approval);
+ if(!Number.isInteger(attempt)||attempt<0||attempt>15)throw Error('Invalid independent workspace attempt.');
+ const digest=crypto.createHash('sha256').update(JSON.stringify(identity)).digest('hex').slice(0,16);
+ return path.resolve(root,'artifacts','private','b',identity.brId+'-'+digest+(attempt?'-'+attempt:''));
+}
+function isolatedRootCandidates(root,brId,revision,approval){
+ const id=isolatedIdentity(brId,revision,approval);
+ return [...Array.from({length:16},(_,attempt)=>isolatedRootPath(root,brId,revision,approval,attempt)),
+  path.resolve(root,'artifacts','private','br-development',id.brId,'revision-'+id.revision+'-'+id.sha)];
+}
+function savedIsolatedRoot(root,brId,revision,approval,worktree){
+ if(typeof worktree!=='string'||!worktree)return null;
+ return isolatedRootCandidates(root,brId,revision,approval).find(scope=>samePath(appPath(scope),worktree))||null;
+}
+async function isolatedRoot(root,brId,revision,approval,{savedWorktree}={}){
  await ensure(root);root=await fs.realpath(root);
- const scope=isolatedRootPath(root,brId,revision,approval);
- const sentinel=path.join(scope,'.atgv-scope-check');
- await checkPath(root,sentinel);await fs.mkdir(scope,{recursive:true,mode:0o700});await checkPath(root,sentinel);
- if(!samePath(await fs.realpath(scope),scope))throw Error('Independent BR workspace resolves outside its expected path.');
- return scope;
+ const identity=isolatedIdentity(brId,revision,approval);
+ const candidates=isolatedRootCandidates(root,brId,revision,approval);
+ const saved=savedWorktree?savedIsolatedRoot(root,brId,revision,approval,savedWorktree):null;
+ if(savedWorktree&&!saved)throw Error('Saved independent BR workspace identity does not match this BR.');
+ for(const scope of saved?[saved]:candidates.slice(0,-1)){
+  const sentinel=path.join(scope,'.atgv-scope-check');
+  await checkPath(root,sentinel);await fs.mkdir(scope,{recursive:true,mode:0o700});await checkPath(root,sentinel);
+  if(!samePath(await fs.realpath(scope),scope))throw Error('Independent BR workspace resolves outside its expected path.');
+  // Preserve historical long paths only when an exact saved checkpoint points
+  // to them. A failed legacy checkout without a checkpoint is never reused.
+  if(scope===candidates.at(-1))return scope;
+  const binding=path.join(scope,'scope.json');
+  await checkPath(root,binding);
+  const existing=await stat(binding);
+  if(existing&&(!existing.isFile()||existing.isSymbolicLink()||existing.nlink!==1||existing.size>4096))throw Error('Unsafe independent BR identity file.');
+  if(!existing){
+   await fs.writeFile(binding,JSON.stringify(identity)+'\n',{flag:'wx',mode:0o600}).catch(e=>{if(e.code!=='EEXIST')throw e;});
+  }
+  await checkPath(root,binding);
+  const bound=JSON.parse(await fs.readFile(binding,'utf8'));
+  if(bound.brId!==identity.brId||bound.revision!==identity.revision||bound.sha!==identity.sha)throw Error('Independent BR identity collision; existing workspace preserved.');
+  // An interrupted worktree add may leave an incomplete checkout without
+  // baseline metadata. Never adopt or delete it: use another compact slot.
+  const baseline=path.join(scope,'artifacts','output','baseline.json');
+  await checkPath(root,baseline);await checkPath(root,path.join(appPath(scope),'.git'));
+  if(await stat(appPath(scope))&&!await stat(baseline)){
+   if(saved)throw Error('Saved independent workspace has no baseline evidence; existing checkpoint preserved.');
+   continue;
+  }
+  return scope;
+ }
+ throw Error('Independent BR workspace recovery slots exhausted. Existing worktrees preserved for review.');
 }
 async function assertOutput(root,worktree,repository,approval){
  if(!samePath(path.resolve(worktree),appPath(root))&&!samePath(path.resolve(worktree),appPath(await fs.realpath(root))))throw Error('Saved development is not in the shared project output. Start a fresh run or recover old source manually.');
@@ -402,4 +444,4 @@ async function releaseIfComplete({root,repository,approval,requirements,owner,na
   return state;
  }catch(error){await write(root,file,{...state,status:'failed-or-reconcile',error:String(error.message||error).slice(0,1000)}).catch(()=>{});throw error;}
 }
-module.exports={appPath,samePath,isolatedRootPath,isolatedRoot,prepare,syncDevelopment,reconcileDevelopment,rebuildPrototype,copyStackRuntime,recoverMissingStackFiles,auditApplication,assertOutput,releaseSource,recordCompletion,completionEvidence,releaseIfComplete};
+module.exports={appPath,samePath,isolatedRootPath,savedIsolatedRoot,isolatedRoot,prepare,syncDevelopment,reconcileDevelopment,rebuildPrototype,copyStackRuntime,recoverMissingStackFiles,auditApplication,assertOutput,releaseSource,recordCompletion,completionEvidence,releaseIfComplete};

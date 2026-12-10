@@ -7915,10 +7915,10 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  const repositoryReference=await committedRoleRepository(projectId,'software-developer');
  if(path.resolve(repositoryReference.root)!==path.resolve(repoRoot))throw Error('Project repository changed before development.');
  const sharedRoot=aiRoot();
- const independentPath=sandbox.isolatedRootPath(sharedRoot,brId,br.approvedRevision,approval);
- // A matching saved independent worktree remains pinned for checkpoint resume.
- // Never use a record's arbitrary path as a workspace root.
- let workspaceRoot=storedTdd?.worktree&&sandbox.samePath(storedTdd.worktree,sandbox.appPath(independentPath))?await sandbox.isolatedRoot(sharedRoot,brId,br.approvedRevision,approval):sharedRoot;
+ const independentPath=storedTdd?.checkpoint&&sandbox.savedIsolatedRoot(sharedRoot,brId,br.approvedRevision,approval,storedTdd.worktree);
+ // Only an exact, BR-scoped saved checkpoint may reopen a historical path.
+ // Fresh attempts use compact paths and never adopt partial legacy checkouts.
+ let workspaceRoot=independentPath?await sandbox.isolatedRoot(sharedRoot,brId,br.approvedRevision,approval,{savedWorktree:storedTdd.worktree}):sharedRoot;
  let nextBaseSha=(await sandbox.prepare(workspaceRoot,repoRoot,approval)).baseSha;
  let failedCriterionIndex=require('../../developer-checkpoint-recovery').resumeIndex(storedTdd?.criteria);
  const hasFailedRecord=!!storedTdd&&storedTdd.status!=='complete'&&(failedCriterionIndex>=0||storedTdd.setupComplete===true||storedTdd.preflightCheckpoint===true);

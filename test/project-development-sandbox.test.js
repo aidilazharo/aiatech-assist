@@ -177,3 +177,33 @@ test('dirty shared output can remain untouched while a different BR uses an inde
   assert.throws(()=>sandbox.isolatedRootPath(root,'../outside',1,approval),/Invalid independent/);
  }finally{await fs.rm(base,{recursive:true,force:true});}
 });
+
+
+test('compact isolated paths shorten Windows checkout names and preserve legacy checkpoint identity',()=>{
+ const approval={sha:'47e79854a7a9eea7a41560f80288e30af751399c'},revision=1796516508744;
+ const root=path.resolve('repo','atgv-a','projects','tech-cockpit-confluence');
+ const old=path.join(root,'artifacts','private','br-development','BR-035','revision-'+revision+'-'+approval.sha);
+ const compact=sandbox.isolatedRootPath(root,'BR-035',revision,approval);
+ assert.ok(sandbox.appPath(old).length-sandbox.appPath(compact).length>=40);
+ assert.notEqual(compact,sandbox.isolatedRootPath(root,'BR-035',revision+1,approval));
+ assert.notEqual(compact,sandbox.isolatedRootPath(root,'BR-035',revision,{sha:'a'.repeat(40)}));
+ assert.equal(sandbox.savedIsolatedRoot(root,'BR-035',revision,approval,sandbox.appPath(old)),old);
+ assert.equal(sandbox.savedIsolatedRoot(root,'BR-035',revision,approval,sandbox.appPath(compact)),compact);
+ assert.equal(sandbox.savedIsolatedRoot(root,'BR-036',revision,approval,sandbox.appPath(compact)),null);
+});
+test('partial isolated checkout is retained and a retry selects another compact slot',async()=>{
+ const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'atgv-short-scope-')));
+ try{
+  const approval={sha:'a'.repeat(40)};
+  const first=await sandbox.isolatedRoot(root,'BR-035',1,approval);
+  const app=sandbox.appPath(first);
+  await fs.mkdir(app,{recursive:true});
+  await fs.writeFile(path.join(app,'partial.ts'),'preserve');
+  const retry=await sandbox.isolatedRoot(root,'BR-035',1,approval);
+  assert.notEqual(retry,first);
+  assert.equal(retry,sandbox.isolatedRootPath(root,'BR-035',1,approval,1));
+  assert.equal(await fs.readFile(path.join(app,'partial.ts'),'utf8'),'preserve');
+  assert.equal(sandbox.savedIsolatedRoot(root,'BR-035',1,approval,sandbox.appPath(retry)),retry);
+  await assert.rejects(sandbox.isolatedRoot(root,'BR-035',1,approval,{savedWorktree:app}),/no baseline evidence/);
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});
