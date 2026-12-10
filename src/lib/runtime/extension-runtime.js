@@ -7456,6 +7456,17 @@ async function restoreSharedUXReview({projectId,config,token,register,key,self,r
 function sharedUXStore(projectId,config,token){
  return new (require('../../shared-ux-handoff').Store)({registry,projectId,config,token});
 }
+async function developerVerifiedUxApproval(projectId,register,brId,config,token){
+ if(!token||activeProject?.id!==projectId)return false;
+ const handoff=require('../../developer-design-handoff'),shared=require('../../shared-ux-handoff');
+ const scope=shared.binding(register,brId),hash=handoff.scopedInputs(register,brId).hash;
+ const record=await sharedUXStore(projectId,config,token).read(scope);
+ if(activeProject?.id!==projectId)throw Error('Project changed while checking UI/UX approval.');
+ return require('../../developer-ux-eligibility').approved(record,{...scope,hash});
+}
+async function requireDeveloperUxApproval(projectId,register,brId,config,token){
+ if(!await developerVerifiedUxApproval(projectId,register,brId,config,token))throw Object.assign(Error(brId+' requires a verified, current UI/UX approval before development.'),{code:'ATGV_UX_APPROVAL_REQUIRED'});
+}
 async function loadCurrentDeveloperHandoff(projectId,register,brId,revision,config,token,{scopedOnly=false}={}){
  const shared=require('../../shared-ux-handoff'),adapter=require('../../developer-design-handoff');
  const sharedRecord=await sharedUXStore(projectId,config,token).read(shared.binding(register,brId));
@@ -7572,6 +7583,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
  const token=await getAtlassianToken(activeProject);
  if(!token)throw Error('Connect Jira and assign the whole BR before creating its draft preview.');
  const self=await requestJson(`${baseAtlassian(config)}/rest/api/3/myself`,{token,basicEmail:String(config.get('jira.email')||'').trim()});
+ await requireDeveloperUxApproval(projectId,register,brId,config,token);
  const execution=await acquireSharedRoleExecution({projectId,config,token,brId,roleId:'software-developer',self,localOnly:true});
  try{
  const developerScope=await claimBrRoleForRun({projectId,config,token,register,brId,roleId:'software-developer',execution});
@@ -8008,6 +8020,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  if(!ownershipToken)throw Error('Connect Jira and Assign Entire BR before starting development.');
  const ownershipAuth={token:ownershipToken,basicEmail:String(cfgProject.get('jira.email')||'').trim()};
  const ownerSelf=await requestJson(`${baseAtlassian(cfgProject)}/rest/api/3/myself`,ownershipAuth);
+ await requireDeveloperUxApproval(projectId,register,brId,cfgProject,ownershipToken);
  const execution=await acquireSharedRoleExecution({projectId,config:cfgProject,token:ownershipToken,brId,roleId:'software-developer',self:ownerSelf,localOnly:true});
  let completionExecution=null;
  try{
@@ -8892,7 +8905,10 @@ async function runDeveloperDocument(document){
   if(!token)throw Error('Connect Jira before developing a document.');
   const order=require('../../jira-completion-order'),live=await order.liveRows(config,token);check();
   const result=await refreshPublishedRoleRegister(projectId,{config,token,items:live,complete:true});check();
-  queue.rows=service.sort(service.members(result.register,result.independentRoots,queue.document),result.register,live,order);
+  const candidates=service.members(result.register,result.independentRoots,queue.document),eligible=[];
+  for(const br of candidates){check();try{if(await developerVerifiedUxApproval(projectId,result.register,br.id,config,token))eligible.push(br);}catch(error){check();report('Developer approval check '+br.id+': '+String(error.message||error).slice(0,300));}}
+  if(!eligible.length)throw Error('No BRs with verified current UI/UX approval in this document.');
+  queue.rows=service.sort(eligible,result.register,live,order);
   const completed=await require('../../project-development-sandbox').completionEvidence(aiRoot());check();
   for(const row of queue.rows){
    check();const scope=require('../../br-ownership').roleTree(result.register,row.brId,'software-developer');
@@ -8908,8 +8924,10 @@ async function runDeveloperDocument(document){
    check();const current=await resolveDeveloperProjectApproval(projectId);
    if(require('../../architect-stack-approval').requireDeveloperApproval(current).sha!==approval.sha)throw Error('Approved stack changed during document development.');
    check();
-   const scope=require('../../br-ownership').roleTree(await currentPublishedRoleRegister(projectId),row.brId,'software-developer');
+   const latestRegister=await currentPublishedRoleRegister(projectId);
+   const scope=require('../../br-ownership').roleTree(latestRegister,row.brId,'software-developer');
    if(await documentDeveloperCompleted(config,token,scope))return {status:'complete'};
+   await requireDeveloperUxApproval(projectId,latestRegister,row.brId,config,token);
    const readRecord=()=>developerTdd.loadRecord(context.globalStorageUri.fsPath,projectId,row.brId);
    const saved=()=>context.workspaceState.get('developer.initial.'+projectId+'.'+row.brId);
    const next=async()=>require('../../developer-stage-presentation').nextStage({scope:{projectId,brId:row.brId,revision:row.revision,approvalSha:approval.sha},saved:saved(),record:await readRecord()});
@@ -8932,13 +8950,19 @@ async function developerDocumentStatus(msg){
  const project=await registry.read(projectId),approvalSha=project.techStackPrepared?.sha,rows=[];
  if(activeProject?.id!==projectId)return;
  const completed=await require('../../project-development-sandbox').completionEvidence(aiRoot()).catch(()=>({}));
+ const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
+ let approvedRegister=null,approvalError='';
+ try{if(!token)throw Error('Connect Jira and Confluence to verify UI/UX approval.');approvedRegister=await currentPublishedRoleRegister(projectId);}catch(error){approvalError=String(error.message||error).slice(0,300);}
  for(const item of (Array.isArray(msg.items)?msg.items:[]).slice(0,1000)){
+  if(activeProject?.id!==projectId)return;
   if(!/^BR-\d{1,6}$/.test(String(item?.brId||''))||!item.revision)continue;
+  let uxApproved=false,uxApprovalError=approvalError;
+  try{const br=approvedRegister?.brs?.find(b=>b.id===item.brId);if(br?.approvedRevision===item.revision)uxApproved=await developerVerifiedUxApproval(projectId,approvedRegister,item.brId,config,token);}catch(error){uxApprovalError=String(error.message||error).slice(0,300);}
   const record=await developerTdd.loadRecord(context.globalStorageUri.fsPath,projectId,item.brId);
   let state=service.recordStatus(record,item.revision,approvalSha,completed[item.brId]);
   const localVerified=state==='Completed';if(localVerified&&!record?.jiraCompletionVerified)state='Ready';
   if(developerBrRun?.projectId===projectId&&developerBrRun.brId===item.brId)state='In Progress';
-  rows.push({brId:item.brId,revision:item.revision,status:state,localVerified,error:state==='Error'?String(record?.lastError||'Development requires attention.').slice(0,700):localVerified&&!record?.jiraCompletionVerified?String(record?.jiraCompletionWarning||'Jira completion pending').slice(0,700):'',interrupted:record?.status==='running'&&state!=='In Progress',completedBy:state==='Completed'?record?.completedBy||'':'',assignmentWarning:state==='Completed'?Object.keys(record?.completionAssignmentPending||{}).join(', '):''});
+  rows.push({brId:item.brId,revision:item.revision,status:state,uxApproved,uxApprovalError,localVerified,error:state==='Error'?String(record?.lastError||'Development requires attention.').slice(0,700):localVerified&&!record?.jiraCompletionVerified?String(record?.jiraCompletionWarning||'Jira completion pending').slice(0,700):'',interrupted:record?.status==='running'&&state!=='In Progress',completedBy:state==='Completed'?record?.completedBy||'':'',assignmentWarning:state==='Completed'?Object.keys(record?.completionAssignmentPending||{}).join(', '):''});
  }
  if(activeProject?.id!==projectId)return;
  const live=developerDocumentQueue?.projectId===projectId?developerDocumentQueue:null;

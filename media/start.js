@@ -4544,7 +4544,7 @@ window.addEventListener('message',event=>{
 });
 
 // BR-first autonomous Developer workflow. Jira issue linkage is derived from the selected BR.
-let developerDocumentSelected='',developerDocumentState=null,developerDocumentStatusMap=new Map(),developerDocumentStatusRequest='',developerDocumentRequestId=0;
+let developerDocumentSelected='',developerDocumentState=null,developerDocumentStatusMap=new Map(),developerUxApprovals=new Map(),developerDocumentStatusRequest='',developerDocumentRequestId=0;
 let developerBrProjectId='',developerBrSelected='',developerBrBusy=false,developerBrStage='idle',developerBrDone=false,developerBrTab='logs',developerBrRecovery=null,developerBrPreviewOnly=false;
 const developerRecoveryController=window.ATGVRecoveryController?.create({maxStagnant:2,maxActions:8});
 let developerRecoveryJob=null,developerRecoveryTimer=null;
@@ -4951,7 +4951,8 @@ function renderDeveloperDocumentSummary(){
  if(!panel){panel=document.createElement('div');panel.id='developerDocumentSummary';panel.style.cssText='padding:8px 12px;margin:8px 0;border:1px solid var(--vscode-dropdown-border,#444);border-radius:5px';toolbar.insertAdjacentElement('afterend',panel);}
  panel.replaceChildren();panel.hidden=!developerDocumentSelected;if(panel.hidden)return;
  const matching=developerDocumentState?.document===developerDocumentSelected&&developerDocumentState.projectId===activeId;
- const rows=matching&&developerDocumentState.rows?.length?developerDocumentState.rows:Array.from(select.options).filter(o=>o.dataset.documentName===developerDocumentSelected&&!o.dataset.documentSelection).map(o=>({brId:o.value,title:o.textContent,status:o.dataset.state||'Ready',priority:o.dataset.priority||''}));
+ const options=Array.from(select.options).filter(o=>o.dataset.documentName===developerDocumentSelected&&!o.dataset.documentSelection);
+ const rows=matching&&developerDocumentState.rows?.length?(developerDocumentRunning()?developerDocumentState.rows:developerDocumentState.rows.filter(r=>options.some(o=>o.value===r.brId))):options.map(o=>({brId:o.value,title:o.textContent,status:o.dataset.state||'Ready',priority:o.dataset.priority||''}));
  const verifiedRows=rows.map(r=>{const root=roleJiraItems.find(row=>row.brRoot&&row.brId===r.brId),p=developerDocumentTaskProgress(root,roleJiraItems,roleJiraIncomplete||!roleJiraLoaded||roleJiraProject!==activeId||roleJiraRole!=='software-developer');return p?.jiraStatus==='Completed'?{...r,status:'Completed'}:r;});
  const title=document.createElement('div');title.style.cssText='font-weight:bold;margin-bottom:6px';title.textContent=developerDocumentSelected+' · '+developerDocumentProgress(verifiedRows)+' completed'+(matching&&developerDocumentState.phase?' · '+developerDocumentState.phase:'');panel.append(title);
  for(const [index,item] of verifiedRows.entries()){
@@ -4978,7 +4979,7 @@ function renderDeveloperDocumentSummary(){
 function requestDeveloperDocumentStatuses(eligible){
  if(!activeId||!roleJiraLoaded||roleJiraIncomplete)return;
  const items=eligible.filter(b=>b.approvedRevision).map(b=>({brId:b.id,revision:b.approvedRevision}));
- const key=activeId+'|'+JSON.stringify(items);
+ const key=activeId+'|'+roleJiraRequest+'|'+JSON.stringify(items);
  if(key===developerDocumentStatusRequest)return;
  developerDocumentStatusRequest=key;send('developerDocumentStatus',{items,requestId:++developerDocumentRequestId});
 }
@@ -4991,7 +4992,8 @@ function handleDeveloperDocumentState(msg){
  if(msg.projectId!==activeId)return true;
  if(msg.type==='developerDocumentStatuses'){
   if(msg.requestId!==developerDocumentRequestId)return true;
-  for(const row of msg.rows||[])if(!developerDocumentRunning()||!developerDocumentState.rows?.some(r=>r.brId===row.brId))developerDocumentStatusMap.set(row.brId,row);
+  developerUxApprovals.clear();
+  for(const row of msg.rows||[]){developerUxApprovals.set(row.brId,{revision:row.revision,approved:row.uxApproved===true,error:row.uxApprovalError||''});if(!developerDocumentRunning()||!developerDocumentState.rows?.some(r=>r.brId===row.brId))developerDocumentStatusMap.set(row.brId,row);}
   if(msg.queue?.running&&!developerDocumentRunning()){developerDocumentState={...msg.queue,projectId:activeId};developerDocumentSelected=msg.queue.document;}
   else if(!developerDocumentRunning()&&msg.queue)developerDocumentState={...msg.queue,projectId:activeId};
  }else{
@@ -5012,15 +5014,19 @@ function handleDeveloperDocumentState(msg){
 }
 function renderDeveloperBrChoices(){
  const select=$('developerBrSelect');if(!select)return;
- if(developerBrProjectId!==activeId){developerBrProjectId=activeId;developerBrSelected='';developerDocumentSelected='';developerDocumentState=null;developerDocumentStatusMap.clear();developerDocumentStatusRequest='';resetDeveloperBr();}
+ if(developerBrProjectId!==activeId){developerBrProjectId=activeId;developerBrSelected='';developerDocumentSelected='';developerDocumentState=null;developerDocumentStatusMap.clear();developerUxApprovals.clear();developerDocumentStatusRequest='';resetDeveloperBr();}
  if(['loading','error'].includes(select.dataset?.brLoadState)){renderDeveloperBrRichPicker(select);return;}
  const currentInventory=roleJiraLoaded&&roleJiraProject===activeId&&roleJiraRole==='software-developer';
  if(!currentInventory&&activeId&&selectedRole==='software-developer'){setRoleBrPickerLoadState('software-developer','loading');return;}
  const activeSelection=developerBrBusy||developerBrServerBusy||developerBrServerRunning||developerBrAssignmentBusy||developerPartialPending||developerAiBusy;
  const roots=currentInventory?visibleRoleBrRoots(roleJiraItems,'software-developer'):[];
  const registerById=new Map(((roleBrState||brState)?.brs||[]).map(br=>[br.id,br]));
- const eligible=[...new Map(roots.map(root=>[root.brId,registerById.get(root.brId)||{id:root.brId,title:root.summary,status:root.status}])).values()];
- const emptyText=currentInventory?'No available Business Requirements':'Loading Business Requirements…';
+ const candidates=[...new Map(roots.map(root=>[root.brId,registerById.get(root.brId)||{id:root.brId,title:root.summary,status:root.status}])).values()];
+ requestDeveloperDocumentStatuses(candidates);
+ const eligible=candidates.filter(br=>{const approval=developerUxApprovals.get(br.id);return approval?.approved===true&&approval.revision===br.approvedRevision;});
+ const verifying=candidates.some(br=>!developerUxApprovals.has(br.id)||developerUxApprovals.get(br.id).revision!==br.approvedRevision);
+ const approvalUnavailable=candidates.some(br=>developerUxApprovals.get(br.id)?.error);
+ const emptyText=currentInventory?(verifying?'Verifying UI/UX approvals…':approvalUnavailable?'UI/UX approval verification unavailable':'No BRs with approved UI/UX'):'Loading Business Requirements…';
  const previous=developerBrSelected;
  select.replaceChildren();
  const prompt=document.createElement('option');prompt.value='';prompt.textContent=eligible.length?'Select approved Business Requirement':emptyText;select.append(prompt);
@@ -5029,10 +5035,10 @@ function renderDeveloperBrChoices(){
   const status=developerBrStatusOf(br),option=document.createElement('option');option.value=br.id;
   option.textContent=br.id+' · '+String(br.approvedContent?.title||br.title||'Untitled requirement').replace(/^BR-\d+\s*(?:[·:–—-]\s*)?/i,'');
   const root=roots.find(row=>row.brId===br.id);
-  option.dataset.uxReady=String(developerBrUxReady(root,roleJiraItems,roleJiraIncomplete||!currentInventory));
+  option.dataset.uxReady='true';
   if(option.dataset.uxReady==='true'&&typeof HTMLElement.prototype.showPopover!=='function')option.textContent+=' · UI/UX Ready';
   option.dataset.state=ATGVCompletedBRHistory.roleStatus(roleTaskScope(root,'software-developer',roleJiraItems).map(uxTicketState),roleBrAvailable(root,'software-developer',roleJiraItems),roleJiraIncomplete||!currentInventory);
-  option.dataset.state=developerDocumentStatusFor(br,option.dataset.state);option.dataset.documentName=ATGVCompletedBRHistory.documentName(br,root);option.dataset.priority=String(root?.priority||'');
+  option.dataset.state=developerDocumentStatusFor(br,option.dataset.state);if(!['Completed','In Progress','Error'].includes(option.dataset.state))option.dataset.state='Ready';option.dataset.documentName=ATGVCompletedBRHistory.documentName(br,root);option.dataset.priority=String(root?.priority||'');
   if(typeof HTMLElement.prototype.showPopover!=='function')option.textContent+=' · '+option.dataset.state;
   option.disabled=false;documentOptions.push({option,name:option.dataset.documentName});
  }
@@ -5042,7 +5048,7 @@ function renderDeveloperBrChoices(){
   option.dataset.documentSelection='true';option.dataset.documentName=name;
   const members=documentOptions.filter(entry=>entry.name===name);
   const matching=developerDocumentState?.projectId===activeId&&developerDocumentState.document===name&&developerDocumentState.rows?.length;
-  const rows=matching?developerDocumentState.rows:members.map(entry=>({status:entry.option.dataset.state}));
+  const rows=matching?developerDocumentState.rows.filter(r=>members.some(entry=>entry.option.value===r.brId)):members.map(entry=>({status:entry.option.dataset.state}));
   option.dataset.documentLabel='Develop entire document · '+name;
   option.dataset.documentProgress=developerDocumentProgress(rows);
   option.textContent=option.dataset.documentLabel+' · '+option.dataset.documentProgress;
@@ -5051,7 +5057,6 @@ function renderDeveloperBrChoices(){
   documentOptions.splice(documentOptions.findIndex(entry=>entry.name===name),0,{option,name});
  }
  ATGVCompletedBRHistory.appendDocumentOptions(document,select,documentOptions);
- requestDeveloperDocumentStatuses(eligible);
  // Preserve the active run identity for stop/recovery; do not add taskless BRs to the menu.
  developerBrSelected=eligible.some(br=>br.id===previous)||activeSelection||developerDocumentRunning()?previous:'';
  if(developerDocumentSelected&&!groupNames.includes(developerDocumentSelected)&&!developerDocumentRunning())developerDocumentSelected='';
