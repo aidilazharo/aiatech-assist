@@ -404,9 +404,7 @@ function html(webview,{resumeLibrary=false}={}){
         <div id="atgvMyWorkAiContent" class="atgv-mywork-ai-content" hidden>
           <h2 id="atgvMyWorkAiTitle" class="atgv-mywork-ai-title">AI · My Work</h2>
           <p id="atgvMyWorkAiText" class="atgv-mywork-ai-text" role="status" aria-live="polite"></p>
-          <div id="atgvMyWorkAiActions" class="atgv-mywork-ai-actions" aria-label="Suggested next actions">
-            <button type="button" id="atgvMyWorkOpenOverview" class="atgv-mywork-ai-button" hidden>Open Overview</button>
-          </div>
+          <div id="atgvMyWorkAiActions" class="atgv-mywork-ai-actions" aria-label="Suggested next actions"></div>
         </div>
         <div id="atgvMyWorkAiConversation" class="atgv-mywork-ai-conversation" role="log" aria-label="Role AI conversation" aria-live="polite"></div>
       </div>

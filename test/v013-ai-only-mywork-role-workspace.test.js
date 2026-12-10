@@ -88,18 +88,20 @@ test('switching primary roles opens their exact workspace from every page',()=>{
  context.selectedRole='business-analyst';context.navigate('role-workspace');assert.equal(context.view,'baOverview');
  for(const role of primary){context.selectedRole=role;context.navigate('sdlc-roles');assert.equal(context.view,'myWork');assert.equal(context.selectedRole,role);}
  context.timelineData={};context.renderGantt=()=>{};context.selectedRole='ux-designer';
- context.navigate('overview-chat');assert.equal(context.view,'myWork');assert.equal(context.selectedNav,'overview');assert.equal(context.selectedRole,'ux-designer');
- context.navigate('overview');assert.equal(context.view,'landing');assert.equal(context.selectedNav,'overview');assert.equal(context.selectedRole,'ux-designer');
+ for(const role of primary){
+  context.selectedRole=role;
+  context.navigate('overview');assert.equal(context.view,'landing');assert.equal(context.selectedNav,'overview');assert.equal(context.selectedRole,role);
+  context.navigate('sdlc-roles');assert.equal(context.view,'myWork');assert.equal(context.selectedNav,'sdlc-roles');assert.equal(context.selectedRole,role);
+ }
 });
 
 
-test('Overview sidebar opens chat first with a peer action in the existing AI button row',()=>{
- assert.match(script,/nav\.dataset\.nav==='overview'\?'overview-chat':nav\.dataset\.nav/);
- assert.match(script,/overviewAction\.hidden=!\(next==='myWork'&&selectedNav==='overview'\)/);
- assert.match(script,/\$\('atgvMyWorkOpenOverview'\)\?\.addEventListener\('click',\(\)=>\{if\(workspaceOpened&&activeId&&view==='myWork'&&selectedNav==='overview'\)navigate\('overview'\)/);
- assert.doesNotMatch(html,/id="atgvMyWorkOverviewAction"/);
- assert.match(html,/id="atgvMyWorkAiActions"[^>]*>\s*<button[^>]*id="atgvMyWorkOpenOverview"[^>]*hidden>Open Overview<\/button>/);
- assert.match(actions,/const overview=list\.querySelector\?\.\('#atgvMyWorkOpenOverview'\)/);
- assert.match(actions,/if\(overview\)list\.prepend\(overview\)/);
- assert.match(css,/#atgvMyWorkOpenOverview\[hidden\]\{display:none!important\}/);
+test('Overview and My Work are distinct direct sidebar destinations',()=>{
+ assert.match(script,/for\(const nav of document\.querySelectorAll\('\.sidebar \[data-nav\]'\)\)nav\.addEventListener\('click',\(\)=>navigate\(nav\.dataset\.nav\)\)/);
+ assert.match(html,/data-nav="overview"/);
+ assert.match(html,/data-nav="sdlc-roles"/);
+ assert.match(script,/if\(destination==='overview'\)\{setView\('landing'\);renderGantt\(timelineData\)/);
+ assert.match(script,/setView\(openWorkspace\?\(baWorkspace\?'baOverview':'work'\):'myWork'\)/);
+ assert.doesNotMatch(script,/overview-chat|atgvMyWorkOpenOverview/);
+ assert.doesNotMatch(html,/id="atgvMyWorkOpenOverview"/);
 });

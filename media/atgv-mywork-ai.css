@@ -386,5 +386,4 @@ body.gate-mode #gateView #startupSetup:has(#startupComputerCard:not(.hidden)){
 body.project-opening-mode:not(.gate-mode) #appHeader.app-header{position:relative;z-index:40;overflow:visible!important}
 body.project-opening-mode:not(.gate-mode) #appHeader #myWorkHeaderWave.mywork-header-wave{display:block}
 
-/* Overview is a peer action in the standard AI button row. */
-#atgvMyWorkAi #atgvMyWorkOpenOverview[hidden]{display:none!important}
+
