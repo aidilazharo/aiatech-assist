@@ -83,6 +83,31 @@ async function copyRepository(root,source){
  const evidence=summarize(rows);
  return {...source,...evidence,sha:source.sha,mode:'committed',snapshot:path.relative(root,dir).split(path.sep).join('/')};
 }
+// Preserve unfinished shared output; use only the clean approved synthetic
+// repository when the shared output cannot be verified as a clean baseline.
+const APPROVED_PREVIEW='approved-stack-preview';
+function isApprovedPreview(source){return source?.mode==='committed'&&source.repository===APPROVED_PREVIEW;}
+async function approvedPreview(root,project,{gate,driver,force=false,snapshot=copyRepository}={}){
+ if(project?.techStackId!=='custom'||!gate.developerAllowed(project))return null;
+ const prep=project.techStackPrepared;
+ if(!prep?.root||!prep.sha)return null;
+ const app=path.resolve(root,'artifacts','output','application');
+ await checkPath(root,path.join(app,'.atgv-design-check'));
+ if(!force){
+  const entry=await stat(app);
+  if(!entry)return null;
+  if(!entry.isDirectory()||entry.isSymbolicLink())throw Error('Unsafe shared design output folder.');
+  const shared=await driver.repository(app);
+  if(path.relative(app,shared.root)!=='')throw Error('Shared design output is not a project checkout.');
+  if(shared.clean&&shared.sha===prep.sha)return null;
+ }
+ await checkPath(root,path.join(prep.root,'.atgv-design-check'));
+ const repo=await driver.repository(prep.root);
+ if(!repo.clean||!gate.sameSavedRevision(project,repo))throw Error('Saved design fallback repository changed; existing output preserved. Ask the Solution Architect to review the saved revision.');
+ const source=await snapshot(root,{root:repo.root,sha:repo.sha,branch:repo.branch,repository:APPROVED_PREVIEW,clean:true});
+ if(!source?.hasDesign)throw Error('The verified saved repository has no native design to preview; existing output preserved.');
+ return source;
+}
 async function resolve(root,{reference=false,existing=false,repository,prepare,selectedMode=''}={}){
  // Existing executable application source always outranks a generated
  // prototype or uploaded reference. A previous selection cannot hide it.
@@ -106,4 +131,4 @@ function guidance(source){
  if(!source.hasDesign)return 'No existing usable design was found. Create a new coherent reviewable UI from the approved requirements and selected design system; record assumptions and keep native application conventions. Do not claim approval or existing UI.';
  return 'The verified existing project repository design is the mandatory baseline. Reuse its actual shell, components, styles, assets and navigation; do not introduce independent styling or a generic scaffold.\n'+require('./project-role-repository').guidance(source);
 }
-module.exports={designFile,visualFile,local,copyRepository,resolve,guidance};
+module.exports={designFile,visualFile,local,copyRepository,resolve,guidance,approvedPreview,isApprovedPreview};

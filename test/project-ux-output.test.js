@@ -54,3 +54,21 @@ test('design inventory excludes credentials, generated files and tests',()=>{
  assert.equal(ux.designFile('frontend/src/App.vue'),true);
  assert.equal(ux.designFile('src/main/resources/templates/home.html'),true);
 });
+
+test('dirty shared output uses clean saved repository without changing shared files',async()=>{
+ const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),output=require('../src/project-ux-output');
+ const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'atgv-ux-fallback-')));
+ try{
+  const app=path.join(root,'artifacts','output','application'),repo=path.join(root,'repository','demo'),sha='a'.repeat(40);
+  await fs.mkdir(app,{recursive:true});await fs.mkdir(repo,{recursive:true});await fs.writeFile(path.join(app,'unfinished.tsx'),'preserve me');
+  const project={techStackId:'custom',techStackPrepared:{root:repo,sha,branch:'main'}};
+  const gate={developerAllowed:()=>true,sameSavedRevision:(_p,r)=>r.root===repo&&r.sha===sha&&r.branch==='main'};
+  const driver={repository:async r=>({root:r,sha,branch:r===repo?'main':'',clean:r===repo})};
+  const snapshot=async (_root,source)=>({...source,mode:'committed',hasDesign:true});
+  const result=await output.approvedPreview(root,project,{gate,driver,snapshot});
+  assert.equal(output.isApprovedPreview(result),true);assert.equal(result.root,repo);
+  assert.equal(await fs.readFile(path.join(app,'unfinished.tsx'),'utf8'),'preserve me');
+  await assert.rejects(output.approvedPreview(root,project,{gate,driver:{repository:async r=>({...await driver.repository(r),clean:false})},snapshot}),/fallback repository changed/);
+  assert.equal(await output.approvedPreview(root,project,{gate,driver:{repository:async r=>({...await driver.repository(r),clean:true})},snapshot}),null);
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});

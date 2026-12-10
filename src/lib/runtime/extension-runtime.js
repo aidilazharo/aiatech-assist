@@ -6880,7 +6880,18 @@ async function ensureUxNativePrototype(projectId,root,source,check){
  if(!source.hasDesign)return;
  const native=require('../../ux-native-mockup');
  const options={root,source,readServer:developerGit.localLogs,inside:developerBRServer.insideWorktree,check};
- try{await native.verifySyntheticServer(options);return;}
+ if(require('../../project-ux-output').isApprovedPreview(source)){
+  const project=await registry.read(projectId),gate=require('../../architect-stack-approval'),prep=project.techStackPrepared;
+  const guard=()=>{check();if(activeProject?.id!==projectId||developerBrRun)throw Error('Project changed or Developer application started during UI/UX preview.');};
+  guard();
+  if(!gate.developerAllowed(project)||!prep||source.sha!==prep.sha||source.branch!==prep.branch||path.relative(source.root,prep.root)!=='')throw Error('Saved design preview no longer matches the approved stack.');
+  await require('../../ux-prototype-startup').ensureRepository({project,gate,driver:developerGit,custom:require('../../architect-custom-stack'),inside:developerBRServer.insideWorktree,verify:state=>verifyArchitectApplication(state,'Repository'),check:guard,onProgress:message=>recordStackActivity(projectId,'UI/UX / startup',message)});
+  guard();
+  await recordStackActivity(projectId,'UI/UX / startup','Shared output has unfinished or newer work. Using the clean approved repository synthetic preview; existing output preserved.');
+  const approvedOptions={...options,approvedRepository:{root:prep.root,sha:prep.sha,branch:prep.branch},readServer:developerGit.architectSourceLogs,check:guard};
+  await native.verifySyntheticServer(approvedOptions);return approvedOptions;
+ }
+ try{await native.verifySyntheticServer(options);return options;}
  catch(first){
   check();
   const project=await registry.read(projectId),gate=require('../../architect-stack-approval');
@@ -6906,7 +6917,7 @@ async function ensureUxNativePrototype(projectId,root,source,check){
    uxPrototypeStarts.set(projectId,startup);
    startup.finally(()=>{if(uxPrototypeStarts.get(projectId)===startup)uxPrototypeStarts.delete(projectId);}).catch(()=>{});
   }
-  await startup;check();await native.verifySyntheticServer(options);
+  await startup;check();await native.verifySyntheticServer(options);return options;
  }
 }
 async function verifyArchitectApplication(entry,label,{http=fetch,loopback=require('../../architect-custom-stack').loopbackPreview,timeout=ms=>AbortSignal.timeout(ms)}={}){
@@ -7344,10 +7355,13 @@ async function committedUxDesignRepository(projectId){
  try{return await roleRepository.capture(root,{owner,name,role:'ux-designer',driver:developerGit,allowLocal:true,integration:owner&&name?await cumulativeRoleSource(projectId,config,root):null});}
  catch(error){if(['ROLE_REPOSITORY_ORIGIN','ROLE_REPOSITORY_UNBORN'].includes(error.code))return roleRepository.requirementsOnly();throw error;}
 }
-async function uxDesignRepository(projectId,{reference=false,existing=false,initialize=true,selectedMode=''}={}){
+async function uxDesignRepository(projectId,{reference=false,existing=false,initialize=true,selectedMode='',approvedPreview=false}={}){
  if(activeProject?.id!==projectId)throw Error('Active project changed; design source blocked.');
  const root=aiRoot(),project=await registry.read(projectId);
- const stack=require('../../architect-stack-approval');
+ const stack=require('../../architect-stack-approval'),output=require('../../project-ux-output');
+ const fallback=await output.approvedPreview(root,project,{gate:stack,driver:developerGit,force:approvedPreview});
+ if(fallback)return fallback;
+ if(approvedPreview)throw Error('Saved approved design fallback is no longer available. Regenerate against the current stack.');
  const prepare=initialize&&stack.developerAllowed(project)?async()=>{
   const approval=stack.requireDeveloperApproval(project);
   await require('../../project-development-sandbox').prepare(root,approval.root,approval);
@@ -7356,7 +7370,7 @@ async function uxDesignRepository(projectId,{reference=false,existing=false,init
 }
 async function requireSameUxDesignRepository(projectId,source){
  if(!source?.sha&&!['requirements-only','uploaded-reference','output-prototype'].includes(source?.mode))throw Error('This design has no verified source context. Disapprove and regenerate.');
- const latest=await uxDesignRepository(projectId,{selectedMode:['uploaded-reference','output-prototype'].includes(source.mode)?source.mode:'',initialize:false});
+ const latest=await uxDesignRepository(projectId,{selectedMode:['uploaded-reference','output-prototype'].includes(source.mode)?source.mode:'',initialize:false,approvedPreview:require('../../project-ux-output').isApprovedPreview(source)});
  if((latest.mode||'committed')!==(source.mode||'committed')||latest.repository!==source.repository||latest.sha!==source.sha||latest.branch!==source.branch)throw Error('Design source changed. Select Generate New Version using the current requirements and repository context.');
  return latest;
 }
@@ -9897,6 +9911,22 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         let opened;
         const root=aiRoot(),projectId=activeProject.id;
         const output=require('../../project-ux-output'),native=require('../../ux-native-preview');
+        if(output.isApprovedPreview(current.repositorySource)){
+          const source=await requireSameUxDesignRepository(projectId,current.repositorySource);
+          const check=()=>{if(activeProject?.id!==projectId)throw Error('Project changed during native design preview.');};
+          const plan=native.plan(current.prototype?.screens||[],source.nativeRoutes||[],current.sourceBrId);
+          if(!plan.matches.length)throw Error('No native route represents the requested design screens: '+plan.missing.join(', ')+'. Review saved mockups until those routes are implemented.');
+          const options=await ensureUxNativePrototype(projectId,root,source,check);
+          const proof=await require('../../ux-native-mockup').verifySyntheticServer(options);
+          const url=native.url(proof.origin,plan.matches[0].route);
+          const response=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(5000)});
+          if(!response.ok||!/text\/html/i.test(response.headers.get('content-type')||''))throw Error('Native frontend route is not reachable: '+plan.matches[0].route);
+          await response.body?.cancel().catch(()=>{});check();
+          opened=await vscode.env.openExternal(vscode.Uri.parse(url));
+          if(!opened)throw Error('The prototype could not be opened in your external browser.');
+          if(plan.missing.length)await notice('Native preview opened. Missing native routes: '+plan.missing.join(', ')+'. Review saved mockups for proposed screens.',true);
+          await dashboard?.webview.postMessage({type:'uxPrototypeBrowserOpened',projectId,key});break;
+        }
         const source=await output.local(root);
         if(source?.hasDesign||current.repositorySource?.hasDesign){
           if(!source?.hasDesign)throw Error('Existing project design requires artifacts/output/application. Run the SA Prototype to prepare the native application.');
@@ -10044,7 +10074,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           checkStop();if(activeProject?.id!==projectId)throw Error('Project changed before UI/UX assignment.');
           const brScope=await assignedUxBrScope({register:roleRegister,key,issue,self,config,token,claim:true});
           checkStop();await dashboard?.webview.postMessage({type:'uxPipelineWorking',projectId,key,stage:1,message:'Checking native prototype readiness before design generation…',canStop:true});
-          await ensureUxNativePrototype(projectId,root,repositoryReference,()=>{checkStop();if(activeProject?.id!==projectId)throw Error('Project changed during native prototype readiness.');});
+          const nativeOptions=await ensureUxNativePrototype(projectId,root,repositoryReference,()=>{checkStop();if(activeProject?.id!==projectId)throw Error('Project changed during native prototype readiness.');});
           // A ready task is claimed by the active designer, then advanced only
           // through an actual Jira transition to In Progress; never fabricate status.
           for(const entry of brScope.scope.entries){
@@ -10097,8 +10127,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const validatedMockup=require('../../design-proposals').validate(mockDesign,'mockup');
           await progress(5,'Rendering native UI mockups and building interactive prototype…');
           const nativeMockups=repositoryReference.hasDesign?await require('../../ux-native-mockup').capture({
-            root,source:repositoryReference,design:validatedMockup,rawDesign:mockDesign,brId:brScope.brId,
-            readServer:developerGit.localLogs,inside:developerBRServer.insideWorktree,check:()=>{checkStop();if(activeProject?.id!==projectId)throw Error('Project changed during native mockup capture.');}
+            ...nativeOptions,design:validatedMockup,rawDesign:mockDesign,brId:brScope.brId
           }):null;
           uxDesignPipeline.buildPrototype(validatedMockup);
           await progress(6,'Preparing developer handoff draft…');
@@ -10295,10 +10324,9 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const latestRef=await uxDesignReferences.readBundle(aiRoot(),key);
         if(String(latestRef.sha256||'')!==String(reference.sha256||''))throw Error('Design reference changed while generating. Regenerate with the current reference.');
         await requireSameUxDesignRepository(repositoryProjectId,repositoryReference);
-        if(kind==='mockup')await ensureUxNativePrototype(repositoryProjectId,aiRoot(),repositoryReference,()=>{if(activeProject?.id!==repositoryProjectId)throw Error('Project changed during native mockup preparation.');});
+        const nativeOptions=kind==='mockup'?await ensureUxNativePrototype(repositoryProjectId,aiRoot(),repositoryReference,()=>{if(activeProject?.id!==repositoryProjectId)throw Error('Project changed during native mockup preparation.');}):null;
         const nativeMockups=kind==='mockup'&&repositoryReference.hasDesign?await require('../../ux-native-mockup').capture({
-          root:aiRoot(),source:repositoryReference,design:require('../../design-proposals').validate(proposed,'mockup'),rawDesign:proposed,
-          readServer:developerGit.localLogs,inside:developerBRServer.insideWorktree,check:()=>{if(activeProject?.id!==repositoryProjectId)throw Error('Project changed during native mockup capture.');}
+          ...nativeOptions,design:require('../../design-proposals').validate(proposed,'mockup'),rawDesign:proposed
         }):null;
         const saved=await uxTicketDesigns.save(aiRoot(),key,kind,proposed,prior.revision,{nativeMockups,repositorySource:roleRepository.identity(repositoryReference),jiraUpdated:String(issue.fields?.updated||''),aiModel:target.label,sourceBRHash:approved.hash,designReferenceHash:reference.sha256||'',actor:self.displayName||self.accountId});
         await dashboard?.webview.postMessage({type:'uxDesignLoaded',projectId:activeProject.id,value:saved,generated:true});break;

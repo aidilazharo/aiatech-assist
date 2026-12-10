@@ -59,11 +59,14 @@ async function compose(page,screen,layoutData,palette){
   main.replaceChildren(wrap);
  },{screen:{name:screen.name,purpose:screen.purpose},layoutData,palette});
 }
-async function verifySyntheticServer({root,source,readServer,inside,check=()=>{},http=fetch}){
- const app=path.resolve(root,'artifacts','output','application');
- if(source?.mode!=='output'||path.relative(app,source.root)!=='')throw Error('Existing project design must be prepared in artifacts/output/application. Run SA Prototype first.');
+async function verifySyntheticServer({root,source,readServer,inside,approvedRepository,check=()=>{},http=fetch}){
+ const fallback=require('./project-ux-output').isApprovedPreview(source);
+ const app=fallback&&approvedRepository?.root?path.resolve(approvedRepository.root):path.resolve(root,'artifacts','output','application');
+ if(fallback){
+  if(!approvedRepository||!approvedRepository.root||source.sha!==approvedRepository.sha||source.branch!==approvedRepository.branch||!source.root||path.relative(app,source.root)!=='')throw Error('Native preview requires the verified approved repository identity.');
+ }else if(source?.mode!=='output'||path.relative(app,source.root)!=='')throw Error('Existing project design must be prepared in artifacts/output/application. Run SA Prototype first.');
  const state=readServer();check();
- if(!state?.running||state.mockPreview!==true||!inside(app,state.cwd))throw Error('Run the SA synthetic mock prototype from artifacts/output/application before generating native UI mockups.');
+ if(!state?.running||state.mockPreview!==true||!inside(app,state.cwd)||(fallback&&state.head!==approvedRepository.sha))throw Error('Run the verified synthetic mock prototype from the selected design source before generating native UI mockups.');
  const origin=localUrl(state.previewUrl).origin;
  const health=await http(origin+'/api/v1/health',{redirect:'manual',signal:AbortSignal.timeout(5000)});
  const status=await health.json().catch(()=>null);
@@ -71,8 +74,8 @@ async function verifySyntheticServer({root,source,readServer,inside,check=()=>{}
 
  check();return {app,state,origin};
 }
-async function capture({root,source,design,rawDesign,brId,readServer,inside,check=()=>{},chromium,http=fetch}){
- const {app,state,origin}=await verifySyntheticServer({root,source,readServer,inside,check,http});
+async function capture({root,source,design,rawDesign,brId,readServer,inside,approvedRepository,check=()=>{},chromium,http=fetch}){
+ const {app,state,origin}=await verifySyntheticServer({root,source,readServer,inside,approvedRepository,check,http});
  const frontendRoots=[...new Set((source.files||[]).map(f=>f.split('/src/')[0]).filter(f=>f&&!f.includes('..')&&!f.startsWith('src/')&& !f.includes('.')))];
  const driver=chromium||resolveBrowser(app,frontendRoots);
  if(!driver)throw Error('Native mockup capture requires installed Playwright in the output application. No generic mockup will be substituted.');
@@ -85,7 +88,7 @@ async function capture({root,source,design,rawDesign,brId,readServer,inside,chec
  try{
   for(const [i,screen] of design.screens.entries()){
    check();
-   const live=readServer();if(!live.running||live.pid!==state.pid||live.mockPreview!==true||!inside(app,live.cwd))throw Error('Output mock server changed during capture.');
+   const live=readServer();if(!live.running||live.pid!==state.pid||live.mockPreview!==true||!inside(app,live.cwd)||(approvedRepository&&live.head!==approvedRepository.sha))throw Error('Output mock server changed during capture.');
    const match=plan.matches.find(m=>m.screen===screen.name);
    const route=match?.route||'/';
    const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,reducedMotion:'reduce',serviceWorkers:'block'});
