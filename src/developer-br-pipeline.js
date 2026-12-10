@@ -136,6 +136,7 @@ async function createWorktree({root,approvedSha,baseSha=approvedSha,baseDirector
  if(!/^[0-9a-f]{40}$/.test(String(baseSha||'')))throw Error('Invalid development baseline commit.');
  await runGit(repo.root,'cat-file','-e',baseSha+'^{commit}');
  await runGit(repo.root,'merge-base','--is-ancestor',approvedSha,baseSha).catch(()=>{throw Error('Previous application does not descend from the approved stack. Review migration before development.');});
+ await require('./git-runtime-excludes').ensureRuntimeExcludes(repo.root,runGit);
  await fs.mkdir(baseDirectory,{recursive:true,mode:0o700});
  const worktree=await fs.mkdtemp(path.join(baseDirectory,'br-'+brId.toLowerCase()+'-'));
  const branch='feature/'+brId.toLowerCase()+'-ai-'+crypto.randomBytes(4).toString('hex');

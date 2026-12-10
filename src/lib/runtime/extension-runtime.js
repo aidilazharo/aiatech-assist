@@ -8261,8 +8261,13 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    await track('retry','started',criteria[failedCriterionIndex]?.id||'final-validation',record.retryCount,'Resuming from the last verified source checkpoint and locked RED tests.');
   }else{
    await progress('plan','Plan Development: mapping each BR acceptance criterion to an independently verifiable acceptance criterion…');
+   if(developmentPolicy.local){
+    criteria=await localEngine.planAcceptance({brText,brId,revision:br.approvedRevision,stackId:project.techStackId,source,jiraKeys:approvedJiraKeys,request:(prompt,format,max)=>localRequest(prompt,format,max,'plan','acceptance-planning'),parsePlan:developerTdd.parsePlan,check,onProgress:message=>progress('plan',message)});
+   }else{
    const planRaw=await requestDeveloperAI(target,developerTdd.planningPrompt({brText,brId,revision:br.approvedRevision,stackId:project.techStackId,source,approvedDesignHandoff,jiraItems:publishedJiraItems,developmentEvidence})+developerRoleGuide+(catalogHarness.phases.plan||''),230000,{json:true,signal:abort.signal});check();
    criteria=developerTdd.parsePlan(planRaw,approvedJiraKeys);
+   }
+   check();
    record.criteria=criteria;record.steps.plan=true;
    record.planFiles=await projectArtifactHub.savePlan(evidenceBundle.context,criteria,{brId,revision:br.approvedRevision,contextDigest:record.contextDigest});
    await capture();await save('red');

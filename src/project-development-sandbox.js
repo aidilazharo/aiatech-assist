@@ -120,6 +120,7 @@ async function prepare(root,repository,approval){
  const repo=await developer.repository(repository);
  if(!/^[a-f0-9]{40}$/.test(approval.sha)||!samePath(await fs.realpath(approval.root).catch(()=>''),repo.root))throw Error('Approved technology stack identity is invalid.');
  await git(repo.root,'cat-file','-e',approval.sha+'^{commit}');
+ await require('./git-runtime-excludes').ensureRuntimeExcludes(repo.root,git);
  await checkPath(root,metadata);
  const metadataStat=await stat(metadata);
  if(metadataStat&&metadataStat.nlink!==1)throw Error('Unsafe output baseline metadata: hard-linked file.');
