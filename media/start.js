@@ -3222,7 +3222,7 @@ function refreshArchitectStageClasses(project){
  const shared=sharedArchitectEvidence(stackId);
  const liveReady=architectPairLiveReady(project,stackId);
  const issue=architectServerSnapshotProjectId===activeId?architectServerSnapshot.pairMessage:'';
- $('architectApprovalStatus').textContent=approved&&liveReady?'Approved for Development':prototypeReady?(liveReady?'Both environments verified · ready for approval':issue||'Checking live frontend and backend in both environments'):serverReady?(issue||'Repository frontend and backend verified · output startup pending'):saved?'Select Save Stack & Run to verify both environments':stackId?'Save the selected stack first.':'';
+ $('architectApprovalStatus').textContent=approved?(liveReady?'Approved for Development':'Approved for Development · live endpoint status checked separately'):prototypeReady?(liveReady?'Both environments verified · ready for approval':issue||'Checking live frontend and backend in both environments'):serverReady?(issue||'Repository frontend and backend verified · output startup pending'):saved?'Select Save Stack & Run to verify both environments':stackId?'Save the selected stack first.':'';
  if(!approved&&shared?.approved)$('architectApprovalStatus').textContent+=' · Prior shared approval recorded; local verification is separate.';
 }
 function customStackForPublish(stackId,prepared){return !stackId||stackId==='custom'||!!prepared?.remotePushed||prepared?.stackId!==stackId;}
@@ -3233,8 +3233,9 @@ function architectPairLiveReady(project,stackId){
   architectServerSnapshot.pairStackId===stackId&&project.techStackId===stackId);
 }
 function architectUnifiedActionState({busy,approvalBusy,approved,ready,selected,switching}){
- if(busy)return {label:approvalBusy?'Approving Development…':'Preparing application…',disabled:true,phase:'busy'};
+ // Persisted approval is authoritative over transient startup flags.
  if(approved)return {label:'Approved for Development',disabled:true,phase:'approved'};
+ if(busy)return {label:approvalBusy?'Approving Development…':'Preparing application…',disabled:true,phase:'busy'};
  if(ready)return {label:'Approve for Development',disabled:false,phase:'approve'};
  return {label:switching?'Switch, Save & Run':'Save Stack & Run',disabled:!selected,phase:'save'};
 }
@@ -3251,7 +3252,7 @@ function renderArchitectUnifiedAction({approved=false,ready=false,verified=ready
  save.dataset.phase=state.phase;
  save.classList.toggle('atgv-stack-saved',state.phase==='approved');
  save.setAttribute('aria-label',state.label);
- save.setAttribute('aria-busy',String(busy));
+ save.setAttribute('aria-busy',String(state.phase==='busy'));
  save.disabled=state.disabled;
  const stop=$('architectStopInstall');
  const resetting=architectActionBusy&&architectPendingAction==='architectResetStack';
@@ -3312,16 +3313,16 @@ function syncArchitectStackButtons(project){
   const handedOff=!!(!stale&&mockReady&&approved&&project?.techStackApproval?.source!=='verified-shared-handoff'&&project?.techStackApproval?.scope==='development-mock'&&
     project.techStackApproval.remoteVerified===true&&project.techStackApproval.remoteSha===prepared.sha);
   const handoff=$('architectApproveStack');
-  handoff.disabled=architectActionBusy||architectPrototypeBusy||!mockReady||!canRequestApproval||handedOff||stale||wrongOrigin;
-  handoff.textContent=handedOff?'Approved for Development':'Approve for Development';
+  handoff.disabled=architectActionBusy||architectPrototypeBusy||!mockReady||!canRequestApproval||approved||handedOff||stale||wrongOrigin;
+  handoff.textContent=approved?'Approved for Development':'Approve for Development';
   handoff.title=!canRequestApproval?'Both repository and prototype must be verified before approval.':handedOff?'Development-only handoff pinned to a verified remote SHA; real integrations remain unverified.':
     stale?'Saved local runtime evidence is obsolete. Save Stack to recover and verify the current checkout.':
     wrongOrigin?'Local Git origin differs from the configured repository. Verify Settings before publishing.':
     mockReady?(preview.status==='local-preview-only'?'Approve committed Git revision only. Local edits are preserved and excluded; exact revision runtime is unverified.':'Confirm and publish the mock-only handoff branch without mandatory test/build checks or merging main.'):
     'Complete Install & Run to start a local synthetic preview first.';
-  renderArchitectUnifiedAction({approved:handedOff,ready:!handoff.disabled,verified:milestones.prototype&&architectPairLiveReady(project,stackId),switching});
+  renderArchitectUnifiedAction({approved,ready:!handoff.disabled,verified:milestones.prototype&&architectPairLiveReady(project,stackId),switching});
   if(!handoff.disabled)save.title='Approve the verified development handoff.';
-  else if(handedOff)save.title='Development handoff approved.';
+  else if(approved)save.title='Development handoff approved for the saved revision. Live endpoint status is separate.';
   updateArchitectServerControls(saved);
   return;
  }
@@ -11046,7 +11047,13 @@ window.addEventListener('message',event=>{
      const current=techStacks.find(item=>item.id===$('architectStackSelect').value);
      for(let i=0;i<(current?.dependencyPackages?.length||0);i++)live.completed.add('package:'+i);
    }
-   if(['architectApproveStack','architectApproveCustomStack'].includes(architectPendingAction))live.completed.add('approval');
+   if(['architectApproveStack','architectApproveCustomStack'].includes(architectPendingAction)){
+    live.completed.add('approval');
+    // Successful approval is terminal: startup and prototype work required by
+    // approval have already finished. Release stale webview loading flags.
+    architectCustomBusy=false;architectCustomScanPending=false;architectCustomAiActive=false;
+    architectCustomOperation='';architectServerBusy=false;architectPrototypeBusy=false;
+   }
    if(architectPendingAction==='architectResetStack'&&info.approvalReset===true&&msg.projectId===activeId){
      live.completed.clear();
      architectStackDraft={projectId:activeId,stackId:'',manual:true};

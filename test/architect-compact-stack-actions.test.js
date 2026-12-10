@@ -104,6 +104,10 @@ test('unified architect primary button advances from save to prepare to approve'
  assert.equal(state({ready:true,selected:true}).label,'Approve for Development');
  assert.equal(state({ready:true,selected:true}).disabled,false);
  assert.equal(state({approved:true,selected:true}).disabled,true);
+ for(const approvalBusy of [false,true]){
+  const done=state({approved:true,busy:true,approvalBusy,ready:false,selected:true});
+  assert.equal(done.label,'Approved for Development');assert.equal(done.phase,'approved');assert.equal(done.disabled,true);
+ }
  assert.match(html,/id="architectApproveStack" hidden/);
 });
 test('custom status polling does not erase durable prototype evidence',()=>{
@@ -211,4 +215,16 @@ test('a Custom Stack saved after reset continues into Install & Run despite stal
  assert.equal(run({afterSave:true}),false,'duplicate launch blocked');
  assert.match(host,/customRunRequired:true,customSha:detected.sha/);
  assert.doesNotMatch(host,/Existing approval and validation preserved\. /);
+});
+
+test('approval milestones and primary button share the persisted approval state',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const start=ui.indexOf('function syncArchitectStackButtons('),end=ui.indexOf('let roleJiraProject=',start);
+ const block=ui.slice(start,end);
+ assert.match(block,/const approved=milestones\.approved/);
+ assert.match(block,/handoff\.disabled=[^;]+\|\|approved\|\|/);
+ assert.match(block,/handoff\.textContent=approved\?'Approved for Development'/);
+ assert.match(block,/renderArchitectUnifiedAction\(\{approved,ready:!handoff\.disabled/);
+ assert.match(ui,/save\.setAttribute\('aria-busy',String\(state\.phase==='busy'\)\)/);
+ assert.match(ui,/live\.completed\.add\('approval'\);[\s\S]{0,400}architectServerBusy=false;architectPrototypeBusy=false/);
 });
