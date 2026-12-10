@@ -1391,7 +1391,8 @@ function navigate(destination){
   }
   // Navigate locally without an automatic dashboard/webview refresh.
   const isRole=visibleRoles().some(role=>role.id===destination);
-  // Role selection always returns to that role's My Work AI Chat.
+  // The four primary delivery roles open their dedicated workspace directly.
+  // The explicit My Work navigation still opens the selected role's AI chat.
   if(isRole&&activeId){usedRoleIds.add(destination);send('markRoleUsed',{roleId:destination});}
   selectedNav=destination==='role-workspace'||destination==='ba-overview'||destination==='discovery'||
     isRole||destination==='sdlc-roles'?'sdlc-roles':
@@ -1406,7 +1407,7 @@ function navigate(destination){
   if(isRole||destination==='sdlc-roles'||destination==='role-workspace'){
     if(!visibleRoles().some(role=>role.id===selectedRole))selectedRole=visibleRoles()[0]?.id||'business-analyst';
     const baWorkspace=selectedRole==='business-analyst';
-    const openWorkspace=destination==='role-workspace';
+    const openWorkspace=destination==='role-workspace'||(isRole&&['business-analyst','solution-architect','ux-designer','software-developer'].includes(selectedRole));
     if(baWorkspace&&openWorkspace)baBreadcrumbAtRequirements=false;
     // Establish the new chat identity before viewchange or any expensive role
     // rendering. Same-view switches must not wait for the old AI request.

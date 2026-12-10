@@ -43,11 +43,11 @@ test('My Work has isolated chat and suggestions with shared top-header AI animat
  assert.equal(html.match(/data-nav="sdlc-roles"/g)?.length,1);
 });
 
-test('role selection always opens My Work AI; explicit workspace actions still open role tasks',()=>{
+test('primary role selection opens its workspace; explicit My Work retains AI chat',()=>{
  assert.equal(roles.length,18);
  assert.equal(new Set(roles.map(role=>role.id)).size,18);
  assert.doesNotMatch(script,/keepingWorkspace/);
- assert.match(script,/const openWorkspace=destination==='role-workspace';/);
+ assert.match(script,/const openWorkspace=destination==='role-workspace'\|\|\(isRole&&\['business-analyst','solution-architect','ux-designer','software-developer'\]\.includes\(selectedRole\)\);/);
  assert.match(script,/setView\(openWorkspace\?\(baWorkspace\?'baOverview':'work'\):'myWork'\)/);
  assert.match(script,/if\(view==='myWork'\)window\.ATGVMyWorkAI\?\.update/);
  assert.match(script,/if\(destination==='ba-overview'\|\|destination==='discovery'\)/);
@@ -69,19 +69,22 @@ test('new pages are styled and navigable; no role workflows moved into AI page',
  assert.equal(routes.trail({view:'work',roleId:'software-developer'})[0].action,'my-work');
 });
 
-test('switching any visible role from a role workspace or preview returns to My Work',()=>{
+test('switching primary roles opens their exact workspace from every page',()=>{
  const vm=require('node:vm');
  const navigate=script.slice(script.indexOf('function navigate(destination){'),script.indexOf("\nfor(const nav of document.querySelectorAll('.sidebar [data-nav]'))nav.addEventListener"));
  const visible=roles.map(({id})=>({id}));
+ const primary=new Set(['business-analyst','solution-architect','ux-designer','software-developer']);
  const context={visibleRoles:()=>visible,roleSettingsDirty:false,discoveryDirty:false,roleTimelineDirty:false,docDirty:false,designDirty:false,diagramDirty:false,workspaceOpened:true,activeId:'project',selectedRole:'business-analyst',selectedHandoffBrId:'BR-001',selectedNav:'',view:'work',usedRoleIds:new Set(),window:{ATGVBusinessRequirements:{dirty:()=>false}},document:{querySelectorAll:()=>[]},send:()=>{},renderSidebarRole:()=>{},renderRoleWork:()=>{},renderRoleTimeline:()=>{},ensurePMJiraInventory:()=>{},ensureBAJiraInventory:()=>{},requestRoleConnectionAccess:()=>{},renderRoleCredentialBanner:()=>{},renderBAUncompleted:()=>{},setView:next=>{context.view=next}};
  vm.createContext(context);vm.runInContext(navigate,context);
  for(const page of ['landing','work','baOverview','discovery','uxPreview','myWork']){
   for(const role of visible){
    context.view=page;context.selectedRole=role.id==='business-analyst'?'software-developer':'business-analyst';
    context.navigate(role.id);
-   assert.equal(context.view,'myWork',page+' to '+role.id);assert.equal(context.selectedRole,role.id);assert.equal(context.selectedNav,'sdlc-roles');
+   const expected=role.id==='business-analyst'?'baOverview':primary.has(role.id)?'work':'myWork';
+   assert.equal(context.view,expected,page+' to '+role.id);assert.equal(context.selectedRole,role.id);assert.equal(context.selectedNav,'sdlc-roles');
   }
  }
  context.selectedRole='software-developer';context.navigate('role-workspace');assert.equal(context.view,'work');
  context.selectedRole='business-analyst';context.navigate('role-workspace');assert.equal(context.view,'baOverview');
+ for(const role of primary){context.selectedRole=role;context.navigate('sdlc-roles');assert.equal(context.view,'myWork');assert.equal(context.selectedRole,role);}
 });
