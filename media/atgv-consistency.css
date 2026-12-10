@@ -961,12 +961,12 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
 @keyframes baOrderReviewSweep{from{transform:translateX(-100%)}to{transform:translateX(313%)}}
 @media(prefers-reduced-motion:reduce){#baRequirementsOverview .ba-completion-order-spinner,#baRequirementsOverview #baCompletionOrderProgress[data-busy="true"] .ba-completion-order-meter::after{animation:none!important}}
 
-/* Shared My Work workspace shell: UI/UX and Developer differ only in their
-   workflow stages and actions, not in layout, chrome or control styling. */
+/* Shared My Work workspace shell: structural only. The page owns the outer
+   spacing; only workflow progress, controls and architecture panels are cards. */
 #workView :is(#developerTaskDashboard,#uxDesignWorkspace,#architectBootstrap).atgv-role-workspace{
- box-sizing:border-box;width:100%;min-width:0;margin:12px 0!important;padding:16px!important;
- border:1px solid var(--atgv-ui-line)!important;border-radius:var(--atgv-ui-card-radius)!important;
- background:var(--atgv-ui-background)!important;box-shadow:none!important
+ box-sizing:border-box;width:100%;min-width:0;margin:0!important;padding:0!important;
+ border:0!important;border-radius:0!important;
+ background:transparent!important;box-shadow:none!important
 }
 #workView #developerBrWorkspace{margin:0!important;padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important;border-radius:0!important}
 #workView .atgv-role-workspace .atgv-role-workspace-heading{
@@ -1034,7 +1034,6 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
 #workView .atgv-role-controls .ux-framework-picker{min-height:var(--atgv-ui-control-height)!important;gap:6px}
 #workView .atgv-role-controls :is(#uxTicketStatusPicker>button,.developer-br-rich-trigger)[aria-busy="true"]{padding-right:32px!important;opacity:1}
 @media(max-width:760px){
- #workView :is(#developerTaskDashboard,#uxDesignWorkspace,#architectBootstrap).atgv-role-workspace{padding:12px!important}
  #workView .atgv-role-controls.developer-br-topbar{grid-template-columns:minmax(0,1fr)!important}
  #workView .atgv-role-controls .developer-br-actions{justify-content:flex-start}
  #workView .atgv-role-controls .developer-br-actions>button{width:auto!important}

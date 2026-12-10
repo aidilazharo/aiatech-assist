@@ -82,6 +82,14 @@ test('Architect Workspace reuses the shared shell and contains all seven indepen
  const titles=['Technology Stack','System Architecture','Database Architecture','API &amp; Integration','Security Architecture','Deployment Architecture','Technical Readiness'];
  let previous=architect.indexOf('Architect Workspace');
  for(const title of titles){const position=architect.indexOf('>'+title+'<');assert.ok(position>previous,title);previous=position;}
- assert.equal((shared.match(/#workView :is\(#developerTaskDashboard,#uxDesignWorkspace,#architectBootstrap\)\.atgv-role-workspace\{/g)||[]).length,2);
+ assert.equal((shared.match(/#workView :is\(#developerTaskDashboard,#uxDesignWorkspace,#architectBootstrap\)\.atgv-role-workspace\{/g)||[]).length,1);
  assert.match(shared,/#workView #architectBootstrap>\.architect-simple-flow\{margin:0 0 10px\}/);
+});
+
+
+test('primary role workspace wrappers are visually transparent without removing inner panels',()=>{
+ const rule=shared.match(/#workView :is\(#developerTaskDashboard,#uxDesignWorkspace,#architectBootstrap\)\.atgv-role-workspace\{([^}]+)\}/)?.[1]||'';
+ for(const property of ['margin:0','padding:0','border:0','border-radius:0','background:transparent','box-shadow:none'])assert.ok(rule.includes(property+'!important'),property);
+ assert.match(shared,/\.atgv-role-progress-panel,\s*#workView \.atgv-role-workspace \.atgv-role-controls\{[^}]*border:1px solid/);
+ assert.match(shared,/#architectBootstrap \.architect-evidence-section\{border:1px solid/);
 });

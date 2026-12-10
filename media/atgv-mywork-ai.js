@@ -90,6 +90,9 @@
   }
   function actionButtons(label,kind=''){
     const list=byId('atgvMyWorkAiActions');if(!list)return;
+    // Preserve the static navigation button (including its click listener)
+    // when AI recommendations replace the role-specific action buttons.
+    const overview=list.querySelector?.('#atgvMyWorkOpenOverview');
     list.replaceChildren();
     const primary=document.createElement('button');
     primary.type='button';
@@ -120,6 +123,7 @@
     again.type='button';again.textContent='Review again';
     again.className='atgv-mywork-ai-button';
     again.addEventListener('click',()=>{signature='';if(lastSnapshot)update(lastSnapshot);});
+    if(overview)list.prepend(overview);
     list.append(again);
   }
   function result(message,action,error,requestId,kind=''){

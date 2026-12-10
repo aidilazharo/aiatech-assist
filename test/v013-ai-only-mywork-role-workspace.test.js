@@ -93,12 +93,13 @@ test('switching primary roles opens their exact workspace from every page',()=>{
 });
 
 
-test('Overview sidebar opens chat first and its independent action opens the existing overview dashboard',()=>{
+test('Overview sidebar opens chat first with a peer action in the existing AI button row',()=>{
  assert.match(script,/nav\.dataset\.nav==='overview'\?'overview-chat':nav\.dataset\.nav/);
  assert.match(script,/overviewAction\.hidden=!\(next==='myWork'&&selectedNav==='overview'\)/);
  assert.match(script,/\$\('atgvMyWorkOpenOverview'\)\?\.addEventListener\('click',\(\)=>\{if\(workspaceOpened&&activeId&&view==='myWork'&&selectedNav==='overview'\)navigate\('overview'\)/);
- assert.match(html,/id="atgvMyWorkOverviewAction"[^>]*hidden/);
- assert.match(html,/id="atgvMyWorkOpenOverview"[^>]*>Open Overview<\/button>/);
- assert.ok(html.indexOf('id="atgvMyWorkOverviewAction"')<html.indexOf('id="atgvMyWorkAiContent"'));
- assert.match(css,/\.atgv-mywork-overview-action\[hidden\]\{display:none!important\}/);
+ assert.doesNotMatch(html,/id="atgvMyWorkOverviewAction"/);
+ assert.match(html,/id="atgvMyWorkAiActions"[^>]*>\s*<button[^>]*id="atgvMyWorkOpenOverview"[^>]*hidden>Open Overview<\/button>/);
+ assert.match(actions,/const overview=list\.querySelector\?\.\('#atgvMyWorkOpenOverview'\)/);
+ assert.match(actions,/if\(overview\)list\.prepend\(overview\)/);
+ assert.match(css,/#atgvMyWorkOpenOverview\[hidden\]\{display:none!important\}/);
 });

@@ -759,7 +759,7 @@ function setView(next){
   $('baRequirementsOverview')?.classList.toggle('hidden',next!=='baOverview');
   $('workView')?.classList.toggle('ba-project-overview',next==='baOverview');
   view=next;
-  const overviewAction=$('atgvMyWorkOverviewAction');
+  const overviewAction=$('atgvMyWorkOpenOverview');
   if(overviewAction)overviewAction.hidden=!(next==='myWork'&&selectedNav==='overview');
   if(typeof syncSdlcWorkspaceShell==='function')syncSdlcWorkspaceShell(next);
   if(typeof renderWorkspaceBreadcrumbs==='function')renderWorkspaceBreadcrumbs();
