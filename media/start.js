@@ -3897,7 +3897,10 @@ function setRoleBrPickerLoadState(role,state){
   if(!uxPipelineBusy){$('uxGenerateUIUX').disabled=true;$('uxUploadReference').disabled=true;setUxStatus(placeholder.textContent);}
  }else if(role==='software-developer'){
   renderDeveloperBrRichPicker(select);
-  if(!developerBrBusy&&!developerBrServerBusy&&!developerBrServerRunning){$('developerBrStart').disabled=true;const pre=$('developerBrPreDevelopment');if(pre)pre.disabled=true;$('developerBrStatus').textContent=placeholder.textContent;}
+  if(!developerBrBusy&&!developerBrServerBusy&&!developerBrServerRunning){
+   $('developerBrStart').disabled=true;
+   $('developerBrStatus').textContent=placeholder.textContent;
+  }
  }else{
   renderUxTicketMenu('roleBrSelect');$('roleBrStart').disabled=true;$('roleBrDetails').disabled=true;$('roleBrStatus').textContent=placeholder.textContent;
  }
@@ -4085,9 +4088,8 @@ function openUxDocumentDesign(key){
  return true;
 }
 function renderUxDocumentSummary(){
- const picker=$('uxSelectedTicket'),toolbar=picker?.parentElement?.parentElement;if(!toolbar)return;
- let panel=$('uxDocumentSummary');
- if(!panel){panel=document.createElement('div');panel.id='uxDocumentSummary';panel.style.cssText='padding:8px 12px;margin:8px 0;border:1px solid var(--vscode-dropdown-border,#444);border-radius:5px';$('uxDesignWorkspace').append(panel);}
+ const picker=$('uxSelectedTicket'),panel=$('uxDocumentSummary');
+ if(!picker||!panel)return;
  panel.replaceChildren();panel.hidden=!uxDocumentSelected;if(panel.hidden)return;
  const matching=uxDocumentState?.projectId===activeId&&uxDocumentState.document===uxDocumentSelected;
  const options=Array.from(picker.options).filter(o=>o.dataset.documentName===uxDocumentSelected&&!o.dataset.documentSelection);
@@ -4786,14 +4788,12 @@ function renderDeveloperBrStages(){
  const partial=developerPartialScope();
  if(partial&&!processing&&!developerBrDone)start.textContent='▶ Start Ready Development';
  start.disabled=!developerBrSelected||developerBrStopping||developerBrAssignmentBusy||developerPartialPending||developerAiBusy||(!processing&&(developerBrServerBusy||!ownsScope));
- const pre=null; // Single stage-aware primary action.
  start.classList.toggle('is-stopping',developerBrStopping);
  start.classList.toggle('is-running',processing&&!developerBrStopping);
  start.title=processing?'Stop the current AI development process':!roleJiraLoaded||roleJiraProject!==activeId?'Refresh Jira tasks to verify Developer ownership.':!ownsScope?'Developer task mapping and readiness must be verified before starting.':(typeof developerBrRecovery!=='undefined'&&developerBrRecovery?.available)?'Resume from the failed criterion using persisted repair history and the currently selected AI model':developerBrDone?'Review required acceptance and delivery evidence':fullReady?'Continue the reviewed source in shared output with BR-driven implementation, tests, build and runtime verification':initialMode&&initialReady?'Run the initial application or begin full development after runtime readiness':'Start initial implementation without tests; delivery stays locked until acceptance tests and verification';
  const toolbar=start.closest?.('.developer-br-topbar');
- if(toolbar){
-  let reason=toolbar.querySelector('.atgv-developer-action-reason');
-  if(!reason){reason=document.createElement('p');reason.id='developerBrActionReason';reason.className='atgv-developer-action-reason';reason.setAttribute('role','status');toolbar.append(reason);}
+ const reason=toolbar&&$('developerBrActionReason');
+ if(reason){
   const message=!start.disabled?'':!developerBrSelected?'Select an approved BR to start.':developerBrStopping?'Stopping development…':developerBrAssignmentBusy?'Updating role assignment…':developerBrServerBusy?'Waiting for application runtime…':!roleJiraLoaded||roleJiraProject!==activeId?'Sync Jira to verify Developer ownership.':!ownsScope?'Developer tasks lack verified mapping or readiness.':'Wait for the current operation.';
   if(reason.textContent!==message)reason.textContent=message;
   reason.hidden=!message;
@@ -4812,10 +4812,10 @@ function renderDeveloperBrStages(){
  toggle.title=developerBrServerRunning?'Stop this local application':developerBrPreviewOnly?'Restart the untested draft preview; production test gates remain unchanged':developerBrCanRetry?'Run the tested generated application and open it in the external browser':'Plan, develop, test and build the BR application first';
  // The entire BR-only panel is hidden above; server controls remain part of its tabs.
  $('developerBrSelect').disabled=developerBrBusy||developerBrServerBusy||developerBrAssignmentBusy||['loading','error'].includes($('developerBrSelect').dataset?.brLoadState);
- if(['loading','error'].includes($('developerBrSelect').dataset?.brLoadState)&&!inDevelopment){start.disabled=true;if(pre)pre.disabled=true;}
+ if(['loading','error'].includes($('developerBrSelect').dataset?.brLoadState)&&!inDevelopment)start.disabled=true;
  // Assignment actions are rendered in Jira issue rows.
  $('developerBrJiraSelect').disabled=developerBrBusy||!matchingDeveloperBrTickets().length;
- if(developerDocumentSelected){const running=developerDocumentRunning();start.textContent=running?(developerDocumentState.stopRequested?'Stopping Document…':'■ Stop Document'):'Develop Entire Document';start.disabled=running?!!developerDocumentState.stopRequested:developerBrBusy||developerBrServerBusy||!roleJiraLoaded||roleJiraIncomplete||roleJiraProject!==activeId;start.title=running?'Stop the sequential document queue':'Develop approved BRs sequentially by priority';$('developerBrSelect').disabled=running||developerBrBusy||developerBrServerBusy||['loading','error'].includes($('developerBrSelect').dataset?.brLoadState);const reason=$('developerBrActionReason');if(reason&&!start.disabled){reason.hidden=true;start.removeAttribute('aria-describedby');}if(running){$('developerBrOpenPreview').disabled=true;$('developerBrRetryLocal').disabled=true;toggle.disabled=true;}}
+ if(developerDocumentSelected){const running=developerDocumentRunning();start.textContent=running?(developerDocumentState.stopRequested?'Stopping Document…':'■ Stop Document'):'Develop Entire Document';start.disabled=running?!!developerDocumentState.stopRequested:developerBrBusy||developerBrServerBusy||!roleJiraLoaded||roleJiraIncomplete||roleJiraProject!==activeId;start.title=running?'Stop the sequential document queue':'Develop approved BRs sequentially by priority';$('developerBrSelect').disabled=running||developerBrBusy||developerBrServerBusy||['loading','error'].includes($('developerBrSelect').dataset?.brLoadState);if(reason&&!start.disabled){reason.hidden=true;start.removeAttribute('aria-describedby');}if(running){$('developerBrOpenPreview').disabled=true;$('developerBrRetryLocal').disabled=true;toggle.disabled=true;}}
  syncBrDeliveryGate();
 }
 // Choose the next incomplete phase, including legacy in-progress TDD records.
@@ -4945,10 +4945,8 @@ function developerDocumentTaskProgress(root,rows,incomplete){
  return {completed,total:tasks.length,jiraStatus:completed===tasks.length?'Completed':states.includes('Cancelled')?'Cancelled':states.includes('In Progress')||completed>0?'In Progress':'Ready'};
 }
 function renderDeveloperDocumentSummary(){
- const select=$('developerBrSelect'),toolbar=$('developerBrStart')?.closest('.developer-br-topbar')||select?.parentElement?.parentElement;
- if(!toolbar)return;
- let panel=$('developerDocumentSummary');
- if(!panel){panel=document.createElement('div');panel.id='developerDocumentSummary';panel.style.cssText='padding:8px 12px;margin:8px 0;border:1px solid var(--vscode-dropdown-border,#444);border-radius:5px';toolbar.insertAdjacentElement('afterend',panel);}
+ const select=$('developerBrSelect'),panel=$('developerDocumentSummary');
+ if(!select||!panel)return;
  panel.replaceChildren();panel.hidden=!developerDocumentSelected;if(panel.hidden)return;
  const matching=developerDocumentState?.document===developerDocumentSelected&&developerDocumentState.projectId===activeId;
  const options=Array.from(select.options).filter(o=>o.dataset.documentName===developerDocumentSelected&&!o.dataset.documentSelection);
