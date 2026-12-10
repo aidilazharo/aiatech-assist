@@ -4075,7 +4075,7 @@ function renderUxDocumentSummary(){
  for(const [i,r] of rows.entries()){
   const line=document.createElement('div');line.style.cssText='display:flex;align-items:center;gap:8px;padding:4px 0';
   const label=document.createElement('span');label.textContent=(i+1)+'. '+(String(r.title||'').startsWith(r.brId)?r.title:r.brId+' · '+r.title)+(r.priority?' · '+r.priority:'');label.style.overflowWrap='anywhere';label.style.minWidth='0';line.append(label);
-  if(r.waiting){const waiting=document.createElement('span');waiting.className='muted';waiting.textContent=r.waiting;line.append(waiting);}
+  if(uxDocumentRunning()&&r.waiting){const waiting=document.createElement('span');waiting.className='muted';waiting.textContent=r.waiting;line.append(waiting);}
   if(r.completedBy||r.executingUser){const by=document.createElement('span');by.className='muted';by.textContent=(r.completedBy?'Completed by ':'Running: ')+(r.completedBy||r.executingUser);line.append(by);}
   const state=ATGVCompletedBRHistory.statusElement(document,r.status);if(state)line.append(state);
   if(r.assignmentWarning){const warning=document.createElement('span');warning.className='muted';warning.textContent='Jira assignment pending';warning.title=r.assignmentWarning;line.append(warning);}
@@ -4096,7 +4096,7 @@ function handleUxDocumentMessage(m){
   if(m.requestId!==uxDocumentRequestId)return true;
   for(const row of m.rows||[])if(!uxDocumentRunning()||!uxDocumentState.rows?.some(r=>r.key===row.key))uxDocumentStatusMap.set(row.key,row);
   if(m.queue?.running&&!uxDocumentRunning()){uxDocumentState={...m.queue,projectId:activeId};uxDocumentSelected=m.queue.document;}
-  else if(!uxDocumentState&&m.queue)uxDocumentState={...m.queue,projectId:activeId};
+  else if(!uxDocumentRunning()&&m.queue)uxDocumentState={...m.queue,projectId:activeId};
  }else{
   const previous=uxDocumentState;
   uxDocumentState={...m,stopRequested:!!(m.running&&previous?.stopRequested)};
@@ -4104,7 +4104,7 @@ function handleUxDocumentMessage(m){
   for(const row of m.rows||[])uxDocumentStatusMap.set(row.key,row);
  }
  const state=uxDocumentState,row=state?.rows?.find(r=>r.brId===state.current);
- if(state?.running&&row&&uxSelectedKey!==row.key){uxSelectedKey=row.key;uxPendingOpenKey='';uxPipeline=null;uxDrafts={wireframe:null,mockup:null};uxReferenceAvailable=false;uxPipelineStage=1;uxPipelineBusy=true;uxPipelineStopping=false;uxCanStop=true;showUxBuilder();renderUxVersionInfo();}
+ if(state?.running&&row&&!row.waiting&&uxSelectedKey!==row.key){uxSelectedKey=row.key;uxPendingOpenKey='';uxPipeline=null;uxDrafts={wireframe:null,mockup:null};uxReferenceAvailable=false;uxPipelineStage=1;uxPipelineBusy=true;uxPipelineStopping=false;uxCanStop=true;showUxBuilder();renderUxVersionInfo();}
  if(state?.running&&state.framework){uxFramework=state.framework;$('uxDesignFramework').value=uxFramework;}
  if(m.type==='uxDocumentQueue'&&!m.running){uxPipelineBusy=false;uxPipelineStopping=false;uxCanStop=true;setUxStatus(m.error||('Document design '+String(m.phase||'stopped').toLowerCase()+'. Review generated designs individually.'));}
  renderUxTickets(roleJiraItems);return true;
@@ -4730,7 +4730,7 @@ function renderDeveloperBrStages(){
   el.className='developer-workflow-step developer-br-stage '+state;
   el.classList.toggle('running',!!(developerBrSelected&&(developerBrBusy||developerBrServerBusy)&&!developerBrStopping&&(state==='current'||state==='preview-current')));
   if(state==='current'||state==='preview-current')el.setAttribute('aria-current','step');else el.removeAttribute('aria-current');
-  const small=el.querySelector('small');if(small)small.textContent=state==='complete'?'Completed':state==='preview-complete'?'Draft step done':state==='preview-current'?(preMode&&['red','green','refactor','tests','build'].includes(developerBrStages[i])?'Skipping (not executed)…':preMode?'Pre-development…':'Draft in progress…'):state==='preview-skipped'?(preMode?'Skipped (not run)':'Skipped (draft)'):state==='current'?'In progress…':state==='failed'?'Needs attention':'Pending';
+  const small=el.querySelector('small');if(small)small.textContent=state==='complete'?'Completed':state==='preview-complete'?'Draft step done':state==='preview-current'?(preMode&&['red','green','refactor','tests','build'].includes(developerBrStages[i])?'Skipping (not executed)…':preMode?'Pre-development…':'Draft in progress…'):state==='preview-skipped'?(preMode?'Skipped (not run)':'Skipped (draft)'):state==='current'?(developerBrBusy?'In progress…':'Ready'):state==='failed'?'Needs attention':'Pending';
  });
  const hasSelectedBr=!!developerBrSelected;
  // Only hide the BR-specific tabbed workspace and delivery controls. Keep the progress steps visible.
@@ -4930,9 +4930,9 @@ function renderDeveloperDocumentSummary(){
   count.textContent=progress?progress.completed+'/'+progress.total:'—/—';
   count.title=progress?progress.completed+' of '+progress.total+' verified Developer Jira tasks completed; '+(progress.total-progress.completed)+' not completed':'Developer Jira task count unavailable until the complete verified scope is loaded';
   count.setAttribute('aria-label',count.title);line.append(count);
-  if(item.waiting){const waiting=document.createElement('span');waiting.className='muted';waiting.textContent=item.waiting;line.append(waiting);}
+  if(developerDocumentRunning()&&item.waiting){const waiting=document.createElement('span');waiting.className='muted';waiting.textContent=item.waiting;line.append(waiting);}
   if(item.completedBy||item.executingUser){const by=document.createElement('span');by.className='muted';by.textContent=(item.completedBy?'Completed by ':'Running: ')+(item.completedBy||item.executingUser);line.append(by);}
-  const displayStatus=item.status==='Error'||item.status==='In Progress'?item.status:progress?.jiraStatus||item.status;
+  const displayStatus=item.status;
   const state=ATGVCompletedBRHistory.statusElement(document,displayStatus);if(state){state.title='Developer Jira: '+(progress?.jiraStatus||'Not verified')+' · Local development: '+item.status;line.append(state);}
   if(item.assignmentWarning){const warning=document.createElement('span');warning.className='muted';warning.textContent='Jira assignment pending';warning.title=item.assignmentWarning;line.append(warning);}
   if(item.status==='Completed'&&progress&&progress.jiraStatus!=='Completed'){const note=document.createElement('span');note.className='muted';note.textContent='Local verified';note.title='Local development passed; Jira delivery is not yet completed.';line.append(note);}
@@ -4959,7 +4959,7 @@ function handleDeveloperDocumentState(msg){
   if(msg.requestId!==developerDocumentRequestId)return true;
   for(const row of msg.rows||[])if(!developerDocumentRunning()||!developerDocumentState.rows?.some(r=>r.brId===row.brId))developerDocumentStatusMap.set(row.brId,row);
   if(msg.queue?.running&&!developerDocumentRunning()){developerDocumentState={...msg.queue,projectId:activeId};developerDocumentSelected=msg.queue.document;}
-  else if(!developerDocumentState&&msg.queue)developerDocumentState={...msg.queue,projectId:activeId};
+  else if(!developerDocumentRunning()&&msg.queue)developerDocumentState={...msg.queue,projectId:activeId};
  }else{
   const previous=developerDocumentState;
   developerDocumentState={...msg,stopRequested:!!(msg.running&&previous?.stopRequested)};
@@ -4970,10 +4970,10 @@ function handleDeveloperDocumentState(msg){
   if(selectedRole==='software-developer'&&previous?.current&&(previous.current!==msg.current||!msg.running))loadRoleJiraIssues(true);
  }
  const state=developerDocumentState;
- if(state?.running&&state.current&&developerBrSelected!==state.current){
+ if(state?.running&&state.current&&developerBrSelected!==state.current&&!state.rows?.find(r=>r.brId===state.current)?.waiting){
   developerBrSelected=state.current;resetDeveloperBr('analyze');developerBrBusy=true;developerBrSavedStage='full';
  }
- if(msg.type==='developerDocumentQueue'&&!msg.running){developerBrBusy=false;developerBrStopping=false;if(msg.error)$('developerBrStatus').textContent=msg.error;}
+ if(msg.type==='developerDocumentQueue'&&!msg.running){developerBrBusy=false;developerBrStopping=false;developerBrServerBusy=false;developerDocumentStatusRequest='';if(['Stopped','Paused'].includes(msg.phase)&&!developerBrDone&&!developerBrServerRunning&&!['failed','needs-attention'].includes(developerBrStage))developerBrStage='stopped';$('developerBrStatus').textContent=msg.error||('Document development '+String(msg.phase||'stopped').toLowerCase()+'. Checkpoints retained.');}
  renderDeveloperBrChoices();return true;
 }
 function renderDeveloperBrChoices(){

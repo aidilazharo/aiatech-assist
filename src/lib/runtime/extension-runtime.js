@@ -8753,7 +8753,7 @@ async function runDeveloperDocument(document){
    check();return runDeveloperBrAutomation(row.brId,{documentQueue:queue,expectedRevision:row.revision,onExecution:async name=>{row.executingUser=name;await update();}});
   }});
  }catch(error){queue.phase=queue.stop||activeProject?.id!==projectId?'Stopped':'Paused';queue.error=String(error.message||error).slice(0,700);}
- finally{queue.running=false;queue.current='';if(developerDocumentQueue===queue)developerDocumentQueue=null;await update();}
+ finally{queue.running=false;service.settleInactiveRows(queue);if(developerDocumentQueue===queue)developerDocumentQueue=null;await update();}
  return {status:queue.phase,error:queue.error||queue.rows.find(r=>r.status==='Error')?.error||''};
 }
 async function developerDocumentStatus(msg){
@@ -8766,13 +8766,13 @@ async function developerDocumentStatus(msg){
   const record=await developerTdd.loadRecord(context.globalStorageUri.fsPath,projectId,item.brId);
   let state=service.recordStatus(record,item.revision,approvalSha,completed[item.brId]);
   if(developerBrRun?.projectId===projectId&&developerBrRun.brId===item.brId)state='In Progress';
-  rows.push({brId:item.brId,revision:item.revision,status:state,completedBy:state==='Completed'?record?.completedBy||'':'',assignmentWarning:state==='Completed'?Object.keys(record?.completionAssignmentPending||{}).join(', '):''});
+  rows.push({brId:item.brId,revision:item.revision,status:state,error:state==='Error'?String(record?.lastError||'Development requires attention.').slice(0,700):'',interrupted:record?.status==='running'&&state!=='In Progress',completedBy:state==='Completed'?record?.completedBy||'':'',assignmentWarning:state==='Completed'?Object.keys(record?.completionAssignmentPending||{}).join(', '):''});
  }
  if(activeProject?.id!==projectId)return;
  const live=developerDocumentQueue?.projectId===projectId?developerDocumentQueue:null;
  const saved=context.workspaceState.get('developer.documentQueue.'+projectId);
  const statusById=new Map(rows.map(r=>[r.brId,r]));
- const queue=live?{document:live.document,rows:live.rows,current:live.current,running:true,phase:live.phase,error:live.error}:saved&&saved.approvalSha===approvalSha?{...saved,running:false,current:'',phase:saved.running?'Stopped':saved.phase,rows:(saved.rows||[]).filter(r=>statusById.get(r.brId)?.revision===r.revision).map(r=>{const current=statusById.get(r.brId).status;return {...r,status:current,error:current==='Error'?r.error||'Development requires attention.':r.status==='In Progress'?'Interrupted; resume from checkpoint.':''};})}:null;
+ const queue=live?{document:live.document,rows:live.rows,current:live.current,running:true,phase:live.phase,error:live.error}:saved&&saved.approvalSha===approvalSha?{...saved,running:false,current:'',phase:saved.running?'Stopped':saved.phase,rows:(saved.rows||[]).filter(r=>statusById.get(r.brId)?.revision===r.revision).map(r=>{const current=statusById.get(r.brId).status;const fresh=statusById.get(r.brId);const {waiting,executingUser,previousStatus,previousError,...rest}=r;return {...rest,...fresh,status:current,error:current==='Error'?fresh.error:r.status==='In Progress'||fresh.interrupted?'Interrupted; resume from checkpoint.':''};})}:null;
  await dashboard?.webview.postMessage({type:'developerDocumentStatuses',projectId,requestId:msg.requestId,rows,queue});
 }
 async function runDeveloperDeliveryChecks(key){
@@ -10282,7 +10282,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           return generateOne({key:row.key,expectedRevision:prior.revision,framework:queue.framework,expectedBRHash:row.hash,expectedBRRevision:row.revision,regenerate:false},queue);
          }});
         }catch(error){queue.phase=queue.stop||activeProject?.id!==projectId?'Stopped':'Paused';queue.error=String(error.message||error).slice(0,700);}
-        finally{queue.running=false;queue.current='';if(uxDocumentQueue===queue)uxDocumentQueue=null;await update();}
+        finally{queue.running=false;service.settleInactiveRows(queue);if(uxDocumentQueue===queue)uxDocumentQueue=null;await update();}
         if(queue.phase==='Paused')atgvJobError=Error(queue.error||queue.rows.find(r=>r.status==='Error')?.error||'Document design paused.');
         break;
       }

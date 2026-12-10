@@ -42,17 +42,25 @@ function recordStatus(record,revision,approvalSha,completion){
  if(['failed','needs-attention'].includes(record.status))return 'Error';
  return 'Ready';
 }
+// A queue may stop while waiting for preflight, before a BR process exists.
+function settleInactiveRows(queue){
+ for(const row of queue.rows||[]){
+  if(row.status==='In Progress'){row.status=row.previousStatus==='Error'?'Error':'Ready';row.error=row.status==='Error'?row.previousError||'Development requires attention.':'Interrupted; resume from checkpoint.';}
+  delete row.previousStatus;delete row.previousError;delete row.waiting;delete row.executingUser;
+ }
+ queue.current='';
+}
 async function execute(queue,{run,check=()=>{},update=async()=>{}}){
  for(const row of queue.rows){
   if(queue.stop)break;check();
   if(row.status==='Completed')continue;
-  const workingPhase=queue.phase;queue.current=row.brId;
+  const workingPhase=queue.phase;queue.current=row.brId;row.previousStatus=row.status;row.previousError=row.error;
   for(;;){
   if(queue.stop)break;check();row.status='In Progress';row.error='';delete row.waiting;await update();
   try{
    const outcome=await run(row);
    if(outcome?.status==='complete'){row.status='Completed';if(outcome.completedBy)row.completedBy=outcome.completedBy;if(outcome.assignmentWarning)row.assignmentWarning=outcome.assignmentWarning;}
-   else if(queue.stop||outcome?.status==='stopped'){row.status='Ready';row.error='Stopped; checkpoint retained.';queue.stop=true;}
+   else if(queue.stop||outcome?.status==='stopped'){row.status=row.previousStatus==='Error'?'Error':'Ready';row.error=row.status==='Error'?row.previousError||'Development requires attention.':'Stopped; checkpoint retained.';queue.stop=true;}
    else{row.status='Error';row.error=String(outcome?.error||'Full Development did not verify completion.').slice(0,700);}
   }catch(error){
    if(error?.code===require('./shared-role-execution').BUSY&&typeof error.wait==='function'&&!queue.stop){
@@ -60,15 +68,15 @@ async function execute(queue,{run,check=()=>{},update=async()=>{}}){
     const waiting=async blocker=>{row.waiting='Waiting for '+blocker;queue.phase=row.waiting;await update();};
     await waiting(error.blocker||'active project execution');
     try{await error.wait({check:()=>{if(queue.stop)throw Object.assign(Error('Document queue stopped'),{name:'AbortError'});check();},onWaiting:waiting});}
-    catch(waitError){if(!queue.stop)throw waitError;delete row.waiting;queue.phase=workingPhase;await update();break;}
+    catch(waitError){row.status=row.previousStatus==='Error'?'Error':'Ready';row.error=row.status==='Error'?row.previousError||'Development requires attention.':'';delete row.waiting;queue.phase=workingPhase;if(!queue.stop)throw waitError;await update();break;}
     delete row.waiting;queue.phase=workingPhase;await update();continue;
    }
-   row.status=queue.stop?'Ready':'Error';row.error=String(error?.message||error).slice(0,700);
+   row.status=queue.stop?(row.previousStatus==='Error'?'Error':'Ready'):'Error';row.error=queue.stop&&row.status==='Error'?row.previousError||'Development requires attention.':String(error?.message||error).slice(0,700);
   }
-  delete row.executingUser;await update();break;
+  delete row.executingUser;delete row.previousStatus;delete row.previousError;await update();break;
   }
   if(queue.stop)break;check();
  }
- queue.current='';return queue.rows.every(r=>r.status==='Completed')?'Completed':queue.stop?'Stopped':'Completed with errors';
+ settleInactiveRows(queue);return queue.rows.every(r=>r.status==='Completed')?'Completed':queue.stop?'Stopped':'Completed with errors';
 }
-module.exports={members,sort,sortEntries,recordStatus,execute};
+module.exports={members,sort,sortEntries,recordStatus,execute,settleInactiveRows};

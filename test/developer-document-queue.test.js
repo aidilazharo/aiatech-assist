@@ -93,3 +93,13 @@ test('document queue waits on active project execution without marking BRs faile
   if(++attempts===1)throw Object.assign(Error('busy'),{code:BUSY,blocker:'BR-029 · Developer',wait:async({onWaiting})=>onWaiting('BR-029 · Developer')});return {status:'complete'};
  }});assert.equal(result,'Completed');assert.equal(attempts,3);assert.ok(seen.some(s=>s.phase.startsWith('Waiting for BR-029')&&s.states.every(x=>x==='Ready')));assert.ok(seen.every(s=>!s.states.includes('Error')));
 });
+
+test('stopping a queue during lock wait preserves prior failures and clears inactive metadata',async()=>{
+ const {BUSY}=require('../src/shared-role-execution');const queue={phase:'Developing',rows:[{brId:'BR-026',status:'Error',error:'AC-02 failure'},{brId:'BR-027',status:'Ready'}]};
+ assert.equal(await q.execute(queue,{run:async()=>{throw Object.assign(Error('busy'),{code:BUSY,wait:async()=>{queue.stop=true;throw Error('stop');}});}}),'Stopped');
+ // The waiting row must not retain a false running indicator or owner.
+ assert.equal(queue.rows[0].waiting,undefined);assert.equal(queue.current,'');assert.notEqual(queue.rows[0].status,'In Progress');
+});
+test('inactive queue reconciliation preserves prior error and never advertises an executing owner',()=>{
+ const queue={current:'BR-026',rows:[{status:'In Progress',previousStatus:'Error',previousError:'AC-02 failure',executingUser:'user'},{status:'Completed',completedBy:'user'}]};q.settleInactiveRows(queue);assert.equal(queue.rows[0].status,'Error');assert.equal(queue.rows[0].error,'AC-02 failure');assert.equal(queue.rows[0].executingUser,undefined);assert.equal(queue.rows[1].completedBy,'user');assert.equal(queue.current,'');
+});
