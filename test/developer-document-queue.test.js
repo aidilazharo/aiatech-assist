@@ -52,3 +52,18 @@ test('completed records require matching current output completion evidence',()=
  assert.equal(q.recordStatus(record,1,'a',{revision:1,stackSha:'a',status:'in-progress'}),'Ready');
  assert.equal(q.recordStatus(record,1,'a',{revision:1,stackSha:'a',status:'verified-local'}),'Completed');
 });
+
+test('document dropdown shows live completed/total BR count outside truncated title',()=>{
+ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const css=fs.readFileSync(path.join(__dirname,'../media/start.css'),'utf8');
+ const start=ui.indexOf('function developerDocumentProgress('),end=ui.indexOf('function renderDeveloperDocumentSummary(',start);
+ const count=vm.runInNewContext(ui.slice(start,end)+'\ndeveloperDocumentProgress',{});
+ const rows=Array.from({length:10},()=>({status:'Ready'}));
+ assert.equal(count(rows),'0/10');rows[0].status='Completed';rows[1].status='In Progress';rows[2].status='Error';
+ assert.equal(count(rows),'1/10');rows[1].status='Completed';assert.equal(count(rows),'2/10');
+ assert.match(ui,/option\.dataset\.documentProgress=developerDocumentProgress\(rows\)/);
+ assert.match(ui,/count\.className='developer-br-document-progress'/);
+ assert.match(ui,/option\.textContent=option\.dataset\.documentLabel\+' · '\+option\.dataset\.documentProgress/);
+ assert.match(css,/\.developer-br-document-progress\{flex:none;white-space:nowrap/);
+});

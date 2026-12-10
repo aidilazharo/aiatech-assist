@@ -4791,8 +4791,12 @@ function renderDeveloperBrRichPicker(select){
  const row=select.parentElement;
  let trigger=row.querySelector('.developer-br-rich-trigger'),list=row.querySelector('.developer-br-rich-list');
  const createLabel=option=>{
-  const title=document.createElement('span');title.className='developer-br-rich-name';title.textContent=option?.textContent||'';
+  const title=document.createElement('span');title.className='developer-br-rich-name';title.textContent=option?.dataset.documentLabel||option?.textContent||'';
   const result=[title];
+  if(option?.dataset.documentProgress){
+   const count=document.createElement('span');count.className='developer-br-document-progress';count.textContent=option.dataset.documentProgress;
+   count.title=option.dataset.documentProgress+' Business Requirements completed';result.push(count);
+  }
   if(option?.dataset.uxReady==='true'){
    const ready=document.createElement('span');ready.className='developer-br-ux-ready';ready.textContent='UI/UX Ready';result.push(ready);
   }
@@ -4844,6 +4848,10 @@ function developerDocumentStatusFor(br,defaultState){
  if(row&&row.revision===br.approvedRevision)return row.status;
  return defaultState==='Blocked'?'Ready':defaultState||'Ready';
 }
+function developerDocumentProgress(rows){
+ const completed=rows.filter(row=>row.status==='Completed').length;
+ return completed+'/'+rows.length;
+}
 function renderDeveloperDocumentSummary(){
  const select=$('developerBrSelect'),toolbar=$('developerBrStart')?.closest('.developer-br-topbar')||select?.parentElement?.parentElement;
  if(!toolbar)return;
@@ -4852,8 +4860,7 @@ function renderDeveloperDocumentSummary(){
  panel.replaceChildren();panel.hidden=!developerDocumentSelected;if(panel.hidden)return;
  const matching=developerDocumentState?.document===developerDocumentSelected&&developerDocumentState.projectId===activeId;
  const rows=matching&&developerDocumentState.rows?.length?developerDocumentState.rows:Array.from(select.options).filter(o=>o.dataset.documentName===developerDocumentSelected&&!o.dataset.documentSelection).map(o=>({brId:o.value,title:o.textContent,status:o.dataset.state||'Ready',priority:o.dataset.priority||''}));
- const completed=rows.filter(r=>r.status==='Completed').length;
- const title=document.createElement('div');title.style.cssText='font-weight:bold;margin-bottom:6px';title.textContent=developerDocumentSelected+' · '+completed+'/'+rows.length+' completed'+(matching&&developerDocumentState.phase?' · '+developerDocumentState.phase:'');panel.append(title);
+ const title=document.createElement('div');title.style.cssText='font-weight:bold;margin-bottom:6px';title.textContent=developerDocumentSelected+' · '+developerDocumentProgress(rows)+' completed'+(matching&&developerDocumentState.phase?' · '+developerDocumentState.phase:'');panel.append(title);
  for(const [index,item] of rows.entries()){
   const line=document.createElement('div');line.style.cssText='display:flex;gap:8px;align-items:center;padding:4px 0';const label=document.createElement('span');label.textContent=(index+1)+'. '+(String(item.title||'').startsWith(item.brId)?item.title:item.brId+' · '+item.title)+(item.priority?' · '+item.priority:'');label.style.minWidth='0';label.style.overflowWrap='anywhere';line.append(label);
   const state=ATGVCompletedBRHistory.statusElement(document,item.status);if(state)line.append(state);
@@ -4917,7 +4924,19 @@ function renderDeveloperBrChoices(){
   option.disabled=false;documentOptions.push({option,name:option.dataset.documentName});
  }
  const groupNames=[...new Set(documentOptions.map(entry=>entry.name))].filter(name=>name!==ATGVCompletedBRHistory.unknownDocument);
- for(const name of groupNames){const option=document.createElement('option');option.value='document:'+name;option.textContent='Develop entire document · '+name;option.dataset.documentSelection='true';option.dataset.documentName=name;const members=documentOptions.filter(entry=>entry.name===name);option.dataset.state=members.every(entry=>entry.option.dataset.state==='Completed')?'Completed':members.some(entry=>entry.option.dataset.state==='In Progress')?'In Progress':members.some(entry=>entry.option.dataset.state==='Error')?'Error':'Ready';documentOptions.splice(documentOptions.findIndex(entry=>entry.name===name),0,{option,name});}
+ for(const name of groupNames){
+  const option=document.createElement('option');option.value='document:'+name;
+  option.dataset.documentSelection='true';option.dataset.documentName=name;
+  const members=documentOptions.filter(entry=>entry.name===name);
+  const matching=developerDocumentState?.projectId===activeId&&developerDocumentState.document===name&&developerDocumentState.rows?.length;
+  const rows=matching?developerDocumentState.rows:members.map(entry=>({status:entry.option.dataset.state}));
+  option.dataset.documentLabel='Develop entire document · '+name;
+  option.dataset.documentProgress=developerDocumentProgress(rows);
+  option.textContent=option.dataset.documentLabel+' · '+option.dataset.documentProgress;
+  option.dataset.state=rows.every(row=>row.status==='Completed')?'Completed':rows.some(row=>row.status==='In Progress')?'In Progress':rows.some(row=>row.status==='Error')?'Error':'Ready';
+  if(typeof HTMLElement.prototype.showPopover!=='function')option.textContent+=' · '+option.dataset.state;
+  documentOptions.splice(documentOptions.findIndex(entry=>entry.name===name),0,{option,name});
+ }
  ATGVCompletedBRHistory.appendDocumentOptions(document,select,documentOptions);
  requestDeveloperDocumentStatuses(eligible);
  // Preserve the active run identity for stop/recovery; do not add taskless BRs to the menu.
