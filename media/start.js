@@ -4927,7 +4927,8 @@ function renderDeveloperBrRichPicker(select){
 function developerDocumentRunning(){return !!developerDocumentState?.running&&developerDocumentState.projectId===activeId;}
 function developerDocumentStatusFor(br,defaultState){
  const row=developerDocumentStatusMap.get(br.id);
- if(row&&row.revision===br.approvedRevision)return row.status;
+ if(defaultState==='Completed')return 'Completed';
+ if(row&&row.revision===br.approvedRevision)return row.status==='Completed'?'Ready':row.status;
  return defaultState==='Blocked'?'Ready':defaultState||'Ready';
 }
 function developerDocumentProgress(rows){
@@ -4960,6 +4961,8 @@ function renderDeveloperDocumentSummary(){
   count.textContent=progress?progress.completed+'/'+progress.total:'—/—';
   count.title=progress?progress.completed+' of '+progress.total+' verified Developer Jira tasks completed; '+(progress.total-progress.completed)+' not completed':'Developer Jira task count unavailable until the complete verified scope is loaded';
   count.setAttribute('aria-label',count.title);line.append(count);
+  if(item.developmentStage){const stage=document.createElement('span');stage.className='muted';stage.textContent=({pre:'Pre-development',initial:'Initial Development',full:'Full Development'})[item.developmentStage]||'';line.append(stage);}
+  if(item.localVerified&&item.status!=='Completed'){const pending=document.createElement('span');pending.className='muted';pending.textContent='Jira completion pending';pending.title=item.error||'Local tests passed; delivery not yet verified in Jira.';line.append(pending);}
   if(developerDocumentRunning()&&item.waiting){const waiting=document.createElement('span');waiting.className='muted';waiting.textContent=item.waiting;line.append(waiting);}
   if(item.completedBy||item.executingUser){const by=document.createElement('span');by.className='muted';by.textContent=(item.completedBy?'Completed by ':'Running: ')+(item.completedBy||item.executingUser);line.append(by);}
   const displayStatus=item.status;

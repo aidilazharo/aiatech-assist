@@ -60,6 +60,7 @@ async function execute(queue,{run,check=()=>{},update=async()=>{}}){
   try{
    const outcome=await run(row);
    if(outcome?.status==='complete'){row.status='Completed';if(outcome.completedBy)row.completedBy=outcome.completedBy;if(outcome.assignmentWarning)row.assignmentWarning=outcome.assignmentWarning;}
+   else if(outcome?.status==='pending-jira'){row.status='Ready';row.localVerified=true;row.error=String(outcome.error||'Jira completion pending.').slice(0,700);}
    else if(queue.stop||outcome?.status==='stopped'){row.status=row.previousStatus==='Error'?'Error':'Ready';row.error=row.status==='Error'?row.previousError||'Development requires attention.':'Stopped; checkpoint retained.';queue.stop=true;}
    else{row.status='Error';row.error=String(outcome?.error||'Full Development did not verify completion.').slice(0,700);}
   }catch(error){
