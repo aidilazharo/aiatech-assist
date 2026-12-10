@@ -105,3 +105,36 @@ test('BA daily brief filters unverified or foreign BRs, including same-email acc
  assert.deepEqual(result.todayActions.map(x=>x.brId),['BR-012']);
  assert.deepEqual(brief.build({roleId:'business-analyst',identity:{email:'a@example.com'},requirements}).todayActions,[]);
 });
+
+
+test('My Work updates heading immediately and rejects out-of-order role reviews after switching back',()=>{
+ const vm=require('node:vm'),nodes=new Map(),listeners={},sent=[],timers=new Map();let timerId=0;
+ function element(){
+  return {dataset:{},textContent:'',hidden:false,children:[],className:'',setAttribute(){},addEventListener(){},replaceChildren(){this.children=[];},append(node){this.children.push(node);},prepend(node){this.children.unshift(node);},closest(){return {classList:{contains:()=>false}};}};
+ }
+ const window={addEventListener(type,handler){(listeners[type]??=[]).push(handler);}};
+ const context={window,document:{getElementById(id){if(!nodes.has(id))nodes.set(id,element());return nodes.get(id);},createElement:element},send:(type,payload)=>sent.push({type,...payload}),setTimeout(fn){timers.set(++timerId,fn);return timerId;},clearTimeout(id){timers.delete(id);}};
+ vm.runInNewContext(read('media/atgv-mywork-ai.js'),context);
+ const api=window.ATGVMyWorkAI,select=(roleId,roleName)=>api.selectRole({projectId:'p',roleId,roleName});
+ const flush=()=>{const first=[...timers.entries()][0];if(first){timers.delete(first[0]);first[1]();}};
+ select('ux-designer','UI/UX Designer');flush();
+ const old=sent.at(-1);
+ select('solution-architect','Solution Architect');
+ assert.equal(nodes.get('atgvMyWorkAiTitle').textContent,'AI · Solution Architect · Next step');
+ assert.equal(nodes.get('atgvMyWorkAiActions').children[0].textContent,'Review Architecture');
+ flush();const sa=sent.at(-1);
+ assert.equal(sa.roleId,'solution-architect');
+ select('ux-designer','UI/UX Designer');flush();const current=sent.at(-1);
+ assert.equal(api.isCurrentReview(old),false);assert.equal(api.isCurrentReview(sa),false);assert.equal(api.isCurrentReview(current),true);
+ for(const listener of listeners.message)listener({data:{...old,type:'roleAiSuggestion',message:'Old response',actionLabel:'Wrong action'}});
+ assert.equal(nodes.get('atgvMyWorkAiActions').children[0].textContent,'Continue UI/UX Design');
+ for(const listener of listeners.message)listener({data:{...current,type:'roleAiSuggestion',message:'Current response',actionLabel:'Current action'}});
+ assert.equal(nodes.get('atgvMyWorkAiText').textContent,'Current response');
+});
+test('role navigation scopes My Work before rendering and daily briefing validates exact review request',()=>{
+ const main=read('media/start.js'),wave=read('media/atgv-mywork-wave-chat.js');
+ const nav=main.slice(main.indexOf('function navigate(destination)'),main.indexOf('for(const nav of document.querySelectorAll(\'.sidebar [data-nav]\'))nav.addEventListener'));
+ assert.ok(nav.indexOf('ATGVMyWorkAI?.selectRole')>=0);
+ assert.ok(nav.indexOf('ATGVMyWorkAI?.selectRole')<nav.indexOf("setView(openWorkspace?"));
+ assert.match(wave,/isCurrentReview\(msg\)/);
+});

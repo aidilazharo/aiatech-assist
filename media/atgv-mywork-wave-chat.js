@@ -348,7 +348,7 @@
   expireConversationAtMidnight();
   const nextProject=String(snapshot.projectId||''),nextRole=String(snapshot.roleId||'');
   if(project!==nextProject||role!==nextRole){
-   project=nextProject;role=nextRole;pendingId=++sequence;pending=false;
+   project=nextProject;role=nextRole;pendingId=++sequence;pending=false;submittedText='';thinkingBefore=false;
    if(repoPanel){hideDevTools();updateRepoFolders([],'project');repoSelect.value='project';gitControls();}
    // Keep the role context accessible without displaying an extra chat heading.
    input.placeholder=({
@@ -369,7 +369,15 @@
   const original=window.ATGVMyWorkAI.update;
   window.ATGVMyWorkAI.update=function(snapshot){scope(snapshot);return original(snapshot);};
  }
- window.ATGVMyWorkChat={showSuggestion(text){if(suggestion)typewriter(suggestion,text);},
+ window.ATGVMyWorkChat={showSuggestion(text){if(suggestion)this.resetSuggestion('',true,text);},
+  resetSuggestion(text,animate=false,animatedText=''){
+   if(!suggestion)return;
+   if(writer?.node===suggestion)writer=null;
+   queue=queue.filter(([node])=>node!==suggestion);
+   suggestion.textContent=String(text||'');
+   if(animate)queue.push([suggestion,animatedText]);
+   if(!writer&&queue.length)startWriter(...queue.shift());
+  },
   saveHandoffDraft(text){handoffDraft=String(text||'').slice(0,4000);},
   setBusinessRequirementsActivity(active){
    const running=active===true;
@@ -472,7 +480,7 @@
   if(msg.projectId!==project||msg.roleId!==role)return;
   if(msg.type==='developerChatGitState'){renderGit(msg);return;}
   if(msg.type==='roleAiDailyBrief'){
-   if(!Number.isSafeInteger(msg.requestId)||msg.requestId<lastBriefRequest)return;
+   if(!Number.isSafeInteger(msg.requestId)||msg.requestId<lastBriefRequest||!window.ATGVMyWorkAI?.isCurrentReview(msg))return;
    if(String(msg.brief?.today||'')!==dayLocal())return; // Ignore yesterday's delayed response.
    lastBriefRequest=msg.requestId;
    renderBrief(msg.brief);

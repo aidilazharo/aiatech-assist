@@ -1408,6 +1408,12 @@ function navigate(destination){
     const baWorkspace=selectedRole==='business-analyst';
     const openWorkspace=destination==='role-workspace';
     if(baWorkspace&&openWorkspace)baBreadcrumbAtRequirements=false;
+    // Establish the new chat identity before viewchange or any expensive role
+    // rendering. Same-view switches must not wait for the old AI request.
+    if(!openWorkspace){
+      const current=visibleRoles().find(role=>role.id===selectedRole);
+      if(current)window.ATGVMyWorkAI?.selectRole({projectId:activeId,roleId:current.id,roleName:visibleRoleLabel(current)});
+    }
     setView(openWorkspace?(baWorkspace?'baOverview':'work'):'myWork');
     renderSidebarRole();renderRoleWork();
     if(baWorkspace&&openWorkspace){renderBAUncompleted();send('baOwnersRefresh');}
@@ -5773,6 +5779,7 @@ $('workSkillSelect').addEventListener('change',()=>{
 function renderRoleWork(){
   const role=roleData.roles.find(item=>item.id===selectedRole);
   if(!role)return;
+  if(view==='myWork')window.ATGVMyWorkAI?.selectRole({projectId:activeId,roleId:role.id,roleName:visibleRoleLabel(role)});
   applyFocusedRoleLayout(role.id);
   renderRoleBrPicker();
   renderBAWorkDashboard();
@@ -5882,7 +5889,7 @@ function renderRoleWork(){
     progress:$('rolePercent')?.textContent||'',
     next:$('roleNext')?.textContent||'',
     tasks:(role.tasks||[]).map(task=>({title:task.label,done:progress[task.id]===true})),
-    assigned:((role.id==='software-developer'||role.id==='ux-designer')&&Array.isArray(roleJiraItems)?roleJiraItems.filter(item=>item.mine&&item.taskRole===role.id):[]).map(item=>({key:item.key,status:item.status})),
+    assigned:((role.id==='software-developer'||role.id==='ux-designer')&&Array.isArray(roleJiraItems)&&roleJiraLoaded&&roleJiraProject===activeId&&roleJiraRole===role.id?roleJiraItems.filter(item=>item.mine&&item.taskRole===role.id):[]).map(item=>({key:item.key,status:item.status})),
     requirements:role.id==='business-analyst'?activeBusinessRequirements().map(item=>({id:item.id,status:item.status})):[]
   });
 }

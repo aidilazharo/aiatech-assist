@@ -158,7 +158,9 @@
     clearTimers();
     // Provide a verified navigation button immediately; the AI only refines the explanation.
     const next=nextStep(compact);
-    byId('atgvMyWorkAiText').textContent=next.suggestion;
+    byId('atgvMyWorkAiTitle').textContent='AI · '+compact.roleName+' · Next step';
+    if(typeof window.ATGVMyWorkChat?.resetSuggestion==='function')window.ATGVMyWorkChat.resetSuggestion(next.suggestion);
+    else byId('atgvMyWorkAiText').textContent=next.suggestion;
     actionButtons(next.action);
     displayResults(true);state('thinking');
     requestTimer=setTimeout(()=>{
@@ -189,9 +191,17 @@
   });
   // A new visit rechecks today's recommendations rather than displaying a
   // stale previous day's summary, without clearing the user's chat history.
-  window.ATGVMyWorkAI={update,openTask:navigateToWork,refresh(){
+  window.ATGVMyWorkAI={update,openTask:navigateToWork,
+    selectRole(snapshot){
+      if(!snapshot?.projectId||!snapshot.roleId||!root())return;
+      if(project===snapshot.projectId&&role===snapshot.roleId)return;
+      // The public update method also scopes the conversation before rendering.
+      window.ATGVMyWorkAI.update(snapshot);
+    },
+    isCurrentReview(message){return !!latest&&message?.projectId===project&&message.roleId===role&&message.requestId===pending;},
+    refresh(){
     signature='';
-    if(lastSnapshot)update(lastSnapshot);
+    if(lastSnapshot)window.ATGVMyWorkAI.update(lastSnapshot);
     // No generic persistent action is displayed when no project is loaded.
   }};
   let visibleLast=false;
