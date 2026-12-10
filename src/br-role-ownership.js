@@ -90,7 +90,7 @@ function recordFor(records,epic,roleId,issueId){
 async function sync({store,records,register,items,projectKey,readIssue,setAssignee,shouldContinue=()=>true,limit=100,excludeKeys=new Set()}){
  const warnings=[],changed=new Map();let attempts=0;
  for(const r of Object.values(records)){
-  if(!r.ownerId||!shouldContinue())continue;
+  if(!r.ownerId||!shouldContinue()||['software-developer','ux-designer'].includes(r.roleId))continue;
   const root=items.find(x=>x.key===r.epic);
   if(!root||String(root.id)!==r.issueId)continue;
   let targets;

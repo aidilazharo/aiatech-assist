@@ -3894,7 +3894,9 @@ function roleBrReservable(task){return task.roleMappingVerified===true&&task.pub
 // A BR is available only if its verified role scope can be reserved and some work is ready.
 function roleBrAvailable(root,role,rows){
  const scope=root?.roleScopes?.[role],tasks=roleTaskScope(root,role,rows);
- return !!scope?.count&&(scope.mine||scope.available)&&tasks.length===scope.count&&tasks.every(roleBrReservable)&&tasks.some(roleBrReady);
+ const shared=['software-developer','ux-designer'].includes(role);
+ const reservable=task=>shared?roleBrReservable({...task,mine:true}):roleBrReservable(task);
+ return !!scope?.count&&(shared||scope.mine||scope.available)&&tasks.length===scope.count&&tasks.every(reservable)&&tasks.some(roleBrReady);
 }
 function developerPartialScope(){return false;}
 let developerPartialKey='',developerPartialBr='',developerPartialPending=false;
@@ -4073,7 +4075,9 @@ function renderUxDocumentSummary(){
  for(const [i,r] of rows.entries()){
   const line=document.createElement('div');line.style.cssText='display:flex;align-items:center;gap:8px;padding:4px 0';
   const label=document.createElement('span');label.textContent=(i+1)+'. '+(String(r.title||'').startsWith(r.brId)?r.title:r.brId+' · '+r.title)+(r.priority?' · '+r.priority:'');label.style.overflowWrap='anywhere';label.style.minWidth='0';line.append(label);
+  if(r.completedBy||r.executingUser){const by=document.createElement('span');by.className='muted';by.textContent=(r.completedBy?'Completed by ':'Running by ')+(r.completedBy||r.executingUser);line.append(by);}
   const state=ATGVCompletedBRHistory.statusElement(document,r.status);if(state)line.append(state);
+  if(r.assignmentWarning){const warning=document.createElement('span');warning.className='muted';warning.textContent='Jira assignment pending';warning.title=r.assignmentWarning;line.append(warning);}
   if(r.status==='Completed'){
    const preview=document.createElement('button');preview.type='button';preview.className='secondary';preview.textContent='Preview';preview.style.flexShrink='0';
    preview.disabled=uxDocumentRunning()||uxPipelineBusy;preview.title='Preview saved UI/UX design for '+r.brId;
@@ -4116,13 +4120,13 @@ function renderUxTickets(rows){
   const scope=root.roleScopes?.['ux-designer'];
   const candidates=tasks.concat(available.filter(item=>item.brId===br.id));
   const scoped=Array.isArray(scope?.keys)?scope.keys.map(key=>rows.find(item=>item.key===key)).filter(Boolean):candidates;
-  const verified=!!scope?.count&&(scope.mine||scope.available)&&scoped.length===scope.count&&scoped.every(item=>item.roleMappingVerified!==false&&item.publishedSnapshotReady!==false&&(item.mine||item.unassigned));
+  const verified=!!scope?.count&&scoped.length===scope.count&&scoped.every(item=>item.roleMappingVerified!==false&&item.publishedSnapshotReady!==false);
   const completed=verified&&scoped.every(item=>uxTicketState(item)==='Completed');
   const blocked=!verified||scoped.some(item=>uxTicketState(item)!=='Completed'&&(item.completionBlocked!==false||uxTicketState(item)==='Cancelled'));
   const active=uxPipelineBusy&&previous===root.key;
   const eligible=!duplicate&&!roleJiraIncomplete&&root.brRoot&&verified&&!blocked&&!completed&&roleBrAvailable(root,'ux-designer',rows);
-  const foreign=!!scope?.ownerId&&!scope.mine||scoped.some(item=>!item.mine&&!item.unassigned&&!!item.assigneeId);
-  const roleLocked=foreign||scope?.ownershipUnavailable===true||roleJiraIncomplete;
+  const foreign=false; // Existing assignees do not prohibit shared execution.
+  const roleLocked=roleJiraIncomplete;
   const reason=foreign?'UI/UX role assigned to '+(scope?.ownerName||scoped.find(item=>!item.mine&&item.assigneeId)?.assignee||'another user')+'; ask the Project Manager to transfer ownership':scope?.ownershipUnavailable?'Shared BR role ownership could not be verified. Refresh Jira.':duplicate?'Duplicate BR identity; review Jira Epics':roleJiraIncomplete?'Jira inventory incomplete; refresh project':!root.brRoot?'Jira BR exists; verified publication mapping required':!scope?.count?'No verified UI/UX tasks; BA must repair missing design tasks or Jira role labels':completed?'UI/UX tasks completed':!verified?'UI/UX task ownership or mapping requires verification':blocked?'Role task mapping, visibility or cancelled work':!eligible?'No ready UI/UX tasks':'';
   if(reason&&!active)blockedReasons.add(reason);
   const state=completed?'Completed':!eligible&&!active?'Blocked':scoped.some(item=>uxTicketState(item)==='In Progress')||active?'In Progress':'Ready';
@@ -4925,6 +4929,7 @@ function renderDeveloperDocumentSummary(){
   count.textContent=progress?progress.completed+'/'+progress.total:'—/—';
   count.title=progress?progress.completed+' of '+progress.total+' verified Developer Jira tasks completed; '+(progress.total-progress.completed)+' not completed':'Developer Jira task count unavailable until the complete verified scope is loaded';
   count.setAttribute('aria-label',count.title);line.append(count);
+  if(item.completedBy||item.executingUser){const by=document.createElement('span');by.className='muted';by.textContent=(item.completedBy?'Completed by ':'Running by ')+(item.completedBy||item.executingUser);line.append(by);}
   const displayStatus=item.status==='Error'||item.status==='In Progress'?item.status:progress?.jiraStatus||item.status;
   const state=ATGVCompletedBRHistory.statusElement(document,displayStatus);if(state){state.title='Developer Jira: '+(progress?.jiraStatus||'Not verified')+' · Local development: '+item.status;line.append(state);}
   if(item.status==='Completed'&&progress&&progress.jiraStatus!=='Completed'){const note=document.createElement('span');note.className='muted';note.textContent='Local verified';note.title='Local development passed; Jira delivery is not yet completed.';line.append(note);}

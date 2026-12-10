@@ -49,11 +49,11 @@ async function execute(queue,{run,check=()=>{},update=async()=>{}}){
   queue.current=row.brId;row.status='In Progress';row.error='';await update();
   try{
    const outcome=await run(row);
-   if(outcome?.status==='complete')row.status='Completed';
+   if(outcome?.status==='complete'){row.status='Completed';if(outcome.completedBy)row.completedBy=outcome.completedBy;if(outcome.assignmentWarning)row.assignmentWarning=outcome.assignmentWarning;}
    else if(queue.stop||outcome?.status==='stopped'){row.status='Ready';row.error='Stopped; checkpoint retained.';queue.stop=true;}
    else{row.status='Error';row.error=String(outcome?.error||'Full Development did not verify completion.').slice(0,700);}
   }catch(error){row.status=queue.stop?'Ready':'Error';row.error=String(error?.message||error).slice(0,700);}
-  await update();if(queue.stop)break;check();
+  delete row.executingUser;await update();if(queue.stop)break;check();
  }
  queue.current='';return queue.rows.every(r=>r.status==='Completed')?'Completed':queue.stop?'Stopped':'Completed with errors';
 }

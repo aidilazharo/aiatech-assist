@@ -76,7 +76,7 @@ async function generate(root,key,payload,expectedRevision='',metadata={}){
   if(prior.revision!==String(expectedRevision||''))throw Error('UI/UX design changed. Reload before regenerating.');
   const now=new Date().toISOString(),revisionNumber=prior.revisionNumber+1;
   const history=[...(prior.history||[]).map(h=>({...h})),...(prior.exists?[{version:prior.revisionNumber,generatedAt:prior.generatedAt,designer:prior.designer,status:prior.status,reviewedAt:prior.reviewedAt||'',reviewedBy:prior.reviewedBy||'',reason:prior.reviewReason||'',designDigest:designDigest(prior)}]:[])];
-  const record={schema:1,key:k,revisionNumber,status:'review',generatedAt:now,designer:clamp(metadata.designer,150)||'UI/UX Designer',
+  const record={schema:1,key:k,revisionNumber,status:'review',generatedAt:now,designer:clamp(metadata.designer,150)||'UI/UX Designer',designerAccountId:clamp(metadata.designerAccountId,255),
    aiModel:clamp(metadata.aiModel,160),jiraUpdated:clamp(metadata.jiraUpdated,100),sourceBRHash:clamp(metadata.sourceBRHash,120),sourceBRHashScope:clamp(metadata.sourceBRHashScope,40),
    designReferenceHash:clamp(metadata.designReferenceHash,120),sourceStoryKey:clamp(metadata.sourceStoryKey,40)||k,sourceBrId:clamp(metadata.sourceBrId,40),sourceTaskKeys:(metadata.sourceTaskKeys||[]).map(safeKey),wireframeRevision:clamp(metadata.wireframeRevision,120),mockupRevision:clamp(metadata.mockupRevision,120),
    repositorySource:metadata.repositorySource||null,referenceUsed:!!metadata.referenceUsed,designFramework:clamp(metadata.designFramework,40)||'aia-qi',flow,prototype,handoff,reviewedAt:'',reviewedBy:'',reviewReason:'',history};

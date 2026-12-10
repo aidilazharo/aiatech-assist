@@ -249,7 +249,22 @@ async function requireWholeDeveloperScope(config,token,scope){
  const order=require('../../jira-completion-order');
  assertRoleScopeAssignable(scope,order.project(await order.liveRows(config,token)),order);
 }
-async function claimBrRoleForRun({projectId,config,token,register,brId,roleId}){
+async function acquireSharedRoleExecution({projectId,config,token,brId,roleId,self}){
+ if(activeProject?.id!==projectId||!token)throw Error('Connect Jira for the active project.');
+ const role=require('../../my-work-role-prompts').ROLES[roleId],projectKey=validProjectKey(config.get('jira.projectKey')),site=baseAtlassian(config),auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
+ if(!role||!(await getRoleSettings(registry,projectId)).roles.some(r=>r.id===roleId))throw Error('Selected SDLC role is not enabled.');
+ const [identity,roster,permissions]=await Promise.all([requestJson(site+'/rest/api/3/myself',auth),myWorkPresence.readRoster(config,token,projectKey),requestJson(site+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+'&permissions=ASSIGN_ISSUES',auth)]);
+ if(!identity?.accountId||self?.accountId&&self.accountId!==identity.accountId||!pmJiraAssignment.rosterCandidates(roster.rows,role.name).some(u=>u.accountId===identity.accountId)||!pmJiraAssignment.canAssign(permissions))throw Error('Verified SDLC role membership and Jira Assign Issues permission required.');
+ if(activeProject?.id!==projectId)throw Error('Project changed before shared execution.');
+ const service=require('../../shared-role-execution');
+ return service.acquire(service.store(config,token,projectKey),{brId,roleId,accountId:identity.accountId,accountName:identity.displayName});
+}
+async function releaseSharedRoleExecution(execution){if(execution)try{await execution.release();}catch(error){report('Shared execution lock release requires reconciliation: '+String(error.message||error));}}
+async function assignSharedCompleted({execution,entry,config,token,check}){
+ const service=require('../../shared-role-execution'),auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
+ return service.assignCompleted({entry,projectKey:validProjectKey(config.get('jira.projectKey')),accountId:execution.accountId,assertHeld:execution.assertHeld,check,validate:require('../../br-ownership').matchesRoleTask,readIssue:key=>jiraReadIssue(config,token,key),setAssignee:(key,accountId)=>requestJson(baseAtlassian(config)+'/rest/api/3/issue/'+encodeURIComponent(key)+'/assignee',{...auth,method:'PUT',data:{accountId}})});
+}
+async function claimBrRoleForRun({projectId,config,token,register,brId,roleId,execution=null}){
  if(activeProject?.id!==projectId||!token)throw Error('Connect Jira for the active project.');
  const role=require('../../my-work-role-prompts').ROLES[roleId],ownership=require('../../br-ownership'),order=require('../../jira-completion-order');
  if(!role||!(await getRoleSettings(registry,projectId)).roles.some(r=>r.id===roleId))throw Error('Selected SDLC role is not enabled.');
@@ -259,6 +274,11 @@ async function claimBrRoleForRun({projectId,config,token,register,brId,roleId}){
  await studyProjectBeforeRoleWork(projectId,roleId);
  const [self,root,roster]=await Promise.all([requestJson(site+'/rest/api/3/myself',auth),jiraReadIssue(config,token,scope.rootKey),myWorkPresence.readRoster(config,token,projectKey)]);
  if(!self?.accountId||!pmJiraAssignment.rosterCandidates(roster.rows,role.name).some(u=>u.accountId===self.accountId))throw Error('Verified SDLC role membership required.');
+ if(execution){
+  if(execution.accountId!==self.accountId||execution.roleId!==roleId||execution.brId!==brId)throw Error('Shared execution identity changed.');
+  await execution.assertHeld();brRoleOwnership.rootIdentity(root,projectKey,scope.rootKey);
+  return ownership.verifyOwner({register,brId,projectKey,accountId:self.accountId,roleId,requireAssigned:false,readIssue:key=>jiraReadIssue(config,token,key)});
+ }
  const store=new brRoleOwnership.Store(config,token,projectKey),rootId=brRoleOwnership.rootIdentity(root,projectKey,scope.rootKey);
  const verifyOwner=async()=>{const saved=brRoleOwnership.recordFor((await store.read()).documents,scope.rootKey,roleId,rootId);if(saved?.ownerId&&saved.ownerId!==self.accountId)throw Error('A different user owns this BR role.');};
  await verifyOwner();
@@ -7333,15 +7353,18 @@ async function committedRoleRepository(projectId,role){
  if(role==='uat-tester'&&!integration)throw Error('The verified cumulative release branch must exist before UAT repository testing.');
  return roleRepository.capture(root,{owner,name,role,driver:developerGit,integration});
 }
-async function assignedUxBrScope({register,key,issue,self,config,token,claim=false}){
+async function assignedUxBrScope({register,key,issue,self,config,token,claim=false,execution=null,record=null}){
  const ownership=require('../../br-ownership'),projectKey=validProjectKey(config.get('jira.projectKey'));
  if(issue?.key!==key||issue.fields?.project?.key!==projectKey||!self?.accountId)throw Error('Select a BR in the active Jira project.');
  const brId=ownership.fromKey(register,key);
  if(!brId)throw Error('Refresh Jira to recover the published BR mapping.');
  const mapped=ownership.roleTree(register,brId,'ux-designer');
  if(mapped.rootKey!==key||!require('../../role-jira-inventory').isBrRootType(issue.fields?.issuetype?.name))throw Error('Select the entire Business Requirement, not an individual UI/UX task.');
- const scope=claim?await claimBrRoleForRun({projectId:activeProject.id,config,token,register,brId,roleId:'ux-designer'}):await ownership.verifyOwner({register,brId,projectKey,accountId:self.accountId,roleId:'ux-designer',readIssue:k=>jiraReadIssue(config,token,k)});
- if(!claim)await brRoleOwnership.reserve({store:new brRoleOwnership.Store(config,token,projectKey),epic:key,issueId:brRoleOwnership.rootIdentity(issue,projectKey,key),brId,roleId:'ux-designer',accountId:self.accountId,accountName:self.displayName});
+ const shared=!!execution||!!record?.designerAccountId;
+ if(execution){if(execution.accountId!==self.accountId||execution.brId!==brId||execution.roleId!=='ux-designer')throw Error('Shared design execution identity changed.');await execution.assertHeld();}
+ if(record?.designerAccountId&&record.designerAccountId!==self.accountId)throw Error('Only the verified generating designer may review or retract this revision.');
+ const scope=claim?await claimBrRoleForRun({projectId:activeProject.id,config,token,register,brId,roleId:'ux-designer',execution}):await ownership.verifyOwner({register,brId,projectKey,accountId:self.accountId,roleId:'ux-designer',requireAssigned:!shared,readIssue:k=>jiraReadIssue(config,token,k)});
+ if(!claim&&!shared)await brRoleOwnership.reserve({store:new brRoleOwnership.Store(config,token,projectKey),epic:key,issueId:brRoleOwnership.rootIdentity(issue,projectKey,key),brId,roleId:'ux-designer',accountId:self.accountId,accountName:self.displayName});
  const approved=require('../../developer-design-handoff').scopedInputs(register,brId);
  return {brId,scope,approved};
 }
@@ -7491,7 +7514,9 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
  const token=await getAtlassianToken(activeProject);
  if(!token)throw Error('Connect Jira and assign the whole BR before creating its draft preview.');
  const self=await requestJson(`${baseAtlassian(config)}/rest/api/3/myself`,{token,basicEmail:String(config.get('jira.email')||'').trim()});
- const developerScope=await claimBrRoleForRun({projectId,config,token,register,brId,roleId:'software-developer'});
+ const execution=await acquireSharedRoleExecution({projectId,config,token,brId,roleId:'software-developer',self});
+ try{
+ const developerScope=await claimBrRoleForRun({projectId,config,token,register,brId,roleId:'software-developer',execution});
  await requireWholeDeveloperScope(config,token,developerScope);
  const repoRoot=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{projectRoot:aiRoot(),githubOwner:config.get('github.owner'),githubRepo:config.get('github.repo')});
  if(path.resolve(repoRoot)!==path.resolve(approval.root)||project.techStackPrepared?.sha!==approval.sha)throw Error('The local checkout differs from the approved technology stack. Preview blocked.');
@@ -7525,7 +7550,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
    check();
    const latest=await currentPublishedRoleRegister(projectId);check();
    draft.assertPublicationIdentity(publication,latest,brId);
-   await require('../../br-ownership').verifyOwner({register:latest,brId,projectKey:validProjectKey(config.get('jira.projectKey')),accountId:self?.accountId,readIssue:key=>jiraReadIssue(config,token,key)});
+   await execution.assertHeld();await require('../../br-ownership').verifyOwner({register:latest,brId,projectKey:validProjectKey(config.get('jira.projectKey')),accountId:self?.accountId,requireAssigned:false,readIssue:key=>jiraReadIssue(config,token,key)});
    const current=await draft.resolvePreviewHandoff(()=>loadCurrentDeveloperHandoff(projectId,latest,brId,publication.revision,config,token,{scopedOnly:preDevelopment}),{preDevelopment});check();
    if(atgvJobHash(current)!==approvedHandoffDigest)throw Error('Approved UI/UX handoff changed during generation. Restart Preview Draft.');
   };
@@ -7900,8 +7925,9 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
   await runTrace('failure',run.status,workflowError(error));
   return {status:run.status,error:abort.signal.aborted?Object.assign(Error('Draft preview cancelled.'),{name:'AbortError'}):error};
  }finally{if(developerBrRun===run)developerBrRun=null;}
+ }finally{await releaseSharedRoleExecution(execution);}
 }
-async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=false,documentQueue=null,expectedRevision=null}={}){
+async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=false,documentQueue=null,expectedRevision=null,onExecution=async()=>{}}={}){
  requireOpened();
  const checkQueue=()=>{if(developerDocumentQueue&&developerDocumentQueue!==documentQueue)throw Error('Stop the document queue before starting a separate BR.');if(documentQueue&&(documentQueue.stop||activeProject?.id!==documentQueue.projectId||developerDocumentQueue!==documentQueue))throw Object.assign(Error('Document development stopped or project changed.'),{name:'AbortError'});};
  checkQueue();
@@ -7923,7 +7949,10 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  if(!ownershipToken)throw Error('Connect Jira and Assign Entire BR before starting development.');
  const ownershipAuth={token:ownershipToken,basicEmail:String(cfgProject.get('jira.email')||'').trim()};
  const ownerSelf=await requestJson(`${baseAtlassian(cfgProject)}/rest/api/3/myself`,ownershipAuth);
- const developerScope=await claimBrRoleForRun({projectId,config:cfgProject,token:ownershipToken,register,brId,roleId:'software-developer'});
+ const execution=await acquireSharedRoleExecution({projectId,config:cfgProject,token:ownershipToken,brId,roleId:'software-developer',self:ownerSelf});
+ try{
+ checkQueue();await onExecution(execution.accountName);
+ const developerScope=await claimBrRoleForRun({projectId,config:cfgProject,token:ownershipToken,register,brId,roleId:'software-developer',execution});
  await requireWholeDeveloperScope(cfgProject,ownershipToken,developerScope);
  const repoRoot=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{projectRoot:aiRoot(),githubOwner:cfgProject.get('github.owner'),githubRepo:cfgProject.get('github.repo')});
  if(path.resolve(repoRoot)!==path.resolve(approval.root))throw Error('Project checkout does not match the approved Solution Architect stack.');
@@ -8103,6 +8132,18 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    const entry=developerScope.entries.find(row=>row.key===key);
    if(!entry)return false;
    try{
+    // Local successful verification is the only point at which assignment changes.
+    if(phase==='complete'){
+     const assignment=await assignSharedCompleted({execution,entry,config:cfgProject,token:ownershipToken,check});
+     if(assignment.preserved)return true;
+     record.completionAssignments={...(record.completionAssignments||{}),[key]:{accountId:execution.accountId,name:execution.accountName,at:new Date().toISOString()}};await save('complete');
+     if(assignment.changed)await dashboard?.webview.postMessage({type:'developerBrJiraStatusChanged',projectId,brId,key});
+    }else{
+     // The old assignee is not changed by a start or failure. Only update Jira
+     // status when it is already assigned to this executor.
+     const current=await jiraReadIssue(cfgProject,ownershipToken,key);
+     if(current.fields?.assignee?.accountId!==execution.accountId)return false;
+    }
     const result=await jiraSync.sync({entry,phase,projectKey:validProjectKey(cfgProject.get('jira.projectKey')),accountId:ownerSelf?.accountId,
      read:key=>jiraReadIssue(cfgProject,ownershipToken,key),transitions:key=>jiraAvailableTransitions(cfgProject,ownershipToken,key),
      move:(key,id,updated)=>jiraMove(cfgProject,ownershipToken,key,id,updated),
@@ -8117,7 +8158,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
     if(result.changed)await dashboard?.webview.postMessage({type:'developerBrJiraStatusChanged',projectId,brId,key,status:result.status});
     await runTrace('jira-status-sync',result.reason?'pending':'complete',{detail:key+' · '+result.status+(result.reason?' · '+result.reason:'')});
     return !result.reason;
-   }catch(error){check();await runTrace('jira-status-sync','failed',{detail:key+' · '+String(error.message||error).slice(0,400)});return false;}
+   }catch(error){check();if(phase==='complete'&&!record.completionAssignments?.[key]){record.completionAssignmentPending={...(record.completionAssignmentPending||{}),[key]:{accountId:execution.accountId,name:execution.accountName,error:String(error.message||error).slice(0,400)}};await save('complete');}await runTrace('jira-status-sync','failed',{detail:key+' · '+String(error.message||error).slice(0,400)});return false;}
   };
   const modelRecovery=require('../../developer-model-recovery');
   const localEngine=require('../../ollama-local-development');
@@ -8681,7 +8722,8 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   if(run.worktree){const log=developerGit.localLogs();const relative=path.relative(run.worktree,log.cwd||'');if(log.running&&(relative===''||relative&&!relative.startsWith('..')&&!path.isAbsolute(relative)))await developerGit.stopLocal();}
   await dashboard?.webview.postMessage({type:'developerBrFailed',projectId,brId,stage:run.status,errorCode:String(error.code||''),message:String(error.message||error).slice(0,1250),files:run.files,evidence:run.evidence,worktree:run.worktree,branch:run.branch,serverLogs:error.serverLogs||developerGit.localLogs().logs.slice(-6500),canRetry:attention||run.checksPassed===true&&!['UI_VISUAL_MISMATCH','UI_VISUAL_UNAVAILABLE'].includes(error.code)});
  }finally{if(developerBrRun===run)developerBrRun=null;}
- return {status:run.status==='verified'&&record?.status==='complete'?'complete':run.status,error:run.failureMessage||''};
+ return {status:run.status==='verified'&&record?.status==='complete'?'complete':run.status,error:run.failureMessage||'',completedBy:record?.status==='complete'?execution.accountName:''};
+ }finally{await releaseSharedRoleExecution(execution);}
 }
 async function runDeveloperDocument(document){
  requireOpened();if(developerBrRun||developerDocumentQueue)throw Error('Another development run is active.');
@@ -8704,7 +8746,7 @@ async function runDeveloperDocument(document){
   queue.phase=await service.execute(queue,{check,update,run:async row=>{
    check();const current=await resolveDeveloperProjectApproval(projectId);
    if(require('../../architect-stack-approval').requireDeveloperApproval(current).sha!==approval.sha)throw Error('Approved stack changed during document development.');
-   check();return runDeveloperBrAutomation(row.brId,{documentQueue:queue,expectedRevision:row.revision});
+   check();return runDeveloperBrAutomation(row.brId,{documentQueue:queue,expectedRevision:row.revision,onExecution:async name=>{row.executingUser=name;await update();}});
   }});
  }catch(error){queue.phase=queue.stop||activeProject?.id!==projectId?'Stopped':'Paused';queue.error=String(error.message||error).slice(0,700);}
  finally{queue.running=false;queue.current='';if(developerDocumentQueue===queue)developerDocumentQueue=null;await update();}
@@ -9884,7 +9926,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         if(record.status==='approved'&&record.sourceBrId&&!openingOffline)try{
          const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
          const [issue,self,roleRegister]=await Promise.all([jiraReadIssue(config,token,key),requestJson(`${baseAtlassian(config)}/rest/api/3/myself`,{token,basicEmail:String(config.get('jira.email')||'').trim()}),currentPublishedRoleRegister(projectId)]);
-         await assignedUxBrScope({register:roleRegister,key,issue,self,config,token});
+         await assignedUxBrScope({register:roleRegister,key,issue,self,config,token,record});
          const shared=require('../../shared-ux-handoff'),store=sharedUXStore(projectId,config,token),scope=shared.binding(roleRegister,record.sourceBrId);
          if(activeProject?.id===projectId&&!await store.read(scope)&&require('../../developer-design-handoff').matchesSnapshot(record,roleRegister,record.sourceBrId))
           await store.write(scope,shared.payload(record,roleRegister,record.sourceBrId,self.accountId),{onlyIfMissing:true});
@@ -10029,7 +10071,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const root=aiRoot(),runningId=projectId+':'+key;
         if(uxPipelineRunning.has(runningId))throw Error('A UI/UX generation is already running for this ticket.');
         uxPipelineRunning.add(runningId);
-        const run={controller:new AbortController(),phase:'generating'};uxPipelineControllers.set(runningId,run);
+        const run={controller:new AbortController(),phase:'generating'};uxPipelineControllers.set(runningId,run);let execution=null;
         const checkStop=()=>{if(activeProject?.id!==projectId)throw Error('Project changed during UI/UX generation.');if(run.controller.signal.aborted||documentQueue?.stop&&run.phase!=='committing'){const e=Error('UI/UX generation stopped. No new workflow was published.');e.name='AbortError';throw e;}};
         try{
           checkStop();const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
@@ -10041,6 +10083,10 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const roleRegister=await currentPublishedRoleRegister(projectId,{targetEpic:key,accountId:self?.accountId||'',shouldContinue:()=>!run.controller.signal.aborted&&!documentQueue?.stop,onProgress:verifyProgress});
           checkStop();await verifyProgress('Checking saved design revision and design references…');
           await trace?.('selected-br-verification','complete',{dataSource:'jira/confluence',itemCount:roleRegister.brs?.length||0});
+          const selectedId=require('../../br-ownership').fromKey(roleRegister,key);
+          if(!selectedId)throw Error('Refresh Jira to recover the published BR mapping.');
+          execution=await acquireSharedRoleExecution({projectId,config,token,brId:selectedId,roleId:'ux-designer',self});checkStop();
+          if(documentQueue){const row=documentQueue.rows.find(r=>r.key===key);if(row)row.executingUser=execution.accountName;await documentQueue.update?.();}
           const prior=await uxDesignPipeline.read(root,key);
           if(prior.revision!==String(msg.expectedRevision||'')){
            // Refresh the exact current ticket record rather than asking for a window reload.
@@ -10079,7 +10125,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           assertRoleScopeAssignable(selectedScope,liveOrder,order);
           checkStop();if(activeProject?.id!==projectId)throw Error('Project changed before UI/UX assignment.');
           await verifyProgress('Verifying UI/UX role authorization…');
-          const brScope=await assignedUxBrScope({register:roleRegister,key,issue,self,config,token,claim:true});
+          const brScope=await assignedUxBrScope({register:roleRegister,key,issue,self,config,token,claim:true,execution});
           checkStop();await dashboard?.webview.postMessage({type:'uxPipelineWorking',projectId,key,stage:1,message:'Checking native prototype readiness before design generation…',canStop:true});
           const nativeOptions=await ensureUxNativePrototype(projectId,root,repositoryReference,()=>{checkStop();if(activeProject?.id!==projectId)throw Error('Project changed during native prototype readiness.');});
           // A ready task is claimed by the active designer, then advanced only
@@ -10087,7 +10133,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           for(const entry of brScope.scope.entries){
            checkStop();if(activeProject?.id!==projectId)throw Error('Project changed before UI/UX status update.');
            const row=await jiraReadIssue(config,token,entry.key);
-           if(row.fields?.project?.key!==validProjectKey(config.get('jira.projectKey'))||row.fields?.assignee?.accountId!==self.accountId)throw Error('Jira assignment changed for '+entry.key);
+           if(row.fields?.project?.key!==validProjectKey(config.get('jira.projectKey'))||!ownership.matchesRoleTask(entry,row))throw Error('Jira role mapping changed for '+entry.key);
+           if(row.fields?.assignee?.accountId!==self.accountId)continue;
            if(order.done(row)||row.fields?.status?.statusCategory?.key==='indeterminate'||liveByKey.get(entry.key)?.completionBlocked)continue;
            const transitions=await jiraAvailableTransitions(config,token,entry.key);
            const exact=transitions.filter(t=>/^in progress$/i.test(t.to)&&t.statusCategory!=='done');
@@ -10141,28 +10188,31 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           if(activeProject?.id!==projectId)throw Error('The selected project changed during UI/UX generation. Retry in the original project.');
           const latestRegister=await currentPublishedRoleRegister(projectId,{targetEpic:key,accountId:self?.accountId||'',shouldContinue:()=>!run.controller.signal.aborted&&!documentQueue?.stop,onProgress:message=>progress(6,message)});
           const latestIssue=await jiraReadIssue(config,token,key);
-          const latestBR=(await assignedUxBrScope({register:latestRegister,key,issue:latestIssue,self,config,token})).approved;
+          const latestBR=(await assignedUxBrScope({register:latestRegister,key,issue:latestIssue,self,config,token,execution})).approved;
           if(latestBR.hash!==approved.hash)throw Error('Approved Business Requirements changed while generating. Retry with the current BR.');
           const latestRef=await uxDesignReferences.readBundle(root,key);
           if(String(latestRef.sha256||'')!==String(reference.sha256||''))throw Error('The design reference changed during generation. Retry.');
           await requireSameUxDesignRepository(projectId,repositoryReference);
           checkStop();run.phase='committing';
           await dashboard?.webview.postMessage({type:'uxPipelineWorking',projectId,key,stage:6,canStop:false,message:'Saving design drafts and handoff…'});
-          const meta={jiraUpdated:String(issue.fields?.updated||''),aiModel:target.label,sourceBRHash:approved.hash,sourceBRHashScope:'br-v1',designReferenceHash:reference.sha256||'',designer:self.displayName||self.accountId,referenceUsed:reference.exists,designFramework,sourceStoryKey,sourceBrId:brScope.brId,sourceTaskKeys:brScope.scope.entries.map(entry=>entry.key),repositorySource:roleRepository.identity(repositoryReference)};
+          const meta={jiraUpdated:String(issue.fields?.updated||''),aiModel:target.label,sourceBRHash:approved.hash,sourceBRHashScope:'br-v1',designReferenceHash:reference.sha256||'',designer:self.displayName||self.accountId,designerAccountId:self.accountId,referenceUsed:reference.exists,designFramework,sourceStoryKey,sourceBrId:brScope.brId,sourceTaskKeys:brScope.scope.entries.map(entry=>entry.key),repositorySource:roleRepository.identity(repositoryReference)};
           const wire=await uxTicketDesigns.save(root,key,'wireframe',validatedWireframe,priorWireframe.revision,{...meta,actor:meta.designer});
           const mock=await uxTicketDesigns.save(root,key,'mockup',validatedMockup,priorMockup.revision,{...meta,actor:meta.designer,nativeMockups});
           const result=await uxDesignPipeline.generate(root,key,{flow,wireframe:wire.design,mockup:mock.design},prior.revision,{...meta,wireframeRevision:wire.revision,mockupRevision:mock.revision});
           const outputPath=path.relative(root,await require('../../project-predevelopment-output').savePrototype(root,result)).replaceAll('\\','/');
           if(documentQueue)await context.workspaceState.update(uxFrameworkKey(projectId,key),designFramework);
+          const assignmentErrors=[];
+          for(const entry of brScope.scope.entries)try{await assignSharedCompleted({execution,entry,config,token,check:checkStop});}catch(error){assignmentErrors.push(entry.key+': '+String(error.message||error).slice(0,200));}
+          if(assignmentErrors.length){await trace?.('ux-completion-assignment','failed',{detail:assignmentErrors.join('; ')});report('Saved design; Jira assignment requires reconciliation: '+assignmentErrors.join('; '));}
           await trace?.('output-saved','complete',{outputPath,itemCount:result.prototype?.screens?.length||0});
           await dashboard?.webview.postMessage({type:'uxDesignLoaded',projectId,value:wire});
           await dashboard?.webview.postMessage({type:'uxDesignLoaded',projectId,value:mock});
           await dashboard?.webview.postMessage({type:'uxPipelineLoaded',projectId,key,value:result,generated:true,outputPath});
-          return {status:'complete'};
+          return {status:'complete',completedBy:execution.accountName,assignmentWarning:assignmentErrors.join('; ')};
         }catch(err){
           if(run.controller.signal.aborted||documentQueue?.stop&&run.phase!=='committing'){await dashboard?.webview.postMessage({type:'uxPipelineStopped',projectId,key});return {status:'stopped'};}
           throw err;
-        }finally{uxPipelineRunning.delete(runningId);uxPipelineControllers.delete(runningId);}
+        }finally{await releaseSharedRoleExecution(execution);uxPipelineRunning.delete(runningId);uxPipelineControllers.delete(runningId);}
         };
         if(msg.command==='uxPipelineGenerate'){const outcome=await generateOne(msg);if(outcome.status==='stopped')atgvJobError=Object.assign(Error('UI/UX generation cancelled.'),{name:'AbortError'});break;}
         requireOpened();requireOnline();
@@ -10171,6 +10221,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const queue={projectId,document:String(msg.document||'').trim(),framework:String(msg.framework||''),rows:[],current:'',phase:'Planning',running:true,stop:false,error:''};
         uxDocumentQueue=queue;
         const update=async()=>{const snapshot={projectId,document:queue.document,framework:queue.framework,rows:queue.rows.map(r=>({...r})),current:queue.current,running:queue.running,phase:queue.phase,error:queue.error};await context.workspaceState.update('ux.documentQueue.'+projectId,snapshot);await dashboard?.webview.postMessage({type:'uxDocumentQueue',...snapshot});};
+        queue.update=update;
         const check=()=>{if(queue.stop||activeProject?.id!==projectId)throw Object.assign(Error('Document UI/UX generation stopped or project changed.'),{name:'AbortError'});};
         try{
          await update();check();
@@ -10241,7 +10292,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const [issue,self]=await Promise.all([requestJson(`${baseAtlassian(config)}/rest/api/3/issue/${encodeURIComponent(key)}?fields=project,assignee,updated,issuetype,labels`,auth),requestJson(`${baseAtlassian(config)}/rest/api/3/myself`,auth)]);
         const roleRegister=await currentPublishedRoleRegister(activeProject.id);
         const current=await uxDesignPipeline.read(aiRoot(),key);
-        if(current.sourceBrId)await assignedUxBrScope({register:roleRegister,key,issue,self,config,token});
+        if(current.sourceBrId)await assignedUxBrScope({register:roleRegister,key,issue,self,config,token,record:current});
         else {
          if(issue.fields?.project?.key!==validProjectKey(config.get('jira.projectKey'))||!self?.accountId||issue.fields?.assignee?.accountId!==self.accountId)throw Error('Only the Jira-assigned UI/UX designer may review this ticket.');
          require('../../br-ownership').requireTask(roleRegister,issue,'ux-designer');
@@ -10293,7 +10344,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         if(current.status==='approved'&&current.sourceBrId){
          const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
          const [issue,self,roleRegister]=await Promise.all([jiraReadIssue(config,token,key),requestJson(`${baseAtlassian(config)}/rest/api/3/myself`,{token,basicEmail:String(config.get('jira.email')||'').trim()}),currentPublishedRoleRegister(projectId)]);
-         await assignedUxBrScope({register:roleRegister,key,issue,self,config,token});
+         await assignedUxBrScope({register:roleRegister,key,issue,self,config,token,record:current});
          const shared=require('../../shared-ux-handoff');
          await sharedUXStore(projectId,config,token).write(shared.binding(roleRegister,current.sourceBrId),shared.payload(current,roleRegister,current.sourceBrId,self.accountId,'rejected'),{expectedReview:current});
         }

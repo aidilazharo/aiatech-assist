@@ -96,7 +96,7 @@ function fromKey(register,key){
  }
  return '';
 }
-async function verifyOwner({register,brId,projectKey,accountId,readIssue,roleId='software-developer'}){
+async function verifyOwner({register,brId,projectKey,accountId,readIssue,roleId='software-developer',requireAssigned=true}){
  if(!accountId)throw Error('Jira identity is unavailable for BR ownership verification.');
  const scope=roleTree(register,brId,roleId);
  if(!scope.entries.length)throw Error('No mapped tasks for the selected role. Publish or repair Jira role tasks first.');
@@ -104,7 +104,7 @@ async function verifyOwner({register,brId,projectKey,accountId,readIssue,roleId=
   const issue=await readIssue(entry.key);
   if(issue?.key!==entry.key||issue?.fields?.project?.key!==projectKey)throw Error('Jira mapping changed for '+entry.key+'.');
   if(!matchesRoleTask(entry,issue))throw Error('Role or issue type changed for '+entry.key+'. Reconcile Jira before continuing.');
-  if(issue?.fields?.assignee?.accountId!==accountId)throw Error('All tasks for this role in the BR must be assigned to your Jira account. '+entry.key+' is not owned by you; use Assign Entire BR first.');
+  if(requireAssigned&&issue?.fields?.assignee?.accountId!==accountId)throw Error('All tasks for this role in the BR must be assigned to your Jira account. '+entry.key+' is not owned by you; use Assign Entire BR first.');
  }
  return scope;
 }
