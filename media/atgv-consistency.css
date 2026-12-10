@@ -1319,3 +1319,19 @@ body:not(.gate-mode) #contentPane:has(> #workView:not(.hidden):is(.ba-project-ov
  font-size:var(--atgv-ui-title)!important;line-height:var(--atgv-workspace-title-line)!important;
  margin:0!important;padding:0!important;
 }
+
+/* Overview uses the same top heading row as the primary role workspaces. */
+body:not(.gate-mode) #contentPane:has(> #landingView:not(.hidden)) {
+ padding-top:var(--atgv-workspace-title-inset)!important;
+}
+#landingView:not(.hidden) {
+ padding-top:0!important;margin-top:0!important;
+}
+#landingView .overview-intro {
+ margin-top:0!important;padding-top:0!important;align-items:flex-start;
+}
+#landingView #overviewPageTitle {
+ font-size:var(--atgv-ui-title)!important;font-weight:700;
+ line-height:var(--atgv-workspace-title-line)!important;
+ margin:0!important;padding:0!important;
+}

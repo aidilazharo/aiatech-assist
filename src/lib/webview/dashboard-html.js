@@ -244,8 +244,8 @@ function html(webview,{resumeLibrary=false}={}){
     </section>
    </main>
    <main id="projectOpeningView" class="hidden" aria-label="Project workspace loading"></main>
-   <main id="landingView" class="hidden">
-    <div class="overview-intro"><div class="overview-heading"><p id="overviewHealthDetail" class="muted overview-progress-detail">Progress is based on completed SDLC tasks</p></div><div class="overview-project-health" role="status" aria-live="polite"><span id="overviewStatus" class="project-health-badge neutral">Not Scheduled</span><small id="overviewSchedule">Set project dates in Settings</small></div></div>
+   <main id="landingView" class="hidden" aria-labelledby="overviewPageTitle">
+    <div class="overview-intro"><div class="overview-heading"><h1 id="overviewPageTitle">Overview</h1><p id="overviewHealthDetail" class="muted overview-progress-detail">Progress is based on completed SDLC tasks</p></div><div class="overview-project-health" role="status" aria-live="polite"><span id="overviewStatus" class="project-health-badge neutral">Not Scheduled</span><small id="overviewSchedule">Set project dates in Settings</small></div></div>
     <div class="overview-phase-section" aria-label="Seven SDLC phases and local task progress">
       <div class="overview-phase-heading"><strong>SDLC phases</strong><span id="overviewPhaseSummary" class="muted" role="status">Loading phase progress...</span></div>
       <div id="overviewPhaseCircles" class="overview-phase-grid" role="group" aria-label="Seven SDLC phase progress indicators"></div>

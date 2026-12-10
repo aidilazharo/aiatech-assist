@@ -108,3 +108,14 @@ test('primary role page titles use a shared top row with the sidebar WORKSPACE l
  assert.match(script,/setView\(openWorkspace\?\(baWorkspace\?'baOverview':'work'\):'myWork'\)/);
  assert.doesNotMatch(script,/overview-chat/);
 });
+
+
+test('Overview has a visible accessible page title aligned with the workspace navigation',()=>{
+ const html=read('src/lib/webview/dashboard-html.js');
+ const page=html.slice(html.indexOf('<main id="landingView"'),html.indexOf('<main id="settingsView"'));
+ assert.match(page,/<main id="landingView"[^>]*aria-labelledby="overviewPageTitle"/);
+ assert.equal((html.match(/id="overviewPageTitle"/g)||[]).length,1);
+ assert.match(page,/<h1 id="overviewPageTitle">Overview<\/h1><p id="overviewHealthDetail"/);
+ assert.match(shared,/#contentPane:has\(> #landingView:not\(\.hidden\)\)\s*\{\s*padding-top:var\(--atgv-workspace-title-inset\)!important/);
+ assert.match(shared,/#landingView #overviewPageTitle\s*\{[^}]*line-height:var\(--atgv-workspace-title-line\)!important/);
+});
