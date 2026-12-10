@@ -262,7 +262,27 @@ function networkCode(error){
  }
  return '';
 }
-async function streamChat(url,{data,signal,timeoutMs,maxChars,onProgress=async()=>{},fetchImpl=fetch}){
+// Use Node's HTTP client for this bounded local-model request. The implicit
+// Undici headers/body timeout may otherwise expire before our wall-clock
+// deadline when a model is loading or waiting in the Ollama queue.
+function ollamaHttpStream(url,{method,headers,body,signal}){
+ const endpoint=new URL(url);
+ if(!['http:','https:'].includes(endpoint.protocol)||endpoint.username||endpoint.password)throw Error('Invalid Ollama HTTP endpoint');
+ const transport=require(endpoint.protocol==='https:'?'node:https':'node:http');
+ const {Readable}=require('node:stream');
+ return new Promise((resolve,reject)=>{
+  const req=transport.request(endpoint,{method,headers:{...headers,'Content-Length':Buffer.byteLength(body)},signal,agent:false},res=>{
+   // Do not follow redirects or expose the request payload to another host.
+   const status=res.statusCode||0;
+   if(status<200||status>=300){res.destroy();resolve({ok:false,status});return;}
+   resolve({ok:true,status,body:Readable.toWeb(res)});
+  });
+  req.on('error',reject);
+  req.end(body);
+ });
+}
+async function streamChat(url,{data,signal,timeoutMs,maxChars,onProgress=async()=>{},fetchImpl=ollamaHttpStream}){
+ if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>600000)throw Error('Invalid Ollama request timeout');
  const controller=new AbortController();
  const cancel=()=>controller.abort(signal?.reason);
  signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();
@@ -270,16 +290,21 @@ async function streamChat(url,{data,signal,timeoutMs,maxChars,onProgress=async()
  const expired=()=>Object.assign(Error('Ollama request timed out · elapsed '+(Date.now()-started)+'ms'),{name:'TimeoutError'});
  const checkDeadline=()=>{if(signal?.aborted)throw signal.reason||Error('AI request stopped');if(Date.now()>=deadline){const error=expired();controller.abort(error);throw error;}controller.signal.throwIfAborted();};
  const timer=setTimeout(()=>controller.abort(expired()),timeoutMs);
- const watchdog=setInterval(()=>{if(Date.now()>=deadline&&!controller.signal.aborted)controller.abort(expired());},1000);
- let reader;
+ let reader,headersReceived=false,pending='',content='',final=null,lastProgress=0,firstOutput=0,progressFlight=null;
+ const emit=async event=>{if(progressFlight)await progressFlight;checkDeadline();lastProgress=Date.now();const flight=Promise.resolve().then(()=>onProgress(event));progressFlight=flight;try{await flight;}finally{if(progressFlight===flight)progressFlight=null;}};
+ const watchdog=setInterval(()=>{
+  if(controller.signal.aborted)return;
+  const now=Date.now();if(now>=deadline){controller.abort(expired());return;}
+  if(!final&&!progressFlight&&now-lastProgress>=15000)void emit({chars:content.length,done:false,phase:!headersReceived?'waiting-for-headers':!firstOutput?'waiting-for-output':'generating',elapsedMs:now-started,firstOutputMs:firstOutput?firstOutput-started:undefined}).catch(error=>controller.abort(error));
+ },1000);
  try{
+  await emit({chars:0,done:false,phase:'waiting-for-headers',elapsedMs:0});
   const response=await fetchImpl(url,{method:'POST',headers:{Accept:'application/x-ndjson','Content-Type':'application/json'},body:JSON.stringify({...data,stream:true}),redirect:'error',signal:controller.signal});
-  checkDeadline();
+  checkDeadline();headersReceived=true;
   if(!response.ok){const error=Error('Ollama HTTP '+response.status);error.status=response.status;throw error;}
   if(!response.body)throw Error('Ollama response stream unavailable');
   reader=response.body.getReader();
   const decoder=new TextDecoder();
-  let pending='',content='',final=null,lastProgress=0,firstOutput=0;
   const consume=async line=>{
    checkDeadline();if(!line.trim())return;
    let row;try{row=JSON.parse(line);}catch{throw Error('Invalid Ollama stream response');}
@@ -288,7 +313,7 @@ async function streamChat(url,{data,signal,timeoutMs,maxChars,onProgress=async()
    if(content.length>maxChars)throw Error('AI response exceeds the allowed size.');
    if(row.done===true)final=row;
    const now=Date.now();
-   if(now-lastProgress>=15000||row.done){lastProgress=now;await onProgress({chars:content.length,done:!!row.done,promptTokens:row.prompt_eval_count,generatedTokens:row.eval_count,elapsedMs:now-started,firstOutputMs:firstOutput?firstOutput-started:undefined,loadMs:row.load_duration/1e6,promptMs:row.prompt_eval_duration/1e6,generationMs:row.eval_duration/1e6,tokensPerSecond:row.eval_duration>0?row.eval_count/(row.eval_duration/1e9):undefined});checkDeadline();}
+   if(now-lastProgress>=15000||row.done||firstOutput===now){await emit({chars:content.length,done:!!row.done,phase:row.done?'complete':firstOutput?'generating':'waiting-for-output',promptTokens:row.prompt_eval_count,generatedTokens:row.eval_count,elapsedMs:now-started,firstOutputMs:firstOutput?firstOutput-started:undefined,loadMs:row.load_duration/1e6,promptMs:row.prompt_eval_duration/1e6,generationMs:row.eval_duration/1e6,tokensPerSecond:row.eval_duration>0?row.eval_count/(row.eval_duration/1e9):undefined});checkDeadline();}
   };
   for(;;){
    checkDeadline();const {done,value}=await reader.read();checkDeadline();
@@ -301,6 +326,6 @@ async function streamChat(url,{data,signal,timeoutMs,maxChars,onProgress=async()
   checkDeadline();if(!final)throw Error('Ollama stream ended before completion');
   return {...final,message:{content}};
  }catch(error){if(controller.signal.aborted&&!signal?.aborted)throw controller.signal.reason||error;throw error;}
- finally{clearTimeout(timer);clearInterval(watchdog);signal?.removeEventListener('abort',cancel);if(reader)try{await reader.cancel();}catch{}controller.abort();}
+ finally{clearTimeout(timer);clearInterval(watchdog);signal?.removeEventListener('abort',cancel);controller.abort();if(reader)try{await reader.cancel();}catch{}}
 }
-module.exports={splitRequirements,planAcceptance,LOCAL_PLAN_SCHEMA,INPUT_LIMIT,PROMPT_LIMIT,CONTEXT,OUTPUT,PATCH_SCHEMA,RANGE_SCHEMA,applyRangePatch,assertBudget,budgetError,fit,generate,markRepair,applyPatch,excerptSource,outputLimit,failureExcerpt,networkCode,streamChat};
+module.exports={splitRequirements,planAcceptance,LOCAL_PLAN_SCHEMA,INPUT_LIMIT,PROMPT_LIMIT,CONTEXT,OUTPUT,PATCH_SCHEMA,RANGE_SCHEMA,applyRangePatch,assertBudget,budgetError,fit,generate,markRepair,applyPatch,excerptSource,outputLimit,failureExcerpt,networkCode,streamChat,ollamaHttpStream};

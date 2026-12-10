@@ -328,3 +328,24 @@ test('numbered local patches recover rejected anchors without modifying unseen o
  assert.deepEqual(calls,['plan',engine.PATCH_SCHEMA.name,engine.RANGE_SCHEMA.name]);
  assert.equal(JSON.parse(raw).files[0].content,'const a=1;\nconst b=3;\n');
 });
+
+test('Ollama native transport waits for delayed headers and reads NDJSON with one request',async()=>{
+ const http=require('node:http'),{streamChat}=require('../src/ollama-local-development');
+ let requests=0;
+ const server=http.createServer((req,res)=>{requests++;let body='';req.on('data',x=>body+=x);req.on('end',()=>{
+  assert.equal(JSON.parse(body).stream,true);
+  setTimeout(()=>{if(res.destroyed)return;res.writeHead(200,{'Content-Type':'application/x-ndjson'});res.end('{"message":{"content":"READY"},"done":true}\n');},40);
+ });});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ try{const events=[];const result=await streamChat('http://127.0.0.1:'+server.address().port+'/api/chat',{data:{model:'test'},timeoutMs:1000,maxChars:100,onProgress:event=>events.push(event)});
+  assert.equal(result.message.content,'READY');assert.equal(requests,1);assert.equal(events[0].phase,'waiting-for-headers');assert.equal(events.at(-1).done,true);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});
+test('Ollama native transport aborts before headers at configured deadline',async()=>{
+ const http=require('node:http'),{streamChat}=require('../src/ollama-local-development');
+ const server=http.createServer((req,res)=>{req.resume();});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ try{const endpoint='http://127.0.0.1:'+server.address().port+'/api/chat';
+  await assert.rejects(streamChat(endpoint,{data:{},timeoutMs:50,maxChars:100}),/request timed out/);
+  const abort=new AbortController();const running=streamChat(endpoint,{data:{},timeoutMs:1000,maxChars:100,signal:abort.signal});setTimeout(()=>abort.abort(),25);await assert.rejects(running,e=>e.name==='AbortError'||e.code==='ABORT_ERR');
+ }finally{server.closeAllConnections?.();await new Promise(resolve=>server.close(resolve));}
+});
