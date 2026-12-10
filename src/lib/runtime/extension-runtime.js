@@ -249,7 +249,7 @@ async function requireWholeDeveloperScope(config,token,scope){
  const order=require('../../jira-completion-order');
  assertRoleScopeAssignable(scope,order.project(await order.liveRows(config,token)),order);
 }
-async function acquireSharedRoleExecution({projectId,config,token,brId,roleId,self,onProgress=async()=>{},localOnly=false,completionOnly=false}){
+async function acquireSharedRoleExecution({projectId,config,token,brId,roleId,self,onProgress=async()=>{},localOnly=true,completionOnly=false}){
  if(activeProject?.id!==projectId||!token)throw Error('Connect Jira for the active project.');
  const role=require('../../my-work-role-prompts').ROLES[roleId],projectKey=validProjectKey(config.get('jira.projectKey')),site=baseAtlassian(config),auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
  if(!role||!(await getRoleSettings(registry,projectId)).roles.some(r=>r.id===roleId))throw Error('Selected SDLC role is not enabled.');
@@ -304,6 +304,7 @@ async function claimBrRoleForRun({projectId,config,token,register,brId,roleId,ex
  const projectKey=validProjectKey(config.get('jira.projectKey')),site=baseAtlassian(config),auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
  const scope=ownership.roleTree(register,brId,roleId);
  if(!scope.entries.length)throw Error('No verified Jira tasks for this BR role.');
+ if(await documentDeveloperCompleted(config,token,scope))throw Object.assign(Error('All Jira tasks for this BR role are completed. Work is locked on every computer.'),{code:'ATGV_ROLE_COMPLETED'});
  await studyProjectBeforeRoleWork(projectId,roleId);
  const [self,root,roster]=await Promise.all([requestJson(site+'/rest/api/3/myself',auth),jiraReadIssue(config,token,scope.rootKey),myWorkPresence.readRoster(config,token,projectKey)]);
  if(!self?.accountId||!pmJiraAssignment.rosterCandidates(roster.rows,role.name).some(u=>u.accountId===self.accountId))throw Error('Verified SDLC role membership required.');
@@ -7436,6 +7437,22 @@ async function requireSameUxDesignRepository(projectId,source){
  if((latest.mode||'committed')!==(source.mode||'committed')||latest.repository!==source.repository||latest.sha!==source.sha||latest.branch!==source.branch)throw Error('Design source changed. Select Generate New Version using the current requirements and repository context.');
  return latest;
 }
+function sharedUXReview(projectId,config,token){
+ return new (require('../../shared-ux-review').Store)({registry,projectId,config,token});
+}
+async function restoreSharedUXReview({projectId,config,token,register,key,self,root}){
+ const service=require('../../shared-ux-review'),ownership=require('../../br-ownership'),brId=ownership.fromKey(register,key);
+ if(!brId||register.synced?.[brId]?.key!==key)return null;
+ const scope=service.binding(register,brId),remote=await sharedUXReview(projectId,config,token).read(scope);
+ if(!remote)return null;
+ if(activeProject?.id!==projectId)throw Error('Project changed before review restoration.');
+ if(remote.record.designerAccountId!==self.accountId)throw Error('Shared review belongs to another designer.');
+ if(!require('../../developer-design-handoff').matchesSnapshot(remote.record,register,brId))throw Error('Shared review is for an older BR revision.');
+ const issue=await jiraReadIssue(config,token,key);await assignedUxBrScope({register,key,issue,self,config,token,record:remote.record});
+ const record=await service.restore(root,scope,remote);
+ await context.workspaceState.update(uxFrameworkKey(projectId,key),record.designFramework||'aia-qi');
+ return record;
+}
 function sharedUXStore(projectId,config,token){
  return new (require('../../shared-ux-handoff').Store)({registry,projectId,config,token});
 }
@@ -7555,7 +7572,7 @@ async function runDeveloperDraftPreview(brId,{initial=false,preDevelopment=false
  const token=await getAtlassianToken(activeProject);
  if(!token)throw Error('Connect Jira and assign the whole BR before creating its draft preview.');
  const self=await requestJson(`${baseAtlassian(config)}/rest/api/3/myself`,{token,basicEmail:String(config.get('jira.email')||'').trim()});
- const execution=await acquireSharedRoleExecution({projectId,config,token,brId,roleId:'software-developer',self,localOnly:!!documentQueue});
+ const execution=await acquireSharedRoleExecution({projectId,config,token,brId,roleId:'software-developer',self,localOnly:true});
  try{
  const developerScope=await claimBrRoleForRun({projectId,config,token,register,brId,roleId:'software-developer',execution});
  if(documentQueue)await assertDocumentDeveloperOpen(config,token,developerScope);
@@ -7991,7 +8008,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  if(!ownershipToken)throw Error('Connect Jira and Assign Entire BR before starting development.');
  const ownershipAuth={token:ownershipToken,basicEmail:String(cfgProject.get('jira.email')||'').trim()};
  const ownerSelf=await requestJson(`${baseAtlassian(cfgProject)}/rest/api/3/myself`,ownershipAuth);
- const execution=await acquireSharedRoleExecution({projectId,config:cfgProject,token:ownershipToken,brId,roleId:'software-developer',self:ownerSelf,localOnly:!!documentQueue});
+ const execution=await acquireSharedRoleExecution({projectId,config:cfgProject,token:ownershipToken,brId,roleId:'software-developer',self:ownerSelf,localOnly:true});
  let completionExecution=null;
  try{
  checkQueue();await onExecution(execution.accountName);
@@ -10072,7 +10089,12 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       }
       case 'uxPipelineRead':{
         requireOpened();const key=developerArtifacts.safeKey(msg.key),projectId=activeProject.id;
-        const outputRoot=aiRoot(),record=await uxDesignPipeline.read(outputRoot,key);
+        const outputRoot=aiRoot();let record=await uxDesignPipeline.read(outputRoot,key);
+        if(!openingOffline&&!record.exists)try{
+         const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
+         if(token){const [register,self]=await Promise.all([currentPublishedRoleRegister(projectId,{targetEpic:key}),requestJson(baseAtlassian(config)+'/rest/api/3/myself',{token,basicEmail:String(config.get('jira.email')||'').trim()})]);record=await restoreSharedUXReview({projectId,config,token,register,key,self,root:outputRoot})||record;}
+        }catch(error){report('Shared UI/UX review restoration: '+String(error.message||error));await notice('Shared review not restored: '+String(error.message||error),true);}
+
         // Restore missing output from the canonical saved local design, without AI.
         let outputPath='',outputWarning='';
         if(record.exists&&['review','approved'].includes(record.status))try{
@@ -10257,7 +10279,12 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           }checkStop();
           await verifyProgress('Loading saved design revision and references…');
           if(documentQueue){const row=documentQueue.rows.find(r=>r.key===key);if(row)row.executingUser=execution.accountName;await documentQueue.update?.();}
-          const prior=await uxDesignPipeline.read(root,key);
+          let prior=await uxDesignPipeline.read(root,key);
+          const sharedReview=require('../../shared-ux-review'),reviewScope=sharedReview.binding(roleRegister,selectedId),reviewStore=sharedUXReview(projectId,config,token);
+          const remoteReview=await reviewStore.read(reviewScope);
+          if(remoteReview&&!prior.exists)prior=await restoreSharedUXReview({projectId,config,token,register:roleRegister,key,self,root})||prior;
+          if(remoteReview&&prior.revision!==remoteReview.bundle.revision)throw Error('Different shared review exists; preserve local design and open the shared version in a clean workspace.');
+          const expectedSharedReview=remoteReview?.bundle.revision||'';
           if(prior.revision!==String(msg.expectedRevision||'')){
            // Refresh the exact current ticket record rather than asking for a window reload.
            // Never silently regenerate over a newer approved revision or another user's draft.
@@ -10377,7 +10404,12 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const outputPath=path.relative(root,await require('../../project-predevelopment-output').savePrototype(root,result)).replaceAll('\\','/');
           if(documentQueue)await context.workspaceState.update(uxFrameworkKey(projectId,key),designFramework);
           const assignmentErrors=[];
-          for(const entry of brScope.scope.entries)try{await assignSharedCompleted({execution,entry,config,token,check:checkStop});}catch(error){assignmentErrors.push(entry.key+': '+String(error.message||error).slice(0,200));}
+          let reviewLock=null;
+          try{
+           reviewLock=await acquireSharedRoleExecution({projectId,config,token,brId:brScope.brId,roleId:'ux-designer',self,completionOnly:true});
+           await reviewLock.assertHeld();await reviewStore.write(reviewScope,await sharedReview.collect(root,reviewScope),expectedSharedReview);
+           for(const entry of brScope.scope.entries)try{await assignSharedCompleted({execution:reviewLock,entry,config,token,check:checkStop});}catch(error){assignmentErrors.push(entry.key+': '+String(error.message||error).slice(0,200));}
+          }finally{await releaseSharedRoleExecution(reviewLock);}
           if(assignmentErrors.length){await trace?.('ux-completion-assignment','failed',{detail:assignmentErrors.join('; ')});report('Saved design; Jira assignment requires reconciliation: '+assignmentErrors.join('; '));}
           const jiraWarning=await syncUxJira({projectId,config,token,scope:brScope.scope,accountId:self.accountId,phase:'review',trace,check:checkStop});
           const queueRow=documentQueue?.rows.find(r=>r.key===key);
@@ -10433,13 +10465,17 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             br=verifyRow(current,row);
            }
            row.revision=br.approvedRevision;row.hash=handoff.scopedInputs(current,row.brId).hash;
-           const record=await uxDesignPipeline.read(root,row.key,{includeComparison:false});
+           let record=await uxDesignPipeline.read(root,row.key,{includeComparison:false});
+           if(!record.exists)record=await restoreSharedUXReview({projectId,config,token,register:current,key:row.key,self,root})||record;
            const ref=await uxDesignReferences.readBundle(root,row.key);
            row.status=policy.status(record,row,ref.sha256);
            if(row.status==='Completed'){
             row.completedBy=record.designer||'';row.designStage=6;row.designReviewStatus=record.status;row.referenceUsed=!!ref.exists;
             await require('../../project-predevelopment-output').savePrototype(root,record);
             if(record.designerAccountId===self.accountId)try{
+             const review=require('../../shared-ux-review'),scope=review.binding(current,row.brId),store=sharedUXReview(projectId,config,token),remote=await store.read(scope);
+             if(!remote){let lock=null;try{lock=await acquireSharedRoleExecution({projectId,config,token,brId:row.brId,roleId:'ux-designer',self,completionOnly:true});await store.write(scope,await review.collect(root,scope),'');}finally{await releaseSharedRoleExecution(lock);}}
+             else if(remote.bundle.revision!==record.revision)throw Error('Shared review differs from this local revision.');
              const issue=await jiraReadIssue(config,token,row.key),verified=await assignedUxBrScope({register:current,key:row.key,issue,self,config,token,record});
              check();
              if(record.status==='approved'){const shared=require('../../shared-ux-handoff');await sharedUXStore(projectId,config,token).write(shared.binding(current,row.brId),shared.payload(record,current,row.brId,self.accountId));}
@@ -10481,7 +10517,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
         const [issue,self]=await Promise.all([requestJson(`${baseAtlassian(config)}/rest/api/3/issue/${encodeURIComponent(key)}?fields=project,assignee,updated,issuetype,labels`,auth),requestJson(`${baseAtlassian(config)}/rest/api/3/myself`,auth)]);
         const roleRegister=await currentPublishedRoleRegister(activeProject.id);
-        const current=await uxDesignPipeline.read(aiRoot(),key);
+        let current=await uxDesignPipeline.read(aiRoot(),key);
+        if(!current.exists)current=await restoreSharedUXReview({projectId:activeProject.id,config,token,register:roleRegister,key,self,root:aiRoot()})||current;
         if(current.sourceBrId)await assignedUxBrScope({register:roleRegister,key,issue,self,config,token,record:current});
         else {
          if(issue.fields?.project?.key!==validProjectKey(config.get('jira.projectKey'))||!self?.accountId||issue.fields?.assignee?.accountId!==self.accountId)throw Error('Only the Jira-assigned UI/UX designer may review this ticket.');
@@ -10501,6 +10538,16 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         }
         const shared=require('../../shared-ux-handoff'),projectId=activeProject.id;
         if(current.revision!==String(msg.expectedRevision||''))throw Error('UI/UX version changed. Reload before reviewing.');
+        let reviewLock=null,reviewStore=null,reviewScope=null,sharedRevision='';
+        try{
+        if(current.sourceBrId){
+         const service=require('../../shared-ux-review');reviewScope=service.binding(roleRegister,current.sourceBrId);reviewStore=sharedUXReview(projectId,config,token);
+         reviewLock=await acquireSharedRoleExecution({projectId,config,token,brId:current.sourceBrId,roleId:'ux-designer',self,completionOnly:true});
+         let remote=await reviewStore.read(reviewScope);
+         if(!remote)remote=await reviewStore.write(reviewScope,await service.collect(aiRoot(),reviewScope),'');
+         if(remote.bundle.revision!==current.revision)throw Error('Review changed on another computer. Reopen the current shared revision.');
+         sharedRevision=remote.bundle.revision;
+        }
         if(decision==='rejected'&&current.status==='approved'&&current.sourceBrId){
          if(!String(msg.reason||'').trim())throw Error('Give a reason for rejecting the design.');
          const store=sharedUXStore(projectId,config,token),scope=shared.binding(roleRegister,current.sourceBrId);
@@ -10508,6 +10555,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         }
         if(activeProject?.id!==projectId)throw Error('Project changed during design review.');
         const result=await uxDesignPipeline.decide(aiRoot(),key,decision,msg.expectedRevision,self.displayName||self.accountId,msg.reason||'');
+        if(reviewStore){await reviewLock.assertHeld();await reviewStore.write(reviewScope,await require('../../shared-ux-review').collect(aiRoot(),reviewScope),sharedRevision);}
         const projectUX=require('../../project-ux-prototype');
         await require('../../project-predevelopment-output').savePrototype(aiRoot(),result);
         if(decision==='approved'){
@@ -10529,6 +10577,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         }else await projectUX.retract(aiRoot(),key);
         await dashboard?.webview.postMessage({type:'uxPipelineLoaded',projectId:activeProject.id,key,value:result,reviewed:true});
         if(decision==='approved')await notice('Design approved and saved in project artifacts/output. Ready for Developer Pre-development; no Git branch or commit created.');
+        }finally{await releaseSharedRoleExecution(reviewLock);}
         break;
       }
       case 'uxPipelineDelete':{
