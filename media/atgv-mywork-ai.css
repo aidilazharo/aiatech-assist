@@ -385,3 +385,7 @@ body.gate-mode #gateView #startupSetup:has(#startupComputerCard:not(.hidden)){
 /* Opening is a header activity, not a moving content-pane animation. */
 body.project-opening-mode:not(.gate-mode) #appHeader.app-header{position:relative;z-index:40;overflow:visible!important}
 body.project-opening-mode:not(.gate-mode) #appHeader #myWorkHeaderWave.mywork-header-wave{display:block}
+
+/* Overview chat entry: navigation remains available independently of AI replies. */
+#atgvMyWorkAi .atgv-mywork-overview-action[hidden]{display:none!important}
+#atgvMyWorkAi .atgv-mywork-overview-action{flex:none;align-self:flex-start;max-width:100%}

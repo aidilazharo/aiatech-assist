@@ -74,7 +74,7 @@ test('switching primary roles opens their exact workspace from every page',()=>{
  const navigate=script.slice(script.indexOf('function navigate(destination){'),script.indexOf("\nfor(const nav of document.querySelectorAll('.sidebar [data-nav]'))nav.addEventListener"));
  const visible=roles.map(({id})=>({id}));
  const primary=new Set(['business-analyst','solution-architect','ux-designer','software-developer']);
- const context={visibleRoles:()=>visible,roleSettingsDirty:false,discoveryDirty:false,roleTimelineDirty:false,docDirty:false,designDirty:false,diagramDirty:false,workspaceOpened:true,activeId:'project',selectedRole:'business-analyst',selectedHandoffBrId:'BR-001',selectedNav:'',view:'work',usedRoleIds:new Set(),window:{ATGVBusinessRequirements:{dirty:()=>false}},document:{querySelectorAll:()=>[]},send:()=>{},renderSidebarRole:()=>{},renderRoleWork:()=>{},renderRoleTimeline:()=>{},ensurePMJiraInventory:()=>{},ensureBAJiraInventory:()=>{},requestRoleConnectionAccess:()=>{},renderRoleCredentialBanner:()=>{},renderBAUncompleted:()=>{},setView:next=>{context.view=next}};
+ const context={visibleRoles:()=>visible,SDLC_WORKSPACE_VIEWS:new Set(),gateBusy:false,roleSettingsDirty:false,discoveryDirty:false,roleTimelineDirty:false,docDirty:false,designDirty:false,diagramDirty:false,workspaceOpened:true,activeId:'project',selectedRole:'business-analyst',selectedHandoffBrId:'BR-001',selectedNav:'',view:'work',usedRoleIds:new Set(),window:{ATGVBusinessRequirements:{dirty:()=>false}},document:{querySelectorAll:()=>[]},send:()=>{},renderSidebarRole:()=>{},renderRoleWork:()=>{},renderRoleTimeline:()=>{},ensurePMJiraInventory:()=>{},ensureBAJiraInventory:()=>{},requestRoleConnectionAccess:()=>{},renderRoleCredentialBanner:()=>{},renderBAUncompleted:()=>{},setView:next=>{context.view=next}};
  vm.createContext(context);vm.runInContext(navigate,context);
  for(const page of ['landing','work','baOverview','discovery','uxPreview','myWork']){
   for(const role of visible){
@@ -87,4 +87,18 @@ test('switching primary roles opens their exact workspace from every page',()=>{
  context.selectedRole='software-developer';context.navigate('role-workspace');assert.equal(context.view,'work');
  context.selectedRole='business-analyst';context.navigate('role-workspace');assert.equal(context.view,'baOverview');
  for(const role of primary){context.selectedRole=role;context.navigate('sdlc-roles');assert.equal(context.view,'myWork');assert.equal(context.selectedRole,role);}
+ context.timelineData={};context.renderGantt=()=>{};context.selectedRole='ux-designer';
+ context.navigate('overview-chat');assert.equal(context.view,'myWork');assert.equal(context.selectedNav,'overview');assert.equal(context.selectedRole,'ux-designer');
+ context.navigate('overview');assert.equal(context.view,'landing');assert.equal(context.selectedNav,'overview');assert.equal(context.selectedRole,'ux-designer');
+});
+
+
+test('Overview sidebar opens chat first and its independent action opens the existing overview dashboard',()=>{
+ assert.match(script,/nav\.dataset\.nav==='overview'\?'overview-chat':nav\.dataset\.nav/);
+ assert.match(script,/overviewAction\.hidden=!\(next==='myWork'&&selectedNav==='overview'\)/);
+ assert.match(script,/\$\('atgvMyWorkOpenOverview'\)\?\.addEventListener\('click',\(\)=>\{if\(workspaceOpened&&activeId&&view==='myWork'&&selectedNav==='overview'\)navigate\('overview'\)/);
+ assert.match(html,/id="atgvMyWorkOverviewAction"[^>]*hidden/);
+ assert.match(html,/id="atgvMyWorkOpenOverview"[^>]*>Open Overview<\/button>/);
+ assert.ok(html.indexOf('id="atgvMyWorkOverviewAction"')<html.indexOf('id="atgvMyWorkAiContent"'));
+ assert.match(css,/\.atgv-mywork-overview-action\[hidden\]\{display:none!important\}/);
 });

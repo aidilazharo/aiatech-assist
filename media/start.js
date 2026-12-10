@@ -759,6 +759,8 @@ function setView(next){
   $('baRequirementsOverview')?.classList.toggle('hidden',next!=='baOverview');
   $('workView')?.classList.toggle('ba-project-overview',next==='baOverview');
   view=next;
+  const overviewAction=$('atgvMyWorkOverviewAction');
+  if(overviewAction)overviewAction.hidden=!(next==='myWork'&&selectedNav==='overview');
   if(typeof syncSdlcWorkspaceShell==='function')syncSdlcWorkspaceShell(next);
   if(typeof renderWorkspaceBreadcrumbs==='function')renderWorkspaceBreadcrumbs();
   // Only My Work owns a three-zone, full-height chat layout; all role work pages retain normal scrolling.
@@ -1394,7 +1396,7 @@ function navigate(destination){
   // The four primary delivery roles open their dedicated workspace directly.
   // The explicit My Work navigation still opens the selected role's AI chat.
   if(isRole&&activeId){usedRoleIds.add(destination);send('markRoleUsed',{roleId:destination});}
-  selectedNav=destination==='role-workspace'||destination==='ba-overview'||destination==='discovery'||
+  selectedNav=destination==='overview-chat'?'overview':destination==='role-workspace'||destination==='ba-overview'||destination==='discovery'||
     isRole||destination==='sdlc-roles'?'sdlc-roles':
     SDLC_WORKSPACE_VIEWS.has(destination)?'flow':
     destination==='project-settings'||destination==='tech'?'settings':destination;
@@ -1404,7 +1406,7 @@ function navigate(destination){
     if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
   }
   if(isRole){if(selectedRole!==destination)selectedHandoffBrId=null;selectedRole=destination;renderSidebarRole();}
-  if(isRole||destination==='sdlc-roles'||destination==='role-workspace'){
+  if(isRole||destination==='sdlc-roles'||destination==='role-workspace'||destination==='overview-chat'){
     if(!visibleRoles().some(role=>role.id===selectedRole))selectedRole=visibleRoles()[0]?.id||'business-analyst';
     const baWorkspace=selectedRole==='business-analyst';
     const openWorkspace=destination==='role-workspace'||(isRole&&['business-analyst','solution-architect','ux-designer','software-developer'].includes(selectedRole));
@@ -1448,7 +1450,8 @@ function navigate(destination){
     return;
   }
 }
-for(const nav of document.querySelectorAll('.sidebar [data-nav]'))nav.addEventListener('click',()=>navigate(nav.dataset.nav));
+for(const nav of document.querySelectorAll('.sidebar [data-nav]'))nav.addEventListener('click',()=>navigate(nav.dataset.nav==='overview'?'overview-chat':nav.dataset.nav));
+$('atgvMyWorkOpenOverview')?.addEventListener('click',()=>{if(workspaceOpened&&activeId&&view==='myWork'&&selectedNav==='overview')navigate('overview');});
 function setDeveloperSourceExpanded(expanded){
  const toggle=$('developerSourceToggle'),targets=$('developerSourceTargets');if(!toggle||!targets)return;
  toggle.setAttribute('aria-expanded',String(expanded));targets.hidden=!expanded;
