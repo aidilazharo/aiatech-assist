@@ -4075,7 +4075,7 @@ function renderUxDocumentSummary(){
  for(const [i,r] of rows.entries()){
   const line=document.createElement('div');line.style.cssText='display:flex;align-items:center;gap:8px;padding:4px 0';
   const label=document.createElement('span');label.textContent=(i+1)+'. '+(String(r.title||'').startsWith(r.brId)?r.title:r.brId+' · '+r.title)+(r.priority?' · '+r.priority:'');label.style.overflowWrap='anywhere';label.style.minWidth='0';line.append(label);
-  if(r.completedBy||r.executingUser){const by=document.createElement('span');by.className='muted';by.textContent=(r.completedBy?'Completed by ':'Running by ')+(r.completedBy||r.executingUser);line.append(by);}
+  if(r.completedBy||r.executingUser){const by=document.createElement('span');by.className='muted';by.textContent=(r.completedBy?'Completed by ':'Running: ')+(r.completedBy||r.executingUser);line.append(by);}
   const state=ATGVCompletedBRHistory.statusElement(document,r.status);if(state)line.append(state);
   if(r.assignmentWarning){const warning=document.createElement('span');warning.className='muted';warning.textContent='Jira assignment pending';warning.title=r.assignmentWarning;line.append(warning);}
   if(r.status==='Completed'){
@@ -4751,19 +4751,19 @@ function renderDeveloperBrStages(){
  const action=developerNextStage();
  start.textContent=developerBrStopping?'Stopping Development…':processing?'■ Stop Development':developerBrDone?'Verify Delivery':action==='pre'?'Pre-Development':action==='initial'?'Initial Development':'Full Develop';
  const scopeRoot=roleJiraItems.find(item=>item.brRoot&&item.brId===developerBrSelected),scopeTasks=roleTaskScope(scopeRoot,'software-developer',roleJiraItems);
- const ownsScope=roleJiraLoaded&&!roleJiraIncomplete&&roleJiraProject===activeId&&roleJiraRole==='software-developer'&&!!scopeRoot?.roleScopes?.['software-developer']?.count&&scopeTasks.length===scopeRoot.roleScopes['software-developer'].count&&scopeTasks.every(roleBrReservable)&&(scopeTasks.some(roleBrReady)||developerBrDone||fullReady);
+ const ownsScope=roleJiraLoaded&&!roleJiraIncomplete&&roleJiraProject===activeId&&roleJiraRole==='software-developer'&&!!scopeRoot?.roleScopes?.['software-developer']?.count&&scopeTasks.length===scopeRoot.roleScopes['software-developer'].count&&scopeTasks.every(task=>roleBrReservable({...task,mine:true}))&&(scopeTasks.some(roleBrReady)||developerBrDone||fullReady);
  const partial=developerPartialScope();
  if(partial&&!processing&&!developerBrDone)start.textContent='▶ Start Ready Development';
  start.disabled=!developerBrSelected||developerBrStopping||developerBrAssignmentBusy||developerPartialPending||developerAiBusy||(!processing&&(developerBrServerBusy||!ownsScope));
  const pre=null; // Single stage-aware primary action.
  start.classList.toggle('is-stopping',developerBrStopping);
  start.classList.toggle('is-running',processing&&!developerBrStopping);
- start.title=processing?'Stop the current AI development process':!roleJiraLoaded||roleJiraProject!==activeId?'Refresh Jira tasks to verify Developer ownership.':!ownsScope?'Developer task ownership and mapping must be verified before starting.':(typeof developerBrRecovery!=='undefined'&&developerBrRecovery?.available)?'Resume from the failed criterion using persisted repair history and the currently selected AI model':developerBrDone?'Review required acceptance and delivery evidence':fullReady?'Continue the reviewed source in shared output with BR-driven implementation, tests, build and runtime verification':initialMode&&initialReady?'Run the initial application or begin full development after runtime readiness':'Start initial implementation without tests; delivery stays locked until acceptance tests and verification';
+ start.title=processing?'Stop the current AI development process':!roleJiraLoaded||roleJiraProject!==activeId?'Refresh Jira tasks to verify Developer ownership.':!ownsScope?'Developer task mapping and readiness must be verified before starting.':(typeof developerBrRecovery!=='undefined'&&developerBrRecovery?.available)?'Resume from the failed criterion using persisted repair history and the currently selected AI model':developerBrDone?'Review required acceptance and delivery evidence':fullReady?'Continue the reviewed source in shared output with BR-driven implementation, tests, build and runtime verification':initialMode&&initialReady?'Run the initial application or begin full development after runtime readiness':'Start initial implementation without tests; delivery stays locked until acceptance tests and verification';
  const toolbar=start.closest?.('.developer-br-topbar');
  if(toolbar){
   let reason=toolbar.querySelector('.atgv-developer-action-reason');
   if(!reason){reason=document.createElement('p');reason.id='developerBrActionReason';reason.className='atgv-developer-action-reason';reason.setAttribute('role','status');toolbar.append(reason);}
-  const message=!start.disabled?'':!developerBrSelected?'Select an approved BR to start.':developerBrStopping?'Stopping development…':developerBrAssignmentBusy?'Updating role assignment…':developerBrServerBusy?'Waiting for application runtime…':!roleJiraLoaded||roleJiraProject!==activeId?'Sync Jira to verify Developer ownership.':!ownsScope?'Developer tasks are assigned elsewhere or lack verified mapping.':'Wait for the current operation.';
+  const message=!start.disabled?'':!developerBrSelected?'Select an approved BR to start.':developerBrStopping?'Stopping development…':developerBrAssignmentBusy?'Updating role assignment…':developerBrServerBusy?'Waiting for application runtime…':!roleJiraLoaded||roleJiraProject!==activeId?'Sync Jira to verify Developer ownership.':!ownsScope?'Developer tasks lack verified mapping or readiness.':'Wait for the current operation.';
   if(reason.textContent!==message)reason.textContent=message;
   reason.hidden=!message;
   if(message)start.setAttribute('aria-describedby',reason.id);else if(start.getAttribute('aria-describedby')===reason.id)start.removeAttribute('aria-describedby');
@@ -4826,8 +4826,8 @@ function updateDeveloperBrChangeBadge(br){
  badge.setAttribute('aria-label',label?'Business Requirement status: '+label:'');
 }
 function developerEligibleBRs(register,assigned){
- const ids=new Set((assigned||[]).filter(item=>(item.mine||item.unassigned&&item.completionBlocked===false)&&item.taskRole==='software-developer'&&!item.brRoot&&item.roleMappingVerified!==false).map(item=>item.brId));
- return (register?.brs||[]).filter(br=>ids.has(br.id)&&br.approvedContent&&br.approvedRevision&&((assigned||[]).some(item=>item.brId===br.id&&(item.mine||item.unassigned&&item.completionBlocked===false)&&item.taskRole==='software-developer'&&item.publishedApproval&&item.publishedSnapshotReady&&item.roleMappingVerified)||br.status==='approved'&&!br.needsRefresh&&!br.externalReviewRequired&&!br.roleReviewRequired&&!br.dependencyReviewRequired));
+ const ids=new Set((assigned||[]).filter(item=>(item.completionBlocked===false||uxTicketState(item)==='Completed')&&item.taskRole==='software-developer'&&!item.brRoot&&item.roleMappingVerified!==false).map(item=>item.brId));
+ return (register?.brs||[]).filter(br=>ids.has(br.id)&&br.approvedContent&&br.approvedRevision&&((assigned||[]).some(item=>item.brId===br.id&&(item.completionBlocked===false||uxTicketState(item)==='Completed')&&item.taskRole==='software-developer'&&item.publishedApproval&&item.publishedSnapshotReady&&item.roleMappingVerified)||br.status==='approved'&&!br.needsRefresh&&!br.externalReviewRequired&&!br.roleReviewRequired&&!br.dependencyReviewRequired));
 }
 // Readiness is a project-wide, verified UI/UX task fact, not developer ownership.
 function developerBrUxReady(root,rows,incomplete){
@@ -4929,9 +4929,10 @@ function renderDeveloperDocumentSummary(){
   count.textContent=progress?progress.completed+'/'+progress.total:'—/—';
   count.title=progress?progress.completed+' of '+progress.total+' verified Developer Jira tasks completed; '+(progress.total-progress.completed)+' not completed':'Developer Jira task count unavailable until the complete verified scope is loaded';
   count.setAttribute('aria-label',count.title);line.append(count);
-  if(item.completedBy||item.executingUser){const by=document.createElement('span');by.className='muted';by.textContent=(item.completedBy?'Completed by ':'Running by ')+(item.completedBy||item.executingUser);line.append(by);}
+  if(item.completedBy||item.executingUser){const by=document.createElement('span');by.className='muted';by.textContent=(item.completedBy?'Completed by ':'Running: ')+(item.completedBy||item.executingUser);line.append(by);}
   const displayStatus=item.status==='Error'||item.status==='In Progress'?item.status:progress?.jiraStatus||item.status;
   const state=ATGVCompletedBRHistory.statusElement(document,displayStatus);if(state){state.title='Developer Jira: '+(progress?.jiraStatus||'Not verified')+' · Local development: '+item.status;line.append(state);}
+  if(item.assignmentWarning){const warning=document.createElement('span');warning.className='muted';warning.textContent='Jira assignment pending';warning.title=item.assignmentWarning;line.append(warning);}
   if(item.status==='Completed'&&progress&&progress.jiraStatus!=='Completed'){const note=document.createElement('span');note.className='muted';note.textContent='Local verified';note.title='Local development passed; Jira delivery is not yet completed.';line.append(note);}
   if(item.error){line.title=item.error;if(item.status==='Error'){const error=document.createElement('div');error.style.cssText='font-size:11px;color:var(--vscode-errorForeground,#ef6464);overflow-wrap:anywhere';error.textContent=item.error;panel.append(line,error);continue;}}
   panel.append(line);
@@ -5040,7 +5041,7 @@ $('developerBrSelect').addEventListener('change',()=>{
 });
 function developerRecoveryContext(){
  const br=developerEligibleBRs(roleBrState||brState,roleJiraItems).find(item=>item.id===developerBrSelected);
- const owned=roleJiraLoaded&&roleJiraProject===activeId&&roleJiraRole==='software-developer'&&roleJiraItems.some(item=>item.brRoot&&item.brId===developerBrSelected&&item.roleScopes?.['software-developer']?.count>0&&(item.roleScopes['software-developer'].mine||item.roleScopes['software-developer'].available&&roleJiraItems.filter(row=>row.brId===item.brId&&row.taskRole==='software-developer'&&!row.brRoot&&row.unassigned).every(row=>row.completionBlocked===false&&row.roleMappingVerified===true)));
+ const owned=roleJiraLoaded&&roleJiraProject===activeId&&roleJiraRole==='software-developer'&&roleJiraItems.some(item=>item.brRoot&&item.brId===developerBrSelected&&roleBrAvailable(item,'software-developer',roleJiraItems));
  return {project:activeId,br:developerBrSelected,revision:br?.approvedRevision,eligible:!!br&&!!owned&&selectedRole==='software-developer'&&view==='work'&&!developerBrPreviewOnly&&!developerArtifactDirty};
 }
 function developerRecoveryScope(job){return JSON.stringify([job.project,job.br,job.revision]);}

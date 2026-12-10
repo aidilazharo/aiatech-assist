@@ -7362,7 +7362,11 @@ async function assignedUxBrScope({register,key,issue,self,config,token,claim=fal
  if(mapped.rootKey!==key||!require('../../role-jira-inventory').isBrRootType(issue.fields?.issuetype?.name))throw Error('Select the entire Business Requirement, not an individual UI/UX task.');
  const shared=!!execution||!!record?.designerAccountId;
  if(execution){if(execution.accountId!==self.accountId||execution.brId!==brId||execution.roleId!=='ux-designer')throw Error('Shared design execution identity changed.');await execution.assertHeld();}
- if(record?.designerAccountId&&record.designerAccountId!==self.accountId)throw Error('Only the verified generating designer may review or retract this revision.');
+ if(record?.designerAccountId){
+  if(record.designerAccountId!==self.accountId)throw Error('Only the verified generating designer may review or retract this revision.');
+  const projectId=activeProject.id,role=require('../../my-work-role-prompts').ROLES['ux-designer'],roster=await myWorkPresence.readRoster(config,token,projectKey);
+  if(activeProject?.id!==projectId||!(await getRoleSettings(registry,projectId)).roles.some(r=>r.id==='ux-designer')||!pmJiraAssignment.rosterCandidates(roster.rows,role.name).some(u=>u.accountId===self.accountId))throw Error('Verified UI/UX role membership required.');
+ }
  const scope=claim?await claimBrRoleForRun({projectId:activeProject.id,config,token,register,brId,roleId:'ux-designer',execution}):await ownership.verifyOwner({register,brId,projectKey,accountId:self.accountId,roleId:'ux-designer',requireAssigned:!shared,readIssue:k=>jiraReadIssue(config,token,k)});
  if(!claim&&!shared)await brRoleOwnership.reserve({store:new brRoleOwnership.Store(config,token,projectKey),epic:key,issueId:brRoleOwnership.rootIdentity(issue,projectKey,key),brId,roleId:'ux-designer',accountId:self.accountId,accountName:self.displayName});
  const approved=require('../../developer-design-handoff').scopedInputs(register,brId);
@@ -8136,7 +8140,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
     if(phase==='complete'){
      const assignment=await assignSharedCompleted({execution,entry,config:cfgProject,token:ownershipToken,check});
      if(assignment.preserved)return true;
-     record.completionAssignments={...(record.completionAssignments||{}),[key]:{accountId:execution.accountId,name:execution.accountName,at:new Date().toISOString()}};await save('complete');
+     record.completionAssignments={...(record.completionAssignments||{}),[key]:{accountId:execution.accountId,name:execution.accountName,at:new Date().toISOString()}};if(record.completionAssignmentPending)delete record.completionAssignmentPending[key];await save('complete');
      if(assignment.changed)await dashboard?.webview.postMessage({type:'developerBrJiraStatusChanged',projectId,brId,key});
     }else{
      // The old assignee is not changed by a start or failure. Only update Jira
@@ -8686,7 +8690,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    await launchGeneratedBrServer(run,project,progress,check);
    }
   }
-  if(run.status==='verified'){record.visualRegression=run.visualRegression||{status:'not-applicable',passed:null,checks:[]};if(approvedUiFiles.length){const finalShared=await require('../../developer-final-ui').inspect(run.worktree,approvedDesignHandoff);if(!finalShared.passed||finalShared.skipped)throw Error('Approved shared UI failed final completion inspection: '+finalShared.issues.join('; '));}await capture();record.completedCommit='';record.mockRuntime=!!run.mockRuntime;if(record.isolatedWorkspace){record.isolatedVerified=true;record.status='needs-attention';await save('isolated-verified');await sandbox.recordCompletion(aiRoot(),br,record,'verified-isolated');throw Object.assign(Error('Independent BR passed local verification; shared application integration is still required. Verified isolated source and checkpoint retained.'),{code:'ATGV_BR_INTEGRATION_REQUIRED'});}record.status='complete';await save('complete');await sandbox.recordCompletion(aiRoot(),br,record);for(const key of jiraSync.completedKeys(criteria,approvedJiraKeys)){check();if(!await syncJiraTask(key,'complete'))await syncJiraTask(key,'review');}if(fromInitial||record.codeFiles?.length)await context.workspaceState.update('developer.initial.'+projectId+'.'+brId,undefined);await context.workspaceState.update('developer.previewCheckpoint.'+projectId+'.'+brId,undefined);
+  if(run.status==='verified'){record.visualRegression=run.visualRegression||{status:'not-applicable',passed:null,checks:[]};if(approvedUiFiles.length){const finalShared=await require('../../developer-final-ui').inspect(run.worktree,approvedDesignHandoff);if(!finalShared.passed||finalShared.skipped)throw Error('Approved shared UI failed final completion inspection: '+finalShared.issues.join('; '));}await capture();record.completedCommit='';record.mockRuntime=!!run.mockRuntime;if(record.isolatedWorkspace){record.isolatedVerified=true;record.status='needs-attention';await save('isolated-verified');await sandbox.recordCompletion(aiRoot(),br,record,'verified-isolated');throw Object.assign(Error('Independent BR passed local verification; shared application integration is still required. Verified isolated source and checkpoint retained.'),{code:'ATGV_BR_INTEGRATION_REQUIRED'});}record.status='complete';record.completedBy=execution.accountName;await save('complete');await sandbox.recordCompletion(aiRoot(),br,record);for(const key of jiraSync.completedKeys(criteria,approvedJiraKeys)){check();if(!await syncJiraTask(key,'complete'))await syncJiraTask(key,'review');}if(fromInitial||record.codeFiles?.length)await context.workspaceState.update('developer.initial.'+projectId+'.'+brId,undefined);await context.workspaceState.update('developer.previewCheckpoint.'+projectId+'.'+brId,undefined);
    try{
     const latest=await currentPublishedRoleRegister(projectId);check();
     const requirements=(latest.brs||[]).filter(item=>!['retired','cancelled','canceled','rejected'].includes(String(item.status||'').toLowerCase()));
@@ -8722,7 +8726,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   if(run.worktree){const log=developerGit.localLogs();const relative=path.relative(run.worktree,log.cwd||'');if(log.running&&(relative===''||relative&&!relative.startsWith('..')&&!path.isAbsolute(relative)))await developerGit.stopLocal();}
   await dashboard?.webview.postMessage({type:'developerBrFailed',projectId,brId,stage:run.status,errorCode:String(error.code||''),message:String(error.message||error).slice(0,1250),files:run.files,evidence:run.evidence,worktree:run.worktree,branch:run.branch,serverLogs:error.serverLogs||developerGit.localLogs().logs.slice(-6500),canRetry:attention||run.checksPassed===true&&!['UI_VISUAL_MISMATCH','UI_VISUAL_UNAVAILABLE'].includes(error.code)});
  }finally{if(developerBrRun===run)developerBrRun=null;}
- return {status:run.status==='verified'&&record?.status==='complete'?'complete':run.status,error:run.failureMessage||'',completedBy:record?.status==='complete'?execution.accountName:''};
+ return {status:run.status==='verified'&&record?.status==='complete'?'complete':run.status,error:run.failureMessage||'',completedBy:record?.status==='complete'?execution.accountName:'',assignmentWarning:Object.keys(record?.completionAssignmentPending||{}).join(', ')};
  }finally{await releaseSharedRoleExecution(execution);}
 }
 async function runDeveloperDocument(document){
@@ -8741,7 +8745,7 @@ async function runDeveloperDocument(document){
   const result=await refreshPublishedRoleRegister(projectId,{config,token,items:live,complete:true});check();
   queue.rows=service.sort(service.members(result.register,result.independentRoots,queue.document),result.register,live,order);
   const completed=await require('../../project-development-sandbox').completionEvidence(aiRoot());check();
-  for(const row of queue.rows){const record=await developerTdd.loadRecord(context.globalStorageUri.fsPath,projectId,row.brId);row.status=service.recordStatus(record,row.revision,approval.sha,completed[row.brId]);row.error=row.status==='Error'?String(record.lastError||'').slice(0,500):'';}
+  for(const row of queue.rows){const record=await developerTdd.loadRecord(context.globalStorageUri.fsPath,projectId,row.brId);row.status=service.recordStatus(record,row.revision,approval.sha,completed[row.brId]);row.error=row.status==='Error'?String(record.lastError||'').slice(0,500):'';if(row.status==='Completed'){row.completedBy=record.completedBy||'';row.assignmentWarning=Object.keys(record.completionAssignmentPending||{}).join(', ');}}
   queue.phase='Developing';await update();check();
   queue.phase=await service.execute(queue,{check,update,run:async row=>{
    check();const current=await resolveDeveloperProjectApproval(projectId);
@@ -8762,7 +8766,7 @@ async function developerDocumentStatus(msg){
   const record=await developerTdd.loadRecord(context.globalStorageUri.fsPath,projectId,item.brId);
   let state=service.recordStatus(record,item.revision,approvalSha,completed[item.brId]);
   if(developerBrRun?.projectId===projectId&&developerBrRun.brId===item.brId)state='In Progress';
-  rows.push({brId:item.brId,revision:item.revision,status:state});
+  rows.push({brId:item.brId,revision:item.revision,status:state,completedBy:state==='Completed'?record?.completedBy||'':'',assignmentWarning:state==='Completed'?Object.keys(record?.completionAssignmentPending||{}).join(', '):''});
  }
  if(activeProject?.id!==projectId)return;
  const live=developerDocumentQueue?.projectId===projectId?developerDocumentQueue:null;
@@ -10257,7 +10261,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
            const record=await uxDesignPipeline.read(root,row.key,{includeComparison:false});
            const ref=await uxDesignReferences.readBundle(root,row.key);
            row.status=policy.status(record,row,ref.sha256);
-           if(row.status==='Completed')await require('../../project-predevelopment-output').savePrototype(root,record);
+           if(row.status==='Completed'){row.completedBy=record.designer||'';await require('../../project-predevelopment-output').savePrototype(root,record);}
           }catch(error){check();row.status='Error';row.error=String(error.message||error).slice(0,500);row.verificationError=!row.hash?row.error:'';}
          }
          queue.phase='Designing';await update();check();
@@ -10272,7 +10276,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
            const current=await currentPublishedRoleRegister(projectId,{targetEpic:row.key,accountId:self?.accountId||'',shouldContinue:()=>!queue.stop});check();
            const verified=verifyRow(current,row);
            if(verified.approvedRevision!==row.revision||handoff.scopedInputs(current,row.brId).hash!==row.hash)throw Error('Approved BR changed; refresh the document queue.');
-           await require('../../project-predevelopment-output').savePrototype(root,prior);return {status:'complete'};
+           await require('../../project-predevelopment-output').savePrototype(root,prior);return {status:'complete',completedBy:prior.designer||''};
           }
           if(prior.exists&&prior.status!=='rejected')throw Error('Existing design is stale or incomplete. Review it and Generate New Version individually; existing history preserved.');
           return generateOne({key:row.key,expectedRevision:prior.revision,framework:queue.framework,expectedBRHash:row.hash,expectedBRRevision:row.revision,regenerate:false},queue);
