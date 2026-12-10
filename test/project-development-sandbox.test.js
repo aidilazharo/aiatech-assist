@@ -152,3 +152,28 @@ test('output preparation rejects a junction or symbolic link without touching it
   assert.equal(await fs.readFile(path.join(outside,'keep.txt'),'utf8'),'preserve');
  }finally{await fs.rm(base,{recursive:true,force:true});}
 });
+
+
+test('dirty shared output can remain untouched while a different BR uses an independent verified worktree',async()=>{
+ const base=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'atgv-br-isolation-')));
+ const repo=path.join(base,'repo'),root=path.join(base,'project');
+ const git=(cwd,...args)=>require('node:child_process').execFileSync('git',['-C',cwd,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+ try{
+  await fs.mkdir(repo);await fs.mkdir(root);git(repo,'init','-q');
+  await fs.writeFile(path.join(repo,'app.js'),'approved');
+  git(repo,'add','.');git(repo,'-c','user.name=ATGV Test','-c','user.email=test@example.invalid','commit','-qm','baseline');
+  const approval={root:repo,sha:git(repo,'rev-parse','HEAD'),stackId:'custom'};
+  const shared=await sandbox.prepare(root,repo,approval);
+  await fs.writeFile(path.join(shared.worktree,'app.js'),'unfinished BR-026');
+  const first=await sandbox.isolatedRoot(root,'BR-027',1,approval);
+  const second=await sandbox.isolatedRoot(root,'BR-028',1,approval);
+  const a=await sandbox.prepare(first,repo,approval),b=await sandbox.prepare(second,repo,approval);
+  await fs.writeFile(path.join(a.worktree,'app.js'),'BR-027 only');
+  assert.equal(await fs.readFile(path.join(shared.worktree,'app.js'),'utf8'),'unfinished BR-026');
+  assert.equal(await fs.readFile(path.join(b.worktree,'app.js'),'utf8'),'approved');
+  assert.equal((await sandbox.prepare(first,repo,approval)).worktree,a.worktree);
+  await sandbox.assertOutput(first,a.worktree,repo,approval);
+  await assert.rejects(sandbox.assertOutput(second,a.worktree,repo,approval),/not in the shared project output/);
+  assert.throws(()=>sandbox.isolatedRootPath(root,'../outside',1,approval),/Invalid independent/);
+ }finally{await fs.rm(base,{recursive:true,force:true});}
+});

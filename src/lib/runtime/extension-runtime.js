@@ -7914,7 +7914,12 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  const priorCompleted=await developerTdd.lastCompletedRecord(recoveryBase,projectId,brId,br.approvedRevision);
  const repositoryReference=await committedRoleRepository(projectId,'software-developer');
  if(path.resolve(repositoryReference.root)!==path.resolve(repoRoot))throw Error('Project repository changed before development.');
- let nextBaseSha=(await sandbox.prepare(aiRoot(),repoRoot,approval)).baseSha;
+ const sharedRoot=aiRoot();
+ const independentPath=sandbox.isolatedRootPath(sharedRoot,brId,br.approvedRevision,approval);
+ // A matching saved independent worktree remains pinned for checkpoint resume.
+ // Never use a record's arbitrary path as a workspace root.
+ let workspaceRoot=storedTdd?.worktree&&sandbox.samePath(storedTdd.worktree,sandbox.appPath(independentPath))?await sandbox.isolatedRoot(sharedRoot,brId,br.approvedRevision,approval):sharedRoot;
+ let nextBaseSha=(await sandbox.prepare(workspaceRoot,repoRoot,approval)).baseSha;
  let failedCriterionIndex=require('../../developer-checkpoint-recovery').resumeIndex(storedTdd?.criteria);
  const hasFailedRecord=!!storedTdd&&storedTdd.status!=='complete'&&(failedCriterionIndex>=0||storedTdd.setupComplete===true||storedTdd.preflightCheckpoint===true);
  const resumeRequested=!restartFresh&&hasFailedRecord&&storedTdd?.checkpoint&&storedTdd.approvalSha===approval.sha&&storedTdd.revision===br.approvedRevision&&(!storedTdd.accountId||storedTdd.accountId===ownerSelf?.accountId)&&storedTdd.repositorySource?.sha===repositoryReference.sha&&(storedTdd.baseSha||approval.sha)===nextBaseSha;
@@ -7926,7 +7931,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
  const savedInitial=context.workspaceState.get('developer.initial.'+projectId+'.'+brId);
  const completedInitial=!!(savedInitial?.initial&&!savedInitial.preDevelopment&&savedInitial.status==='untested-preview'&&savedInitial.checkpoint&&savedInitial.projectId===projectId&&savedInitial.brId===brId&&savedInitial.revision===br.approvedRevision&&savedInitial.approvalSha===approval.sha);
  // Restore completed Initial Development even if the webview lost its flags.
- const initialDraft=!resumeRequested&&!restartFresh&&completedInitial?savedInitial:null;
+ const initialDraft=workspaceRoot===sharedRoot&&!resumeRequested&&!restartFresh&&completedInitial?savedInitial:null;
  if(fromInitial&&!resumeRequested&&!restartFresh&&!hasFailedRecord&&(!initialDraft?.initial||initialDraft.status!=='untested-preview'||initialDraft.revision!==br.approvedRevision||initialDraft.approvalSha!==approval.sha||(initialDraft.originalBaseSha||initialDraft.baseSha)!==nextBaseSha||initialDraft.repositorySource?.sha!==repositoryReference.sha))throw Error('Initial development is absent, not runtime-verified or stale. Recreate it for the current BR and repository.');
  if(initialDraft){
   await sandbox.assertOutput(aiRoot(),initialDraft.worktree,repoRoot,approval);
@@ -7953,7 +7958,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   let resuming=false;
   let resumingPreflight=false;
   if(resumeRequested){
-   await sandbox.assertOutput(aiRoot(),storedTdd.worktree,repoRoot,approval);
+   await sandbox.assertOutput(workspaceRoot,storedTdd.worktree,repoRoot,approval);
    // Restore any deferred locked tests left by an interrupted historical
    // harness regression run before validating the saved source checkpoint.
    const interrupted=await require('../../developer-tdd-harness-recovery').restoreInterruptedDeferredTests({worktree:storedTdd.worktree,storageRoot:recoveryBase,projectRoot:aiRoot(),projectId,brId,checkpoint:storedTdd.checkpoint});
@@ -7988,7 +7993,16 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    await progress('repair',`Resuming ${resumingCriterion?.id||(failedCriterionIndex<0?'development planning':'final validation/runtime')} from the verified checkpoint (${record.retryCount} retry). Prior repair errors and passing criteria are retained.`,{branch:run.branch,worktree:run.worktree,cycleIndex:failedCriterionIndex+1,cycleTotal:record.criteria.length,criterionId:resumingCriterion?.id||'',jiraKey:approvedJiraKeys.includes(resumingCriterion?.jiraKey)?resumingCriterion.jiraKey:'',epicJiraKey});
   }else{
    // Keep the reviewed Initial Development or recovery checkpoint pinned.
-   const workspace=initialDraft?await sandbox.prepare(aiRoot(),repoRoot,approval):await sandbox.syncDevelopment(aiRoot(),repoRoot,approval,{owner:cfgProject.get('github.owner'),name:cfgProject.get('github.repo'),token:await getGithubToken(project),check,onProgress:message=>progress('analyze',message),...developmentReconciliationOptions({root:repoRoot,projectId,role:'software-developer',check,signal:abort.signal,onProgress:message=>progress('analyze',message)})});
+   const syncOptions={owner:cfgProject.get('github.owner'),name:cfgProject.get('github.repo'),token:await getGithubToken(project),check,onProgress:message=>progress('analyze',message),...developmentReconciliationOptions({root:repoRoot,projectId,role:'software-developer',check,signal:abort.signal,onProgress:message=>progress('analyze',message)})};
+   let workspace;
+   try{workspace=initialDraft?await sandbox.prepare(workspaceRoot,repoRoot,approval):await sandbox.syncDevelopment(workspaceRoot,repoRoot,approval,syncOptions);}
+   catch(error){
+    if(error?.code!=='ATGV_OUTPUT_DIRTY'||initialDraft||workspaceRoot!==sharedRoot)throw error;
+    check();
+    workspaceRoot=await sandbox.isolatedRoot(sharedRoot,brId,br.approvedRevision,approval);
+    await progress('analyze','Shared output has unfinished changes. Preserving it and preparing a separate BR worktree from verified development source.');
+    workspace=await sandbox.syncDevelopment(workspaceRoot,repoRoot,approval,syncOptions);
+   }
    run.worktree=workspace.worktree;run.branch=workspace.branch;run.baseSha=workspace.baseSha;
    record=developerTdd.newRecord({projectId,brId,revision:br.approvedRevision,branch:run.branch,worktree:run.worktree});
    record.accountId=ownerSelf?.accountId;record.approvalSha=approval.sha;record.repositorySource=roleRepository.identity(repositoryReference);record.baseSha=workspace.baseSha;record.previousCompletedRevision=priorCompleted?.revision||0;record.model=selectedRecoveryModel;
@@ -8005,6 +8019,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
     if(previousFailure||previousCriterion){record.repairHistory.push(developerTdd.safeRepairEvent({runId:storedTdd.runId||'legacy',brId,phase:'legacy',outcome:'failed',criterion:previousCriterion?.id||'',category:'previous-run',message:String(previousFailure?.failureDetails||previousFailure?.logs||storedTdd.notes?.at(-1)||'').slice(-2400),model:storedTdd.model||'unknown'}));}
    }
   }
+  record.isolatedWorkspace=workspaceRoot!==sharedRoot;
   await sandbox.recordCompletion(aiRoot(),br,{approvalSha:approval.sha},'in-progress');
   record.issueLedger=Array.isArray(record.issueLedger)?record.issueLedger:[];
   // Legacy event import may have taken place after the ledger was created.
@@ -8570,7 +8585,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    await launchGeneratedBrServer(run,project,progress,check);
    }
   }
-  if(run.status==='verified'){record.visualRegression=run.visualRegression||{status:'not-applicable',passed:null,checks:[]};if(approvedUiFiles.length){const finalShared=await require('../../developer-final-ui').inspect(run.worktree,approvedDesignHandoff);if(!finalShared.passed||finalShared.skipped)throw Error('Approved shared UI failed final completion inspection: '+finalShared.issues.join('; '));}await capture();record.completedCommit='';record.mockRuntime=!!run.mockRuntime;record.status='complete';await save('complete');await sandbox.recordCompletion(aiRoot(),br,record);if(fromInitial||record.codeFiles?.length)await context.workspaceState.update('developer.initial.'+projectId+'.'+brId,undefined);await context.workspaceState.update('developer.previewCheckpoint.'+projectId+'.'+brId,undefined);
+  if(run.status==='verified'){record.visualRegression=run.visualRegression||{status:'not-applicable',passed:null,checks:[]};if(approvedUiFiles.length){const finalShared=await require('../../developer-final-ui').inspect(run.worktree,approvedDesignHandoff);if(!finalShared.passed||finalShared.skipped)throw Error('Approved shared UI failed final completion inspection: '+finalShared.issues.join('; '));}await capture();record.completedCommit='';record.mockRuntime=!!run.mockRuntime;if(record.isolatedWorkspace){record.isolatedVerified=true;record.status='needs-attention';await save('isolated-verified');await sandbox.recordCompletion(aiRoot(),br,record,'verified-isolated');throw Object.assign(Error('Independent BR passed local verification; shared application integration is still required. Verified isolated source and checkpoint retained.'),{code:'ATGV_BR_INTEGRATION_REQUIRED'});}record.status='complete';await save('complete');await sandbox.recordCompletion(aiRoot(),br,record);if(fromInitial||record.codeFiles?.length)await context.workspaceState.update('developer.initial.'+projectId+'.'+brId,undefined);await context.workspaceState.update('developer.previewCheckpoint.'+projectId+'.'+brId,undefined);
    try{
     const latest=await currentPublishedRoleRegister(projectId);check();
     const requirements=(latest.brs||[]).filter(item=>!['retired','cancelled','canceled','rejected'].includes(String(item.status||'').toLowerCase()));
@@ -8591,7 +8606,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    }}
  }catch(error){
   await runTrace('failure',abort.signal.aborted?'cancelled':'failed',workflowError(error));
-  const attention=!abort.signal.aborted&&['TDD_REPAIR_BLOCKED','ATGV_BASELINE_FAILED','ATGV_CHECKPOINT_CHANGED','ATGV_AI_PROVIDER_REQUEST','ATGV_AI_LOCAL_BUDGET','ATGV_FINAL_REGRESSION_FAILED'].includes(error?.code);
+  const attention=!abort.signal.aborted&&['TDD_REPAIR_BLOCKED','ATGV_BASELINE_FAILED','ATGV_CHECKPOINT_CHANGED','ATGV_AI_PROVIDER_REQUEST','ATGV_AI_LOCAL_BUDGET','ATGV_FINAL_REGRESSION_FAILED','ATGV_BR_INTEGRATION_REQUIRED'].includes(error?.code);
   run.status=abort.signal.aborted?'stopped':attention?'needs-attention':'failed';run.failureMessage=String(error.message||error).slice(0,2200);run.updatedAt=new Date().toISOString();developerBrLast={...run,abort:null};
   if(record){
    if(run.visualRegression)record.visualRegression=run.visualRegression;

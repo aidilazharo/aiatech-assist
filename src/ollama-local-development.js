@@ -3,6 +3,7 @@
 // Character counts are conservative engineering limits, not tokenizer measurements.
 const INPUT_LIMIT=8000, PROMPT_LIMIT=6000, CONTEXT=4096, OUTPUT=1536;
 const PATCH_SCHEMA={name:'atgv_local_patch',schema:{type:'object',additionalProperties:false,required:['path','edits'],properties:{path:{type:'string'},edits:{type:'array',items:{type:'object',additionalProperties:false,required:['before','after'],properties:{before:{type:'string'},after:{type:'string'}}}}}}};
+const RANGE_SCHEMA={name:'atgv_local_range_patch',schema:{type:'object',additionalProperties:false,required:['path','edits'],properties:{path:{type:'string'},edits:{type:'array',items:{type:'object',additionalProperties:false,required:['excerpt','first','last','after'],properties:{excerpt:{type:'integer'},first:{type:'integer'},last:{type:'integer'},after:{type:'string'}}}}}}};
 function budgetError(message){return Object.assign(Error(message),{code:'ATGV_AI_LOCAL_BUDGET'});}
 function assertBudget(messages,schema){
  const count=(messages||[]).reduce((n,m)=>n+String(m.content||'').length,0)+JSON.stringify(schema||'').length;
@@ -48,7 +49,7 @@ function failureExcerpt(value,max=1000){
  return core.slice(0,max);
 }
 function outputLimit(schema){
- return schema?.name==='atgv_source_plan'?512:schema?.name===PATCH_SCHEMA.name?1024:OUTPUT;
+ return schema?.name==='atgv_source_plan'?512:[PATCH_SCHEMA.name,RANGE_SCHEMA.name].includes(schema?.name)?1024:OUTPUT;
 }
 function excerptSource(content,criterion,limit){
  const s=String(content||'').replace(/\r\n/g,'\n');
@@ -84,6 +85,32 @@ function applyPatch(original,value,expectedPath,excerpts){
  // than normalizing unrelated bytes.
  if(crlf&&/\r\n/.test(original)&&/\n/.test(original.replace(/\r\n/g,'')))throw Error('Mixed line endings require a reviewed source edit.');
  return crlf?content.replace(/\n/g,'\r\n'):content;
+}
+// A numbered excerpt is selected by index; the host supplies the exact anchor.
+ // The model cannot address unseen lines or bypass uniqueness/overlap checks.
+function applyRangePatch(original,value,expectedPath,excerpts){
+ if(value?.path!==expectedPath||!Array.isArray(value.edits)||!value.edits.length||value.edits.length>6)throw Error('Invalid numbered patch for '+expectedPath);
+ const used=new Set();
+ const edits=value.edits.map(edit=>{
+  if(!Number.isInteger(edit?.excerpt)||edit.excerpt<1||edit.excerpt>excerpts.length||used.has(edit.excerpt))throw Error('Numbered patch must select a unique displayed excerpt.');
+  used.add(edit.excerpt);
+  const before=excerpts[edit.excerpt-1],lines=before.split('\n');
+  if(!Number.isInteger(edit.first)||!Number.isInteger(edit.last)||edit.first<1||edit.last<edit.first||edit.last>lines.length||typeof edit.after!=='string'||edit.after.length>6000)throw Error('Numbered patch range is outside displayed source.');
+  const after=[...lines.slice(0,edit.first-1),...edit.after.replace(/\r\n/g,'\n').split('\n'),...lines.slice(edit.last)].join('\n');
+  return {before,after};
+ });
+ return applyPatch(original,{path:expectedPath,edits},expectedPath,excerpts);
+}
+function numberedExcerpts(content,criterion,budget){
+ const candidates=excerptSource(content,criterion,Math.min(2800,Math.max(0,budget-300)));
+ const excerpts=[],sections=[];let remaining=budget;
+ for(const part of candidates){
+  if(!part.trim()||part.length>3000)continue;
+  const section='SOURCE EXCERPT '+(excerpts.length+1)+' (line numbers local to excerpt):\n'+part.split('\n').map((line,i)=>(i+1)+': '+line).join('\n');
+  if(section.length+1>remaining)continue;
+  excerpts.push(part);sections.push(section);remaining-=section.length+1;
+ }
+ return {excerpts,sections};
 }
 function validPlan(plan,guard,repair=false){
  if(typeof plan?.summary!=='string'||!Array.isArray(plan.paths)||plan.paths.length>8||plan.paths.some(p=>typeof p!=='string')||(repair&&!plan.paths.length))throw Error('Local file plan must contain '+(repair?'1':'0')+'–8 exact application paths.');
@@ -151,8 +178,28 @@ async function generate({args,request,readOriginal,guard,requirements,rankFiles,
    const sections=excerpts.map(s=>'SOURCE EXCERPT (exact text):\n'+s);
    const prompt=fit(instruction+'\n'+sections.join('\n'),related);
    await onProgress('Generating patch '+(index+1)+'/'+state.plan.paths.length+' · '+path+' · '+prompt.length+' chars');check();
-   const patch=parse(await request(prompt,PATCH_SCHEMA,9000));check();
-   result={path,content:applyPatch(current,patch,path,excerpts)};
+   const raw=await request(prompt,PATCH_SCHEMA,9000);check();
+   try{result={path,content:applyPatch(current,parse(raw),path,excerpts)};}
+   catch(anchorError){
+    check();
+    const rangeInstruction=fileBase+'\nExact anchor rejected. Return JSON {path,edits:[{excerpt,first,last,after}]} using 1-based numbered excerpts and inclusive line ranges. after is replacement text only, without line numbers. At most one range per excerpt. Preserve all unrelated source and authorization.';
+    const numbered=numberedExcerpts(current,args.criterion,PROMPT_LIMIT-rangeInstruction.length-2);
+    try{
+     if(!numbered.excerpts.length)throw budgetError('No numbered source excerpt fits the patch budget.');
+     const rangePrompt=fit(rangeInstruction+'\n'+numbered.sections.join('\n'),related);
+     await onProgress('Exact patch rejected; trying numbered source-range repair · '+path+' · '+rangePrompt.length+' chars');
+     check();
+     const rangeRaw=await request(rangePrompt,RANGE_SCHEMA,9000);check();
+     result={path,content:applyRangePatch(current,parse(rangeRaw),path,numbered.excerpts)};
+    }catch(rangeError){
+     check();
+     // Keep prior tested candidate overlay, but discard the rejected plan and
+     // any unverified staged changes so the next repair replans from source.
+     state.plan=null;state.files=[];state.stage='planning';
+     state.feedback=failureExcerpt(String(anchorError.message)+'; numbered repair: '+String(rangeError.message),1500);
+     await persist();throw rangeError;
+    }
+   }
   }
   check();guard(JSON.stringify({summary:state.plan.summary,files:[result]}),{kind:'code'});
   state.files.push({...result,base:cache?.digest(baseline)});
@@ -220,4 +267,4 @@ async function streamChat(url,{data,signal,timeoutMs,maxChars,onProgress=async()
  }catch(error){if(controller.signal.aborted&&!signal?.aborted)throw controller.signal.reason||error;throw error;}
  finally{clearTimeout(timer);clearInterval(watchdog);signal?.removeEventListener('abort',cancel);if(reader)try{await reader.cancel();}catch{}controller.abort();}
 }
-module.exports={INPUT_LIMIT,PROMPT_LIMIT,CONTEXT,OUTPUT,PATCH_SCHEMA,assertBudget,budgetError,fit,generate,markRepair,applyPatch,excerptSource,outputLimit,failureExcerpt,networkCode,streamChat};
+module.exports={INPUT_LIMIT,PROMPT_LIMIT,CONTEXT,OUTPUT,PATCH_SCHEMA,RANGE_SCHEMA,applyRangePatch,assertBudget,budgetError,fit,generate,markRepair,applyPatch,excerptSource,outputLimit,failureExcerpt,networkCode,streamChat};

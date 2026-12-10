@@ -311,3 +311,20 @@ test('incomplete cached candidate is never returned as a complete manifest',asyn
  }});
  assert.equal(calls,3);assert.equal(JSON.parse(raw).files.length,2);
 });
+
+
+test('numbered local patches recover rejected anchors without modifying unseen or duplicate source',async()=>{
+ const engine=require('../src/ollama-local-development'),source='const a=1;\nconst b=2;\n';
+ assert.equal(engine.applyRangePatch(source,{path:'a.ts',edits:[{excerpt:1,first:2,last:2,after:'const b=3;'}]},'a.ts',[source]),'const a=1;\nconst b=3;\n');
+ assert.throws(()=>engine.applyRangePatch(source,{path:'a.ts',edits:[{excerpt:1,first:4,last:4,after:'x'}]},'a.ts',[source]),/outside displayed/);
+ assert.throws(()=>engine.applyRangePatch('same\nsame',{path:'a.ts',edits:[{excerpt:1,first:1,last:1,after:'x'}]},'a.ts',['same']),/ambiguous/);
+ const calls=[];
+ const raw=await engine.generate({args:{brId:'BR-001',criterion:{id:'AC-02',description:'Store product'},source:{files:['a.ts'],previews:[{path:'a.ts',content:source}]}},requirements:()=>'',rankFiles:n=>n.map(name=>({name,test:false})),isTestPath:()=>false,planSchema:{name:'plan'},manifestSchema:{name:'manifest'},guard:raw=>JSON.parse(raw),readOriginal:async()=>source,request:async(prompt,schema)=>{
+  calls.push(schema.name);assert.ok(prompt.length<=engine.PROMPT_LIMIT);
+  if(schema.name==='plan')return JSON.stringify({summary:'Implement product',paths:['a.ts']});
+  if(schema.name===engine.PATCH_SCHEMA.name)return JSON.stringify({path:'a.ts',edits:[{before:'not in source',after:'x'}]});
+  return JSON.stringify({path:'a.ts',edits:[{excerpt:1,first:2,last:2,after:'const b=3;'}]});
+ }});
+ assert.deepEqual(calls,['plan',engine.PATCH_SCHEMA.name,engine.RANGE_SCHEMA.name]);
+ assert.equal(JSON.parse(raw).files[0].content,'const a=1;\nconst b=3;\n');
+});

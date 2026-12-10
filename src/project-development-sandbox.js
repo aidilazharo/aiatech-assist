@@ -294,6 +294,19 @@ async function auditApplication({launch,stop,repair,check=()=>{},onProgress=asyn
   }
  }
 }
+// Deterministic, private BR workspace. Never move or overwrite legacy output.
+function isolatedRootPath(root,brId,revision,approval){
+ if(!/^BR-\d{1,6}$/.test(String(brId))||!/^\d{1,20}$/.test(String(revision))||!/^[a-f0-9]{40}$/.test(String(approval?.sha)))throw Error('Invalid independent BR workspace identity.');
+ return path.resolve(root,'artifacts','private','br-development',brId,'revision-'+revision+'-'+approval.sha);
+}
+async function isolatedRoot(root,brId,revision,approval){
+ await ensure(root);root=await fs.realpath(root);
+ const scope=isolatedRootPath(root,brId,revision,approval);
+ const sentinel=path.join(scope,'.atgv-scope-check');
+ await checkPath(root,sentinel);await fs.mkdir(scope,{recursive:true,mode:0o700});await checkPath(root,sentinel);
+ if(!samePath(await fs.realpath(scope),scope))throw Error('Independent BR workspace resolves outside its expected path.');
+ return scope;
+}
 async function assertOutput(root,worktree,repository,approval){
  if(!samePath(path.resolve(worktree),appPath(root))&&!samePath(path.resolve(worktree),appPath(await fs.realpath(root))))throw Error('Saved development is not in the shared project output. Start a fresh run or recover old source manually.');
  return prepare(root,repository,approval);
@@ -389,4 +402,4 @@ async function releaseIfComplete({root,repository,approval,requirements,owner,na
   return state;
  }catch(error){await write(root,file,{...state,status:'failed-or-reconcile',error:String(error.message||error).slice(0,1000)}).catch(()=>{});throw error;}
 }
-module.exports={appPath,samePath,prepare,syncDevelopment,reconcileDevelopment,rebuildPrototype,copyStackRuntime,recoverMissingStackFiles,auditApplication,assertOutput,releaseSource,recordCompletion,completionEvidence,releaseIfComplete};
+module.exports={appPath,samePath,isolatedRootPath,isolatedRoot,prepare,syncDevelopment,reconcileDevelopment,rebuildPrototype,copyStackRuntime,recoverMissingStackFiles,auditApplication,assertOutput,releaseSource,recordCompletion,completionEvidence,releaseIfComplete};
