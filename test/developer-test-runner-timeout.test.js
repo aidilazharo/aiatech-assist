@@ -87,3 +87,20 @@ test('baseline retries only a single explicit Vitest test timeout, never ordinar
  }},['run','test','--','--maxWorkers=1']);
  assert.equal(result.passed,true);assert.equal(result.attemptCount,2);assert.match(result.priorOutput,/Test timed out/);
 });
+
+test('large ReactTS baseline has a bounded 30 minute budget with explicit environment overrides',()=>{
+ assert.equal(runner.timeoutFor('test','plan',{}, {largeFrontend:true}),1800000);
+ assert.equal(runner.timeoutFor('test','baseline',{ATGV_BASELINE_TIMEOUT_MINUTES:'20'}, {largeFrontend:true}),1200000);
+ assert.equal(runner.timeoutFor('test','red',{}, {largeFrontend:true}),600000);
+ assert.equal(runner.timeoutFor('test','plan',{}, {largeFrontend:false}),900000);
+});
+test('runner activity reports completed test files without exposing raw output',async()=>{
+ let now=0;
+ const result=await runner.runCommand('test-bin',[],{env:{},phase:'plan',clock:()=>now,runner:async(_bin,_args,opts)=>{
+  opts.onOutput({bytes:20,text:' ✓ src/foo.test.tsx (2 tests)\n'});
+  now=5000;
+  opts.onOutput({bytes:30,text:' ✓ src/bar.test.ts (3 tests)\n'});
+  now=9000;throw Object.assign(Error('timeout'),{code:'ETIMEDOUT'});
+ }});
+ assert.equal(result.passed,false);assert.equal(result.runnerActivity.reportedFiles,2);assert.equal(result.runnerActivity.lastReportedFile,'src/bar.test.ts');assert.equal(result.runnerActivity.lastOutputAgeMs,4000);
+});

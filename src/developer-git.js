@@ -368,7 +368,7 @@ async function executeLocal(root, { relative = '', operation = 'test', phase = '
     const cwd = path.join(info.repo.root, target.relative);
     const cmd = approvedCommand(target, operation);
     const at = new Date().toISOString(), head = info.repo.sha;
-    let retryArgs=null, reportDir='', reportFile='';
+    let retryArgs=null, reportDir='', reportFile='',largeFrontend=false,runEnv=process.env;
     const focused=require('./developer-focused-test');
     if(focusedTest&&(operation!=='test'||target.kind!=='npm'))throw Error('Unsupported focused test runner.');
     if(operation==='test'&&target.kind==='npm'){
@@ -383,6 +383,9 @@ async function executeLocal(root, { relative = '', operation = 'test', phase = '
       reportFile=path.join(reportDir,'results.json');
       cmd.args=[...cmd.args,...focused.focusArgs(focusedTest,reportFile)];
      }else if(/^vitest\s+run$/.test(String(manifest.scripts?.test||'').trim())){
+      // CI output makes test-file completion visible without changing tests.
+      runEnv={...process.env,CI:'true',FORCE_COLOR:'0'};
+      largeFrontend=path.basename(cwd).toLowerCase()==='reactts_frontend';
       // The shared ReactTS frontend has a large jsdom suite; avoid Windows
       // worker oversubscription on the first run, without skipping any tests.
       if(process.platform==='win32'&&path.basename(cwd).toLowerCase()==='reactts_frontend'){
@@ -393,7 +396,7 @@ async function executeLocal(root, { relative = '', operation = 'test', phase = '
     }
     let result, focusedExecution;
     try{
-     result=await projectCommand.runWithRetry(cmd.bin,cmd.args,{cwd,operation,phase,onProgress,checkStopped},retryArgs);
+     result=await projectCommand.runWithRetry(cmd.bin,cmd.args,{cwd,operation,phase,onProgress,checkStopped,largeFrontend,env:runEnv},retryArgs);
      if(reportFile){
       const raw=await fs.stat(reportFile).then(stat=>stat.isFile()&&stat.size<=16*1024*1024?fs.readFile(reportFile,'utf8'):'').catch(()=> '');
       focusedExecution=focused.inspectReport(raw,cwd,focusedTest,result);
@@ -401,7 +404,8 @@ async function executeLocal(root, { relative = '', operation = 'test', phase = '
     }finally{if(reportDir)await fs.rm(reportDir,{recursive:true,force:true});}
     const {stdout,stderr,error,passed,exitCode,signal,failureCode,durationMs,timeoutMs}=result;
     const command=diagnostic.commandLine(cmd.bin,result.attemptCount===2?retryArgs:cmd.args);
-    const metadata='Failure classification: '+(failureCode||'none')+'\nDuration: '+durationMs+' ms\nTimeout: '+timeoutMs+' ms\nAttempts: '+result.attemptCount+'\n'+(result.attemptCount===2?'Previous failure: '+result.priorFailureCode+'; total duration: '+result.totalDurationMs+' ms\n':'');
+    const activity=result.runnerActivity||{};
+    const metadata='Runner output bytes: '+(activity.outputBytes||0)+'\nLast output age: '+(activity.lastOutputAgeMs===null?'no output':String(activity.lastOutputAgeMs||0)+' ms')+'\nTest files reported: '+(activity.reportedFiles||0)+'\nLast reported test file: '+(activity.lastReportedFile||'not reported')+'\nFailure classification: '+(failureCode||'none')+'\nDuration: '+durationMs+' ms\nTimeout: '+timeoutMs+' ms\nAttempts: '+result.attemptCount+'\n'+(result.attemptCount===2?'Previous failure: '+result.priorFailureCode+'; total duration: '+result.totalDurationMs+' ms\n':'');
     const details=metadata+diagnostic.capture({stage:operation,bin:cmd.bin,args:result.attemptCount===2?retryArgs:cmd.args,cwd,stdout,stderr,exitCode:exitCode??undefined,signal:signal||'',error});
     await onDiagnostic(result.attemptCount===2?'=== Prior resource-related attempt ===\n'+result.priorOutput+'\n'+details:details);
     return {passed,operation,head,at,focusedExecution,probeFound:probeMarker?(!passed&&[stdout,stderr,error?.message].some(value=>String(value||'').includes(probeMarker))):undefined,logs:(String(stdout||'')+'\n'+String(stderr||'')+(error?'\n'+error.message:'')+'\n'+metadata).slice(passed?-20000:-96000),diagnosticLogs:result.attemptCount===2?'=== Prior resource-related attempt ===\n'+result.priorOutput+'\n'+details:details,relative,command,cwd,exitCode,signal,failureCode,durationMs,timeoutMs,attemptCount:result.attemptCount,priorFailureCode:result.priorFailureCode,totalDurationMs:result.totalDurationMs};

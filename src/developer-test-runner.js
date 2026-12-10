@@ -14,7 +14,7 @@ function stopTree(child,platform=process.platform){
  try{process.kill(-child.pid,'SIGKILL');}catch{try{child.kill('SIGKILL');}catch{}}
  return Promise.resolve();
 }
-function execute(bin,args,{cwd,timeout,maxBuffer,env,checkStopped=()=>{}}){
+function execute(bin,args,{cwd,timeout,maxBuffer,env,checkStopped=()=>{},onOutput=()=>{}}){
  return new Promise((resolve,reject)=>{
   try{checkStopped();}catch(error){reject(Object.assign(Error('Project command cancelled'),{code:'ATGV_PROCESS_CANCELLED'}));return;}
   const child=spawn(bin,args,{cwd,env,windowsHide:true,shell:false,detached:process.platform!=='win32',stdio:['ignore','pipe','pipe']});
@@ -27,6 +27,7 @@ function execute(bin,args,{cwd,timeout,maxBuffer,env,checkStopped=()=>{}}){
    bytes+=chunk.length;
    if(bytes>maxBuffer){stop('ERR_CHILD_PROCESS_STDIO_MAXBUFFER');return;}
    if(stream==='stdout')stdout+=chunk.toString('utf8');else stderr+=chunk.toString('utf8');
+   onOutput({bytes:chunk.length,stream,text:chunk.toString('utf8')});
   };
   child.stdout.on('data',chunk=>append('stdout',chunk));
   child.stderr.on('data',chunk=>append('stderr',chunk));
@@ -45,11 +46,12 @@ function execute(bin,args,{cwd,timeout,maxBuffer,env,checkStopped=()=>{}}){
  });
 }
 const DEFAULTS={plan:15,baseline:15,red:10,green:15,code:15,repair:15,refactor:15,regression:30,tests:30,test:15,build:15};
-function timeoutFor(operation,phase='',env=process.env){
+function timeoutFor(operation,phase='',env=process.env,{largeFrontend=false}={}){
  const key=operation==='build'?'build':Object.hasOwn(DEFAULTS,String(phase).toLowerCase())&&String(phase).toLowerCase()!=='build'?String(phase).toLowerCase():'test';
  const value=String(env['ATGV_'+key.toUpperCase()+'_TIMEOUT_MINUTES']||'').trim();
  const minutes=/^\d+$/.test(value)?Number(value):0;
- return (minutes>=1&&minutes<=120?minutes:DEFAULTS[key])*60000;
+ const fallback=largeFrontend&&operation==='test'&&['plan','baseline'].includes(key)?30:DEFAULTS[key];
+ return (minutes>=1&&minutes<=120?minutes:fallback)*60000;
 }
 function classifyFailure(error,elapsedMs,timeoutMs){
  if(error?.code==='ATGV_PROCESS_CANCELLED')return 'PROCESS_CANCELLED';
@@ -61,17 +63,20 @@ function classifyFailure(error,elapsedMs,timeoutMs){
 }
 // execFile keeps the existing no-shell invocation. Report progress without
 // forwarding raw test output or credentials to the webview.
-async function runCommand(bin,args,{cwd,operation='test',phase='',onProgress=async()=>{},checkStopped=()=>{},env=process.env,runner=execute,clock=Date.now}={}){
- const timeoutMs=timeoutFor(operation,phase,env),start=clock();
- const notify=()=>Promise.resolve().then(()=>onProgress('Still running '+operation+' ('+Math.floor((clock()-start)/1000)+'s elapsed; limit '+Math.round(timeoutMs/60000)+' min)…')).catch(()=>{});
+async function runCommand(bin,args,{cwd,operation='test',phase='',onProgress=async()=>{},checkStopped=()=>{},env=process.env,runner=execute,clock=Date.now,largeFrontend=false}={}){
+ const timeoutMs=timeoutFor(operation,phase,env,{largeFrontend}),start=clock();
+ let lastOutput=null,outputBytes=0,tail='',lastFile='',completedFiles=new Set();
+ const onOutput=event=>{lastOutput=clock();outputBytes+=event.bytes;const lines=(tail+String(event.text||'')).split(/\r?\n/);tail=lines.pop().slice(-2048);for(const raw of lines){const line=raw.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g,'');const match=line.match(/^\s*(?:✓|✔|×|✗|PASS|FAIL)\s+((?:[\w@.-]+\/)*[\w@.-]+\.(?:test|spec)\.[cm]?[jt]sx?)(?=\s|$)/);if(match){lastFile=match[1].slice(0,200);completedFiles.add(lastFile);}}};
+ const snapshot=()=>({outputBytes,lastOutputAgeMs:lastOutput===null?null:Math.max(0,clock()-lastOutput),reportedFiles:completedFiles.size,lastReportedFile:lastFile});
+ const notify=()=>Promise.resolve().then(()=>{const d=snapshot();return onProgress('Still running '+operation+' ('+Math.floor((clock()-start)/1000)+'s elapsed; limit '+Math.round(timeoutMs/60000)+' min) · '+(d.lastOutputAgeMs===null?'no runner output yet':'last output '+Math.floor(d.lastOutputAgeMs/1000)+'s ago')+(d.reportedFiles?' · '+d.reportedFiles+' test files reported · last: '+d.lastReportedFile:'')+'…');}).catch(()=>{});
  const heartbeat=setInterval(notify,30000);
  heartbeat.unref?.();
  try{
-  const {stdout,stderr}=await runner(bin,args,{cwd,timeout:timeoutMs,maxBuffer:16*1024*1024,windowsHide:true,shell:false,env,checkStopped});
-  return {passed:true,stdout,stderr,exitCode:0,signal:null,failureCode:'',durationMs:Math.max(0,clock()-start),timeoutMs};
+  const {stdout,stderr}=await runner(bin,args,{cwd,timeout:timeoutMs,maxBuffer:16*1024*1024,windowsHide:true,shell:false,env,checkStopped,onOutput});
+  return {passed:true,stdout,stderr,exitCode:0,signal:null,failureCode:'',durationMs:Math.max(0,clock()-start),timeoutMs,runnerActivity:snapshot()};
  }catch(error){
   const durationMs=Math.max(0,clock()-start),failureCode=classifyFailure(error,durationMs,timeoutMs);
-  return {passed:false,stdout:error.stdout||'',stderr:error.stderr||'',exitCode:typeof error.code==='number'?error.code:null,signal:error.signal||null,failureCode,durationMs,timeoutMs,error};
+  return {passed:false,stdout:error.stdout||'',stderr:error.stderr||'',exitCode:typeof error.code==='number'?error.code:null,signal:error.signal||null,failureCode,durationMs,timeoutMs,error,runnerActivity:snapshot()};
  }finally{clearInterval(heartbeat);}
 }
 // Retry only a recognized Vitest command on a resource-related failure.
