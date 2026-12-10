@@ -49,3 +49,14 @@ test('document preview selects an individual completed BR instead of regeneratin
  assert.match(ui,/preview\.addEventListener\('click',\(\)=>openUxDocumentDesign\(r\.key\)\)/);
  assert.match(ui,/if\(members\.length&&members\.length===previews\.length\)\{openUxDocumentDesign\(previews\[0\]\.value\);return;\}/);
 });
+
+const uxJira=require('../src/ux-jira-status-sync');
+test('UX Jira review cannot close a task and ambiguous transitions are rejected',()=>{
+ const review={id:'1',to:'In Review',statusCategory:'indeterminate'},done={id:'2',to:'Done',statusCategory:'done'};
+ assert.equal(uxJira.choose([review,done],'review'),review);assert.equal(uxJira.choose([done],'review'),null);
+ assert.equal(uxJira.choose([review,done],'approved'),done);assert.equal(uxJira.choose([done,{...done,id:'3'}],'approved'),null);
+});
+test('UX Jira sync refuses a BR root or mismatched owner',async()=>{
+ const opts={entry:{key:'TC-2',roleId:'ux-designer'},rootKey:'TC-2',phase:'review',projectKey:'TC',accountId:'designer',validate:()=>true,read:async()=>({key:'TC-2',fields:{project:{key:'TC'},status:{name:'Open'},assignee:{accountId:'other'}}})};
+ await assert.rejects(uxJira.sync(opts),/Verified UI\/UX task/);await assert.rejects(uxJira.sync({...opts,rootKey:'TC-1'}),/not assigned/);
+});

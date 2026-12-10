@@ -3525,6 +3525,27 @@ const uxReadyForPreview=()=>!!uxPipeline?.exists&&['review','approved'].includes
 function setUxStatus(message){const status=$('uxDesignStatus');status.textContent=String(message||'');status.classList.toggle('hidden',!status.textContent);}
 function renderUxProgress(){
  const root=$('uxProgressSteps');root.replaceChildren();
+ if(uxDocumentSelected){
+  const options=Array.from($('uxSelectedTicket').options).filter(o=>o.dataset.documentName===uxDocumentSelected&&!o.dataset.documentSelection);
+  const matching=uxDocumentState?.projectId===activeId&&uxDocumentState.document===uxDocumentSelected;
+  const saved=new Map(matching?(uxDocumentState.rows||[]).map(r=>[r.key,r]):[]);
+  const rows=options.map(o=>({...saved.get(o.value),...uxDocumentStatusMap.get(o.value),key:o.value,brId:o.dataset.brId,status:uxDocumentRunning()&&saved.has(o.value)?saved.get(o.value).status:o.dataset.state}));
+  const current=rows.find(r=>matching&&r.brId===uxDocumentState.current),row=current||rows.find(r=>r.status==='Completed')||rows[0];
+  const count=rows.filter(r=>r.status==='Completed').length,finished=row?.status==='Completed';
+  const stage=finished?6:current&&!current.waiting?Math.max(Number(current.designStage)||1,uxSelectedKey===current.key?uxPipelineStage:0):0;
+  UX_STAGES.forEach((name,i)=>{
+   const step=document.createElement('div');step.className='ux-workflow-step';step.setAttribute('role','listitem');
+   const skipped=i===0&&finished&&!row.referenceUsed,review=finished&&i===5&&row.designReviewStatus!=='approved';
+   const complete=!skipped&&!review&&(finished||i<stage-1),running=!finished&&stage>0&&i===Math.max(1,stage-1);
+   step.classList.toggle('complete',complete);step.classList.toggle('running',running);step.classList.toggle('current',running);step.classList.toggle('skipped',skipped);step.classList.toggle('review',review);
+   const circle=document.createElement('span');circle.className='ux-workflow-number';circle.textContent=complete?'✓':String(i+1);
+   const label=document.createElement('span');label.className='ux-workflow-label';label.textContent=name;
+   const indicator=document.createElement('small');indicator.className='ux-workflow-state';indicator.textContent=skipped?'Skipped':review?'Awaiting approval':complete?'Completed':running?'Running…':i===0?'Optional':'Pending';
+   step.setAttribute('aria-label',name+': '+indicator.textContent);if(running)step.setAttribute('aria-current','step');step.append(circle,label,indicator);root.append(step);
+  });
+  const summary=$('uxProgressSummary');if(summary)summary.textContent=count+'/'+rows.length+' designs completed'+(current?' · '+current.brId+' · '+(current.waiting||'Step '+stage+' of 6'):uxDocumentRunning()?' · Preparing document':count&&count===rows.length?' · Review generated designs':' · Ready');
+  const bar=document.createElement('progress');bar.max=Math.max(1,rows.length*6);bar.value=Math.min(bar.max,count*6+(current&&!finished?Math.max(0,stage-1):0));bar.style.cssText='width:100%;height:6px;grid-column:1/-1;accent-color:var(--vscode-progressBar-background,#1976d2)';bar.setAttribute('aria-label','Document design generation progress');root.append(bar);return;
+ }
  const waiting=uxDocumentRunning()?uxDocumentState.rows?.find(row=>row.brId===uxDocumentState.current)?.waiting:'';
  const preparing=!waiting&&uxPipelineBusy&&uxPipelineStage===1;
  UX_STAGES.forEach((label,index)=>{
@@ -4075,6 +4096,10 @@ function renderUxDocumentSummary(){
  const complete=rows.filter(r=>r.status==='Completed').length;
  const title=document.createElement('div');title.style.cssText='font-weight:bold;margin-bottom:6px';title.textContent=uxDocumentSelected+' · '+complete+'/'+rows.length+' designs completed'+(matching&&uxDocumentState.phase?' · '+uxDocumentState.phase:'');panel.append(title);
  const note=document.createElement('div');note.className='muted';note.style.marginBottom='6px';note.textContent='Completed means design generated and saved. Designer approval remains separate.';panel.append(note);
+ if(complete===rows.length&&rows.length&&!uxDocumentRunning()){
+  const sync=document.createElement('button');sync.type='button';sync.className='secondary';sync.textContent='Sync Jira';sync.disabled=uxPipelineBusy||!uxFramework;
+  sync.addEventListener('click',()=>{if(uxDocumentRunning()||uxPipelineBusy||!uxFramework)return;uxDocumentState={projectId:activeId,document:uxDocumentSelected,framework:uxFramework,rows:[],current:'',running:true,phase:'Reconciling Jira'};renderUxActions();send('uxDocumentRun',{document:uxDocumentSelected,framework:uxFramework,reconcileOnly:true});});panel.append(sync);
+ }
  for(const [i,r] of rows.entries()){
   const line=document.createElement('div');line.style.cssText='display:flex;align-items:center;gap:8px;padding:4px 0';
   const label=document.createElement('span');label.textContent=(i+1)+'. '+(String(r.title||'').startsWith(r.brId)?r.title:r.brId+' · '+r.title)+(r.priority?' · '+r.priority:'');label.style.overflowWrap='anywhere';label.style.minWidth='0';line.append(label);
@@ -4082,6 +4107,7 @@ function renderUxDocumentSummary(){
   if(r.completedBy||r.executingUser){const by=document.createElement('span');by.className='muted';by.textContent=(r.completedBy?'Completed by ':'Running: ')+(r.completedBy||r.executingUser);line.append(by);}
   const state=ATGVCompletedBRHistory.statusElement(document,r.status);if(state)line.append(state);
   if(r.assignmentWarning){const warning=document.createElement('span');warning.className='muted';warning.textContent='Jira assignment pending';warning.title=r.assignmentWarning;line.append(warning);}
+  if(r.jiraSyncWarning){const warning=document.createElement('span');warning.className='muted';warning.textContent='Jira sync pending';warning.title=r.jiraSyncWarning;line.append(warning);}
   if(r.status==='Completed'){
    const preview=document.createElement('button');preview.type='button';preview.className='secondary';preview.textContent='Preview';preview.style.flexShrink='0';
    preview.disabled=uxDocumentRunning()||uxPipelineBusy;preview.title='Preview saved UI/UX design for '+r.brId;
