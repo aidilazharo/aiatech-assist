@@ -119,3 +119,19 @@ test('Overview has a visible accessible page title aligned with the workspace na
  assert.match(shared,/#contentPane:has\(> #landingView:not\(\.hidden\)\)\s*\{\s*padding-top:var\(--atgv-workspace-title-inset\)!important/);
  assert.match(shared,/#landingView #overviewPageTitle\s*\{[^}]*line-height:var\(--atgv-workspace-title-line\)!important/);
 });
+
+
+test('remaining workspace pages share the title row while chat keeps its own scrolling surface',()=>{
+ const html=read('src/lib/webview/dashboard-html.js'),chat=read('media/atgv-mywork-ai.css');
+ for(const id of ['artifactsView','libraryView','documentsView','planningView','knowledgeView','operationsView','flowView','settingsView','issueLogsView','documentEditorView','uxPreviewView'])assert.ok(shared.includes('#'+id),id);
+ for(const id of ['projectArtifactsTitle','libraryPageTitle','settingsPageTitle','issueLogsTitle','docEditorTitle','uxPreviewHeading','myWorkPageTitle'])assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id);
+ assert.match(html,/<main id="settingsView"[^>]*><h1 id="settingsPageTitle">Settings<\/h1>/);
+ assert.match(html,/<main id="issueLogsView"[^>]*>\s*<h1 id="issueLogsTitle">Reported Issue Logs<\/h1>/);
+ assert.match(html,/<main id="uxPreviewView"[^>]*>\s*<div class="ux-preview-title-row"><h1 id="uxPreviewHeading">/);
+ assert.match(html,/<div class="doc-editor-heading"><div><h1 id="docEditorTitle">/);
+ assert.match(html,/<h1 id="myWorkPageTitle">My Work<\/h1>/);
+ assert.match(chat,/#atgvMyWorkAi #myWorkPageTitle\s*\{[^}]*line-height:var\(--atgv-workspace-title-line,28px\)!important/);
+ assert.match(shared,/#workView:not\(\.hidden\):has\(> #discoveryView:not\(\.hidden\)\)/);
+ assert.match(shared,/#workView #discoveryView \.ba-single-heading\s*\{[^}]*line-height:var\(--atgv-workspace-title-line\)!important/);
+ assert.doesNotMatch(shared,/#contentPane:has\(> :is\([^)]*(?:#gateView|#projectOpeningView)/);
+});

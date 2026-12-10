@@ -1335,3 +1335,33 @@ body:not(.gate-mode) #contentPane:has(> #landingView:not(.hidden)) {
  line-height:var(--atgv-workspace-title-line)!important;
  margin:0!important;padding:0!important;
 }
+
+/* All remaining workspace pages use the same title inset and line box.
+   Settings and project settings share one scroll surface; do not duplicate
+   the Settings page heading above the current-project accordion. */
+body:not(.gate-mode) #contentPane:has(> :is(#artifactsView,#libraryView,#documentsView,#planningView,#knowledgeView,#operationsView,#flowView,#settingsView,#issueLogsView,#documentEditorView,#uxPreviewView):not(.hidden)),
+body:not(.gate-mode) #contentPane:has(> #workView:not(.hidden):has(> #discoveryView:not(.hidden))) {
+ padding-top:var(--atgv-workspace-title-inset)!important;
+}
+#contentPane > :is(#artifactsView,#libraryView,#documentsView,#planningView,#knowledgeView,#operationsView,#flowView,#settingsView,#issueLogsView,#documentEditorView,#uxPreviewView):not(.hidden),
+#workView:not(.hidden):has(> #discoveryView:not(.hidden)) {
+ margin-top:0!important;padding-top:0!important;
+}
+#contentPane > :is(#libraryView,#documentsView,#planningView,#knowledgeView,#operationsView,#flowView,#documentEditorView) > .page-kicker,
+#workView:has(> #discoveryView:not(.hidden)) > :is(.page-kicker,.work-head,.role-overview) {
+ display:none!important;
+}
+#workView:has(> #discoveryView:not(.hidden)) > #discoveryView {
+ margin-top:0!important;padding-top:0!important;
+}
+#contentPane > :is(#artifactsView,#libraryView,#documentsView,#planningView,#knowledgeView,#operationsView,#flowView,#documentEditorView,#uxPreviewView) > :is(.section-title,.atgv-sdlc-title-row,.doc-editor-heading,.ux-preview-title-row),
+#workView #discoveryView > .ba-auto-heading {
+ margin-top:0!important;padding-top:0!important;align-items:flex-start!important;
+}
+#contentPane :is(#projectArtifactsTitle,#libraryPageTitle,#settingsPageTitle,#issueLogsTitle,#docEditorTitle,#uxPreviewHeading),
+#contentPane > :is(#documentsView,#planningView,#knowledgeView,#operationsView,#flowView) > .atgv-sdlc-title-row > h1,
+#workView #discoveryView .ba-single-heading {
+ font-size:var(--atgv-ui-title)!important;line-height:var(--atgv-workspace-title-line)!important;
+ margin:0!important;padding:0!important;
+}
+#uxPreviewView > .ux-preview-title-row{margin-bottom:12px}

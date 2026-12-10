@@ -387,3 +387,12 @@ body.project-opening-mode:not(.gate-mode) #appHeader.app-header{position:relativ
 body.project-opening-mode:not(.gate-mode) #appHeader #myWorkHeaderWave.mywork-header-wave{display:block}
 
 
+
+/* Keep the chat's title in the scrolling region; the composer remains fixed. */
+body.atgv-mywork-chat-mode:not(.gate-mode) #atgvMyWorkAi .atgv-mywork-ai-results {
+ padding-top:var(--atgv-workspace-title-inset,23px)!important;
+}
+#atgvMyWorkAi #myWorkPageTitle {
+ font-size:var(--atgv-ui-title)!important;line-height:var(--atgv-workspace-title-line,28px)!important;
+ margin:0!important;padding:0!important;flex:none;
+}
