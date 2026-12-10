@@ -249,14 +249,16 @@ async function requireWholeDeveloperScope(config,token,scope){
  const order=require('../../jira-completion-order');
  assertRoleScopeAssignable(scope,order.project(await order.liveRows(config,token)),order);
 }
-async function acquireSharedRoleExecution({projectId,config,token,brId,roleId,self}){
+async function acquireSharedRoleExecution({projectId,config,token,brId,roleId,self,onProgress=async()=>{}}){
  if(activeProject?.id!==projectId||!token)throw Error('Connect Jira for the active project.');
  const role=require('../../my-work-role-prompts').ROLES[roleId],projectKey=validProjectKey(config.get('jira.projectKey')),site=baseAtlassian(config),auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
  if(!role||!(await getRoleSettings(registry,projectId)).roles.some(r=>r.id===roleId))throw Error('Selected SDLC role is not enabled.');
+ await onProgress('Verifying Jira user, role membership and assignment permissions…');
  const [identity,roster,permissions]=await Promise.all([requestJson(site+'/rest/api/3/myself',auth),myWorkPresence.readRoster(config,token,projectKey),requestJson(site+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+'&permissions=ASSIGN_ISSUES',auth)]);
  if(!identity?.accountId||self?.accountId&&self.accountId!==identity.accountId||!pmJiraAssignment.rosterCandidates(roster.rows,role.name).some(u=>u.accountId===identity.accountId)||!pmJiraAssignment.canAssign(permissions))throw Error('Verified SDLC role membership and Jira Assign Issues permission required.');
  if(activeProject?.id!==projectId)throw Error('Project changed before shared execution.');
  const service=require('../../shared-role-execution');
+ await onProgress('Checking shared Confluence execution lock for '+brId+'…');
  return service.acquire(service.store(config,token,projectKey),{brId,roleId,accountId:identity.accountId,accountName:identity.displayName});
 }
 async function releaseSharedRoleExecution(execution){if(execution)try{await execution.release();}catch(error){report('Shared execution lock release requires reconciliation: '+String(error.message||error));}}
@@ -10075,21 +10077,25 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const root=aiRoot(),runningId=projectId+':'+key;
         if(uxPipelineRunning.has(runningId))throw Error('A UI/UX generation is already running for this ticket.');
         uxPipelineRunning.add(runningId);
-        const run={controller:new AbortController(),phase:'generating'};uxPipelineControllers.set(runningId,run);let execution=null;
+        const run={controller:new AbortController(),phase:'generating'};uxPipelineControllers.set(runningId,run);let execution=null,progressTimer=null,progressPosting=false,activeStage=1,activeMessage='',stageStarted=Date.now();
         const checkStop=()=>{if(activeProject?.id!==projectId)throw Error('Project changed during UI/UX generation.');if(run.controller.signal.aborted||documentQueue?.stop&&run.phase!=='committing'){const e=Error('UI/UX generation stopped. No new workflow was published.');e.name='AbortError';throw e;}};
+        const publishProgress=async(stage,message)=>{checkStop();activeStage=stage;activeMessage=message;stageStarted=Date.now();await dashboard?.webview.postMessage({type:'uxPipelineWorking',projectId,key,stage,message,canStop:true});};
         try{
+          await publishProgress(1,'Connecting to Jira and reading the selected BR…');
+          progressTimer=setInterval(()=>{if(progressPosting||run.phase!=='generating'||run.controller.signal.aborted||documentQueue?.stop||activeProject?.id!==projectId)return;progressPosting=true;Promise.resolve().then(()=>dashboard?.webview.postMessage({type:'uxPipelineWorking',projectId,key,stage:activeStage,message:activeMessage+' · '+Math.floor((Date.now()-stageStarted)/1000)+'s elapsed',canStop:true})).catch(()=>{}).finally(()=>{progressPosting=false;});},15000);
           checkStop();const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
           if(!token)throw Error('Connect Jira in Settings before generating UI/UX.');
           const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
           const [issue,self]=await Promise.all([requestJson(`${baseAtlassian(config)}/rest/api/3/issue/${encodeURIComponent(key)}?fields=summary,description,status,assignee,project,updated,parent,labels,issuetype`,auth),requestJson(`${baseAtlassian(config)}/rest/api/3/myself`,auth)]);
-          await dashboard?.webview.postMessage({type:'uxPipelineWorking',projectId,key,stage:1,message:'Verifying the selected Business Requirement…',canStop:true});
-          const verifyProgress=async message=>{checkStop();await dashboard?.webview.postMessage({type:'uxPipelineWorking',projectId,key,stage:1,message,canStop:true});};
+          const verifyProgress=async message=>publishProgress(1,message);
+          await verifyProgress('Verifying the selected Business Requirement…');
           const roleRegister=await currentPublishedRoleRegister(projectId,{targetEpic:key,accountId:self?.accountId||'',shouldContinue:()=>!run.controller.signal.aborted&&!documentQueue?.stop,onProgress:verifyProgress});
           checkStop();await verifyProgress('Checking saved design revision and design references…');
           await trace?.('selected-br-verification','complete',{dataSource:'jira/confluence',itemCount:roleRegister.brs?.length||0});
           const selectedId=require('../../br-ownership').fromKey(roleRegister,key);
           if(!selectedId)throw Error('Refresh Jira to recover the published BR mapping.');
-          execution=await acquireSharedRoleExecution({projectId,config,token,brId:selectedId,roleId:'ux-designer',self});checkStop();
+          execution=await acquireSharedRoleExecution({projectId,config,token,brId:selectedId,roleId:'ux-designer',self,onProgress:verifyProgress});checkStop();
+          await verifyProgress('Loading saved design revision and references…');
           if(documentQueue){const row=documentQueue.rows.find(r=>r.key===key);if(row)row.executingUser=execution.accountName;await documentQueue.update?.();}
           const prior=await uxDesignPipeline.read(root,key);
           if(prior.revision!==String(msg.expectedRevision||'')){
@@ -10103,11 +10109,13 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           if(prior.exists&&prior.status!=='rejected'&&msg.regenerate!==true)throw Error('Select Generate New Version to regenerate the current design without deleting its history.');
           if(msg.regenerate===true&&!prior.exists)throw Error('No existing design revision found. Reload before generating.');
           const reference=require('../../design-source-policy').optionalReference(await uxDesignReferences.readBundle(root,key,{includePreview:true}));
+          await verifyProgress('Reconciling existing project prototype…');
           const sharedManifest=await require('../../project-ux-prototype').reconcileExisting(root);
           const existingProjectScreens=require('../../project-ux-prototype').combined(sharedManifest).screens.filter(screen=>screen.jiraKey!==key).map(screen=>({name:screen.name,jiraKey:screen.jiraKey,storyKey:screen.storyKey,purpose:screen.purpose,components:screen.components,interactions:screen.interactions}));
           await verifyProgress('Inspecting existing application and design source…');
           const repositoryReference=await uxDesignRepository(projectId,{reference:reference.exists,existing:existingProjectScreens.length>0||prior.exists&&prior.status!=='rejected'});
           await trace?.('design-source','complete',{dataSource:String(repositoryReference.mode||'requirements'),detail:'Existing design: '+!!repositoryReference.hasDesign});
+          await verifyProgress('Resolving AI model and selected design system…');
           const target=await activeAiTarget('ux-designer');
           const savedFramework=documentQueue?String(msg.framework||''):context.workspaceState.get(uxFrameworkKey(projectId,key),'aia-qi');
           const workspace=getWorkspace()?.uri.fsPath;
@@ -10130,7 +10138,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           checkStop();if(activeProject?.id!==projectId)throw Error('Project changed before UI/UX assignment.');
           await verifyProgress('Verifying UI/UX role authorization…');
           const brScope=await assignedUxBrScope({register:roleRegister,key,issue,self,config,token,claim:true,execution});
-          checkStop();await dashboard?.webview.postMessage({type:'uxPipelineWorking',projectId,key,stage:1,message:'Checking native prototype readiness before design generation…',canStop:true});
+          checkStop();await verifyProgress('Checking native prototype readiness before design generation…');
           const nativeOptions=await ensureUxNativePrototype(projectId,root,repositoryReference,()=>{checkStop();if(activeProject?.id!==projectId)throw Error('Project changed during native prototype readiness.');});
           // A ready task is claimed by the active designer, then advanced only
           // through an actual Jira transition to In Progress; never fabricate status.
@@ -10150,6 +10158,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           // All Jira designs build on a shared, approved project prototype.
           // Existing screens are context, never overwritten without review.
           const projectScreenGuide='Existing approved project screens (do not overwrite other tickets; align navigation and avoid duplicate screen names): '+JSON.stringify(existingProjectScreens).slice(0,7000)+'\nDesign the complete selected BR across all its features, stories, acceptance criteria and role tasks. Do not design unrelated BRs.';
+          await verifyProgress('Preparing UI/UX model instructions…');
           const uxRoleGuide=await roleSkillPrompt('ux-designer');
           const guide=projectScreenGuide+'\n'+uxRoleGuide+'\n'+require('../../design-source-policy').UX_RULE+'\nReuse the actual existing output application first, then the committed project repository; uploaded references and approved prototypes supplement that existing design, never replace it. If no design exists, create a new cohesive design grounded in the verified Jira requirements and selected design system ('+designFramework+'). Use the selected technology stack and its native production application structure.';
           const selectedStack=await registry.read(projectId);
@@ -10157,26 +10166,28 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           checkStop();
           const ticket={key,summary:brScope.brId+' · '+String(approved.entries[0].title||issue.fields?.summary||''),description:textFromAdf(issue.fields?.description),scope:'entire-br'};
           const sourceStoryKey=key;
+          await verifyProgress('Preparing visual reference context…');
           const visualNotes=await uxDesignReferences.visualContext(vscode,target,reference,{signal:run.controller.signal,verified:target.kind==='vscode'&&verifiedVisionModels.get(modelIdentity(target.model))?.status==='verified'});
           const referenceNotes=visualNotes+'\n'+uxDesignReferences.promptContext(reference);
-          const progress=async(stage,message)=>{checkStop();await trace?.('ux-stage-'+stage,'progress',{detail:message});await dashboard?.webview.postMessage({type:'uxPipelineWorking',projectId,key,stage,message,canStop:true});};
+          const progress=async(stage,message)=>{checkStop();await trace?.('ux-stage-'+stage,'progress',{detail:message});await publishProgress(stage,message);};
+          const aiProgress=(stage,label)=>async event=>{checkStop();const state=event.done?'response received':event.phase==='waiting-for-headers'?'waiting for model / response headers':event.phase==='waiting-for-output'?'waiting for first output':'generating';await publishProgress(stage,label+' · '+state+' · '+Math.floor((event.elapsedMs||0)/1000)+'s · '+event.chars+' chars');};
           await progress(1,'Design source: '+(repositoryReference.mode==='output'?'existing output application':repositoryReference.mode==='uploaded-reference'?'uploaded reference':repositoryReference.mode==='output-prototype'?'existing output prototype':repositoryReference.hasDesign?'committed repository copied into output':'new requirements-based design'));
           await progress(2,'Generating user flow diagram…');
-          const flowRaw=await aiAnswer(target,uxDesignPipeline.flowPrompt(ticket,approved,guide,referenceNotes,repositoryGuide),30000,{json:true,signal:run.controller.signal,diagnosticRole:'ux-designer'});
+          const flowRaw=await aiAnswer(target,uxDesignPipeline.flowPrompt(ticket,approved,guide,referenceNotes,repositoryGuide),30000,{json:true,signal:run.controller.signal,diagnosticRole:'ux-designer',onAiProgress:aiProgress(2,'User Flow')});
           checkStop();let flow;
           try{flow=uxDesignPipeline.validFlow(JSON.parse(String(flowRaw).replace(/^```(?:json)?\s*/i,'').replace(/```\s*$/,'').trim()));}
           catch(e){throw Error('User-flow AI response is invalid: '+e.message);}
           await progress(3,'Generating wireframe…');
           const priorWireframe=await uxTicketDesigns.read(root,key,'wireframe');
           const wirePrompt=uxTicketDesigns.prompt('wireframe',ticket,approved,guide+'\nValidated user flow: '+JSON.stringify(flow),referenceNotes,repositoryGuide);
-          const wireRaw=await aiAnswer(target,wirePrompt,35000,{json:true,signal:run.controller.signal,diagnosticRole:'ux-designer'});
+          const wireRaw=await aiAnswer(target,wirePrompt,35000,{json:true,signal:run.controller.signal,diagnosticRole:'ux-designer',onAiProgress:aiProgress(3,'Wireframe')});
           checkStop();let wireDesign;
           try{wireDesign=JSON.parse(String(wireRaw).replace(/^```(?:json)?\s*/i,'').replace(/```\s*$/,'').trim());}
           catch{throw Error('Wireframe AI response was invalid JSON. No workflow was approved.');}
           await progress(4,'Generating UI mockup…');
           const priorMockup=await uxTicketDesigns.read(root,key,'mockup');
           const mockPrompt=uxTicketDesigns.prompt('mockup',ticket,approved,guide+'\nUse this validated user flow: '+JSON.stringify(flow)+'\nFollow wireframe screen structure: '+JSON.stringify(wireDesign).slice(0,12000),referenceNotes,repositoryGuide);
-          const mockRaw=await aiAnswer(target,mockPrompt,35000,{json:true,signal:run.controller.signal,diagnosticRole:'ux-designer'});
+          const mockRaw=await aiAnswer(target,mockPrompt,35000,{json:true,signal:run.controller.signal,diagnosticRole:'ux-designer',onAiProgress:aiProgress(4,'UI Mockup')});
           checkStop();let mockDesign;
           try{mockDesign=JSON.parse(String(mockRaw).replace(/^```(?:json)?\s*/i,'').replace(/```\s*$/,'').trim());}
           catch{throw Error('UI Mockup AI response was invalid JSON. No workflow was approved.');}
@@ -10216,7 +10227,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         }catch(err){
           if(run.controller.signal.aborted||documentQueue?.stop&&run.phase!=='committing'){await dashboard?.webview.postMessage({type:'uxPipelineStopped',projectId,key});return {status:'stopped'};}
           throw err;
-        }finally{await releaseSharedRoleExecution(execution);uxPipelineRunning.delete(runningId);uxPipelineControllers.delete(runningId);}
+        }finally{if(progressTimer)clearInterval(progressTimer);await releaseSharedRoleExecution(execution);uxPipelineRunning.delete(runningId);uxPipelineControllers.delete(runningId);}
         };
         if(msg.command==='uxPipelineGenerate'){const outcome=await generateOne(msg);if(outcome.status==='stopped')atgvJobError=Object.assign(Error('UI/UX generation cancelled.'),{name:'AbortError'});break;}
         requireOpened();requireOnline();
