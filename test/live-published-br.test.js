@@ -191,3 +191,9 @@ test('Jira-only recovery refuses duplicate BR identifiers, hidden rows, deleted 
  f.items[0].brHidden=true;assert.equal((await live.collect(input)).snapshots.length,0);delete f.items[0].brHidden;
  f.items[2].labels.push('atgv-br-root-TC-99');assert.equal((await live.collect(input)).snapshots.length,0);
 });
+
+test('published snapshot reports actual Jira read counts',async()=>{
+ const f=fixture(),messages=[];
+ const result=await live.collect({register,items:f.items,projectKey:'TC',verifyMarker:(_,x)=>x.labels.includes(mark),readIssue:async key=>f.issues.find(x=>x.key===key),onProgress:async message=>messages.push(message)});
+ assert.equal(result.snapshots.length,1);assert.match(messages[0],/0\/5/);assert.match(messages.at(-1),/5\/5/);
+});

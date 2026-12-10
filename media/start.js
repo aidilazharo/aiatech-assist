@@ -3550,7 +3550,7 @@ function renderUxProgress(){
  const skipped=root.querySelectorAll('.ux-workflow-step.skipped').length;
  const summary=$('uxProgressSummary');
  if(summary){
-  summary.textContent=uxPipelineBusy?`Generating ${UX_STAGES[Math.max(0,uxPipelineStage-1)]} · ${completed} complete`:
+  summary.textContent=uxPipelineBusy?`${uxPipelineStage===1?'Preparing design':`Generating ${UX_STAGES[Math.max(0,uxPipelineStage-1)]}`} · ${completed} complete`:
    uxPipeline?.status==='review'?`${completed} complete · awaiting approval`:
    uxPipeline?.status==='approved'?`${completed} complete${skipped?' · '+skipped+' skipped':''} · approved`:
    uxSelectedKey?`${completed} complete${skipped?' · '+skipped+' optional':''}`:'Select a Business Requirement to begin';

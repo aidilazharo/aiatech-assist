@@ -75,14 +75,15 @@ async function sharedBRVisibility(config,token,sourceDocuments=null){
  return result.hidden||[];
 }
 require('../../jira-completion-order').setVisibilityReader(sharedBRVisibility);
-async function refreshPublishedRoleRegister(projectId,{config,token,register,items,complete=true,accountId='',targetEpic='',repairRoles=false,repairRoleLimit=80}={}){
+async function refreshPublishedRoleRegister(projectId,{config,token,register,items,complete=true,accountId='',targetEpic='',repairRoles=false,repairRoleLimit=80,shouldContinue=()=>true,onProgress=async()=>{}}={}){
  if(activeProject?.id!==projectId||openingOffline)throw Error('Open the connected project before reading published BRs.');
  config=config||effectiveConfig(activeProject);token=token||await getAtlassianToken(activeProject);
  if(!token)throw Error('Connect Jira to read current published Business Requirements.');
  register=register||await brWorkflow.load(registry,projectId);
  const projectKey=validProjectKey(config.get('jira.projectKey')),site=baseAtlassian(config),memoryKey=projectId+'|'+site+'|'+projectKey;
  if(!items){
-  items=[];const scan=await jiraProjectInventory.scanProject({config,token,projectKey,repairRoleLabels:repairRoles,shouldContinue:()=>activeProject?.id===projectId,onPage:async page=>items.push(...page.issues)});
+  await onProgress('Scanning Jira project inventory…');
+  items=[];const scan=await jiraProjectInventory.scanProject({config,token,projectKey,repairRoleLabels:repairRoles,shouldContinue:()=>activeProject?.id===projectId&&shouldContinue(),onPage:async page=>{items.push(...page.issues);await onProgress('Scanning Jira inventory: '+items.length+' issues read…');}});
   complete=!scan.truncated&&!scan.cancelled;
  }
  if(!complete)return {register:livePublishedBR.project(register,[]),warnings:['Incomplete Jira scan; published BR execution cannot be verified.']};
@@ -91,6 +92,7 @@ async function refreshPublishedRoleRegister(projectId,{config,token,register,ite
  const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
  let independentRoots=[],independentWarnings=[],hiddenKeys=new Set();
  try{
+  await onProgress('Checking shared Confluence BR visibility…');
   const independent=await openIndependentBACycles(projectId,{publishedRootsOnly:true});
   if(independent.incomplete)throw Error('Shared BR visibility inventory incomplete.');
   independentRoots=independent.roots||[];independentWarnings=independent.warnings||[];hiddenKeys=new Set((independent.hidden||[]).map(item=>item.key));
@@ -118,7 +120,7 @@ async function refreshPublishedRoleRegister(projectId,{config,token,register,ite
   }catch(error){repairWarnings=['Historical Jira role repair deferred: '+String(error.message||error).slice(0,220)];report(repairWarnings[0]);}
   finally{historicalRoleRepairFlights.delete(memoryKey);}
  }
- const stillCurrent=()=>activeProject?.id===projectId&&!openingOffline;
+ const stillCurrent=()=>activeProject?.id===projectId&&!openingOffline&&shouldContinue();
  const readIssue=key=>requestJson(site+'/rest/api/3/issue/'+encodeURIComponent(key)+'?fields=*all&expand=names',auth);
  // Repair missing hierarchy only from exact local/shared publication markers.
  if(repairRoles&&!baCompletionOrderFlights.has(projectId)&&stillCurrent()){
@@ -139,7 +141,7 @@ async function refreshPublishedRoleRegister(projectId,{config,token,register,ite
    if(repaired.repaired)await recordStartupDiagnostic({stage:'jira-order-repair',projectId,status:'verified',detail:repaired.repaired+' historical Jira completion labels repaired.'});
   }catch(error){repairWarnings.push('Automatic Jira metadata repair: '+String(error.message||error).slice(0,220));}
  }
- let result=await livePublishedBR.collect({register,items,projectKey,previous,accountId,targetEpic,verifyMarker,readIssue,shouldContinue:stillCurrent,independentRoots,maxIssues:targetEpic?2000:350});
+ let result=await livePublishedBR.collect({register,items,projectKey,previous,accountId,targetEpic,verifyMarker,readIssue,shouldContinue:stillCurrent,independentRoots,maxIssues:targetEpic?2000:350,onProgress});
  // Retry against a fresh complete inventory, never bypass timestamp checks.
  for(let attempt=0;attempt<2&&stillCurrent()&&result.warnings.some(w=>w.includes('Jira changed during snapshot read:'));attempt++){
   await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));
@@ -148,7 +150,7 @@ async function refreshPublishedRoleRegister(projectId,{config,token,register,ite
    const fresh=await require('../../jira-completion-order').liveRows(config,token);
    if(!stillCurrent())break;
    items.splice(0,items.length,...fresh);
-   result=await livePublishedBR.collect({register,items,projectKey,previous,accountId,targetEpic,verifyMarker,readIssue,shouldContinue:stillCurrent,independentRoots,maxIssues:targetEpic?2000:350});
+   result=await livePublishedBR.collect({register,items,projectKey,previous,accountId,targetEpic,verifyMarker,readIssue,shouldContinue:stillCurrent,independentRoots,maxIssues:targetEpic?2000:350,onProgress});
    report('Published BR snapshot refreshed after concurrent Jira changes (attempt '+(attempt+1)+').');
   }catch(error){repairWarnings.push('Snapshot refresh deferred: '+String(error.message||error).slice(0,200));break;}
  }
@@ -10035,7 +10037,9 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
           const [issue,self]=await Promise.all([requestJson(`${baseAtlassian(config)}/rest/api/3/issue/${encodeURIComponent(key)}?fields=summary,description,status,assignee,project,updated,parent,labels,issuetype`,auth),requestJson(`${baseAtlassian(config)}/rest/api/3/myself`,auth)]);
           await dashboard?.webview.postMessage({type:'uxPipelineWorking',projectId,key,stage:1,message:'Verifying the selected Business Requirement…',canStop:true});
-          const roleRegister=await currentPublishedRoleRegister(projectId,{targetEpic:key,accountId:self?.accountId||''});
+          const verifyProgress=async message=>{checkStop();await dashboard?.webview.postMessage({type:'uxPipelineWorking',projectId,key,stage:1,message,canStop:true});};
+          const roleRegister=await currentPublishedRoleRegister(projectId,{targetEpic:key,accountId:self?.accountId||'',shouldContinue:()=>!run.controller.signal.aborted&&!documentQueue?.stop,onProgress:verifyProgress});
+          checkStop();await verifyProgress('Checking saved design revision and design references…');
           await trace?.('selected-br-verification','complete',{dataSource:'jira/confluence',itemCount:roleRegister.brs?.length||0});
           const prior=await uxDesignPipeline.read(root,key);
           if(prior.revision!==String(msg.expectedRevision||'')){
@@ -10051,6 +10055,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const reference=require('../../design-source-policy').optionalReference(await uxDesignReferences.readBundle(root,key,{includePreview:true}));
           const sharedManifest=await require('../../project-ux-prototype').reconcileExisting(root);
           const existingProjectScreens=require('../../project-ux-prototype').combined(sharedManifest).screens.filter(screen=>screen.jiraKey!==key).map(screen=>({name:screen.name,jiraKey:screen.jiraKey,storyKey:screen.storyKey,purpose:screen.purpose,components:screen.components,interactions:screen.interactions}));
+          await verifyProgress('Inspecting existing application and design source…');
           const repositoryReference=await uxDesignRepository(projectId,{reference:reference.exists,existing:existingProjectScreens.length>0||prior.exists&&prior.status!=='rejected'});
           await trace?.('design-source','complete',{dataSource:String(repositoryReference.mode||'requirements'),detail:'Existing design: '+!!repositoryReference.hasDesign});
           const target=await activeAiTarget('ux-designer');
@@ -10066,12 +10071,14 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const order=require('../../jira-completion-order'),ownership=require('../../br-ownership');
           const selectedBr=ownership.fromKey(roleRegister,key);
           if(!selectedBr)throw Error('Refresh Jira to recover the published BR mapping.');
-          if(documentQueue&&require('../../developer-design-handoff').scopedInputs(roleRegister,selectedBr).hash!==msg.expectedBRHash)throw Error('Approved BR changed during document design generation. Refresh the queue.');
+          if(documentQueue&&(roleRegister.brs.find(br=>br.id===selectedBr)?.approvedRevision!==msg.expectedBRRevision||require('../../developer-design-handoff').scopedInputs(roleRegister,selectedBr).hash!==msg.expectedBRHash))throw Error('Approved BR changed during document design generation. Refresh the queue.');
           const selectedScope=ownership.roleTree(roleRegister,selectedBr,'ux-designer');
+          await verifyProgress('Checking Jira role task dependencies…');
           const orderRows=await order.liveRows(config,token);
           const liveOrder=order.project(orderRows),liveByKey=new Map(liveOrder.map(row=>[row.key,row]));
           assertRoleScopeAssignable(selectedScope,liveOrder,order);
           checkStop();if(activeProject?.id!==projectId)throw Error('Project changed before UI/UX assignment.');
+          await verifyProgress('Verifying UI/UX role authorization…');
           const brScope=await assignedUxBrScope({register:roleRegister,key,issue,self,config,token,claim:true});
           checkStop();await dashboard?.webview.postMessage({type:'uxPipelineWorking',projectId,key,stage:1,message:'Checking native prototype readiness before design generation…',canStop:true});
           const nativeOptions=await ensureUxNativePrototype(projectId,root,repositoryReference,()=>{checkStop();if(activeProject?.id!==projectId)throw Error('Project changed during native prototype readiness.');});
@@ -10132,7 +10139,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           uxDesignPipeline.buildPrototype(validatedMockup);
           await progress(6,'Preparing developer handoff draft…');
           if(activeProject?.id!==projectId)throw Error('The selected project changed during UI/UX generation. Retry in the original project.');
-          const latestRegister=await currentPublishedRoleRegister(projectId,{targetEpic:key,accountId:self?.accountId||''});
+          const latestRegister=await currentPublishedRoleRegister(projectId,{targetEpic:key,accountId:self?.accountId||'',shouldContinue:()=>!run.controller.signal.aborted&&!documentQueue?.stop,onProgress:message=>progress(6,message)});
           const latestIssue=await jiraReadIssue(config,token,key);
           const latestBR=(await assignedUxBrScope({register:latestRegister,key,issue:latestIssue,self,config,token})).approved;
           if(latestBR.hash!==approved.hash)throw Error('Approved Business Requirements changed while generating. Retry with the current BR.');
@@ -10206,16 +10213,18 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          queue.phase=await service.execute(queue,{check,update,run:async row=>{
           check();
           if(row.verificationError)throw Error(row.verificationError);
-          const current=await currentPublishedRoleRegister(projectId,{targetEpic:row.key,accountId:self?.accountId||''});check();
-          const br=verifyRow(current,row);
-          if(br.approvedRevision!==row.revision||handoff.scopedInputs(current,row.brId).hash!==row.hash)throw Error('Approved BR changed; refresh the document queue.');
+          // generateOne revalidates the live BR and semantic hash before generation.
+          // Avoid an identical full Jira/Confluence scan immediately before it.
           const prior=await uxDesignPipeline.read(root,row.key,{includeComparison:false});
           const ref=await uxDesignReferences.readBundle(root,row.key);check();
           if(policy.status(prior,row,ref.sha256)==='Completed'){
+           const current=await currentPublishedRoleRegister(projectId,{targetEpic:row.key,accountId:self?.accountId||'',shouldContinue:()=>!queue.stop});check();
+           const verified=verifyRow(current,row);
+           if(verified.approvedRevision!==row.revision||handoff.scopedInputs(current,row.brId).hash!==row.hash)throw Error('Approved BR changed; refresh the document queue.');
            await require('../../project-predevelopment-output').savePrototype(root,prior);return {status:'complete'};
           }
           if(prior.exists&&prior.status!=='rejected')throw Error('Existing design is stale or incomplete. Review it and Generate New Version individually; existing history preserved.');
-          return generateOne({key:row.key,expectedRevision:prior.revision,framework:queue.framework,expectedBRHash:row.hash,regenerate:false},queue);
+          return generateOne({key:row.key,expectedRevision:prior.revision,framework:queue.framework,expectedBRHash:row.hash,expectedBRRevision:row.revision,regenerate:false},queue);
          }});
         }catch(error){queue.phase=queue.stop||activeProject?.id!==projectId?'Stopped':'Paused';queue.error=String(error.message||error).slice(0,700);}
         finally{queue.running=false;queue.current='';if(uxDocumentQueue===queue)uxDocumentQueue=null;await update();}

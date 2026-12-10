@@ -243,7 +243,7 @@ async function recoverSelectedRoot({register,items,projectKey,verifyMarker,readI
  if(!roots.some(root=>root.key===targetEpic))return fail('direct Jira issue is visible as '+direct.type+', but no verified publication identity or Jira approval evidence was found. Approve the Epic or complete its BA approval task; conflicting or deleted BRs cannot be recovered.');
  return {register:candidate,items:refreshed,roots,warning:''};
 }
-async function collect({register,items,projectKey,verifyMarker,readIssue,previous={},shouldContinue=()=>true,maxIssues=350,accountId='',targetEpic='',independentRoots=[]}){
+async function collect({register,items,projectKey,verifyMarker,readIssue,previous={},shouldContinue=()=>true,maxIssues=350,accountId='',targetEpic='',independentRoots=[],onProgress=async()=>{}}){
  let roots=discoverRoots({items,register,projectKey,verifyMarker,independentRoots,previous});
  const snapshots=[],warnings=[];
  // Search indexing can lag direct Jira reads. On explicit selection, refresh
@@ -268,7 +268,10 @@ async function collect({register,items,projectKey,verifyMarker,readIssue,previou
    const issues=[];
    for(let n=0;n<root.keys.length;n+=5){
     if(!shouldContinue())throw Error('Project changed during snapshot read.');
+    await onProgress('Verifying '+root.id+' Jira issues: '+n+'/'+root.keys.length+'…');
     issues.push(...await Promise.all(root.keys.slice(n,n+5).map(readIssue)));
+    if(!shouldContinue())throw Error('Project changed during snapshot read.');
+    await onProgress('Verifying '+root.id+' Jira issues: '+issues.length+'/'+root.keys.length+'…');
    }
    snapshots.push(makeSnapshot({root,register,items,issues,projectKey,previous:previous[root.key],verifyMarker}));
   }catch(error){warnings.push(root.id+': '+String(error.message||error).slice(0,250));}
