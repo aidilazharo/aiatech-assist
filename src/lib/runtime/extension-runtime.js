@@ -8068,6 +8068,29 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
   await progress(resuming?'repair':'plan',`Unified development evidence verified: ${evidenceBundle.manifest.files.length} BR-scoped artifacts, ${developmentEvidence.jira.length} linked Jira issues, ${developmentEvidence.sourceDocuments.length} extracted source document(s).`,{artifactContext:evidenceBundle.context});
   const save=async(phase)=>{record.phase=phase;await developerTdd.saveRecord(context.globalStorageUri.fsPath,record);await projectArtifactHub.persistDeveloperRecord(registry,projectId,record);};
   const capture=async()=>{const snapshot=await developerBR.snapshotSource(run.worktree);const names=[...new Set([...snapshot.files.filter(name=>/\.(?:js|jsx|ts|tsx|mjs|cjs|json|html|css|sql|py|go|java|cs|php|rb|vue|svelte)$/i.test(name)&&!/lock(?:file)?\.(?:json|yaml|yml)$/i.test(name)),...record.testFiles,...record.codeFiles])];record.checkpoint=await developerTdd.captureCheckpoint(run.worktree,names);};
+  const jiraSync=require('../../developer-br-jira-sync');
+  const jiraOrder=require('../../jira-completion-order');
+  const jiraOwnership=require('../../br-ownership');
+  const syncJiraTask=async(key,phase)=>{
+   const entry=developerScope.entries.find(row=>row.key===key);
+   if(!entry)return false;
+   try{
+    const result=await jiraSync.sync({entry,phase,projectKey:validProjectKey(cfgProject.get('jira.projectKey')),accountId:ownerSelf?.accountId,
+     read:key=>jiraReadIssue(cfgProject,ownershipToken,key),transitions:key=>jiraAvailableTransitions(cfgProject,ownershipToken,key),
+     move:(key,id,updated)=>jiraMove(cfgProject,ownershipToken,key,id,updated),
+     validate:jiraOwnership.matchesRoleTask,completionTransition:jiraOrder.completionTransition,
+     verifyDelivery:async key=>{
+      // Preserve the existing integration gate even for a non-code Developer
+      // task: local acceptance alone must not close a Jira delivery ticket.
+      await jiraOrder.assertReady(cfgProject,ownershipToken,key);
+      const service=await cumulativeReleaseService(projectId,cfgProject);
+      await service.verifyIntegrated(repoRoot,key,{required:true});
+     },check});
+    if(result.changed)await dashboard?.webview.postMessage({type:'developerBrJiraStatusChanged',projectId,brId,key,status:result.status});
+    await runTrace('jira-status-sync',result.reason?'pending':'complete',{detail:key+' · '+result.status+(result.reason?' · '+result.reason:'')});
+    return !result.reason;
+   }catch(error){check();await runTrace('jira-status-sync','failed',{detail:key+' · '+String(error.message||error).slice(0,400)});return false;}
+  };
   const modelRecovery=require('../../developer-model-recovery');
   const localEngine=require('../../ollama-local-development');
   const localRequest=async(prompt,schema,maxChars,phase,criterion)=>{
@@ -8292,7 +8315,10 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    if(brDriven.completed(criterion))continue;
    const cycleLabel=criterion.id+' ('+(cycleIndex+1)+'/'+criteria.length+')';
    const cycleExtra={cycleIndex:cycleIndex+1,cycleTotal:criteria.length,criterion:criterion.description,criterionId:criterion.id,jiraKey:approvedJiraKeys.includes(criterion.jiraKey)?criterion.jiraKey:'',epicJiraKey};
-   if(cycleExtra.jiraKey)await require('../../jira-completion-order').assertReady(cfgProject,ownershipToken,cycleExtra.jiraKey);
+   if(cycleExtra.jiraKey){
+    await jiraOrder.assertReady(cfgProject,ownershipToken,cycleExtra.jiraKey);
+    await syncJiraTask(cycleExtra.jiraKey,'start');
+   }
    record.lastFailedCriterion=criterion.id;
    // All existing tests and source remain unchanged until a candidate passes.
    await capture();await save('green');
@@ -8423,6 +8449,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
     }
    }
    if(!accepted){
+    if(cycleExtra.jiraKey)await syncJiraTask(cycleExtra.jiraKey,'error');
     criterion.status='needs-attention';record.status='needs-attention';record.lastError=feedback;
     await capture();await save('green');
     const error=Error('Full Development '+cycleLabel+' needs attention. Verified source and previous acceptance tests preserved. Resume implementation at '+criterion.id+'. Last failure: '+feedback.slice(0,750));
@@ -8590,7 +8617,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    await launchGeneratedBrServer(run,project,progress,check);
    }
   }
-  if(run.status==='verified'){record.visualRegression=run.visualRegression||{status:'not-applicable',passed:null,checks:[]};if(approvedUiFiles.length){const finalShared=await require('../../developer-final-ui').inspect(run.worktree,approvedDesignHandoff);if(!finalShared.passed||finalShared.skipped)throw Error('Approved shared UI failed final completion inspection: '+finalShared.issues.join('; '));}await capture();record.completedCommit='';record.mockRuntime=!!run.mockRuntime;if(record.isolatedWorkspace){record.isolatedVerified=true;record.status='needs-attention';await save('isolated-verified');await sandbox.recordCompletion(aiRoot(),br,record,'verified-isolated');throw Object.assign(Error('Independent BR passed local verification; shared application integration is still required. Verified isolated source and checkpoint retained.'),{code:'ATGV_BR_INTEGRATION_REQUIRED'});}record.status='complete';await save('complete');await sandbox.recordCompletion(aiRoot(),br,record);if(fromInitial||record.codeFiles?.length)await context.workspaceState.update('developer.initial.'+projectId+'.'+brId,undefined);await context.workspaceState.update('developer.previewCheckpoint.'+projectId+'.'+brId,undefined);
+  if(run.status==='verified'){record.visualRegression=run.visualRegression||{status:'not-applicable',passed:null,checks:[]};if(approvedUiFiles.length){const finalShared=await require('../../developer-final-ui').inspect(run.worktree,approvedDesignHandoff);if(!finalShared.passed||finalShared.skipped)throw Error('Approved shared UI failed final completion inspection: '+finalShared.issues.join('; '));}await capture();record.completedCommit='';record.mockRuntime=!!run.mockRuntime;if(record.isolatedWorkspace){record.isolatedVerified=true;record.status='needs-attention';await save('isolated-verified');await sandbox.recordCompletion(aiRoot(),br,record,'verified-isolated');throw Object.assign(Error('Independent BR passed local verification; shared application integration is still required. Verified isolated source and checkpoint retained.'),{code:'ATGV_BR_INTEGRATION_REQUIRED'});}record.status='complete';await save('complete');await sandbox.recordCompletion(aiRoot(),br,record);for(const key of jiraSync.completedKeys(criteria,approvedJiraKeys)){check();if(!await syncJiraTask(key,'complete'))await syncJiraTask(key,'review');}if(fromInitial||record.codeFiles?.length)await context.workspaceState.update('developer.initial.'+projectId+'.'+brId,undefined);await context.workspaceState.update('developer.previewCheckpoint.'+projectId+'.'+brId,undefined);
    try{
     const latest=await currentPublishedRoleRegister(projectId);check();
     const requirements=(latest.brs||[]).filter(item=>!['retired','cancelled','canceled','rejected'].includes(String(item.status||'').toLowerCase()));

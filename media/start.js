@@ -4858,7 +4858,8 @@ function developerDocumentTaskProgress(root,rows,incomplete){
  if(incomplete||!Number.isInteger(scope?.count)||scope.count<1||!Array.isArray(keys)||keys.length!==scope.count||new Set(keys).size!==keys.length)return null;
  const tasks=roleTaskScope(root,'software-developer',rows);
  if(tasks.length!==scope.count||tasks.some(task=>task.brRoot||task.brId!==root.brId||task.taskRole!=='software-developer'||task.roleMappingVerified!==true||task.publishedSnapshotReady!==true))return null;
- return {completed:tasks.filter(task=>uxTicketState(task)==='Completed').length,total:tasks.length};
+ const states=tasks.map(uxTicketState),completed=states.filter(state=>state==='Completed').length;
+ return {completed,total:tasks.length,jiraStatus:completed===tasks.length?'Completed':states.includes('Cancelled')?'Cancelled':states.includes('In Progress')||completed>0?'In Progress':'Ready'};
 }
 function renderDeveloperDocumentSummary(){
  const select=$('developerBrSelect'),toolbar=$('developerBrStart')?.closest('.developer-br-topbar')||select?.parentElement?.parentElement;
@@ -4877,7 +4878,9 @@ function renderDeveloperDocumentSummary(){
   count.textContent=progress?progress.completed+'/'+progress.total:'—/—';
   count.title=progress?progress.completed+' of '+progress.total+' verified Developer Jira tasks completed; '+(progress.total-progress.completed)+' not completed':'Developer Jira task count unavailable until the complete verified scope is loaded';
   count.setAttribute('aria-label',count.title);line.append(count);
-  const state=ATGVCompletedBRHistory.statusElement(document,item.status);if(state)line.append(state);
+  const displayStatus=item.status==='Error'||item.status==='In Progress'?item.status:progress?.jiraStatus||item.status;
+  const state=ATGVCompletedBRHistory.statusElement(document,displayStatus);if(state){state.title='Developer Jira: '+(progress?.jiraStatus||'Not verified')+' · Local development: '+item.status;line.append(state);}
+  if(item.status==='Completed'&&progress&&progress.jiraStatus!=='Completed'){const note=document.createElement('span');note.className='muted';note.textContent='Local verified';note.title='Local development passed; Jira delivery is not yet completed.';line.append(note);}
   if(item.error){line.title=item.error;if(item.status==='Error'){const error=document.createElement('div');error.style.cssText='font-size:11px;color:var(--vscode-errorForeground,#ef6464);overflow-wrap:anywhere';error.textContent=item.error;panel.append(line,error);continue;}}
   panel.append(line);
  }
@@ -4891,6 +4894,10 @@ function requestDeveloperDocumentStatuses(eligible){
  developerDocumentStatusRequest=key;send('developerDocumentStatus',{items,requestId:++developerDocumentRequestId});
 }
 function handleDeveloperDocumentState(msg){
+ if(msg.type==='developerBrJiraStatusChanged'){
+  if(msg.projectId===activeId&&selectedRole==='software-developer')loadRoleJiraIssues(true);
+  return true;
+ }
  if(!['developerDocumentQueue','developerDocumentStatuses'].includes(msg.type))return false;
  if(msg.projectId!==activeId)return true;
  if(msg.type==='developerDocumentStatuses'){
