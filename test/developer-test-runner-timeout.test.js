@@ -72,3 +72,18 @@ test('cancellation stops an owned real subprocess and never qualifies as RED',as
   assert.throws(()=>tdd.verifyRed([{...result,target:'app'}]),/invalid test or environment error/);
  }finally{clearTimeout(timer);}
 });
+
+test('baseline retries only a single explicit Vitest test timeout, never ordinary failures or RED',async()=>{
+ const stderr='⎯ Failed Tests 1 ⎯\n FAIL src/features/approvals/rules/rules.test.tsx > Rule editor > builds a first rule set\nError: Test timed out in 15000ms.';
+ const failure={passed:false,failureCode:'TEST_FAILED',stderr};
+ assert.equal(runner.canRetry(failure,{phase:'plan'}),true);
+ assert.equal(runner.canRetry(failure,{phase:'red'}),false);
+ assert.equal(runner.canRetry({...failure,stderr:stderr+'\nAssertionError: expected true'},{phase:'plan'}),false);
+ assert.equal(runner.canRetry({...failure,stderr:stderr+'\n FAIL src/other.test.ts > another case'},{phase:'plan'}),false);
+ let count=0;
+ const result=await runner.runWithRetry('npm',['run','test','--','--maxWorkers=2'],{phase:'plan',env:{},runner:async(_bin,args)=>{
+  if(++count===1)throw Object.assign(Error('test timed out'),{code:1,stderr});
+  assert.deepEqual(args,['run','test','--','--maxWorkers=1']);return {stdout:'all passed',stderr:''};
+ }},['run','test','--','--maxWorkers=1']);
+ assert.equal(result.passed,true);assert.equal(result.attemptCount,2);assert.match(result.priorOutput,/Test timed out/);
+});

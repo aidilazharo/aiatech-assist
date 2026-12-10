@@ -69,3 +69,19 @@ test('v322: host rewinds only earlier AC and preserves later locked AC through t
  assert.match(host,/withEarlierOnlyTests\(cycleIndex,\(\)=>developerTdd\.runTests/);
  assert.match(host,/restoreInterruptedDeferredTests/);
 });
+
+test('private BR output recovery uses the already validated workspace scope, not the shared project root',async()=>{
+ const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'atgv-private-red-')));
+ try{
+  const storageRoot=path.join(root,'storage'),projectRoot=path.join(root,'project'),sandbox=require('../src/project-development-sandbox');
+  const scope=sandbox.isolatedRootPath(projectRoot,'BR-035',1796516508744,{sha:'a'.repeat(40)});
+  const worktree=sandbox.appPath(scope);
+  await fs.mkdir(storageRoot,{recursive:true});await fs.mkdir(worktree,{recursive:true});
+  await fs.writeFile(path.join(worktree,'.git'),'gitdir: fixture\n');
+  const options={worktree,storageRoot,projectId:'project',brId:'BR-035',checkpoint:{files:{}}};
+  await assert.rejects(recovery.restoreInterruptedDeferredTests({...options,projectRoot}),/requires protected storage/);
+  assert.equal((await recovery.restoreInterruptedDeferredTests({...options,projectRoot:scope})).restored,0);
+  const host=await fs.readFile(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+  assert.match(host,/await sandbox\.assertOutput\(workspaceRoot,storedTdd\.worktree,repoRoot,approval\);[\s\S]{0,650}restoreInterruptedDeferredTests\(\{worktree:storedTdd\.worktree,storageRoot:recoveryBase,projectRoot:workspaceRoot/);
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});

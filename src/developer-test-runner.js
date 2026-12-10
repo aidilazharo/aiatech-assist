@@ -76,19 +76,27 @@ async function runCommand(bin,args,{cwd,operation='test',phase='',onProgress=asy
 }
 // Retry only a recognized Vitest command on a resource-related failure.
 // Never rerun assertion failures or alter the test selection or source.
-function canRetry(result){
+function canRetry(result,{phase=''}={}){
  if(result?.passed||!result)return false;
  const output=String(result.stderr||'')+'\n'+String(result.stdout||'');
- if(/AssertionError|ERR_ASSERTION|\bFAIL\b[^\r\n]*\.(?:test|spec)\./i.test(output))return false;
+ if(/AssertionError|ERR_ASSERTION/i.test(output))return false;
+ // A Vitest per-test deadline is different from the process timeout. On
+ // baseline only, retry a single reported timeout, not assertion failures.
+ if(['plan','baseline'].includes(phase)&&result.failureCode==='TEST_FAILED'){
+  const failures=output.match(/^\s*FAIL\s+[^\r\n]*\.(?:test|spec)\.[^\r\n]+/gmi)||[];
+  const timeout=output.match(/Error: Test timed out in \d+ms\./g)||[];
+  if(failures.length===1&&timeout.length===1&&/Failed Tests 1\b/.test(output)&&!/(?:Unhandled Errors?|Unhandled Rejection|Uncaught Exception|Failed Suites|SyntaxError:|TypeError:|ReferenceError:)/i.test(output))return true;
+ }
+ if(/\bFAIL\b[^\r\n]*\.(?:test|spec)\./i.test(output))return false;
  if(result.failureCode==='TEST_TIMEOUT')return true;
  if(result.failureCode!=='TEST_FAILED'&&result.failureCode!=='PROCESS_TERMINATED')return false;
  return /JavaScript heap out of memory|ERR_WORKER_OUT_OF_MEMORY|\bENOMEM\b|\bEAGAIN\b|unable to create (?:new )?worker|worker process ran out of memory/i.test(String(result.stderr||'')+'\n'+String(result.stdout||''));
 }
 async function runWithRetry(bin,args,options={},retryArgs=null){
  const first=await runCommand(bin,args,options);
- if(!Array.isArray(retryArgs)||!canRetry(first))return {...first,attemptCount:1};
+ if(!Array.isArray(retryArgs)||!canRetry(first,options))return {...first,attemptCount:1};
  options.checkStopped?.();
- await Promise.resolve().then(()=>options.onProgress?.('Resource-related test failure; retrying once with two Vitest workers…')).catch(()=>{});
+ await Promise.resolve().then(()=>options.onProgress?.('Test execution timeout or resource failure; retrying the full suite once with reduced Vitest workers…')).catch(()=>{});
  const second=await runCommand(bin,retryArgs,options);
  return {...second,attemptCount:2,priorFailureCode:first.failureCode,priorDurationMs:first.durationMs,totalDurationMs:first.durationMs+second.durationMs,
   priorOutput:(String(first.stdout||'')+'\n'+String(first.stderr||'')).slice(-12000)};

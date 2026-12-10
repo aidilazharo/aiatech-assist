@@ -7973,7 +7973,7 @@ async function runDeveloperBrAutomation(brId,{restartFresh=false,fromInitial=fal
    await sandbox.assertOutput(workspaceRoot,storedTdd.worktree,repoRoot,approval);
    // Restore any deferred locked tests left by an interrupted historical
    // harness regression run before validating the saved source checkpoint.
-   const interrupted=await require('../../developer-tdd-harness-recovery').restoreInterruptedDeferredTests({worktree:storedTdd.worktree,storageRoot:recoveryBase,projectRoot:aiRoot(),projectId,brId,checkpoint:storedTdd.checkpoint});
+   const interrupted=await require('../../developer-tdd-harness-recovery').restoreInterruptedDeferredTests({worktree:storedTdd.worktree,storageRoot:recoveryBase,projectRoot:workspaceRoot,projectId,brId,checkpoint:storedTdd.checkpoint});
    if(interrupted.restored)await progress('repair',`Recovered ${interrupted.restored} protected RED test file(s) after an interrupted isolated test run.`);
    try{await developerTdd.verifyCheckpoint(storedTdd.worktree,storedTdd.checkpoint);}catch(error){
     const safe=error.code==='ATGV_CHECKPOINT_CHANGED'&&storedTdd.accountId===ownerSelf?.accountId&&require('../../developer-preflight-reconcile').canReconcile({record:storedTdd,draft:savedInitial,actual:error.current,different:error.different,isTestPath:developerTdd.isTestPath});
