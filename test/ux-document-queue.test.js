@@ -30,3 +30,22 @@ test('document design membership includes only BRs with linked UI/UX tasks and d
  assert.equal(selected[1].revision,null);
  assert.throws(()=>members(register,rows,'Other.pdf',order),/No Business Requirements with linked UI\/UX tasks/);
 });
+
+test('document preview selects an individual completed BR instead of regenerating the document',()=>{
+ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const start=ui.indexOf('function uxDocumentPreviewOptions('),end=ui.indexOf('function renderUxDocumentSummary(',start);
+ const options=[{value:'document:Test.docx',dataset:{documentName:'Test.docx',documentSelection:'true',state:'Completed'}},{value:'TC-1',dataset:{documentName:'Test.docx',state:'Completed'}},{value:'TC-2',dataset:{documentName:'Test.docx',state:'Ready'}},{value:'TC-3',dataset:{documentName:'Other.docx',state:'Completed'}}];
+ const picker={options,value:'document:Test.docx'},framework={value:'AIA'},calls=[];
+ const ctx={selectedRole:'ux-designer',activeId:'project',uxDocumentSelected:'Test.docx',uxDocumentRunning:()=>false,uxPipelineBusy:false,$:id=>id==='uxSelectedTicket'?picker:framework,
+ uxDocumentPreviewReturn:null,uxSelectedKey:'',uxPendingOpenKey:'',uxPipeline:null,uxDrafts:{},uxReferenceAvailable:false,uxPipelineStage:0,uxFramework:'AIA',
+ showUxBuilder:()=>{},renderUxVersionInfo:()=>{},renderUxActions:()=>{},loadUxDrafts:()=>calls.push('read')};
+ vm.createContext(ctx);vm.runInContext(ui.slice(start,end),ctx);
+ assert.equal(ctx.openUxDocumentDesign('TC-2'),false);
+ assert.equal(ctx.openUxDocumentDesign('TC-3'),false);
+ assert.equal(ctx.openUxDocumentDesign('TC-1'),true);
+ assert.equal(ctx.uxSelectedKey,'TC-1');assert.equal(ctx.uxPendingOpenKey,'TC-1');assert.equal(ctx.uxDocumentSelected,'');
+ assert.equal(picker.value,'TC-1');assert.equal(ctx.uxDocumentPreviewReturn.document,'Test.docx');assert.deepEqual(calls,['read']);
+ assert.match(ui,/preview\.addEventListener\('click',\(\)=>openUxDocumentDesign\(r\.key\)\)/);
+ assert.match(ui,/if\(members\.length&&members\.length===previews\.length\)\{openUxDocumentDesign\(previews\[0\]\.value\);return;\}/);
+});
