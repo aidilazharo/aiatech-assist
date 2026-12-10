@@ -93,3 +93,18 @@ test('primary role workspace wrappers are visually transparent without removing 
  assert.match(shared,/\.atgv-role-progress-panel,\s*#workView \.atgv-role-workspace \.atgv-role-controls\{[^}]*border:1px solid/);
  assert.match(shared,/#architectBootstrap \.architect-evidence-section\{border:1px solid/);
 });
+
+
+test('primary role page titles use a shared top row with the sidebar WORKSPACE label',()=>{
+ assert.match(shared,/--atgv-workspace-title-inset:23px/);
+ assert.match(shared,/--atgv-workspace-title-line:28px/);
+ assert.match(shared,/#atgvWorkspaceSidebar \.sidebar-scroll\s*\{\s*padding-top:var\(--atgv-workspace-title-inset\)!important/);
+ assert.match(shared,/#contentPane:has\(> #workView:not\(\.hidden\):is\(\.ba-project-overview,\.role-solution-architect,\.role-ux-designer,\.role-software-developer\)\)\s*\{\s*padding-top:var\(--atgv-workspace-title-inset\)!important/);
+ assert.match(shared,/> :is\(\.page-kicker,\.work-head,\.role-overview\)\s*\{\s*display:none!important/);
+ assert.match(shared,/#workView\.ba-project-overview #baDocumentGroupsTitle\s*\{[^}]*line-height:var\(--atgv-workspace-title-line\)!important/);
+ const script=read('media/start.js'),html=read('src/lib/webview/dashboard-html.js');
+ assert.match(html,/<div class="nav-label">WORKSPACE<\/div>/);
+ assert.match(script,/if\(destination==='overview'\)\{setView\('landing'\)/);
+ assert.match(script,/setView\(openWorkspace\?\(baWorkspace\?'baOverview':'work'\):'myWork'\)/);
+ assert.doesNotMatch(script,/overview-chat/);
+});

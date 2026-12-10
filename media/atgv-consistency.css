@@ -1286,3 +1286,36 @@ body.project-opening-mode #projectOpeningView{display:block;position:relative;fl
 #baJiraHierarchy .ba-jira-order-warning{display:block;font-size:10px}
 
 #architectServerToggle[hidden],#architectRunPrototype[hidden]{display:none!important}
+
+/* Primary role page titles share the WORKSPACE navigation label's top row.
+   Keep this scoped to open role pages, not startup, chat or editing screens. */
+body:not(.gate-mode) {
+ --atgv-workspace-title-inset:23px;
+ --atgv-workspace-title-line:28px;
+}
+body:not(.gate-mode) #atgvWorkspaceSidebar .sidebar-scroll {
+ padding-top:var(--atgv-workspace-title-inset)!important;
+}
+body:not(.gate-mode) #atgvWorkspaceSidebar .sidebar-scroll > .nav-label:first-child {
+ padding-top:0!important;line-height:var(--atgv-workspace-title-line)!important;
+}
+body:not(.gate-mode) #contentPane:has(> #workView:not(.hidden):is(.ba-project-overview,.role-solution-architect,.role-ux-designer,.role-software-developer)) {
+ padding-top:var(--atgv-workspace-title-inset)!important;
+}
+#workView:is(.ba-project-overview,.role-solution-architect,.role-ux-designer,.role-software-developer):not(.hidden) {
+ padding-top:0!important;margin-top:0!important;
+}
+#workView:is(.ba-project-overview,.role-solution-architect,.role-ux-designer,.role-software-developer) > :is(.page-kicker,.work-head,.role-overview) {
+ display:none!important;
+}
+#workView.ba-project-overview #baDocumentGroupsSection {
+ margin-top:0!important;padding-top:0!important;
+}
+#workView :is(#architectBootstrap,#developerTaskDashboard,#uxDesignWorkspace) .atgv-role-workspace-heading {
+ align-items:flex-start!important;padding-top:0!important;margin-top:0!important;
+}
+#workView :is(#architectBootstrap,#developerTaskDashboard,#uxDesignWorkspace) .atgv-role-workspace-heading h2,
+#workView.ba-project-overview #baDocumentGroupsTitle {
+ font-size:var(--atgv-ui-title)!important;line-height:var(--atgv-workspace-title-line)!important;
+ margin:0!important;padding:0!important;
+}
