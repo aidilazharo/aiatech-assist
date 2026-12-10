@@ -6883,14 +6883,26 @@ async function ensureUxNativePrototype(projectId,root,source,check){
  try{await native.verifySyntheticServer(options);return;}
  catch(first){
   check();
-  // Never replace an active developer preview, real application, or another
-  // project's process. Only restart the already verified SA synthetic stack.
   const project=await registry.read(projectId),gate=require('../../architect-stack-approval');
-  if(source.mode!=='output'||developerBrRun||!approvedCustomMock(project)||!gate.repositoryVerified(project))throw first;
+  if(source.mode!=='output'||developerBrRun||!approvedCustomMock(project)||(!gate.repositoryVerified(project)&&!gate.developerAllowed(project)))throw first;
   let startup=uxPrototypeStarts.get(projectId);
   if(!startup){
    if(developerGit.localLogs().running)throw first;
-   startup=startArchitectOutputPair(projectId,{openBrowser:false});
+   startup=(async()=>{
+    const guard=()=>{check();if(activeProject?.id!==projectId||developerBrRun)throw Error('Project changed or Developer application started during UI/UX recovery.');};
+    await require('../../ux-prototype-startup').ensureRepository({project,gate,driver:developerGit,custom:require('../../architect-custom-stack'),
+     inside:developerBRServer.insideWorktree,verify:entry=>verifyArchitectApplication(entry,'Repository'),check:guard,
+     onProgress:message=>recordStackActivity(projectId,'UI/UX / startup',message)});
+    guard();
+    const latest=await registry.read(projectId);
+    if(!gate.sameSavedRevision(latest,project.techStackPrepared)||!approvedCustomMock(latest))throw Error('Saved stack changed during UI/UX startup recovery.');
+    // Refresh live repository proof if a stopped-server poll cleared it.
+    if(!gate.repositoryVerified(latest)){
+     if(!gate.developerAllowed(latest))throw Error('Saved stack approval changed during recovery.');
+     activeProject=await registry.update(projectId,{...latest,techStackServerVerification:{status:'verified',stackId:latest.techStackId,companionId:latest.techStackCompanionId||'',root:latest.techStackPrepared.root,sha:latest.techStackPrepared.sha,branch:latest.techStackPrepared.branch,at:new Date().toISOString()}});
+    }
+    guard();return startArchitectOutputPair(projectId,{openBrowser:false,allowRebuild:false});
+   })();
    uxPrototypeStarts.set(projectId,startup);
    startup.finally(()=>{if(uxPrototypeStarts.get(projectId)===startup)uxPrototypeStarts.delete(projectId);}).catch(()=>{});
   }
