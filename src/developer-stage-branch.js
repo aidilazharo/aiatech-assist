@@ -18,7 +18,8 @@ async function prepareStageBranch({net,repo,id,approvalSha,stage,check=()=>{},pr
  }
  // BA may have provisioned the BR before the SA approved its stack.
  // A fast-forward is safe only when the remote BR is an ancestor of development.
- if(stage==='pre'&&remote!==development){
+ const remoteMessage=await net.git(repo,'log','-1','--format=%B',remote);
+ if(stage==='pre'&&remote!==development&&!/^ATGV-BR: /m.test(remoteMessage)){
   let behind=false;
   try{await requireAncestor(net.git,repo,remote,development,'BR baseline refresh');behind=true;}
   catch(error){if(error.code!=='ATGV_NOT_ANCESTOR')throw error;}

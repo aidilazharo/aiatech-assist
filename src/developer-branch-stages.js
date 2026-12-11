@@ -139,11 +139,11 @@ async function executeStage({root,repo,owner,name,token,scope,stage,api,generate
  }
  const source=await pipeline.snapshotSource(folder,30);
  await progress('plan','Analyzing '+id+' and available artifact references. Tests and builds will be skipped.');
- const raw=await generate({stage,source,reference});
+ const raw=await generate({stage,source,reference,worktree:folder});
  check();const manifest=tdd.guardManifest(raw,{kind:'code',allowEmpty:stage!=='pre'});
  const known=new Set(source.files),supplied=new Set(source.previews.filter(x=>!x.content.includes('source preview truncated')).map(x=>x.path));
  for(const file of manifest.files){
-  if(!require('./project-predevelopment-output').allowedSource(file.path)||/(?:^|\/)(?:\.gitconfig|\.gitmodules|\.npmrc|\.netrc|\.ssh|\.aws|\.azure|artifacts|dist|coverage)(?:\/|$)/i.test(file.path))throw Error('Protected source path.');
+  if(/^design\//i.test(file.path)||!require('./project-predevelopment-output').allowedSource(file.path)||/(?:^|\/)(?:\.gitconfig|\.gitmodules|\.npmrc|\.netrc|\.ssh|\.aws|\.azure|artifacts|dist|coverage)(?:\/|$)/i.test(file.path))throw Error('Protected source path.');
   if(/-----BEGIN [^-]*PRIVATE KEY-----|(?:github_pat_|gh[pousr]_)[A-Za-z0-9_]{20,}/.test(file.content))throw Error('Potential credential in generated code.');
   if((known.has(file.path)||await exists(path.join(folder,...file.path.split('/'))))&&!supplied.has(file.path))throw Error('Existing file not supplied in full; narrow the BR before retrying.');
   await checkPath(folder,path.join(folder,...file.path.split('/')));
@@ -193,4 +193,12 @@ async function openSource({root,repo,owner,name,token,scope,stage,check}){
  const folder=previewSource(stage,root,repo,id);
  return checkout(root,repo,folder,sha,net.git,{branchName:stage==='initial'?id:''});
 }
-module.exports={branch,marker,stageOf,next,previewSource,executeStage,remoteStage,openSource};
+async function readCommittedDesign({repo,brId,worktree,expected}){
+ const id=branch(brId),file='design/'+id+'/handoff.json';
+ const text=await pipeline.runGit(worktree,'show','HEAD:'+file);
+ if(Buffer.byteLength(text)>512*1024)throw Error('Committed design exceeds safe context limit.');
+ const value=JSON.parse(text);
+ if(JSON.stringify(value)!==JSON.stringify(expected))throw Error('Committed BR design changed before AI generation.');
+ return value;
+}
+module.exports={branch,marker,stageOf,next,previewSource,executeStage,remoteStage,openSource,readCommittedDesign};

@@ -41,6 +41,41 @@ function createManager({api,owner,name,check=()=>{}}){
   if(!BR.test(String(id||'')))throw Error('Invalid Business Requirement branch.');
   const dev=await development();return ensure(id,dev.sha);
  }
- return {verify,read,development,br};
+ async function readDesign(id,commit){
+  if(!BR.test(id))throw Error('Invalid Business Requirement branch.');
+  const revision=validSha(commit||await read(id));
+  const path='design/'+id+'/handoff.json';
+  let file;
+  try{file=await call('/contents/'+path+'?ref='+revision);}
+  catch(error){if(error.status===404)return null;throw error;}
+  if(file?.type!=='file'||file.path!==path||file.encoding!=='base64'||typeof file.content!=='string'||file.size>512*1024)throw Error('Invalid Git design artifact.');
+  const bytes=Buffer.from(file.content,'base64');
+  if(bytes.length>512*1024)throw Error('Git design artifact exceeds size limit.');
+  return {revision,value:JSON.parse(bytes.toString('utf8'))};
+ }
+ async function publishDesign(id,value){
+  if(!BR.test(id)||value?.schema!==1||value.brId!==id||value.status!=='approved')throw Error('Invalid approved Git design.');
+  const text=JSON.stringify(value,null,2)+'\n';
+  if(Buffer.byteLength(text)>512*1024||/-----BEGIN [^-]*PRIVATE KEY-----|(?:github_pat_|gh[pousr]_)[A-Za-z0-9_]{20,}|(?:sk-[A-Za-z0-9_-]{25,})/i.test(text))throw Error('Design artifact exceeds limit or contains potential credentials; no Git changes.');
+  const branch=await br(id),head=branch.sha;
+  const existing=await readDesign(id,head);
+  if(existing&&JSON.stringify(existing.value)===JSON.stringify(value))return {branch:id,sha:head,created:false};
+  if(repository?.permissions?.push!==true)throw Error('GitHub write permission is required to publish approved design.');
+  const parent=await call('/git/commits/'+head);
+  if(parent.sha!==head||!parent.tree?.sha)throw Error('BR source commit could not be verified.');
+  // Never append a design revision over an already-started developer stage.
+  if(/^ATGV-BR: /m.test(String(parent.message||'')))throw Error('Developer stage already committed. Reconcile the BR before publishing a new design revision.');
+  if(existing&&(!(Date.parse(value.generatedAt)>Date.parse(existing.value.reviewedAt))))throw Error('A different or newer Git design exists. Review the current branch before publishing.');
+  const tree=await call('/git/trees','POST',{base_tree:validSha(parent.tree.sha),tree:[{path:'design/'+id+'/handoff.json',mode:'100644',type:'blob',content:text}]});
+  const commit=await call('/git/commits','POST',{message:id+': approved UI/UX design',tree:validSha(tree.sha),parents:[head]});
+  const sha=validSha(commit.sha);
+  if(await read(id)!==head)throw Error('BR branch changed while publishing design; existing work preserved.');
+  // Non-force update rejects a concurrent sibling commit.
+  await call('/git/refs/heads/'+id,'PATCH',{sha,force:false});
+  const saved=await readDesign(id,sha);
+  if(await read(id)!==sha||!saved||JSON.stringify(saved.value)!==JSON.stringify(value))throw Error('Git design publication could not be verified; refresh the BR.');
+  return {branch:id,sha,created:true};
+ }
+ return {verify,read,development,br,readDesign,publishDesign};
 }
 module.exports={createManager};
