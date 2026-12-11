@@ -17417,4 +17417,62 @@ function activate(ctx){
   report('ATGV extension activated. Run ATGV: Start to manage workspace projects.');
 }
 function deactivate(){atgvDurableJobs?.close();atgvDurableJobs=null;atgvDurableJobsRoot='';if(liveRemoteTimer){clearInterval(liveRemoteTimer);liveRemoteTimer=null;}if(catalogWatch){clearInterval(catalogWatch);catalogWatch=null;}if(softwareUpdateTimer)clearInterval(softwareUpdateTimer);if(softwareStartupTimer)clearTimeout(softwareStartupTimer);void developerGit.stopLocal().catch(()=>{});void developerGit.stopArchitectSource().catch(()=>{});}
-module.exports={activate,deactivate};
+
+// Dev Workspace shares the active project's endpoint-bound credential resolver.
+// Credentials stay in the extension host; no token is returned to the webview.
+async function devWorkspaceProject(){
+ await ready;
+ requireOpened();
+ const {project,config}=current(),epoch=activationEpoch,workspace=getWorkspace()?.uri.fsPath;
+ const check=()=>{
+  if(activeProject?.id!==project.id||activationEpoch!==epoch||getWorkspace()?.uri.fsPath!==workspace||openingFlow.phase!=='open')
+   throw Error('ATGV project changed. Reopen Dev Workspace for the current project.');
+ };
+ const owner=String(config.get('github.owner')||''),name=String(config.get('github.repo')||'');
+ if(config.get('github.apiUrl')!=='https://api.github.com')throw Error('Dev Workspace currently supports GitHub Cloud project repositories.');
+ if(!owner||!name)throw Error('Configure the project repository in ATGV Settings.');
+ let jiraToken='',githubToken='',login='',authorName='',authorEmail='';
+ try{jiraToken=await getAtlassianToken(project)||'';}catch{}
+ try{githubToken=await getGithubToken(project,false)||'';}catch{}
+ if(githubToken){try{login=(await githubCredentials.account(config.get('github.apiUrl'),githubToken,requestJson)).login;}catch{}}
+ check();
+ const projectRoot=aiRoot();
+ let root='';
+ try{
+  root=await architectRepository.resolve(context.workspaceState,project.id,developerGit,{projectRoot,githubOwner:owner,githubRepo:name});
+  const repo=await developerGit.repository(root);
+  if(!developerGit.matchesGithubRepo(repo.remote,owner,name))throw Error('Project origin mismatch.');
+  authorName=await developerBR.runGit(root,'config','--get','user.name').catch(()=>'');
+  authorEmail=await developerBR.runGit(root,'config','--get','user.email').catch(()=>'');
+ }catch{root='';}
+ check();
+ const inherited={JIRA_BASE_URL:String(config.get('jira.baseUrl')||''),JIRA_EMAIL:String(config.get('jira.email')||''),JIRA_API_TOKEN:jiraToken,GITHUB_REPO:owner+'/'+name,REPO_GITHUB_LOGIN:login,REPO_GITHUB_PAT:githubToken};
+ return {id:project.id,scope:workspaceHash()+'.'+project.id,name:project.name,root,inherited,authorName:String(authorName||'').trim(),authorEmail:String(authorEmail||'').trim(),check,
+  async pull(log=()=>{}){
+   check();
+   if(!githubToken)throw Error('Connect the project GitHub account in ATGV Settings before pulling.');
+   if(developerBrRun||architectInstallAbort||developerGit.localLogs()?.running||developerGit.architectSourceLogs()?.running)
+    throw Error('Stop the running ATGV development or application before synchronizing the project repository.');
+   let checkout=root;
+   if(!checkout)checkout=await recoverArchitectProjectFolders(project.id,config,{refresh:false,onProgress:log});
+   check();
+   const before=await developerGit.repository(checkout);
+   if(!developerGit.matchesGithubRepo(before.remote,owner,name))throw Error('Project origin mismatch.');
+   const url=require('../../github-handoff-auth').identity(owner,name);
+   const puller=require('../../architect-custom-pull');
+   const [read,write,expanded]=await Promise.all([
+    puller.executeGit(checkout,'remote','get-url','--all','origin'),
+    puller.executeGit(checkout,'remote','get-url','--push','--all','origin'),
+    puller.executeGit(checkout,'ls-remote','--get-url',url)]);
+   if(![read,write].every(v=>!v.includes('\n')&&developerGit.matchesGithubRepo(v,owner,name))||expanded!==url)throw Error('Project fetch or push URL does not match the configured repository.');
+   log('Pulling project repository: '+owner+'/'+name+' ('+before.branch+')');
+   const result=await puller.pull(checkout,{expectedSha:before.sha,owner,name,run:async(cwd,...args)=>{
+    check();
+    if(args[0]!=='fetch')return puller.executeGit(cwd,...args);
+    const {stdout}=await require('node:util').promisify(require('node:child_process').execFile)('git',['-C',cwd,...args.map((arg,i)=>i===2&&arg==='origin'?url:arg)],{timeout:120000,maxBuffer:2*1024*1024,windowsHide:true,env:require('../../github-handoff-auth').authEnvironment(url,githubToken)});
+    return String(stdout||'').trim();
+   }});
+   check();log(result.message);return result;
+  }};
+}
+module.exports={activate,deactivate,devWorkspaceProject};
