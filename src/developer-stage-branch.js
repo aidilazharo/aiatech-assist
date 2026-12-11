@@ -16,6 +16,18 @@ async function prepareStageBranch({net,repo,id,approvalSha,stage,check=()=>{},pr
   remote=await net.fetch(id);
   if(remote!==development)throw Error('New BR branch changed before checkout. Retry; no history was overwritten.');
  }
+ // BA may have provisioned the BR before the SA approved its stack.
+ // A fast-forward is safe only when the remote BR is an ancestor of development.
+ if(stage==='pre'&&remote!==development){
+  let behind=false;
+  try{await requireAncestor(net.git,repo,remote,development,'BR baseline refresh');behind=true;}
+  catch(error){if(error.code!=='ATGV_NOT_ANCESTOR')throw error;}
+  if(behind){
+   check();await progress('analyze','Fast-forwarding '+id+' to the approved development baseline.');
+   await net.push(id,development,remote);remote=await net.fetch(id);
+   if(remote!==development)throw Error('BR branch changed during baseline refresh. Retry.');
+  }
+ }
  await requireAncestor(net.git,repo,approvalSha,remote,'Approved stack in BR branch');
  check();
  if(await net.remote(id)!==remote)throw Error('BR branch changed before checkout. Retry; no history was overwritten.');

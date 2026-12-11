@@ -2246,6 +2246,10 @@ async function reconcileStartupPublishedJira(project,epoch){
    await notice('Startup Jira verification: '+pending+' issue(s) are not visible. Published BRs and Jira links were preserved; '+restored+' restored from prior recovery copies.',false);
    report(`Startup Jira verification: ${pending} not visible, ${restored} restored; no local unlink or remote changes.`);
   }else if(result.conflicts)report('Startup Jira reconciliation retained recovery copies because a local mapping changed.');
+  if(sameProject()&&result.register&&!result.conflicts){
+   try{await reconcilePublishedGitBranches(project.id,result.register,{config:effectiveConfig(project),token:await getAtlassianToken(project),check:()=>{if(!sameProject())throw Error('Startup project changed.');}});}
+   catch(error){report('Startup Git branch provisioning deferred: '+String(error.message||error).slice(0,250));}
+  }
  }finally{remoteBRDeletionBusy=false;}
 }
 
@@ -6555,12 +6559,44 @@ async function prepareBRJiraPreview({automatic=false,signal,qualityWarning=''}={
  }
  await dashboard?.webview.postMessage({type:blockers.length?'brJiraPreflight':'brJiraPlan',...payload});
 }
+// GitHub provisioning is independent of Jira publication and AI generation.
+// The persisted Jira mapping is the retry queue: a Git failure never republishes Jira.
+async function projectGitBranchManager(projectId,config,check=()=>{}){
+ const project=await registry.read(projectId);check();
+ if(!config.get('github.owner')||!config.get('github.repo'))throw Error('Configure a project GitHub repository.');
+ const route=githubRepoInfo(config),token=await getGithubToken(project,false);check();
+ if(!token)throw Error('Connect GitHub with project repository write access.');
+ const api=(suffix,method='GET',data)=>requestJson(route.route+suffix,{token,method,...(data?{data}:{}),headers:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}});
+ const manager=require('../../project-git-branch-manager').createManager({api,owner:config.get('github.owner'),name:config.get('github.repo'),check});
+ await manager.verify();return manager;
+}
+async function reconcilePublishedGitBranches(projectId,state,{config,token,ids,check=()=>{}}){
+ if(activeProject?.id!==projectId)return {ready:0,pending:[]};
+ const guard=()=>{check();if(activeProject?.id!==projectId)throw Error('Project changed during Git branch provisioning.');};
+ const ownership=require('../../br-ownership'),selected=new Set(ids||[]),projectKey=validProjectKey(config.get('jira.projectKey'));
+ const rows=(state.brs||[]).filter(br=>(!ids||selected.has(br.id))&&/^BR-\d{1,6}$/.test(br.id)&&state.synced?.[br.id]?.key&&state.synced[br.id].issueId&&
+  (ownership.publishedSnapshot(state,br)||(ids&&br.status==='approved'&&br.approvedContent&&!br.needsRefresh)));
+ const result={ready:0,pending:[]};if(!rows.length)return result;
+ let manager;
+ try{manager=await projectGitBranchManager(projectId,config,guard);}
+ catch(error){guard();result.pending=rows.map(br=>br.id);report('Git branch provisioning pending: '+String(error.message||error).slice(0,250));return result;}
+ for(const br of rows){
+  guard();
+  try{
+   const mapping=state.synced[br.id],issue=await jiraReadIssue(config,token,mapping.key);guard();
+   if(issue?.key!==mapping.key||String(issue.id)!==String(mapping.issueId)||issue.fields?.project?.key!==projectKey||!require('../../role-jira-inventory').isBrRootType(issue.fields?.issuetype?.name))throw Error('Published Jira BR identity could not be verified.');
+   await manager.br(br.id);result.ready++;
+  }catch(error){guard();result.pending.push(br.id);report('Git branch pending '+br.id+': '+String(error.message||error).slice(0,250));}
+ }
+ return result;
+}
+
 async function syncApprovedBRs(expectedRevision,automatic=null){
  requireOnline();if(jiraSyncBusy)throw Error('Jira synchronization is already running.');
  if(approvedJiraPreviewRevision!==expectedRevision||!approvedJiraPreviewBinding)throw Error('Approve the current Jira preview before publishing.');
  jiraSyncBusy=true;
  let confirmed=0,total=0,publicationStarted=false;
- const pinnedProject=automatic?.projectId;
+ const pinnedProject=automatic?.projectId||activeProject?.id;
  const assertProject=()=>{if(pinnedProject&&activeProject?.id!==pinnedProject)throw Error('Project changed during Jira publish. Reopen the original project to resume.');};
  const assertNotPaused=()=>{assertProject();automatic?.signal?.throwIfAborted();};
  const publishProgress=async (phase,message,extra={})=>{
@@ -6770,6 +6806,12 @@ async function syncApprovedBRs(expectedRevision,automatic=null){
   await dashboard?.webview.postMessage({type:'brUpdated',register:state});
   await publishProgress('completed',`Published and recorded ${confirmed} of ${total} Jira changes.`);
   await dashboard?.webview.postMessage({type:'brJiraDone',count:items.length});
+  // Jira is already durable: branch provisioning is a separate, retryable action.
+  try{
+   const git=await reconcilePublishedGitBranches(pinnedProject,state,{config,token,ids:[...new Set([...items.map(item=>item.path.split('/')[0]),...(automatic?.roots||[])])],check:assertProject});
+   if(git.pending.length)await notice('Jira published; Git branch provisioning pending for '+git.pending.join(', ')+'. Reopen project or retry role work.',true);
+   else if(git.ready)report('Verified '+git.ready+' published BR Git branches.');
+  }catch(error){report('Git provisioning deferred after Jira publication: '+String(error.message||error).slice(0,250));}
   await notice('Published '+items.length+' Jira changes.'+(automatic?.skipped?.length?' '+automatic.skipped.length+' status reset(s) skipped; review Jira Work Items.':''));
   // Publish approved content and exact mappings promptly for other role workspaces.
   if(typeof syncConfluenceSourceVault==='function')await syncConfluenceSourceVault(activeProject.id,'br-published').catch(error=>report('Shared BR publication pending: '+String(error.message||error).slice(0,300)));
@@ -8905,6 +8947,9 @@ async function branchStageContext(brId){
  const register=await currentPublishedRoleRegister(projectId),br=developerBR.approvedBr(register,brId),publication=require('../../developer-preview-mode').publicationIdentity(register,brId);
  const owner=config.get('github.owner'),name=config.get('github.repo'),route=githubRepoInfo(config);
  if(new URL(route.api).hostname!=='api.github.com')throw Error('Branch development currently supports GitHub Cloud.');
+ await requireDeveloperUxApproval(projectId,register,brId,config,token);
+ const manager=await projectGitBranchManager(projectId,config,()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Active project changed.');});
+ await manager.br(brId);
  const repo=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{projectRoot:root,githubOwner:owner,githubRepo:name});
  if(!require('../../project-development-sandbox').samePath(await fs.realpath(repo),await fs.realpath(approval.root)))throw Error('Approved repository identity differs.');
  const self=await requestJson(baseAtlassian(config)+'/rest/api/3/myself',{token,basicEmail:String(config.get('jira.email')||'').trim()});
@@ -10391,6 +10436,11 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           await trace?.('selected-br-verification','complete',{dataSource:'jira/confluence',itemCount:roleRegister.brs?.length||0});
           const selectedId=require('../../br-ownership').fromKey(roleRegister,key);
           if(!selectedId)throw Error('Refresh Jira to recover the published BR mapping.');
+          // Existing branches are reusable with read access; provisioning needs write access.
+          if(config.get('github.owner')&&config.get('github.repo')){
+           const manager=await projectGitBranchManager(projectId,config,checkStop);
+           await manager.br(selectedId);await verifyProgress('GitHub BR branch '+selectedId+' verified.');
+          }
           for(;;){
            try{execution=await acquireSharedRoleExecution({projectId,config,token,brId:selectedId,roleId:'ux-designer',self,onProgress:verifyProgress});break;}
            catch(error){
