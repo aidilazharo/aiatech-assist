@@ -35,3 +35,43 @@ test('Dev Workspace output redaction and restrictive CSP',()=>{
   assert.doesNotMatch(page,/innerHTML\s*=/);
   assert.match(page,/Dev Workspace/);
 });
+
+const settings=require('../src/dev-workspace-settings');
+test('Dev Workspace stores credentials but never sends saved tokens to webview',async()=>{
+ const values=new Map(),ctx={secrets:{async get(k){return values.get(k);},async store(k,v){values.set(k,v);}}};
+ const input={JIRA_BASE_URL:'https://example.atlassian.net',JIRA_API_TOKEN:'jira-secret',GITHUB_REPO:'https://github.com/owner/project.git',REPO_GITHUB_PAT:'repo-secret',DEV1_COPILOT_GITHUB_LOGIN:'publisher',DEV1_COPILOT_GITHUB_TOKEN:'ai-secret'};
+ const result=await settings.save(ctx,input,[]);
+ assert.equal(result.configured.JIRA_API_TOKEN,true);
+ assert.equal(result.values.GITHUB_REPO,'owner/project');
+ assert.equal(JSON.stringify(result).includes('jira-secret'),false);
+ assert.equal(JSON.stringify(result).includes('repo-secret'),false);
+ assert.equal(JSON.stringify(result).includes('ai-secret'),false);
+ await settings.save(ctx,{JIRA_API_TOKEN:''},[]);
+ assert.equal((await settings.load(ctx)).JIRA_API_TOKEN,'jira-secret');
+ assert.equal(settings.runnerConfig(await settings.load(ctx)).ACCOUNTS,'DEV1');
+ await settings.save(ctx,{},['JIRA_API_TOKEN']);
+ assert.equal((await settings.load(ctx)).JIRA_API_TOKEN,'');
+ assert.throws(()=>settings.merge({}, {REPO_GITHUB_PAT:'same',DEV1_COPILOT_GITHUB_TOKEN:'same'}));
+ assert.throws(()=>settings.runnerConfig({DEV1_COPILOT_GITHUB_LOGIN:'dev'}));
+ assert.throws(()=>settings.merge({}, {JIRA_BASE_URL:'http://example.com'}));
+});
+test('Jira-only check works without Copilot or GitHub CLI',async()=>{
+ const seen=[],rows=[];
+ const request=async(url,auth,method,body)=>{
+  seen.push({url,method,body});
+  if(url.endsWith('/myself'))return {accountId:'a',active:true,emailAddress:'a@example.com'};
+  if(url.includes('/issue/'))return {key:'TC-100'};
+  if(url.includes('/search/jql'))return {issues:[]};
+  return {permissions:{BROWSE_PROJECTS:{havePermission:true}}};
+ };
+ const ok=await settings.checks({JIRA_BASE_URL:'https://example.atlassian.net',JIRA_EMAIL:'a@example.com',JIRA_API_TOKEN:'token',JIRA_EPICS:'TC-100'},'jira',row=>rows.push(row),request);
+ assert.equal(ok,true);assert.equal(seen.length,4);
+ assert.ok(rows.some(r=>r.name==='jira.TC-100.search'&&r.result==='PASS'));
+ assert.ok(rows.some(r=>r.name==='jira.TC-100.EDIT_ISSUES'&&r.result==='DENIED'));
+ assert.ok(seen.every(r=>r.url.startsWith('https://example.atlassian.net/')));
+});
+test('Dev Workspace renders connection settings and separate check actions',()=>{
+ const page=dev.html();
+ for(const name of ['JIRA_API_TOKEN','REPO_GITHUB_PAT','DEV1_COPILOT_GITHUB_TOKEN','DEV3_COPILOT_GITHUB_TOKEN','Save Configuration','Check GitHub','Check Copilot'])assert.ok(page.includes(name));
+ assert.match(page,/type="password"/);
+});
