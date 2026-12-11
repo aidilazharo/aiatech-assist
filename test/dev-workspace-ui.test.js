@@ -112,3 +112,36 @@ test('Native inventory preserves configured epic order and Jira Rank page order'
  assert.deepEqual(rows.map(x=>x.ticket),['TC-201','TC-101']);
  assert.match(calls[1].d.jql,/ORDER BY Rank ASC/);
 });
+
+test('Dev Workspace inherits active project credentials without copying them to saved settings',async()=>{
+ const values=new Map(),ctx={secrets:{async get(k){return values.get(k);},async store(k,v){values.set(k,v);}}};
+ const p={scope:'workspace.project',name:'Project',root:'/repo',authorName:'Commit Author',authorEmail:'author@example.com',check(){},inherited:{JIRA_BASE_URL:'https://example.atlassian.net',JIRA_EMAIL:'me@example.com',JIRA_API_TOKEN:'existing-jira',GITHUB_REPO:'owner/project',REPO_GITHUB_LOGIN:'publisher',REPO_GITHUB_PAT:'existing-repo'}};
+ let c=await settings.loadProject(ctx,p);
+ assert.equal(c.JIRA_API_TOKEN,'existing-jira');
+ assert.equal(c.REPO_GIT_AUTHOR_NAME,'Commit Author');
+ assert.equal(c.DEV2_COPILOT_GITHUB_LOGIN,'');
+ assert.equal(c.DEV3_COPILOT_GITHUB_TOKEN,'');
+ const publicConfig=await settings.saveProject(ctx,p,{JIRA_API_TOKEN:'unauthorized-override',GITHUB_REPO:'other/repo',DEV1_COPILOT_GITHUB_LOGIN:'developer',DEV1_COPILOT_GITHUB_TOKEN:'dev-token',DEV1_COPILOT_MODEL:'manual'},['REPO_GITHUB_PAT']);
+ c=await settings.loadProject(ctx,p);
+ assert.equal(c.JIRA_API_TOKEN,'existing-jira');
+ assert.equal(c.GITHUB_REPO,'owner/project');
+ assert.equal(c.REPO_GITHUB_PAT,'existing-repo');
+ assert.equal(settings.runnerConfig(c).ACCOUNTS,'DEV1');
+ assert.equal(c.DEV1_COPILOT_MODEL,undefined);
+ assert.equal(JSON.stringify(publicConfig).includes('existing-jira'),false);
+ assert.equal(JSON.stringify(publicConfig).includes('existing-repo'),false);
+ assert.equal(JSON.stringify([...values]).includes('existing-jira'),false);
+ assert.equal(JSON.stringify([...values]).includes('existing-repo'),false);
+ assert.ok(publicConfig.inherited.includes('JIRA_API_TOKEN'));
+});
+test('Dev Workspace shows automatic model and project pull without model input',()=>{
+ const page=dev.html();
+ assert.match(page,/AI model: Auto \(always\)/);
+ assert.match(page,/Pull project repository/);
+ assert.doesNotMatch(page,/DEV[123]_COPILOT_MODEL/);
+ const fs=require('node:fs'),path=require('node:path');
+ for(const file of ['dev-workspace-settings.js','dev-workspace-engine.js']){
+  const source=fs.readFileSync(path.join(__dirname,'../src',file),'utf8');
+  assert.match(source,/args\.push\('--model','auto'\)/);
+ }
+});
