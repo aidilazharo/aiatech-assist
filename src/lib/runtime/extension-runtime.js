@@ -8966,7 +8966,7 @@ async function branchStageContext(brId){
  const branchReceipt=await manager.br(brId);
  const gitDesign=await manager.readDesign(brId,branchReceipt.sha);
  const shared=require('../../shared-ux-handoff'),handoff=await sharedUXStore(projectId,config,token).read(shared.binding(register,brId));
- if(gitDesign&&JSON.stringify(gitDesign.value)!==JSON.stringify(gitDesignArtifact(handoff)))throw Error('Git design does not match the current approved UI/UX handoff. Ask the Designer to synchronize the BR.');
+ if(gitDesign&&(!handoff||handoff.status!=='approved'||JSON.stringify(gitDesign.value)!==JSON.stringify(gitDesignArtifact(handoff))))throw Error('Git design does not match the current approved UI/UX handoff. Ask the Designer to synchronize the BR.');
  if(!gitDesign)report('Legacy UI/UX handoff: approved design available in Confluence but not yet committed to '+brId+'.');
  const repo=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{projectRoot:root,githubOwner:owner,githubRepo:name});
  if(!require('../../project-development-sandbox').samePath(await fs.realpath(repo),await fs.realpath(approval.root)))throw Error('Approved repository identity differs.');

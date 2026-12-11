@@ -57,7 +57,24 @@ function createManager({api,owner,name,check=()=>{}}){
   if(!BR.test(id)||value?.schema!==1||value.brId!==id||value.status!=='approved')throw Error('Invalid approved Git design.');
   const text=JSON.stringify(value,null,2)+'\n';
   if(Buffer.byteLength(text)>512*1024||/-----BEGIN [^-]*PRIVATE KEY-----|(?:github_pat_|gh[pousr]_)[A-Za-z0-9_]{20,}|(?:sk-[A-Za-z0-9_-]{25,})/i.test(text))throw Error('Design artifact exceeds limit or contains potential credentials; no Git changes.');
-  const branch=await br(id),head=branch.sha;
+  const branch=await br(id);let head=branch.sha;
+  // Early BA-provisioned branches may predate SA approval. Advance only a
+  // provably behind, untouched branch; never move a branch backwards.
+  const developmentHead=(await development()).sha;
+  if(head!==developmentHead){
+   const parent=await call('/git/commits/'+head);
+   if(parent.sha!==head)throw Error('BR source commit could not be verified.');
+   if(!/^ATGV-BR: /m.test(String(parent.message||''))){
+    const comparison=await call('/compare/'+head+'...'+developmentHead);
+    if(comparison?.status==='ahead'&&comparison.behind_by===0&&comparison.merge_base_commit?.sha===head){
+     if(repository?.permissions?.push!==true)throw Error('GitHub write permission is required to synchronize BR baseline.');
+     if(await read(id)!==head)throw Error('BR branch changed before baseline synchronization.');
+     await call('/git/refs/heads/'+id,'PATCH',{sha:developmentHead,force:false});
+     head=await read(id);
+     if(head!==developmentHead)throw Error('BR branch changed during baseline synchronization.');
+    }
+   }
+  }
   const existing=await readDesign(id,head);
   if(existing&&JSON.stringify(existing.value)===JSON.stringify(value))return {branch:id,sha:head,created:false};
   if(repository?.permissions?.push!==true)throw Error('GitHub write permission is required to publish approved design.');
