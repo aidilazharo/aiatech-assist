@@ -14,7 +14,7 @@ const secrets=new Set(fields.filter(f=>f[3]).map(f=>f[0]));
 const defaults={JIRA_ISSUE_TYPES:'Story,Business Requirement',JIRA_READY_STATUSES:'Ready',TEST_COMMAND:'npm test'};
 function login(value){return /^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$/.test(value);}
 function repo(value){return String(value||'').trim().replace(/^https:\/\/github\.com\//i,'').replace(/\/$/,'').replace(/\.git$/i,'');}
-function origin(value){const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.pathname!=='/'||u.search||u.hash)throw Error('Jira URL must be an HTTPS origin.');return u.origin;}
+function origin(value){let u;try{u=new URL(value);}catch{throw Error('Jira URL must be a valid HTTPS origin.');}if(u.protocol!=='https:'||u.username||u.password||u.pathname!=='/'||u.search||u.hash)throw Error('Jira URL must be an HTTPS origin.');return u.origin;}
 function merge(old,input,clear=[]){
  if(!input||typeof input!=='object'||Array.isArray(input))throw Error('Invalid configuration.');
  const result={...defaults};
@@ -40,7 +40,13 @@ async function load(ctx){const raw=await ctx.secrets.get(KEY);return raw?JSON.pa
 function publicConfig(c){return {values:Object.fromEntries(fields.filter(f=>!f[3]).map(([k])=>[k,c[k]||''])),configured:Object.fromEntries([...secrets].map(k=>[k,!!c[k]]))};}
 async function save(ctx,input,clear){const c=merge(await load(ctx),input,Array.isArray(clear)?clear:[]);await ctx.secrets.store(KEY,JSON.stringify(c));return publicConfig(c);}
 function runnerConfig(c){
- const accounts=[1,2,3].filter(n=>c['DEV'+n+'_COPILOT_GITHUB_LOGIN']&&c['DEV'+n+'_COPILOT_GITHUB_TOKEN']).map(n=>'DEV'+n);
+ const accounts=[];
+ for(const n of [1,2,3]){
+  const login=c['DEV'+n+'_COPILOT_GITHUB_LOGIN'],token=c['DEV'+n+'_COPILOT_GITHUB_TOKEN'];
+  if(!login&&!token)continue;
+  if(!login||!token)throw Error('Complete the login and token for DEV'+n+' or clear both fields.');
+  accounts.push('DEV'+n);
+ }
  const result=Object.fromEntries(fields.map(([k])=>[k,c[k]||'']));
  return {...result,ACCOUNTS:accounts.join(','),TEST_NETWORK:'no',MAX_BRS_PER_RUN:'1'};
 }
