@@ -7,6 +7,7 @@ const pipeline=require('./developer-br-pipeline'),tdd=require('./developer-tdd')
 const auth=require('./github-handoff-auth'),driver=require('./developer-git');
 const {checkPath}=require('./ux-ticket-designs');
 const {samePath}=require('./project-development-sandbox');
+const {requireAncestor}=require('./git-ancestry');
 const stages=['pre','initial','full'],messages={pre:'pre development',initial:'initial development',full:'full development'};
 const COAUTHOR='Co-authored-by: Copilot <copilot@github.com>';
 const SHA=/^[a-f0-9]{40}$/;
@@ -32,8 +33,8 @@ async function transport(repo,owner,name,token,check){
  const network=async(...args)=>{check();try{return String((await exec('git',args,{cwd:repo,env,timeout:120000,maxBuffer:4*1024*1024,windowsHide:true})).stdout||'').trim();}catch{throw Error('GitHub fetch/push failed; check access, branch rules or concurrent updates.');}};
  const ref=b=>'refs/heads/'+(b==='development'?b:branch(b));
  async function remote(b){const r=ref(b),out=await network('ls-remote','--heads',url,r);if(!out)return '';const [sha,key,...rest]=out.split(/\s+/);if(!SHA.test(sha)||key!==r||rest.length)throw Error('Unexpected remote ref.');return sha;}
- async function fetch(b){const before=await remote(b);if(!before)return '';const dest='refs/remotes/atgv-stage/'+b;await network('fetch','--no-tags','--no-recurse-submodules',url,ref(b)+':'+dest);const actual=await git(repo,'rev-parse',dest);if(actual!==before||await remote(b)!==before)throw Error('Remote branch changed during fetch. Retry.');return before;}
- async function push(b,sha,expected){if(!SHA.test(sha)||expected&&!SHA.test(expected))throw Error('Invalid publication SHA.');if(expected)await git(repo,'merge-base','--is-ancestor',expected,sha);check();await network('push','--force-with-lease='+ref(b)+':'+expected,url,sha+':'+ref(b));if(await remote(b)!==sha)throw Error('Remote branch verification failed.');}
+ async function fetch(b){const before=await remote(b);if(!before)return '';const dest='refs/remotes/atgv-stage/'+b;const shallow=await git(repo,'rev-parse','--is-shallow-repository');await network('fetch',...(shallow==='true'?['--unshallow']:[]),'--no-tags','--no-recurse-submodules',url,ref(b)+':'+dest);const actual=await git(repo,'rev-parse',dest);if(actual!==before||await remote(b)!==before)throw Error('Remote branch changed during fetch. Retry.');return before;}
+ async function push(b,sha,expected){if(!SHA.test(sha)||expected&&!SHA.test(expected))throw Error('Invalid publication SHA.');if(expected)await requireAncestor(git,repo,expected,sha,'BR branch publication');check();await network('push','--force-with-lease='+ref(b)+':'+expected,url,sha+':'+ref(b));if(await remote(b)!==sha)throw Error('Remote branch verification failed.');}
  return {remote,fetch,push,git};
 }
 async function checkout(root,repo,folder,sha,git,{branchName=''}={}){
@@ -47,13 +48,13 @@ async function checkout(root,repo,folder,sha,git,{branchName=''}={}){
   const actual=await driver.repository(folder);
   if(!samePath(actual.root,folder)||!samePath(await common(folder),expected)||actual.branch!==branchName||!actual.clean)throw Error('Development checkout contains local changes or has another identity. Existing files preserved: '+folder);
   if(actual.sha!==sha){
-   await git(repo,'merge-base','--is-ancestor',actual.sha,sha);
+   await requireAncestor(git,repo,actual.sha,sha,'Existing development checkout');
    if(branchName)await git(folder,'merge','--ff-only',sha);
    else await git(folder,'checkout','--detach',sha);
   }
  }else if(branchName){
   const existing=await git(repo,'rev-parse','--verify','refs/heads/'+branchName).catch(()=> '');
-  if(existing){await git(repo,'merge-base','--is-ancestor',existing,sha);await git(repo,'worktree','add',folder,branchName);if(existing!==sha)await git(folder,'merge','--ff-only',sha);}
+  if(existing){await requireAncestor(git,repo,existing,sha,'Existing local BR branch');await git(repo,'worktree','add',folder,branchName);if(existing!==sha)await git(folder,'merge','--ff-only',sha);}
   else await git(repo,'worktree','add','-b',branchName,folder,sha);
  }else await git(repo,'worktree','add','--detach',folder,sha);
  const actual=await driver.repository(folder);
@@ -98,24 +99,24 @@ async function pullRequest({api,owner,name,id,sha,net,check}){
   if(detail.state!=='open')throw Error('PR was closed without merging. Review manually.');
   check();if(await net.remote(id)!==sha)throw Error('BR branch changed before merge.');
   const base=await net.fetch('development');
-  await net.git(net.repo,'merge-base','--is-ancestor',base,sha).catch(()=>{throw Error('Development advanced. Reconcile BR with development before merging; no forced merge.');});
+  await requireAncestor(net.git,net.repo,base,sha,'Development advanced or could not be verified before PR merge')
   const merged=await api('/pulls/'+pr.number+'/merge','PUT',{sha,merge_method:'merge'});
   if(merged.merged!==true)throw Error('GitHub did not merge PR; review required checks and branch protection.');
  }
  const verified=await api('/pulls/'+pr.number);
  if(!verified.merged||verified.head?.sha!==sha||!SHA.test(verified.merge_commit_sha||''))throw Error('Merge not verified.');
  const development=await net.fetch('development');
- await net.git(net.repo,'merge-base','--is-ancestor',verified.merge_commit_sha,development);
- await net.git(net.repo,'merge-base','--is-ancestor',sha,development);
+ await requireAncestor(net.git,net.repo,verified.merge_commit_sha,development,'PR merge receipt');
+ await requireAncestor(net.git,net.repo,sha,development,'Merged BR source verification');
  return {pr:pr.number,mergeSha:verified.merge_commit_sha,development};
 }
 async function executeStage({root,repo,owner,name,token,scope,stage,api,generate,check,progress=async()=>{}}){
  const id=branch(scope.brId),net=await transport(repo,owner,name,token,check);net.repo=repo;
  const development=await net.fetch('development');if(!development)throw Error('Project development branch is missing.');
- await net.git(repo,'merge-base','--is-ancestor',scope.approvalSha,development);
+ await requireAncestor(net.git,repo,scope.approvalSha,development,'Approved stack in development branch');
  let remote=await net.fetch(id);
  if(!remote){if(stage!=='pre')throw Error('Complete Pre-development first.');await net.push(id,development,'');remote=development;}
- await net.git(repo,'merge-base','--is-ancestor',scope.approvalSha,remote);
+ await requireAncestor(net.git,repo,scope.approvalSha,remote,'Approved stack in BR branch');
  const folder=previewSource('initial',root,repo,id);
  await progress('analyze','Pulling and checking out '+id+' at '+remote.slice(0,12));
  await checkout(root,repo,folder,remote,net.git,{branchName:id});
@@ -129,7 +130,7 @@ async function executeStage({root,repo,owner,name,token,scope,stage,api,generate
   return {stage,commit:remote,branch:id,worktree:stage==='pre'?previewSource('pre',root,repo,id):folder,testsRun:false};
  }
  if(next(previous)!==stage)throw Error('Previous stage or BR revision differs from remote branch. Review existing branch before continuing.');
- if(stage==='pre')await net.git(repo,'merge-base','--is-ancestor',development,remote);
+ if(stage==='pre')await requireAncestor(net.git,repo,development,remote,'Pre-development baseline');
  let reference=await references(root,id);
  if(stage!=='pre'){
   const output=previewSource('pre',root,repo,id);
@@ -180,7 +181,7 @@ async function remoteStage({root,repo,owner,name,token,scope,check,api}){
   if(!Array.isArray(rows)||rows.length>=100)throw Error('Ambiguous BR pull request inventory.');
   const matches=rows.filter(p=>p.head?.sha===sha&&p.head?.ref===id&&p.base?.ref==='development'&&p.head?.repo?.full_name?.toLowerCase()===(owner+'/'+name).toLowerCase()&&p.base?.repo?.full_name?.toLowerCase()===(owner+'/'+name).toLowerCase());
   if(matches.length>1)throw Error('Ambiguous BR pull request.');
-  if(matches.length){const pr=await api('/pulls/'+matches[0].number);if(pr.merged&&pr.head?.sha===sha){const dev=await net.fetch('development');await net.git(repo,'merge-base','--is-ancestor',sha,dev);result={...result,pr:pr.number,mergeSha:pr.merge_commit_sha,development:dev};}}
+  if(matches.length){const pr=await api('/pulls/'+matches[0].number);if(pr.merged&&pr.head?.sha===sha){const dev=await net.fetch('development');await requireAncestor(net.git,repo,sha,dev,'Remote BR completion verification');result={...result,pr:pr.number,mergeSha:pr.merge_commit_sha,development:dev};}}
  }
  return result;
 }
@@ -190,7 +191,7 @@ async function openSource({root,repo,owner,name,token,scope,stage,check}){
  const current=stageOf(await net.git(repo,'log','-1','--format=%B',remote),scope);
  if(current!==stage&&stages.indexOf(current)<stages.indexOf(stage))throw Error('Requested stage has not been committed.');
  let sha=remote;
- if(stage==='full'){sha=await net.fetch('development');await net.git(repo,'merge-base','--is-ancestor',remote,sha);}
+ if(stage==='full'){sha=await net.fetch('development');await requireAncestor(net.git,repo,remote,sha,'Full development preview verification');}
  else if(stage==='pre'){for(let i=stages.indexOf(current);i>0;i--)sha=await net.git(repo,'rev-parse',sha+'^');if(stageOf(await net.git(repo,'log','-1','--format=%B',sha),scope)!=='pre')throw Error('Pre-development receipt unavailable.');}
  const folder=previewSource(stage,root,repo,id);
  return checkout(root,repo,folder,sha,net.git,{branchName:stage==='initial'?id:''});
