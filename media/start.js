@@ -4703,7 +4703,9 @@ function setCurrentDeveloperJira({jiraKey='',criterionId='',epicJiraKey=''}={}){
  else{label.textContent='Jira —';label.title='Select a published BR to see its Jira issue.';}
 }
 $('developerBrCurrentJira').addEventListener('click',()=>{if(developerBrJiraKey)openJiraIssueModal(developerBrJiraKey);});
+let branchStageReceipt=null,branchStageRunning='',branchStageFailed=false;
 function resetDeveloperBr(stage='idle'){
+ branchStageReceipt=null;branchStageRunning='';branchStageFailed=false;
  finishDeveloperRecovery(true,'Development context reset.');
  developerBrJiraKey='';developerBrJiraCriterion='';developerBrEpicKey='';setCurrentDeveloperJira();
  developerBrRecovery=null;developerBrPreviewOnly=false;$('developerBrRecoveryHistory').textContent='No repair attempts recorded.';developerBrDraftPhase='analyze';developerBrDraftReady=false;developerBrInitial=false;developerBrInitialReady=false;developerBrPreMode=false;developerBrPreAttempted=false;developerBrPreviewVerified=false;developerBrSavedStage='';
@@ -4816,10 +4818,29 @@ function renderDeveloperBrStages(){
  // Assignment actions are rendered in Jira issue rows.
  $('developerBrJiraSelect').disabled=developerBrBusy||!matchingDeveloperBrTickets().length;
  if(developerDocumentSelected){const running=developerDocumentRunning();start.textContent=running?(developerDocumentState.stopRequested?'Stopping Document…':'■ Stop Document'):'Develop Entire Document';start.disabled=running?!!developerDocumentState.stopRequested:developerBrBusy||developerBrServerBusy||!roleJiraLoaded||roleJiraIncomplete||roleJiraProject!==activeId;start.title=running?'Stop the sequential document queue':'Develop approved BRs sequentially by priority';$('developerBrSelect').disabled=running||developerBrBusy||developerBrServerBusy||['loading','error'].includes($('developerBrSelect').dataset?.brLoadState);if(reason&&!start.disabled){reason.hidden=true;start.removeAttribute('aria-describedby');}if(running){$('developerBrOpenPreview').disabled=true;$('developerBrRetryLocal').disabled=true;toggle.disabled=true;}}
+ // Branch workflow must never mark skipped tests/build as passed.
+ if(!developerDocumentSelected){
+  const finished=branchStageReceipt?.stage==='full'&&!!branchStageReceipt.pr;
+  start.textContent=developerBrStopping?'Stopping Development…':developerBrBusy?'■ Stop Development':finished?'Merged · tests skipped':({pre:'Pre-Development',initial:'Initial Development',full:'Full Development'})[developerNextStage()];
+  start.disabled=!developerBrSelected||developerBrStopping||developerBrServerBusy||(!developerBrBusy&&(finished||!roleJiraLoaded||roleJiraProject!==activeId||roleJiraIncomplete));
+  start.title='BR branch development · no tests or builds executed';
+  if(reason){reason.hidden=!start.disabled||finished;reason.textContent=start.disabled&&!finished?'Select a published BR and synchronize Jira.':'';}
+  $('developerBrOpenPreview').disabled=developerBrBusy||developerBrServerBusy||!branchStageReceipt;
+  $('developerBrRetryLocal').disabled=true;toggle.disabled=true;
+  if(branchStageRunning||branchStageReceipt||branchStageFailed){
+   const phase=branchStageRunning||branchStageReceipt?.stage||'pre';
+   const labels=['Analyze BR','Plan Development','Analyze Existing Code','Implement','Commit / Push','Unit Tests','Build','Run Local','PR / Merge'];
+   developerBrNodes.forEach((id,i)=>{const el=$(id);if(!el)return;const small=el.querySelector('small');const label=el.querySelector('strong');if(label)label.textContent=labels[i];const skipped=[5,6,7].includes(i);const done=!!branchStageReceipt&&!branchStageRunning&&(!branchStageFailed)&&(i<5||i===8&&finished);el.className='developer-workflow-step developer-br-stage '+(skipped?'preview-skipped':done?'complete':branchStageFailed&&i===4?'failed':branchStageRunning&&i===3?'current':'pending');if(small)small.textContent=skipped?'Not run':done?'Completed':branchStageFailed&&i===4?'Needs attention':i===8&&!finished?'Pending':'Pending';});
+   counter.textContent=phase+' development · tests skipped'+(finished?' · PR #'+branchStageReceipt.pr+' merged':'');
+  }
+ }
  syncBrDeliveryGate();
 }
 // Choose the next incomplete phase, including legacy in-progress TDD records.
 function developerNextStage(){
+ return branchStageReceipt?.stage==='pre'?'initial':branchStageReceipt?.stage==='initial'||branchStageReceipt?.stage==='full'?'full':'pre';
+}
+function legacyDeveloperNextStage(){
  if(typeof developerBrSavedStage!=='undefined'&&developerBrSavedStage==='full')return 'full';
  if(typeof developerBrSavedStage!=='undefined'&&developerBrSavedStage==='initial')return 'initial';
  if(!developerBrPreviewOnly&&((typeof developerBrRecovery!=='undefined'&&developerBrRecovery?.available)||['needs-attention','failed','stopped','server-stopped'].includes(developerBrStage)))return 'full';
@@ -5152,26 +5173,11 @@ $('developerBrStart').addEventListener('click',()=>{
  if(!developerBrSelected||developerBrStopping)return;
  if(developerBrBusy){stopDeveloperBr();return;}
  if(developerBrServerBusy)return;
- if(developerBrDone){$('developerDeliveryVerify').click();return;}
- if(developerPartialScope()){
-  if(developerPartialPending||developerAiBusy)return;
-  developerPartialPending=true;developerPartialBr=developerBrSelected;developerPartialKey='';$('developerPartialWork').classList.remove('hidden');$('developerPartialOutput').classList.add('hidden');$('developerPartialStatus').textContent='Assigning the BR and locating the next verified ready task…';renderDeveloperBrStages();send('roleBrStart',{brId:developerBrSelected,roleId:'software-developer'});return;
- }
+ if(branchStageReceipt?.stage==='full'&&branchStageReceipt.pr)return;
  const action=developerNextStage();
- const fullReady=developerBrPreviewOnly&&developerBrInitial&&developerBrInitialReady&&developerBrPreviewVerified;
- const fromInitial=action==='full'&&fullReady; // host also restores valid saved Initial checkpoints
- const rerun=developerBrPreAttempted&&action==='pre';
- resetDeveloperBr('analyze');developerBrSavedStage=action==='full'?'full':action==='initial'?'initial':'';developerBrBusy=true;developerBrStage='analyze';
- if(action==='full'){
-  startDeveloperRecoverySession();
-  $('developerBrStatus').textContent=fromInitial?'Starting Full Development from the reviewed output; running real TDD and validation…':'Resuming Full Development with real TDD…';
-  renderDeveloperBrStages();send('developerBrRun',{brId:developerBrSelected,fromInitial});return;
- }
- developerBrInitial=true;developerBrPreviewOnly=true;developerBrPreMode=action==='pre';developerBrPreAttempted=developerBrPreMode;
- $('developerBrStatus').textContent=action==='pre'?'Generating frontend and backend from approved UI/UX output; Full Development validation will be skipped.':'Implementing initial development from the Pre-development output without tests or production build…';
- renderDeveloperBrStages();
- if(action==='pre')send('developerBrPreviewDraft',{brId:developerBrSelected,initial:true,preDevelopment:true,rerun});
- else send('developerBrPreviewDraft',{brId:developerBrSelected,initial:true});
+ branchStageRunning=action;branchStageFailed=false;developerBrBusy=true;developerBrStopping=false;
+ $('developerBrStatus').textContent='Starting '+action+' development on '+developerBrSelected+' · tests skipped';
+ renderDeveloperBrStages();send('developerBranchStageRun',{brId:developerBrSelected,stage:action});
 });
 $('developerBrStop').addEventListener('click',stopDeveloperBr);
 $('developerBrServerToggle').addEventListener('click',()=>{
@@ -5187,8 +5193,8 @@ $('developerBrOpenPreview').addEventListener('click',()=>{
  if($('developerBrOpenPreview').disabled||!developerBrSelected)return;
  // Mock preview is a runtime operation, not a TDD stage transition.
  developerBrServerBusy=true;
- $('developerBrStatus').textContent='Opening development application with mock API…';renderDeveloperBrStages();
- send('developerBrStartServer',{brId:developerBrSelected,mockOnly:true});
+ $('developerBrStatus').textContent='Opening application from the latest completed branch stage…';renderDeveloperBrStages();
+ send('developerBranchStageOpen',{brId:developerBrSelected});
 });
 $('developerBrRetryLocal').addEventListener('click',()=>{if(developerBrBusy||!developerBrCanRetry)return;developerBrBusy=true;developerBrDone=false;developerBrUrl='';developerBrStage='local';$('developerBrStatus').textContent='Restarting server from the previously tested generated BR worktree…';renderDeveloperBrStages();send('developerBrRetryLocal',{brId:developerBrSelected});});
 for(const button of document.querySelectorAll('[data-developer-br-tab]'))button.addEventListener('click',()=>{developerBrTab=button.dataset.developerBrTab;if(developerBrTab==='server')send('developerBrLogs',{brId:developerBrSelected});renderDeveloperBrOutput();});
@@ -5207,6 +5213,15 @@ function updateDeveloperIssueStats(stats){
 }
 function onDeveloperBrMessage(msg){
  if(handleDeveloperDocumentState(msg))return true;
+ if(msg.type==='developerBranchStage'){
+  if(msg.projectId!==activeId||msg.brId!==developerBrSelected)return true;
+  branchStageRunning=msg.running?msg.stage:'';branchStageFailed=msg.phase==='failed';
+  developerBrBusy=msg.running===true;developerBrStopping=false;
+  if(msg.phase==='complete'){branchStageReceipt={stage:msg.stage,pr:msg.pr,commit:msg.commit,worktree:msg.worktree};developerBrBranch=msg.branch||msg.brId;developerBrWorktree=msg.worktree||'';developerBrFiles=msg.files||[];developerBrDone=false;}
+  developerBrActivity.push(new Date().toLocaleTimeString()+' · '+String(msg.message||''));
+  $('developerBrStatus').textContent=msg.message||'Branch development';
+  renderDeveloperBrStages();renderDeveloperBrOutput();return true;
+ }
  if(msg.type==='developerBrDiagnosticSent'){
   if(msg.projectId===activeId&&msg.brId===developerBrSelected)status(msg.error?'Diagnostic submission failed.':'Diagnostic report sent.',!!msg.error,{persistent:true});
   return true;
@@ -5228,6 +5243,7 @@ function onDeveloperBrMessage(msg){
   return true;
  }
  if(msg.type==='developerBrRecoveryInfo'){
+  if(branchStageReceipt||branchStageRunning)return true;
   developerBrRecovery=msg.value||null;
   if(!developerBrBusy&&['pre','initial','full'].includes(developerBrRecovery?.nextDevelopmentStage))developerBrSavedStage=developerBrRecovery.nextDevelopmentStage;
   updateDeveloperIssueStats(developerBrRecovery?.issueStats);
