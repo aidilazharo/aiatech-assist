@@ -11,12 +11,12 @@ const stages=['pre','initial','full'],messages={pre:'pre development',initial:'i
 const COAUTHOR='Co-authored-by: Copilot <copilot@github.com>';
 const SHA=/^[a-f0-9]{40}$/;
 function branch(id){if(!/^BR-\d{1,6}$/.test(id))throw Error('Invalid BR number.');return id;}
-function marker(stage,scope){
+function marker(stage,scope,noChange=false){
  if(!stages.includes(stage)||!SHA.test(scope.approvalSha)||!/^\d{1,20}$/.test(String(scope.revision)))throw Error('Invalid stage identity.');
- return messages[stage]+'\n\n'+COAUTHOR+'\nATGV-BR: '+branch(scope.brId)+'\nATGV-Revision: '+scope.revision+'\nATGV-Stack: '+scope.approvalSha+'\nATGV-Tests: skipped';
+ return messages[stage]+'\n\n'+COAUTHOR+'\nATGV-BR: '+branch(scope.brId)+'\nATGV-Revision: '+scope.revision+'\nATGV-Stack: '+scope.approvalSha+'\nATGV-Tests: skipped'+(noChange?'\nATGV-No-Change: existing source retained; stage recorded':'');
 }
 function stageOf(message,scope){
- return stages.find(s=>String(message).trim()===marker(s,scope))||'';
+ return stages.find(s=>[marker(s,scope),marker(s,scope,true)].includes(String(message).trim()))||'';
 }
 function next(stage){return stages[stages.indexOf(stage)+1]||'full';}
 function previewSource(stage,root,repo,id){
@@ -147,7 +147,7 @@ async function executeStage({root,repo,owner,name,token,scope,stage,api,generate
  for(const file of manifest.files){
   if(!require('./project-predevelopment-output').allowedSource(file.path)||/(?:^|\/)(?:\.gitconfig|\.gitmodules|\.npmrc|\.netrc|\.ssh|\.aws|\.azure|artifacts|dist|coverage)(?:\/|$)/i.test(file.path))throw Error('Protected source path.');
   if(/-----BEGIN [^-]*PRIVATE KEY-----|(?:github_pat_|gh[pousr]_)[A-Za-z0-9_]{20,}/.test(file.content))throw Error('Potential credential in generated code.');
-  if(known.has(file.path)&&!supplied.has(file.path))throw Error('Existing file not supplied in full; narrow the BR before retrying.');
+  if((known.has(file.path)||await exists(path.join(folder,...file.path.split('/'))))&&!supplied.has(file.path))throw Error('Existing file not supplied in full; narrow the BR before retrying.');
   await checkPath(folder,path.join(folder,...file.path.split('/')));
   const st=await exists(path.join(folder,...file.path.split('/')));if(st&&(st.nlink!==1||!st.isFile()))throw Error('Unsafe generated target.');
  }
@@ -156,15 +156,32 @@ async function executeStage({root,repo,owner,name,token,scope,stage,api,generate
  if(written.length)await net.git(folder,'add','--',...written);
  const staged=(await net.git(folder,'diff','--cached','--name-only','-z')).split('\0').filter(Boolean);
  if(staged.some(x=>!written.includes(x)))throw Error('Unexpected staged files.');
+ if(stage==='pre'&&!staged.length)throw Error('Pre-development must implement an actual source change.');
  check();await progress('code','Committing '+messages[stage]+' with Copilot co-author; tests not run.');
  // Empty initial/full manifests are explicit stage receipts, not fabricated code changes.
- await net.git(folder,'-c','core.hooksPath='+path.join(root,'artifacts','.atgv-disabled-hooks'),'commit','--allow-empty','-m',marker(stage,scope));
+ const hooks=await fs.mkdtemp(path.join(root,'artifacts','.atgv-empty-hooks-'));
+ try{await net.git(folder,'-c','core.hooksPath='+hooks,'-c','commit.gpgsign=false','commit','--allow-empty','-m',marker(stage,scope,!staged.length));}finally{await fs.rmdir(hooks).catch(()=>{});}
  const commit=await net.git(folder,'rev-parse','HEAD');
  if(await net.git(folder,'rev-parse','HEAD^')!==remote)throw Error('Commit parent changed.');
  check();await net.push(id,commit,remote);
  let result={stage,commit,branch:id,worktree:folder,testsRun:false,files:written};
  if(stage==='pre'){result.worktree=await checkout(root,repo,previewSource('pre',root,repo,id),commit,net.git);}
  if(stage==='full'){await progress('verify','Creating and merging BR pull request; GitHub required checks remain enforced.');result={...result,...await pullRequest({api,owner,name,id,sha:commit,net,check})};}
+ return result;
+}
+async function remoteStage({root,repo,owner,name,token,scope,check,api}){
+ const net=await transport(repo,owner,name,token,check),id=branch(scope.brId);
+ const sha=await net.fetch(id);if(!sha)return null;
+ const stage=stageOf(await net.git(repo,'log','-1','--format=%B',sha),scope);
+ if(!stage)return null;
+ let result={stage,commit:sha,branch:id,worktree:previewSource(stage,root,repo,id),testsRun:false};
+ if(stage==='full'){
+  const rows=await api('/pulls?'+new URLSearchParams({state:'all',head:owner+':'+id,base:'development',per_page:'100'}));
+  if(!Array.isArray(rows)||rows.length>=100)throw Error('Ambiguous BR pull request inventory.');
+  const matches=rows.filter(p=>p.head?.sha===sha&&p.head?.ref===id&&p.base?.ref==='development'&&p.head?.repo?.full_name?.toLowerCase()===(owner+'/'+name).toLowerCase()&&p.base?.repo?.full_name?.toLowerCase()===(owner+'/'+name).toLowerCase());
+  if(matches.length>1)throw Error('Ambiguous BR pull request.');
+  if(matches.length){const pr=await api('/pulls/'+matches[0].number);if(pr.merged&&pr.head?.sha===sha){const dev=await net.fetch('development');await net.git(repo,'merge-base','--is-ancestor',sha,dev);result={...result,pr:pr.number,mergeSha:pr.merge_commit_sha,development:dev};}}
+ }
  return result;
 }
 async function openSource({root,repo,owner,name,token,scope,stage,check}){
@@ -178,4 +195,4 @@ async function openSource({root,repo,owner,name,token,scope,stage,check}){
  const folder=previewSource(stage,root,repo,id);
  return checkout(root,repo,folder,sha,net.git,{branchName:stage==='initial'?id:''});
 }
-module.exports={branch,marker,stageOf,next,previewSource,executeStage,openSource};
+module.exports={branch,marker,stageOf,next,previewSource,executeStage,remoteStage,openSource};
