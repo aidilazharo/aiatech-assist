@@ -133,7 +133,8 @@ async function matchingPr(client,v,row){
 }
 async function remoteBranch(client,k){try{return (await client.gh('/git/ref/heads/'+branch(k))).object?.sha||'';}catch(e){if(e.message==='HTTP 404')return '';throw e;}}
 function verifiedPr(pr,record){return !!pr&&SHA.test(record.commit||'')&&record.test==='PASS'&&pr.head?.sha===record.commit;}
-function publicRow(row,prior){return {epic:row.epic,ticket:row.ticket,account:prior.account||'',branch:branch(row.ticket),status:prior.status||'Queued',commit:prior.commit||'',pr:prior.pr||null,test:prior.test||'',testScript:prior.testScript||'',jiraStatus:row.jiraStatus,updated:now()};}
+function requirementHash(row){return hash(JSON.stringify([row.epic,row.ticket,row.summary,row.description]));}
+function publicRow(row,prior){return {epic:row.epic,ticket:row.ticket,account:prior.account||'',branch:branch(row.ticket),status:prior.status||'Queued',commit:prior.commit||'',pr:prior.pr||null,test:prior.test||'',testScript:prior.testScript||'',requirementHash:prior.requirementHash||'',jiraStatus:row.jiraStatus,updated:now()};}
 async function publish(client,v,c,row,record){
  const pr=await matchingPr(client,v,row);
  if(pr)return pr;
@@ -203,7 +204,7 @@ async function implement({client,v,c,row,record,save,signal,log,approve,repair=f
   if(live.key!==row.ticket||live.fields?.parent?.key!==row.epic||!v.ready.includes(live.fields?.status?.name)||String(live.fields?.updated||'')!==row.updated)throw Error('BR changed during development; refresh before retry.');
   if(await remoteBranch(client,row.ticket)||await matchingPr(client,v,row))throw Error('BR branch or PR appeared; refusing overwrite.');
   // Persist test proof before push; recovery uses the exact remote commit only.
-  record=save({...record,commit,base,test:'PASS',testScript,status:'Push pending'});
+  record=save({...record,commit,base,test:'PASS',testScript,requirementHash:requirementHash(row),status:'Push pending'});
   stop(signal);
   await git(publisher,['push','--force-with-lease=refs/heads/'+branch(row.ticket)+':',url,commit+':refs/heads/'+branch(row.ticket)],true);
   if(await remoteBranch(client,row.ticket)!==commit)throw Error('Remote commit verification failed.');
@@ -212,6 +213,18 @@ async function implement({client,v,c,row,record,save,signal,log,approve,repair=f
  }finally{await fs.rm(temp,{recursive:true,force:true}).catch(()=>{});}
 }
 async function wait(ms,signal){stop(signal);await new Promise((resolve,reject)=>{const done=()=>{signal?.removeEventListener('abort',abort);resolve();};const t=setTimeout(done,ms);const abort=()=>{clearTimeout(t);signal?.removeEventListener('abort',abort);reject(Error('Stopped by user.'));};signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();});}
+function csv(rows){
+ const cols=['epic','ticket','account','branch','status','pr','commit','test','testScript','jiraStatus','updated'];
+ const cell=v=>{let x=String(v??'');if(/^[\s]*[=+\-@]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';};
+ return cols.join(',')+'\n'+rows.map(r=>cols.map(k=>cell(r[k])).join(',')).join('\n')+'\n';
+}
+async function reports(root,scope,rows){
+ const dir=path.join(root,'reports',scope);await fs.mkdir(dir,{recursive:true,mode:0o700});
+ for(const [name,data] of [['all-br.json',JSON.stringify(rows,null,2)+'\n'],['all-br.csv',csv(rows)],['completed-br.csv',csv(rows.filter(r=>r.status==='Completed'))]]){
+  const tmp=path.join(dir,name+'.'+crypto.randomUUID()+'.tmp');
+  try{await fs.writeFile(tmp,data,{flag:'wx',mode:0o600});await fs.rename(tmp,path.join(dir,name));}finally{await fs.rm(tmp,{force:true}).catch(()=>{});}
+ }
+}
 async function run({root,config,mode,signal,onRows=()=>{},log=()=>{},approve=async()=>false}){
  const c=settings.merge({},config),v=validate(c,mode==='develop'),scope=hash(v.site+'|'+v.repo.toLowerCase()),db=openDb(root),state=store(db,scope);
  let release=()=>{};
@@ -228,24 +241,26 @@ async function run({root,config,mode,signal,onRows=()=>{},log=()=>{},approve=asy
     const pr=await matchingPr(client,v,row);
     if(pr){
      value.pr=pr.number;
-     if(verifiedPr(pr,old)&&pr.state==='closed'){
+     if(old.requirementHash!==requirementHash(row))value.status='PR exists / requirements unverified';
+     else if(verifiedPr(pr,old)&&pr.state==='closed'){
       const detail=await client.gh('/pulls/'+pr.number);
       value.status=detail.merged===true&&verifiedPr(detail,old)?'Completed':'PR Closed / review';
      }else value.status=verifiedPr(pr,old)?'PR Open':'PR exists / unverified';
     }else{
      const remote=await remoteBranch(client,row.ticket);
-     if(remote)value.status=old.test==='PASS'&&remote===old.commit?'Push pending':'Branch exists / review';
+     if(remote)value.status=old.test==='PASS'&&remote===old.commit&&old.requirementHash===requirementHash(row)?'Push pending':'Branch exists / review';
      else value.status=v.ready.includes(row.jiraStatus)?'Ready':'Waiting for Jira Ready';
     }
     state.put(value);rows.push(value);
     if(value.status!=='Completed'&&!pending)pending={row,value};
    }
-   onRows(rows);
+   await reports(root,scope,rows);onRows(rows);
    if(mode==='preview')return 'Jira BR inventory refreshed.';
    if(!items.length)return 'No visible BRs matched configured issue types; completion not verified.';
    if(!pending)return 'All visible configured BRs have verified merged PRs.';
    const {row,value}=pending;
    if(value.status==='Push pending'){
+    if(!v.ready.includes(row.jiraStatus))throw Error('BR no longer Ready; review pending publication.');
     const pr=await publish(client,v,c,row,value);state.put({...value,pr:pr.number,status:'PR Open'});onRows(state.all());continue;
    }
    if(value.status!=='Ready'){log(row.ticket+': '+value.status+'; next check in 60 seconds.');await wait(60000,signal);continue;}
@@ -267,4 +282,4 @@ async function run({root,config,mode,signal,onRows=()=>{},log=()=>{},approve=asy
   }
  }finally{release();db.close();}
 }
-module.exports={run,validate,safePath,manifest,inventory,verifiedPr,publicRow,openDb,lease};
+module.exports={run,validate,safePath,manifest,inventory,verifiedPr,publicRow,openDb,lease,csv};
