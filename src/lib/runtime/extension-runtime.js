@@ -8913,6 +8913,12 @@ async function branchStageContext(brId){
  await require('../../br-ownership').verifyOwner({register,brId,projectKey:validProjectKey(config.get('jira.projectKey')),accountId:self?.accountId,roleId:'software-developer',requireAssigned:false,readIssue:key=>jiraReadIssue(config,token,key)});
  return {projectId,project,approval,config,token,githubToken,register,br,publication,root:await fs.realpath(root),repo,owner,name,self,check,scope:{brId,revision:br.approvedRevision,approvalSha:approval.sha},api:(suffix,method='GET',data)=>requestJson(route.route+suffix,{token:githubToken,method,...(data?{data}:{}),headers:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}})};
 }
+async function refreshBranchStage(c){
+ const receipt=await require('../../developer-branch-stages').remoteStage({...c,token:c.githubToken});c.check();
+ const value=receipt?{...receipt,projectId:c.projectId,brId:c.br.id,revision:c.br.approvedRevision,approvalSha:c.approval.sha}:null;
+ await context.workspaceState.update('developer.branchStage.'+c.projectId+'.'+c.br.id,value||undefined);
+ return value;
+}
 async function runBranchStage(brId,stage,{queue=null}={}){
  if(!['pre','initial','full'].includes(stage))throw Error('Invalid development stage.');
  if(developerBrRun||developerDocumentQueue&&developerDocumentQueue!==queue)throw Error('Another development operation is active.');
@@ -8946,8 +8952,8 @@ async function runBranchStage(brId,stage,{queue=null}={}){
 }
 async function openBranchStage(brId){
  if(developerBrRun||developerDocumentQueue)throw Error('Stop development before starting preview.');
- const c=await branchStageContext(brId),saved=branchStageReceipt(c.projectId,c.br,c.approval.sha);
- if(!saved)throw Error('Complete a branch development stage first.');
+ const c=await branchStageContext(brId),saved=await refreshBranchStage(c);
+ if(!saved||saved.stage==='full'&&!saved.pr)throw Error('Complete a branch development stage or merge the pending full-development PR first.');
  const abort=new AbortController(),run={projectId:c.projectId,brId,abort,worktree:'',branch:saved.branch};
  developerBrRun=run;
  const check=()=>{c.check();if(abort.signal.aborted)throw Error('Preview stopped.');};
@@ -9006,10 +9012,11 @@ async function runDeveloperDocument(document){
    const scope=require('../../br-ownership').roleTree(latestRegister,row.brId,'software-developer');
    if(await documentDeveloperCompleted(config,token,scope))return {status:'complete'};
    const br=developerBR.approvedBr(latestRegister,row.brId);
-   const saved=branchStageReceipt(projectId,br,approval.sha);
+   const saved=await refreshBranchStage(await branchStageContext(br.id));
    if(saved?.stage==='full'&&saved.pr)return {status:'complete'};
    const stages=['pre','initial','full'];
-   for(const stage of stages.slice(saved?stages.indexOf(saved.stage)+1:0)){
+   const start=saved?.stage==='full'?2:saved?stages.indexOf(saved.stage)+1:0;
+   for(const stage of stages.slice(start)){
     check();row.developmentStage=stage;queue.phase=stage+' development · tests skipped';await update();
     const outcome=await runBranchStage(row.brId,stage,{queue});if(outcome.status!=='complete')return outcome;
    }
@@ -12688,8 +12695,12 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const events=(record?.repairHistory||[]).slice(-25).map(item=>({at:item.at,phase:item.phase,outcome:item.outcome,category:item.category,criterion:item.criterion,attempt:item.attempt,model:item.model,message:item.message}));
         const baselineBlocked=!!(validRevision&&record?.preflightCheckpoint===true&&record.setupComplete!==true&&!failed&&/TDD baseline tests failed before generating RED tests/.test(String(record.lastError||'')));
         const baselineSummary=baselineBlocked?require('../../developer-diagnostic-report').redact(String(record.lastError||'')).slice(0,1000):'';
-        const branchReceipt=branchStageReceipt(projectId,br,project.techStackPrepared?.sha);
-        if(branchReceipt)await dashboard?.webview.postMessage({type:'developerBranchStage',projectId,brId,...branchReceipt,running:false,phase:'complete',message:'Saved branch stage · tests skipped'});
+        // Remote BR branch is authoritative across workstations. An offline
+        // or failed read cannot turn a cached local receipt into merge proof.
+        try{
+         const branchReceipt=await refreshBranchStage(await branchStageContext(brId));
+         if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'developerBranchStage',projectId,brId,...(branchReceipt||{}),running:false,phase:branchReceipt?'complete':'ready',message:branchReceipt?'Remote branch stage · tests skipped':'Ready for Pre-development'});
+        }catch(error){if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'developerBranchStage',projectId,brId,running:false,phase:'unverified',message:'Branch stage verification unavailable: '+String(error.message||error).slice(0,350)});}
         const nextDevelopmentStage=require('../../developer-stage-presentation').nextStage({scope:{projectId,brId,revision:br?.approvedRevision,approvalSha:project.techStackPrepared?.sha},saved:context.workspaceState.get('developer.initial.'+projectId+'.'+brId),record});
         await dashboard?.webview.postMessage({type:'developerBrRecoveryInfo',projectId,brId,value:{nextDevelopmentStage,baselineBlocked,baselineSummary,available:!!failed&&validRevision&&!!record?.checkpoint,criterion:failed?.id||record?.lastFailedCriterion||'',jiraKey:recoveryJiraKeys.has(failed?.jiraKey)?failed.jiraKey:'',epicJiraKey:recoveryEpic,retryCount:Number(record?.retryCount)||0,issueStats:developerTdd.summarizeIssueLedger(Array.isArray(record?.issueLedger)?record.issueLedger:developerTdd.mergeIssueLedger([],record?.repairHistory)),model:record?.model||'',modelHistory:(record?.modelHistory||[]).slice(-15),canRestart:!!failed,events,lastError:String(record?.lastError||'').slice(0,1600),requiresNewRevision:!!failed&&!validRevision}});
         break;
