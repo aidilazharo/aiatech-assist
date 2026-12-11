@@ -799,7 +799,7 @@ function html(webview,{resumeLibrary=false}={}){
       </div>
     </div>
     <section id="developerTaskDashboard" class="developer-task-dashboard atgv-role-workspace hidden" aria-label="Developer tasks and implementation delivery">
-      <div class="developer-task-heading atgv-role-workspace-heading"><h2>Developer Tasks</h2><div class="developer-task-right"><span id="developerBrProgressCount" class="developer-progress-count" aria-live="polite">0 of 9 steps</span></div></div>
+      <div class="developer-task-heading atgv-role-workspace-heading"><h2>Developer Workspace</h2><div class="developer-task-right"><span id="developerBrProgressCount" class="developer-progress-count" aria-live="polite">0 of 9 steps</span></div></div>
       <section id="developerBrWorkspace" class="developer-br-workspace" aria-label="Business Requirement autonomous development">
         <div id="developerBrDetails" class="developer-br-details" aria-label="Selected BR development details">
         <div class="atgv-role-progress-panel" aria-label="Development progress"><div id="developerBrStageRing" class="developer-stage-ring atgv-role-progress-heading" aria-live="polite"><strong id="developerBrRingTitle">Initial Development</strong><span id="developerBrRingDetail" class="muted">Not started</span><span id="developerBrRingPercent" class="muted">0%</span></div><div id="developerBrSteps" class="developer-workflow-steps developer-br-steps atgv-role-stepper" role="list" aria-label="BR development stages">
