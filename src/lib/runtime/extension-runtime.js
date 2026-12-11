@@ -141,7 +141,7 @@ async function refreshPublishedRoleRegister(projectId,{config,token,register,ite
    if(repaired.repaired)await recordStartupDiagnostic({stage:'jira-order-repair',projectId,status:'verified',detail:repaired.repaired+' historical Jira completion labels repaired.'});
   }catch(error){repairWarnings.push('Automatic Jira metadata repair: '+String(error.message||error).slice(0,220));}
  }
- let result=await livePublishedBR.collect({register,items,projectKey,previous,accountId,targetEpic,verifyMarker,readIssue,shouldContinue:stillCurrent,independentRoots,maxIssues:targetEpic?2000:350,onProgress});
+ let result=await livePublishedBR.collect({register,items,projectKey,previous,accountId,targetEpic,verifyMarker,readIssue,shouldContinue:stillCurrent,independentRoots,maxIssues:targetEpic?2000:Math.max(350,Math.min(5000,items.length)),onProgress});
  // Retry against a fresh complete inventory, never bypass timestamp checks.
  for(let attempt=0;attempt<2&&stillCurrent()&&result.warnings.some(w=>w.includes('Jira changed during snapshot read:'));attempt++){
   await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));
@@ -150,7 +150,7 @@ async function refreshPublishedRoleRegister(projectId,{config,token,register,ite
    const fresh=await require('../../jira-completion-order').liveRows(config,token);
    if(!stillCurrent())break;
    items.splice(0,items.length,...fresh);
-   result=await livePublishedBR.collect({register,items,projectKey,previous,accountId,targetEpic,verifyMarker,readIssue,shouldContinue:stillCurrent,independentRoots,maxIssues:targetEpic?2000:350,onProgress});
+   result=await livePublishedBR.collect({register,items,projectKey,previous,accountId,targetEpic,verifyMarker,readIssue,shouldContinue:stillCurrent,independentRoots,maxIssues:targetEpic?2000:Math.max(350,Math.min(5000,items.length)),onProgress});
    report('Published BR snapshot refreshed after concurrent Jira changes (attempt '+(attempt+1)+').');
   }catch(error){repairWarnings.push('Snapshot refresh deferred: '+String(error.message||error).slice(0,200));break;}
  }
@@ -8945,7 +8945,21 @@ async function runDeveloperDocument(document){
  finally{queue.running=false;service.settleInactiveRows(queue);if(developerDocumentQueue===queue)developerDocumentQueue=null;await update();}
  return {status:queue.phase,error:queue.error||queue.rows.find(r=>r.status==='Error')?.error||''};
 }
+const developerStatusFlights=new Map();
 async function developerDocumentStatus(msg){
+ requireOpened();
+ const projectId=activeProject.id,epoch=activationEpoch;
+ const items=(Array.isArray(msg.items)?msg.items:[]).slice(0,1000);
+ const key=JSON.stringify([projectId,epoch,items.map(x=>[x?.brId,x?.revision])]);
+ let pending=developerStatusFlights.get(key);
+ if(!pending){
+  pending=readDeveloperDocumentStatus({items}).finally(()=>{if(developerStatusFlights.get(key)===pending)developerStatusFlights.delete(key);});
+  developerStatusFlights.set(key,pending);
+ }
+ const value=await pending;
+ if(value&&activeProject?.id===projectId&&activationEpoch===epoch)await dashboard?.webview.postMessage({type:'developerDocumentStatuses',projectId,requestId:msg.requestId,...value});
+}
+async function readDeveloperDocumentStatus(msg){
  requireOpened();const projectId=activeProject.id,service=require('../../developer-document-queue');
  const project=await registry.read(projectId),approvalSha=project.techStackPrepared?.sha,rows=[];
  if(activeProject?.id!==projectId)return;
@@ -8969,7 +8983,7 @@ async function developerDocumentStatus(msg){
  const saved=context.workspaceState.get('developer.documentQueue.'+projectId);
  const statusById=new Map(rows.map(r=>[r.brId,r]));
  const queue=live?{document:live.document,rows:live.rows,current:live.current,running:true,phase:live.phase,error:live.error}:saved&&saved.approvalSha===approvalSha?{...saved,running:false,current:'',phase:saved.running?'Stopped':saved.phase,rows:(saved.rows||[]).filter(r=>statusById.get(r.brId)?.revision===r.revision).map(r=>{const current=statusById.get(r.brId).status;const fresh=statusById.get(r.brId);const {waiting,executingUser,previousStatus,previousError,...rest}=r;return {...rest,...fresh,status:current,error:current==='Error'?fresh.error:r.status==='In Progress'||fresh.interrupted?'Interrupted; resume from checkpoint.':''};})}:null;
- await dashboard?.webview.postMessage({type:'developerDocumentStatuses',projectId,requestId:msg.requestId,rows,queue});
+ return {rows,queue};
 }
 async function runDeveloperDeliveryChecks(key){
  key=developerArtifacts.safeKey(key);
