@@ -33,11 +33,43 @@ async function verifiedOutputDirectory(root,app){
  if(!samePath(real,expected))throw Error('Unsafe output application folder: resolved outside the expected project output path.');
  return real;
 }
+// Restore only a missing worktree pointer when Git's own administrative
+// record uniquely identifies this directory and its exact expected commit.
+async function restoreMissingWorktreePointer(root,app,repo,baseSha){
+ const pointer=path.join(app,'.git');
+ await checkPath(root,pointer);
+ if(await stat(pointer))return false;
+ if(!/^[a-f0-9]{40}$/.test(baseSha))return false;
+ const common=await commonGitDirectory(repo.root),parent=path.join(common,'worktrees');
+ const directory=await stat(parent);
+ if(!directory?.isDirectory()||directory.isSymbolicLink())return false;
+ const matches=[];
+ for(const entry of await fs.readdir(parent,{withFileTypes:true})){
+  if(!entry.isDirectory()||entry.isSymbolicLink())continue;
+  const admin=path.join(parent,entry.name);
+  if(!samePath(await fs.realpath(admin),admin))continue;
+  const names=['gitdir','HEAD','commondir','index'];
+  const records=await Promise.all(names.map(name=>stat(path.join(admin,name))));
+  if(records.some(v=>!v?.isFile()||v.isSymbolicLink()||v.nlink!==1)||records.slice(0,3).some(v=>v.size>8192))continue;
+  const [backlink,head,shared]=await Promise.all(names.slice(0,3).map(name=>fs.readFile(path.join(admin,name),'utf8')));
+  if(!samePath(backlink.trim(),pointer)||head.trim()!==baseSha||!samePath(path.resolve(admin,shared.trim()),common))continue;
+  matches.push(admin);
+ }
+ if(matches.length!==1)return false;
+ await checkPath(root,pointer);
+ // Exclusive create: a concurrent repair or existing source always wins.
+ await fs.writeFile(pointer,'gitdir: '+matches[0]+'\n',{flag:'wx',mode:0o600});
+ return true;
+}
 async function verifyCheckout(root,app,repo,approval,baseSha=approval.sha){
  const real=await verifiedOutputDirectory(root,app);
  if(!/^[a-f0-9]{40}$/.test(baseSha))throw Error('Invalid output baseline SHA.');
  await git(repo.root,'merge-base','--is-ancestor',approval.sha,baseSha);
- const actual=await developer.repository(real);
+ await restoreMissingWorktreePointer(root,real,repo,baseSha);
+ const actual=await developer.repository(real).catch(error=>{
+  if(/does not contain a Git repository/i.test(error.message))throw Object.assign(Error('Output application is not a usable Git worktree: '+real+'. Existing files preserved.'),{code:'ATGV_OUTPUT_GIT_MISSING',cause:error});
+  throw error;
+ });
  if(!samePath(actual.root,real)||actual.sha!==baseSha||actual.branch||!samePath(await commonGitDirectory(real),await commonGitDirectory(repo.root)))throw Error('Output application is not the pinned detached project checkout.');
  return real;
 }
@@ -445,4 +477,4 @@ async function releaseIfComplete({root,repository,approval,requirements,owner,na
   return state;
  }catch(error){await write(root,file,{...state,status:'failed-or-reconcile',error:String(error.message||error).slice(0,1000)}).catch(()=>{});throw error;}
 }
-module.exports={appPath,samePath,isolatedRootPath,savedIsolatedRoot,isolatedRoot,prepare,syncDevelopment,reconcileDevelopment,rebuildPrototype,copyStackRuntime,recoverMissingStackFiles,auditApplication,assertOutput,releaseSource,recordCompletion,completionEvidence,releaseIfComplete};
+module.exports={restoreMissingWorktreePointer,appPath,samePath,isolatedRootPath,savedIsolatedRoot,isolatedRoot,prepare,syncDevelopment,reconcileDevelopment,rebuildPrototype,copyStackRuntime,recoverMissingStackFiles,auditApplication,assertOutput,releaseSource,recordCompletion,completionEvidence,releaseIfComplete};
