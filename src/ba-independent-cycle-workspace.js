@@ -465,6 +465,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const revisionPending=reconciliation.requiresReconciliation(s)&&!publicationComplete;
    const canPublish=own&&!s.archivedAt&&!s.transfer&&!publicationComplete&&!revisionPending&&!!s.jiraPlan;
    const items=[{label:'Select BR',action:'back'},{label:'New Business Requirements',action:'new'}];
+   if(s.transfer)items.push({label:'Refresh ownership',action:'refresh-transfer'});
    const deleteBlocked=overviewRemovalBlocker(s,actor);
    if(!deleteBlocked)items.push({label:'Delete',action:'delete-overview'});
    if(canPublish)items.unshift({label:'Approved and Publish',action:'jira-publish'});
@@ -498,6 +499,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
    if(ui.stopRequested)return;
+   if(choice?.action==='refresh-transfer')continue;
    if(!choice||choice.action==='back'){
     // Explicitly leaving an untouched record cleans it up immediately; a closed UI
     // cannot safely perform writes, so the next overview refresh handles that case.
@@ -699,11 +701,16 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
        },4);
        await notify('Ownership transferred for the entire BR document.');
       }else row=await store.save(row.pageId,row.revision,choice.action,{eligible},actor);
+      await logBA('ba-transfer',choice.action,'complete','Shared ownership state saved and read by the transfer service.');
       await dashboardPanel.webview.postMessage({type:'baIndependentTransferChanged',projectId});
       break;
      }
     }
-   }catch(error){if(choice.action==='jira-publish'){
+   }catch(error){if(['accept','reject','cancel','transfer'].includes(choice.action)){
+    row=await store.read(row.pageId).catch(()=>row);
+    await logBA('ba-transfer',choice.action,'failed',String(error.message||error).slice(0,800));
+    await dashboardPanel.webview.postMessage({type:'baIndependentTransferChanged',projectId});
+   }if(choice.action==='jira-publish'){
     const reason=publicationPhase+': '+String(error.message||error);
     publicationErrors.set(row.pageId,reason.slice(0,500));
     row=await store.read(row.pageId).catch(()=>row);
@@ -823,8 +830,12 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
   if(pending)throw Error('Another BR interaction is active.');
   const id=++sequence;
   return new Promise(resolve=>{
-   const finish=value=>{if(pending?.id!==id)return;pending=undefined;resolve(value);};
+   let refreshTimer;
+   const finish=value=>{if(pending?.id!==id)return;clearTimeout(refreshTimer);pending=undefined;resolve(value);};
    pending={id,mode,data,finish};
+   // A cross-machine transfer can complete while this read-only view is idle.
+   // Refresh only a pending-transfer workflow, never dismiss a confirmation or interrupt a write.
+   if(mode==='pick'&&data.workflow?.transferPending){refreshTimer=setTimeout(()=>finish('refresh-transfer'),15000);refreshTimer.unref?.();}
    Promise.resolve(panel.webview.postMessage({type:'atgvIndependentBRState',session,projectId,id,mode,title,...data})).then(ok=>{if(ok===false)close(false);},()=>close(false));
   });
  }
@@ -843,7 +854,7 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
    send({running:true,percent:null});
    try{return await work({signal:current.controller.signal,progress});}finally{send({running:false});if(operation===current)operation=null;}
   },
-  async pick(items,title,extra={}){const i=await ask('pick',title,{items:items.map(({label,description,detail,action,group,answer,key})=>({label,description,detail,action,group,answer,key})),...extra});return Number.isInteger(i)?items[i]:undefined;},
+  async pick(items,title,extra={}){const i=await ask('pick',title,{items:items.map(({label,description,detail,action,group,answer,key})=>({label,description,detail,action,group,answer,key})),...extra});return i==='refresh-transfer'?{action:'refresh-transfer'}:Number.isInteger(i)?items[i]:undefined;},
   async transfer(users,count){
    const items=users.map(user=>({label:user.name||user.displayName||'Business Analyst'}));
    const i=await ask('transfer','Transfer BR ownership',{items,count});
