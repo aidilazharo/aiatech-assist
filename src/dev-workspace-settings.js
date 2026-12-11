@@ -1,0 +1,134 @@
+'use strict';
+const {execFile}=require('node:child_process');
+const fs=require('node:fs/promises');
+const os=require('node:os');
+const path=require('node:path');
+const KEY='atgv.devWorkspace.credentials.v1';
+const fields=[
+ ['JIRA_BASE_URL','Jira URL','https://company.atlassian.net'],['JIRA_EMAIL','Jira account email',''],['JIRA_API_TOKEN','Jira API token','',true],['JIRA_EPICS','Epic keys (ordered)','TC-100,TC-200'],['JIRA_ISSUE_TYPES','BR issue types','Story,Business Requirement'],['JIRA_READY_STATUSES','Ready statuses','Ready'],
+ ['GITHUB_REPO','GitHub repository','owner/repository'],['REPO_GITHUB_LOGIN','Repository account username',''],['REPO_GITHUB_PAT','Repository PAT — read/write','',true],['REPO_GIT_AUTHOR_NAME','Commit author name',''],['REPO_GIT_AUTHOR_EMAIL','Commit author email',''],
+ ...[1,2,3].flatMap(n=>[['DEV'+n+'_COPILOT_GITHUB_LOGIN','GitHub username',''],['DEV'+n+'_COPILOT_GITHUB_TOKEN','Copilot Requests PAT','',true],['DEV'+n+'_COPILOT_MODEL','AI model (optional)','']]),
+ ['TEST_COMMAND','Project test command','npm test']
+];
+const secrets=new Set(fields.filter(f=>f[3]).map(f=>f[0]));
+const defaults={JIRA_ISSUE_TYPES:'Story,Business Requirement',JIRA_READY_STATUSES:'Ready',TEST_COMMAND:'npm test'};
+function login(value){return /^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$/.test(value);}
+function repo(value){return String(value||'').trim().replace(/^https:\/\/github\.com\//i,'').replace(/\/$/,'').replace(/\.git$/i,'');}
+function origin(value){const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.pathname!=='/'||u.search||u.hash)throw Error('Jira URL must be an HTTPS origin.');return u.origin;}
+function merge(old,input,clear=[]){
+ if(!input||typeof input!=='object'||Array.isArray(input))throw Error('Invalid configuration.');
+ const result={...defaults};
+ for(const [k] of fields){
+  const value=input[k];
+  if(value!==undefined&&(typeof value!=='string'||value.length>8192||/[\x00-\x1f]/.test(value)))throw Error('Invalid field: '+k);
+  result[k]=secrets.has(k)?clear.includes(k)?'':value||old[k]||'':String(value??old[k]??defaults[k]??'').trim();
+ }
+ if(result.JIRA_BASE_URL)result.JIRA_BASE_URL=origin(result.JIRA_BASE_URL);
+ result.GITHUB_REPO=repo(result.GITHUB_REPO);
+ if(result.GITHUB_REPO&&!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(result.GITHUB_REPO))throw Error('Use owner/repository for GitHub.');
+ if(result.JIRA_EPICS&&!result.JIRA_EPICS.split(',').every(k=>/^[A-Z][A-Z0-9_]{1,30}-[1-9][0-9]{0,11}$/.test(k.trim())))throw Error('Enter valid comma-separated Jira epic keys.');
+ const identities=new Set(),tokens=new Set([result.REPO_GITHUB_PAT].filter(Boolean));
+ for(const k of ['REPO_GITHUB_LOGIN',...[1,2,3].map(n=>'DEV'+n+'_COPILOT_GITHUB_LOGIN')])if(result[k]&&!login(result[k]))throw Error('Enter an actual GitHub username: '+k);
+ for(const n of [1,2,3]){
+  const prefix='DEV'+n+'_COPILOT_GITHUB_',name=result[prefix+'LOGIN'],token=result[prefix+'TOKEN'];
+  if(name){if(identities.has(name.toLowerCase()))throw Error('Copilot developer usernames must be distinct.');identities.add(name.toLowerCase());}
+  if(token){if(tokens.has(token))throw Error('Repository and Copilot tokens must be separate.');tokens.add(token);}
+ }
+ return result;
+}
+async function load(ctx){const raw=await ctx.secrets.get(KEY);return raw?JSON.parse(raw):{...defaults};}
+function publicConfig(c){return {values:Object.fromEntries(fields.filter(f=>!f[3]).map(([k])=>[k,c[k]||''])),configured:Object.fromEntries([...secrets].map(k=>[k,!!c[k]]))};}
+async function save(ctx,input,clear){const c=merge(await load(ctx),input,Array.isArray(clear)?clear:[]);await ctx.secrets.store(KEY,JSON.stringify(c));return publicConfig(c);}
+function runnerConfig(c){
+ const accounts=[1,2,3].filter(n=>c['DEV'+n+'_COPILOT_GITHUB_LOGIN']&&c['DEV'+n+'_COPILOT_GITHUB_TOKEN']).map(n=>'DEV'+n);
+ const result=Object.fromEntries(fields.map(([k])=>[k,c[k]||'']));
+ return {...result,ACCOUNTS:accounts.join(','),TEST_NETWORK:'no',MAX_BRS_PER_RUN:'1'};
+}
+async function jsonRequest(url,auth,method='GET',data){
+ const response=await fetch(url,{method,redirect:'error',signal:AbortSignal.timeout(20000),headers:{...auth,Accept:'application/json',...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
+ if(!response.ok)throw Error('HTTP '+response.status);
+ return response.json();
+}
+async function checks(c,action,report,request=jsonRequest){
+ let ok=true;const emit=(name,result)=>{report({kind:'check',name,result,updated:new Date().toISOString()});if(result!=='PASS'&&result!=='NOT_PROVEN_READ_ONLY')ok=false;};
+ const safe=async(name,fn)=>{try{await fn();emit(name,'PASS');return true;}catch(e){emit(name,/^HTTP \d{3}$/.test(e.message)?e.message:'FAIL / missing or invalid configuration');return false;}};
+ if(action==='jira'||action==='access'){
+  let base,auth;const good=await safe('jira.authentication',async()=>{
+   if(!c.JIRA_BASE_URL||!c.JIRA_EMAIL||!c.JIRA_API_TOKEN)throw Error('missing');
+   base=origin(c.JIRA_BASE_URL);auth={Authorization:'Basic '+Buffer.from(c.JIRA_EMAIL+':'+c.JIRA_API_TOKEN).toString('base64')};
+   const me=await request(base+'/rest/api/3/myself',auth);
+   if(!me.accountId||me.active!==true||(me.emailAddress&&me.emailAddress.toLowerCase()!==c.JIRA_EMAIL.toLowerCase()))throw Error('identity');
+  });
+  if(good){
+   const epics=String(c.JIRA_EPICS||'').split(',').map(x=>x.trim()).filter(Boolean);
+   if(!epics.length)emit('jira.epics','MISSING');
+   for(const epic of epics){
+    if(!/^[A-Z][A-Z0-9_]{1,30}-[1-9][0-9]{0,11}$/.test(epic)){emit('jira.epics','INVALID');continue;}
+    await safe('jira.'+epic+'.read',async()=>{const issue=await request(base+'/rest/api/3/issue/'+encodeURIComponent(epic)+'?fields=issuetype',auth);if(issue.key!==epic)throw Error('identity');});
+    await safe('jira.'+epic+'.search',async()=>{const result=await request(base+'/rest/api/3/search/jql',auth,'POST',{jql:'parent = "'+epic+'" ORDER BY Rank ASC',fields:['parent'],maxResults:1});if(!Array.isArray(result.issues))throw Error('search');});
+    try{
+     const names=['BROWSE_PROJECTS','EDIT_ISSUES','TRANSITION_ISSUES','ADD_COMMENTS','ASSIGN_ISSUES'];
+     const p=await request(base+'/rest/api/3/mypermissions?'+new URLSearchParams({issueKey:epic,permissions:names.join(',')}),auth);
+     for(const name of names)report({kind:'check',name:'jira.'+epic+'.'+name,result:p.permissions?.[name]?.havePermission?'PASS':'DENIED',updated:new Date().toISOString()});
+     if(!p.permissions?.BROWSE_PROJECTS?.havePermission)ok=false;
+    }catch{emit('jira.'+epic+'.permissions','FAIL');}
+   }
+  }
+ }
+ if(action==='github'||action==='access'){
+  const base='https://api.github.com',auth={Authorization:'Bearer '+(c.REPO_GITHUB_PAT||''),'X-GitHub-Api-Version':'2022-11-28'};
+  const good=await safe('github.authentication',async()=>{if(!c.REPO_GITHUB_PAT||!c.REPO_GITHUB_LOGIN)throw Error('missing');const me=await request(base+'/user',auth);if(me.login?.toLowerCase()!==c.REPO_GITHUB_LOGIN.toLowerCase())throw Error('identity');});
+  if(good){
+   const name=repo(c.GITHUB_REPO);
+   if(!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(name))emit('github.repository','MISSING / INVALID');
+   else{
+    const url=base+'/repos/'+name.split('/').map(encodeURIComponent).join('/');
+    await safe('github.repository',async()=>{const r=await request(url,auth);if(r.full_name?.toLowerCase()!==name.toLowerCase()||r.permissions?.push!==true)throw Error('access');});
+    await safe('github.development',async()=>{await request(url+'/branches/development',auth);});
+    await safe('github.pull_requests',async()=>{const p=await request(url+'/pulls?per_page=1',auth);if(!Array.isArray(p))throw Error('pulls');});
+    emit('github.write_scope','NOT_PROVEN_READ_ONLY');
+   }
+  }
+ }
+ if(action==='copilot'||action==='access'){
+  let count=0;
+  for(const n of [1,2,3]){
+   const name=c['DEV'+n+'_COPILOT_GITHUB_LOGIN'],token=c['DEV'+n+'_COPILOT_GITHUB_TOKEN'];
+   if(!name&&!token)continue;count++;
+   if(!name||!token){emit('copilot.DEV'+n,'MISSING');continue;}
+   const status=await probe(token,c['DEV'+n+'_COPILOT_MODEL']);
+   emit('copilot.DEV'+n+'.request',status);
+   if(status==='QUOTA_OR_RATE_LIMIT')break;
+  }
+  if(!count)emit('copilot.accounts','MISSING');
+ }
+ return ok;
+}
+async function probe(token,model){
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-copilot-probe-'));
+ try{
+  const env={};
+  for(const key of ['PATH','Path','SystemRoot','WINDIR','ComSpec','PATHEXT','LANG','LC_ALL'])if(process.env[key])env[key]=process.env[key];
+  Object.assign(env,{HOME:dir,USERPROFILE:dir,APPDATA:dir,LOCALAPPDATA:dir,XDG_CONFIG_HOME:dir,XDG_DATA_HOME:dir,XDG_CACHE_HOME:dir,TMPDIR:dir,TEMP:dir,TMP:dir,COPILOT_GITHUB_TOKEN:token});
+  const args=['-p','Reply with exactly COPILOT_ACCESS_OK and nothing else. Do not use tools.','--silent','--available-tools=view','--deny-tool=read,write,shell','--no-ask-user','--no-auto-update','--no-custom-instructions','--disable-builtin-mcps','--disable-mcp-server','computer-use','--sync-session=off'];
+  if(model)args.push('--model',model);
+  return await new Promise(resolve=>execFile(process.platform==='win32'?'copilot.exe':'copilot',args,{cwd:dir,env,timeout:90000,maxBuffer:128000,windowsHide:true,shell:false},(error,out,err)=>{
+   if(!error&&String(out).trim()==='COPILOT_ACCESS_OK')return resolve('PASS');
+   if(error?.code==='ENOENT')return resolve('CLI_NOT_FOUND');
+   const msg=String(out||'')+String(err||'');
+   resolve(/quota|rate.limit|usage.limit|HTTP 429/i.test(msg)?'QUOTA_OR_RATE_LIMIT':/unauthorized|authentication|invalid token|HTTP 40[13]/i.test(msg)?'AUTH_OR_ENTITLEMENT':error?.killed?'TIMEOUT':'FAIL');
+  }));
+ }finally{await fs.rm(dir,{recursive:true,force:true}).catch(()=>{});}
+}
+function markup(){
+ const field=k=>{const f=fields.find(x=>x[0]===k);return '<label>'+f[1]+'<input id="'+k+'" type="'+(f[3]?'password':'text')+'" autocomplete="off" placeholder="'+f[2]+'">'+(f[3]?'<small id="hint-'+k+'"></small><label class="clear"><input type="checkbox" id="clear-'+k+'"> Remove saved token</label>':'')+'</label>';};
+ const group=(title,keys)=>'<section><h2>'+title+'</h2><div class="fields">'+keys.map(field).join('')+'</div></section>';
+ return '<details id="settings" open><summary>Connection settings</summary><small>Saved securely in VS Code SecretStorage. Blank token fields keep saved tokens; use Remove saved token to clear. Save before checking access.</small>'+
+ group('Jira Connection',fields.slice(0,6).map(x=>x[0]))+
+ group('GitHub Repository',fields.slice(6,11).map(x=>x[0]))+'<small>Target branch: development (fixed).</small>'+
+ '<h2>Copilot Developers</h2><div class="developers">'+[1,2,3].map(n=>group('Developer '+n+(n===1?'':' (optional)'),['DEV'+n+'_COPILOT_GITHUB_LOGIN','DEV'+n+'_COPILOT_GITHUB_TOKEN','DEV'+n+'_COPILOT_MODEL'])).join('')+'</div>'+
+ group('Development tests',['TEST_COMMAND'])+'<div id="config-actions"><button data-action="save">Save Configuration</button> <button data-action="github">Check GitHub</button> <button data-action="copilot">Check Copilot</button> <label class="clear"><input id="show-tokens" type="checkbox"> Show entered tokens</label></div></details>';
+}
+const style='details{border:1px solid var(--vscode-panel-border);padding:14px;margin:14px 0}summary{cursor:pointer;font-weight:bold}section{border:1px solid var(--vscode-panel-border);padding:12px;margin:10px 0}section h2{margin:0 0 8px}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}.fields label{display:flex;flex-direction:column;gap:4px}input{font:inherit;padding:7px;color:var(--vscode-input-foreground);background:var(--vscode-input-background);border:1px solid var(--vscode-input-border,var(--vscode-panel-border));min-width:0}.fields .clear,.clear{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:11px}.developers{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px}.developers .fields{grid-template-columns:1fr}#config-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}';
+function script(){return 'const settingsFields='+JSON.stringify(fields.map(f=>[f[0],!!f[3]]))+';document.getElementById("show-tokens").addEventListener("change",e=>{for(const [k,secret] of settingsFields)if(secret)document.getElementById(k).type=e.target.checked?"text":"password"});document.querySelector("[data-action=save]").addEventListener("click",()=>{const values={},clear=[];for(const [k,secret] of settingsFields){values[k]=document.getElementById(k).value;if(secret&&document.getElementById("clear-"+k).checked)clear.push(k)}api.postMessage({action:"saveConfig",values,clear})});window.addEventListener("message",e=>{if(e.data.type!=="configuration")return;const c=e.data.config;for(const [k,secret] of settingsFields){const el=document.getElementById(k);el.value=secret?"":c.values[k]||"";if(secret){document.getElementById("hint-"+k).textContent=c.configured[k]?"Saved securely":"Not configured";document.getElementById("clear-"+k).checked=false}}});';}
+module.exports={merge,load,save,publicConfig,runnerConfig,checks,markup,style,script};
