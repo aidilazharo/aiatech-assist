@@ -2246,8 +2246,8 @@ async function reconcileStartupPublishedJira(project,epoch){
    await notice('Startup Jira verification: '+pending+' issue(s) are not visible. Published BRs and Jira links were preserved; '+restored+' restored from prior recovery copies.',false);
    report(`Startup Jira verification: ${pending} not visible, ${restored} restored; no local unlink or remote changes.`);
   }else if(result.conflicts)report('Startup Jira reconciliation retained recovery copies because a local mapping changed.');
-  if(sameProject()&&result.register&&!result.conflicts){
-   try{await reconcilePublishedGitBranches(project.id,result.register,{config:effectiveConfig(project),token:await getAtlassianToken(project),check:()=>{if(!sameProject())throw Error('Startup project changed.');}});}
+  if(sameProject()&&!result.conflicts){
+   try{await reconcilePublishedGitBranches(project.id,result.register||await brWorkflow.load(registry,project.id),{config:effectiveConfig(project),token:await getAtlassianToken(project),check:()=>{if(!sameProject())throw Error('Startup project changed.');}});}
    catch(error){report('Startup Git branch provisioning deferred: '+String(error.message||error).slice(0,250));}
   }
  }finally{remoteBRDeletionBusy=false;}
@@ -6303,6 +6303,10 @@ async function publishPreparedBRs(msg){
   if(confirmed&&(!active.length||active.every(br=>br.status==='approved'&&!br.needsRefresh&&!br.externalReviewRequired&&!br.roleReviewRequired&&!br.dependencyReviewRequired)&&!brWorkflow.plan(register).length&&!register.baPendingReopen)){
    await postBAPreparation(projectId,{phase:'published',stage:'publish',preview:null,error:''});
    await notice('Approved and Published: '+confirmed+' existing Jira BR Epic(s) verified. No duplicate issues created.');
+   try{
+    const git=await reconcilePublishedGitBranches(projectId,register,{config,token,check:()=>{if(activeProject?.id!==projectId)throw Error('Project changed.');}});
+    if(git.pending.length)await notice('Jira remains published; Git branch provisioning pending for '+git.pending.join(', ')+'.',true);
+   }catch(error){report('Git branch retry deferred: '+String(error.message||error).slice(0,250));}
    return;
   }
   await postBAPreparation(projectId,{phase:'publishing',stage:'jira',error:''});
@@ -10503,7 +10507,26 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           const reference=require('../../design-source-policy').optionalReference(await uxDesignReferences.readBundle(root,key,{includePreview:true}));
           await verifyProgress('Reconciling existing project prototype…');
           const sharedManifest=await require('../../project-ux-prototype').reconcileExisting(root);
-          const existingProjectScreens=require('../../project-ux-prototype').combined(sharedManifest).screens.filter(screen=>screen.jiraKey!==key).map(screen=>({name:screen.name,jiraKey:screen.jiraKey,storyKey:screen.storyKey,purpose:screen.purpose,components:screen.components,interactions:screen.interactions}));
+          let existingProjectScreens=require('../../project-ux-prototype').combined(sharedManifest).screens.filter(screen=>screen.jiraKey!==key).map(screen=>({name:screen.name,jiraKey:screen.jiraKey,storyKey:screen.storyKey,purpose:screen.purpose,components:screen.components,interactions:screen.interactions}));
+          if(config.get('github.owner')&&config.get('github.repo')){
+           await verifyProgress('Reading shared approved designs from Git…');
+           const manager=await projectGitBranchManager(projectId,config,checkStop);
+           const ownership=require('../../br-ownership'),shared=require('../../shared-ux-handoff'),handoff=require('../../developer-design-handoff');
+           const candidates=(roleRegister.brs||[]).filter(br=>br.id!==selectedId&&ownership.publishedSnapshot(roleRegister,br)&&/^BR-\d{1,6}$/.test(br.id)).slice(0,30);
+           const remoteScreens=[];
+           for(const br of candidates){
+            checkStop();
+            const sha=await manager.read(br.id);if(!sha)continue;
+            const saved=await manager.readDesign(br.id,sha);if(!saved)continue;
+            const scope=shared.binding(roleRegister,br.id),value=saved.value;
+            if(value?.schema!==1||value.brId!==br.id||value.key!==scope.key||value.issueId!==scope.issueId||value.status!=='approved'||value.sourceBRHash!==handoff.scopedInputs(roleRegister,br.id).hash||!Array.isArray(value.prototype?.screens)||value.prototype.screens.length>12)continue;
+            const accepted=await sharedUXStore(projectId,config,token).read(scope);
+            if(!accepted||accepted.status!=='approved'||JSON.stringify(gitDesignArtifact(accepted))!==JSON.stringify(value))continue;
+            existingProjectScreens=existingProjectScreens.filter(screen=>screen.jiraKey!==scope.key);
+            for(const screen of value.prototype.screens)remoteScreens.push({name:screen.name,jiraKey:scope.key,storyKey:scope.key,purpose:screen.purpose,components:screen.components,interactions:screen.interactions});
+           }
+           existingProjectScreens=[...remoteScreens,...existingProjectScreens];
+          }
           await verifyProgress('Inspecting existing application and design source…');
           const repositoryReference=await uxDesignRepository(projectId,{reference:reference.exists,existing:existingProjectScreens.length>0||prior.exists&&prior.status!=='rejected'});
           await trace?.('design-source','complete',{dataSource:String(repositoryReference.mode||'requirements'),detail:'Existing design: '+!!repositoryReference.hasDesign});

@@ -36,3 +36,12 @@ test('concurrent branch movement is rejected without overwriting',()=>fixture(as
  net.remote=async id=>{const sha=await actual(id);if(id==='BR-0111'&&++reads===3)return 'f'.repeat(40);return sha;};
  await assert.rejects(prepareStageBranch(options),/BR branch changed before checkout/);assert.equal(await actual('BR-0111'),approvalSha);assert.equal(pushes(),1);
 }));
+
+test('BR created before SA approval advances to the newer development baseline',()=>fixture(async({options,net,approvalSha,pushes})=>{
+ await prepareStageBranch(options);
+ await git(options.repo,'-c','user.name=ATGV','-c','user.email=atgv@example.invalid','commit','--allow-empty','-qm','approved SA baseline');
+ const next=await git(options.repo,'rev-parse','HEAD');
+ await net.push('development',next,approvalSha);
+ const result=await prepareStageBranch({...options,approvalSha:next});
+ assert.equal(result.remote,next);assert.equal(await net.remote('BR-0111'),next);assert.equal(pushes(),3);
+}));
