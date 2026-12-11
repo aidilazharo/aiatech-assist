@@ -207,3 +207,38 @@ test('partial isolated checkout is retained and a retry selects another compact 
   await assert.rejects(sandbox.isolatedRoot(root,'BR-035',1,approval,{savedWorktree:app}),/no baseline evidence/);
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
+
+test('missing linked worktree pointer is restored without overwriting developer edits',async()=>{
+ const base=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'atgv-output-git-repair-')));
+ const repo=path.join(base,'repo'),root=path.join(base,'project');
+ const git=(cwd,...args)=>require('node:child_process').execFileSync('git',['-C',cwd,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+ try{
+  await fs.mkdir(repo);await fs.mkdir(root);git(repo,'init','-q');
+  await fs.writeFile(path.join(repo,'app.js'),'approved source');
+  git(repo,'add','.');git(repo,'-c','user.name=ATGV Test','-c','user.email=test@example.invalid','commit','-qm','baseline');
+  const approval={root:repo,sha:git(repo,'rev-parse','HEAD'),stackId:'custom'};
+  const {worktree}=await sandbox.prepare(root,repo,approval);
+  await fs.writeFile(path.join(worktree,'app.js'),'existing developer edits');
+  await fs.writeFile(path.join(worktree,'extra.js'),'untracked source');
+  await fs.unlink(path.join(worktree,'.git'));
+  const repaired=await sandbox.prepare(root,repo,approval);
+  assert.equal(repaired.baseSha,approval.sha);
+  assert.equal(git(worktree,'rev-parse','HEAD'),approval.sha);
+  assert.equal(await fs.readFile(path.join(worktree,'app.js'),'utf8'),'existing developer edits');
+  assert.equal(await fs.readFile(path.join(worktree,'extra.js'),'utf8'),'untracked source');
+ }finally{await fs.rm(base,{recursive:true,force:true});}
+});
+test('unregistered plain output directory is not initialized or overwritten',async()=>{
+ const base=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'atgv-output-no-git-')));
+ const repo=path.join(base,'repo'),root=path.join(base,'project'),app=sandbox.appPath(root);
+ const git=(cwd,...args)=>require('node:child_process').execFileSync('git',['-C',cwd,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+ try{
+  await fs.mkdir(repo);await fs.mkdir(app,{recursive:true});git(repo,'init','-q');
+  git(repo,'-c','user.name=ATGV Test','-c','user.email=test@example.invalid','commit','--allow-empty','-qm','baseline');
+  await fs.writeFile(path.join(app,'app.js'),'unregistered edits');
+  const approval={root:repo,sha:git(repo,'rev-parse','HEAD'),stackId:'custom'};
+  await assert.rejects(sandbox.prepare(root,repo,approval),{code:'ATGV_OUTPUT_GIT_MISSING'});
+  assert.equal(await fs.readFile(path.join(app,'app.js'),'utf8'),'unregistered edits');
+  await assert.rejects(fs.lstat(path.join(app,'.git')),{code:'ENOENT'});
+ }finally{await fs.rm(base,{recursive:true,force:true});}
+});
