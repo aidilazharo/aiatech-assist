@@ -48,7 +48,7 @@ async function main() {
         assert.ok(!fs.existsSync(path.join(root, 'CHANGELOG.md')));
         assert.equal(manifest.atgvDisplayVersion, manifest.version);
         if(manifest.atgvBuild.revision!==undefined)assert.match(manifest.atgvBuild.revision,/^[A-Z]{1,12}$/);
-        const expected = ['atgvAssist.ai', 'atgvAssist.refreshUnifiedArtifacts', 'atgvAssist.reportIssue', 'atgvAssist.reset', 'atgvAssist.restart', 'atgvAssist.start', 'atgvAssist.workspace'];
+        const expected = ['atgvAssist.ai', 'atgvAssist.devWorkspace', 'atgvAssist.refreshUnifiedArtifacts', 'atgvAssist.reportIssue', 'atgvAssist.reset', 'atgvAssist.restart', 'atgvAssist.start', 'atgvAssist.workspace'];
         assert.deepEqual(manifest.contributes.commands.map(c => c.command).sort(), expected);
         if (integrityOnly) {
             console.log('VSIX package integrity verified:', manifest.version, '— runtime activation and regression tests deferred to 00:00–06:00 MYT.');
