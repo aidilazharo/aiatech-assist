@@ -3,7 +3,7 @@
   "kind": "atgv-active-implementation-backlog",
   "scope": "extension",
   "baseline": "dde45b08ac21a690f3d9ebf6a8fb569373535615",
-  "updated": "2026-12-07",
+  "updated": "2026-12-11",
   "purpose": "Single source-only backlog document: tasks is the remaining implementation/audit queue; verificationTasks holds source-audited implemented work awaiting mandatory acceptance. Both queues are active until acceptance closure.",
   "priorityDefinitions": {
     "P0": "Release, security, data-integrity or core workflow blocker",
@@ -1694,6 +1694,37 @@
       ],
       "sources": [
         "https://github.com/aidilazharo/aiatech-assist/blob/23e1e1c834c402a951abd408cb04f6e63c1e1e67/.memory/implementation-backlog.json"
+      ]
+    },
+    {
+      "id": "PROTOTYPE-001",
+      "priority": "P1",
+      "area": "workspace",
+      "title": "Implement integrated development-branch offline Prototype with local mock API",
+      "status": "in_progress",
+      "implementationStatus": "partial",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Add globe Prototype navigation between Overview and My Work for all roles; open browser directly without changing workspace. Show five-state status, progress and elapsed time; no shared BR lock, ownership, AI runtime or Jira changes.",
+        "Reuse offline-prototype-source selector; validate configured repository identity, use isolated SHA-pinned worktree, never alter active checkout, and deduplicate builds by source and relevant configuration fingerprint. Reject absent development; offline status amber. Automatic refresh on full development merge, repository update and newer integrated commit.",
+        "Discover React/React TS/Vite project layout, dependency cache and build scripts without hardcoded directories or versions; compile static assets from development only; no real backend or full regression/TDD during opening.",
+        "Study backend contracts, controllers, frontend API clients, requirements and validation; reuse mock-contract-study and BR mock contract logic where applicable; implement browser-local synthetic CRUD, auth, roles, search, filters, approvals, uploads, notifications and diagnostics; block unknown and external requests, disable telemetry, persist isolated datasets with reset/import/export.",
+        "Serve verified static assets via loopback HTTP on dynamic port, SPA routing and strict path containment; reuse healthy server; preserve developer servers and last successful build; warn when outdated. Browser verification with external network blocked is required before offline-ready status.",
+        "Store generated files and manifest under artifacts/prototype with source, builds, current, exports, logs and server; record SHA, fingerprint, timestamp, duration, framework, endpoint count, dataset version and status; atomically promote only verified builds; preserve last good output and exclude generated files and secrets from Git and exports.",
+        "Provide non-production toolbar with project, SHA, build time, role selector, reset, export and diagnostics; portable ZIP with local launchers for Windows/macOS/Linux and runtime where supported; standalone HTML only where file-protocol-compatible, never rely on service worker for file URLs.",
+        "Preserve existing developer-stage globe source behavior and UI/UX prototype, maintain independent multi-user datasets, unified sanitized diagnostics, documentation and release policy; complete task-specific headless VS Code and real browser verification on supported platforms before closure."
+      ],
+      "dependsOn": [],
+      "sources": [
+        "Owner specification: ATGV – Offline Prototype Build with Mock API, 2026-12-11",
+        "src/offline-prototype-source.js",
+        "test/offline-prototype-source.test.js"
       ]
     },
     {
