@@ -4881,6 +4881,8 @@ function renderDeveloperBrRichPicker(select){
   }
   if(option?.dataset.uxReady==='true'){
    const ready=document.createElement('span');ready.className='developer-br-ux-ready';ready.textContent='UI/UX Ready';result.push(ready);
+  }else if(option?.dataset.uxStatus){
+   const pending=document.createElement('span');pending.className='developer-br-ux-pending';pending.textContent=option.dataset.uxStatus;result.push(pending);
   }
   const state=ATGVCompletedBRHistory.statusElement(document,option?.dataset?.state);if(state)result.push(state);
   return result;
@@ -5010,6 +5012,19 @@ function handleDeveloperDocumentState(msg){
  if(msg.type==='developerDocumentQueue'&&!msg.running){developerBrBusy=false;developerBrStopping=false;developerBrServerBusy=false;developerDocumentStatusRequest='';if(['Stopped','Paused'].includes(msg.phase)&&!developerBrDone&&!developerBrServerRunning&&!['failed','needs-attention'].includes(developerBrStage))developerBrStage='stopped';$('developerBrStatus').textContent=msg.error||('Document development '+String(msg.phase||'stopped').toLowerCase()+'. Checkpoints retained.');}
  renderDeveloperBrChoices();return true;
 }
+// Visibility follows the published, non-hidden BR inventory, not design
+// approval, role assignment or task readiness. Execution still verifies these.
+function developerVisibleBrRoots(rows){
+ const all=(Array.isArray(rows)?rows:[]).filter(row=>row&&row.key&&/^BR-\d+$/i.test(row.brId||'')&&(row.brRoot||row.publishedRootKey===row.key));
+ const count=new Map();
+ for(const row of all)count.set(row.brId,(count.get(row.brId)||0)+1);
+ return all.filter(row=>!row.brHidden&&row.publishedApproval===true&&row.publishedRootKey===row.key&&count.get(row.brId)===1&&!/^(?:cancelled|canceled|retired|rejected)$/i.test(String(row.status||''))).sort((a,b)=>a.brId.localeCompare(b.brId,undefined,{numeric:true}));
+}
+function developerBrDesignLabel(br,approval){
+ if(!br.approvedRevision||approval?.revision!==br.approvedRevision)return 'UI/UX Not verified';
+ if(approval.error)return 'UI/UX Not verified';
+ return approval.approved===true?'UI/UX Ready':'UI/UX Pending';
+}
 function renderDeveloperBrChoices(){
  const select=$('developerBrSelect');if(!select)return;
  if(developerBrProjectId!==activeId){developerBrProjectId=activeId;developerBrSelected='';developerDocumentSelected='';developerDocumentState=null;developerDocumentStatusMap.clear();developerUxApprovals.clear();developerDocumentStatusRequest='';resetDeveloperBr();}
@@ -5017,26 +5032,25 @@ function renderDeveloperBrChoices(){
  const currentInventory=roleJiraLoaded&&roleJiraProject===activeId&&roleJiraRole==='software-developer';
  if(!currentInventory&&activeId&&selectedRole==='software-developer'){setRoleBrPickerLoadState('software-developer','loading');return;}
  const activeSelection=developerBrBusy||developerBrServerBusy||developerBrServerRunning||developerBrAssignmentBusy||developerPartialPending||developerAiBusy;
- const roots=currentInventory?visibleRoleBrRoots(roleJiraItems,'software-developer'):[];
+ const roots=currentInventory?developerVisibleBrRoots(roleJiraItems):[];
  const registerById=new Map(((roleBrState||brState)?.brs||[]).map(br=>[br.id,br]));
  const candidates=[...new Map(roots.map(root=>[root.brId,registerById.get(root.brId)||{id:root.brId,title:root.summary,status:root.status}])).values()];
  requestDeveloperDocumentStatuses(candidates);
- const eligible=candidates.filter(br=>{const approval=developerUxApprovals.get(br.id);return approval?.approved===true&&approval.revision===br.approvedRevision;});
- const verifying=candidates.some(br=>!developerUxApprovals.has(br.id)||developerUxApprovals.get(br.id).revision!==br.approvedRevision);
- const approvalUnavailable=candidates.some(br=>developerUxApprovals.get(br.id)?.error);
- const emptyText=currentInventory?(verifying?'Verifying UI/UX approvals…':approvalUnavailable?'UI/UX approval verification unavailable':'No BRs with approved UI/UX'):'Loading Business Requirements…';
+ const eligible=candidates;
+ const emptyText=currentInventory?'No published Business Requirements':'Loading Business Requirements…';
  const previous=developerBrSelected;
  select.replaceChildren();
- const prompt=document.createElement('option');prompt.value='';prompt.textContent=eligible.length?'Select approved Business Requirement':emptyText;select.append(prompt);
+ const prompt=document.createElement('option');prompt.value='';prompt.textContent=eligible.length?'Select a Business Requirement':emptyText;select.append(prompt);
  const documentOptions=[];
  for(const br of eligible){
   const status=developerBrStatusOf(br),option=document.createElement('option');option.value=br.id;
   option.textContent=br.id+' · '+String(br.approvedContent?.title||br.title||'Untitled requirement').replace(/^BR-\d+\s*(?:[·:–—-]\s*)?/i,'');
   const root=roots.find(row=>row.brId===br.id);
-  option.dataset.uxReady='true';
-  if(option.dataset.uxReady==='true'&&typeof HTMLElement.prototype.showPopover!=='function')option.textContent+=' · UI/UX Ready';
+  option.dataset.uxStatus=developerBrDesignLabel(br,developerUxApprovals.get(br.id));
+  option.dataset.uxReady=String(option.dataset.uxStatus==='UI/UX Ready');
+  if(typeof HTMLElement.prototype.showPopover!=='function')option.textContent+=' · '+option.dataset.uxStatus;
   option.dataset.state=ATGVCompletedBRHistory.roleStatus(roleTaskScope(root,'software-developer',roleJiraItems).map(uxTicketState),roleBrAvailable(root,'software-developer',roleJiraItems),roleJiraIncomplete||!currentInventory);
-  option.dataset.state=developerDocumentStatusFor(br,option.dataset.state);if(!['Completed','In Progress','Error'].includes(option.dataset.state))option.dataset.state='Ready';option.dataset.documentName=ATGVCompletedBRHistory.documentName(br,root);option.dataset.priority=String(root?.priority||'');
+  option.dataset.state=developerDocumentStatusFor(br,option.dataset.state);if(!['Completed','In Progress','Error'].includes(option.dataset.state))option.dataset.state=root?.publishedSnapshotReady&&root?.roleScopes?.['software-developer']?.count?'Ready':'Pending';option.dataset.documentName=ATGVCompletedBRHistory.documentName(br,root);option.dataset.priority=String(root?.priority||'');
   if(typeof HTMLElement.prototype.showPopover!=='function')option.textContent+=' · '+option.dataset.state;
   option.disabled=false;documentOptions.push({option,name:option.dataset.documentName});
  }
@@ -5050,12 +5064,12 @@ function renderDeveloperBrChoices(){
   option.dataset.documentLabel='Develop entire document · '+name;
   option.dataset.documentProgress=developerDocumentProgress(rows);
   option.textContent=option.dataset.documentLabel+' · '+option.dataset.documentProgress;
-  option.dataset.state=rows.every(row=>row.status==='Completed')?'Completed':rows.some(row=>row.status==='In Progress')?'In Progress':rows.some(row=>row.status==='Error')?'Error':'Ready';
+  option.dataset.state=rows.every(row=>row.status==='Completed')?'Completed':rows.some(row=>row.status==='In Progress')?'In Progress':rows.some(row=>row.status==='Error')?'Error':rows.some(row=>row.status==='Pending')?'Pending':'Ready';
   if(typeof HTMLElement.prototype.showPopover!=='function')option.textContent+=' · '+option.dataset.state;
   documentOptions.splice(documentOptions.findIndex(entry=>entry.name===name),0,{option,name});
  }
  ATGVCompletedBRHistory.appendDocumentOptions(document,select,documentOptions);
- // Preserve the active run identity for stop/recovery; do not add taskless BRs to the menu.
+ // Preserve active run identity; visibility does not grant execution permission.
  developerBrSelected=eligible.some(br=>br.id===previous)||activeSelection||developerDocumentRunning()?previous:'';
  if(developerDocumentSelected&&!groupNames.includes(developerDocumentSelected)&&!developerDocumentRunning())developerDocumentSelected='';
  select.value=developerDocumentSelected?'document:'+developerDocumentSelected:developerBrSelected;
@@ -5063,7 +5077,7 @@ function renderDeveloperBrChoices(){
  if(!chosen&&!activeSelection)setCurrentDeveloperJira();
  else if(chosen&&!developerBrJiraCriterion&&!developerBrJiraKey)setCurrentDeveloperJira({epicJiraKey:(roleBrState||brState)?.synced?.[chosen.id]?.key||''});
  updateDeveloperBrChangeBadge(chosen);
- select.title=chosen?'Approved '+chosen.id+' · '+$('developerBrChangeBadge').textContent:'Select approved Business Requirement';
+ select.title=chosen?chosen.id+' · '+$('developerBrChangeBadge').textContent:'Select a Business Requirement';
  syncDeveloperBrJira();renderDeveloperBrAssignment();renderDeveloperBrStages();
  renderRoleTaskPrerequisites('software-developer',developerBrSelected,roleJiraItems);
  renderSharedBrProgress('developerBrOverallProgress',roleJiraItems.find(row=>row.brRoot&&row.brId===developerBrSelected),roleJiraItems,roleJiraIncomplete||!currentInventory);
