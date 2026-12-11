@@ -7,7 +7,7 @@ const KEY='atgv.devWorkspace.credentials.v1';
 const fields=[
  ['JIRA_BASE_URL','Jira URL','https://company.atlassian.net'],['JIRA_EMAIL','Jira account email',''],['JIRA_API_TOKEN','Jira API token','',true],['JIRA_EPICS','Epic keys (ordered)','TC-100,TC-200'],['JIRA_ISSUE_TYPES','BR issue types','Story,Business Requirement'],['JIRA_READY_STATUSES','Ready statuses','Ready'],
  ['GITHUB_REPO','GitHub repository','owner/repository'],['REPO_GITHUB_LOGIN','Repository account username',''],['REPO_GITHUB_PAT','Repository PAT — read/write','',true],['REPO_GIT_AUTHOR_NAME','Commit author name',''],['REPO_GIT_AUTHOR_EMAIL','Commit author email',''],
- ...[1,2,3].flatMap(n=>[['DEV'+n+'_COPILOT_GITHUB_LOGIN','GitHub username',''],['DEV'+n+'_COPILOT_GITHUB_TOKEN','Copilot Requests PAT','',true],['DEV'+n+'_COPILOT_MODEL','AI model (optional)','']]),
+ ...[1,2,3].flatMap(n=>[['DEV'+n+'_COPILOT_GITHUB_LOGIN','GitHub username',''],['DEV'+n+'_COPILOT_GITHUB_TOKEN','Copilot Requests PAT','',true]]),
  ['TEST_COMMAND','Project test command','npm test']
 ];
 const secrets=new Set(fields.filter(f=>f[3]).map(f=>f[0]));
@@ -39,6 +39,30 @@ function merge(old,input,clear=[]){
 async function load(ctx){const raw=await ctx.secrets.get(KEY);return raw?JSON.parse(raw):{...defaults};}
 function publicConfig(c){return {values:Object.fromEntries(fields.filter(f=>!f[3]).map(([k])=>[k,c[k]||''])),configured:Object.fromEntries([...secrets].map(k=>[k,!!c[k]]))};}
 async function save(ctx,input,clear){const c=merge(await load(ctx),input,Array.isArray(clear)?clear:[]);await ctx.secrets.store(KEY,JSON.stringify(c));return publicConfig(c);}
+const inheritedKeys=['JIRA_BASE_URL','JIRA_EMAIL','JIRA_API_TOKEN','GITHUB_REPO','REPO_GITHUB_LOGIN','REPO_GITHUB_PAT'];
+const projectKey=p=>KEY+'.project.'+p.scope;
+function effectiveProject(saved,p){
+ return merge({}, {...saved,...p.inherited,REPO_GIT_AUTHOR_NAME:saved.REPO_GIT_AUTHOR_NAME||p.authorName||'',REPO_GIT_AUTHOR_EMAIL:saved.REPO_GIT_AUTHOR_EMAIL||p.authorEmail||''});
+}
+async function loadProject(ctx,p){
+ const raw=await ctx.secrets.get(projectKey(p));
+ let saved=raw?JSON.parse(raw):{};
+ if(!raw){
+  const previous=await load(ctx);
+  if(previous.GITHUB_REPO?.toLowerCase()===p.inherited.GITHUB_REPO.toLowerCase()&&previous.JIRA_BASE_URL===p.inherited.JIRA_BASE_URL&&previous.JIRA_EMAIL===p.inherited.JIRA_EMAIL)
+   saved=Object.fromEntries(Object.entries(previous).filter(([k])=>!/^DEV[23]_/.test(k)&&!inheritedKeys.includes(k)));
+ }
+ p.check();return effectiveProject(saved,p);
+}
+function projectPublic(c,p){return {...publicConfig(c),inherited:inheritedKeys,project:p.name,repositoryPath:p.root||'Checkout will be recovered before pull'};}
+async function saveProject(ctx,p,input,clear){
+ const current=await loadProject(ctx,p),editable={};
+ for(const [k] of fields)if(!inheritedKeys.includes(k)&&Object.hasOwn(input||{},k))editable[k]=input[k];
+ const next=effectiveProject(merge(current,editable,Array.isArray(clear)?clear.filter(k=>!inheritedKeys.includes(k)):[]),p);
+ const stored=Object.fromEntries(Object.entries(next).filter(([k])=>!inheritedKeys.includes(k)));
+ p.check();await ctx.secrets.store(projectKey(p),JSON.stringify(stored));
+ return projectPublic(next,p);
+}
 function runnerConfig(c){
  const accounts=[];
  for(const n of [1,2,3]){
@@ -102,7 +126,7 @@ async function checks(c,action,report,request=jsonRequest){
    const name=c['DEV'+n+'_COPILOT_GITHUB_LOGIN'],token=c['DEV'+n+'_COPILOT_GITHUB_TOKEN'];
    if(!name&&!token)continue;count++;
    if(!name||!token){emit('copilot.DEV'+n,'MISSING');continue;}
-   const status=await probe(token,c['DEV'+n+'_COPILOT_MODEL']);
+   const status=await probe(token);
    emit('copilot.DEV'+n+'.request',status);
    if(status==='QUOTA_OR_RATE_LIMIT')break;
   }
@@ -110,14 +134,14 @@ async function checks(c,action,report,request=jsonRequest){
  }
  return ok;
 }
-async function probe(token,model){
+async function probe(token){
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-copilot-probe-'));
  try{
   const env={};
   for(const key of ['PATH','Path','SystemRoot','WINDIR','ComSpec','PATHEXT','LANG','LC_ALL'])if(process.env[key])env[key]=process.env[key];
   Object.assign(env,{HOME:dir,USERPROFILE:dir,APPDATA:dir,LOCALAPPDATA:dir,XDG_CONFIG_HOME:dir,XDG_DATA_HOME:dir,XDG_CACHE_HOME:dir,TMPDIR:dir,TEMP:dir,TMP:dir,COPILOT_GITHUB_TOKEN:token});
   const args=['-p','Reply with exactly COPILOT_ACCESS_OK and nothing else. Do not use tools.','--silent','--available-tools=view','--deny-tool=read,write,shell','--no-ask-user','--no-auto-update','--no-custom-instructions','--disable-builtin-mcps','--disable-mcp-server','computer-use','--sync-session=off'];
-  if(model)args.push('--model',model);
+  args.push('--model','auto');
   return await new Promise(resolve=>execFile(process.platform==='win32'?'copilot.exe':'copilot',args,{cwd:dir,env,timeout:90000,maxBuffer:128000,windowsHide:true,shell:false},(error,out,err)=>{
    if(!error&&String(out).trim()==='COPILOT_ACCESS_OK')return resolve('PASS');
    if(error?.code==='ENOENT')return resolve('CLI_NOT_FOUND');
@@ -129,12 +153,12 @@ async function probe(token,model){
 function markup(){
  const field=k=>{const f=fields.find(x=>x[0]===k);return '<label>'+f[1]+'<input id="'+k+'" type="'+(f[3]?'password':'text')+'" autocomplete="off" placeholder="'+f[2]+'">'+(f[3]?'<small id="hint-'+k+'"></small><label class="clear"><input type="checkbox" id="clear-'+k+'"> Remove saved token</label>':'')+'</label>';};
  const group=(title,keys)=>'<section><h2>'+title+'</h2><div class="fields">'+keys.map(field).join('')+'</div></section>';
- return '<details id="settings" open><summary>Connection settings</summary><small>Saved securely in VS Code SecretStorage. Blank token fields keep saved tokens; use Remove saved token to clear. Save before checking access.</small>'+
+ return '<details id="settings" open><summary>Connection settings</summary><p id="project-connection"></p><small>Jira and GitHub credentials are inherited from the active ATGV project. Manage inherited settings in ATGV Settings. Copilot PATs remain separate; Developers 2 and 3 may remain empty. Blank editable token fields retain saved tokens.</small>'+
  group('Jira Connection',fields.slice(0,6).map(x=>x[0]))+
  group('GitHub Repository',fields.slice(6,11).map(x=>x[0]))+'<small>Target branch: development (fixed).</small>'+
- '<h2>Copilot Developers</h2><div class="developers">'+[1,2,3].map(n=>group('Developer '+n+(n===1?'':' (optional)'),['DEV'+n+'_COPILOT_GITHUB_LOGIN','DEV'+n+'_COPILOT_GITHUB_TOKEN','DEV'+n+'_COPILOT_MODEL'])).join('')+'</div>'+
+ '<h2>Copilot Developers</h2><small>AI model: Auto (always)</small><div class="developers">'+[1,2,3].map(n=>group('Developer '+n+(n===1?'':' (optional)'),['DEV'+n+'_COPILOT_GITHUB_LOGIN','DEV'+n+'_COPILOT_GITHUB_TOKEN'])).join('')+'</div>'+
  group('Development tests',['TEST_COMMAND'])+'<div id="config-actions"><button data-action="save">Save Configuration</button> <button data-action="github">Check GitHub</button> <button data-action="copilot">Check Copilot</button> <label class="clear"><input id="show-tokens" type="checkbox"> Show entered tokens</label></div></details>';
 }
 const style='details{border:1px solid var(--vscode-panel-border);padding:14px;margin:14px 0}summary{cursor:pointer;font-weight:bold}section{border:1px solid var(--vscode-panel-border);padding:12px;margin:10px 0}section h2{margin:0 0 8px}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}.fields label{display:flex;flex-direction:column;gap:4px}input{font:inherit;padding:7px;color:var(--vscode-input-foreground);background:var(--vscode-input-background);border:1px solid var(--vscode-input-border,var(--vscode-panel-border));min-width:0}.fields .clear,.clear{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:11px}.developers{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px}.developers .fields{grid-template-columns:1fr}#config-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}';
-function script(){return 'const settingsFields='+JSON.stringify(fields.map(f=>[f[0],!!f[3]]))+';document.getElementById("show-tokens").addEventListener("change",e=>{for(const [k,secret] of settingsFields)if(secret)document.getElementById(k).type=e.target.checked?"text":"password"});document.querySelector("[data-action=save]").addEventListener("click",()=>{const values={},clear=[];for(const [k,secret] of settingsFields){values[k]=document.getElementById(k).value;if(secret&&document.getElementById("clear-"+k).checked)clear.push(k)}api.postMessage({action:"saveConfig",values,clear})});window.addEventListener("message",e=>{if(e.data.type!=="configuration")return;const c=e.data.config;for(const [k,secret] of settingsFields){const el=document.getElementById(k);el.value=secret?"":c.values[k]||"";if(secret){document.getElementById("hint-"+k).textContent=c.configured[k]?"Saved securely":"Not configured";document.getElementById("clear-"+k).checked=false}}});';}
-module.exports={merge,load,save,publicConfig,runnerConfig,checks,markup,style,script};
+function script(){return 'const settingsFields='+JSON.stringify(fields.map(f=>[f[0],!!f[3]]))+';document.getElementById("show-tokens").addEventListener("change",e=>{for(const [k,secret] of settingsFields)if(secret)document.getElementById(k).type=e.target.checked?"text":"password"});document.querySelector("[data-action=save]").addEventListener("click",()=>{const values={},clear=[];for(const [k,secret] of settingsFields){values[k]=document.getElementById(k).value;if(secret&&document.getElementById("clear-"+k).checked)clear.push(k)}api.postMessage({action:"saveConfig",values,clear})});window.addEventListener("message",e=>{if(e.data.type!=="configuration")return;const c=e.data.config;document.getElementById("project-connection").textContent=c.project?"Project: "+c.project+" · "+c.repositoryPath:"Open an ATGV project first.";for(const [k,secret] of settingsFields){const el=document.getElementById(k),inherited=(c.inherited||[]).includes(k);el.value=secret?"":c.values[k]||"";el.readOnly=inherited;if(secret){document.getElementById("hint-"+k).textContent=(c.configured[k]?(inherited?"Inherited from ATGV":"Saved securely"):"Not configured");const clear=document.getElementById("clear-"+k);clear.checked=false;clear.disabled=inherited;clear.closest("label").hidden=inherited}}});';}
+module.exports={merge,load,save,publicConfig,loadProject,saveProject,projectPublic,runnerConfig,checks,markup,style,script};
