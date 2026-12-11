@@ -48,8 +48,21 @@ async function main() {
         assert.ok(!fs.existsSync(path.join(root, 'CHANGELOG.md')));
         assert.equal(manifest.atgvDisplayVersion, manifest.version);
         if(manifest.atgvBuild.revision!==undefined)assert.match(manifest.atgvBuild.revision,/^[A-Z]{1,12}$/);
-        const expected = ['atgvAssist.ai', 'atgvAssist.devWorkspace', 'atgvAssist.refreshUnifiedArtifacts', 'atgvAssist.reportIssue', 'atgvAssist.reset', 'atgvAssist.restart', 'atgvAssist.start', 'atgvAssist.workspace'];
-        assert.deepEqual(manifest.contributes.commands.map(c => c.command).sort(), expected);
+        // Compare with the exact source manifest, rather than a duplicated command
+        // list that becomes stale when a new ATGV command is added.
+        const sourceCommands = pkg.contributes.commands.map(c => c.command);
+        const expected = [...sourceCommands].sort();
+        assert.equal(new Set(expected).size, expected.length, 'Duplicate commands in source manifest');
+        for (const required of ['atgvAssist.ai', 'atgvAssist.devWorkspace', 'atgvAssist.refreshUnifiedArtifacts', 'atgvAssist.reportIssue', 'atgvAssist.reset', 'atgvAssist.restart', 'atgvAssist.start', 'atgvAssist.workspace']) {
+            assert.ok(expected.includes(required), 'Missing required ATGV command: ' + required);
+        }
+        assert.deepEqual(manifest.contributes.commands, pkg.contributes.commands, 'Packaged command contributions differ from source package.json');
+        assert.deepEqual(manifest.activationEvents, pkg.activationEvents, 'Packaged activation events differ from source package.json');
+        assert.ok(manifest.activationEvents.includes('onCommand:atgvAssist.devWorkspace'), 'Dev Workspace activation event missing');
+        for (const file of ['src/dev-workspace.js','src/dev-workspace-settings.js','src/dev-workspace-engine.js']) {
+            assert.ok(fs.statSync(path.join(root,file)).isFile(), 'Missing Dev Workspace runtime: ' + file);
+        }
+        console.log('VSIX command manifest verified: ' + expected.length + ' commands; Dev Workspace runtime present.');
         if (integrityOnly) {
             console.log('VSIX package integrity verified:', manifest.version, '— runtime activation and regression tests deferred to 00:00–06:00 MYT.');
             return;
