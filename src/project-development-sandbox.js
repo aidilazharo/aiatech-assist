@@ -197,7 +197,7 @@ async function prepare(root,repository,approval){
 }
 // Read the exact shared development ref without switching the Architect checkout.
 // Reconcile the exact configured project remote, without switching a checkout.
-async function reconcileDevelopment(repository,approval,{owner,name,token,baseSha=approval.sha,check=()=>{},onProgress=async()=>{},resolveConflict,validateCandidate}={}){
+async function reconcileDevelopment(repository,approval,{owner,name,token,baseSha=approval.sha,check=()=>{},onProgress=async()=>{},resolveConflict,validateCandidate,readOnly=false}={}){
  const repo=await developer.repository(repository);
  if(!samePath(await fs.realpath(approval.root),repo.root))throw Error('Approved stack repository identity differs from the project checkout.');
  if(!repo.remote)return {status:'local-only',remoteSha:approval.sha};
@@ -230,6 +230,12 @@ async function reconcileDevelopment(repository,approval,{owner,name,token,baseSh
   }catch{throw Error('Unable to verify origin/development. Check GitHub access or changed remote history; no fallback to main or stale cache.');}
  };
  await onProgress('Checking the latest project development branch…');check();
+ if(readOnly){
+  const remoteSha=await readRemote();check();
+  if(!remoteSha)throw Error('Development branch is unavailable; local output preserved.');
+  await require('./git-ancestry').requireAncestor(git,repo.root,approval.sha,remoteSha,'Integrated development baseline');
+  return {status:'current',remoteSha};
+ }
  return require('./project-development-sync').reconcile({root:repo.root,git,approvedSha:approval.sha,baseSha,readRemote,canWrite:!!token,check,onProgress,resolveConflict,validateCandidate,publish:async sha=>{
   // Standard non-force push: branch protection and concurrent non-fast-forward
   // changes remain authoritative. Never use a forced ref update.

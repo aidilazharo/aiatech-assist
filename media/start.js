@@ -4825,7 +4825,8 @@ function renderDeveloperBrStages(){
   start.disabled=!developerBrSelected||developerBrStopping||developerBrServerBusy||(!developerBrBusy&&(finished||!roleJiraLoaded||roleJiraProject!==activeId||roleJiraIncomplete));
   start.title='BR branch development · no tests or builds executed';
   if(reason){reason.hidden=!start.disabled||finished;reason.textContent=start.disabled&&!finished?'Select a published BR and synchronize Jira.':'';}
-  $('developerBrOpenPreview').disabled=developerBrBusy||developerBrServerBusy||!branchStageReceipt;
+  $('developerBrOpenPreview').disabled=developerBrBusy||developerBrServerBusy||!developerBrSelected;
+  $('developerBrOpenPreview').title='Open latest completed application preview from Git; does not restart development';
   $('developerBrRetryLocal').disabled=true;toggle.disabled=true;
   if(branchStageRunning||branchStageReceipt||branchStageFailed){
    const phase=branchStageRunning||branchStageReceipt?.stage||'pre';
@@ -5217,6 +5218,7 @@ function onDeveloperBrMessage(msg){
   if(msg.projectId!==activeId||msg.brId!==developerBrSelected)return true;
   branchStageRunning=msg.running?msg.stage:'';branchStageFailed=msg.phase==='failed';
   developerBrBusy=msg.running===true;developerBrStopping=false;
+  if(msg.phase==='ready')branchStageReceipt=null;
   if(msg.phase==='complete'){branchStageReceipt={stage:msg.stage,pr:msg.pr,commit:msg.commit,worktree:msg.worktree};developerBrBranch=msg.branch||msg.brId;developerBrWorktree=msg.worktree||'';developerBrFiles=msg.files||[];developerBrDone=false;}
   developerBrActivity.push(new Date().toLocaleTimeString()+' · '+String(msg.message||''));
   $('developerBrStatus').textContent=msg.message||'Branch development';

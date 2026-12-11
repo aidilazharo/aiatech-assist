@@ -8952,28 +8952,32 @@ function branchStageReceipt(projectId,br,approvalSha){
  const row=context.workspaceState.get('developer.branchStage.'+projectId+'.'+br?.id);
  return row?.revision===br?.approvedRevision&&row.approvalSha===approvalSha?row:null;
 }
-async function branchStageContext(brId){
+async function branchStageContext(brId,{readOnly=false}={}){
  requireOpened();requireOnline();
  const projectId=activeProject.id,epoch=activationEpoch,root=aiRoot();
  const project=await resolveDeveloperProjectApproval(projectId),approval=require('../../architect-stack-approval').requireDeveloperApproval(project);
- const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject),githubToken=await getGithubToken(project,true);
+ const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject),githubToken=await getGithubToken(project,!readOnly);
  if(!token||!githubToken)throw Error('Connect Jira and GitHub in ATGV Settings.');
  const register=await currentPublishedRoleRegister(projectId),br=developerBR.approvedBr(register,brId),publication=require('../../developer-preview-mode').publicationIdentity(register,brId);
  const owner=config.get('github.owner'),name=config.get('github.repo'),route=githubRepoInfo(config);
  if(new URL(route.api).hostname!=='api.github.com')throw Error('Branch development currently supports GitHub Cloud.');
- await requireDeveloperUxApproval(projectId,register,brId,config,token);
- const manager=await projectGitBranchManager(projectId,config,()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Active project changed.');});
- const branchReceipt=await manager.br(brId);
- const gitDesign=await manager.readDesign(brId,branchReceipt.sha);
- const shared=require('../../shared-ux-handoff'),handoff=await sharedUXStore(projectId,config,token).read(shared.binding(register,brId));
- if(gitDesign&&(!handoff||handoff.status!=='approved'||JSON.stringify(gitDesign.value)!==JSON.stringify(gitDesignArtifact(handoff))))throw Error('Git design does not match the current approved UI/UX handoff. Ask the Designer to synchronize the BR.');
- if(!gitDesign)report('Legacy UI/UX handoff: approved design available in Confluence but not yet committed to '+brId+'.');
+ let gitDesign=null;
+ if(!readOnly){
+  await requireDeveloperUxApproval(projectId,register,brId,config,token);
+  const manager=await projectGitBranchManager(projectId,config,()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Active project changed.');});
+  const branchReceipt=await manager.br(brId);
+  gitDesign=await manager.readDesign(brId,branchReceipt.sha);
+  const shared=require('../../shared-ux-handoff'),handoff=await sharedUXStore(projectId,config,token).read(shared.binding(register,brId));
+  if(gitDesign&&(!handoff||handoff.status!=='approved'||JSON.stringify(gitDesign.value)!==JSON.stringify(gitDesignArtifact(handoff))))throw Error('Git design does not match the current approved UI/UX handoff. Ask the Designer to synchronize the BR.');
+  if(!gitDesign)report('Legacy UI/UX handoff: approved design available in Confluence but not yet committed to '+brId+'.');
+ }
  const repo=await architectRepository.resolve(context.workspaceState,projectId,developerGit,{projectRoot:root,githubOwner:owner,githubRepo:name});
  if(!require('../../project-development-sandbox').samePath(await fs.realpath(repo),await fs.realpath(approval.root)))throw Error('Approved repository identity differs.');
  const self=await requestJson(baseAtlassian(config)+'/rest/api/3/myself',{token,basicEmail:String(config.get('jira.email')||'').trim()});
  const check=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Active project changed.');};
  check();
- await require('../../br-ownership').verifyOwner({register,brId,projectKey:validProjectKey(config.get('jira.projectKey')),accountId:self?.accountId,roleId:'software-developer',requireAssigned:false,readIssue:key=>jiraReadIssue(config,token,key)});
+ if(!readOnly)await require('../../br-ownership').verifyOwner({register,brId,projectKey:validProjectKey(config.get('jira.projectKey')),accountId:self?.accountId,roleId:'software-developer',requireAssigned:false,readIssue:key=>jiraReadIssue(config,token,key)});
+ else if(!self?.accountId)throw Error('Jira identity unavailable for preview.');
  return {projectId,project,approval,config,token,githubToken,register,br,publication,gitDesign,root:await fs.realpath(root),repo,owner,name,self,check,scope:{brId,revision:br.approvedRevision,approvalSha:approval.sha},api:(suffix,method='GET',data)=>requestJson(route.route+suffix,{token:githubToken,method,...(data?{data}:{}),headers:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}})};
 }
 async function refreshBranchStage(c){
@@ -9013,6 +9017,12 @@ async function runBranchStage(brId,stage,{queue=null}={}){
   }});
   check();const saved={...receipt,revision:c.br.approvedRevision,approvalSha:c.approval.sha,projectId:c.projectId,brId};
   await context.workspaceState.update('developer.branchStage.'+c.projectId+'.'+brId,saved);
+  if(stage==='full'&&receipt.pr){
+   try{
+    await progress('verify','Refreshing local output from integrated development.');
+    await require('../../project-development-sandbox').syncDevelopment(c.root,c.repo,c.approval,{owner:c.owner,name:c.name,token:c.githubToken,readOnly:true,check,onProgress:message=>progress('verify',message)});
+   }catch(error){report('BR '+brId+' merged; output refresh pending: '+String(error.message||error).slice(0,300));await notice('BR merged successfully; local output refresh pending. Existing output was preserved.',true);}
+  }
   await post('developerBranchStage',{...saved,running:false,phase:'complete',message:stage==='full'?'Merged PR #'+receipt.pr+' into development. Tests skipped.':stage+' development committed and pushed. Tests skipped.'});
   return {status:'complete',receipt:saved};
  }catch(error){
@@ -9021,16 +9031,17 @@ async function runBranchStage(brId,stage,{queue=null}={}){
 }
 async function openBranchStage(brId){
  if(developerBrRun||developerDocumentQueue)throw Error('Stop development before starting preview.');
- const c=await branchStageContext(brId),saved=await refreshBranchStage(c);
- if(!saved||saved.stage==='full'&&!saved.pr)throw Error('Complete a branch development stage or merge the pending full-development PR first.');
+ const c=await branchStageContext(brId,{readOnly:true}),saved=await refreshBranchStage(c);
+ if(!saved)throw Error('No completed branch development stage is available for preview.');
+ const previewStage=saved.stage==='full'&&!saved.pr?'initial':saved.stage;
  const abort=new AbortController(),run={projectId:c.projectId,brId,abort,worktree:'',branch:saved.branch};
  developerBrRun=run;
  const check=()=>{c.check();if(abort.signal.aborted)throw Error('Preview stopped.');};
  const notify=(message,pending,extra={})=>dashboard?.webview.postMessage({type:'developerBrMockPreviewStatus',projectId:c.projectId,brId,message,pending,...extra});
  try{
-  await notify('Opening '+saved.stage+' source…',true);
+  await notify('Opening '+previewStage+' source…',true);
   const current=developerGit.localLogs();if(current.running)await developerGit.stopLocal();
-  run.worktree=await require('../../developer-branch-stages').openSource({...c,token:c.githubToken,stage:saved.stage,check});check();
+  run.worktree=await require('../../developer-branch-stages').openSource({...c,token:c.githubToken,stage:previewStage,check});check();
   const info=await developerGit.inspectScripts(run.worktree);
   const stacks=await listStacks(getWorkspace()?.uri.fsPath),stack=stacks.find(x=>x.id===c.project.techStackId);
   const ports=await developerBRServer.allocateRuntimeEndpoints(stack?.previewUrl||c.project.techStackPrepared.previewUrl||'',stack?.apiBaseUrl||'');
@@ -9041,7 +9052,7 @@ async function openBranchStage(brId){
   check();const started=await developerGit.runLocal(run.worktree,{relative:serve.relative,previewUrl:ports.previewUrl,apiPort:ports.apiPort});
   const proof=await developerBRServer.waitForGeneratedServer({endpoints:ports.endpoints.slice(0,1),worktree:run.worktree,pid:started.pid,readServer:developerGit.localLogs,signal:abort.signal,onUpdate:async state=>{check();await notify(state.message,true);}});
   check();if(!developerBR.allowedPreviewUrl(proof.url))throw Error('Invalid local application URL.');
-  await vscode.env.openExternal(vscode.Uri.parse(proof.url));await notify('Application opened from '+saved.stage+' source. Tests skipped.',false,{serverLogs:proof.serverLogs});
+  await vscode.env.openExternal(vscode.Uri.parse(proof.url));await notify('Application opened from '+previewStage+' source. Tests skipped.',false,{serverLogs:proof.serverLogs});
  }catch(error){await notify('Preview failed: '+String(error.message||error).slice(0,900),false);}
  finally{if(developerBrRun===run)developerBrRun=null;}
 }
@@ -12773,7 +12784,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         // Remote BR branch is authoritative across workstations. An offline
         // or failed read cannot turn a cached local receipt into merge proof.
         try{
-         const branchReceipt=await refreshBranchStage(await branchStageContext(brId));
+         const branchReceipt=await refreshBranchStage(await branchStageContext(brId,{readOnly:true}));
          if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'developerBranchStage',projectId,brId,...(branchReceipt||{}),running:false,phase:branchReceipt?'complete':'ready',message:branchReceipt?'Remote branch stage · tests skipped':'Ready for Pre-development'});
         }catch(error){if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'developerBranchStage',projectId,brId,running:false,phase:'unverified',message:'Branch stage verification unavailable: '+String(error.message||error).slice(0,350)});}
         const nextDevelopmentStage=require('../../developer-stage-presentation').nextStage({scope:{projectId,brId,revision:br?.approvedRevision,approvalSha:project.techStackPrepared?.sha},saved:context.workspaceState.get('developer.initial.'+projectId+'.'+brId),record});

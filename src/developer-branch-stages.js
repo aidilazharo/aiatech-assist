@@ -189,9 +189,13 @@ async function openSource({root,repo,owner,name,token,scope,stage,check}){
  if(current!==stage&&stages.indexOf(current)<stages.indexOf(stage))throw Error('Requested stage has not been committed.');
  let sha=remote;
  if(stage==='full'){sha=await net.fetch('development');await requireAncestor(net.git,repo,remote,sha,'Full development preview verification');}
- else if(stage==='pre'){for(let i=stages.indexOf(current);i>0;i--)sha=await net.git(repo,'rev-parse',sha+'^');if(stageOf(await net.git(repo,'log','-1','--format=%B',sha),scope)!=='pre')throw Error('Pre-development receipt unavailable.');}
- const folder=previewSource(stage,root,repo,id);
- return checkout(root,repo,folder,sha,net.git,{branchName:stage==='initial'?id:''});
+ else if(stage==='pre'||stage==='initial'){
+  for(let i=stages.indexOf(current);i>stages.indexOf(stage);i--)sha=await net.git(repo,'rev-parse',sha+'^');
+  if(stageOf(await net.git(repo,'log','-1','--format=%B',sha),scope)!==stage)throw Error('Requested development stage receipt unavailable.');
+ }
+ const historicalInitial=stage==='initial'&&current==='full';
+ const folder=historicalInitial?path.join(root,'artifacts','output',id,'initial-application'):previewSource(stage,root,repo,id);
+ return checkout(root,repo,folder,sha,net.git,{branchName:stage==='initial'&&!historicalInitial?id:''});
 }
 async function readCommittedDesign({repo,brId,worktree,expected}){
  const id=branch(brId),file='design/'+id+'/handoff.json';
