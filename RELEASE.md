@@ -2,10 +2,10 @@
 
 ## Changes
 
-- Validate Git commit IDs and local commit availability before Developer Workspace ancestry checks.
-- Distinguish non-ancestor history from invalid or missing revisions and fatal Git failures; preserve existing work and merge safeguards.
-- Fetch full history for shallow project clones through the existing verified GitHub transport.
+- Validate commit IDs and distinguish missing commits, non-ancestor history and fatal Git errors; fetch complete history for shallow clones.
+- Prepare, publish and verify the exact BR branch before initializing Copilot or generating source. Reuse an existing branch and preserve concurrent changes, approvals and merge safeguards.
+- Show explicit branch preparation and remote verification progress; use the same BR branch throughout the three stages.
 
 ## Validation
 
-- Two focused Node tests passed locally using real Git and a simulated fatal Git exit; full CI, Windows extension-host verification and VSIX publication remain pending.
+- Four focused branch-preparation tests passed on Node 22 with real local Git repositories (including a simulated AI failure and concurrent-ref response). Full regression, corporate GitHub integration, Windows extension-host acceptance and VSIX publication remain unverified.

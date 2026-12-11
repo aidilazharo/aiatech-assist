@@ -8,6 +8,7 @@ const auth=require('./github-handoff-auth'),driver=require('./developer-git');
 const {checkPath}=require('./ux-ticket-designs');
 const {samePath}=require('./project-development-sandbox');
 const {requireAncestor}=require('./git-ancestry');
+const {prepareStageBranch}=require('./developer-stage-branch');
 const stages=['pre','initial','full'],messages={pre:'pre development',initial:'initial development',full:'full development'};
 const COAUTHOR='Co-authored-by: Copilot <copilot@github.com>';
 const SHA=/^[a-f0-9]{40}$/;
@@ -112,11 +113,7 @@ async function pullRequest({api,owner,name,id,sha,net,check}){
 }
 async function executeStage({root,repo,owner,name,token,scope,stage,api,generate,check,progress=async()=>{}}){
  const id=branch(scope.brId),net=await transport(repo,owner,name,token,check);net.repo=repo;
- const development=await net.fetch('development');if(!development)throw Error('Project development branch is missing.');
- await requireAncestor(net.git,repo,scope.approvalSha,development,'Approved stack in development branch');
- let remote=await net.fetch(id);
- if(!remote){if(stage!=='pre')throw Error('Complete Pre-development first.');await net.push(id,development,'');remote=development;}
- await requireAncestor(net.git,repo,scope.approvalSha,remote,'Approved stack in BR branch');
+ const {development,remote}=await prepareStageBranch({net,repo,id,approvalSha:scope.approvalSha,stage,check,progress});
  const folder=previewSource('initial',root,repo,id);
  await progress('analyze','Pulling and checking out '+id+' at '+remote.slice(0,12));
  await checkout(root,repo,folder,remote,net.git,{branchName:id});
