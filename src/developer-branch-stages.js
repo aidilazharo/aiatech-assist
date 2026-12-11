@@ -1,0 +1,181 @@
+'use strict';
+// Branch-based untested Developer Workspace. No test, build or runtime command
+// is executed by generation; the separate globe action starts a selected preview.
+const fs=require('node:fs/promises'),path=require('node:path');
+const {execFile}=require('node:child_process'),exec=require('node:util').promisify(execFile);
+const pipeline=require('./developer-br-pipeline'),tdd=require('./developer-tdd');
+const auth=require('./github-handoff-auth'),driver=require('./developer-git');
+const {checkPath}=require('./ux-ticket-designs');
+const {samePath}=require('./project-development-sandbox');
+const stages=['pre','initial','full'],messages={pre:'pre development',initial:'initial development',full:'full development'};
+const COAUTHOR='Co-authored-by: Copilot <copilot@github.com>';
+const SHA=/^[a-f0-9]{40}$/;
+function branch(id){if(!/^BR-\d{1,6}$/.test(id))throw Error('Invalid BR number.');return id;}
+function marker(stage,scope){
+ if(!stages.includes(stage)||!SHA.test(scope.approvalSha)||!/^\d{1,20}$/.test(String(scope.revision)))throw Error('Invalid stage identity.');
+ return messages[stage]+'\n\n'+COAUTHOR+'\nATGV-BR: '+branch(scope.brId)+'\nATGV-Revision: '+scope.revision+'\nATGV-Stack: '+scope.approvalSha+'\nATGV-Tests: skipped';
+}
+function stageOf(message,scope){
+ return stages.find(s=>String(message).trim()===marker(s,scope))||'';
+}
+function next(stage){return stages[stages.indexOf(stage)+1]||'full';}
+function previewSource(stage,root,repo,id){
+ branch(id);
+ if(stage==='pre')return path.join(root,'artifacts','output',id,'application');
+ return path.join(path.dirname(repo),'.atgv-stage-worktrees',stage==='full'?'development':id);
+}
+const exists=p=>fs.lstat(p).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
+async function transport(repo,owner,name,token,check){
+ const url=auth.identity(owner,name),env=auth.authEnvironment(url,token),git=(cwd,...args)=>pipeline.runGit(cwd,...args);
+ const [read,write,expanded]=await Promise.all([git(repo,'remote','get-url','--all','origin'),git(repo,'remote','get-url','--push','--all','origin'),git(repo,'ls-remote','--get-url',url)]);
+ if(![read,write].every(v=>!v.includes('\n')&&driver.matchesGithubRepo(v,owner,name))||expanded!==url)throw Error('Project GitHub origin differs from settings.');
+ const network=async(...args)=>{check();try{return String((await exec('git',args,{cwd:repo,env,timeout:120000,maxBuffer:4*1024*1024,windowsHide:true})).stdout||'').trim();}catch{throw Error('GitHub fetch/push failed; check access, branch rules or concurrent updates.');}};
+ const ref=b=>'refs/heads/'+(b==='development'?b:branch(b));
+ async function remote(b){const r=ref(b),out=await network('ls-remote','--heads',url,r);if(!out)return '';const [sha,key,...rest]=out.split(/\s+/);if(!SHA.test(sha)||key!==r||rest.length)throw Error('Unexpected remote ref.');return sha;}
+ async function fetch(b){const before=await remote(b);if(!before)return '';const dest='refs/remotes/atgv-stage/'+b;await network('fetch','--no-tags','--no-recurse-submodules',url,ref(b)+':'+dest);const actual=await git(repo,'rev-parse',dest);if(actual!==before||await remote(b)!==before)throw Error('Remote branch changed during fetch. Retry.');return before;}
+ async function push(b,sha,expected){if(!SHA.test(sha)||expected&&!SHA.test(expected))throw Error('Invalid publication SHA.');if(expected)await git(repo,'merge-base','--is-ancestor',expected,sha);check();await network('push','--force-with-lease='+ref(b)+':'+expected,url,sha+':'+ref(b));if(await remote(b)!==sha)throw Error('Remote branch verification failed.');}
+ return {remote,fetch,push,git};
+}
+async function checkout(root,repo,folder,sha,git,{branchName=''}={}){
+ if(!SHA.test(sha))throw Error('Invalid checkout SHA.');
+ await checkPath(root,path.join(folder,'.atgv-path-check'));await fs.mkdir(path.dirname(folder),{recursive:true});
+ await checkPath(root,path.join(folder,'.atgv-path-check'));
+ const common=async p=>fs.realpath(await git(p,'rev-parse','--path-format=absolute','--git-common-dir'));
+ const expected=await common(repo);
+ if(await exists(folder)){
+  const st=await fs.lstat(folder);if(!st.isDirectory()||st.isSymbolicLink()||!samePath(await fs.realpath(folder),folder))throw Error('Unsafe development checkout path.');
+  const actual=await driver.repository(folder);
+  if(!samePath(actual.root,folder)||!samePath(await common(folder),expected)||actual.branch!==branchName||!actual.clean)throw Error('Development checkout contains local changes or has another identity. Existing files preserved: '+folder);
+  if(actual.sha!==sha){
+   await git(repo,'merge-base','--is-ancestor',actual.sha,sha);
+   if(branchName)await git(folder,'merge','--ff-only',sha);
+   else await git(folder,'checkout','--detach',sha);
+  }
+ }else if(branchName){
+  const existing=await git(repo,'rev-parse','--verify','refs/heads/'+branchName).catch(()=> '');
+  if(existing){await git(repo,'merge-base','--is-ancestor',existing,sha);await git(repo,'worktree','add',folder,branchName);if(existing!==sha)await git(folder,'merge','--ff-only',sha);}
+  else await git(repo,'worktree','add','-b',branchName,folder,sha);
+ }else await git(repo,'worktree','add','--detach',folder,sha);
+ const actual=await driver.repository(folder);
+ if(actual.sha!==sha||actual.branch!==branchName||!samePath(await common(folder),expected))throw Error('Checkout verification failed.');
+ return folder;
+}
+// Only BR-specific review artifacts are sent as references, not credentials,
+// diagnostics, arbitrary uploads or unrelated BRs. Source remains untrusted.
+async function references(root,id){
+ const result=[];let budget=48000;
+ const dir=path.join(root,'artifacts','output',branch(id),'prototype');
+ async function walk(folder,depth){
+  if(depth>6||budget<=0||result.length>=30)return;
+  await checkPath(root,path.join(folder,'.atgv-path-check'));
+  const entries=await fs.readdir(folder,{withFileTypes:true}).catch(e=>e.code==='ENOENT'?[]:Promise.reject(e));
+  for(const e of entries.sort((a,b)=>a.name.localeCompare(b.name))){
+   if(budget<=0||result.length>=30)break;
+   const p=path.join(folder,e.name);
+   if(e.isSymbolicLink()||e.name.startsWith('.')||/^(node_modules|logs?|secrets?|credentials?|private)$/i.test(e.name))continue;
+   if(e.isDirectory()){await walk(p,depth+1);continue;}
+   if(!e.isFile()||!/^(design-reference\.json|index\.html|manifest\.json)$/.test(e.name))continue;
+   await checkPath(root,p);const st=await fs.lstat(p);if(st.size>80000||st.nlink!==1)continue;
+   const body=await fs.readFile(p,'utf8');if(/PRIVATE KEY|github_pat_|gh[pousr]_[A-Za-z0-9]{10,}|password\s*[:=]|api[_ -]?key\s*[:=]/i.test(body))continue;
+   const content=body.slice(0,Math.min(10000,budget));budget-=content.length;result.push({path:path.relative(root,p),content});
+  }
+ }
+ await walk(dir,0);return result;
+}
+async function pullRequest({api,owner,name,id,sha,net,check}){
+ const query=new URLSearchParams({state:'all',head:owner+':'+id,base:'development',per_page:'100'});
+ const rows=await api('/pulls?'+query);
+ if(!Array.isArray(rows)||rows.length>=100)throw Error('Ambiguous BR pull request inventory.');
+ const matches=rows.filter(p=>p.head?.ref===id&&p.base?.ref==='development'&&p.head?.repo?.full_name?.toLowerCase()===(owner+'/'+name).toLowerCase()&&p.base?.repo?.full_name?.toLowerCase()===(owner+'/'+name).toLowerCase());
+ const matching=matches.filter(p=>p.head.sha===sha);
+ if(matching.length>1||matches.some(p=>p.state==='open'&&p.head.sha!==sha))throw Error('Conflicting BR pull request; review manually.');
+ let pr=matching[0];
+ if(!pr){check();pr=await api('/pulls','POST',{title:id+' full development',head:id,base:'development',body:'ATGV Developer Workspace — automated integration requested. All tests and builds were skipped; no test or production readiness claim. GitHub branch protections remain in force.'});}
+ if(!Number.isInteger(pr.number))throw Error('Invalid pull request response.');
+ const detail=await api('/pulls/'+pr.number);
+ if(detail.head?.sha!==sha||detail.head?.ref!==id||detail.base?.ref!=='development'||detail.base?.repo?.full_name?.toLowerCase()!==(owner+'/'+name).toLowerCase())throw Error('PR source changed.');
+ if(!detail.merged){
+  if(detail.state!=='open')throw Error('PR was closed without merging. Review manually.');
+  check();if(await net.remote(id)!==sha)throw Error('BR branch changed before merge.');
+  const base=await net.fetch('development');
+  await net.git(net.repo,'merge-base','--is-ancestor',base,sha).catch(()=>{throw Error('Development advanced. Reconcile BR with development before merging; no forced merge.');});
+  const merged=await api('/pulls/'+pr.number+'/merge','PUT',{sha,merge_method:'merge'});
+  if(merged.merged!==true)throw Error('GitHub did not merge PR; review required checks and branch protection.');
+ }
+ const verified=await api('/pulls/'+pr.number);
+ if(!verified.merged||verified.head?.sha!==sha||!SHA.test(verified.merge_commit_sha||''))throw Error('Merge not verified.');
+ const development=await net.fetch('development');
+ await net.git(net.repo,'merge-base','--is-ancestor',verified.merge_commit_sha,development);
+ await net.git(net.repo,'merge-base','--is-ancestor',sha,development);
+ return {pr:pr.number,mergeSha:verified.merge_commit_sha,development};
+}
+async function executeStage({root,repo,owner,name,token,scope,stage,api,generate,check,progress=async()=>{}}){
+ const id=branch(scope.brId),net=await transport(repo,owner,name,token,check);net.repo=repo;
+ const development=await net.fetch('development');if(!development)throw Error('Project development branch is missing.');
+ await net.git(repo,'merge-base','--is-ancestor',scope.approvalSha,development);
+ let remote=await net.fetch(id);
+ if(!remote){if(stage!=='pre')throw Error('Complete Pre-development first.');await net.push(id,development,'');remote=development;}
+ await net.git(repo,'merge-base','--is-ancestor',scope.approvalSha,remote);
+ const folder=previewSource('initial',root,repo,id);
+ await progress('analyze','Pulling and checking out '+id+' at '+remote.slice(0,12));
+ await checkout(root,repo,folder,remote,net.git,{branchName:id});
+ const previous=stageOf(await net.git(folder,'log','-1','--format=%B'),scope);
+ if(previous==='full'&&stage==='full'){
+  const merged=await pullRequest({api,owner,name,id,sha:remote,net,check});
+  return {stage,commit:remote,branch:id,worktree:folder,...merged,testsRun:false};
+ }
+ if(previous===stage){
+  if(stage==='pre')await checkout(root,repo,previewSource('pre',root,repo,id),remote,net.git);
+  return {stage,commit:remote,branch:id,worktree:stage==='pre'?previewSource('pre',root,repo,id):folder,testsRun:false};
+ }
+ if(next(previous)!==stage)throw Error('Previous stage or BR revision differs from remote branch. Review existing branch before continuing.');
+ if(stage==='pre')await net.git(repo,'merge-base','--is-ancestor',development,remote);
+ let reference=await references(root,id);
+ if(stage!=='pre'){
+  const output=previewSource('pre',root,repo,id);
+  // Restore the pre-stage output on a new workstation from its exact commit.
+  const preSha=stage==='initial'?remote:await net.git(folder,'rev-parse',remote+'^');
+  if(stage==='full'&&stageOf(await net.git(folder,'log','-1','--format=%B',preSha),scope)!=='pre')throw Error('Pre-development source receipt is missing.');
+  await checkout(root,repo,output,preSha,net.git);
+  reference=[...reference,...(await pipeline.snapshotSource(output,12)).previews.map(x=>({...x,path:'artifacts/output/'+id+'/application/'+x.path}))];
+ }
+ const source=await pipeline.snapshotSource(folder,30);
+ await progress('plan','Analyzing '+id+' and available artifact references. Tests and builds will be skipped.');
+ const raw=await generate({stage,source,reference});
+ check();const manifest=tdd.guardManifest(raw,{kind:'code',allowEmpty:stage!=='pre'});
+ const known=new Set(source.files),supplied=new Set(source.previews.filter(x=>!x.content.includes('source preview truncated')).map(x=>x.path));
+ for(const file of manifest.files){
+  if(!require('./project-predevelopment-output').allowedSource(file.path)||/(?:^|\/)(?:\.gitconfig|\.gitmodules|\.npmrc|\.netrc|\.ssh|\.aws|\.azure|artifacts|dist|coverage)(?:\/|$)/i.test(file.path))throw Error('Protected source path.');
+  if(/-----BEGIN [^-]*PRIVATE KEY-----|(?:github_pat_|gh[pousr]_)[A-Za-z0-9_]{20,}/.test(file.content))throw Error('Potential credential in generated code.');
+  if(known.has(file.path)&&!supplied.has(file.path))throw Error('Existing file not supplied in full; narrow the BR before retrying.');
+  await checkPath(folder,path.join(folder,...file.path.split('/')));
+  const st=await exists(path.join(folder,...file.path.split('/')));if(st&&(st.nlink!==1||!st.isFile()))throw Error('Unsafe generated target.');
+ }
+ if((await driver.repository(folder)).sha!==remote||!(await driver.repository(folder)).clean)throw Error('BR checkout changed during generation.');
+ const written=await pipeline.writeGenerated(folder,manifest.files);
+ if(written.length)await net.git(folder,'add','--',...written);
+ const staged=(await net.git(folder,'diff','--cached','--name-only','-z')).split('\0').filter(Boolean);
+ if(staged.some(x=>!written.includes(x)))throw Error('Unexpected staged files.');
+ check();await progress('code','Committing '+messages[stage]+' with Copilot co-author; tests not run.');
+ // Empty initial/full manifests are explicit stage receipts, not fabricated code changes.
+ await net.git(folder,'-c','core.hooksPath='+path.join(root,'artifacts','.atgv-disabled-hooks'),'commit','--allow-empty','-m',marker(stage,scope));
+ const commit=await net.git(folder,'rev-parse','HEAD');
+ if(await net.git(folder,'rev-parse','HEAD^')!==remote)throw Error('Commit parent changed.');
+ check();await net.push(id,commit,remote);
+ let result={stage,commit,branch:id,worktree:folder,testsRun:false,files:written};
+ if(stage==='pre'){result.worktree=await checkout(root,repo,previewSource('pre',root,repo,id),commit,net.git);}
+ if(stage==='full'){await progress('verify','Creating and merging BR pull request; GitHub required checks remain enforced.');result={...result,...await pullRequest({api,owner,name,id,sha:commit,net,check})};}
+ return result;
+}
+async function openSource({root,repo,owner,name,token,scope,stage,check}){
+ const net=await transport(repo,owner,name,token,check),id=branch(scope.brId);
+ const remote=await net.fetch(id);if(!remote)throw Error('BR branch not published.');
+ const current=stageOf(await net.git(repo,'log','-1','--format=%B',remote),scope);
+ if(current!==stage&&stages.indexOf(current)<stages.indexOf(stage))throw Error('Requested stage has not been committed.');
+ let sha=remote;
+ if(stage==='full'){sha=await net.fetch('development');await net.git(repo,'merge-base','--is-ancestor',remote,sha);}
+ else if(stage==='pre'){for(let i=stages.indexOf(current);i>0;i--)sha=await net.git(repo,'rev-parse',sha+'^');if(stageOf(await net.git(repo,'log','-1','--format=%B',sha),scope)!=='pre')throw Error('Pre-development receipt unavailable.');}
+ const folder=previewSource(stage,root,repo,id);
+ return checkout(root,repo,folder,sha,net.git,{branchName:stage==='initial'?id:''});
+}
+module.exports={branch,marker,stageOf,next,previewSource,executeStage,openSource};
