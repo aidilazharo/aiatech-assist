@@ -75,3 +75,40 @@ test('Dev Workspace renders connection settings and separate check actions',()=>
  for(const name of ['JIRA_API_TOKEN','REPO_GITHUB_PAT','DEV1_COPILOT_GITHUB_TOKEN','DEV3_COPILOT_GITHUB_TOKEN','Save Configuration','Check GitHub','Check Copilot'])assert.ok(page.includes(name));
  assert.match(page,/type="password"/);
 });
+
+const engine=require('../src/dev-workspace-engine');
+test('Native Dev Workspace no longer requires a Linux runner',()=>{
+ const page=dev.html();
+ assert.doesNotMatch(page,/Select Linux runner|Development requires Linux/);
+ assert.match(page,/Native Windows, macOS and Linux development/);
+ assert.match(page,/Start continuous development/);
+ assert.match(page,/Test script/);
+});
+test('Native manifest requires acceptance test and rejects protected or duplicate files',()=>{
+ const k='TC-101',valid={files:[{path:'src/app.js',content:'module.exports=1;'}, {path:'tests/br/'+k+'.js',content:'require("node:assert").equal(1,1);'}]};
+ assert.equal(engine.manifest(JSON.stringify(valid),k).length,2);
+ for(const path of ['../outside.js','.git/config','.github/workflows/x.yml','.env','src/CON.js','src/secret.pem','src\\outside.js'])assert.equal(engine.safePath(path),false,path);
+ assert.throws(()=>engine.manifest(JSON.stringify({files:[valid.files[0]]}),k));
+ assert.throws(()=>engine.manifest(JSON.stringify({files:[...valid.files,{path:'SRC/APP.js',content:'duplicate'}]}),k));
+ assert.throws(()=>engine.manifest(JSON.stringify(valid),k,['module.exports']));
+});
+test('Native BR completion requires exact tested PR head',()=>{
+ const sha='a'.repeat(40);
+ assert.equal(engine.verifiedPr({head:{sha}},{commit:sha,test:'PASS'}),true);
+ assert.equal(engine.verifiedPr({head:{sha:'b'.repeat(40)}},{commit:sha,test:'PASS'}),false);
+ assert.equal(engine.verifiedPr({head:{sha}},{commit:sha,test:'FAIL'}),false);
+ assert.match(engine.csv([{ticket:'TC-101',status:'Completed',account:'=unsafe'}]),/"'=unsafe"/);
+});
+test('Native inventory preserves configured epic order and Jira Rank page order',async()=>{
+ const calls=[];
+ const client={async jira(p,m,d){
+  calls.push({p,d});
+  if(p.startsWith('/issue/'))return {key:p.split('/')[2].split('?')[0],fields:{issuetype:{name:'Epic'}}};
+  const epic=d.jql.includes('TC-200')?'TC-200':'TC-100';
+  const key=epic==='TC-200'?'TC-201':'TC-101';
+  return {issues:[{key,fields:{parent:{key:epic},issuetype:{name:'Story'},status:{name:'Ready'},summary:key}}],isLast:true};
+ }};
+ const rows=await engine.inventory(client,{epics:['TC-200','TC-100'],types:['Story']});
+ assert.deepEqual(rows.map(x=>x.ticket),['TC-201','TC-101']);
+ assert.match(calls[1].d.jql,/ORDER BY Rank ASC/);
+});
