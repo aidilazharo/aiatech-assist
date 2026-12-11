@@ -92,7 +92,7 @@ test('ATGV lifecycle commands and project dashboard save defaults and overrides'
       workspaceState:{get:k=>workspaceState.get(k),update:async(k,v)=>{if(v===undefined)workspaceState.delete(k);else workspaceState.set(k,v);}},
       secrets:{get:async k=>secrets.get(k),store:async(k,v)=>secrets.set(k,v),delete:async k=>secrets.delete(k)},subscriptions:[]};
     ext.activate(ctx);
-    assert.deepEqual([...commands.keys()].sort(),['atgvAssist.ai','atgvAssist.refreshUnifiedArtifacts','atgvAssist.reportIssue','atgvAssist.reset','atgvAssist.restart','atgvAssist.start','atgvAssist.workspace']);
+    assert.deepEqual([...commands.keys()].sort(),['atgvAssist.ai','atgvAssist.devWorkspace','atgvAssist.refreshUnifiedArtifacts','atgvAssist.reportIssue','atgvAssist.reset','atgvAssist.restart','atgvAssist.start','atgvAssist.workspace']);
     await commands.get('atgvAssist.start')({skipReload:true});
     assert.match(panel.webview.html,/id="settingsView"/);
     assert.doesNotMatch(panel.webview.html,/class="settings-page-tabs"/);
