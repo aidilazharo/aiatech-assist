@@ -9024,7 +9024,7 @@ async function runBranchStage(brId,stage,{queue=null}={}){
  try{
   execution=await acquireSharedRoleExecution({projectId:c.projectId,config:c.config,token:c.token,brId,roleId:'software-developer',self:c.self,onProgress:m=>progress('analyze',m),localOnly:true});
   await claimBrRoleForRun({projectId:c.projectId,config:c.config,token:c.token,register:c.register,brId,roleId:'software-developer',execution});
-  const receipt=await engine.executeStage({...c,token:c.githubToken,stage,check,progress,generate:async({source,reference,worktree,testPhase,discovery,testEvidence,lockedTests,repairFeedback})=>{
+  const receipt=await engine.executeStage({...c,token:c.githubToken,stage,check,progress,...developmentReconciliationOptions({root:c.repo,projectId:c.projectId,role:'software-developer',check,signal:abort.signal,onProgress:message=>progress('verify',message)}),generate:async({source,reference,worktree,testPhase,discovery,testEvidence,lockedTests,repairFeedback})=>{
    check();await execution.assertHeld();
    await progress('plan','Initializing Copilot after verifying GitHub branch '+brId+'.');
    const target=await resolveAiTarget({vscodeApi:vscode,config:{provider:'auto',preferredVendor:'copilot'}});

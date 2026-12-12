@@ -111,16 +111,26 @@ async function pullRequest({api,owner,name,id,sha,net,check}){
  await requireAncestor(net.git,net.repo,sha,development,'Merged BR source verification');
  return {pr:pr.number,mergeSha:verified.merge_commit_sha,development};
 }
-async function executeStage({root,repo,owner,name,token,scope,stage,api,generate,check,progress=async()=>{}}){
+async function stageReceipt(git,repo,sha,scope){
+ let cursor=sha;
+ for(let i=0;i<64;i++){
+  const message=await git(repo,'log','-1','--format=%B',cursor),stage=stageOf(message,scope);
+  if(stage)return {stage,sha:cursor,message,changed:cursor!==sha};
+  if(!/^Prepare (?:development|BR-\d{1,6}) stack reconciliation for review\s*$/.test(message))break;
+  const parents=(await git(repo,'show','-s','--format=%P',cursor)).split(' ');if(parents.length!==2)break;cursor=parents[0];
+ }
+ return {stage:'',sha:cursor,message:'',changed:cursor!==sha};
+}
+async function executeStage({root,repo,owner,name,token,scope,stage,api,generate,check,progress=async()=>{},validateCandidate}){
  const id=branch(scope.brId),net=await transport(repo,owner,name,token,check);net.repo=repo;
- const {development,remote}=await prepareStageBranch({net,repo,id,approvalSha:scope.approvalSha,stage,check,progress});
+ const {development,remote}=await prepareStageBranch({net,repo,id,approvalSha:scope.approvalSha,stage,check,progress,validateCandidate});
  const folder=previewSource('initial',root,repo,id);
  await progress('analyze','Pulling and checking out '+id+' at '+remote.slice(0,12));
  await checkout(root,repo,folder,remote,net.git,{branchName:id});
- const previousMessage=await net.git(folder,'log','-1','--format=%B'),previous=stageOf(previousMessage,scope),verified=!!previous&&tested(previousMessage,previous,scope);
+ const prior=await stageReceipt(net.git,folder,remote,scope),previous=prior.stage,verified=!!previous&&!prior.changed&&tested(prior.message,previous,scope);
  if(previous==='initial'&&!verified&&stage==='full')throw Error('Run Initial Development again to establish a minimal TDD receipt before Full Development.');
- if(previous==='full'&&!verified)throw Error('Legacy untested Full Development receipt cannot be merged or certified. Review the BR branch and rerun tested development from its initial baseline.');
- if(previous==='full'&&stage==='full'){
+ if(previous==='full'&&!verified&&!prior.changed)throw Error('Legacy untested Full Development receipt cannot be merged or certified. Review the BR branch and rerun tested development from its initial baseline.');
+ if(previous==='full'&&stage==='full'&&verified){
   const merged=await pullRequest({api,owner,name,id,sha:remote,net,check});
   return {stage,commit:remote,branch:id,worktree:folder,...merged,testsRun:true,testPolicy:testing.policy(stage),buildPassed:true};
  }
@@ -128,14 +138,14 @@ async function executeStage({root,repo,owner,name,token,scope,stage,api,generate
   if(stage==='pre')await checkout(root,repo,previewSource('pre',root,repo,id),remote,net.git);
   return {stage,commit:remote,branch:id,worktree:stage==='pre'?previewSource('pre',root,repo,id):folder,testsRun:verified,testPolicy:verified?testing.policy(stage):'skipped',buildPassed:false};
  }
- if(next(previous)!==stage&&!(previous==='initial'&&stage==='initial'&&!verified))throw Error('Previous stage or BR revision differs from remote branch. Review existing branch before continuing.');
+ if(next(previous)!==stage&&!(previous==='initial'&&stage==='initial'&&!verified)&&!(previous==='full'&&stage==='full'&&prior.changed))throw Error('Previous stage or BR revision differs from remote branch. Review existing branch before continuing.');
  if(stage==='pre')await requireAncestor(net.git,repo,development,remote,'Pre-development baseline');
  let reference=await references(root,id);
  if(stage!=='pre'){
   const output=previewSource('pre',root,repo,id);
   // Restore the pre-stage output on a new workstation from its exact commit.
   let preSha=remote;
-  for(let i=0;i<12&&stageOf(await net.git(folder,'log','-1','--format=%B',preSha),scope)!=='pre';i++)preSha=await net.git(folder,'rev-parse',preSha+'^');
+  for(let i=0;i<64&&stageOf(await net.git(folder,'log','-1','--format=%B',preSha),scope)!=='pre';i++)preSha=await net.git(folder,'rev-parse',preSha+'^');
   if(stageOf(await net.git(folder,'log','-1','--format=%B',preSha),scope)!=='pre')throw Error('Pre-development source receipt is missing.');
   await checkout(root,repo,output,preSha,net.git);
   reference=[...reference,...(await pipeline.snapshotSource(output,12)).previews.map(x=>({...x,path:'artifacts/output/'+id+'/application/'+x.path}))];
@@ -190,7 +200,7 @@ async function executeStage({root,repo,owner,name,token,scope,stage,api,generate
 async function remoteStage({root,repo,owner,name,token,scope,check,api}){
  const net=await transport(repo,owner,name,token,check),id=branch(scope.brId);
  const sha=await net.fetch(id);if(!sha)return null;
- const message=await net.git(repo,'log','-1','--format=%B',sha),stage=stageOf(message,scope),verified=!!stage&&tested(message,stage,scope);
+ const prior=await stageReceipt(net.git,repo,sha,scope),stage=prior.changed&&prior.stage==='full'?'initial':prior.stage,verified=!!stage&&!prior.changed&&tested(prior.message,stage,scope);
  if(!stage)return null;
  let result={stage,commit:sha,branch:id,worktree:previewSource(stage,root,repo,id),testsRun:verified,testPolicy:verified?testing.policy(stage):'skipped',buildPassed:stage==='full'&&verified};
  if(stage==='full'&&verified){

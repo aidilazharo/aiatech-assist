@@ -24,7 +24,8 @@ async function ancestor(git,root,a,b){
 }
 // An isolated merge candidate is a Git object/ref only: no shared checkout,
 // index, application files, or remote branches are touched.
-async function prepareCandidate({root,git,approvedSha,remoteSha,check=()=>{}}){
+async function prepareCandidate({root,git,approvedSha,remoteSha,check=()=>{},branchLabel='development'}){
+ if(!/^(?:development|BR-\d{1,6})$/.test(branchLabel))throw Error('Invalid reconciliation branch.');
  const base=await git(root,'merge-base',remoteSha,approvedSha).catch(()=> '');
  if(!SHA.test(base))throw Error('Development and approved stack have no verified common history. No remote changes were made.');
  let tree;
@@ -35,10 +36,10 @@ async function prepareCandidate({root,git,approvedSha,remoteSha,check=()=>{}}){
  }
  if(!SHA.test(tree))throw Error('Merge candidate tree was not verified.');
  check();
- const ref='refs/heads/atgv-reconcile/development-'+remoteSha.slice(0,12)+'-'+approvedSha.slice(0,12);
+ const ref='refs/heads/atgv-reconcile/'+branchLabel+'-'+remoteSha.slice(0,12)+'-'+approvedSha.slice(0,12);
  let sha=await git(root,'rev-parse','--verify',ref).catch(()=> '');
  if(!sha){
-  sha=await git(root,'-c','user.name=ATGV','-c','user.email=atgv-local@localhost','commit-tree',tree,'-p',remoteSha,'-p',approvedSha,'-m','Prepare development stack reconciliation for review');
+  sha=await git(root,'-c','user.name=ATGV','-c','user.email=atgv-local@localhost','commit-tree',tree,'-p',remoteSha,'-p',approvedSha,'-m','Prepare '+branchLabel+' stack reconciliation for review');
   if(!SHA.test(sha))throw Error('Invalid reconciliation candidate commit.');
   check();await git(root,'update-ref',ref,sha,'0'.repeat(40));
  }

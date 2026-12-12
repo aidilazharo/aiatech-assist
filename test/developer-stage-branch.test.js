@@ -45,3 +45,23 @@ test('BR created before SA approval advances to the newer development baseline',
  const result=await prepareStageBranch({...options,approvalSha:next});
  assert.equal(result.remote,next);assert.equal(await net.remote('BR-0111'),next);assert.equal(pushes(),3);
 }));
+
+test('development behind approved stack is fast-forwarded without rewriting existing BR history',()=>fixture(async({options,net,approvalSha})=>{
+ await prepareStageBranch(options);
+ await git(options.repo,'-c','user.name=ATGV','-c','user.email=atgv@example.invalid','commit','--allow-empty','-qm','approved stack');
+ const next=await git(options.repo,'rev-parse','HEAD');
+ const result=await prepareStageBranch({...options,approvalSha:next});
+ assert.equal(result.development,next);assert.equal(result.remote,next);
+ await git(options.repo,'merge-base','--is-ancestor',approvalSha,result.remote);
+}));
+test('diverged BR and development merge only after isolated validation',()=>fixture(async({options,net,approvalSha})=>{
+ await prepareStageBranch(options);
+ const commit=async(message)=>{await git(options.repo,'-c','user.name=ATGV','-c','user.email=atgv@example.invalid','commit','--allow-empty','-qm',message);return git(options.repo,'rev-parse','HEAD');};
+ const dev=await commit('new development');await net.push('development',dev,approvalSha);
+ await git(options.repo,'checkout','--detach',approvalSha);const br=await commit('published design');await net.push(options.id,br,approvalSha);
+ await assert.rejects(prepareStageBranch({...options,approvalSha:dev,validateCandidate:async()=>({passed:false})}),/failed validation/);
+ assert.equal(await net.remote(options.id),br);
+ const result=await prepareStageBranch({...options,approvalSha:dev,validateCandidate:async candidate=>({passed:(await git(options.repo,'show','-s','--format=%P',candidate.sha))===br+' '+dev})});
+ await git(options.repo,'merge-base','--is-ancestor',br,result.remote);await git(options.repo,'merge-base','--is-ancestor',dev,result.remote);
+ assert.equal(await net.remote(options.id),result.remote);
+}));
