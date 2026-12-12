@@ -322,8 +322,12 @@ test('durable journal persists exact transitions and blocks edits or stale write
  for(const key of ['requirements','source','jiraPlan','jiraPlanApproval','publicationIntent','publicationJournal'])assert.deepEqual(x.state[key],snapshot[key]);
  assert.equal((await b.read(x.pageId)).state.ownerId,'b');
  await assert.rejects(a.save(x.pageId,x.revision,'transfer',{to:'b',eligible:true}),/current owner/);
- x=await b.save(x.pageId,x.revision,'transfer',{to:'a',eligible:true});
- assert.equal(x.state.transfer.to,'a');
+ x=await b.save(x.pageId,x.revision,'begin-direct-transfer',{to:'a',eligible:true});
+ assert.equal(x.state.transfer.direct,true);
+ await assert.rejects(a.save(x.pageId,x.revision,'finish-direct-transfer',{to:'a',eligible:true,reportersVerified:true}),/Verify all/);
+ await assert.rejects(b.save(x.pageId,x.revision,'finish-direct-transfer',{to:'a',eligible:true}),/Verify all/);
+ x=await b.save(x.pageId,x.revision,'finish-direct-transfer',{to:'a',eligible:true,reportersVerified:true});
+ assert.equal(x.state.ownerId,'a');assert.equal(x.state.transfer,null);
 });
 
 test('automatic empty BR cleanup archives only untouched owned records and preserves attached or started drafts',async()=>{

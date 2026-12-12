@@ -12452,14 +12452,14 @@ function renderIndependentBRTransferDialog(message,sendAnswer){
  const header=make('div',undefined,dialog);header.className='atgv-br-transfer-header';
  const title=make('h2',message.title,header);title.id='atgvBRTransferTitle';
  const close=make('button','×',header);close.type='button';close.className='secondary';close.setAttribute('aria-label','Close transfer');
- const description=make('p','Transfer the entire document and all '+message.count+' published BRs to another Business Analyst. The recipient must accept.',dialog);description.id='atgvBRTransferDescription';
+ const description=make('p','Transfer the entire document and all '+message.count+' published BRs to another Business Analyst. Jira Reporter will be updated automatically. No recipient acceptance is required.',dialog);description.id='atgvBRTransferDescription';
  const label=make('label','Select Business Analyst',dialog);label.htmlFor='atgvBRTransferRecipient';
  const select=make('select',undefined,dialog);select.id='atgvBRTransferRecipient';select.required=true;
  const placeholder=make('option','Select a user',select);placeholder.value='';placeholder.disabled=true;placeholder.selected=true;
  for(const [index,item] of message.items.entries()){const option=make('option',item.label,select);option.value=String(index);}
  const footer=make('div',undefined,dialog);footer.className='atgv-br-transfer-actions';
  const cancel=make('button','Cancel',footer);cancel.type='button';cancel.className='secondary';
- const submit=make('button','Request transfer',footer);submit.type='button';submit.disabled=true;
+ const submit=make('button','Transfer ownership',footer);submit.type='button';submit.disabled=true;
  const selection=()=>select.value!==''&&Number.isInteger(Number(select.value))&&Number(select.value)>=0&&Number(select.value)<message.items.length;
  select.addEventListener('change',()=>{submit.disabled=!selection();});
  const dismiss=()=>sendAnswer(null);
@@ -12675,7 +12675,8 @@ function atgvIndependentBRRender(message){
   const idleNote=sectionsReady?'':'Sections unlock after Approved and Publish completes successfully.';
   const footerNote=el('p',idleNote,footer,'muted atgv-independent-lock-note');footerNote.dataset.idleText=idleNote;footerNote.hidden=!idleNote;footerNote.setAttribute('role','status');footerNote.setAttribute('aria-live','polite');
   const ownership=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-ownership');
-  if(w.transferAccepted)el('p','Ownership transfer accepted · synchronizing Jira',ownership,'muted');
+  if(w.transferAccepted)el('p','Ownership transfer · synchronizing Jira',ownership,'muted');
+  action('resume-direct-transfer',ownership,true);
   action('cancel',ownership);action('accept',ownership,true);action('reject',ownership);action('restore',ownership);
   const actions=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-actions');
   action('journal-view',actions);action('legacy-recovery',actions);action('compare-br-revision',actions,true);

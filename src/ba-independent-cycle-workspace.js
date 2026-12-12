@@ -22,7 +22,7 @@ const {verifyIdentity}=require('./ba-independent-intake');
 // A pending incoming transfer must be offered before automatic resume.
 function personalLanding(rows,actor,errors=[]){
  const active=rows.filter(row=>row.state.ownerId===actor&&!row.state.archivedAt);
- const incoming=rows.filter(row=>!row.state.archivedAt&&row.state.transfer?.to===actor);
+ const incoming=rows.filter(row=>!row.state.archivedAt&&row.state.transfer?.to===actor&&!row.state.transfer.direct);
  const ready=active.filter(row=>!row.state.transfer);
  return {active,incoming,auto:!errors.length&&!incoming.length&&active.length===1&&ready.length===1?ready[0]:null};
 }
@@ -32,7 +32,7 @@ function canViewCycle(state,actor){return publisher.complete(state)?state.visibi
 function transferNotices(rows,actor){
  if(!actor)return [];
  return rows.filter(({state})=>!state.archivedAt&&publisher.complete(state)).flatMap(({pageId,state:s})=>{
-  const pending=s.transfer?.to===actor?s.transfer:null;
+  const pending=s.transfer?.to===actor&&!s.transfer.direct?s.transfer:null;
   if(!pending)return [];
   return [{key:String(pageId)+':'+pending.at+':pending',pageId:String(pageId),title:s.source?.name||s.title,pending:true}];
  });
@@ -491,8 +491,9 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     }
     // Keep source and draft mutations separate from the publication journal.
    }else if(own&&s.archivedAt&&!s.publishedDeletion)items.unshift({label:'Restore archived draft',action:'restore'});
+   else if(s.transfer?.from===actor&&s.transfer.direct)items.unshift({label:'Resume ownership transfer',action:'resume-direct-transfer'});
    else if(s.transfer?.from===actor&&!s.transfer.acceptedAt)items.unshift({label:'Cancel transfer',action:'cancel'});
-   else if(s.transfer?.to===actor){items.unshift({label:s.transfer.acceptedAt?'Resume ownership transfer':'Accept transfer',action:'accept'});if(!s.transfer.acceptedAt)items.unshift({label:'Reject transfer',action:'reject'});}
+   else if(s.transfer?.to===actor&&!s.transfer.direct){items.unshift({label:s.transfer.acceptedAt?'Resume ownership transfer':'Accept transfer',action:'accept'});if(!s.transfer.acceptedAt)items.unshift({label:'Reject transfer',action:'reject'});}
    const stage=publicationComplete?4:!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;
    const ownerName=await ownerDisplayName(s.ownerId);
    const choice=canPublish&&!autoPublishAttempts.has(row.pageId)?{action:'jira-publish'}:await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:revisionPending&&s.requirements.length?'Revision — reconciliation required':status(s),revisionPending,writable,sourceWritable,mine:own,transferPending:!!s.transfer,transferAccepted:!!s.transfer?.acceptedAt,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan&&!s.transfer?jiraPreview.markdown(s,jiraPreview.prepare(publicationComplete?{...s,ownerId:s.publicationJournal.actor,transfer:null}:s,{validateArchived:!!s.archivedAt})):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(revisionPending?'Linked source revision: compare and reconcile existing Jira identities; duplicate publication is blocked.':publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',autoPublish:canPublish&&!autoPublishAttempts.has(row.pageId),completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
@@ -677,16 +678,23 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       }
       break;
      }
-     case 'transfer':{
-      if(!own||!publicationComplete||s.archivedAt||s.transfer)throw Error('Only the current owner may transfer a published BR set.');
+     case 'transfer':case 'resume-direct-transfer':{
+      const resume=choice.action==='resume-direct-transfer';
+      if(!own||!publicationComplete||s.archivedAt||(resume?!s.transfer?.direct:!!s.transfer))throw Error('Only the current owner may transfer a published BR set.');
       const users=(await eligibleBAs()).filter(user=>user.accountId!==actor);
       if(!users.length){await notify('No other verified Business Analyst is available.',true);break;}
-      const recipient=await ui.transfer(users,completed.length);
-      if(!recipient)break;
+      const recipient=resume?users.find(user=>user.accountId===s.transfer.to):await ui.transfer(users,completed.length);
+      if(!recipient){if(resume)throw Error('The receiving Business Analyst is no longer eligible.');break;}
       await guard({force:true});
       const eligible=(await eligibleBAs()).some(user=>user.accountId===recipient.accountId);
-      row=await store.save(row.pageId,row.revision,'transfer',{to:recipient.accountId,eligible},actor);
-      await notify('Ownership transfer requested. Waiting for the receiving BA to accept.');break;
+      row=await busy('Transferring entire BR ownership',async({verify,progress})=>{
+       await guard({force:true});verify();
+       return require('./ba-independent-published-transfer').transferNow({row,store,actor,target:recipient.accountId,eligible,projectId:String(remoteProject.id),projectKey:jiraKey,site:jiraSite,auth,request:requestJson,guard,verify,onProgress:(n,total)=>progress.report({message:'Verified '+n+'/'+total+' Jira Reporters',percent:total?100*n/total:0})});
+      },4);
+      await logBA('ba-transfer',choice.action,'complete','All Jira BR Reporters verified; shared ownership transferred.');
+      await dashboardPanel.webview.postMessage({type:'baIndependentTransferChanged',projectId});
+      await notify('Ownership transferred to '+(recipient.name||recipient.displayName||'the new Business Analyst')+'. All published BR Reporters updated.');
+      break;
      }
      case 'accept':case 'reject':case 'cancel':{
       if(!await confirm('Confirm '+choice.label.toLowerCase()+' for this entire BR set?','Confirm'))break;
@@ -706,7 +714,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       break;
      }
     }
-   }catch(error){if(['accept','reject','cancel','transfer'].includes(choice.action)){
+   }catch(error){if(['accept','reject','cancel','transfer','resume-direct-transfer'].includes(choice.action)){
     row=await store.read(row.pageId).catch(()=>row);
     await logBA('ba-transfer',choice.action,'failed',String(error.message||error).slice(0,800));
     await dashboardPanel.webview.postMessage({type:'baIndependentTransferChanged',projectId});

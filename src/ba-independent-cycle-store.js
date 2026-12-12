@@ -108,6 +108,7 @@ function validate(s,projectId,id){
  // Completed publication evidence is historical. Keep the original publisher's
  // immutable binding even when the current document owner changes.
  const publicationOwner=publicationComplete(s)?s.publicationJournal.actor:s.ownerId;
+ if(s.transfer?.direct!==undefined&&(s.transfer.direct!==true||!s.transfer.acceptedAt))throw Error('Invalid direct transfer state.');
  if(s.transfer?.acceptedAt!==undefined&&(!publicationComplete(s)||typeof s.transfer.acceptedAt!=='string'||!Number.isFinite(Date.parse(s.transfer.acceptedAt))))throw Error('Invalid accepted transfer state.');
  if(s.jiraPlan!==undefined&&(!s.requirements.length||!SHA.test(s.jiraPlan?.binding)||!Number.isSafeInteger(s.jiraPlan.itemCount)||s.jiraPlan.itemCount<1||typeof s.jiraPlan.preparedBy!=='string'||s.jiraPlan.preparedBy!==publicationOwner||typeof s.jiraPlan.at!=='string'))throw Error('Invalid independent Jira preview record.');
  if(s.jiraPlanApproval!==undefined&&(!s.jiraPlan||s.jiraPlanApproval?.binding!==s.jiraPlan.binding||s.jiraPlanApproval.actor!==publicationOwner||typeof s.jiraPlanApproval.at!=='string'||s.jiraPlanApproval.warningsAccepted!==true))throw Error('Invalid independent Jira plan approval.');
@@ -214,7 +215,18 @@ function change(s,actor,action,payload={}){
   event(next,actor,action,{fingerprint:payload.fingerprint});return next;
  }
  const published=publicationComplete(next);
- if(next.publicationJournal&&action!=='restore'&&!(published&&['transfer','begin-transfer-acceptance','accept','reject','cancel'].includes(action)))throw Error('Publication journal exists. Recover the publication before editing this BR.');
+ if(next.publicationJournal&&action!=='restore'&&!(published&&['transfer','begin-transfer-acceptance','accept','reject','cancel','begin-direct-transfer','finish-direct-transfer'].includes(action)))throw Error('Publication journal exists. Recover the publication before editing this BR.');
+ if(action==='begin-direct-transfer'){
+  if(!published||!actor||next.ownerId!==actor||next.archivedAt||next.transfer)throw Error('Only the current owner of a published BR set may transfer it.');
+  if(payload.eligible!==true||typeof payload.to!=='string'||!payload.to||payload.to===actor)throw Error('Select another verified Business Analyst.');
+  const at=now();next.transfer={from:actor,to:payload.to,at,acceptedAt:at,direct:true};
+  event(next,actor,action,{from:actor,to:payload.to});return next;
+ }
+ if(action==='finish-direct-transfer'){
+  const transfer=next.transfer;
+  if(!published||next.archivedAt||!transfer?.direct||!transfer.acceptedAt||transfer.from!==actor||next.ownerId!==actor||payload.to!==transfer.to||payload.eligible!==true||payload.reportersVerified!==true)throw Error('Verify all published BR reporters before completing the direct ownership transfer.');
+  next.ownerId=transfer.to;next.transfer=null;event(next,actor,action,{from:actor,to:transfer.to});return next;
+ }
  if(action==='transfer'&&published){
   if(!actor||next.ownerId!==actor||next.archivedAt||next.transfer)throw Error('Only the current owner of a published BR set may initiate a transfer.');
   if(payload.eligible!==true||typeof payload.to!=='string'||!payload.to||payload.to===actor)throw Error('Select another verified Business Analyst.');
@@ -230,7 +242,7 @@ function change(s,actor,action,payload={}){
  if(action==='accept'||action==='reject'||action==='cancel'){
   const transfer=next.transfer;
   if(!transfer||next.archivedAt||(action==='cancel'?actor!==transfer.from:actor!==transfer.to))throw Error('This account cannot respond to this transfer.');
-  if(transfer.acceptedAt&&action!=='accept')throw Error('Accepted transfer is synchronizing. Resume acceptance before making another ownership change.');
+  if(transfer.direct||transfer.acceptedAt&&action!=='accept')throw Error('Accepted transfer is synchronizing. Resume acceptance before making another ownership change.');
   if(action==='accept'){
    if(payload.eligible!==true)throw Error('Recipient must be a verified Business Analyst.');
    if(published&&(!transfer.acceptedAt||payload.reportersVerified!==true))throw Error('Verify all published BR reporters before completing the ownership transfer.');
@@ -424,7 +436,7 @@ class CycleStore{
   await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
   const saved=await this.read(pageId);
   if(['archive-overview','archive-published-deleted'].includes(action)&&(saved.revision<=current.revision||saved.state.id!==current.state.id||saved.state.archivedBy!==actor||!saved.state.archivedAt))throw Error('Draft removal could not be verified. Refresh Business Requirements.');
-  if(['transfer','begin-transfer-acceptance','accept','reject','cancel'].includes(action)&&(saved.revision!==current.revision+1||JSON.stringify(saved.state)!==JSON.stringify(next)))throw Error('Ownership change could not be verified. Reopen the BR before retrying.');
+  if(['transfer','begin-transfer-acceptance','accept','reject','cancel','begin-direct-transfer','finish-direct-transfer'].includes(action)&&(saved.revision!==current.revision+1||JSON.stringify(saved.state)!==JSON.stringify(next)))throw Error('Ownership change could not be verified. Reopen the BR before retrying.');
   if(action==='record-jira-preflight'&&(saved.revision<=current.revision||saved.state.publicationIntent?.fingerprint!==next.publicationIntent.fingerprint))throw Error('Saved Jira preparation could not be verified. Reopen the BR before retrying.');
   return saved;
  }
