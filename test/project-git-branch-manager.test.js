@@ -48,5 +48,5 @@ test('approved design publication is non-force, repeat is idempotent, and retain
  assert.equal((await service.publishDesign('BR-0111',value)).sha,commitId);assert.equal(writes.length,1);
  assert.equal((await service.publishDesign('BR-0111',value)).created,false);assert.equal(writes.length,1);
  commits.set(commitId,{sha:commitId,tree:{sha:treeId},message:'pre development\nATGV-BR: BR-0111'});
- await assert.rejects(service.publishDesign('BR-0111',{...value,generatedAt:'2026-12-02T00:00:00Z'}),/Developer stage already committed/);assert.equal(writes.length,1);
+ assert.equal((await service.publishDesign('BR-0111',{...value,generatedAt:'2026-12-02T00:00:00Z'})).created,true);assert.equal(writes.length,2);
 });

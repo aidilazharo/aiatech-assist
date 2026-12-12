@@ -80,9 +80,7 @@ function createManager({api,owner,name,check=()=>{}}){
   if(repository?.permissions?.push!==true)throw Error('GitHub write permission is required to publish approved design.');
   const parent=await call('/git/commits/'+head);
   if(parent.sha!==head||!parent.tree?.sha)throw Error('BR source commit could not be verified.');
-  // Never append a design revision over an already-started developer stage.
-  if(/^ATGV-BR: /m.test(String(parent.message||'')))throw Error('Developer stage already committed. Reconcile the BR before publishing a new design revision.');
-  if(existing&&(!(Date.parse(value.generatedAt)>Date.parse(existing.value.reviewedAt))))throw Error('A different or newer Git design exists. Review the current branch before publishing.');
+  // Explicit design publication may replace the handoff; preserve all existing branch commits.
   const tree=await call('/git/trees','POST',{base_tree:validSha(parent.tree.sha),tree:[{path:'design/'+id+'/handoff.json',mode:'100644',type:'blob',content:text}]});
   const commit=await call('/git/commits','POST',{message:id+': approved UI/UX design',tree:validSha(tree.sha),parents:[head]});
   const sha=validSha(commit.sha);
@@ -93,6 +91,29 @@ function createManager({api,owner,name,check=()=>{}}){
   if(await read(id)!==sha||!saved||JSON.stringify(saved.value)!==JSON.stringify(value))throw Error('Git design publication could not be verified; refresh the BR.');
   return {branch:id,sha,created:true};
  }
- return {verify,read,development,br,readDesign,publishDesign};
+ async function publishDesignPR(id,value){
+  const receipt=await publishDesign(id,value);
+  const data=repository||await verify();
+  if(data.permissions?.push!==true)throw Error('GitHub write permission is required to create a design pull request.');
+  const lookup=async()=>{
+   const rows=await call('/pulls?'+new URLSearchParams({state:'open',head:owner+':'+id,base:'development',per_page:'100'}));
+   if(!Array.isArray(rows)||rows.length>=100)throw Error('Could not verify open design pull requests.');
+   const matches=rows.filter(p=>p.head?.ref===id&&p.base?.ref==='development'&&p.head?.repo?.full_name?.toLowerCase()===(owner+'/'+name).toLowerCase()&&p.base?.repo?.full_name?.toLowerCase()===(owner+'/'+name).toLowerCase());
+   if(matches.length>1)throw Error('Multiple open BR pull requests; reconcile before publishing.');
+   return matches[0];
+  };
+  let pr=await lookup();
+  if(await read(id)!==receipt.sha)throw Error('BR branch changed after publishing; refresh before opening its PR.');
+  if(!pr){
+   const dev=(await development()).sha;
+   const comparison=await call('/compare/'+dev+'...'+receipt.sha);
+   if(comparison?.ahead_by===0)return {...receipt,prNumber:null,prUrl:'',alreadyIntegrated:true};
+   try{pr=await call('/pulls','POST',{title:id+': Publish Design',head:id,base:'development',body:'ATGV UI/UX design publication. Review the complete BR branch diff before merging. No automatic merge.'});}
+   catch(error){pr=await lookup();if(!pr)throw error;}
+  }
+  if(!Number.isInteger(pr?.number)||pr.head?.ref!==id||pr.base?.ref!=='development')throw Error('Could not verify design pull request.');
+  return {...receipt,prNumber:pr.number,prUrl:String(pr.html_url||''),alreadyIntegrated:false};
+ }
+ return {verify,read,development,br,readDesign,publishDesign,publishDesignPR};
 }
 module.exports={createManager};

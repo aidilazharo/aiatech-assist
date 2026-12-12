@@ -58,7 +58,7 @@ class Store{
   }catch{}
   return value;
  }
- async write(scope,value,{onlyIfMissing=false,expectedReview=null}={}){
+ async write(scope,value,{onlyIfMissing=false,expectedReview=null,allowOverwrite=false}={}){
   const verified=validate(value,scope),loc=await this.location(scope,true);
   if(!loc)throw Error('Could not create shared UI/UX handoff location.');
   if(loc.entry){
@@ -68,9 +68,9 @@ class Store{
    if(!prior)throw Error('Shared UI/UX handoff changed during synchronization.');
    if(verified.status==='rejected'){
     if(prior.status==='rejected')return prior;
-    if(!expectedReview||prior.reviewedAt!==expectedReview.reviewedAt||prior.revisionNumber!==expectedReview.revisionNumber)
+    if(!allowOverwrite&&(!expectedReview||prior.reviewedAt!==expectedReview.reviewedAt||prior.revisionNumber!==expectedReview.revisionNumber))
      throw Error('A different shared design was approved. Reload it before disapproving or deleting.');
-   }else if(!verified.generatedAt||!(Date.parse(verified.generatedAt)>Date.parse(prior.reviewedAt))){
+   }else if(!allowOverwrite&&(!verified.generatedAt||!(Date.parse(verified.generatedAt)>Date.parse(prior.reviewedAt)))){
     throw Error('A newer shared review exists. Regenerate and review the current BR before replacing it.');
    }
    const latest=await this.location(scope,false);
