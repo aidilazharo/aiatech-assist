@@ -12,7 +12,16 @@ test('multi-screen repository preview renders explicit form controls and retains
  const record={key:'TC-1202',exists:true,status:'review',revisionNumber:4,repositorySource,prototype:{screens:[{name:'Products',components:['Form with required fields: Product name, Unit price (MYR), Quantity; primary button: Create product.'],interactions:[]},{name:'Person names',components:['Name label, input; 1–100 characters after trimming; empty message “No people”; Add button; Edit and Delete buttons; Save and Cancel buttons'],interactions:[]}]}};
  const html=renderer.render(record);assert.match(html,/Design simulation/);assert.match(html,/Create product/);assert.match(html,/Person names/);assert.match(html,/single-field-crud/);assert.match(html,/#e00842/);assert.doesNotMatch(html,/Repository-grounded design specification/);
 });
-test('preview has no stale comparison call and gates approval on rendered artifacts',()=>{
+test('preview has no stale comparison call and tracks rendered artifacts',()=>{
  const js=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
  assert.doesNotMatch(js,/uxRevisionComparisonElement\(uxPipeline\)/);assert.match(js,/function uxReviewArtifactsReady/);assert.match(js,/updateUxReviewArtifactState\(\)/);
+});
+
+test('approval reaches authoritative host even if preview artifact messages have not arrived',()=>{
+ const js=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const start=js.indexOf("$('uxApproveDesign').addEventListener('click'"),end=js.indexOf("$('uxRejectDesign').addEventListener('click'",start);
+ const handler=js.slice(start,end);assert.ok(start>=0&&end>start);
+ assert.doesNotMatch(handler,/!uxReviewArtifactsReady\(\)/);assert.match(handler,/uxPipelineDecide/);assert.match(handler,/uxReviewPending\(\)/);assert.match(handler,/Verifying saved design artifacts/);
+ assert.match(js,/Select Approve and Publish to open the pull request/);
+ assert.match(js,/uxReadyForPreview\(\)&&!uxReviewArtifactsReady\(\)/);
 });

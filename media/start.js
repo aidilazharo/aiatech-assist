@@ -3786,14 +3786,16 @@ function uxGenerateActionDisabled({key,option,waiting,busy,stopping,canStop}){
  if(busy)return !key||stopping||!canStop;
  return !key||!option||option.disabled||waiting||option.dataset?.roleLocked==='true';
 }
-let uxPublishDesignBusy=false;
+let uxPublishDesignBusy=false,uxReviewFlight=null;
+const uxReviewPending=()=>uxReviewFlight?.projectId===activeId&&uxReviewFlight?.key===uxSelectedKey;
+function uxReviewMessage(message){const state=$('uxPreviewReviewState');state.textContent=message;state.classList.remove('hidden');}
 function renderUxActions(){
  const button=$('uxGenerateUIUX');
  button.textContent=uxPipelineBusy?(uxPipelineStopping?'Stopping UI/UX…':'Stop UI/UX'):(uxReadyForPreview()?'Preview UI/UX':'Generate UI/UX');
  button.classList.toggle('ux-stop-action',uxPipelineBusy);
- const publish=$('uxPublishDesign');publish.disabled=uxPipelineBusy||uxPublishDesignBusy||uxPipeline?.status!=='approved';
+ const publish=$('uxPublishDesign');publish.disabled=uxPipelineBusy||uxReviewPending()||uxPublishDesignBusy||uxPipeline?.status!=='approved';
  const previewRegenerate=$('uxPreviewRegenerate');
- previewRegenerate.disabled=!uxSelectedKey||!uxPipeline?.exists||!uxFramework||uxPipelineBusy;
+ previewRegenerate.disabled=!uxSelectedKey||!uxPipeline?.exists||!uxFramework||uxPipelineBusy||uxReviewPending();
  // The preview owns its own visible regeneration action; do not inherit
  // the builder's visibility when changing view or recovering a stale draft.
  previewRegenerate.classList.toggle('hidden',!uxReadyForPreview());
@@ -4329,7 +4331,8 @@ function uxReviewArtifactsReady(){
 }
 function updateUxReviewArtifactState(){
  const ready=uxReviewArtifactsReady(),button=$('uxApproveDesign');
- button.disabled=uxPipelineBusy||!ready;button.title=ready?'Approve UI/UX':'Wait for all saved design artifacts or generate a new version.';
+ // Rendering can lag behind restoration of a shared review. The host validates the saved artifact revisions, not the timing of webview messages.
+ button.disabled=uxPipelineBusy||uxReviewPending()||!uxReadyForPreview()||uxPipeline.status!=='review';button.title=ready?'Approve UI/UX':'Verify saved design artifacts and approve UI/UX';
 }
 function openUxPipelinePreview(){
  if(!uxReadyForPreview())return;
@@ -4353,7 +4356,7 @@ function openUxPipelinePreview(){
  $('uxPreviewDeleteEntireDesign').disabled=uxPipelineBusy;
  $('uxPreviewReviewState').textContent='';$('uxPreviewReviewState').classList.add('hidden');
  setUxRejectFeedback(false);$('uxApproveDesign').classList.toggle('hidden',uxPipeline.status==='approved');$('uxRejectDesign').classList.toggle('hidden',uxPipeline.status==='approved');
- $('uxApproveDesign').disabled=false;$('uxRejectDesign').disabled=false;$('uxCancelDisapproval').disabled=false;
+ $('uxApproveDesign').disabled=uxReviewPending();$('uxRejectDesign').disabled=uxReviewPending();$('uxCancelDisapproval').disabled=uxReviewPending();
  renderUxFlow(uxPipeline.flow);renderUxVisuals('uxWireframePreviews','wireframe');renderUxVisuals('uxMockupPreviews','mockup');renderUxHandoff();
  updateUxReviewArtifactState();renderUxActions();
  $('uxPrototypeBrowserStatus').textContent='';$('uxOpenPrototypeBrowser').disabled=false;
@@ -4450,18 +4453,21 @@ $('uxBackToBuilder').addEventListener('click',()=>{
  if(view==='uxPreview')navigate('sdlc-roles');showUxBuilder();
 });
 $('uxPublishDesign').addEventListener('click',()=>{
- if(uxPublishDesignBusy||uxPipelineBusy||uxPipeline?.status!=='approved'||!uxSelectedKey)return;
+ if(uxPublishDesignBusy||uxReviewPending()||uxPipelineBusy||uxPipeline?.status!=='approved'||!uxSelectedKey)return;
  uxPublishDesignBusy=true;renderUxActions();
  $('uxPreviewReviewState').textContent='Publishing design to BR branch and opening pull request…';$('uxPreviewReviewState').classList.remove('hidden');
  send('uxPipelinePublishDesign',{key:uxSelectedKey,expectedRevision:uxPipeline.revision});
 });
 $('uxApproveDesign').addEventListener('click',()=>{
- if(!uxReadyForPreview()||uxPipelineBusy||!uxReviewArtifactsReady())return;
- $('uxApproveDesign').disabled=true;$('uxRejectDesign').disabled=true;$('uxPreviewRegenerate').disabled=true;$('uxPreviewReviewState').textContent='Recording approval…';$('uxPreviewReviewState').classList.remove('hidden');
+ if(uxReviewPending()||uxPipelineBusy)return;
+ if(!uxReadyForPreview()||uxPipeline.status!=='review'||!uxPipeline.revision||!uxSelectedKey){uxReviewMessage('Load the current saved design before approving.');return;}
+ uxReviewFlight={projectId:activeId,key:uxSelectedKey,revision:uxPipeline.revision};
+ $('uxApproveDesign').disabled=true;$('uxRejectDesign').disabled=true;$('uxPreviewRegenerate').disabled=true;
+ uxReviewMessage('Verifying saved design artifacts and recording approval…');renderUxActions();
  send('uxPipelineDecide',{key:uxSelectedKey,decision:'approved',expectedRevision:uxPipeline.revision});
 });
 $('uxRejectDesign').addEventListener('click',()=>{
- if(!uxReadyForPreview()||uxPipelineBusy)return;
+ if(!uxReadyForPreview()||uxPipelineBusy||uxReviewPending())return;
  if($('uxReviewActions').classList.contains('hidden')){
   setUxRejectFeedback(true);$('uxRejectReason').focus();return;
  }
@@ -4489,6 +4495,7 @@ window.addEventListener('message',event=>{
  }
  // Ignore old project completion events for the visible workflow; cancel any queued retry when leaving scope.
  if(uxRecoveryJob&&!window.ATGVUxRecovery.sameScope(uxRecoveryJob,uxRecoveryContext())&&['waiting','reconciling'].includes(uxRecoveryJob.phase)){finishUxRecovery('Recovery paused: project or assignment changed.',true);uxPipelineBusy=false;}
+ if(uxReviewFlight&&m.projectId===uxReviewFlight.projectId&&m.key===uxReviewFlight.key&&(m.type==='uxPipelineLoaded'&&(m.reviewed||m.revisionConflict)||m.type==='uxDesignError'&&m.command==='uxPipelineDecide'))uxReviewFlight=null;
  if(handleUxDocumentMessage(m))return;
  if(m.projectId!==activeId)return;
  if(m.type==='uxFrameworkLoaded'&&(m.key===uxSelectedKey||!m.key&&(!uxFrameworks.length||uxDocumentSelected))){renderUxFrameworkOptions(m.frameworks,m.value);renderUxFrameworkAvailability(m);$('uxFrameworkSync').disabled=false;$('uxFrameworkReactivate').disabled=false;renderUxActions();if(!uxFramework)setUxStatus(m.error||'No activated design framework. Pull and activate the SDLC Catalog in Settings.');}
@@ -4527,7 +4534,9 @@ window.addEventListener('message',event=>{
   }
   uxPipeline=m.value;uxPipelineBusy=false;uxPipelineStopping=false;uxCanStop=true;uxPipelineStage=0;renderUxActions();renderUxVersionInfo();
   setUxStatus(m.outputWarning||((m.generated?'UI/UX v'+uxPipeline.revisionNumber+' generated. Select Preview UI/UX to review and approve.':m.reviewed?'UI/UX review decision recorded.':uxPipeline?.status==='rejected'?'Design disapproved. Generate UI/UX to create a new version.':'')+(m.outputPath?' · Saved in '+m.outputPath:'')));
-  if(m.reviewed){if(uxPipeline.status==='rejected')showUxBuilder();else openUxPipelinePreview();}
+  if(m.reviewed){if(uxPipeline.status==='rejected')showUxBuilder();else {openUxPipelinePreview();uxReviewMessage('UI/UX approval recorded. Select Approve and Publish to open the pull request.');}}
+  // A shared pipeline read can restore wireframes/mockups after the first parallel reads finished.
+  if(uxReadyForPreview()&&!uxReviewArtifactsReady()){for(const kind of ['wireframe','mockup'])send('uxDesignRead',{key:uxSelectedKey,kind});}
   else if(uxPendingOpenKey===uxSelectedKey){
    uxPendingOpenKey='';
    if(uxReadyForPreview())openUxPipelinePreview();
@@ -4550,7 +4559,7 @@ window.addEventListener('message',event=>{
   }
   uxPipelineBusy=false;uxPipelineStopping=false;uxCanStop=true;uxPipelineStage=0;renderUxActions();
   const stale=/design source changed|approved requirements.*changed|jira issue changed|design framework changed|approved business requirements changed/i.test(String(m.message||''));
-  $('uxApproveDesign').disabled=stale;$('uxRejectDesign').disabled=false;$('uxCancelDisapproval').disabled=false;
+  updateUxReviewArtifactState();$('uxApproveDesign').disabled=stale||$('uxApproveDesign').disabled;$('uxRejectDesign').disabled=uxReviewPending();$('uxCancelDisapproval').disabled=uxReviewPending();
   setUxStatus(stale?'Design is out of date. Select Generate New Version to use the current approved BR and repository.':'UI/UX action failed: '+String(m.message||'Check the Jira and AI settings.')+(/published BR mapping|Cannot recover selected Business Requirement/i.test(String(m.message||''))?' · Select Repair BR Mapping beside the BR selector.':''));
   const previewState=$('uxPreviewReviewState'),failure=String(m.message||'Try again.');
   previewState.textContent='Review failed: '+failure+(stale?' Select Generate New Version. Previous versions are retained.':'');previewState.classList.remove('hidden');
