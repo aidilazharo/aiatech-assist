@@ -3529,7 +3529,7 @@ function renderUxProgress(){
   const options=Array.from($('uxSelectedTicket').options).filter(o=>o.dataset.documentName===uxDocumentSelected&&!o.dataset.documentSelection);
   const matching=uxDocumentState?.projectId===activeId&&uxDocumentState.document===uxDocumentSelected;
   const saved=new Map(matching?(uxDocumentState.rows||[]).map(r=>[r.key,r]):[]);
-  const rows=options.map(o=>({...saved.get(o.value),...uxDocumentStatusMap.get(o.value),key:o.value,brId:o.dataset.brId,status:uxDocumentRunning()&&saved.has(o.value)?saved.get(o.value).status:o.dataset.state}));
+  const rows=options.map(o=>({...saved.get(o.value),...uxDocumentStatusMap.get(o.value),key:o.value,brId:o.dataset.brId,status:uxDocumentRunning()&&saved.has(o.value)?(saved.get(o.value).status==='Completed'?'In Progress':saved.get(o.value).status):o.dataset.state}));
   const current=rows.find(r=>matching&&r.brId===uxDocumentState.current),row=current||rows.find(r=>r.status==='Completed')||rows[0];
   const count=rows.filter(r=>r.status==='Completed').length,finished=row?.status==='Completed';
   const stage=finished?6:current&&!current.waiting?Math.max(Number(current.designStage)||1,uxSelectedKey===current.key?uxPipelineStage:0):0;
@@ -4074,8 +4074,9 @@ function requestUxDocumentStatuses(candidates){
  if(fingerprint===uxDocumentStatusRequest)return;
  uxDocumentStatusRequest=fingerprint;send('uxDocumentStatus',{items,requestId:++uxDocumentRequestId});
 }
+setInterval(()=>{if(selectedRole==='ux-designer'&&activeId&&roleJiraLoaded&&!roleJiraIncomplete&&!uxPipelineBusy&&!uxDocumentRunning()&&!uxPublishDesignBusy){uxDocumentStatusRequest='';requestUxDocumentStatuses(uxBrCandidates(roleJiraItems,roleBrState,projectConnectionsSnapshot.jira?.key));}},60000);
 function uxDocumentPreviewOptions(picker,name){
- return Array.from(picker.options).filter(o=>o.dataset.documentName===name&&!o.dataset.documentSelection&&!o.disabled&&o.dataset.state==='Completed');
+ return Array.from(picker.options).filter(o=>o.dataset.documentName===name&&!o.dataset.documentSelection&&!o.disabled&&(o.dataset.designSaved==='true'||o.dataset.state==='Completed'));
 }
 // Open the exact saved BR pipeline, never a document key or a regeneration.
 function openUxDocumentDesign(key){
@@ -4096,10 +4097,10 @@ function renderUxDocumentSummary(){
  const matching=uxDocumentState?.projectId===activeId&&uxDocumentState.document===uxDocumentSelected;
  const options=Array.from(picker.options).filter(o=>o.dataset.documentName===uxDocumentSelected&&!o.dataset.documentSelection);
  const savedRows=new Map(matching?(uxDocumentState.rows||[]).map(r=>[r.key,r]):[]);
- const rows=options.map(o=>{const saved=savedRows.get(o.value);return {brId:o.dataset.brId,key:o.value,title:o.dataset.label,priority:o.dataset.priority,...saved,status:uxDocumentRunning()&&saved?saved.status:o.dataset.state};});
+ const rows=options.map(o=>{const saved=savedRows.get(o.value);return {brId:o.dataset.brId,key:o.value,title:o.dataset.label,priority:o.dataset.priority,...saved,status:uxDocumentRunning()&&saved?(saved.status==='Completed'?'In Progress':saved.status):o.dataset.state};});
  const complete=rows.filter(r=>r.status==='Completed').length;
  const title=document.createElement('div');title.style.cssText='font-weight:bold;margin-bottom:6px';title.textContent=uxDocumentSelected+' · '+complete+'/'+rows.length+' designs completed'+(matching&&uxDocumentState.phase?' · '+uxDocumentState.phase:'');panel.append(title);
- const note=document.createElement('div');note.className='muted';note.style.marginBottom='6px';note.textContent='Completed means design generated and saved. Designer approval remains separate.';panel.append(note);
+ const note=document.createElement('div');note.className='muted';note.style.marginBottom='6px';note.textContent='Completed means the approved design PR is merged into development. Jira synchronization warnings are shown separately.';panel.append(note);
  if(complete===rows.length&&rows.length&&!uxDocumentRunning()){
   const sync=document.createElement('button');sync.type='button';sync.className='secondary';sync.textContent='Sync Jira';sync.disabled=uxPipelineBusy||!uxFramework;
   sync.addEventListener('click',()=>{if(uxDocumentRunning()||uxPipelineBusy||!uxFramework)return;uxDocumentState={projectId:activeId,document:uxDocumentSelected,framework:uxFramework,rows:[],current:'',running:true,phase:'Reconciling Jira'};renderUxActions();send('uxDocumentRun',{document:uxDocumentSelected,framework:uxFramework,reconcileOnly:true});});panel.append(sync);
@@ -4112,7 +4113,7 @@ function renderUxDocumentSummary(){
   const state=ATGVCompletedBRHistory.statusElement(document,r.status);if(state)line.append(state);
   if(r.assignmentWarning){const warning=document.createElement('span');warning.className='muted';warning.textContent='Jira assignment pending';warning.title=r.assignmentWarning;line.append(warning);}
   if(r.jiraSyncWarning){const warning=document.createElement('span');warning.className='muted';warning.textContent='Jira sync pending';warning.title=r.jiraSyncWarning;line.append(warning);}
-  if(r.status==='Completed'){
+  if(r.status==='Completed'||uxDocumentStatusMap.get(r.key)?.designSaved){
    const preview=document.createElement('button');preview.type='button';preview.className='secondary';preview.textContent='Preview';preview.style.flexShrink='0';
    preview.disabled=uxDocumentRunning()||uxPipelineBusy;preview.title='Preview saved UI/UX design for '+r.brId;
    preview.setAttribute('aria-label',preview.title);preview.addEventListener('click',()=>openUxDocumentDesign(r.key));line.append(preview);
@@ -4134,7 +4135,7 @@ function handleUxDocumentMessage(m){
   const previous=uxDocumentState;
   uxDocumentState={...m,stopRequested:!!(m.running&&previous?.stopRequested)};
   if(m.running||previous?.document===m.document||uxDocumentSelected===m.document)uxDocumentSelected=m.document;
-  for(const row of m.rows||[])uxDocumentStatusMap.set(row.key,row);
+  for(const row of m.rows||[]){const prior=uxDocumentStatusMap.get(row.key);uxDocumentStatusMap.set(row.key,row.status==='Completed'?{...row,status:prior?.merged?'Completed':'In Progress',designSaved:true,merged:!!prior?.merged}:row);}
  }
  const state=uxDocumentState,row=state?.rows?.find(r=>r.brId===state.current);
  if(state?.running&&row&&!row.waiting&&uxSelectedKey!==row.key){uxSelectedKey=row.key;uxPendingOpenKey='';uxPipeline=null;uxDrafts={wireframe:null,mockup:null};uxReferenceAvailable=false;uxPipelineStage=1;uxPipelineBusy=true;uxPipelineStopping=false;uxCanStop=true;showUxBuilder();renderUxVersionInfo();}
@@ -4167,7 +4168,7 @@ function renderUxTickets(rows){
   const state=completed?'Completed':!eligible&&!active?'Blocked':scoped.some(item=>uxTicketState(item)==='In Progress')||active?'In Progress':'Ready';
   const option=document.createElement('option');option.value=root.key;
   const label=br.id+' · '+String(br.approvedContent?.title||br.title||'Untitled requirement').replace(/^BR-\d+\s*(?:[·:–—-]\s*)?/i,'');
-  option.textContent=label;option.dataset.label=label;const saved=uxDocumentStatusMap.get(root.key);option.dataset.state=saved?.revision===br.approvedRevision?saved.status:state;option.dataset.brId=br.id;option.dataset.documentName=ATGVCompletedBRHistory.documentName(br,root);option.dataset.priority=String(root.priority||'');
+  option.textContent=label;option.dataset.label=label;const saved=uxDocumentStatusMap.get(root.key);option.dataset.state=saved?.revision===br.approvedRevision?saved.status:(state==='Completed'?'In Progress':state);option.dataset.designSaved=String(!!saved?.designSaved);option.dataset.brId=br.id;option.dataset.documentName=ATGVCompletedBRHistory.documentName(br,root);option.dataset.priority=String(root.priority||'');
   option.title=reason;
   option.dataset.canStart=String(eligible||active);option.dataset.roleLocked=String(roleLocked);option.disabled=false;documentOptions.push({option,name:option.dataset.documentName});ready.push(root);
  }
@@ -4503,7 +4504,7 @@ window.addEventListener('message',event=>{
  if(m.type==='uxPipelineStopped'&&m.key===uxSelectedKey){finishUxRecovery('Stopped by designer.',true);uxPipelineBusy=false;uxPipelineStopping=false;uxCanStop=true;uxPipelineStage=0;setUxStatus('UI/UX generation stopped. No new design was saved.');renderUxActions();}
  if(m.type==='uxPipelineLoaded'&&m.key===uxSelectedKey){
   if(uxDocumentRunning()&&!m.generated&&!m.revisionConflict)return;
-  if(m.generated||m.reviewed){const option=Array.from($('uxSelectedTicket').options).find(o=>o.value===m.key);const br=(roleBrState?.brs||[]).find(b=>b.id===option?.dataset.brId);if(br)uxDocumentStatusMap.set(m.key,{key:m.key,brId:br.id,revision:br.approvedRevision,status:m.value?.status==='rejected'?'Ready':'Completed'});}
+  if(m.generated||m.reviewed){const option=Array.from($('uxSelectedTicket').options).find(o=>o.value===m.key);const br=(roleBrState?.brs||[]).find(b=>b.id===option?.dataset.brId);if(br)uxDocumentStatusMap.set(m.key,{key:m.key,brId:br.id,revision:br.approvedRevision,status:m.value?.status==='rejected'?'Ready':'In Progress',designSaved:m.value?.status!=='rejected'});}
   if(m.revisionConflict){
    finishUxRecovery('Saved revision refreshed; previous version retained.');
    uxPipeline=m.value;uxPipelineBusy=false;uxPipelineStopping=false;uxCanStop=true;uxPipelineStage=0;
@@ -4531,7 +4532,7 @@ window.addEventListener('message',event=>{
    else if(uxDocumentPreviewReturn?.key===uxSelectedKey)setUxStatus('No reviewable saved UI/UX design was found for '+uxSelectedKey+'. Select the document again to review other designs. No design was regenerated.');
   }
  }
- if(m.type==='uxDesignPublished'&&m.projectId===activeId){uxPublishDesignBusy=false;renderUxActions();if(m.key===uxSelectedKey){const r=m.receipt||{},state=$('uxPreviewReviewState');state.textContent=r.alreadyIntegrated?'Design already integrated into development.':'Published to '+r.branch+' · PR #'+r.prNumber+' → development';state.classList.remove('hidden');if(r.prUrl){const link=document.createElement('a');link.href=r.prUrl;link.textContent=' Open pull request';link.target='_blank';link.rel='noopener noreferrer';state.append(link);}}}
+ if(m.type==='uxDesignPublished'&&m.projectId===activeId){uxPublishDesignBusy=false;renderUxActions();if(m.key===uxSelectedKey){const r=m.receipt||{},state=$('uxPreviewReviewState');state.textContent=r.merged?(r.jiraCompleted?'Completed · PR #'+r.prNumber+' merged · Jira synchronized':'Completed · PR #'+r.prNumber+' merged · Jira sync pending'):'In Progress · PR #'+r.prNumber+' → development · Awaiting merge';uxDocumentStatusRequest='';requestUxDocumentStatuses(uxBrCandidates(roleJiraItems,roleBrState,projectConnectionsSnapshot.jira?.key));state.classList.remove('hidden');if(r.prUrl){const link=document.createElement('a');link.href=r.prUrl;link.textContent=' Open pull request';link.target='_blank';link.rel='noopener noreferrer';state.append(link);}}}
  if(m.type==='uxPrototypeBrowserOpened'&&m.key===uxSelectedKey){$('uxOpenPrototypeBrowser').disabled=false;$('uxPrototypeBrowserStatus').textContent='Interactive prototype opened in your external browser.';}
  if(m.type==='uxDesignError'&&m.command==='uxPipelinePublishDesign'){uxPublishDesignBusy=false;renderUxActions();}
  if(m.type==='uxDesignError'&&selectedRole==='ux-designer'){

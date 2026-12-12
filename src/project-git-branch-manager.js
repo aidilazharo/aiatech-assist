@@ -91,7 +91,29 @@ function createManager({api,owner,name,check=()=>{}}){
   if(await read(id)!==sha||!saved||JSON.stringify(saved.value)!==JSON.stringify(value))throw Error('Git design publication could not be verified; refresh the BR.');
   return {branch:id,sha,created:true};
  }
+ async function mergedDesignPR(id,value){
+  if(!BR.test(id)||value?.brId!==id||value.status!=='approved')throw Error('Invalid design merge identity.');
+  if(!repository)await verify();
+  const dev=await read('development');if(!dev)return null;
+  const integrated=await readDesign(id,dev);
+  if(!integrated||JSON.stringify(integrated.value)!==JSON.stringify(value))return null;
+  const repoName=(owner+'/'+name).toLowerCase();
+  for(let page=1;page<=5;page++){
+   const rows=await call('/pulls?'+new URLSearchParams({state:'closed',head:owner+':'+id,base:'development',per_page:'100',page:String(page)}));
+   if(!Array.isArray(rows))throw Error('Could not verify merged design PRs.');
+   for(const candidate of rows){
+    if(!candidate.merged_at||!Number.isInteger(candidate.number))continue;
+    const pr=await call('/pulls/'+candidate.number);
+    if(pr.merged!==true||pr.head?.ref!==id||pr.base?.ref!=='development'||pr.head?.repo?.full_name?.toLowerCase()!==repoName||pr.base?.repo?.full_name?.toLowerCase()!==repoName)continue;
+    const source=await readDesign(id,validSha(pr.head.sha));
+    if(source&&JSON.stringify(source.value)===JSON.stringify(value))return {branch:id,sha:source.revision,prNumber:pr.number,prUrl:String(pr.html_url||''),merged:true,alreadyIntegrated:true,created:false};
+   }
+   if(rows.length<100)return null;
+  }
+  throw Error('Merged PR inventory exceeds verification limit.');
+ }
  async function publishDesignPR(id,value){
+  const proof=await mergedDesignPR(id,value);if(proof)return proof;
   const receipt=await publishDesign(id,value);
   const data=repository||await verify();
   if(data.permissions?.push!==true)throw Error('GitHub write permission is required to create a design pull request.');
@@ -107,13 +129,13 @@ function createManager({api,owner,name,check=()=>{}}){
   if(!pr){
    const dev=(await development()).sha;
    const comparison=await call('/compare/'+dev+'...'+receipt.sha);
-   if(comparison?.ahead_by===0)return {...receipt,prNumber:null,prUrl:'',alreadyIntegrated:true};
+   if(comparison?.ahead_by===0){const proof=await mergedDesignPR(id,value);if(proof)return proof;throw Error('No matching merged design PR could be verified.');}
    try{pr=await call('/pulls','POST',{title:id+': Publish Design',head:id,base:'development',body:'ATGV UI/UX design publication. Review the complete BR branch diff before merging. No automatic merge.'});}
    catch(error){pr=await lookup();if(!pr)throw error;}
   }
   if(!Number.isInteger(pr?.number)||pr.head?.ref!==id||pr.base?.ref!=='development')throw Error('Could not verify design pull request.');
   return {...receipt,prNumber:pr.number,prUrl:String(pr.html_url||''),alreadyIntegrated:false};
  }
- return {verify,read,development,br,readDesign,publishDesign,publishDesignPR};
+ return {verify,read,development,br,readDesign,publishDesign,publishDesignPR,mergedDesignPR};
 }
 module.exports={createManager};

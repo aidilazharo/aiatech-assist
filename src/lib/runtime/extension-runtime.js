@@ -7514,6 +7514,24 @@ async function publishApprovedGitDesign(projectId,config,register,record,self){
  return receipt;
 }
 
+async function reconcileMergedUxDesign({projectId,register,brId,config,token,self,manager,trace}){
+ const shared=require('../../shared-ux-handoff'),scope=shared.binding(register,brId);
+ const record=await sharedUXStore(projectId,config,token).read(scope);
+ if(record?.status!=='approved'||!require('../../developer-design-handoff').matchesSnapshot(record,register,brId))return {merged:false};
+ const receipt=await manager.mergedDesignPR(brId,gitDesignArtifact(record));
+ if(!receipt)return {merged:false,designSaved:true};
+ let lock=null,jiraSyncWarning='';
+ try{
+  lock=await acquireSharedRoleExecution({projectId,config,token,brId,roleId:'ux-designer',self,completionOnly:true});
+  const latest=await sharedUXStore(projectId,config,token).read(scope);
+  if(JSON.stringify(gitDesignArtifact(latest||{}))!==JSON.stringify(gitDesignArtifact(record)))throw Error('Shared design changed during merge reconciliation.');
+  const roleScope=await require('../../br-ownership').verifyOwner({register,brId,projectKey:validProjectKey(config.get('jira.projectKey')),accountId:self.accountId,roleId:'ux-designer',requireAssigned:false,readIssue:key=>jiraReadIssue(config,token,key)});
+  await lock.assertHeld();
+  jiraSyncWarning=await syncUxJira({projectId,config,token,scope:roleScope,accountId:self.accountId,phase:'merged',trace,check:()=>{if(activeProject?.id!==projectId)throw Error('Project changed during merge reconciliation.');}});
+ }catch(error){jiraSyncWarning=String(error.message||error).slice(0,500);}
+ finally{await releaseSharedRoleExecution(lock);}
+ return {...receipt,designSaved:true,jiraSyncWarning,jiraCompleted:!jiraSyncWarning};
+}
 async function developerVerifiedUxApproval(projectId,register,brId,config,token){
  if(!token||activeProject?.id!==projectId)return false;
  const handoff=require('../../developer-design-handoff'),shared=require('../../shared-ux-handoff');
@@ -10397,12 +10415,23 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         requireOpened();const projectId=activeProject.id,root=aiRoot(),rows=[];
         const saved=context.workspaceState.get('ux.documentQueue.'+projectId),live=uxDocumentQueue?.projectId===projectId?uxDocumentQueue:null;
         const known=new Map((saved?.rows||[]).map(r=>[r.key,r]));
+        let config,token,register,self,manager,connectionWarning='';
+        if(!openingOffline)try{
+         config=effectiveConfig(activeProject);token=await getAtlassianToken(activeProject);
+         if(token&&config.get('github.owner')&&config.get('github.repo'))[register,self,manager]=await Promise.all([currentPublishedRoleRegister(projectId),requestJson(baseAtlassian(config)+'/rest/api/3/myself',{token,basicEmail:String(config.get('jira.email')||'').trim()}),projectGitBranchManager(projectId,config,()=>{if(activeProject?.id!==projectId)throw Error('Project changed during design status refresh.');})]);
+        }catch(error){connectionWarning=String(error.message||error).slice(0,300);}
         for(const item of (Array.isArray(msg.items)?msg.items:[]).slice(0,1000)){
          if(!item?.key||!item.brId)continue;
          const key=developerArtifacts.safeKey(item.key),prior=known.get(key);
          const record=await uxDesignPipeline.read(root,key,{includeComparison:false}).catch(()=>null);
-         const status=record?.exists&&['review','approved'].includes(record.status)&&record.sourceBrId===item.brId&&prior?.revision===item.revision&&prior.hash===record.sourceBRHash?'Completed':prior?.revision===item.revision&&prior.status==='Error'?'Error':'Ready';
-         rows.push({key,brId:item.brId,revision:item.revision,status,...(status==='Completed'?{designStage:6,designReviewStatus:record.status,referenceUsed:!!record.referenceUsed,completedBy:record.designer||'',jiraSyncWarning:prior?.jiraSyncWarning||''}:{})});
+         const localSaved=!!(record?.exists&&['review','approved'].includes(record.status)&&record.sourceBrId===item.brId);
+         let proof={merged:false},warning=connectionWarning;
+         if(register&&manager&&self?.accountId&&register.synced?.[item.brId]?.key===key&&register.brs?.some(b=>b.id===item.brId&&b.approvedRevision===item.revision))try{
+          proof=await reconcileMergedUxDesign({projectId,register,brId:item.brId,config,token,self,manager,trace});warning=proof.jiraSyncWarning||'';
+         }catch(error){warning=String(error.message||error).slice(0,500);}
+         const designSaved=localSaved||!!proof.designSaved;
+         const status=proof.merged?'Completed':designSaved?'In Progress':prior?.revision===item.revision&&prior.status==='Error'?'Error':'Ready';
+         rows.push({key,brId:item.brId,revision:item.revision,status,designSaved,merged:!!proof.merged,prNumber:proof.prNumber,prUrl:proof.prUrl,jiraCompleted:!!proof.jiraCompleted,jiraSyncWarning:warning,...(designSaved?{designStage:6,designReviewStatus:record?.status||'approved',referenceUsed:!!record?.referenceUsed,completedBy:proof.merged?record?.designer||'':''}:{})});
         }
         if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'uxDocumentStatuses',projectId,requestId:msg.requestId,rows,queue:live?{document:live.document,framework:live.framework,rows:live.rows,current:live.current,running:true,phase:live.phase,error:live.error}:saved?{...saved,running:false,current:'',phase:saved.running?'Stopped':saved.phase,rows:(saved.rows||[]).map(r=>r.status==='In Progress'?{...r,status:'Ready',error:'Interrupted; select the document to resume.'}:r)}:null});
         break;
@@ -10705,7 +10734,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
              const issue=await jiraReadIssue(config,token,row.key),verified=await assignedUxBrScope({register:current,key:row.key,issue,self,config,token,record});
              check();
              if(record.status==='approved'){const shared=require('../../shared-ux-handoff');await sharedUXStore(projectId,config,token).write(shared.binding(current,row.brId),shared.payload(record,current,row.brId,self.accountId));}
-             row.jiraSyncWarning=await syncUxJira({projectId,config,token,scope:verified.scope,accountId:self.accountId,phase:record.status,trace,check});
+             row.jiraSyncWarning=await syncUxJira({projectId,config,token,scope:verified.scope,accountId:self.accountId,phase:'review',trace,check});
             }catch(error){check();row.jiraSyncWarning=String(error.message||error).slice(0,500);}
 
            }
@@ -10751,10 +10780,11 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         try{
          lock=await acquireSharedRoleExecution({projectId,config,token,brId:record.sourceBrId,roleId:'ux-designer',self,completionOnly:true});
          await lock.assertHeld();
-         const receipt=await publishApprovedGitDesign(projectId,config,register,record,self);
+         let receipt=await publishApprovedGitDesign(projectId,config,register,record,self);
+         if(receipt.merged){await releaseSharedRoleExecution(lock);lock=null;const manager=await projectGitBranchManager(projectId,config);receipt={...receipt,...await reconcileMergedUxDesign({projectId,register,brId:record.sourceBrId,config,token,self,manager,trace})};}
          if(activeProject?.id!==projectId)throw Error('Project changed during design publication.');
          await dashboard?.webview.postMessage({type:'uxDesignPublished',projectId,key,receipt});
-         await notice(receipt.alreadyIntegrated?'Design already integrated into development.':('Design published to '+receipt.branch+'; PR #'+receipt.prNumber+' → development.'));
+         await notice(receipt.merged?(receipt.jiraCompleted?'Completed: design PR merged and Jira synchronized.':'Design PR merged; Jira sync pending: '+(receipt.jiraSyncWarning||'Refresh to retry.')):('Design published to '+receipt.branch+'; PR #'+receipt.prNumber+' → development. Awaiting merge.'));
         }finally{await releaseSharedRoleExecution(lock);}
         break;
       }
@@ -10820,7 +10850,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
            const remote=await sharedUXStore(projectId,config,token).read(shared.binding(roleRegister,result.sourceBrId));
            if(remote?.status!=='approved'||remote.revisionNumber!==result.revisionNumber||remote.reviewedAt!==result.reviewedAt||remote.reviewerId!==self.accountId)throw Error('Current approved shared handoff not verified.');
            const verified=await assignedUxBrScope({register:roleRegister,key,issue,self,config,token,record:result});
-           warning=await syncUxJira({projectId,config,token,scope:verified.scope,accountId:self.accountId,phase:'approved',trace});
+           warning=await syncUxJira({projectId,config,token,scope:verified.scope,accountId:self.accountId,phase:'review',trace});
           }catch(error){warning=String(error.message||error).slice(0,500);}
           if(warning)await notice('Design approved; Jira completion pending: '+warning,true);
          }
