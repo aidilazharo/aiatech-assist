@@ -10306,6 +10306,26 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       case 'uxPipelineRead':{
         requireOpened();const key=developerArtifacts.safeKey(msg.key),projectId=activeProject.id;
         const outputRoot=aiRoot();let record=await uxDesignPipeline.read(outputRoot,key);
+        if(msg.previewOnly===true&&!openingOffline){
+         const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
+         if(token&&config.get('github.owner')&&config.get('github.repo')){
+          const check=()=>{if(activeProject?.id!==projectId)throw Error('Project changed during Git design preview.');};
+          const register=await currentPublishedRoleRegister(projectId,{targetEpic:key});check();
+          const brId=require('../../br-ownership').fromKey(register,key);
+          if(brId){
+           const scope=require('../../shared-ux-handoff').binding(register,brId);
+           if(scope.key!==key)throw Error('Select the BR root for Git design preview.');
+           const manager=await projectGitBranchManager(projectId,config,check);
+           const saved=await require('../../git-design-preview').read({manager,scope,hash:require('../../developer-design-handoff').scopedInputs(register,brId).hash});check();
+           if(saved){
+            const value=saved.record;
+            // Keep the original local artifact bundle only when it is the exact published revision.
+            const same=record.exists&&record.status==='approved'&&record.sourceBrId===brId&&record.revisionNumber===value.revisionNumber&&record.reviewedAt===value.reviewedAt&&JSON.stringify(record.prototype)===JSON.stringify(value.prototype)&&JSON.stringify(record.flow)===JSON.stringify(value.flow)&&JSON.stringify(record.handoff)===JSON.stringify(value.handoff);
+            if(!same){await dashboard?.webview.postMessage({type:'uxPipelineLoaded',projectId,key,value,branchPreviews:saved.previews,outputWarning:'Loaded saved design from '+value.gitBranch+'; no AI generation.'});break;}
+           }
+          }
+         }
+        }
         if(!openingOffline&&!record.exists)try{
          const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
          if(token){const [register,self]=await Promise.all([currentPublishedRoleRegister(projectId,{targetEpic:key}),requestJson(baseAtlassian(config)+'/rest/api/3/myself',{token,basicEmail:String(config.get('jira.email')||'').trim()})]);record=await restoreSharedUXReview({projectId,config,token,register,key,self,root:outputRoot})||record;}
