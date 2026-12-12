@@ -44,10 +44,28 @@ function summarize(rows){
  }
  return {sha:hash.digest('hex'),hasDesign:rows.some(x=>visualFile(x.name)),files:rows.map(x=>x.name),previews,nativeRoutes:require('./ux-native-preview').discover(routeSources),style:style.extract(styleInputs)};
 }
-async function local(root){
+// A copied application is not necessarily a Git worktree. Never let Git
+// discover a containing ATGV repository or initialize Git in generated output.
+async function outputFolder(root){
  const app=path.resolve(root,'artifacts','output','application');
  await checkPath(root,path.join(app,'.atgv-design-check'));
- if(!(await stat(app)))return null;
+ const entry=await stat(app);
+ if(!entry)return {app,exists:false,git:false,empty:true};
+ if(!entry.isDirectory()||entry.isSymbolicLink())throw Error('Unsafe shared design output folder.');
+ const pointer=await stat(path.join(app,'.git'));
+ if(pointer&&(!pointer.isFile()&&!pointer.isDirectory()||pointer.isSymbolicLink()))throw Error('Unsafe Git metadata in shared design output.');
+ return {app,exists:true,git:!!pointer,empty:!(await fs.readdir(app)).length};
+}
+function missingCheckout(error){
+ return /(?:not a git repository|does not contain a Git repository|Select the repository root, not a nested directory)/i.test(String(error?.stderr||'')+' '+String(error?.message||''));
+}
+async function local(root){
+ const {app,exists,git}=await outputFolder(root);
+ if(!exists||!git)return null;
+ let top;
+ try{top=await runGit(app,'rev-parse','--show-toplevel');}
+ catch(error){if(missingCheckout(error))return null;throw error;}
+ if(path.relative(await fs.realpath(app),await fs.realpath(top))!=='')return null;
  const names=(await runGit(app,'ls-files','--cached','--others','--exclude-standard','-z')).split('\0');
  const rows=[];
  for(const name of [...new Set(names)].filter(designFile).sort(order)){
@@ -69,7 +87,7 @@ async function copyRepository(root,source){
  const dir=path.resolve(root,'artifacts','output','design-references','repository',source.sha);
  const listing=await runGit(source.root,'ls-tree','-r','-l','-z',source.sha);
  const names=listing.split('\0').map(line=>line.match(/^100(?:644|755) blob [a-f0-9]+\s+(\d+)\t(.+)$/s)).filter(Boolean).filter(m=>Number(m[1])<=2*1024*1024&&designFile(m[2])).map(m=>m[2]).sort(order);
- if(!names.some(visualFile))return {...source,hasDesign:false};
+ if(!names.some(visualFile))return {...source,hasDesign:false,outputWarning};
  const rows=[];
  for(const name of names){
   const {stdout:body}=await exec('git',['show',source.sha+':'+name],{cwd:source.root,encoding:'buffer',maxBuffer:3*1024*1024});
@@ -94,12 +112,14 @@ async function approvedPreview(root,project,{gate,driver,force=false,snapshot=co
  const app=path.resolve(root,'artifacts','output','application');
  await checkPath(root,path.join(app,'.atgv-design-check'));
  if(!force){
-  const entry=await stat(app);
-  if(!entry)return null;
-  if(!entry.isDirectory()||entry.isSymbolicLink())throw Error('Unsafe shared design output folder.');
-  const shared=await driver.repository(app);
-  if(path.relative(app,shared.root)!=='')throw Error('Shared design output is not a project checkout.');
-  if(shared.clean&&shared.sha===prep.sha)return null;
+  const folder=await outputFolder(root);
+  if(!folder.exists||folder.empty)return null;
+  // A plain copy, interrupted worktree, or nested checkout is not the
+  // authoritative source. Preserve it and fall back to the approved commit.
+  let shared=null;
+  if(folder.git)try{shared=await driver.repository(app);}
+  catch(error){if(!missingCheckout(error))throw error;}
+  if(shared&&path.relative(app,shared.root)===''&&shared.clean&&shared.sha===prep.sha)return null;
  }
  await checkPath(root,path.join(prep.root,'.atgv-design-check'));
  const repo=await driver.repository(prep.root);
@@ -111,16 +131,26 @@ async function approvedPreview(root,project,{gate,driver,force=false,snapshot=co
 async function resolve(root,{reference=false,existing=false,repository,prepare,selectedMode=''}={}){
  // Existing executable application source always outranks a generated
  // prototype or uploaded reference. A previous selection cannot hide it.
+ const folder=await outputFolder(root);
  let current=await local(root);
  if(current)return current;
- if(prepare){await prepare();current=await local(root);if(current)return current;}
+ // Do not prepare over a populated copy or an unusable worktree. The
+ // repository resolver supplies a verified committed fallback instead.
+ let outputUsable=folder.git;
+ if(folder.git){
+  try{const top=await runGit(folder.app,'rev-parse','--show-toplevel');outputUsable=path.relative(await fs.realpath(folder.app),await fs.realpath(top))==='';}
+  catch(error){if(!missingCheckout(error))throw error;outputUsable=false;}
+ }
+ const preservedCopy=folder.exists&&!folder.empty&&!outputUsable;
+ if(prepare&&!preservedCopy){await prepare();current=await local(root);if(current)return current;}
  const source=repository?await repository():require('./project-role-repository').requirementsOnly();
+ const outputWarning=preservedCopy?'Existing output is not a verified Git worktree. Original files preserved; using verified repository or requirements evidence.':'';
  if(source.root&&/^[a-f0-9]{40}$/i.test(source.sha||'')){
   const committed=await copyRepository(root,source);
-  if(committed.hasDesign)return committed;
+  if(committed.hasDesign)return {...committed,outputWarning};
  }
  if(reference||existing||selectedMode){
-  return {...require('./project-role-repository').requirementsOnly(),mode:selectedMode||(reference?'uploaded-reference':'output-prototype'),sha:''};
+  return {...require('./project-role-repository').requirementsOnly(),mode:selectedMode||(reference?'uploaded-reference':'output-prototype'),sha:'',outputWarning};
  }
  return {...source,hasDesign:false};
 }

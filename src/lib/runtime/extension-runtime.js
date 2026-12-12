@@ -7466,7 +7466,8 @@ async function uxDesignRepository(projectId,{reference=false,existing=false,init
  if(approvedPreview)throw Error('Saved approved design fallback is no longer available. Regenerate against the current stack.');
  const prepare=initialize&&stack.developerAllowed(project)?async()=>{
   const approval=stack.requireDeveloperApproval(project);
-  await require('../../project-development-sandbox').prepare(root,approval.root,approval);
+  try{await require('../../project-development-sandbox').prepare(root,approval.root,approval);}
+  catch(error){if(error.code==='ATGV_OUTPUT_GIT_MISSING'||/does not contain a Git repository/i.test(String(error.message)))throw Error('The approved stack checkout or output Git worktree is unavailable. In Architect Workspace, verify the configured project repository and run Save Stack / Prototype. Existing output files were preserved.');throw error;}
  }:null;
  return require('../../project-ux-output').resolve(root,{reference,existing,prepare,selectedMode,repository:()=>committedUxDesignRepository(projectId)});
 }
@@ -10550,7 +10551,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           }
           await verifyProgress('Inspecting existing application and design source…');
           const repositoryReference=await uxDesignRepository(projectId,{reference:reference.exists,existing:existingProjectScreens.length>0||prior.exists&&prior.status!=='rejected'});
-          await trace?.('design-source','complete',{dataSource:String(repositoryReference.mode||'requirements'),detail:'Existing design: '+!!repositoryReference.hasDesign});
+          await trace?.('design-source','complete',{dataSource:String(repositoryReference.mode||'requirements'),detail:'Existing design: '+!!repositoryReference.hasDesign+(repositoryReference.outputWarning?' · '+repositoryReference.outputWarning:'')});
+          if(repositoryReference.outputWarning)report(repositoryReference.outputWarning);
           await verifyProgress('Resolving AI model and selected design system…');
           const target=await activeAiTarget('ux-designer');
           const savedFramework=documentQueue?String(msg.framework||''):context.workspaceState.get(uxFrameworkKey(projectId,key),'aia-qi');

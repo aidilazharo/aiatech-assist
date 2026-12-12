@@ -60,7 +60,7 @@ test('dirty shared output uses clean saved repository without changing shared fi
  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'atgv-ux-fallback-')));
  try{
   const app=path.join(root,'artifacts','output','application'),repo=path.join(root,'repository','demo'),sha='a'.repeat(40);
-  await fs.mkdir(app,{recursive:true});await fs.mkdir(repo,{recursive:true});await fs.writeFile(path.join(app,'unfinished.tsx'),'preserve me');
+  await fs.mkdir(app,{recursive:true});await fs.mkdir(repo,{recursive:true});await fs.writeFile(path.join(app,'.git'),'gitdir: mock');await fs.writeFile(path.join(app,'unfinished.tsx'),'preserve me');
   const project={techStackId:'custom',techStackPrepared:{root:repo,sha,branch:'main'}};
   const gate={developerAllowed:()=>true,sameSavedRevision:(_p,r)=>r.root===repo&&r.sha===sha&&r.branch==='main'};
   const driver={repository:async r=>({root:r,sha,branch:r===repo?'main':'',clean:r===repo})};
@@ -72,3 +72,32 @@ test('dirty shared output uses clean saved repository without changing shared fi
   assert.equal(await output.approvedPreview(root,project,{gate,driver:{repository:async r=>({...await driver.repository(r),clean:true})},snapshot}),null);
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
+
+test('copied non-Git output uses approved repository without modifying files',()=>fixture(async root=>{
+ const app=path.join(root,'artifacts','output','application'),repo=path.join(root,'repository','demo'),sha='a'.repeat(40);
+ await fs.mkdir(app,{recursive:true});await fs.mkdir(repo,{recursive:true});
+ await fs.writeFile(path.join(app,'App.tsx'),'preserve copied output');
+ const project={techStackId:'custom',techStackPrepared:{root:repo,sha,branch:'development'}};
+ const gate={developerAllowed:()=>true,sameSavedRevision:(_p,r)=>r.root===repo&&r.sha===sha&&r.branch==='development'};
+ const driver={repository:async folder=>{assert.equal(folder,repo);return {root:repo,sha,branch:'development',clean:true};}};
+ const result=await ux.approvedPreview(root,project,{gate,driver,snapshot:async(_root,source)=>({...source,mode:'committed',hasDesign:true})});
+ assert.equal(ux.isApprovedPreview(result),true);assert.equal(result.root,repo);
+ assert.equal(await fs.readFile(path.join(app,'App.tsx'),'utf8'),'preserve copied output');
+ await assert.rejects(fs.stat(path.join(app,'.git')),{code:'ENOENT'});
+}));
+test('plain copied output is not scanned as Git and never overwritten by prepare',()=>fixture(async root=>{
+ const app=path.join(root,'artifacts','output','application');
+ await fs.mkdir(app,{recursive:true});await fs.writeFile(path.join(app,'App.tsx'),'existing copy');
+ const result=await ux.resolve(root,{reference:true,prepare:()=>{throw Error('must not prepare over copied output');},repository:async()=>({mode:'requirements-only',hasDesign:false})});
+ assert.equal(result.mode,'uploaded-reference');assert.match(result.outputWarning,/Original files preserved/);
+ assert.equal(await fs.readFile(path.join(app,'App.tsx'),'utf8'),'existing copy');
+}));
+test('broken worktree pointer uses approved fallback rather than generic Git error',()=>fixture(async root=>{
+ const app=path.join(root,'artifacts','output','application'),repo=path.join(root,'repository','demo'),sha='a'.repeat(40);
+ await fs.mkdir(app,{recursive:true});await fs.mkdir(repo,{recursive:true});await fs.writeFile(path.join(app,'.git'),'gitdir: missing');
+ const project={techStackId:'custom',techStackPrepared:{root:repo,sha,branch:'development'}};
+ const gate={developerAllowed:()=>true,sameSavedRevision:()=>true};
+ const driver={repository:async folder=>{if(folder===app)throw Error('The selected folder does not contain a Git repository.');return {root:repo,sha,branch:'development',clean:true};}};
+ const result=await ux.approvedPreview(root,project,{gate,driver,snapshot:async(_root,source)=>({...source,mode:'committed',hasDesign:true})});
+ assert.equal(result.root,repo);assert.equal(await fs.readFile(path.join(app,'.git'),'utf8'),'gitdir: missing');
+}));
