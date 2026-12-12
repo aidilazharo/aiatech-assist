@@ -7519,7 +7519,7 @@ async function reconcileMergedUxDesign({projectId,register,brId,config,token,sel
  const record=await sharedUXStore(projectId,config,token).read(scope);
  if(record?.status!=='approved'||!require('../../developer-design-handoff').matchesSnapshot(record,register,brId))return {merged:false};
  const receipt=await manager.mergedDesignPR(brId,gitDesignArtifact(record));
- if(!receipt)return {merged:false,designSaved:true};
+ if(!receipt){const open=await manager.openDesignPR(brId,gitDesignArtifact(record));return {merged:false,designSaved:true,designReviewStatus:'approved',...open};}
  let lock=null,jiraSyncWarning='';
  try{
   lock=await acquireSharedRoleExecution({projectId,config,token,brId,roleId:'ux-designer',self,completionOnly:true});
@@ -10431,7 +10431,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          }catch(error){warning=String(error.message||error).slice(0,500);}
          const designSaved=localSaved||!!proof.designSaved;
          const status=proof.merged?'Completed':designSaved?'In Progress':prior?.revision===item.revision&&prior.status==='Error'?'Error':'Ready';
-         rows.push({key,brId:item.brId,revision:item.revision,status,designSaved,merged:!!proof.merged,prNumber:proof.prNumber,prUrl:proof.prUrl,jiraCompleted:!!proof.jiraCompleted,jiraSyncWarning:warning,...(designSaved?{designStage:6,designReviewStatus:record?.status||'approved',referenceUsed:!!record?.referenceUsed,completedBy:proof.merged?record?.designer||'':''}:{})});
+         rows.push({key,brId:item.brId,revision:item.revision,status,designSaved,merged:!!proof.merged,prNumber:proof.prNumber,prUrl:proof.prUrl,prOpen:!!proof.prOpen,jiraCompleted:!!proof.jiraCompleted,jiraSyncWarning:warning,...(designSaved?{designStage:6,designReviewStatus:proof.designReviewStatus||(proof.merged?'approved':record?.status||'approved'),referenceUsed:!!record?.referenceUsed,completedBy:proof.merged?record?.designer||'':''}:{})});
         }
         if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'uxDocumentStatuses',projectId,requestId:msg.requestId,rows,queue:live?{document:live.document,framework:live.framework,rows:live.rows,current:live.current,running:true,phase:live.phase,error:live.error}:saved?{...saved,running:false,current:'',phase:saved.running?'Stopped':saved.phase,rows:(saved.rows||[]).map(r=>r.status==='In Progress'?{...r,status:'Ready',error:'Interrupted; select the document to resume.'}:r)}:null});
         break;

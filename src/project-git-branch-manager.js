@@ -91,6 +91,19 @@ function createManager({api,owner,name,check=()=>{}}){
   if(await read(id)!==sha||!saved||JSON.stringify(saved.value)!==JSON.stringify(value))throw Error('Git design publication could not be verified; refresh the BR.');
   return {branch:id,sha,created:true};
  }
+ async function openDesignPR(id,value){
+  if(!BR.test(id)||value?.brId!==id||value.status!=='approved')throw Error('Invalid design PR identity.');
+  if(!repository)await verify();
+  const repoName=(owner+'/'+name).toLowerCase();
+  const rows=await call('/pulls?'+new URLSearchParams({state:'open',head:owner+':'+id,base:'development',per_page:'100'}));
+  if(!Array.isArray(rows)||rows.length>=100)throw Error('Could not verify open design PR inventory.');
+  const matches=rows.filter(p=>p.head?.ref===id&&p.base?.ref==='development'&&p.head?.repo?.full_name?.toLowerCase()===repoName&&p.base?.repo?.full_name?.toLowerCase()===repoName);
+  if(matches.length>1)throw Error('Multiple open BR pull requests.');
+  const pr=matches[0];if(!pr||!Number.isInteger(pr.number))return null;
+  const saved=await readDesign(id,validSha(pr.head.sha));
+  if(!saved||JSON.stringify(saved.value)!==JSON.stringify(value))return null;
+  return {prNumber:pr.number,prUrl:String(pr.html_url||''),merged:false,prOpen:true};
+ }
  async function mergedDesignPR(id,value){
   if(!BR.test(id)||value?.brId!==id||value.status!=='approved')throw Error('Invalid design merge identity.');
   if(!repository)await verify();
@@ -136,6 +149,6 @@ function createManager({api,owner,name,check=()=>{}}){
   if(!Number.isInteger(pr?.number)||pr.head?.ref!==id||pr.base?.ref!=='development')throw Error('Could not verify design pull request.');
   return {...receipt,prNumber:pr.number,prUrl:String(pr.html_url||''),alreadyIntegrated:false};
  }
- return {verify,read,development,br,readDesign,publishDesign,publishDesignPR,mergedDesignPR};
+ return {verify,read,development,br,readDesign,publishDesign,publishDesignPR,mergedDesignPR,openDesignPR};
 }
 module.exports={createManager};

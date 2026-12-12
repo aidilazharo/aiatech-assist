@@ -986,10 +986,10 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(.ba-auto-badge,.a
 #workView .atgv-role-progress-heading #developerBrRingDetail{margin-right:auto}
 #workView .atgv-role-workspace .atgv-role-stepper{
  display:grid;align-items:start;gap:0!important;margin:0!important;padding:0 0 5px!important;
- overflow-x:auto!important;overflow-y:hidden;scrollbar-width:thin;min-width:0
+ overflow-x:clip!important;overflow-y:visible;min-width:0;width:100%;max-width:100%
 }
-#workView .atgv-role-stepper.developer-br-steps{grid-template-columns:repeat(9,minmax(78px,1fr))!important}
-#workView .atgv-role-stepper.ux-design-workflow{grid-template-columns:repeat(6,minmax(78px,1fr))!important}
+#workView .atgv-role-stepper.developer-br-steps{grid-template-columns:repeat(9,minmax(0,1fr))!important}
+#workView .atgv-role-stepper.ux-design-workflow{grid-template-columns:repeat(6,minmax(0,1fr))!important}
 #workView .atgv-role-stepper.ux-design-workflow::before{display:none!important}
 #workView .atgv-role-stepper :is(.developer-br-stage,.ux-workflow-step){
  position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px!important;padding:0 4px!important;min-height:0!important;min-width:0
@@ -1093,14 +1093,12 @@ body :is(button[aria-haspopup="listbox"],button[role="combobox"]){align-items:ce
 #workView .atgv-role-controls :is(#uxTicketStatusPicker>button,.developer-br-rich-trigger,#developerBrSelect,#uxSelectedTicket,#uxDesignFramework){
  max-height:var(--atgv-ui-control-height)!important;padding-block:0!important;
 }
-/* Dense step rows keep circles and their running orbits intact. Compact the
-   track between adjacent circles instead of scaling the markers. Scroll only
-   when the actual panel is too narrow to fit all readable steps. */
-:root{--atgv-step-dense-min:calc(var(--atgv-step-ring) + 2px)}
+/* Fit the actual content pane, including when the VS Code sidebar is open.
+   Equal zero-minimum tracks shrink connector space before reducing markers. */
 #workView .atgv-role-stepper.developer-br-steps,#workView .atgv-role-stepper.ux-design-workflow,
 #discoveryView .discovery-workflow,#planningView .design-milestone-list,#roleStepButtons.role-circle-steps:has(>:nth-child(6)){
- --atgv-dense-count:6;display:grid;grid-template-columns:repeat(var(--atgv-dense-count),minmax(var(--atgv-step-dense-min),1fr))!important;
- gap:0!important;justify-content:stretch!important;overflow-x:auto!important;overflow-y:hidden;scrollbar-width:thin;min-width:0;box-sizing:border-box;
+ --atgv-dense-count:6;display:grid;grid-template-columns:repeat(var(--atgv-dense-count),minmax(0,1fr))!important;
+ container-type:inline-size;gap:0!important;justify-content:stretch!important;overflow:visible!important;min-width:0;width:100%;max-width:100%;box-sizing:border-box;
  padding-inline:4px!important;padding-block:8px 5px!important;
 }
 #workView .atgv-role-stepper.developer-br-steps{--atgv-dense-count:9}
@@ -1371,3 +1369,23 @@ body:not(.gate-mode) #contentPane:has(> #workView:not(.hidden):has(> #discoveryV
  margin:0!important;padding:0!important;
 }
 #uxPreviewView > .ux-preview-title-row{margin-bottom:12px}
+
+/* Responsive per-track circle size and connector geometry. No horizontal scroller. */
+:is(#workView .atgv-role-stepper.developer-br-steps,#workView .atgv-role-stepper.ux-design-workflow,#discoveryView .discovery-workflow,#planningView .design-milestone-list,#roleStepButtons.role-circle-steps:has(>:nth-child(6))) > :is(.developer-br-stage,.ux-workflow-step,.workflow-step,.design-milestone,.role-circle-step){
+ --atgv-step-diameter:clamp(12px,calc(100cqi / var(--atgv-dense-count) - 18px),46px);
+ --atgv-step-ring:calc(var(--atgv-step-diameter) + 12px);
+ --atgv-step-number:clamp(9px,calc(var(--atgv-step-diameter) * .38),16px);
+ --atgv-step-label:clamp(9px,calc(100cqi / var(--atgv-dense-count) * .15),12px);
+ min-width:0!important;max-width:100%;padding-inline:2px!important;overflow-wrap:anywhere;white-space:normal;
+}
+#workView .atgv-role-stepper :is(.developer-br-stage>strong,.developer-br-stage>small,.ux-workflow-label,.ux-workflow-state){max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
+#workView .atgv-role-stepper .ux-workflow-step:nth-child(6)::before{display:none!important}
+#workView .atgv-role-stepper.ux-design-workflow>progress{min-width:0;max-width:100%;grid-column:1/-1}
+@supports not (width:1cqi){
+ :is(#workView .atgv-role-stepper,#discoveryView .discovery-workflow,#planningView .design-milestone-list,#roleStepButtons)>:is(.developer-br-stage,.ux-workflow-step,.workflow-step,.design-milestone,.role-circle-step){--atgv-step-diameter:24px;--atgv-step-ring:32px;--atgv-step-number:10px}
+}
+
+#workView .ux-document-delivery-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 0;min-width:0;border-top:1px solid var(--atgv-ui-line)}
+#workView .ux-document-delivery-row>span:first-child{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+#workView .ux-document-delivery-state{flex:0 1 auto;font-size:11px;color:var(--atgv-ui-muted);overflow-wrap:anywhere}
+#workView .ux-document-delivery-row>button{flex:0 0 auto;max-width:100%}

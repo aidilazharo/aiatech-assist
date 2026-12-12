@@ -3531,7 +3531,7 @@ function renderUxProgress(){
   const saved=new Map(matching?(uxDocumentState.rows||[]).map(r=>[r.key,r]):[]);
   const rows=options.map(o=>({...saved.get(o.value),...uxDocumentStatusMap.get(o.value),key:o.value,brId:o.dataset.brId,status:uxDocumentRunning()&&saved.has(o.value)?(saved.get(o.value).status==='Completed'?'In Progress':saved.get(o.value).status):o.dataset.state}));
   const current=rows.find(r=>matching&&r.brId===uxDocumentState.current),row=current||rows.find(r=>r.status==='Completed')||rows[0];
-  const count=rows.filter(r=>r.status==='Completed').length,finished=row?.status==='Completed';
+  const count=rows.filter(r=>r.status==='Completed').length,generated=rows.filter(r=>r.designSaved||r.status==='Completed').length,finished=!!(row?.designSaved||row?.status==='Completed');
   const stage=finished?6:current&&!current.waiting?Math.max(Number(current.designStage)||1,uxSelectedKey===current.key?uxPipelineStage:0):0;
   UX_STAGES.forEach((name,i)=>{
    const step=document.createElement('div');step.className='ux-workflow-step';step.setAttribute('role','listitem');
@@ -3543,8 +3543,8 @@ function renderUxProgress(){
    const indicator=document.createElement('small');indicator.className='ux-workflow-state';indicator.textContent=skipped?'Skipped':review?'Awaiting approval':complete?'Completed':running?'Running…':i===0?'Optional':'Pending';
    step.setAttribute('aria-label',name+': '+indicator.textContent);if(running)step.setAttribute('aria-current','step');step.append(circle,label,indicator);root.append(step);
   });
-  const summary=$('uxProgressSummary');if(summary)summary.textContent=count+'/'+rows.length+' designs completed'+(current?' · '+current.brId+' · '+(current.waiting||'Step '+stage+' of 6'):uxDocumentRunning()?' · Preparing document':count&&count===rows.length?' · Review generated designs':' · Ready');
-  const bar=document.createElement('progress');bar.max=Math.max(1,rows.length*6);bar.value=Math.min(bar.max,count*6+(current&&!finished?Math.max(0,stage-1):0));bar.style.cssText='width:100%;height:6px;grid-column:1/-1;accent-color:var(--vscode-progressBar-background,#1976d2)';bar.setAttribute('aria-label','Document design generation progress');root.append(bar);return;
+  const summary=$('uxProgressSummary');if(summary)summary.textContent=generated+'/'+rows.length+' generated · '+count+'/'+rows.length+' merged'+(current?' · '+current.brId+' · '+(current.waiting||'Step '+stage+' of 6'):uxDocumentRunning()?' · Preparing document':count&&count===rows.length?' · Review generated designs':' · Ready');
+  const bar=document.createElement('progress');bar.max=Math.max(1,rows.length*6);bar.value=Math.min(bar.max,generated*6+(current&&!finished?Math.max(0,stage-1):0));bar.style.cssText='width:100%;height:6px;grid-column:1/-1;accent-color:var(--vscode-progressBar-background,#1976d2)';bar.setAttribute('aria-label','Document design generation progress');root.append(bar);return;
  }
  const waiting=uxDocumentRunning()?uxDocumentState.rows?.find(row=>row.brId===uxDocumentState.current)?.waiting:'';
  const preparing=!waiting&&uxPipelineBusy&&uxPipelineStage===1;
@@ -4097,19 +4097,21 @@ function renderUxDocumentSummary(){
  const matching=uxDocumentState?.projectId===activeId&&uxDocumentState.document===uxDocumentSelected;
  const options=Array.from(picker.options).filter(o=>o.dataset.documentName===uxDocumentSelected&&!o.dataset.documentSelection);
  const savedRows=new Map(matching?(uxDocumentState.rows||[]).map(r=>[r.key,r]):[]);
- const rows=options.map(o=>{const saved=savedRows.get(o.value);return {brId:o.dataset.brId,key:o.value,title:o.dataset.label,priority:o.dataset.priority,...saved,status:uxDocumentRunning()&&saved?(saved.status==='Completed'?'In Progress':saved.status):o.dataset.state};});
+ const rows=options.map(o=>{const saved=savedRows.get(o.value);return {brId:o.dataset.brId,key:o.value,title:o.dataset.label,priority:o.dataset.priority,...saved,...uxDocumentStatusMap.get(o.value),status:uxDocumentRunning()&&saved?(saved.status==='Completed'?'In Progress':saved.status):o.dataset.state};});
  const complete=rows.filter(r=>r.status==='Completed').length;
- const title=document.createElement('div');title.style.cssText='font-weight:bold;margin-bottom:6px';title.textContent=uxDocumentSelected+' · '+complete+'/'+rows.length+' designs completed'+(matching&&uxDocumentState.phase?' · '+uxDocumentState.phase:'');panel.append(title);
- const note=document.createElement('div');note.className='muted';note.style.marginBottom='6px';note.textContent='Completed means the approved design PR is merged into development. Jira synchronization warnings are shown separately.';panel.append(note);
+ const title=document.createElement('div');title.style.cssText='font-weight:bold;margin-bottom:6px';title.textContent=uxDocumentSelected+' · '+rows.filter(r=>r.designSaved||r.status==='Completed').length+'/'+rows.length+' generated · '+complete+'/'+rows.length+' merged'+(matching&&uxDocumentState.phase?' · '+uxDocumentState.phase:'');panel.append(title);
+ const note=document.createElement('div');note.className='muted';note.style.marginBottom='6px';note.textContent='';note.hidden=true;
  if(complete===rows.length&&rows.length&&!uxDocumentRunning()){
   const sync=document.createElement('button');sync.type='button';sync.className='secondary';sync.textContent='Sync Jira';sync.disabled=uxPipelineBusy||!uxFramework;
   sync.addEventListener('click',()=>{if(uxDocumentRunning()||uxPipelineBusy||!uxFramework)return;uxDocumentState={projectId:activeId,document:uxDocumentSelected,framework:uxFramework,rows:[],current:'',running:true,phase:'Reconciling Jira'};renderUxActions();send('uxDocumentRun',{document:uxDocumentSelected,framework:uxFramework,reconcileOnly:true});});panel.append(sync);
  }
  for(const [i,r] of rows.entries()){
-  const line=document.createElement('div');line.style.cssText='display:flex;align-items:center;gap:8px;padding:4px 0';
-  const label=document.createElement('span');label.textContent=(i+1)+'. '+(String(r.title||'').startsWith(r.brId)?r.title:r.brId+' · '+r.title)+(r.priority?' · '+r.priority:'');label.style.overflowWrap='anywhere';label.style.minWidth='0';line.append(label);
+  const line=document.createElement('div');line.className='ux-document-delivery-row';
+  const label=document.createElement('span');label.textContent=(i+1)+'. '+(String(r.title||'').startsWith(r.brId)?r.title:r.brId+' · '+r.title);label.style.overflowWrap='anywhere';label.style.minWidth='0';line.append(label);
   if(uxDocumentRunning()&&r.waiting){const waiting=document.createElement('span');waiting.className='muted';waiting.textContent=r.waiting;line.append(waiting);}
   if(r.completedBy||r.executingUser){const by=document.createElement('span');by.className='muted';by.textContent=(r.completedBy?'Completed by ':'Running: ')+(r.completedBy||r.executingUser);line.append(by);}
+  const delivery=document.createElement('span');delivery.className='ux-document-delivery-state';delivery.textContent=r.merged?(r.jiraCompleted?'PR merged · Jira completed':'PR merged · Jira sync pending'):r.prOpen?'PR #'+r.prNumber+' · Awaiting merge':r.designReviewStatus==='approved'?'Ready to publish':r.designSaved?'Awaiting approval':r.status==='In Progress'?'Generating…':'';if(delivery.textContent)line.append(delivery);
+  if(r.prUrl&&/^https:\/\/github\.com\//i.test(r.prUrl)){const link=document.createElement('button');link.type='button';link.className='secondary';link.textContent='PR #'+r.prNumber;link.addEventListener('click',()=>send('openExternalUrl',{url:r.prUrl}));line.append(link);}
   const state=ATGVCompletedBRHistory.statusElement(document,r.status);if(state)line.append(state);
   if(r.assignmentWarning){const warning=document.createElement('span');warning.className='muted';warning.textContent='Jira assignment pending';warning.title=r.assignmentWarning;line.append(warning);}
   if(r.jiraSyncWarning){const warning=document.createElement('span');warning.className='muted';warning.textContent='Jira sync pending';warning.title=r.jiraSyncWarning;line.append(warning);}
@@ -4504,7 +4506,7 @@ window.addEventListener('message',event=>{
  if(m.type==='uxPipelineStopped'&&m.key===uxSelectedKey){finishUxRecovery('Stopped by designer.',true);uxPipelineBusy=false;uxPipelineStopping=false;uxCanStop=true;uxPipelineStage=0;setUxStatus('UI/UX generation stopped. No new design was saved.');renderUxActions();}
  if(m.type==='uxPipelineLoaded'&&m.key===uxSelectedKey){
   if(uxDocumentRunning()&&!m.generated&&!m.revisionConflict)return;
-  if(m.generated||m.reviewed){const option=Array.from($('uxSelectedTicket').options).find(o=>o.value===m.key);const br=(roleBrState?.brs||[]).find(b=>b.id===option?.dataset.brId);if(br)uxDocumentStatusMap.set(m.key,{key:m.key,brId:br.id,revision:br.approvedRevision,status:m.value?.status==='rejected'?'Ready':'In Progress',designSaved:m.value?.status!=='rejected'});}
+  if(m.generated||m.reviewed){const option=Array.from($('uxSelectedTicket').options).find(o=>o.value===m.key);const br=(roleBrState?.brs||[]).find(b=>b.id===option?.dataset.brId);if(br)uxDocumentStatusMap.set(m.key,{key:m.key,brId:br.id,revision:br.approvedRevision,status:m.value?.status==='rejected'?'Ready':'In Progress',designSaved:m.value?.status!=='rejected',designReviewStatus:m.value?.status});}
   if(m.revisionConflict){
    finishUxRecovery('Saved revision refreshed; previous version retained.');
    uxPipeline=m.value;uxPipelineBusy=false;uxPipelineStopping=false;uxCanStop=true;uxPipelineStage=0;
@@ -4532,7 +4534,7 @@ window.addEventListener('message',event=>{
    else if(uxDocumentPreviewReturn?.key===uxSelectedKey)setUxStatus('No reviewable saved UI/UX design was found for '+uxSelectedKey+'. Select the document again to review other designs. No design was regenerated.');
   }
  }
- if(m.type==='uxDesignPublished'&&m.projectId===activeId){uxPublishDesignBusy=false;renderUxActions();if(m.key===uxSelectedKey){const r=m.receipt||{},state=$('uxPreviewReviewState');state.textContent=r.merged?(r.jiraCompleted?'Completed · PR #'+r.prNumber+' merged · Jira synchronized':'Completed · PR #'+r.prNumber+' merged · Jira sync pending'):'In Progress · PR #'+r.prNumber+' → development · Awaiting merge';uxDocumentStatusRequest='';requestUxDocumentStatuses(uxBrCandidates(roleJiraItems,roleBrState,projectConnectionsSnapshot.jira?.key));state.classList.remove('hidden');if(r.prUrl){const link=document.createElement('a');link.href=r.prUrl;link.textContent=' Open pull request';link.target='_blank';link.rel='noopener noreferrer';state.append(link);}}}
+ if(m.type==='uxDesignPublished'&&m.projectId===activeId){uxPublishDesignBusy=false;const published=m.receipt||{},previous=uxDocumentStatusMap.get(m.key)||{};uxDocumentStatusMap.set(m.key,{...previous,...published,designSaved:true,designReviewStatus:'approved',prOpen:!published.merged,status:published.merged?'Completed':'In Progress'});renderUxActions();if(m.key===uxSelectedKey){const r=m.receipt||{},state=$('uxPreviewReviewState');state.textContent=r.merged?(r.jiraCompleted?'Completed · PR #'+r.prNumber+' merged · Jira synchronized':'Completed · PR #'+r.prNumber+' merged · Jira sync pending'):'In Progress · PR #'+r.prNumber+' → development · Awaiting merge';uxDocumentStatusRequest='';requestUxDocumentStatuses(uxBrCandidates(roleJiraItems,roleBrState,projectConnectionsSnapshot.jira?.key));state.classList.remove('hidden');if(r.prUrl){const link=document.createElement('a');link.href=r.prUrl;link.textContent=' Open pull request';link.target='_blank';link.rel='noopener noreferrer';state.append(link);}}}
  if(m.type==='uxPrototypeBrowserOpened'&&m.key===uxSelectedKey){$('uxOpenPrototypeBrowser').disabled=false;$('uxPrototypeBrowserStatus').textContent='Interactive prototype opened in your external browser.';}
  if(m.type==='uxDesignError'&&m.command==='uxPipelinePublishDesign'){uxPublishDesignBusy=false;renderUxActions();}
  if(m.type==='uxDesignError'&&selectedRole==='ux-designer'){

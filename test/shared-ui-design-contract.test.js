@@ -42,8 +42,8 @@ test('UI/UX and Developer use one workspace shell, progress panel and BR control
  assert.equal((developer.match(/data-number="[1-9]"/g)||[]).length,9);
  assert.match(ux,/aria-label="UI\/UX design process: six steps"/);
  assert.match(shared,/\.atgv-role-progress-panel,\s*#workView \.atgv-role-workspace \.atgv-role-controls\{/);
- assert.match(shared,/\.atgv-role-stepper\.developer-br-steps\{grid-template-columns:repeat\(9,minmax\(78px,1fr\)\)/);
- assert.match(shared,/\.atgv-role-stepper\.ux-design-workflow\{grid-template-columns:repeat\(6,minmax\(78px,1fr\)\)/);
+ assert.match(shared,/\.atgv-role-stepper\.developer-br-steps\{grid-template-columns:repeat\(9,minmax\(0,1fr\)\)/);
+ assert.match(shared,/\.atgv-role-stepper\.ux-design-workflow\{grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/);
  assert.match(shared,/#workView \.atgv-task-picker-line>\.atgv-br-picker-progress\{display:none!important\}/);
  assert.match(shared,/\.atgv-role-controls[^\n]*\{\s*box-sizing:border-box;min-width:0;width:100%;height:var\(--atgv-ui-control-height\)/);
  assert.match(shared,/@keyframes atgvBrSpinner/);
@@ -134,4 +134,13 @@ test('remaining workspace pages share the title row while chat keeps its own scr
  assert.match(shared,/#workView:not\(\.hidden\):has\(> #discoveryView:not\(\.hidden\)\)/);
  assert.match(shared,/#workView #discoveryView \.ba-single-heading\s*\{[^}]*line-height:var\(--atgv-workspace-title-line\)!important/);
  assert.doesNotMatch(shared,/#contentPane:has\(> :is\([^)]*(?:#gateView|#projectOpeningView)/);
+});
+
+test('dense circular workflows distribute tracks without horizontal scrolling',()=>{
+ const dense=shared.slice(shared.indexOf('/* Fit the actual content pane'),shared.indexOf('/* Shared tracks are replaced'));
+ assert.match(dense,/minmax\(0,1fr\)/);
+ assert.match(dense,/overflow:visible!important/);
+ assert.match(dense,/container-type:inline-size/);
+ assert.doesNotMatch(dense,/overflow-x:auto/);
+ assert.match(shared,/100cqi \/ var\(--atgv-dense-count\)/);
 });
