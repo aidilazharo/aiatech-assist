@@ -36,3 +36,9 @@ test('merged PR must contain the current design in both its head and development
  merged=false;assert.equal(await manager.mergedDesignPR('BR-0111',value),null);
  merged=true;integrated={...value,revisionNumber:1};assert.equal(await manager.mergedDesignPR('BR-0111',value),null);
 });
+
+test('design publication button uses Approve and Publish label',()=>{
+ const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../src/lib/webview/dashboard-html.js'),'utf8');
+ assert.match(html,/id="uxPublishDesign" class="secondary" disabled>Approve and Publish<\/button>/);
+ assert.doesNotMatch(html,/id="uxPublishDesign"[^>]*>Publish Design<\/button>/);
+});
