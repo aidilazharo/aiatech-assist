@@ -4457,9 +4457,9 @@ $('uxBackToBuilder').addEventListener('click',()=>{
  if(back?.projectId===activeId&&back.key===uxSelectedKey&&Array.from($('uxSelectedTicket').options).some(o=>o.value==='document:'+back.document)){
   uxDocumentSelected=back.document;uxSelectedKey='';uxPendingOpenKey='';uxPipeline=null;uxDrafts={wireframe:null,mockup:null};uxReferenceAvailable=false;uxPipelineStage=0;
   $('uxSelectedTicket').value='document:'+back.document;
-  if(view==='uxPreview')navigate('sdlc-roles');showUxBuilder();renderUxVersionInfo();renderUxActions();setUxStatus('Select Preview beside a saved BR design.');return;
+  if(view==='uxPreview')navigate('role-workspace');showUxBuilder();renderUxVersionInfo();renderUxActions();setUxStatus('Select Preview beside a saved BR design.');return;
  }
- if(view==='uxPreview')navigate('sdlc-roles');showUxBuilder();
+ if(view==='uxPreview')navigate('role-workspace');showUxBuilder();
 });
 $('uxPublishDesign').addEventListener('click',()=>{
  if(uxPublishDesignBusy||uxReviewPending()||uxPipelineBusy||uxPipeline?.status!=='approved'||uxPipeline.branchReadOnly||!uxSelectedKey)return;

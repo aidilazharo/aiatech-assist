@@ -19,6 +19,8 @@ async function main() {
         const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
         assert.ok(require('../src/lib/updates/extension-build-identity').identity(manifest,pkg.version),'VSIX must contain a valid build identity');
         assert.ok(!fs.existsSync(path.join(root,'.memory')), 'Source-only .memory must not be included in VSIX');
+        // Lazy UI/UX requires must resolve even in integrity-only builds.
+        require('./verify-vsix-runtime-files').verify(path.join(__dirname,'..'),root);
         const integrityOnly = process.env.ATGV_PACKAGE_INTEGRITY_ONLY === '1';
         if (!integrityOnly) {
             const runtimePolicy=require(path.join(root,'src','version-policy.js'));
