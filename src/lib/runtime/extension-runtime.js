@@ -7504,17 +7504,21 @@ async function publishApprovedGitDesign(projectId,config,register,record,self){
  const shared=require('../../shared-ux-handoff');
  const value=gitDesignArtifact(shared.payload(record,register,record.sourceBrId,self.accountId));
  const manager=await projectGitBranchManager(projectId,config,()=>{if(activeProject?.id!==projectId)throw Error('Project changed during design publication.');});
- const receipt=await manager.publishDesignPR(record.sourceBrId,value);
+ const prior=await manager.publishedDesign(record.sourceBrId,value);
+ const receipt=prior||await manager.publishDesign(record.sourceBrId,value);
+ const verified=await manager.publishedDesign(record.sourceBrId,value);
+ if(!verified)throw Error('Git design publication could not be verified.');
  report('Approved UI/UX design verified in Git '+receipt.branch+' @ '+receipt.sha.slice(0,12));
- return receipt;
+ return {...receipt,...verified,published:true};
 }
 
 async function reconcileMergedUxDesign({projectId,register,brId,config,token,self,manager,trace}){
  const shared=require('../../shared-ux-handoff'),scope=shared.binding(register,brId);
  const record=await sharedUXStore(projectId,config,token).read(scope);
  if(record?.status!=='approved'||!require('../../developer-design-handoff').matchesSnapshot(record,register,brId))return {merged:false};
- const receipt=await manager.mergedDesignPR(brId,gitDesignArtifact(record));
- if(!receipt){const open=await manager.openDesignPR(brId,gitDesignArtifact(record));return {merged:false,designSaved:true,designReviewStatus:'approved',...open};}
+ const artifact=gitDesignArtifact(record);
+ const receipt=await manager.publishedDesign(brId,artifact);
+ if(!receipt)return {published:false,merged:false,designSaved:true,designReviewStatus:'approved'};
  let lock=null,jiraSyncWarning='';
  try{
   lock=await acquireSharedRoleExecution({projectId,config,token,brId,roleId:'ux-designer',self,completionOnly:true});
@@ -7522,10 +7526,13 @@ async function reconcileMergedUxDesign({projectId,register,brId,config,token,sel
   if(JSON.stringify(gitDesignArtifact(latest||{}))!==JSON.stringify(gitDesignArtifact(record)))throw Error('Shared design changed during merge reconciliation.');
   const roleScope=await require('../../br-ownership').verifyOwner({register,brId,projectKey:validProjectKey(config.get('jira.projectKey')),accountId:self.accountId,roleId:'ux-designer',requireAssigned:false,readIssue:key=>jiraReadIssue(config,token,key)});
   await lock.assertHeld();
-  jiraSyncWarning=await syncUxJira({projectId,config,token,scope:roleScope,accountId:self.accountId,phase:'merged',trace,check:()=>{if(activeProject?.id!==projectId)throw Error('Project changed during merge reconciliation.');}});
+  if(!await manager.publishedDesign(brId,artifact))throw Error('Published BR design changed before Jira completion.');
+  jiraSyncWarning=await syncUxJira({projectId,config,token,scope:roleScope,accountId:self.accountId,phase:'published',trace,check:()=>{if(activeProject?.id!==projectId)throw Error('Project changed during publication reconciliation.');}});
  }catch(error){jiraSyncWarning=String(error.message||error).slice(0,500);}
  finally{await releaseSharedRoleExecution(lock);}
- return {...receipt,designSaved:true,jiraSyncWarning,jiraCompleted:!jiraSyncWarning};
+ let pr={},prWarning='';
+ try{pr=await manager.mergedDesignPR(brId,artifact)||await manager.openDesignPR(brId,artifact)||{};}catch(error){prWarning=String(error.message||error).slice(0,300);}
+ return {...receipt,...pr,published:true,designSaved:true,designReviewStatus:'approved',jiraSyncWarning,jiraCompleted:!jiraSyncWarning,prWarning};
 }
 async function developerVerifiedUxApproval(projectId,register,brId,config,token){
  if(!token||activeProject?.id!==projectId)return false;
@@ -10446,8 +10453,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           proof=await reconcileMergedUxDesign({projectId,register,brId:item.brId,config,token,self,manager,trace});warning=proof.jiraSyncWarning||'';
          }catch(error){warning=String(error.message||error).slice(0,500);}
          const designSaved=localSaved||!!proof.designSaved;
-         const status=proof.merged?'Completed':designSaved?'In Progress':prior?.revision===item.revision&&prior.status==='Error'?'Error':'Ready';
-         rows.push({key,brId:item.brId,revision:item.revision,status,designSaved,merged:!!proof.merged,prNumber:proof.prNumber,prUrl:proof.prUrl,prOpen:!!proof.prOpen,jiraCompleted:!!proof.jiraCompleted,jiraSyncWarning:warning,...(designSaved?{designStage:6,designReviewStatus:proof.designReviewStatus||(proof.merged?'approved':record?.status||'approved'),referenceUsed:!!record?.referenceUsed,completedBy:proof.merged?record?.designer||'':''}:{})});
+         const status=proof.published&&proof.jiraCompleted?'Completed':designSaved?'In Progress':prior?.revision===item.revision&&prior.status==='Error'?'Error':'Ready';
+         rows.push({key,brId:item.brId,revision:item.revision,status,designSaved,published:!!proof.published,merged:!!proof.merged,prNumber:proof.prNumber,prUrl:proof.prUrl,prOpen:!!proof.prOpen,jiraCompleted:!!proof.jiraCompleted,jiraSyncWarning:warning,prWarning:proof.prWarning,...(designSaved?{designStage:6,designReviewStatus:proof.designReviewStatus||(proof.published?'approved':record?.status||'approved'),referenceUsed:!!record?.referenceUsed,completedBy:status==='Completed'?record?.designer||'':''}:{})});
         }
         if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'uxDocumentStatuses',projectId,requestId:msg.requestId,rows,queue:live?{document:live.document,framework:live.framework,rows:live.rows,current:live.current,running:true,phase:live.phase,error:live.error}:saved?{...saved,running:false,current:'',phase:saved.running?'Stopped':saved.phase,rows:(saved.rows||[]).map(r=>r.status==='In Progress'?{...r,status:'Ready',error:'Interrupted; select the document to resume.'}:r)}:null});
         break;
@@ -10798,10 +10805,20 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          lock=await acquireSharedRoleExecution({projectId,config,token,brId:record.sourceBrId,roleId:'ux-designer',self,completionOnly:true});
          await lock.assertHeld();
          let receipt=await publishApprovedGitDesign(projectId,config,register,record,self);
-         if(receipt.merged){await releaseSharedRoleExecution(lock);lock=null;const manager=await projectGitBranchManager(projectId,config);receipt={...receipt,...await reconcileMergedUxDesign({projectId,register,brId:record.sourceBrId,config,token,self,manager,trace})};}
+         await releaseSharedRoleExecution(lock);lock=null;
+         const manager=await projectGitBranchManager(projectId,config,()=>{if(activeProject?.id!==projectId)throw Error('Project changed during design publication.');});
+         receipt={...receipt,...await reconcileMergedUxDesign({projectId,register,brId:record.sourceBrId,config,token,self,manager,trace})};
+         // Jira completion is independent of creating or merging a pull request.
+         // Only attempt PR creation if the verified current design was published.
+         if(receipt.published&&!receipt.merged&&!receipt.prOpen)try{
+          const artifact=gitDesignArtifact(remote);
+          if(!await manager.publishedDesign(record.sourceBrId,artifact))throw Error('Published design changed before PR creation.');
+          const pr=await manager.publishDesignPR(record.sourceBrId,artifact);
+          receipt={...receipt,...pr,prOpen:!pr.merged,published:true};
+         }catch(error){receipt.prWarning=String(error.message||error).slice(0,300);}
          if(activeProject?.id!==projectId)throw Error('Project changed during design publication.');
          await dashboard?.webview.postMessage({type:'uxDesignPublished',projectId,key,receipt});
-         await notice(receipt.merged?(receipt.jiraCompleted?'Completed: design PR merged and Jira synchronized.':'Design PR merged; Jira sync pending: '+(receipt.jiraSyncWarning||'Refresh to retry.')):('Design published to '+receipt.branch+'; PR #'+receipt.prNumber+' → development. Awaiting merge.'));
+         await notice(receipt.published?(receipt.jiraCompleted?'Completed: design published to '+receipt.branch+'; Jira synchronized.':'Design published to '+receipt.branch+'; Jira sync pending: '+(receipt.jiraSyncWarning||'Refresh to retry.'))+(receipt.prOpen?' PR #'+receipt.prNumber+' awaiting merge (not required).':receipt.prWarning?' PR tracking pending: '+receipt.prWarning:''):'Current design publication could not be verified. Refresh and retry.');
         }finally{await releaseSharedRoleExecution(lock);}
         break;
       }

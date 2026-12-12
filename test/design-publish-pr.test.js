@@ -42,3 +42,14 @@ test('design publication button uses Approve and Publish label',()=>{
  assert.match(html,/id="uxPublishDesign" class="secondary" disabled>Approve and Publish<\/button>/);
  assert.doesNotMatch(html,/id="uxPublishDesign"[^>]*>Publish Design<\/button>/);
 });
+
+test('verified branch publication is independent of PR inventory or merge status',async()=>{
+ const id='BR-057',sha='a'.repeat(40),value={schema:1,brId:id,status:'approved'};let saved=value;
+ const manager=createManager({owner:'org',name:'project',api:async path=>{
+  if(!path)return {full_name:'org/project',permissions:{pull:true}};
+  if(path.startsWith('/git/matching-refs/'))return [{ref:'refs/heads/'+id,object:{type:'commit',sha}}];
+  if(path.startsWith('/contents/'))return {type:'file',path:'design/'+id+'/handoff.json',encoding:'base64',content:Buffer.from(JSON.stringify(saved)).toString('base64')};
+  throw Error('PR access must not be necessary: '+path);
+ }});
+ assert.equal((await manager.publishedDesign(id,value)).published,true);saved={...value,revisionNumber:2};assert.equal(await manager.publishedDesign(id,value),null);
+});

@@ -60,3 +60,9 @@ test('UX Jira sync refuses a BR root or mismatched owner',async()=>{
  const opts={entry:{key:'TC-2',roleId:'ux-designer'},rootKey:'TC-2',phase:'review',projectKey:'TC',accountId:'designer',validate:()=>true,read:async()=>({key:'TC-2',fields:{project:{key:'TC'},status:{name:'Open'},assignee:{accountId:'other'}}})};
  await assert.rejects(uxJira.sync(opts),/Verified UI\/UX task/);await assert.rejects(uxJira.sync({...opts,rootKey:'TC-1'}),/not assigned/);
 });
+
+test('verified published UX task closes without changing assignee or requiring PR merge',async()=>{
+ let status={name:'In Review',statusCategory:{key:'indeterminate'}};let moved=0;
+ const result=await uxJira.sync({entry:{key:'TC-2',roleId:'ux-designer'},rootKey:'TC-1',phase:'published',projectKey:'TC',accountId:'publisher',validate:()=>true,read:async()=>({key:'TC-2',fields:{project:{key:'TC'},status,updated:'revision',assignee:{accountId:'original-designer'}}}),transitions:async()=>[{id:'2',to:'Done',statusCategory:'done'}],move:async()=>{moved++;status={name:'Done',statusCategory:{key:'done'}};}});
+ assert.equal(result.to,'Done');assert.equal(moved,1);
+});

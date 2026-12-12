@@ -91,6 +91,17 @@ function createManager({api,owner,name,check=()=>{}}){
   if(await read(id)!==sha||!saved||JSON.stringify(saved.value)!==JSON.stringify(value))throw Error('Git design publication could not be verified; refresh the BR.');
   return {branch:id,sha,created:true};
  }
+ // Completion evidence is the exact approved artifact on the current BR ref,
+ // not a PR state. A merged PR can prove publication if the source branch was deleted.
+ async function publishedDesign(id,value){
+  if(!BR.test(id)||value?.brId!==id||value.status!=='approved')throw Error('Invalid design publication identity.');
+  if(!repository)await verify();
+  const sha=await read(id);
+  if(!sha){const merged=await mergedDesignPR(id,value);return merged?{...merged,published:true,prOpen:false}:null;}
+  const saved=await readDesign(id,sha);
+  if(!saved||JSON.stringify(saved.value)!==JSON.stringify(value)||await read(id)!==sha)return null;
+  return {branch:id,sha,published:true};
+ }
  async function openDesignPR(id,value){
   if(!BR.test(id)||value?.brId!==id||value.status!=='approved')throw Error('Invalid design PR identity.');
   if(!repository)await verify();
@@ -149,6 +160,6 @@ function createManager({api,owner,name,check=()=>{}}){
   if(!Number.isInteger(pr?.number)||pr.head?.ref!==id||pr.base?.ref!=='development')throw Error('Could not verify design pull request.');
   return {...receipt,prNumber:pr.number,prUrl:String(pr.html_url||''),alreadyIntegrated:false};
  }
- return {verify,read,development,br,readDesign,publishDesign,publishDesignPR,mergedDesignPR,openDesignPR};
+ return {verify,read,development,br,readDesign,publishDesign,publishedDesign,publishDesignPR,mergedDesignPR,openDesignPR};
 }
 module.exports={createManager};
