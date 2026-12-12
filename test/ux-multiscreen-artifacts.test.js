@@ -25,3 +25,11 @@ test('approval reaches authoritative host even if preview artifact messages have
  assert.match(js,/Select Approve and Publish to open the pull request/);
  assert.match(js,/uxReadyForPreview\(\)&&!uxReviewArtifactsReady\(\)/);
 });
+
+test('document design progress retains workflow steps and summary without a bottom progress bar',()=>{
+ const js=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const start=js.indexOf('function renderUxProgress(){'),end=js.indexOf('function renderUxFrameworkAvailability',start);
+ assert.ok(start>=0&&end>start);const render=js.slice(start,end);
+ assert.match(render,/UX_STAGES\.forEach/);assert.match(render,/uxProgressSummary/);
+ assert.doesNotMatch(render,/createElement\(['"]progress['"]\)/);
+});

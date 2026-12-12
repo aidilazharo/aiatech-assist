@@ -3544,7 +3544,7 @@ function renderUxProgress(){
    step.setAttribute('aria-label',name+': '+indicator.textContent);if(running)step.setAttribute('aria-current','step');step.append(circle,label,indicator);root.append(step);
   });
   const summary=$('uxProgressSummary');if(summary)summary.textContent=generated+'/'+rows.length+' generated · '+count+'/'+rows.length+' merged'+(current?' · '+current.brId+' · '+(current.waiting||'Step '+stage+' of 6'):uxDocumentRunning()?' · Preparing document':count&&count===rows.length?' · Review generated designs':' · Ready');
-  const bar=document.createElement('progress');bar.max=Math.max(1,rows.length*6);bar.value=Math.min(bar.max,generated*6+(current&&!finished?Math.max(0,stage-1):0));bar.style.cssText='width:100%;height:6px;grid-column:1/-1;accent-color:var(--vscode-progressBar-background,#1976d2)';bar.setAttribute('aria-label','Document design generation progress');root.append(bar);return;
+  return;
  }
  const waiting=uxDocumentRunning()?uxDocumentState.rows?.find(row=>row.brId===uxDocumentState.current)?.waiting:'';
  const preparing=!waiting&&uxPipelineBusy&&uxPipelineStage===1;
