@@ -34,7 +34,7 @@ async function transport(repo,owner,name,token,check){
  const network=async(...args)=>{check();try{return String((await exec('git',args,{cwd:repo,env,timeout:120000,maxBuffer:4*1024*1024,windowsHide:true})).stdout||'').trim();}catch{throw Error('GitHub fetch/push failed; check access, branch rules or concurrent updates.');}};
  const ref=b=>'refs/heads/'+(b==='development'?b:branch(b));
  async function remote(b){const r=ref(b),out=await network('ls-remote','--heads',url,r);if(!out)return '';const [sha,key,...rest]=out.split(/\s+/);if(!SHA.test(sha)||key!==r||rest.length)throw Error('Unexpected remote ref.');return sha;}
- async function fetch(b){const before=await remote(b);if(!before)return '';const dest='refs/remotes/atgv-stage/'+b;const shallow=await git(repo,'rev-parse','--is-shallow-repository');await network('fetch',...(shallow==='true'?['--unshallow']:[]),'--no-tags','--no-recurse-submodules',url,ref(b)+':'+dest);const actual=await git(repo,'rev-parse',dest);if(actual!==before||await remote(b)!==before)throw Error('Remote branch changed during fetch. Retry.');return before;}
+ async function fetch(b){const before=await remote(b);if(!before)return '';const dest='refs/remotes/atgv-stage/'+b;const shallow=await git(repo,'rev-parse','--is-shallow-repository');await network('fetch',...(shallow==='true'?['--unshallow']:[]),'--no-tags','--no-recurse-submodules',url,'+'+ref(b)+':'+dest);const actual=await git(repo,'rev-parse',dest);if(actual!==before||await remote(b)!==before)throw Error('Remote branch changed during fetch. Retry.');return before;}
  async function push(b,sha,expected){if(!SHA.test(sha)||expected&&!SHA.test(expected))throw Error('Invalid publication SHA.');if(expected)await requireAncestor(git,repo,expected,sha,'BR branch publication');check();await network('push','--force-with-lease='+ref(b)+':'+expected,url,sha+':'+ref(b));if(await remote(b)!==sha)throw Error('Remote branch verification failed.');}
  return {remote,fetch,push,git};
 }
@@ -128,7 +128,7 @@ async function executeStage({root,repo,owner,name,token,scope,stage,api,generate
  await progress('analyze','Pulling and checking out '+id+' at '+remote.slice(0,12));
  await checkout(root,repo,folder,remote,net.git,{branchName:id});
  const prior=await stageReceipt(net.git,folder,remote,scope),previous=prior.stage,verified=!!previous&&!prior.changed&&tested(prior.message,previous,scope);
- if(previous==='initial'&&!verified&&stage==='full')throw Error('Run Initial Development again to establish a minimal TDD receipt before Full Development.');
+ if(previous==='initial'&&!tested(prior.message,'initial',scope)&&stage==='full')throw Error('Run Initial Development again to establish a minimal TDD receipt before Full Development.');
  if(previous==='full'&&!verified&&!prior.changed)throw Error('Legacy untested Full Development receipt cannot be merged or certified. Review the BR branch and rerun tested development from its initial baseline.');
  if(previous==='full'&&stage==='full'&&verified){
   const merged=await pullRequest({api,owner,name,id,sha:remote,net,check});
