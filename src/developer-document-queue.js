@@ -64,6 +64,13 @@ async function execute(queue,{run,check=()=>{},update=async()=>{}}){
    else if(queue.stop||outcome?.status==='stopped'){row.status=row.previousStatus==='Error'?'Error':'Ready';row.error=row.status==='Error'?row.previousError||'Development requires attention.':'Stopped; checkpoint retained.';queue.stop=true;}
    else{row.status='Error';row.error=String(outcome?.error||'Full Development did not verify completion.').slice(0,700);}
   }catch(error){
+   if(error?.code===require('./local-role-execution').BLOCKED){
+    // A single workspace-wide lock blocks the entire queue, not each BR.
+    row.status=row.previousStatus==='Error'?'Error':'Ready';row.error=row.status==='Error'?row.previousError||'Prior work requires attention.':'';
+    delete row.executingUser;delete row.waiting;
+    queue.error=String(error.message||error).slice(0,700);queue.phase='Paused';
+    await update();throw error;
+   }
    if(error?.code===require('./shared-role-execution').BUSY&&typeof error.wait==='function'&&!queue.stop){
     row.status='Ready';row.error='';delete row.executingUser;
     const waiting=async blocker=>{row.waiting='Waiting for '+blocker;queue.phase=row.waiting;await update();};

@@ -258,19 +258,13 @@ async function acquireSharedRoleExecution({projectId,config,token,brId,roleId,se
  if(!identity?.accountId||self?.accountId&&self.accountId!==identity.accountId||!pmJiraAssignment.rosterCandidates(roster.rows,role.name).some(u=>u.accountId===identity.accountId)||!pmJiraAssignment.canAssign(permissions))throw Error('Verified SDLC role membership and Jira Assign Issues permission required.');
  if(activeProject?.id!==projectId)throw Error('Project changed before shared execution.');
  const service=require('../../shared-role-execution');
- await onProgress('Checking shared Confluence execution lock for '+brId+'…');
+ await onProgress((completionOnly||!localOnly?'Checking shared execution lock for ':'Checking local application execution for ')+brId+'…');
  const input={brId,roleId,accountId:identity.accountId,accountName:identity.displayName};
  if(completionOnly)return service.acquire(service.store(config,token,projectKey+'-completion-'+brId),input);
- // Different developers use independent local checkout/output directories.
- // Protect a single local output directory across VS Code processes, not the
- // entire remote project. Never expire an uncertain local writer automatically.
- const lockPath=path.join(aiRoot(),'artifacts','.atgv-local-role-execution.lock');
- await fs.mkdir(path.dirname(lockPath),{recursive:true});
- const runId=crypto.randomUUID();let handle;
- try{handle=await fs.open(lockPath,'wx',0o600);}catch(error){if(error.code==='EEXIST')throw Error('This local application folder has an active or interrupted execution. Stop its original process or use a separate workspace.');throw error;}
- try{await handle.writeFile(runId);}finally{await handle.close();}
- const assertLocal=async()=>{if(await fs.readFile(lockPath,'utf8')!==runId)throw Error('Local output execution lock changed.');};
- const releaseLocal=async()=>{await assertLocal();await fs.unlink(lockPath);};
+ // A local lock protects only this application's shared output directory.
+ // Recover only a verifiably dead same-host process; never time out a live writer.
+ const local=await require('../../local-role-execution').acquire(path.join(aiRoot(),'artifacts','.atgv-local-role-execution.lock'),input,{onRecovered:owner=>report('Recovered interrupted local '+owner.roleId+' execution for '+owner.brId+' (PID '+owner.pid+').')});
+ const {runId,assertHeld:assertLocal,release:releaseLocal}=local;
  if(localOnly)return {...input,runId,assertHeld:assertLocal,release:releaseLocal};
  try{
   const remote=await service.acquire(service.store(config,token,projectKey),input);
