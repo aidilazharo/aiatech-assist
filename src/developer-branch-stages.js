@@ -118,23 +118,25 @@ async function executeStage({root,repo,owner,name,token,scope,stage,api,generate
  await progress('analyze','Pulling and checking out '+id+' at '+remote.slice(0,12));
  await checkout(root,repo,folder,remote,net.git,{branchName:id});
  const previousMessage=await net.git(folder,'log','-1','--format=%B'),previous=stageOf(previousMessage,scope),verified=!!previous&&tested(previousMessage,previous,scope);
+ if(previous==='initial'&&!verified&&stage==='full')throw Error('Run Initial Development again to establish a minimal TDD receipt before Full Development.');
  if(previous==='full'&&!verified)throw Error('Legacy untested Full Development receipt cannot be merged or certified. Review the BR branch and rerun tested development from its initial baseline.');
  if(previous==='full'&&stage==='full'){
   const merged=await pullRequest({api,owner,name,id,sha:remote,net,check});
   return {stage,commit:remote,branch:id,worktree:folder,...merged,testsRun:true,testPolicy:testing.policy(stage),buildPassed:true};
  }
- if(previous===stage){
+ if(previous===stage&&(stage==='pre'||verified)){
   if(stage==='pre')await checkout(root,repo,previewSource('pre',root,repo,id),remote,net.git);
   return {stage,commit:remote,branch:id,worktree:stage==='pre'?previewSource('pre',root,repo,id):folder,testsRun:verified,testPolicy:verified?testing.policy(stage):'skipped',buildPassed:false};
  }
- if(next(previous)!==stage)throw Error('Previous stage or BR revision differs from remote branch. Review existing branch before continuing.');
+ if(next(previous)!==stage&&!(previous==='initial'&&stage==='initial'&&!verified))throw Error('Previous stage or BR revision differs from remote branch. Review existing branch before continuing.');
  if(stage==='pre')await requireAncestor(net.git,repo,development,remote,'Pre-development baseline');
  let reference=await references(root,id);
  if(stage!=='pre'){
   const output=previewSource('pre',root,repo,id);
   // Restore the pre-stage output on a new workstation from its exact commit.
-  const preSha=stage==='initial'?remote:await net.git(folder,'rev-parse',remote+'^');
-  if(stage==='full'&&stageOf(await net.git(folder,'log','-1','--format=%B',preSha),scope)!=='pre')throw Error('Pre-development source receipt is missing.');
+  let preSha=remote;
+  for(let i=0;i<12&&stageOf(await net.git(folder,'log','-1','--format=%B',preSha),scope)!=='pre';i++)preSha=await net.git(folder,'rev-parse',preSha+'^');
+  if(stageOf(await net.git(folder,'log','-1','--format=%B',preSha),scope)!=='pre')throw Error('Pre-development source receipt is missing.');
   await checkout(root,repo,output,preSha,net.git);
   reference=[...reference,...(await pipeline.snapshotSource(output,12)).previews.map(x=>({...x,path:'artifacts/output/'+id+'/application/'+x.path}))];
  }
@@ -143,7 +145,9 @@ async function executeStage({root,repo,owner,name,token,scope,stage,api,generate
  const suite=await testing.prepare({stage,folder,repo,generate:args=>generate({...args,reference}),check,progress,snapshots});
  const source=await pipeline.snapshotSource(folder,30);
  await progress('plan','Analyzing '+id+' · '+testing.summary(stage));
- const raw=await generate({stage,source,reference,worktree:folder,testPhase:suite?'green':'',testEvidence:suite?.red?.map(x=>({passed:x.passed,logs:String(x.logs||'').slice(-3500)})),lockedTests:suite?.written||[]});
+ let written=[],proof,repairFeedback='';
+ for(let attempt=0;attempt<(suite?3:1);attempt++){
+ const raw=await generate({stage,source,reference,worktree:folder,testPhase:suite?'green':'',testEvidence:suite?.red?.map(x=>({passed:x.passed,logs:String(x.logs||'').slice(-3500)})),lockedTests:suite?.locked?.map(x=>({path:x.relative,content:x.content}))||[],repairFeedback});
  check();const manifest=tdd.guardManifest(raw,{kind:'code',allowEmpty:stage!=='pre'});
  const known=new Set(source.files),supplied=new Set(source.previews.filter(x=>!x.content.includes('source preview truncated')).map(x=>x.path));
  for(const file of manifest.files){
@@ -156,10 +160,16 @@ async function executeStage({root,repo,owner,name,token,scope,stage,api,generate
  if((await driver.repository(folder)).sha!==remote)throw Error('BR checkout changed during generation.');
  const currentChanges=(await net.git(folder,'status','--porcelain','--untracked-files=all')).split('\n').filter(Boolean).map(line=>line.slice(3));
  if(currentChanges.some(name=>!suite?.written.includes(name)))throw Error('Unexpected checkout changes before implementation.');
- snapshots.push(...await tdd.snapshotBeforeChanges(folder,manifest.files));
- const written=await pipeline.writeGenerated(folder,manifest.files);
- const proof=suite?await suite.finish():{testsRun:false,testPolicy:'skipped',buildPassed:false};
+ const before=await tdd.snapshotBeforeChanges(folder,manifest.files);snapshots.push(...before);
+ written=await pipeline.writeGenerated(folder,manifest.files);
+ try{proof=suite?await suite.finish():{testsRun:false,testPolicy:'skipped',buildPassed:false};break;}
+ catch(error){check();if(!suite||attempt===2)throw error;await tdd.assertLockedTests(suite.locked);await tdd.restoreChanges(before);snapshots.splice(snapshots.length-before.length,before.length);repairFeedback=String(error.message||error).slice(0,5000);await progress('green','Repairing failed test/build candidate '+(attempt+1)+'/2. Locked tests unchanged.');}
+ }
+ if(!proof)throw Error('Development test gate did not verify.');
  written.push(...(suite?.written||[]));
+ check();if(await net.git(folder,'rev-parse','HEAD')!==remote)throw Error('BR checkout changed during tests.');
+ const remaining=(await net.git(folder,'status','--porcelain','--untracked-files=all')).split('\n').filter(Boolean).map(line=>line.slice(3));
+ if(remaining.some(name=>!written.includes(name)))throw Error('Unexpected source changes during tests or build; no commit made.');
  if(written.length)await net.git(folder,'add','--',...written);
  const staged=(await net.git(folder,'diff','--cached','--name-only','-z')).split('\0').filter(Boolean);
  if(staged.some(x=>!written.includes(x)))throw Error('Unexpected staged files.');
@@ -175,7 +185,7 @@ async function executeStage({root,repo,owner,name,token,scope,stage,api,generate
  if(stage==='pre'){result.worktree=await checkout(root,repo,previewSource('pre',root,repo,id),commit,net.git);}
  if(stage==='full'){await progress('verify','Creating and merging BR pull request; GitHub required checks remain enforced.');result={...result,...await pullRequest({api,owner,name,id,sha:commit,net,check})};}
  return result;
- }catch(error){if(!committed){await net.git(folder,'reset','--mixed',remote).catch(()=>{});await tdd.restoreChanges(snapshots.reverse());}throw error;}
+ }catch(error){if(!committed&&await net.git(folder,'rev-parse','HEAD').catch(()=>null)===remote){await net.git(folder,'reset','--mixed',remote).catch(()=>{});await tdd.restoreChanges(snapshots.reverse());}throw error;}
 }
 async function remoteStage({root,repo,owner,name,token,scope,check,api}){
  const net=await transport(repo,owner,name,token,check),id=branch(scope.brId);

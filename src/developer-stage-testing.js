@@ -52,7 +52,9 @@ async function prepare({stage,folder,repo,generate,check,progress,snapshots}){
  await tdd.assertLockedTests(locked);
  return {written,locked,run,red,async finish(){
   await tdd.assertLockedTests(locked);
-  const green=await run('green');tdd.verifyBaseline(green);
+  const green=await run('green');
+  if(green.some(x=>!x.passed))throw Error('GREEN tests failed: '+green.filter(x=>!x.passed).map(x=>String(x.focusedExecution?.details||x.failureDetails||x.logs||'').slice(-1800)).join('\n').slice(-4500));
+  tdd.verifyBaseline(green);
   if(stage==='full'){
    await update('verify','Running full configured regression suite.');
    tdd.verifyBaseline(await tdd.runTests(folder,repo,update,check,'regression'));

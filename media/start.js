@@ -4852,7 +4852,7 @@ function renderDeveloperBrStages(){
 }
 // Choose the next incomplete phase, including legacy in-progress TDD records.
 function developerNextStage(){
- return branchStageReceipt?.stage==='pre'?'initial':branchStageReceipt?.stage==='initial'||branchStageReceipt?.stage==='full'?'full':'pre';
+ return branchStageReceipt?.stage==='pre'||branchStageReceipt?.stage==='initial'&&!branchStageReceipt.testsRun?'initial':branchStageReceipt?.stage==='initial'||branchStageReceipt?.stage==='full'?'full':'pre';
 }
 function legacyDeveloperNextStage(){
  if(typeof developerBrSavedStage!=='undefined'&&developerBrSavedStage==='full')return 'full';
