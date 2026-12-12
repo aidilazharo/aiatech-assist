@@ -7532,7 +7532,9 @@ async function reconcileMergedUxDesign({projectId,register,brId,config,token,sel
  finally{await releaseSharedRoleExecution(lock);}
  let pr={},prWarning='';
  try{pr=await manager.mergedDesignPR(brId,artifact)||await manager.openDesignPR(brId,artifact)||{};}catch(error){prWarning=String(error.message||error).slice(0,300);}
- return {...receipt,...pr,published:true,designSaved:true,designReviewStatus:'approved',jiraSyncWarning,jiraCompleted:!jiraSyncWarning,prWarning};
+ const result={...receipt,...pr,published:true,designSaved:true,designReviewStatus:'approved',designRevisionNumber:record.revisionNumber,designReviewedAt:record.reviewedAt,jiraSyncWarning,jiraCompleted:!jiraSyncWarning,prWarning};
+ if(result.jiraCompleted&&activeProject?.id===projectId)try{await context.workspaceState.update('ux.publishedRevision.'+projectId+'.'+scope.key,{published:true,jiraCompleted:true,designRevisionNumber:result.designRevisionNumber,designReviewedAt:result.designReviewedAt});}catch(error){report('UI/UX publication receipt cache: '+String(error.message||error));}
+ return result;
 }
 async function developerVerifiedUxApproval(projectId,register,brId,config,token){
  if(!token||activeProject?.id!==projectId)return false;
@@ -10313,6 +10315,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       case 'uxPipelineRead':{
         requireOpened();const key=developerArtifacts.safeKey(msg.key),projectId=activeProject.id;
         const outputRoot=aiRoot();let record=await uxDesignPipeline.read(outputRoot,key);
+        const publicationReceipt=context.workspaceState.get('ux.publishedRevision.'+projectId+'.'+key);
         if(msg.previewOnly===true&&!openingOffline){
          const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
          if(token&&config.get('github.owner')&&config.get('github.repo')){
@@ -10328,7 +10331,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             const value=saved.record;
             // Keep the original local artifact bundle only when it is the exact published revision.
             const same=record.exists&&record.status==='approved'&&record.sourceBrId===brId&&record.revisionNumber===value.revisionNumber&&record.reviewedAt===value.reviewedAt&&JSON.stringify(record.prototype)===JSON.stringify(value.prototype)&&JSON.stringify(record.flow)===JSON.stringify(value.flow)&&JSON.stringify(record.handoff)===JSON.stringify(value.handoff);
-            if(!same){await dashboard?.webview.postMessage({type:'uxPipelineLoaded',projectId,key,value,branchPreviews:saved.previews,outputWarning:'Loaded saved design from '+value.gitBranch+'; no AI generation.'});break;}
+            if(!same){await dashboard?.webview.postMessage({type:'uxPipelineLoaded',projectId,key,value,publicationReceipt,branchPreviews:saved.previews,outputWarning:'Loaded saved design from '+value.gitBranch+'; no AI generation.'});break;}
            }
           }
          }
@@ -10344,7 +10347,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           outputPath=path.relative(outputRoot,await require('../../project-predevelopment-output').savePrototype(outputRoot,record)).replaceAll('\\','/');
         }catch(error){outputWarning='Unable to restore design output: '+String(error.message||error).slice(0,300);report(outputWarning);}
         // Publish the local design immediately; shared handoff recovery must not block preview.
-        if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'uxPipelineLoaded',projectId,key,value:record,outputPath,outputWarning});
+        if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'uxPipelineLoaded',projectId,key,value:record,publicationReceipt,outputPath,outputWarning});
         // Upgrade legacy local approvals or retry a failed upload; never
         // overwrite a newer shared decision just by opening a local record.
         if(record.status==='approved'&&record.sourceBrId&&!openingOffline)try{
@@ -10454,7 +10457,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          }catch(error){warning=String(error.message||error).slice(0,500);}
          const designSaved=localSaved||!!proof.designSaved;
          const status=proof.published&&proof.jiraCompleted?'Completed':designSaved?'In Progress':prior?.revision===item.revision&&prior.status==='Error'?'Error':'Ready';
-         rows.push({key,brId:item.brId,revision:item.revision,status,designSaved,published:!!proof.published,merged:!!proof.merged,prNumber:proof.prNumber,prUrl:proof.prUrl,prOpen:!!proof.prOpen,jiraCompleted:!!proof.jiraCompleted,jiraSyncWarning:warning,prWarning:proof.prWarning,...(designSaved?{designStage:6,designReviewStatus:proof.designReviewStatus||(proof.published?'approved':record?.status||'approved'),referenceUsed:!!record?.referenceUsed,completedBy:status==='Completed'?record?.designer||'':''}:{})});
+         rows.push({key,brId:item.brId,revision:item.revision,status,designSaved,published:!!proof.published,designRevisionNumber:proof.designRevisionNumber,designReviewedAt:proof.designReviewedAt,merged:!!proof.merged,prNumber:proof.prNumber,prUrl:proof.prUrl,prOpen:!!proof.prOpen,jiraCompleted:!!proof.jiraCompleted,jiraSyncWarning:warning,prWarning:proof.prWarning,...(designSaved?{designStage:6,designReviewStatus:proof.designReviewStatus||(proof.published?'approved':record?.status||'approved'),referenceUsed:!!record?.referenceUsed,completedBy:status==='Completed'?record?.designer||'':''}:{})});
         }
         if(activeProject?.id===projectId)await dashboard?.webview.postMessage({type:'uxDocumentStatuses',projectId,requestId:msg.requestId,rows,queue:live?{document:live.document,framework:live.framework,rows:live.rows,current:live.current,running:true,phase:live.phase,error:live.error}:saved?{...saved,running:false,current:'',phase:saved.running?'Stopped':saved.phase,rows:(saved.rows||[]).map(r=>r.status==='In Progress'?{...r,status:'Ready',error:'Interrupted; select the document to resume.'}:r)}:null});
         break;
