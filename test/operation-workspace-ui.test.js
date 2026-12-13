@@ -313,3 +313,21 @@ test('Operation queue backs off failed BRs without blocking remaining work',()=>
  assert.equal(engine.queueDecision({...row,blocked:true},old,head,3000),'Blocked / review');
  assert.equal(engine.retryDelay(1),15000);assert.equal(engine.retryDelay(100),300000);
 });
+
+test('Latest source BR snapshot rejects changed and deleted refs',()=>{
+ const sha='a'.repeat(40),row={ticket:'TC-100',branchName:'BR-0001',sourceSha:sha};
+ assert.equal(engine.assertSourceHead(row,sha),sha);
+ assert.throws(()=>engine.assertSourceHead(row,'b'.repeat(40)),/changed since scan/);
+ assert.throws(()=>engine.assertSourceHead(row,''),/changed since scan/);
+ assert.equal(engine.assertSourceHead({...row,sourceSha:''},''),'');
+});
+test('Fetch existing source BR by exact remote name and verify head before and after fetch',async()=>{
+ const sha='a'.repeat(40),row={ticket:'TC-100',branchName:'BR-0001',sourceSha:sha},calls=[];
+ const client={gh:async p=>{calls.push(p);return {object:{sha}};}};
+ const git=async(cwd,args,auth)=>{calls.push(args);return args[0]==='rev-parse'?sha+'\n':'';};
+ assert.equal(await engine.fetchLatestBr({git,work:'/work',url:'https://github.com/example/source.git',row,client,expected:sha}),sha);
+ assert.ok(calls.some(x=>Array.isArray(x)&&x.includes('+refs/heads/BR-0001:refs/remotes/origin/BR-0001')));
+ assert.equal(calls.filter(x=>x==='/git/ref/heads/BR-0001').length,2);
+ let checks=0;
+ await assert.rejects(()=>engine.fetchLatestBr({git,work:'/work',url:'https://github.com/example/source.git',row,client:{gh:async()=>({object:{sha:++checks===1?sha:'b'.repeat(40)}})},expected:sha}),/advanced during fetch/);
+});

@@ -283,10 +283,26 @@ async function matchingPr(client,v,row){
  const open=matches.filter(p=>p.state==='open');if(open.length>1)throw Error('Multiple open PRs for '+row.ticket+'; reconcile manually.');
  return open[0]||matches.sort((a,b)=>b.number-a.number)[0]||null;
 }
-async function remoteBranch(client,k){try{return (await client.gh('/git/ref/heads/'+branch(k))).object?.sha||'';}catch(e){if(e.message==='HTTP 404')return '';throw e;}}
+async function remoteBranch(client,k){
+ try{const sha=(await client.gh('/git/ref/heads/'+branch(k))).object?.sha;if(!SHA.test(sha||''))throw Error('Invalid remote BR commit SHA.');return sha;}
+ catch(e){if(e.message==='HTTP 404')return '';throw e;}
+}
+function assertSourceHead(row,head){
+ if(head&&!SHA.test(head))throw Error('Invalid remote source commit.');
+ if(String(row.sourceSha||'')!==head)throw Error('Source BR '+branch(row)+' changed since scan; refresh and retry with the latest remote code.');
+ return head;
+}
+async function fetchLatestBr({git,work,url,row,client,expected,auth=true,ref='refs/remotes/origin/'+branch(row)}){
+ const before=await remoteBranch(client,row);assertSourceHead({...row,sourceSha:expected},before);
+ if(!before)throw Error('Source BR no longer exists: '+branch(row));
+ await git(work,['fetch','--no-tags','--no-recurse-submodules',url,'+refs/heads/'+branch(row)+':'+ref],auth);
+ const fetched=(await git(work,['rev-parse',ref])).trim();
+ if(fetched!==before||await remoteBranch(client,row)!==before)throw Error('Source BR advanced during fetch; rescan and retry.');
+ return fetched;
+}
 function verifiedPr(pr,record){return !!pr&&SHA.test(record.commit||'')&&record.test==='PASS'&&pr.head?.sha===record.commit;}
 function requirementHash(row){return hash(JSON.stringify([row.epic,row.ticket,row.summary,row.description,row.related||[],row.developerKeys||[]]));}
-function publicRow(row,prior){return {epic:row.epic,ticket:row.ticket,account:prior.account||'',branch:branch(row),status:prior.status||'Queued',commit:prior.commit||'',base:prior.base||'',pr:prior.pr||null,test:prior.test||'',testScript:prior.testScript||'',requirementHash:prior.requirementHash||'',jiraStatus:row.jiraStatus,sourceBranch:row.sourceBranch||'',destinationBranch:prior.destinationBranch||'',relatedCount:row.related?.length||0,developerCount:row.developerKeys?.length||0,destinationStatus:'Not published',checkpoint:prior.checkpoint||'',retryAt:prior.retryAt||0,retryCount:prior.retryCount||0,retryRequirement:prior.retryRequirement||'',retryHead:prior.retryHead||'',reviewDeferred:!!prior.reviewDeferred,blocker:prior.blocker||'',updated:now()};}
+function publicRow(row,prior){return {epic:row.epic,ticket:row.ticket,account:prior.account||'',branch:branch(row),status:prior.status||'Queued',commit:prior.commit||'',base:prior.base||'',pr:prior.pr||null,test:prior.test||'',testScript:prior.testScript||'',requirementHash:prior.requirementHash||'',jiraStatus:row.jiraStatus,sourceBranch:row.sourceBranch||'',sourceRemoteSha:row.sourceSha||'',sourceCheckedAt:'',destinationBranch:prior.destinationBranch||'',relatedCount:row.related?.length||0,developerCount:row.developerKeys?.length||0,destinationStatus:'Not published',checkpoint:prior.checkpoint||'',retryAt:prior.retryAt||0,retryCount:prior.retryCount||0,retryRequirement:prior.retryRequirement||'',retryHead:prior.retryHead||'',reviewDeferred:!!prior.reviewDeferred,blocker:prior.blocker||'',updated:now()};}
 async function publish(client,v,c,row,record){
  const pr=await matchingPr(client,v,row);
  if(pr)return pr;
@@ -338,12 +354,11 @@ async function implement({client,v,c,row,record,save,signal,log,approve,checkPro
   await git(temp,['clone','--no-recurse-submodules','--reference-if-able',source,'--dissociate','--single-branch','--branch','development','--',url,work],true);
   const base=(await git(work,['rev-parse','HEAD'])).trim();
   if(!SHA.test(base))throw Error('Invalid base SHA.');
-  const expected=await remoteBranch(client,row);
+  const expected=assertSourceHead(row,await remoteBranch(client,row));
   if(expected){
    if(!SHA.test(expected))throw Error('Existing source BR head is invalid.');
-   const ref='refs/remotes/origin/'+branch(row);
-   await git(work,['fetch','--no-tags','--no-recurse-submodules',url,'refs/heads/'+branch(row)+':'+ref],true);
-   if((await git(work,['rev-parse',ref])).trim()!==expected)throw Error('BR head changed during pull.');
+   await fetchLatestBr({git,work,url,row,client,expected});
+   log(row.ticket+': verified latest source BR '+branch(row)+' @ '+expected.slice(0,12));
    await git(work,['checkout','-b',branch(row),expected]);
    // Reconcile with development by a normal merge; conflicts stop without changing the user's checkout.
    await git(work,['-c','user.name='+c.REPO_GIT_AUTHOR_NAME,'-c','user.email='+c.REPO_GIT_AUTHOR_EMAIL,'-c','commit.gpgsign=false','merge','--no-edit',base]);
@@ -357,6 +372,8 @@ async function implement({client,v,c,row,record,save,signal,log,approve,checkPro
    await git(work,['merge-base',base,actual]);
    await git(work,['-c','user.name='+c.REPO_GIT_AUTHOR_NAME,'-c','user.email='+c.REPO_GIT_AUTHOR_EMAIL,'-c','commit.gpgsign=false','merge','--no-edit','-m','Synchronize source BR '+row.sourceBranch,actual]);
   }
+  await revalidate(row);
+  if((await client.gh('/branches/development')).commit?.sha!==base)throw Error('Source development advanced during checkout; rescan.');
   const related=row.projectScope?await jiraEvidence(client,row):[];
   const acceptance=JSON.stringify({key:row.ticket,summary:row.summary,description:row.description,developerTickets:row.developerKeys||[row.ticket],relatedJira:related});
   if(acceptance.length>1000000)throw Error('BR source exceeds safe evidence-file budget; do not discard acceptance criteria.');
@@ -365,6 +382,7 @@ async function implement({client,v,c,row,record,save,signal,log,approve,checkPro
   log(row.ticket+': '+references.length+' selected context file(s) included (bounded text only).');
   const identity=checkpointIdentity(row,base,expected,acceptance,references,c);
   const saved=checkpoint.get(row.ticket);
+  if(saved.identity&&saved.identity!==identity)log(row.ticket+': previous checkpoint is stale; reassessing latest source and requirements.');
   let files;
   if(saved.identity===identity&&Array.isArray(saved.files)&&saved.files.length&&!saved.repairRequired){
    files=manifest(JSON.stringify({files:saved.files}),row.ticket,credentials);
@@ -439,12 +457,12 @@ async function implement({client,v,c,row,record,save,signal,log,approve,checkPro
   await git(publisher,['push','--force-with-lease=refs/heads/'+branch(row)+':'+expected,url,commit+':refs/heads/'+branch(row)],true);
   if(await remoteBranch(client,row)!==commit)throw Error('Remote commit verification failed.');
   checkpoint.put({ticket:row.ticket,identity,phase:'Published',files:[]});
-  return save({...record,status:'Source developed',checkpoint:'Source published',retryAt:0,retryCount:0,reviewDeferred:false});
+  return save({...record,status:'Source developed',sourceRemoteSha:commit,sourceCheckedAt:now(),checkpoint:'Source published',retryAt:0,retryCount:0,reviewDeferred:false});
  }finally{await fs.rm(temp,{recursive:true,force:true}).catch(()=>{});}
 }
 async function wait(ms,signal){stop(signal);await new Promise((resolve,reject)=>{const done=()=>{signal?.removeEventListener('abort',abort);resolve();};const t=setTimeout(done,ms);const abort=()=>{clearTimeout(t);signal?.removeEventListener('abort',abort);reject(Error('Stopped by user.'));};signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();});}
 function csv(rows){
- const cols=['epic','ticket','account','branch','status','pr','commit','test','testScript','jiraStatus','destinationBranch','destinationStatus','checkpoint','retryCount','retryAt','updated'];
+ const cols=['epic','ticket','account','branch','status','pr','commit','test','testScript','jiraStatus','sourceRemoteSha','sourceCheckedAt','destinationBranch','destinationStatus','checkpoint','retryCount','retryAt','updated'];
  const cell=v=>{let x=String(v??'');if(/^[\s]*[=+\-@]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';};
  return cols.join(',')+'\n'+rows.map(r=>cols.map(k=>cell(r[k])).join(',')).join('\n')+'\n';
 }
@@ -547,8 +565,8 @@ async function transferBranch({client,sourceClient,v,source,c,row,receipt,prior,
   await git(temp,['clone','--no-recurse-submodules','--reference-if-able',selected,'--dissociate','--single-branch','--branch','development','--',url,work],c.REPO_GITHUB_PAT);
   if((await git(work,['rev-parse','HEAD'])).trim()!==base)throw Error('Destination development advanced; retry.');
   const srcRef='refs/remotes/atgv-source/br';
-  await git(work,['fetch','--no-tags','--no-recurse-submodules',sourceUrl,'refs/heads/'+sourceName+':'+srcRef],source.REPO_GITHUB_PAT);
-  if((await git(work,['rev-parse',srcRef])).trim()!==sourceSha)throw Error('Source BR changed during fetch.');
+  await fetchLatestBr({git,work,url:sourceUrl,row,client:sourceClient,expected:sourceSha,auth:source.REPO_GITHUB_PAT,ref:srcRef});
+  log(sourceName+': fetched verified latest source commit '+sourceSha.slice(0,12)+' before file copy.');
   const ancestor=async(a,b)=>{try{await git(work,['merge-base','--is-ancestor',a,b]);return true;}catch(error){stop(signal);return false;}};
   const author=['-c','user.name='+c.REPO_GIT_AUTHOR_NAME,'-c','user.email='+c.REPO_GIT_AUTHOR_EMAIL,'-c','commit.gpgsign=false'];
   if(expected){
@@ -615,11 +633,13 @@ async function run({root,config,mode,signal,onRows=()=>{},log=()=>{},approve=asy
    if(!await settings.checks(c,'github',r=>log('destination '+r.name+': '+r.result)))throw Error('Destination GitHub access failed.');
    const client=api(c,dest,signal),ds=store(db,hash(scope+'|destination|'+dest.repo.toLowerCase()));
    await assertRetention(client);
+   await syncProject();
    const items=await scan();let completed=0,blocked=0;
    for(const row of items){
-    stop(signal);checkProject();const receipt=state.get(row.ticket),head=await remoteBranch(sourceClient,row);
-    if(row.blocked||!sourceReceipt(row,receipt,head)){blocked++;log(branch(row)+': skipped; no current tested source receipt or Jira blocked.');continue;}
-    const save=x=>{const saved=ds.put(x);state.put({...receipt,destinationStatus:saved.status,destinationRepo:dest.repo,destinationBranch:saved.branch||'',destinationPr:saved.pr||null});onRows(state.all());return saved;};
+    stop(signal);checkProject();const receipt=state.get(row.ticket);let head;
+    try{head=assertSourceHead(row,await remoteBranch(sourceClient,row));}catch(err){stop(signal);blocked++;log(branch(row)+': '+err.message);continue;}
+    if(row.blocked||!sourceReceipt(row,receipt,head)){blocked++;state.put({...publicRow(row,receipt),sourceRemoteSha:head,sourceCheckedAt:now(),status:row.blocked?'Blocked / review':'Ready',destinationStatus:'Source requires verification',blocker:row.blocker||'Latest source BR must be verified before destination copy.'});onRows(state.all());log(branch(row)+': skipped; latest remote source commit has no matching test receipt or Jira blocked.');continue;}
+    const save=x=>{const saved=ds.put(x);state.put({...receipt,sourceRemoteSha:head,sourceCheckedAt:now(),destinationStatus:saved.status,destinationRepo:dest.repo,destinationBranch:saved.branch||'',destinationPr:saved.pr||null});onRows(state.all());return saved;};
     try{await transferBranch({client,sourceClient,v:dest,source,c,row,receipt,prior:ds.get(row.ticket),save,signal,log,approve,checkProject,destinationRoot,revalidate});completed++;await onMerged();}
     catch(err){if(signal?.aborted)throw err;blocked++;const prior=ds.get(row.ticket);save({...prior,ticket:row.ticket,status:prior.status==='PR Open'?'PR Open':'Destination error'});log(branch(row)+': '+err.message);}
    }
@@ -637,7 +657,9 @@ async function run({root,config,mode,signal,onRows=()=>{},log=()=>{},approve=asy
    for(const row of items){
     const old=state.get(row.ticket),value=publicRow(row,old);
     try{
-     const head=await remoteBranch(sourceClient,row);
+     const head=assertSourceHead(row,await remoteBranch(sourceClient,row));
+     value.sourceRemoteSha=head;value.sourceCheckedAt=now();
+     if(old.commit&&old.commit!==head)log(branch(row)+': remote changed from '+old.commit.slice(0,12)+' to '+(head?head.slice(0,12):'(not present)')+'; reverify.');
      value.status=queueDecision(row,old,head);
      if(value.status!=='Source developed'&&!row.projectScope&&!v.ready.includes(row.jiraStatus))value.status='Blocked / review';
      if(value.status==='Source developed'){
@@ -674,4 +696,4 @@ async function run({root,config,mode,signal,onRows=()=>{},log=()=>{},approve=asy
 
  }finally{release();db.close();}
 }
-module.exports={run,validate,safePath,manifest,inventory,verifiedPr,publicRow,openDb,lease,csv,sourceFolder,repositoryFolder,githubOrigin,implementationCommitMessage,pullSelected,contextFiles,mergeVerified,sourceBranches,projectInventory,jiraEvidence,sourceReceipt,assertRetention,transferPath,trackedBlobs,transferPlan,brIdentity,resolveBrBranch,resolveSourceRow,checkpointIdentity,retryDelay,queueDecision};
+module.exports={run,validate,safePath,manifest,inventory,verifiedPr,publicRow,openDb,lease,csv,sourceFolder,repositoryFolder,githubOrigin,implementationCommitMessage,pullSelected,contextFiles,mergeVerified,sourceBranches,projectInventory,jiraEvidence,sourceReceipt,assertRetention,transferPath,trackedBlobs,transferPlan,brIdentity,resolveBrBranch,resolveSourceRow,checkpointIdentity,retryDelay,queueDecision,assertSourceHead,fetchLatestBr};
