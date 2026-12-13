@@ -8,6 +8,7 @@ const {promisify}=require('node:util');
 const gitExec=promisify(execFile);
 const repoSync=require('./repo-sync-pr');
 const branchBatch=require('./repo-sync-branch-batch');
+const brDevelopment=require('./repo-sync-br-development');
 const repoCredentials=require('./repo-sync-credentials');
 const releasePublisher=require('./repo-sync-release-publisher');
 const {createQueue}=require('./repo-sync-release-queue');
@@ -200,7 +201,7 @@ function buttons(){
  }
  get('openPr').disabled=busy||!createdPr;get('openPr').hidden=!createdPr;
  get('checkReleaseSync').disabled=busy;
- if(profile==='project'){get('batchStart').disabled=busy||!folder;get('batchStop').disabled=!batchRunning;}
+ if(profile==='project'){get('batchStart').disabled=busy||!folder;get('batchStop').disabled=!batchRunning;get('brDevelopStart').disabled=busy||!folder;get('brDevelopStop').disabled=!batchRunning;}
  get('repoSyncForm').setAttribute('aria-busy',String(busy));
 }
 function consumeUrl(id){
@@ -291,6 +292,8 @@ if(profile==='project'){
  get('batchStop').addEventListener('click',()=>{get('batchStop').disabled=true;send({command:'stopBranchBatch'});});
  get('batchOpenLogs').addEventListener('click',()=>send({command:'openBranchBatchLogs'}));
  get('batchRefreshLogs').addEventListener('click',()=>send({command:'getBranchBatchHistory'}));
+ get('brDevelopStart').addEventListener('click',()=>{if(busy||!folder)return;const selection=get('brDevelopSelection').value.trim().toUpperCase();if(!/^(ALL|BR-[0-9]{1,6})$/.test(selection)){show('Enter a published BR number or ALL.','error');return;}busy=true;batchRunning=true;invalidateReview();buttons();get('brDevelopStatus').textContent='Loading published requirements and live Jira items…';get('brDevelopLog').textContent='';send({command:'developProjectBR',selection,sourceUrl:consumeUrl('sourceUrl'),destinationUrl:consumeUrl('destinationRepo')});});
+ get('brDevelopStop').addEventListener('click',()=>send({command:'stopBranchBatch'}));
 }
 get('redoReview').addEventListener('click',()=>get('repoSyncForm').requestSubmit());
 get('openPr').addEventListener('click',()=>{if(createdPr)send({command:'openCreatedPr'});});
@@ -320,6 +323,8 @@ window.addEventListener('message',e=>{
   buttons();show(data.message||'Previously selected folder is unavailable. Choose another folder.','error');
  }
  if(data.type==='repoSyncProgress')show(data.message||'Synchronising…');
+ if(data.type==='brDevelopProgress'&&profile==='project'){get('brDevelopStatus').textContent=String(data.message||'');get('brDevelopLog').textContent=String(data.log||'');get('brDevelopLog').scrollTop=get('brDevelopLog').scrollHeight;}
+ if(data.type==='brDevelopFinished'&&profile==='project'){batchRunning=false;busy=false;buttons();get('brDevelopStatus').textContent=String(data.message||'');show(data.message,data.success?'success':'error');}
  if(data.type==='branchBatchProgress'&&profile==='project'){get('batchProgress').textContent=data.message;show(data.message);}
  if(data.type==='branchBatchHistory'&&profile==='project'){
   const rows=get('batchRows');rows.replaceChildren();
@@ -394,11 +399,11 @@ initProfile('extension');initProfile('library');initProfile('project');
  const form=html.match(/<form id="repoSyncForm">[\s\S]*?<\/form>/)?.[0];
  if(!form)throw Error('Workspace sync form is unavailable.');
  const library=form.replace(/\b(id|for)="([^"]+)"/g,(_match,attr,id)=>attr+'="library-'+id+'"');
- const project=form.replace(/\b(id|for)="([^"]+)"/g,(_match,attr,id)=>attr+'="project-'+id+'"').replace('id="project-releaseQueueCard"','id="project-releaseQueueCard" hidden').replace('</div></form>','<section class="card full"><h2>Transfer all branches (exclude main)</h2><p class="muted">Copies each complete eligible tracked tree into its own destination branch with a new destination-native commit. Source remains read-only; main is never pushed. Protected files remain untouched. No merge, install or project test.</p><label><input type="checkbox" id="project-batchCopilot"> Confirm Copilot contributed to code on all transferred branches</label><div class="actions"><button id="project-batchStart" type="button">Transfer All Branches / Resume</button><button id="project-batchStop" type="button" class="secondary" disabled>Stop</button></div><div id="project-batchProgress" class="status" role="status" aria-live="polite">Not started.</div><h3>Branch transfer results</h3><p id="project-batchLogContext" class="muted"></p><div style="overflow:auto;max-height:420px"><table style="width:100%;border-collapse:collapse;text-align:left;overflow-wrap:anywhere"><thead><tr><th>Branch</th><th>Status</th><th>Stage</th><th>Failure reason</th></tr></thead><tbody id="project-batchRows"></tbody></table></div><h3>Transfer logs</h3><div class="actions"><button id="project-batchOpenLogs" type="button" class="secondary">Open Logs</button><button id="project-batchRefreshLogs" type="button" class="secondary">Refresh Logs</button></div><pre id="project-batchLog" class="status" style="max-height:340px;overflow:auto">No transfer logs yet.</pre></section></div></form>');
+ const project=form.replace(/\b(id|for)="([^"]+)"/g,(_match,attr,id)=>attr+'="project-'+id+'"').replace('id="project-releaseQueueCard"','id="project-releaseQueueCard" hidden').replace('</div></form>','<section class="card full"><h2>Transfer all branches (exclude main)</h2><p class="muted">Copies each complete eligible tracked tree into its own destination branch with a new destination-native commit. Source remains read-only; main is never pushed. Protected files remain untouched. No merge, install or project test.</p><label><input type="checkbox" id="project-batchCopilot"> Confirm Copilot contributed to code on all transferred branches</label><div class="actions"><button id="project-batchStart" type="button">Transfer All Branches / Resume</button><button id="project-batchStop" type="button" class="secondary" disabled>Stop</button></div><div id="project-batchProgress" class="status" role="status" aria-live="polite">Not started.</div><h3>Branch transfer results</h3><p id="project-batchLogContext" class="muted"></p><div style="overflow:auto;max-height:420px"><table style="width:100%;border-collapse:collapse;text-align:left;overflow-wrap:anywhere"><thead><tr><th>Branch</th><th>Status</th><th>Stage</th><th>Failure reason</th></tr></thead><tbody id="project-batchRows"></tbody></table></div><h3>Transfer logs</h3><div class="actions"><button id="project-batchOpenLogs" type="button" class="secondary">Open Logs</button><button id="project-batchRefreshLogs" type="button" class="secondary">Refresh Logs</button></div><pre id="project-batchLog" class="status" style="max-height:340px;overflow:auto">No transfer logs yet.</pre></section><section class="card full"><h2>Study BR &amp; Jira / Develop Destination</h2><p class="muted">Study the active project's approved BR, live mapped Jira items and existing source/destination code. Update only the destination BR branch, commit and create or reuse a PR into development. No automatic merge, project tests, dependency installation or source writes.</p><label for="project-brDevelopSelection">Published BR number or ALL</label><input id="project-brDevelopSelection" type="text" placeholder="BR-001 or ALL" maxlength="16"><div class="actions"><button id="project-brDevelopStart" type="button">Study BR &amp; Jira / Develop &amp; Create PR</button><button id="project-brDevelopStop" type="button" class="secondary" disabled>Stop</button></div><div id="project-brDevelopStatus" role="status" class="status" aria-live="polite">Not started.</div><pre id="project-brDevelopLog" class="status" style="max-height:420px;overflow:auto;white-space:pre-wrap"></pre></section></div></form>');
  const profiles=html.replace(form,'<section class="sync-profile"><h2>ATGV Extension</h2>'+form+'</section><section class="sync-profile"><h2>SDLC Library</h2>'+library+'</section><section class="sync-profile"><h2>Project Repository</h2>'+project+'</section>');
  return profiles.replaceAll('__CSP__',escapeHtml(csp).replaceAll('&#39;',"'")).replaceAll('__NONCE__',escapeHtml(nonce)).replaceAll('__VERSION__',escapeHtml(version));
 }
-function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null,workspaceRoot='',sharedCredential=async()=>'',describePr=async()=>'',planSync=async()=>null,testConnection=repoCredentials.verifyConnection,onWorkflowEvent=async()=>null}={}){
+function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null,workspaceRoot='',sharedCredential=async()=>'',describePr=async()=>'',planSync=async()=>null,loadProjectRequirements=async()=>{throw Error('Open an ATGV project and connect Jira first.');},developProjectCode=async()=>{throw Error('AI development is unavailable.');},testConnection=repoCredentials.verifyConnection,onWorkflowEvent=async()=>null}={}){
  if(panel){panel.reveal();return panel;}
  const current=vscode.window.createWebviewPanel('atgvAssist.workspace','ATGV: Workspace',vscode.ViewColumn.One,{enableScripts:true,retainContextWhenHidden:true});
  panel=current;
@@ -569,6 +574,40 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
    return;
   }
   if(message.command==='stopBranchBatch'){if(profile==='project')batchController?.abort();return;}
+  if(message.command==='developProjectBR'){
+   if(profile!=='project')return;
+   if(busy){await post({type:'brDevelopFinished',success:false,message:'Another repository operation is running.'});return;}
+   busy=true;pendingReview=null;batchController=new AbortController();
+   let source,destination,sourcePat='',destPat='',historyKey='',lines=[];
+   const progress=async message=>{
+    const safe=branchBatch.redact(message,[sourcePat,destPat,source?.token,destination?.token]);
+    lines.push(new Date().toISOString()+' '+safe);while(lines.length>1000||lines.join('\n').length>1024*1024)lines.shift();
+    if(historyKey)await preferences?.update?.(historyKey,lines.slice());
+    onLog('Project BR development: '+safe);
+    await post({type:'brDevelopProgress',message:safe,log:lines.join('\n')});
+   };
+   try{
+    if(!selectedFolder||!await eligibleFolder(selectedFolder))throw Error('Select a valid external Workspace folder.');
+    const selection=String(message.selection||'').toUpperCase();
+    if(!/^(ALL|BR-\d{1,6})$/.test(selection))throw Error('Enter a published BR number or ALL.');
+    source=repoCredentials.parseCredentialUrl(message.sourceUrl);destination=repoCredentials.parseCredentialUrl(message.destinationUrl);
+    if(source.name.toLowerCase()===destination.name.toLowerCase())throw Error('Source and destination must differ.');
+    let distribution=false;try{releasePublisher.pairFor(source,destination);distribution=true;}catch{}
+    if(distribution)throw Error('Use the official distribution profiles for this repository pair.');
+    if(!preferences?.update)throw Error('Persistent Workspace storage is required.');
+    const confirmed=await vscode.window.showWarningMessage('Study '+selection+' from the active ATGV project and send eligible requirements and code to the configured AI? Commit reviewed-by-PR changes to '+destination.name+' BR branches only. No tests, source writes or automatic merge.',{modal:true},'Develop & Create PR');
+    if(confirmed!=='Develop & Create PR')throw Error('Cancelled. No changes made.');
+    sourcePat=(await verifiedPat('Source',source)).token;destPat=(await verifiedPat('Destination',destination)).token;
+    await rememberRepo('Source',source);await rememberRepo('Destination',destination);
+    historyKey=batchHistoryKey(source,destination)+'.brDevelopment.logs';lines=[...(preferences.get(historyKey,[])||[])];
+    const project=await loadProjectRequirements({selection,source:source.name,destination:destination.name,signal:batchController.signal});
+    await progress('Loaded '+project.ids.length+' published BRs in '+project.projectKey+'.');
+    const result=await brDevelopment.run({source,destination,sourcePat,destPat,folder:selectedFolder,ids:project.ids,readRequirement:project.read,generate:developProjectCode,signal:batchController.signal,progress});
+    await progress(result.message);await post({type:'brDevelopFinished',success:!result.failed&&!result.stopped,message:result.message});
+   }catch(error){const reason=branchBatch.redact(error,[sourcePat,destPat,source?.token,destination?.token]);try{await progress('ERROR: '+reason);}catch{}await post({type:'brDevelopFinished',success:false,message:reason});}
+   finally{batchController=null;busy=false;}
+   return;
+  }
   if(message.command==='transferBranchBatch'){
    if(profile!=='project')return;
    if(busy){await post({type:'branchBatchFinished',success:false,message:'A repository operation is already running.'});return;}
