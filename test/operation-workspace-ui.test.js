@@ -277,3 +277,19 @@ test('Operation copies BR file deltas across unrelated repository histories',()=
  const tree='100644 blob '+a+'\tsrc/a.js\0'+'120000 blob '+b+'\tlink\0'+'100644 blob '+c+'\t.env\0';
  assert.deepEqual([...engine.trackedBlobs(tree).keys()],['src/a.js']);
 });
+
+test('Equivalent BR names reuse the existing branch without matching other numbers',()=>{
+ const sha='a'.repeat(40),refs=new Map([['BR-0001',sha],['BR-010',sha],['BR-100',sha],['BR-001-fix',sha]]);
+ assert.deepEqual(engine.resolveBrBranch(refs,'BR-001','TC-100','BR-001'),{name:'BR-0001',existing:true});
+ assert.deepEqual(engine.resolveBrBranch(new Map([['br/1',sha]]),'BR-001','TC-100'),{name:'br/1',existing:true});
+ assert.deepEqual(engine.resolveBrBranch(new Map([['BR/TC-100',sha]]),'BR-001','TC-100'),{name:'BR/TC-100',existing:true});
+ assert.deepEqual(engine.resolveBrBranch(refs,'BR-002','TC-102'),{name:'BR-002',existing:false});
+ assert.throws(()=>engine.resolveBrBranch(new Map([...refs,['BR-001',sha]]),'BR-001','TC-100'),/Multiple equivalent/);
+ assert.equal(engine.brIdentity('BR-001-fix'),'');
+});
+test('Legacy inventory and destination mappings can reuse different spellings independently',()=>{
+ const sha='a'.repeat(40),src=engine.resolveSourceRow({ticket:'TC-100',branchName:'BR-001'},new Map([['BR_0001',sha]]));
+ assert.equal(src.branchName,'BR_0001');assert.equal(src.sourceSha,sha);
+ const dest=engine.resolveBrBranch(new Map([['BR-001',sha]]),src.branchName,src.ticket);
+ assert.equal(dest.name,'BR-001');assert.equal(dest.existing,true);
+});
