@@ -3,14 +3,17 @@ const fs=require('node:fs/promises'),path=require('node:path');
 const tdd=require('./developer-tdd'),pipeline=require('./developer-br-pipeline'),driver=require('./developer-git'),focused=require('./developer-focused-test');
 const policy=stage=>({pre:'skipped',initial:'minimal-tdd-passed',full:'full-tdd-passed'})[stage];
 const summary=stage=>({pre:'No tests',initial:'Minimal TDD / smoke tests',full:'Full TDD / regression / build'})[stage];
-async function prepare({stage,folder,repo,generate,check,progress,snapshots}){
+async function prepare({stage,folder,repo,generate,check,progress,snapshots,checkpoint=null}){
  if(stage==='pre')return null;
  const update=async(phase,message)=>{check();await progress(phase,message);};
  const discovery=await tdd.discoverTestConfiguration(folder,repo,{onProgress:m=>update('red',m)});
  if(stage==='full')tdd.verifyBaseline(await tdd.runTests(folder,repo,update,check,'baseline'));
  await update('red',summary(stage)+': generate executable behavioral tests before implementation.');
  const source=await pipeline.snapshotSource(folder,30);
- const raw=await generate({stage,source,reference:[],worktree:folder,testPhase:'red',discovery});
+ const key=require('./developer-stage-recovery').digest(JSON.stringify({source,discovery}));
+ const cached=checkpoint?.state.red?.key===key?checkpoint.state.red.raw:null;
+ if(cached)await update('red','Resuming saved RED tests; executing again to verify the current test runner.');
+ const raw=cached||await generate({stage,source,reference:[],worktree:folder,testPhase:'red',discovery});
  const manifest=tdd.guardManifest(raw,{kind:'test'});
  if(!manifest.files.length||manifest.files.length>(stage==='initial'?3:20))throw Error('Invalid number of stage test files.');
  if(tdd.allowedDiscoveredPaths(manifest.files,discovery).length)throw Error('Generated tests do not match approved runner discovery.');
@@ -22,6 +25,7 @@ async function prepare({stage,folder,repo,generate,check,progress,snapshots}){
   await require('./ux-ticket-designs').checkPath(folder,target);
   if(await fs.lstat(target).then(()=>true,e=>e.code==='ENOENT'?false:Promise.reject(e)))throw Error('Existing tests are immutable: '+file.path);
  }
+ await checkpoint?.save({red:{key,raw:JSON.stringify(manifest)},phase:'red-generated'});
  const before=await tdd.snapshotBeforeChanges(folder,manifest.files);snapshots.push(...before);
  const written=await pipeline.writeGenerated(folder,manifest.files);
  const locked=await tdd.snapshotBeforeChanges(folder,manifest.files);
@@ -50,14 +54,17 @@ async function prepare({stage,folder,repo,generate,check,progress,snapshots}){
  if(red.some(x=>!x.passed))tdd.verifyRed(red);
  else await update('red','Existing implementation already satisfies the discovered tests; retain as regression coverage (no fabricated RED failure).');
  await tdd.assertLockedTests(locked);
+ await checkpoint?.save({phase:'red-verified'});
  return {written,locked,run,red,async finish(){
   await tdd.assertLockedTests(locked);
   const green=await run('green');
   if(green.some(x=>!x.passed))throw Error('GREEN tests failed: '+green.filter(x=>!x.passed).map(x=>String(x.focusedExecution?.details||x.failureDetails||x.logs||'').slice(-1800)).join('\n').slice(-4500));
   tdd.verifyBaseline(green);
+  await checkpoint?.save({phase:'green-verified'});
   if(stage==='full'){
    await update('verify','Running full configured regression suite.');
    tdd.verifyBaseline(await tdd.runTests(folder,repo,update,check,'regression'));
+   await checkpoint?.save({phase:'regression-verified'});
    const inspected=await driver.inspectScripts(folder);
    for(const target of inspected.targets){
     check();await update('build','Building '+(target.relative||'application'));

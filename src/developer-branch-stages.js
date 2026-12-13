@@ -8,6 +8,7 @@ const {checkPath}=require('./ux-ticket-designs');
 const {samePath}=require('./project-development-sandbox');
 const {requireAncestor}=require('./git-ancestry');
 const {prepareStageBranch}=require('./developer-stage-branch');
+const recovery=require('./developer-stage-recovery');
 const stages=['pre','initial','full'],messages={pre:'pre development',initial:'initial development',full:'full development'};
 const COAUTHOR='Co-authored-by: Copilot <copilot@github.com>';
 const SHA=/^[a-f0-9]{40}$/;
@@ -111,23 +112,46 @@ async function pullRequest({api,owner,name,id,sha,net,check}){
  await requireAncestor(net.git,net.repo,sha,development,'Merged BR source verification');
  return {pr:pr.number,mergeSha:verified.merge_commit_sha,development};
 }
-async function stageReceipt(git,repo,sha,scope){
- let cursor=sha;
- for(let i=0;i<64;i++){
-  const message=await git(repo,'log','-1','--format=%B',cursor),stage=stageOf(message,scope);
-  if(stage)return {stage,sha:cursor,message,changed:cursor!==sha};
-  if(!/^Prepare (?:development|BR-\d{1,6}) stack reconciliation for review\s*$/.test(message))break;
-  const parents=(await git(repo,'show','-s','--format=%P',cursor)).split(' ');if(parents.length!==2)break;cursor=parents[0];
+// Inspect first-parent history in one bounded Git call. Ordinary commits do
+// not erase a stage receipt. A different revision/stack is a hard boundary.
+async function stageReceipt(git,repo,sha,scope,wanted=''){
+ const raw=await git(repo,'log','--first-parent','-n','512','--format=%H%x00%B%x00',sha);
+ const parts=raw.split('\0');
+ for(let i=0;i+1<parts.length;i+=2){
+  const cursor=parts[i].trim(),message=parts[i+1].trim();
+  if(!SHA.test(cursor))throw Error('Invalid stage history response.');
+  const stage=stageOf(message,scope);
+  if(stage&&(!wanted||wanted===stage))return {stage,sha:cursor,message,changed:cursor!==sha};
+  if(!stage&&message.split(/\r?\n/).includes('ATGV-BR: '+scope.brId))break;
  }
- return {stage:'',sha:cursor,message:'',changed:cursor!==sha};
+ return {stage:'',sha,message:'',changed:false};
 }
 async function executeStage({root,repo,owner,name,token,scope,stage,api,generate,check,progress=async()=>{},validateCandidate}){
  const id=branch(scope.brId),net=await transport(repo,owner,name,token,check);net.repo=repo;
- const {development,remote}=await prepareStageBranch({net,repo,id,approvalSha:scope.approvalSha,stage,check,progress,validateCandidate});
  const folder=previewSource('initial',root,repo,id);
+ // Recover a locally verified commit before changing the remote baseline.
+ const remoteBefore=await net.fetch(id);
+ if(remoteBefore){
+  const pending=await recovery.open({git:net.git,repo,scope,stage,base:remoteBefore});
+  const candidate=pending.state.commit;
+  if(candidate&&SHA.test(candidate)&&await exists(folder)){
+   const local=await driver.repository(folder);
+   if(local.clean&&local.branch===id&&local.sha===candidate&&await net.git(folder,'rev-parse','HEAD^')===remoteBefore&&stageOf(await net.git(folder,'log','-1','--format=%B',candidate),scope)===stage){
+    await progress('code','Resuming verified local commit '+candidate.slice(0,12)+'; no AI generation or tests repeated.');
+    check();await net.push(id,candidate,remoteBefore);await pending.clear();
+   }
+  }
+ }
+ // A previously merged, exact full receipt needs no new baseline or AI work.
+ if(stage==='full'&&remoteBefore){
+  const completed=await remoteStage({root,repo,owner,name,token,scope,check,api});
+  if(completed?.stage==='full'&&completed.pr&&completed.commit===await net.remote(id))return {...completed,worktree:folder};
+ }
+ const {development,remote}=await prepareStageBranch({net,repo,id,approvalSha:scope.approvalSha,stage,check,progress,validateCandidate});
  await progress('analyze','Pulling and checking out '+id+' at '+remote.slice(0,12));
  await checkout(root,repo,folder,remote,net.git,{branchName:id});
  const prior=await stageReceipt(net.git,folder,remote,scope),previous=prior.stage,verified=!!previous&&!prior.changed&&tested(prior.message,previous,scope);
+ const historicalTests=!!previous&&tested(prior.message,previous,scope);
  if(previous==='initial'&&!tested(prior.message,'initial',scope)&&stage==='full')throw Error('Run Initial Development again to establish a minimal TDD receipt before Full Development.');
  if(previous==='full'&&!verified&&!prior.changed)throw Error('Legacy untested Full Development receipt cannot be merged or certified. Review the BR branch and rerun tested development from its initial baseline.');
  if(previous==='full'&&stage==='full'&&verified){
@@ -140,24 +164,29 @@ async function executeStage({root,repo,owner,name,token,scope,stage,api,generate
  }
  if(next(previous)!==stage&&!(previous==='initial'&&stage==='initial'&&!verified)&&!(previous==='full'&&stage==='full'&&prior.changed))throw Error('Previous stage or BR revision differs from remote branch. Review existing branch before continuing.');
  if(stage==='pre')await requireAncestor(net.git,repo,development,remote,'Pre-development baseline');
+ if(previous==='initial'&&stage==='full'&&historicalTests&&prior.changed)await progress('analyze','Recovered Initial Development receipt; changed BR files will be revalidated by Full TDD.');
  let reference=await references(root,id);
  if(stage!=='pre'){
   const output=previewSource('pre',root,repo,id);
   // Restore the pre-stage output on a new workstation from its exact commit.
-  let preSha=remote;
-  for(let i=0;i<64&&stageOf(await net.git(folder,'log','-1','--format=%B',preSha),scope)!=='pre';i++)preSha=await net.git(folder,'rev-parse',preSha+'^');
-  if(stageOf(await net.git(folder,'log','-1','--format=%B',preSha),scope)!=='pre')throw Error('Pre-development source receipt is missing.');
+  const preReceipt=await stageReceipt(net.git,folder,remote,scope,'pre');
+  if(!preReceipt.stage)throw Error('Pre-development source receipt is missing.');
+  const preSha=preReceipt.sha;
   await checkout(root,repo,output,preSha,net.git);
   reference=[...reference,...(await pipeline.snapshotSource(output,12)).previews.map(x=>({...x,path:'artifacts/output/'+id+'/application/'+x.path}))];
  }
  const snapshots=[];let committed=false;
+ const checkpoint=await recovery.open({git:net.git,repo,scope,stage,base:remote});
  try{
- const suite=await testing.prepare({stage,folder,repo,generate:args=>generate({...args,reference}),check,progress,snapshots});
+ const suite=await testing.prepare({stage,folder,repo,generate:args=>generate({...args,reference}),check,progress,snapshots,checkpoint});
  const source=await pipeline.snapshotSource(folder,30);
  await progress('plan','Analyzing '+id+' · '+testing.summary(stage));
  let written=[],proof,repairFeedback='';
  for(let attempt=0;attempt<(suite?3:1);attempt++){
- const raw=await generate({stage,source,reference,worktree:folder,testPhase:suite?'green':'',testEvidence:suite?.red?.map(x=>({passed:x.passed,logs:String(x.logs||'').slice(-3500)})),lockedTests:suite?.locked?.map(x=>({path:x.relative,content:x.content}))||[],repairFeedback});
+ const generationKey=recovery.digest(JSON.stringify({stage,source,reference,repairFeedback,lockedTests:suite?.locked?.map(x=>({path:x.relative,content:x.content}))||[]}));
+ const cached=checkpoint.state.green?.key===generationKey?checkpoint.state.green.raw:null;
+ if(cached)await progress('plan','Resuming saved implementation candidate; validating against latest BR checkout.');
+ const raw=cached||await generate({stage,source,reference,worktree:folder,testPhase:suite?'green':'',testEvidence:suite?.red?.map(x=>({passed:x.passed,logs:String(x.logs||'').slice(-3500)})),lockedTests:suite?.locked?.map(x=>({path:x.relative,content:x.content}))||[],repairFeedback});
  check();const manifest=tdd.guardManifest(raw,{kind:'code',allowEmpty:stage!=='pre'});
  const known=new Set(source.files),supplied=new Set(source.previews.filter(x=>!x.content.includes('source preview truncated')).map(x=>x.path));
  for(const file of manifest.files){
@@ -170,12 +199,14 @@ async function executeStage({root,repo,owner,name,token,scope,stage,api,generate
  if((await driver.repository(folder)).sha!==remote)throw Error('BR checkout changed during generation.');
  const currentChanges=(await net.git(folder,'status','--porcelain','--untracked-files=all')).split('\n').filter(Boolean).map(line=>line.slice(3));
  if(currentChanges.some(name=>!suite?.written.includes(name)))throw Error('Unexpected checkout changes before implementation.');
+ await checkpoint.save({green:{key:generationKey,raw:JSON.stringify(manifest)},phase:'implementation-generated'});
  const before=await tdd.snapshotBeforeChanges(folder,manifest.files);snapshots.push(...before);
  written=await pipeline.writeGenerated(folder,manifest.files);
  try{proof=suite?await suite.finish():{testsRun:false,testPolicy:'skipped',buildPassed:false};break;}
  catch(error){check();if(!suite||attempt===2)throw error;await tdd.assertLockedTests(suite.locked);await tdd.restoreChanges(before);snapshots.splice(snapshots.length-before.length,before.length);repairFeedback=String(error.message||error).slice(0,5000);await progress('green','Repairing failed test/build candidate '+(attempt+1)+'/2. Locked tests unchanged.');}
  }
  if(!proof)throw Error('Development test gate did not verify.');
+ await checkpoint.save({phase:'tests-verified'});
  written.push(...(suite?.written||[]));
  check();if(await net.git(folder,'rev-parse','HEAD')!==remote)throw Error('BR checkout changed during tests.');
  const remaining=(await net.git(folder,'status','--porcelain','--untracked-files=all')).split('\n').filter(Boolean).map(line=>line.slice(3));
@@ -190,7 +221,8 @@ async function executeStage({root,repo,owner,name,token,scope,stage,api,generate
  try{await net.git(folder,'-c','core.hooksPath='+hooks,'-c','commit.gpgsign=false','commit','--allow-empty','-m',marker(stage,scope,!staged.length));}finally{await fs.rmdir(hooks).catch(()=>{});}
  committed=true;const commit=await net.git(folder,'rev-parse','HEAD');
  if(await net.git(folder,'rev-parse','HEAD^')!==remote)throw Error('Commit parent changed.');
- check();await net.push(id,commit,remote);
+ await checkpoint.save({commit,phase:'commit-pending-push'});
+ check();await net.push(id,commit,remote);await checkpoint.clear();
  let result={stage,commit,branch:id,worktree:folder,...proof,files:written};
  if(stage==='pre'){result.worktree=await checkout(root,repo,previewSource('pre',root,repo,id),commit,net.git);}
  if(stage==='full'){await progress('verify','Creating and merging BR pull request; GitHub required checks remain enforced.');result={...result,...await pullRequest({api,owner,name,id,sha:commit,net,check})};}
@@ -201,8 +233,9 @@ async function remoteStage({root,repo,owner,name,token,scope,check,api}){
  const net=await transport(repo,owner,name,token,check),id=branch(scope.brId);
  const sha=await net.fetch(id);if(!sha)return null;
  const prior=await stageReceipt(net.git,repo,sha,scope),stage=prior.changed&&prior.stage==='full'?'initial':prior.stage,verified=!!stage&&!prior.changed&&tested(prior.message,stage,scope);
+ const historicalInitial=prior.changed&&['initial','full'].includes(prior.stage)&&tested(prior.message,prior.stage,scope);
  if(!stage)return null;
- let result={stage,commit:sha,branch:id,worktree:previewSource(stage,root,repo,id),testsRun:verified,testPolicy:verified?testing.policy(stage):'skipped',buildPassed:stage==='full'&&verified};
+ let result={stage,commit:sha,branch:id,worktree:previewSource(stage,root,repo,id),testsRun:verified||historicalInitial,testPolicy:verified||historicalInitial?testing.policy(stage):'skipped',requiresRevalidation:prior.changed,receiptCommit:prior.sha,buildPassed:stage==='full'&&verified};
  if(stage==='full'&&verified){
   const rows=await api('/pulls?'+new URLSearchParams({state:'all',head:owner+':'+id,base:'development',per_page:'100'}));
   if(!Array.isArray(rows)||rows.length>=100)throw Error('Ambiguous BR pull request inventory.');
@@ -215,13 +248,14 @@ async function remoteStage({root,repo,owner,name,token,scope,check,api}){
 async function openSource({root,repo,owner,name,token,scope,stage,check}){
  const net=await transport(repo,owner,name,token,check),id=branch(scope.brId);
  const remote=await net.fetch(id);if(!remote)throw Error('BR branch not published.');
- const current=stageOf(await net.git(repo,'log','-1','--format=%B',remote),scope);
+ const latest=await stageReceipt(net.git,repo,remote,scope),current=latest.stage;
  if(current!==stage&&stages.indexOf(current)<stages.indexOf(stage))throw Error('Requested stage has not been committed.');
  let sha=remote;
  if(stage==='full'){sha=await net.fetch('development');await requireAncestor(net.git,repo,remote,sha,'Full development preview verification');}
  else if(stage==='pre'||stage==='initial'){
-  for(let i=stages.indexOf(current);i>stages.indexOf(stage);i--)sha=await net.git(repo,'rev-parse',sha+'^');
-  if(stageOf(await net.git(repo,'log','-1','--format=%B',sha),scope)!==stage)throw Error('Requested development stage receipt unavailable.');
+  const historical=await stageReceipt(net.git,repo,remote,scope,stage);
+  if(!historical.stage)throw Error('Requested development stage receipt unavailable.');
+  sha=stage==='initial'&&current==='initial'?remote:historical.sha;
  }
  const historicalInitial=stage==='initial'&&current==='full';
  const folder=historicalInitial?path.join(root,'artifacts','output',id,'initial-application'):previewSource(stage,root,repo,id);
@@ -235,4 +269,4 @@ async function readCommittedDesign({repo,brId,worktree,expected}){
  if(JSON.stringify(value)!==JSON.stringify(expected))throw Error('Committed BR design changed before AI generation.');
  return value;
 }
-module.exports={branch,marker,stageOf,next,previewSource,executeStage,remoteStage,openSource,readCommittedDesign};
+module.exports={branch,marker,stageOf,stageReceipt,next,previewSource,executeStage,remoteStage,openSource,readCommittedDesign};
