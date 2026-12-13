@@ -68,15 +68,27 @@ function createManager({api,owner,name,check=()=>{}}){
     const comparison=await call('/compare/'+head+'...'+developmentHead);
     if(comparison?.status==='ahead'&&comparison.behind_by===0&&comparison.merge_base_commit?.sha===head){
      if(repository?.permissions?.push!==true)throw Error('GitHub write permission is required to synchronize BR baseline.');
-     if(await read(id)!==head)throw Error('BR branch changed before baseline synchronization.');
-     await call('/git/refs/heads/'+id,'PATCH',{sha:developmentHead,force:false});
+     if(await read(id)===head){
+      try{await call('/git/refs/heads/'+id,'PATCH',{sha:developmentHead,force:false});}
+      catch(error){if(await read(id)===head)throw error;}
+     }
      head=await read(id);
-     if(head!==developmentHead)throw Error('BR branch changed during baseline synchronization.');
+     if(!head)throw Error('BR branch disappeared during baseline synchronization.');
     }
    }
   }
-  const existing=await readDesign(id,head);
-  if(existing&&JSON.stringify(existing.value)===JSON.stringify(value))return {branch:id,sha:head,created:false};
+  const original=await readDesign(id,head);
+  if(original&&JSON.stringify(original.value)===JSON.stringify(value))return {branch:id,sha:head,created:false};
+  const same=(a,b)=>JSON.stringify(a?.value??null)===JSON.stringify(b?.value??null);
+  // A new developer commit is not a conflicting design edit. Rebuild on its
+  // latest tree; if a concurrent designer changed the handoff, keep that version.
+  for(let attempt=0;attempt<4;attempt++){
+  const latest=await read(id);
+  if(!latest)throw Error('BR branch disappeared during design publication.');
+  const current=await readDesign(id,latest);
+  if(current&&JSON.stringify(current.value)===JSON.stringify(value))return {branch:id,sha:latest,created:false};
+  if(!same(original,current))throw Error('A newer design was published on the BR branch. Latest remote design retained; reload it before publishing another revision.');
+  head=latest;
   if(repository?.permissions?.push!==true)throw Error('GitHub write permission is required to publish approved design.');
   const parent=await call('/git/commits/'+head);
   if(parent.sha!==head||!parent.tree?.sha)throw Error('BR source commit could not be verified.');
@@ -84,12 +96,15 @@ function createManager({api,owner,name,check=()=>{}}){
   const tree=await call('/git/trees','POST',{base_tree:validSha(parent.tree.sha),tree:[{path:'design/'+id+'/handoff.json',mode:'100644',type:'blob',content:text}]});
   const commit=await call('/git/commits','POST',{message:id+': approved UI/UX design',tree:validSha(tree.sha),parents:[head]});
   const sha=validSha(commit.sha);
-  if(await read(id)!==head)throw Error('BR branch changed while publishing design; existing work preserved.');
-  // Non-force update rejects a concurrent sibling commit.
-  await call('/git/refs/heads/'+id,'PATCH',{sha,force:false});
-  const saved=await readDesign(id,sha);
-  if(await read(id)!==sha||!saved||JSON.stringify(saved.value)!==JSON.stringify(value))throw Error('Git design publication could not be verified; refresh the BR.');
-  return {branch:id,sha,created:true};
+  if(await read(id)!==head)continue;
+  try{await call('/git/refs/heads/'+id,'PATCH',{sha,force:false});}
+  catch(error){if(await read(id)!==head)continue;throw error;}
+  const actual=await read(id),saved=actual?await readDesign(id,actual):null;
+  if(saved&&JSON.stringify(saved.value)===JSON.stringify(value))return {branch:id,sha:actual,created:true};
+  if(actual!==sha)throw Error('Newer remote design retained after concurrent publication; refresh the BR.');
+  throw Error('Git design publication could not be verified; refresh the BR.');
+  }
+  throw Error('BR branch kept changing during design publication; retry. All remote commits preserved.');
  }
  // Completion evidence is the exact approved artifact on the current BR ref,
  // not a PR state. A merged PR can prove publication if the source branch was deleted.
@@ -149,7 +164,12 @@ function createManager({api,owner,name,check=()=>{}}){
    return matches[0];
   };
   let pr=await lookup();
-  if(await read(id)!==receipt.sha)throw Error('BR branch changed after publishing; refresh before opening its PR.');
+  const current=await read(id);
+  if(current!==receipt.sha){
+   const saved=current?await readDesign(id,current):null;
+   if(!saved||JSON.stringify(saved.value)!==JSON.stringify(value))throw Error('Newer design published before PR creation; refresh the BR.');
+   receipt.sha=current;
+  }
   if(!pr){
    const dev=(await development()).sha;
    const comparison=await call('/compare/'+dev+'...'+receipt.sha);

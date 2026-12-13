@@ -9,6 +9,7 @@ const {samePath}=require('./project-development-sandbox');
 const {requireAncestor}=require('./git-ancestry');
 const {prepareStageBranch}=require('./developer-stage-branch');
 const recovery=require('./developer-stage-recovery');
+const concurrent=require('./developer-concurrent-br');
 const stages=['pre','initial','full'],messages={pre:'pre development',initial:'initial development',full:'full development'};
 const COAUTHOR='Co-authored-by: Copilot <copilot@github.com>';
 const SHA=/^[a-f0-9]{40}$/;
@@ -222,10 +223,13 @@ async function executeStage({root,repo,owner,name,token,scope,stage,api,generate
  committed=true;const commit=await net.git(folder,'rev-parse','HEAD');
  if(await net.git(folder,'rev-parse','HEAD^')!==remote)throw Error('Commit parent changed.');
  await checkpoint.save({commit,phase:'commit-pending-push'});
- check();await net.push(id,commit,remote);await checkpoint.clear();
- let result={stage,commit,branch:id,worktree:folder,...proof,files:written};
- if(stage==='pre'){result.worktree=await checkout(root,repo,previewSource('pre',root,repo,id),commit,net.git);}
- if(stage==='full'){await progress('verify','Creating and merging BR pull request; GitHub required checks remain enforced.');result={...result,...await pullRequest({api,owner,name,id,sha:commit,net,check})};}
+ check();const published=await concurrent.publish({net,repo,id,base:remote,commit,stage,check,progress,validateCandidate,message:marker(stage,scope,!staged.length),testFiles:suite?.written||[]});
+ await checkpoint.clear();
+ // A concurrent merge keeps the original commit as a parent; advance the clean worktree.
+ if(published!==commit)await checkout(root,repo,folder,published,net.git,{branchName:id});
+ let result={stage,commit:published,branch:id,worktree:folder,...proof,files:written};
+ if(stage==='pre'){result.worktree=await checkout(root,repo,previewSource('pre',root,repo,id),published,net.git);}
+ if(stage==='full'){await progress('verify','Creating and merging BR pull request; GitHub required checks remain enforced.');result={...result,...await pullRequest({api,owner,name,id,sha:published,net,check})};}
  return result;
  }catch(error){if(!committed&&await net.git(folder,'rev-parse','HEAD').catch(()=>null)===remote){await net.git(folder,'reset','--mixed',remote).catch(()=>{});await tdd.restoreChanges(snapshots.reverse());}throw error;}
 }

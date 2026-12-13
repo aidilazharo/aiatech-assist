@@ -7471,10 +7471,12 @@ async function uxDesignRepository(projectId,{reference=false,existing=false,init
  }:null;
  return require('../../project-ux-output').resolve(root,{reference,existing,prepare,selectedMode,repository:()=>committedUxDesignRepository(projectId)});
 }
-async function requireSameUxDesignRepository(projectId,source){
+async function requireSameUxDesignRepository(projectId,source,{reviewSnapshot=false}={}){
  if(!source?.sha&&!['requirements-only','uploaded-reference','output-prototype'].includes(source?.mode))throw Error('This design has no verified source context. Disapprove and regenerate.');
  const latest=await uxDesignRepository(projectId,{selectedMode:['uploaded-reference','output-prototype'].includes(source.mode)?source.mode:'',initialize:false,approvedPreview:require('../../project-ux-output').isApprovedPreview(source)});
- if((latest.mode||'committed')!==(source.mode||'committed')||latest.repository!==source.repository||latest.sha!==source.sha||latest.branch!==source.branch)throw Error('Design source changed. Select Generate New Version using the current requirements and repository context.');
+ const sameIdentity=(latest.mode||'committed')===(source.mode||'committed')&&latest.repository===source.repository&&latest.branch===source.branch;
+ if(!sameIdentity||latest.sha!==source.sha&&!reviewSnapshot)throw Error('Design source changed. Select Generate New Version using the current requirements and repository context.');
+ if(latest.sha!==source.sha&&reviewSnapshot)report('Approving pinned design snapshot '+String(source.sha||'').slice(0,12)+'; current source '+String(latest.sha||'').slice(0,12)+'. BR, reference, visual artifacts and revision are still validated.');
  return latest;
 }
 function sharedUXReview(projectId,config,token){
@@ -10843,7 +10845,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         }
         if(decision==='approved'){
           const approved=designProposals.approvedInputs(roleRegister);
-          await requireSameUxDesignRepository(activeProject.id,current.repositorySource);
+          await requireSameUxDesignRepository(activeProject.id,current.repositorySource,{reviewSnapshot:true});
           const reference=require('../../design-source-policy').optionalReference(await uxDesignReferences.readBundle(aiRoot(),key));
           const [wire,mock]=await Promise.all([uxTicketDesigns.read(aiRoot(),key,'wireframe'),uxTicketDesigns.read(aiRoot(),key,'mockup')]);
           if(!wire.previews?.length||!mock.previews?.length||mock.previewError)throw Error(mock.previewError||'Required visual design artifacts are missing. Generate New Version.');
@@ -10872,15 +10874,20 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         }
         if(activeProject?.id!==projectId)throw Error('Project changed during design review.');
         const result=await uxDesignPipeline.decide(aiRoot(),key,decision,msg.expectedRevision,self.displayName||self.accountId,msg.reason||'');
-        if(reviewStore){await reviewLock.assertHeld();await reviewStore.write(reviewScope,await require('../../shared-ux-review').collect(aiRoot(),reviewScope),sharedRevision);}
+        // Local approval is authoritative for the reviewed snapshot. Report a
+        // later synchronization failure separately, not as a failed approval.
+        if(decision==='approved')await dashboard?.webview.postMessage({type:'uxPipelineLoaded',projectId,key,value:result,reviewed:true});
+        if(reviewStore)try{await reviewLock.assertHeld();await reviewStore.write(reviewScope,await require('../../shared-ux-review').collect(aiRoot(),reviewScope),sharedRevision);}
+        catch(error){if(decision!=='approved')throw error;await notice('Design approved locally; shared review synchronization pending: '+String(error.message||error).slice(0,400),true);}
         const projectUX=require('../../project-ux-prototype');
-        await require('../../project-predevelopment-output').savePrototype(aiRoot(),result);
+        try{await require('../../project-predevelopment-output').savePrototype(aiRoot(),result);}
+        catch(error){if(decision!=='approved')throw error;await notice('Design approved locally; prototype output synchronization pending: '+String(error.message||error).slice(0,400),true);}
         if(decision==='approved'){
          if(result.sourceBrId){
           try{await sharedUXStore(projectId,config,token).write(shared.binding(roleRegister,result.sourceBrId),shared.payload(result,roleRegister,result.sourceBrId,self.accountId),{allowOverwrite:true});}
           catch(error){await notice('Design approved locally, but shared handoff synchronization failed: '+String(error.message||error)+'. Reopen the approved design to retry.',true);}
          }
-         await projectUX.update(aiRoot(),result);
+         try{await projectUX.update(aiRoot(),result);}catch(error){await notice('Design approved locally; project preview refresh pending: '+String(error.message||error).slice(0,400),true);}
          if(result.sourceBrId){
           let warning='';
           try{
