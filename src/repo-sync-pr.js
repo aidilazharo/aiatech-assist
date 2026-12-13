@@ -5,11 +5,19 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const os=require('node:os');
 const crypto=require('node:crypto');
-const {execFile}=require('node:child_process');
+const {execFile,spawn}=require('node:child_process');
+const {createWriteStream}=require('node:fs');
+const {pipeline}=require('node:stream/promises');
 const {promisify}=require('node:util');
 const githubApiDefault=require('./repo-sync-github-api');
 const exec=promisify(execFile);
 const MAX_FILES=6000,MAX_BYTES=100*1024*1024,MAX_SINGLE_FILE=20*1024*1024;
+// Release artifact limits are separate from tracked Git source files.
+const MAX_SOURCE_FILE=100*1024*1024;
+function assertSourceFileSize(size,rel){
+ if(!Number.isSafeInteger(size)||size<0)throw Error('Invalid source file size: '+rel);
+ if(size>MAX_SOURCE_FILE)throw Error('Source file exceeds GitHub regular Git limit of 100 MiB: '+rel+' ('+size+' bytes). Use Git LFS for larger files; LFS object migration is separate.');
+}
 const OWNER=/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
 const REPO=/^[A-Za-z0-9_.-]{1,100}$/;
 const BASE=/^[A-Za-z0-9][A-Za-z0-9._/-]{0,110}$/;
@@ -249,7 +257,6 @@ async function trackedFiles(source,scope,deleted=[]){
  const paths=candidates.filter(p=>isAllowedPath(p)&&(scope==='.'||p===scope||p.startsWith(scope+'/')));
  if(!paths.length)throw Error('Repo A has no eligible tracked files in '+scope+'.');
  if(paths.length>MAX_FILES)throw Error('Copy exceeds '+MAX_FILES+' tracked files. Select a smaller scope.');
- let bytes=0;
  const valid=[];
  for(const rel of paths){
   const file=path.resolve(source,...rel.split('/'));
@@ -257,9 +264,7 @@ async function trackedFiles(source,scope,deleted=[]){
   if(omitted.has(rel))continue;
   const stat=await fs.lstat(file);
   if(!stat.isFile()||stat.isSymbolicLink())continue;
-  if(stat.size>MAX_SINGLE_FILE)throw Error('Source file exceeds 20 MB: '+rel);
-  bytes+=stat.size;
-  if(bytes>MAX_BYTES)throw Error('Copy exceeds 100 MB. Select a smaller scope.');
+  assertSourceFileSize(stat.size,rel);
   valid.push(rel);
  }
  if(!valid.length&&!paths.some(p=>omitted.has(p)))throw Error('No regular eligible files in selected scope.');
@@ -359,11 +364,20 @@ async function stageExactSourceBlob({sourceRoot,destRoot,rel,entry,runner=run}){
  await destinationFileSafe(destRoot,rel);
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-exact-blob-'));
  try{
-  const result=await exec('git',['cat-file','blob',entry.sha],{cwd:sourceRoot,encoding:'buffer',maxBuffer:MAX_SINGLE_FILE+1024,timeout:120000,windowsHide:true});
-  const bytes=result.stdout;
-  if(!Buffer.isBuffer(bytes)||bytes.length>MAX_SINGLE_FILE)throw Error('Invalid source blob bytes: '+rel);
+  const size=Number(await runner('git',['cat-file','-s',entry.sha],{cwd:sourceRoot}));
+  assertSourceFileSize(size,rel);
   const file=path.join(temp,'blob');
-  await fs.writeFile(file,bytes);
+  // Stream large immutable blobs to disk, instead of buffering them in memory.
+  const child=spawn('git',['cat-file','blob',entry.sha],{cwd:sourceRoot,windowsHide:true,stdio:['ignore','pipe','ignore']});
+  const finished=new Promise((resolve,reject)=>{
+   child.once('error',reject);
+   child.once('close',(code,signal)=>code===0?resolve():reject(Error('Cannot read source blob: '+rel+' ('+(signal||code)+')')));
+  });
+  const timer=setTimeout(()=>child.kill(),180000);timer.unref?.();
+  try{await Promise.all([finished,pipeline(child.stdout,createWriteStream(file,{flags:'wx'}))]);}
+  catch(error){child.kill();throw error;}
+  finally{clearTimeout(timer);}
+  if((await fs.stat(file)).size!==size)throw Error('Source blob size changed: '+rel);
   const object=await runner('git',['hash-object','-w','--no-filters','--',file],{cwd:destRoot});
   if(object!==entry.sha)throw Error('Source blob hash mismatch: '+rel);
   await runner('git',['update-index','--add','--cacheinfo',entry.mode+','+entry.sha+','+rel],{cwd:destRoot});
@@ -1171,4 +1185,4 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   throw Error(e.message+suffix);
  }finally{await fs.rm(temp,{recursive:true,force:true}).catch(()=>{});}
 }
-module.exports={sourceCopyMessage,hasCopilotTrailer,stageExactSourceBlob,verifyMirrorEntries,releaseInventory,readManagedSourceRelease,restoreManagedSourceRelease,materializeSourceRelease,downloadVerifiedRelease,mirrorCodePath,mirrorRemovalPlan,parseTreeEntries,sourceDeletions,fastForwardCleanCheckout,prepareSourceCheckout,releaseBasedName,sourceChangeCommit,githubUrl,baseName,scopeName,isAllowedPath,commitSubject,genericMessage,meaningfulSubject,readableTitle,branchType,branchName,stripCommitHashSuffix,formatSubject,formatCommitMessage,formatPrDetails,validateReviewPresentation,prDetails,patEnvironment,aiSyncPlan,readSourceFacts,inspectSourceCode,sync,pruneManagedReleaseArtifacts};
+module.exports={assertSourceFileSize,sourceCopyMessage,hasCopilotTrailer,stageExactSourceBlob,verifyMirrorEntries,releaseInventory,readManagedSourceRelease,restoreManagedSourceRelease,materializeSourceRelease,downloadVerifiedRelease,mirrorCodePath,mirrorRemovalPlan,parseTreeEntries,sourceDeletions,fastForwardCleanCheckout,prepareSourceCheckout,releaseBasedName,sourceChangeCommit,githubUrl,baseName,scopeName,isAllowedPath,commitSubject,genericMessage,meaningfulSubject,readableTitle,branchType,branchName,stripCommitHashSuffix,formatSubject,formatCommitMessage,formatPrDetails,validateReviewPresentation,prDetails,patEnvironment,aiSyncPlan,readSourceFacts,inspectSourceCode,sync,pruneManagedReleaseArtifacts};
