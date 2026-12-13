@@ -289,6 +289,8 @@ get('pushBranchOnly').addEventListener('click',()=>publishReviewed(true));
 if(profile==='project'){
  get('batchStart').addEventListener('click',()=>{if(busy||!folder||!get('repoSyncForm').reportValidity())return;busy=true;batchRunning=true;invalidateReview();buttons();show('Discovering non-main branches…');send({command:'transferBranchBatch',sourceUrl:consumeUrl('sourceUrl'),destinationUrl:consumeUrl('destinationRepo'),copilotContributed:get('batchCopilot').checked});});
  get('batchStop').addEventListener('click',()=>{get('batchStop').disabled=true;send({command:'stopBranchBatch'});});
+ get('batchOpenLogs').addEventListener('click',()=>send({command:'openBranchBatchLogs'}));
+ get('batchRefreshLogs').addEventListener('click',()=>send({command:'getBranchBatchHistory'}));
 }
 get('redoReview').addEventListener('click',()=>get('repoSyncForm').requestSubmit());
 get('openPr').addEventListener('click',()=>{if(createdPr)send({command:'openCreatedPr'});});
@@ -319,6 +321,18 @@ window.addEventListener('message',e=>{
  }
  if(data.type==='repoSyncProgress')show(data.message||'Synchronising…');
  if(data.type==='branchBatchProgress'&&profile==='project'){get('batchProgress').textContent=data.message;show(data.message);}
+ if(data.type==='branchBatchHistory'&&profile==='project'){
+  const rows=get('batchRows');rows.replaceChildren();
+  for(const row of Array.isArray(data.rows)?data.rows:[]){
+   const item=document.createElement('tr');
+   for(const value of [row.branch,row.status,row.stage,row.reason||'—']){
+    const cell=document.createElement('td');cell.textContent=String(value||'');item.append(cell);
+   }
+   rows.append(item);
+  }
+  const log=get('batchLog');log.textContent=String(data.log||'No transfer logs yet.');log.scrollTop=log.scrollHeight;
+  get('batchLogContext').textContent=String(data.context||'');
+ }
  if(data.type==='branchBatchFinished'&&profile==='project'){batchRunning=false;busy=false;buttons();get('batchProgress').textContent=data.message;show(data.message,data.success?'success':'error');}
  if(data.type==='sourceReviewReady'){
   busy=false;reviewReady=true;createdPr='';get('reviewPanel').hidden=false;
@@ -380,7 +394,7 @@ initProfile('extension');initProfile('library');initProfile('project');
  const form=html.match(/<form id="repoSyncForm">[\s\S]*?<\/form>/)?.[0];
  if(!form)throw Error('Workspace sync form is unavailable.');
  const library=form.replace(/\b(id|for)="([^"]+)"/g,(_match,attr,id)=>attr+'="library-'+id+'"');
- const project=form.replace(/\b(id|for)="([^"]+)"/g,(_match,attr,id)=>attr+'="project-'+id+'"').replace('id="project-releaseQueueCard"','id="project-releaseQueueCard" hidden').replace('</div></form>','<section class="card full"><h2>Transfer all branches (exclude main)</h2><p class="muted">Copies each complete eligible tracked tree into its own destination branch with a new destination-native commit. Source remains read-only; main is never pushed. Protected files remain untouched. No merge, install or project test.</p><label><input type="checkbox" id="project-batchCopilot"> Confirm Copilot contributed to code on all transferred branches</label><div class="actions"><button id="project-batchStart" type="button">Transfer All Branches / Resume</button><button id="project-batchStop" type="button" class="secondary" disabled>Stop</button></div><div id="project-batchProgress" class="status" role="status" aria-live="polite">Not started.</div></section></div></form>');
+ const project=form.replace(/\b(id|for)="([^"]+)"/g,(_match,attr,id)=>attr+'="project-'+id+'"').replace('id="project-releaseQueueCard"','id="project-releaseQueueCard" hidden').replace('</div></form>','<section class="card full"><h2>Transfer all branches (exclude main)</h2><p class="muted">Copies each complete eligible tracked tree into its own destination branch with a new destination-native commit. Source remains read-only; main is never pushed. Protected files remain untouched. No merge, install or project test.</p><label><input type="checkbox" id="project-batchCopilot"> Confirm Copilot contributed to code on all transferred branches</label><div class="actions"><button id="project-batchStart" type="button">Transfer All Branches / Resume</button><button id="project-batchStop" type="button" class="secondary" disabled>Stop</button></div><div id="project-batchProgress" class="status" role="status" aria-live="polite">Not started.</div><h3>Branch transfer results</h3><p id="project-batchLogContext" class="muted"></p><div style="overflow:auto;max-height:420px"><table style="width:100%;border-collapse:collapse;text-align:left;overflow-wrap:anywhere"><thead><tr><th>Branch</th><th>Status</th><th>Stage</th><th>Failure reason</th></tr></thead><tbody id="project-batchRows"></tbody></table></div><h3>Transfer logs</h3><div class="actions"><button id="project-batchOpenLogs" type="button" class="secondary">Open Logs</button><button id="project-batchRefreshLogs" type="button" class="secondary">Refresh Logs</button></div><pre id="project-batchLog" class="status" style="max-height:340px;overflow:auto">No transfer logs yet.</pre></section></div></form>');
  const profiles=html.replace(form,'<section class="sync-profile"><h2>ATGV Extension</h2>'+form+'</section><section class="sync-profile"><h2>SDLC Library</h2>'+library+'</section><section class="sync-profile"><h2>Project Repository</h2>'+project+'</section>');
  return profiles.replaceAll('__CSP__',escapeHtml(csp).replaceAll('&#39;',"'")).replaceAll('__NONCE__',escapeHtml(nonce)).replaceAll('__VERSION__',escapeHtml(version));
 }
@@ -396,7 +410,29 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
  const urlKeys=Object.fromEntries(Object.entries(SAVED_URL_KEYS).map(([kind,key])=>[kind,profileKey(key,profile)]));
  const listKeys=Object.fromEntries(Object.entries(SAVED_LIST_KEYS).map(([kind,key])=>[kind,profileKey(key,profile)]));
  const folderKey=profileKey(SAVED_FOLDER_KEY,profile);
- let selectedFolder='',createdPr='',pendingReview=null,batchController=null;
+ let selectedFolder='',createdPr='',pendingReview=null,batchController=null,batchHistory=null;
+ const batchHistoryKey=(source,destination)=>'atgvAssist.branchBatch.'+crypto.createHash('sha256').update(source.name.toLowerCase()+'|'+destination.name.toLowerCase()+'|'+selectedFolder).digest('hex');
+ function savedBatchHistory(){
+  const source=safeStoredRepo(preferences?.get?.(urlKeys.Source,''));
+  const destination=safeStoredRepo(preferences?.get?.(urlKeys.Destination,''));
+  if(!source||!destination||!selectedFolder)return null;
+  const key=batchHistoryKey(source,destination);
+  return {key,context:source.name+' → '+destination.name,rows:preferences?.get?.(key+'.display',preferences?.get?.(key,{}))||{},lines:preferences?.get?.(key+'.logs',[])||[]};
+ }
+ function historyText(history){
+  if(!history)return {context:'',rows:[],log:'No transfer logs yet.'};
+  const rows=Object.entries(history.rows||{}).filter(([branch])=>branch.toLowerCase()!=='main').map(([branch,row])=>({branch,status:row?.status||'Queued',stage:row?.stage||'',reason:row?.reason||''}));
+  return {context:history.context,rows,log:history.lines.join('\n')};
+ }
+ async function showBatchHistory(){if(profile==='project')await post({type:'branchBatchHistory',...historyText(batchHistory||savedBatchHistory())});}
+ async function appendBatchLog(history,entry){
+  const line=new Date().toISOString()+' ['+(entry.level||'INFO')+'] '+(entry.branch?entry.branch+' · ':'')+(entry.stage?entry.stage+' · ':'')+entry.message;
+  history.lines.push(line);
+  // Keep the latest 1000 entries, with a total bound of 1 MiB.
+  while(history.lines.length>1000||history.lines.join('\n').length>1024*1024)history.lines.shift();
+  await preferences?.update?.(history.key+'.logs',history.lines.slice());
+  await showBatchHistory();
+ }
  async function eligibleFolder(candidate){
   if(typeof candidate!=='string'||!path.isAbsolute(candidate))return '';
   const stat=await fs.lstat(candidate).catch(error=>error.code==='ENOENT'?null:Promise.reject(error));
@@ -521,11 +557,22 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
  };
  return async message=>{
   if(!message||typeof message.command!=='string')return;
+  if(message.command==='getBranchBatchHistory'){if(profile==='project')await showBatchHistory();return;}
+  if(message.command==='openBranchBatchLogs'){
+   if(profile!=='project')return;
+   const h=historyText(batchHistory||savedBatchHistory());
+   try{
+    const content=h.context+'\n\n'+h.rows.map(row=>row.branch+' | '+row.status+' | '+row.stage+(row.reason?' | '+row.reason:'')).join('\n')+'\n\n'+h.log;
+    const document=await vscode.workspace.openTextDocument({language:'plaintext',content});
+    await vscode.window.showTextDocument(document,{preview:false});
+   }catch(error){await vscode.window.showErrorMessage('Unable to open branch transfer logs: '+sanitize(error));}
+   return;
+  }
   if(message.command==='stopBranchBatch'){if(profile==='project')batchController?.abort();return;}
   if(message.command==='transferBranchBatch'){
    if(profile!=='project')return;
    if(busy){await post({type:'branchBatchFinished',success:false,message:'A repository operation is already running.'});return;}
-   busy=true;pendingReview=null;batchController=new AbortController();
+   busy=true;pendingReview=null;batchHistory=null;batchController=new AbortController();
    let source=null,destination=null,sourcePat='',destPat='';
    try{
     if(!selectedFolder||!await eligibleFolder(selectedFolder))throw Error('Select a valid external Workspace folder.');
@@ -536,19 +583,26 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
     if(distribution)throw Error('Use the official release distribution profiles for this repository pair.');
     const approved=await vscode.window.showWarningMessage('Transfer all non-main branches from '+source.name+' to '+destination.name+'? Entire eligible source trees replace eligible destination files, including removal of obsolete files. Protected files and destination main are untouched. No source writes or merges.',{modal:true},'Transfer All Branches');
     if(approved!=='Transfer All Branches')throw Error('Cancelled. No changes made.');
-    sourcePat=(await verifiedPat('Source',source)).token;await rememberRepo('Source',source);
-    destPat=(await verifiedPat('Destination',destination)).token;await rememberRepo('Destination',destination);
     if(!preferences?.update)throw Error('Persistent Workspace storage is unavailable; cannot save branch checkpoints.');
-    const key='atgvAssist.branchBatch.'+crypto.createHash('sha256').update(source.name.toLowerCase()+'|'+destination.name.toLowerCase()+'|'+selectedFolder).digest('hex');
+    const key=batchHistoryKey(source,destination);
+    batchHistory={key,context:source.name+' → '+destination.name,rows:preferences.get(key+'.display',preferences.get(key,{}))||{},lines:[...(preferences.get(key+'.logs',[])||[])]};
+    await appendBatchLog(batchHistory,{message:'Starting / resuming transfer. main excluded.'});
+    await appendBatchLog(batchHistory,{stage:'Source connection',message:'Verifying source read credentials.'});
+    sourcePat=(await verifiedPat('Source',source)).token;await rememberRepo('Source',source);
+    await appendBatchLog(batchHistory,{stage:'Destination connection',message:'Verifying destination write credentials.'});
+    destPat=(await verifiedPat('Destination',destination)).token;await rememberRepo('Destination',destination);
     const checkpoint=preferences.get(key,{});
-    const result=await branchBatch.transferAll({sourceUrl:source.url,destinationUrl:destination.url,sourcePat,destPat,folder:selectedFolder,checkpoint,save:rows=>preferences.update(key,rows),signal:batchController.signal,copilotContributed:message.copilotContributed===true,onProgress:async message=>{onLog('Branch transfer: '+message);await post({type:'branchBatchProgress',message});}});
+    const result=await branchBatch.transferAll({sourceUrl:source.url,destinationUrl:destination.url,sourcePat,destPat,folder:selectedFolder,checkpoint,save:rows=>preferences.update(key,rows),signal:batchController.signal,copilotContributed:message.copilotContributed===true,onProgress:async message=>{onLog('Branch transfer: '+message);await appendBatchLog(batchHistory,{message});await post({type:'branchBatchProgress',message});},
+     onRows:async rows=>{batchHistory.rows=rows;await preferences.update(key+'.display',rows);await showBatchHistory();},
+     onDiagnostic:async entry=>{await appendBatchLog(batchHistory,entry);}});
+    await appendBatchLog(batchHistory,{level:result.failed?'ERROR':'INFO',message:result.message});
     await post({type:'branchBatchFinished',success:!result.failed&&!result.stopped,message:result.message});
-   }catch(error){const reason=sanitize(error,[sourcePat,destPat,source?.token,destination?.token]);onLog('Branch batch: '+reason);await post({type:'branchBatchFinished',success:false,message:reason});}
-   finally{batchController=null;busy=false;}
+   }catch(error){const reason=branchBatch.redact(error,[sourcePat,destPat,source?.token,destination?.token]);onLog('Branch batch: '+reason);if(batchHistory)try{await appendBatchLog(batchHistory,{level:'ERROR',stage:'Transfer aborted',message:reason});}catch(logError){onLog('Unable to persist branch transfer log: '+sanitize(logError));}await post({type:'branchBatchFinished',success:false,message:reason});}
+   finally{batchController=null;batchHistory=null;busy=false;}
    return;
   }
   if(message.command==='getRepoSyncSaved'){
-   try{await restoreRepos();await restoreSelectedFolder();await post({type:'releaseQueueStatus',items:releaseQueue?.rows()||[]});}
+   try{await restoreRepos();await restoreSelectedFolder();await showBatchHistory();await post({type:'releaseQueueStatus',items:releaseQueue?.rows()||[]});}
    catch(error){onLog('Repo Sync saved connection and folder restore: '+sanitize(error));}
    return;
   }
@@ -558,6 +612,7 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
    if(['Source','Destination'].includes(kind)&&repo&&knownRepos(kind).some(item=>item.name.toLowerCase()===repo.name.toLowerCase())){
     pendingReview=null;
     await preferences?.update?.(urlKeys[kind],repo.webUrl);
+    await showBatchHistory();
    }
    return;
   }
@@ -591,6 +646,7 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
      selectedFolder=resolved;pendingReview=null;
      await rememberSelectedFolder(selectedFolder);
      await post({type:'repoBSelected',folder:selectedFolder});
+     await showBatchHistory();
     }
    }catch(error){await post({type:'repoSyncResult',success:false,message:sanitize(error)});}
    finally{busy=false;}

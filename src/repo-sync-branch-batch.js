@@ -38,12 +38,14 @@ function selectedTree(source,destination){
  }
  return result;
 }
-function redact(error,tokens){
+function redact(error,tokens=[]){
  let message=String(error?.stderr||error?.message||error);
  for(const token of tokens)if(token){message=message.split(token).join('[REDACTED]');message=message.split(Buffer.from('x-access-token:'+token).toString('base64')).join('[REDACTED]');}
- return message.trim().slice(0,550);
+ // Also hide URL userinfo and common GitHub token formats in server output.
+ message=message.replace(/(https?:\/\/)[^/\s@]+@/gi,'$1[REDACTED]@').replace(/\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)\b/g,'[REDACTED]').replace(/(authorization:\s*(?:basic|bearer)\s+)\S+/gi,'$1[REDACTED]');
+ return message.trim().slice(0,8000);
 }
-async function transferAll({sourceUrl,destinationUrl,sourcePat,destPat,folder,checkpoint={},save=async()=>{},signal,copilotContributed=false,onProgress=async()=>{}}){
+async function transferAll({sourceUrl,destinationUrl,sourcePat,destPat,folder,checkpoint={},save=async()=>{},signal,copilotContributed=false,onProgress=async()=>{},onRows=async()=>{},onDiagnostic=async()=>{}}){
  const source=githubUrl(sourceUrl),destination=githubUrl(destinationUrl);
  if(source.name.toLowerCase()===destination.name.toLowerCase())throw Error('Repositories must differ.');
  const tokens=[sourcePat,destPat],sa=patEnvironment(sourcePat),da=patEnvironment(destPat);
@@ -58,24 +60,41 @@ async function transferAll({sourceUrl,destinationUrl,sourcePat,destPat,folder,ch
   const env={...process.env};
   for(const key of Object.keys(env))if(/^GIT_/i.test(key))delete env[key];
   Object.assign(env,{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:empty,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'Never',GIT_AUTHOR_NAME:name,GIT_AUTHOR_EMAIL:email,GIT_COMMITTER_NAME:name,GIT_COMMITTER_EMAIL:email});
+  let activeBranch='',stage='Initialize';
+  const diagnostic=async(message,level='INFO')=>onDiagnostic({branch:activeBranch,stage,level,message});
   const git=async(args,auth={},input=null)=>{
+   const started=Date.now();
+   const operation=args[0]+(auth===sa?' [source]':auth===da?' [destination]':' [local]');
    try{
     const child=exec('git',args,{cwd:temp,env:{...env,...auth},encoding:'utf8',windowsHide:true,timeout:240000,maxBuffer:32*1024*1024});
     if(input!==null){child.child.stdin.on('error',()=>{});child.child.stdin.end(input);}
     else child.child.stdin.end();
-    return (await child).stdout;
-   }catch(error){throw Error('git '+args[0]+': '+redact(error,tokens));}
+    const result=await child;
+    // Git stdout may contain source commit text; do not log it.
+    if(['fetch','push','ls-remote','commit-tree'].includes(args[0]))await diagnostic('git '+operation+' succeeded in '+(Date.now()-started)+' ms');
+    return result.stdout;
+   }catch(error){const reason='git '+operation+': '+redact(error,tokens);await diagnostic(reason,'ERROR');throw Error(reason);}
   };
   await git(['init','--bare','--quiet','.']);
   const heads=async(repo,auth)=>parseHeads(await git(['ls-remote','--heads','--',repo.url],auth));
   const remoteHead=async(repo,auth,branch)=>(parseHeads(await git(['ls-remote','--heads','--',repo.url,'refs/heads/'+branch],auth))).get(branch)||'';
+  stage='Discover source branches';
   const snapshot=await heads(source,sa),branches=branchList(snapshot);
   let completed=0,failed=0,unchanged=0;
   const progress=async(message)=>onProgress(completed+'/'+branches.length+' completed · '+failed+' failed · '+message);
-  const put=async(branch,value)=>{rows[branch]=value;await save(rows);};
+  const current=Object.create(null);
+  for(const branch of branches){
+   const old=rows[branch];
+   current[branch]={...old,sourceSha:snapshot.get(branch),status:old?.sourceSha===snapshot.get(branch)?old.status:'Queued',stage:old?.sourceSha===snapshot.get(branch)?old.stage||'':'Pending',reason:old?.sourceSha===snapshot.get(branch)?old.reason||'':''};
+  }
+  const showRows=()=>onRows(Object.fromEntries(branches.map(branch=>[branch,current[branch]])));
+  const put=async(branch,value)=>{rows[branch]=value;current[branch]=value;await save(rows);await showRows();};
+  const step=async(value)=>{stage=value;if(activeBranch){current[activeBranch]={...current[activeBranch],status:'In Progress',stage,reason:''};await showRows();}await diagnostic(value);};
+  await showRows();
   await progress('Discovered '+branches.length+' non-main branches.');
   // Base for missing branches: destination default branch as it existed at the start,
   // or an independent root commit when the destination has no branches.
+  await step('Discover destination branches');
   const initialDest=await heads(destination,da);
   let defaultBase='';
   if(initialDest.size){
@@ -88,23 +107,29 @@ async function transferAll({sourceUrl,destinationUrl,sourcePat,destPat,folder,ch
   }
   for(const branch of branches){
    if(signal?.aborted)break;
-   let sourceSha=snapshot.get(branch),expected='';
+   let sourceSha=snapshot.get(branch),expected='';activeBranch=branch;
    try{
+    await step('Validate branch');
     if(isMain(branch))throw Error('main is excluded.');
     await git(['check-ref-format','refs/heads/'+branch]);
+    await step('Fetch source branch');
     await progress(branch+' · fetching source and destination');
     // Fetch exactly the pinned remote tips. Local refs are not destination refs.
     await git(['fetch','--quiet','--no-tags','--depth=1',source.url,'+refs/heads/'+branch+':refs/atgv/source'],sa);
     if((await git(['rev-parse','refs/atgv/source'])).trim()!==sourceSha)throw Error('Source branch changed during discovery; resume to refresh.');
+    await step('Read destination branch');
     expected=await remoteHead(destination,da,branch);
     const old=rows[branch];
     if(old?.sourceSha===sourceSha&&old.destinationSha===expected&&expected&&old.status==='Completed'&&old.copilotContributed===copilotContributed){
+     current[branch]={...old,status:'Completed',stage:'Checkpoint verified',reason:''};await showRows();
      completed++;unchanged++;await progress(branch+' · checkpoint verified');continue;
     }
     if(expected){
+     await step('Fetch destination branch');
      await git(['fetch','--quiet','--no-tags','--depth=1',destination.url,'+refs/heads/'+branch+':refs/atgv/destination'],da);
      if((await git(['rev-parse','refs/atgv/destination'])).trim()!==expected)throw Error('Destination branch advanced; resume to retry.');
     }
+    await step('Build and verify file tree');
     const parent=expected||defaultBase;
     const src=parseTreeEntries(await git(['ls-tree','-r','-z',sourceSha]));
     const dst=parent?parseTreeEntries(await git(['ls-tree','-r','-z',parent])):new Map();
@@ -119,22 +144,28 @@ async function transferAll({sourceUrl,destinationUrl,sourcePat,destPat,folder,ch
     let commit=expected;
     if(expected&&tree===parentTree){
      if(await remoteHead(source,sa,branch)!==sourceSha||await remoteHead(destination,da,branch)!==expected)throw Error('Remote changed during verification.');
-     await put(branch,{sourceSha,destinationSha:expected,status:'Completed',copilotContributed});completed++;unchanged++;await progress(branch+' · unchanged');continue;
+     await put(branch,{sourceSha,destinationSha:expected,status:'Completed',stage:'Unchanged',reason:'',updatedAt:new Date().toISOString(),copilotContributed});completed++;unchanged++;await progress(branch+' · unchanged');continue;
     }
+    await step('Create destination commit');
     const message=sourceCopyMessage('Migrate branch '+branch,source.name,branch,sourceSha,copilotContributed||hasCopilotTrailer(await git(['log','-1','--format=%B',sourceSha])));
     commit=(await git(['commit-tree',tree,...(parent?['-p',parent]:[]),'-F','-'],{},message+'\n')).trim();
     if(!SHA.test(commit)||(await git(['rev-parse',commit+'^{tree}'])).trim()!==tree||(await git(['log','-1','--format=%B',commit])).trim()!==message)throw Error('New commit verification failed.');
     const parents=(await git(['cat-file','-p',commit])).split('\n').filter(s=>s.startsWith('parent '));
     if(parents.length!==(parent?1:0)||(parent&&parents[0]!=='parent '+parent))throw Error('Destination-only parent verification failed.');
-    if(signal?.aborted)break;
+    if(signal?.aborted){current[branch]={...current[branch],status:'Paused',stage:'Stopped before push'};await showRows();break;}
+    await step('Verify remote heads before push');
     if(await remoteHead(source,sa,branch)!==sourceSha||await remoteHead(destination,da,branch)!==expected)throw Error('Remote changed before push; resume to retry.');
     // No force update: lease additionally protects new-branch creation and exact expected parent.
     if(isMain(branch))throw Error('main is excluded.');
+    await step('Push destination branch');
     await git(['push','--no-follow-tags','--force-with-lease=refs/heads/'+branch+':'+expected,destination.url,commit+':refs/heads/'+branch],da);
+    await step('Verify destination push');
     if(await remoteHead(destination,da,branch)!==commit)throw Error('Destination push could not be verified.');
-    await put(branch,{sourceSha,destinationSha:commit,status:'Completed',copilotContributed});completed++;await progress(branch+' · pushed '+commit.slice(0,12));
+    await put(branch,{sourceSha,destinationSha:commit,status:'Completed',stage:'Push verified',reason:'',updatedAt:new Date().toISOString(),copilotContributed});completed++;await progress(branch+' · pushed '+commit.slice(0,12));
    }catch(error){
-    failed++;const reason=redact(error,tokens);await put(branch,{sourceSha,destinationSha:expected,status:'Error',reason,copilotContributed});await progress(branch+' · '+reason);
+    failed++;const reason=redact(error,tokens);
+    await put(branch,{sourceSha,destinationSha:expected,status:'Error',stage,reason,updatedAt:new Date().toISOString(),copilotContributed});
+    await diagnostic(reason,'ERROR');await progress(branch+' · '+stage+' · '+reason);
    }
   }
   const stopped=!!signal?.aborted;
@@ -142,4 +173,4 @@ async function transferAll({sourceUrl,destinationUrl,sourcePat,destPat,folder,ch
   return {completed,failed,unchanged,stopped,message};
  }finally{await fs.rm(temp,{recursive:true,force:true});}
 }
-module.exports={transferAll,parseHeads,branchList,selectedTree};
+module.exports={transferAll,parseHeads,branchList,selectedTree,redact};
