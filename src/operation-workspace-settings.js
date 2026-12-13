@@ -1,6 +1,8 @@
 'use strict';
 const {execFile}=require('node:child_process');
 const fs=require('node:fs/promises');
+const fsSync=require('node:fs');
+const {nodeExecutable}=require('./platform-process');
 const os=require('node:os');
 const path=require('node:path');
 const KEY='atgv.operation.credentials.v1';
@@ -183,13 +185,51 @@ async function checks(c,action,report,request=jsonRequest){
  }
  return ok;
 }
+
+// Resolve the installed CLI using host paths, never the selected project or a shell shim.
+// WinGet/MSI locations are also checked when the running VS Code has an old PATH.
+function copilotCommand(args=[],{platform=process.platform,env=process.env,exists=file=>{try{return fsSync.statSync(file).isFile();}catch{return false;}},read=file=>fsSync.readFileSync(file,'utf8'),resolveNode=()=>nodeExecutable({platform,env,executable:exists})}={}){
+ const win=platform==='win32',p=win?path.win32:path.posix;
+ const dirs=[...String(win?env.Path||env.PATH||'':env.PATH||'').split(p.delimiter)];
+ if(win){
+  if(env.LOCALAPPDATA)dirs.push(p.join(env.LOCALAPPDATA,'GitHubCopilotCLI'),p.join(env.LOCALAPPDATA,'Microsoft','WinGet','Links'),p.join(env.LOCALAPPDATA,'Programs','GitHub Copilot CLI'));
+  if(env.APPDATA)dirs.push(p.join(env.APPDATA,'npm'));
+  for(const base of [env.ProgramFiles,env.ProgramW6432])if(base)dirs.push(p.join(base,'GitHubCopilotCLI'),p.join(base,'GitHub Copilot CLI'),p.join(base,'nodejs'));
+ }else if(env.HOME)dirs.push(p.join(env.HOME,'.local','bin'));
+ const folders=[...new Set(dirs.map(x=>String(x||'').trim().replace(/^"|"$/g,'')).filter(x=>p.isAbsolute(x)&&(!win||/^[A-Za-z]:\\/.test(x))))];
+ for(const folder of folders){
+  const bin=p.join(folder,win?'copilot.exe':'copilot');
+  if(exists(bin))return {bin,args:[...args]};
+ }
+ // npm may expose only copilot.cmd. Resolve its installed package bin entry instead.
+ if(win)for(const folder of folders){
+  const root=p.join(folder,'node_modules','@github','copilot');
+  try{
+   const manifest=JSON.parse(read(p.join(root,'package.json')));
+   const entry=typeof manifest.bin==='string'?manifest.bin:manifest.bin?.copilot;
+   if(manifest.name!=='@github/copilot'||typeof entry!=='string'||p.isAbsolute(entry))continue;
+   const file=p.resolve(root,entry),relative=p.relative(root,file);
+   if(!relative||relative==='..'||relative.startsWith('..\\')||p.isAbsolute(relative)||!exists(file))continue;
+   if(/\.exe$/i.test(file))return {bin:file,args:[...args]};
+   if(/\.(?:[cm]?js)$/i.test(file))return {bin:resolveNode(),args:[file,...args]};
+  }catch{}
+ }
+ const err=Error('Copilot CLI not found. Install GitHub Copilot CLI and restart VS Code.');err.code='CLI_NOT_FOUND';throw err;
+}
+function copilotFailureMessage(result){
+ if(result==='CLI_NOT_FOUND')return 'Copilot CLI not installed or not found. On Windows run winget install --id GitHub.Copilot --exact, then restart VS Code.';
+ if(result==='AUTH_OR_ENTITLEMENT')return 'Copilot authentication or entitlement failed. Run copilot login or set a Copilot Requests PAT in Settings.';
+ if(result==='QUOTA_OR_RATE_LIMIT')return 'Copilot quota or rate limit reached. Retry later or configure another eligible Copilot account.';
+ return 'Copilot CLI check: '+result+'. Check the CLI version and access.';
+}
 async function probe(token){
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-copilot-probe-'));
  try{
   const env=copilotEnvironment(dir,token);
   const args=['-p','Reply with exactly COPILOT_ACCESS_OK and nothing else. Do not use tools.','--silent','--available-tools=view','--deny-tool=read,write,shell','--no-ask-user','--no-auto-update','--no-custom-instructions','--disable-builtin-mcps','--disable-mcp-server','computer-use','--sync-session=off'];
   args.push('--model','auto');
-  return await new Promise(resolve=>execFile(process.platform==='win32'?'copilot.exe':'copilot',args,{cwd:dir,env,timeout:90000,maxBuffer:128000,windowsHide:true,shell:false},(error,out,err)=>{
+  let command;try{command=copilotCommand(args);}catch(error){if(error.code==='CLI_NOT_FOUND')return 'CLI_NOT_FOUND';throw error;}
+  return await new Promise(resolve=>execFile(command.bin,command.args,{cwd:dir,env,timeout:90000,maxBuffer:128000,windowsHide:true,shell:false},(error,out,err)=>{
    if(!error&&String(out).trim()==='COPILOT_ACCESS_OK')return resolve('PASS');
    if(error?.code==='ENOENT')return resolve('CLI_NOT_FOUND');
    const msg=String(out||'')+String(err||'');
@@ -208,4 +248,4 @@ function markup(){
 }
 const style='details{border:1px solid var(--vscode-panel-border);padding:14px;margin:14px 0}summary{cursor:pointer;font-weight:bold}section{border:1px solid var(--vscode-panel-border);padding:12px;margin:10px 0}section h2{margin:0 0 8px}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}.fields label{display:flex;flex-direction:column;gap:4px}input{font:inherit;padding:7px;color:var(--vscode-input-foreground);background:var(--vscode-input-background);border:1px solid var(--vscode-input-border,var(--vscode-panel-border));min-width:0}.fields .clear,.clear{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:11px}.developers{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px}.developers .fields{grid-template-columns:1fr}#config-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}';
 function script(){return 'const settingsFields='+JSON.stringify(fields.filter(f=>f[0]!=='TEST_COMMAND').map(f=>[f[0],!!f[3]]))+';document.getElementById("show-tokens").addEventListener("change",e=>{for(const [k,secret] of settingsFields)if(secret)document.getElementById(k).type=e.target.checked?"text":"password"});document.querySelector("[data-action=save]").addEventListener("click",()=>{const values={},clear=[];for(const [k,secret] of settingsFields){values[k]=document.getElementById(k).value;if(secret&&document.getElementById("clear-"+k).checked)clear.push(k)}api.postMessage({action:"saveConfig",values,clear})});window.addEventListener("message",e=>{if(e.data.type!=="configuration")return;const c=e.data.config;document.getElementById("project-connection").textContent=c.project?"Project: "+c.project+" · "+c.repositoryPath:"Open an ATGV project first.";for(const [k,secret] of settingsFields){const el=document.getElementById(k),inherited=(c.inherited||[]).includes(k);el.value=secret?"":c.values[k]||"";el.readOnly=inherited;if(secret){document.getElementById("hint-"+k).textContent=(c.configured[k]?(inherited?"Inherited from ATGV":"Saved securely"):"Not configured");const clear=document.getElementById("clear-"+k);clear.checked=false;clear.disabled=inherited;clear.closest("label").hidden=inherited}}});';}
-module.exports={merge,load,save,publicConfig,loadProject,saveProject,projectPublic,runnerConfig,checks,markup,style,script,resolveDevelopmentConfig,developmentMissing,copilotEnvironment,probe};
+module.exports={merge,load,save,publicConfig,loadProject,saveProject,projectPublic,runnerConfig,checks,markup,style,script,resolveDevelopmentConfig,developmentMissing,copilotEnvironment,probe,copilotCommand,copilotFailureMessage};

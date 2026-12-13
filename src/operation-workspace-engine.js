@@ -413,7 +413,8 @@ async function implement({client,v,c,row,record,save,signal,log,approve,checkPro
     const args=['-p',prompt,'--silent','--available-tools=view,read','--deny-tool=write,shell','--no-ask-user','--no-auto-update','--no-custom-instructions','--disable-builtin-mcps','--disable-mcp-server','computer-use','--sync-session=off'];
     args.push('--model','auto');
     log(row.ticket+': studying existing application and requesting implementation from '+record.account);
-    raw=await execute(process.platform==='win32'?'copilot.exe':'copilot',args,{cwd:work,env:settings.copilotEnvironment(home,token,envFor(home)),signal,timeout:1800000});
+    const command=settings.copilotCommand(args);
+    raw=await execute(command.bin,command.args,{cwd:work,env:settings.copilotEnvironment(home,token,envFor(home)),signal,timeout:1800000});
    }finally{await fs.rm(evidencePath,{force:true});}
    if((await git(work,['status','--porcelain','--untracked-files=all'])).trim())throw Error('Copilot modified checkout outside the manifest; refusing.');
    files=manifest(raw,row.ticket,credentials);

@@ -381,3 +381,21 @@ test('Dependency-free BR checks reject external dependencies and subprocesses',(
  assert.equal(engine.validateDependencyFreeCheck('const assert=require("node:assert");const fs=require("node:fs");assert.ok(fs.existsSync("src"));'),true);
  for(const code of ['require("vitest")','import x from "react"','require("./app")','require("node:child_process")','npm ci','npx exec vitest'])assert.throws(()=>engine.validateDependencyFreeCheck(code));
 });
+
+test('Operation resolves Windows Copilot native installation without updated PATH',()=>{
+ const exe='C:\\Users\\tester\\AppData\\Local\\GitHubCopilotCLI\\copilot.exe';
+ const cmd=settings.copilotCommand(['--version'],{platform:'win32',env:{Path:'C:\\Windows\\System32',LOCALAPPDATA:'C:\\Users\\tester\\AppData\\Local'},exists:p=>p===exe});
+ assert.deepEqual(cmd,{bin:exe,args:['--version']});
+});
+test('Operation resolves npm-installed Copilot JS entry without running cmd shims',()=>{
+ const folder='C:\\Users\\tester\\AppData\\Roaming\\npm',root=folder+'\\node_modules\\@github\\copilot',entry=root+'\\index.js';
+ const cmd=settings.copilotCommand(['--version'],{platform:'win32',env:{APPDATA:'C:\\Users\\tester\\AppData\\Roaming'},exists:p=>p===entry,read:p=>JSON.stringify({name:'@github/copilot',bin:{copilot:'index.js'}}),resolveNode:()=> 'C:\\Program Files\\nodejs\\node.exe'});
+ assert.equal(cmd.bin,'C:\\Program Files\\nodejs\\node.exe');assert.deepEqual(cmd.args,[entry,'--version']);
+ assert.throws(()=>settings.copilotCommand([],{platform:'win32',env:{Path:folder},exists:p=>p===entry,read:()=>JSON.stringify({name:'@github/copilot',bin:'../outside.js'})}),/not found/i);
+});
+test('Operation distinguishes missing CLI from missing credentials',()=>{
+ assert.match(settings.copilotFailureMessage('CLI_NOT_FOUND'),/winget install/);
+ assert.match(settings.copilotFailureMessage('AUTH_OR_ENTITLEMENT'),/copilot login/);
+ assert.doesNotMatch(settings.copilotFailureMessage('CLI_NOT_FOUND'),/PAT/);
+ assert.throws(()=>settings.copilotCommand([],{platform:'win32',env:{Path:'.;C:\\Windows'},exists:()=>false,read:()=>{throw Error('missing');}}),{code:'CLI_NOT_FOUND'});
+});
