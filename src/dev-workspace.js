@@ -29,28 +29,32 @@ function html(){
   const nonce=randomBytes(18).toString('base64');
   return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'nonce-'+nonce+'\'; script-src \'nonce-'+nonce+'\';"><style nonce="'+nonce+'">'+
     'body{font-family:Verdana,sans-serif;font-size:12px;color:var(--vscode-foreground);padding:18px;line-height:1.6}h1{font-size:17px;margin:0 0 8px}h2{font-size:13px;margin:20px 0 6px}button{font:inherit;background:var(--vscode-button-background);color:var(--vscode-button-foreground);border:0;padding:7px 11px;cursor:pointer}button.secondary{background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground)}button:disabled{opacity:.5;cursor:default}#actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}#runner{overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--vscode-textCodeBlock-background);padding:10px;max-height:380px;overflow:auto}table{border-collapse:collapse;width:100%;font-size:11px}td,th{text-align:left;border-bottom:1px solid var(--vscode-panel-border);padding:5px;overflow-wrap:anywhere}#state{font-weight:bold}small{color:var(--vscode-descriptionForeground)}'+
-    settings.style+'</style></head><body><h1>Dev Workspace</h1><small>Jira → Copilot → BR branch → verified merge to development</small>'+settings.markup()+'<section><h2>Development folders</h2><p><strong>Source code folder</strong><br><span id="source-folder">Active project repository</span> <button class="secondary" data-action="sourceFolder">Select source folder</button></p><p><strong>Context files folder</strong><br><span id="context-folder">Not selected</span> <button class="secondary" data-action="contextFolder">Select context folder</button> <button class="secondary" data-action="clearContext">Clear</button></p><small>Source folder must be the active project Git repository. Pull refreshes remote-tracking branches without changing local files. Context files are optional bounded text references sent to Copilot.</small></section><p id="runner"></p><p id="state" role="status" aria-live="polite"></p><div id="actions">'+
+    settings.style+'</style></head><body><h1>Dev Workspace</h1><small>Jira → Copilot → BR branch → verified merge to development</small>'+settings.markup()+'<section><h2>Development folders</h2><p><strong>Source code folder</strong><br><span id="source-folder">Active project repository</span> <button class="secondary" data-action="sourceFolder">Select source folder</button></p><p><strong>Context files folder</strong><br><span id="context-folder">Not selected</span> <button class="secondary" data-action="contextFolder">Select context folder</button> <button class="secondary" data-action="clearContext">Clear</button></p><p><strong>Destination repository folder</strong><br><span id="destination-folder">Active project repository</span> <button class="secondary" data-action="destinationFolder">Select destination folder</button> <button class="secondary" data-action="clearDestination">Use active project</button></p><p><span id="destination-pat">Using active project PAT</span> <button class="secondary" data-action="destinationPat">Set destination PAT</button> <button class="secondary" data-action="clearDestinationPat">Use inherited PAT</button></p><small>BR commits include Co-authored-by: Copilot &lt;copilot@github.com&gt;. Source folder must be the active project Git repository. Pull refreshes remote-tracking branches without changing local files. Context files are optional bounded text references sent to Copilot.</small></section><p id="runner"></p><p id="state" role="status" aria-live="polite"></p><div id="actions">'+
     '<button data-action="jira">Check Jira</button><button data-action="access">Check all access</button><button class="secondary" data-action="pull">Pull project repository</button><button class="secondary" data-action="preview">Preview BRs</button><button data-action="develop">Start continuous development</button><button class="secondary" data-action="status">Refresh BR status</button><button class="secondary" data-action="test">Check native engine</button><button class="secondary" data-action="stop">Stop</button><button class="secondary" data-action="logs">Open logs and reports</button></div>'+
     '<small>Native Windows, macOS and Linux development. Each BR requires approval before executing generated code locally. Verified BR pull requests are merged to development when GitHub permits. Jira writes are not enabled.</small><h2>BR register</h2><table><thead><tr><th>Epic</th><th>BR</th><th>Developer</th><th>Branch</th><th>Status</th><th>PR</th><th>Commit</th><th>Test</th><th>Test script</th></tr></thead><tbody id="brs"></tbody></table><h2>Access checks</h2><table><thead><tr><th>Check</th><th>Result</th><th>Observed</th></tr></thead><tbody id="checks"></tbody></table><h2>Live runner output</h2><pre id="output" aria-label="Runner output"></pre>'+
-    '<script nonce="'+nonce+'">const api=acquireVsCodeApi();const $=id=>document.getElementById(id);const buttons=[...document.querySelectorAll("button[data-action]")];for(const b of buttons)if(b.dataset.action!=="save")b.addEventListener("click",()=>api.postMessage({action:b.dataset.action}));function rows(id,data,keys){const body=$(id);body.replaceChildren();for(const item of data){const tr=document.createElement("tr");for(const key of keys){const td=document.createElement("td");td.textContent=item[key]??"";tr.append(td)}body.append(tr)}}window.addEventListener("message",event=>{const s=event.data;if(s.type!=="state")return;$("runner").textContent=s.runner||"Native ATGV development engine";$("source-folder").textContent=s.sourceRoot||"Active project repository";$("context-folder").textContent=s.contextRoot||"Not selected";$("state").textContent=s.message;$("output").textContent=s.output;$("output").scrollTop=$("output").scrollHeight;rows("brs",s.brs,["epic","ticket","account","branch","status","pr","commit","test","testScript"]);rows("checks",s.checks,["name","result","updated"]);for(const b of buttons){const a=b.dataset.action;b.disabled=a==="stop"?!s.canStop:s.running}});'+settings.script()+'api.postMessage({action:"ready"});</script></body></html>';
+    '<script nonce="'+nonce+'">const api=acquireVsCodeApi();const $=id=>document.getElementById(id);const buttons=[...document.querySelectorAll("button[data-action]")];for(const b of buttons)if(b.dataset.action!=="save")b.addEventListener("click",()=>api.postMessage({action:b.dataset.action}));function rows(id,data,keys){const body=$(id);body.replaceChildren();for(const item of data){const tr=document.createElement("tr");for(const key of keys){const td=document.createElement("td");td.textContent=item[key]??"";tr.append(td)}body.append(tr)}}window.addEventListener("message",event=>{const s=event.data;if(s.type!=="state")return;$("runner").textContent=s.runner||"Native ATGV development engine";$("source-folder").textContent=s.sourceRoot||"Active project repository";$("context-folder").textContent=s.contextRoot||"Not selected";$("destination-folder").textContent=s.destinationRoot?s.destinationRoot+" · "+s.destinationRepo:"Active project repository";$("destination-pat").textContent=s.hasDestinationPat?"Destination PAT saved securely":"Using active project PAT";$("state").textContent=s.message;$("output").textContent=s.output;$("output").scrollTop=$("output").scrollHeight;rows("brs",s.brs,["epic","ticket","account","branch","status","pr","commit","test","testScript"]);rows("checks",s.checks,["name","result","updated"]);for(const b of buttons){const a=b.dataset.action;b.disabled=a==="stop"?!s.canStop:s.running}});'+settings.script()+'api.postMessage({action:"ready"});</script></body></html>';
 }
 function register(vscode,ctx,resolveProject){
  let panel=null,busy=false,controller=null,output='',message='Ready',brs=[],checks=[],disposed=false;
  const root=path.join(ctx.globalStorageUri.fsPath,'dev-workspace');
- let logPath='',redact=[],boundScope='',sourceRoot='',contextRoot='',customSource=false;
+ let logPath='',redact=[],boundScope='',sourceRoot='',contextRoot='',customSource=false,destinationRoot='',destinationRepo='',hasDestinationPat=false;
  async function project(){const p=await resolveProject();if(boundScope&&p.scope!==boundScope)throw Error('Active project changed. Close and reopen Dev Workspace.');boundScope=p.scope;return p;}
  const folderKey=p=>'atgv.devWorkspace.folders.'+p.scope;
- async function loadFolders(p){const saved=ctx.globalState.get(folderKey(p),{});customSource=!!saved.sourceRoot;sourceRoot=saved.sourceRoot||p.root||'';contextRoot=saved.contextRoot||'';}
+ const patKey=(p,repo)=>folderKey(p)+'.destinationPat.'+String(repo).toLowerCase();
+ async function loadFolders(p){const saved=ctx.globalState.get(folderKey(p),{});customSource=!!saved.sourceRoot;sourceRoot=saved.sourceRoot||p.root||'';contextRoot=saved.contextRoot||'';destinationRoot=saved.destinationRoot||'';destinationRepo=saved.destinationRepo||'';hasDestinationPat=!!(destinationRepo&&await ctx.secrets.get(patKey(p,destinationRepo)));}
+ async function saveFolders(p){p.check();await ctx.globalState.update(folderKey(p),{sourceRoot:customSource?sourceRoot:'',contextRoot,destinationRoot,destinationRepo});}
+ async function destinationConfig(p,c){if(!destinationRoot)return c;await engine.sourceFolder(destinationRoot,destinationRepo,controller?.signal);const pat=await ctx.secrets.get(patKey(p,destinationRepo));hasDestinationPat=!!pat;return settings.merge({}, {...c,GITHUB_REPO:destinationRepo,REPO_GITHUB_PAT:pat||c.REPO_GITHUB_PAT});}
+ async function syncDestination(p,c){if(destinationRoot){p.check();await engine.pullSelected(destinationRoot,c,controller?.signal);append('Destination remote-tracking branches refreshed.');}}
  async function syncSource(p,c){if(customSource){await engine.pullSelected(sourceRoot,c,controller?.signal);append('Selected source remote-tracking branches refreshed.');}else{await p.pull(append);const latest=await project();sourceRoot=latest.root||sourceRoot;} }
  async function showConfig(p){if(panel)await panel.webview.postMessage({type:'configuration',config:settings.projectPublic(await settings.loadProject(ctx,p),p)});}
- function send(){if(panel)void panel.webview.postMessage({type:'state',runner:'Native ATGV engine · '+process.platform,output,message,running:busy,canStop:!!controller,brs,checks,sourceRoot,contextRoot});}
+ function send(){if(panel)void panel.webview.postMessage({type:'state',runner:'Native ATGV engine · '+process.platform,output,message,running:busy,canStop:!!controller,brs,checks,sourceRoot,contextRoot,destinationRoot,destinationRepo,hasDestinationPat});}
  function append(line){let text=clean(line);for(const secret of redact)if(secret)text=text.split(secret).join('[REDACTED]');output=(output+text+'\n').slice(-MAX_LOG);if(logPath){try{fsSync.appendFileSync(logPath,new Date().toISOString()+' '+text.replace(/[\r\n]/g,' ')+'\n',{mode:0o600});}catch{message='Cannot write local log; see live output.';}}send();}
  async function action(a,payload={}){
   if(a==='ready'){if(busy)return;busy=true;message='Loading active ATGV project';send();try{if(!vscode.workspace.isTrusted)throw Error('A trusted VS Code workspace is required.');const p=await project();await loadFolders(p);await showConfig(p);message='Project credentials loaded';if(!customSource){await p.pull(append);sourceRoot=(await project()).root||sourceRoot;message='Project repository synchronized';}}catch(e){message=clean(e.message);append(message);}finally{busy=false;send();}return;}
   if(a==='stop'){controller?.abort();message='Stopping current operation; already published branches and PRs are retained.';send();return;}
   if(busy||disposed)return;
   if(!vscode.workspace.isTrusted)throw Error('A trusted VS Code workspace is required.');
-  if(!['saveConfig','jira','github','copilot','access','pull','preview','develop','status','test','logs','sourceFolder','contextFolder','clearContext'].includes(a))return;
+  if(!['saveConfig','jira','github','copilot','access','pull','preview','develop','status','test','logs','sourceFolder','contextFolder','clearContext','destinationFolder','clearDestination','destinationPat','clearDestinationPat'].includes(a))return;
   busy=true;message='Preparing '+a;send();
   try{
    const p=await project();
@@ -60,19 +64,43 @@ function register(vscode,ctx,resolveProject){
     checks=[];brs=[];message='Configuration saved securely.';return;
    }
    if(a==='logs'){await fs.mkdir(root,{recursive:true,mode:0o700});await vscode.commands.executeCommand('revealFileInOS',vscode.Uri.file(root));message='Opened local state folder.';return;}
-   const c=await settings.loadProject(ctx,p);
+   const sourceConfig=await settings.loadProject(ctx,p);
+   if(['destinationFolder','clearDestination','destinationPat','clearDestinationPat'].includes(a)){
+    if(a==='destinationFolder'){
+     const selected=await vscode.window.showOpenDialog({canSelectFiles:false,canSelectFolders:true,canSelectMany:false,openLabel:'Select destination Git repository'});
+     if(!selected?.length){message='Selection cancelled';return;}
+     const dest=await engine.repositoryFolder(selected[0].fsPath);
+     const yes=await vscode.window.showWarningMessage('Use '+dest.repo+' as the destination for tested BR commits and merges into development? Source files may be transferred to this repository if it differs from the active project.',{modal:true},'Use destination');
+     if(yes!=='Use destination'){message='Selection cancelled';return;}
+     p.check();destinationRoot=dest.root;destinationRepo=dest.repo;hasDestinationPat=!!await ctx.secrets.get(patKey(p,destinationRepo));
+    }else if(a==='clearDestination'){destinationRoot='';destinationRepo='';hasDestinationPat=false;}
+    else{
+     if(!destinationRepo)throw Error('Select a destination repository first.');
+     const key=patKey(p,destinationRepo);
+     if(a==='clearDestinationPat'){p.check();await ctx.secrets.delete(key);hasDestinationPat=false;}
+     else{
+      const pat=await vscode.window.showInputBox({title:'Destination GitHub PAT',prompt:'Use a read/write PAT for '+destinationRepo+' belonging to the configured repository username.',password:true,ignoreFocusOut:true,validateInput:s=>s.trim()&&!/[\s\x00-\x1f]/.test(s)&&s.length<=8192?undefined:'Enter a valid token'});
+      if(pat===undefined){message='Selection cancelled';return;}
+      const candidate=settings.merge({}, {...sourceConfig,GITHUB_REPO:destinationRepo,REPO_GITHUB_PAT:pat});
+      if(!await settings.checks(candidate,'github',()=>{}))throw Error('Destination PAT access check failed; existing credentials retained.');
+      p.check();await ctx.secrets.store(key,pat);hasDestinationPat=true;
+     }
+    }
+    await saveFolders(p);checks=[];brs=[];message='Destination settings saved securely.';return;
+   }
    if(['sourceFolder','contextFolder','clearContext'].includes(a)){
     if(a==='clearContext'){contextRoot='';}
     else{
      const selected=await vscode.window.showOpenDialog({canSelectFiles:false,canSelectFolders:true,canSelectMany:false,openLabel:a==='sourceFolder'?'Select source repository':'Select context folder'});
      if(!selected?.length){message='Selection cancelled';return;}
-     if(a==='sourceFolder'){sourceRoot=await engine.sourceFolder(selected[0].fsPath,c.GITHUB_REPO);customSource=true;}
+     if(a==='sourceFolder'){sourceRoot=await engine.sourceFolder(selected[0].fsPath,sourceConfig.GITHUB_REPO);customSource=true;}
      else{const st=await fs.lstat(selected[0].fsPath);if(!st.isDirectory()||st.isSymbolicLink())throw Error('Select a real context directory.');contextRoot=await fs.realpath(selected[0].fsPath);}
     }
-    p.check();await ctx.globalState.update(folderKey(p),{sourceRoot:customSource?sourceRoot:'',contextRoot});message='Development folders saved for this project.';return;
+    await saveFolders(p);message='Development folders saved for this project.';return;
    }
-   if(a==='pull'){await syncSource(p,c);await showConfig(await project());message='Project branches synchronized';return;}
-   redact=Object.entries(c).filter(([k,v])=>/(_PAT|_TOKEN)$/.test(k)&&typeof v==='string'&&v).map(([,v])=>v).sort((a,b)=>b.length-a.length);
+   const c=await destinationConfig(p,sourceConfig);
+   if(a==='pull'){await syncSource(p,sourceConfig);await syncDestination(p,c);await showConfig(await project());message='Source and destination branches synchronized';return;}
+   redact=[...Object.entries(sourceConfig),...Object.entries(c)].filter(([k,v])=>/(_PAT|_TOKEN)$/.test(k)&&typeof v==='string'&&v).map(([,v])=>v).sort((a,b)=>b.length-a.length);
    await fs.mkdir(root,{recursive:true,mode:0o700});
    logPath=path.join(root,'run-'+new Date().toISOString().replace(/[:.]/g,'-')+'-'+randomBytes(4).toString('hex')+'.log');
    append('Action: '+a);
@@ -87,12 +115,12 @@ function register(vscode,ctx,resolveProject){
     const db=engine.openDb(root);db.close();message='Native SQLite available. Use access checks to verify remote services.';return;
    }
    if(a==='develop'){
-    const yes=await vscode.window.showWarningMessage('Start continuous BR development for '+(c.GITHUB_REPO||'the configured repository')+'? Copilot receives BR/source context. Project and generated tests run as your OS user without an OS sandbox, and may access local files or network. Use a dedicated non-admin account and trusted repository. Each generated change needs approval before tests run. Selected context text may be sent to Copilot; choose only files approved for this use. Tested BR PRs are automatically merged when GitHub permits.',{modal:true},'Start development');
+    const yes=await vscode.window.showWarningMessage('Start continuous BR development from '+sourceConfig.GITHUB_REPO+' to '+c.GITHUB_REPO+'? Source development is imported when repositories differ and Git histories are compatible. Copilot receives BR/source context. Project and generated tests run as your OS user without an OS sandbox, and may access local files or network. Use a dedicated non-admin account and trusted repository. Each generated change needs approval before tests run. Selected context text may be sent to Copilot; choose only files approved for this use. Tested BR PRs are automatically merged when GitHub permits.',{modal:true},'Start development');
     if(yes!=='Start development'){message='Cancelled';return;}
    }
    if(disposed)return;
    controller=new AbortController();output='';message='Running '+a;send();
-   message=await engine.run({root,config:c,mode:a,signal:controller.signal,sourceRoot,contextRoot,syncProject:()=>syncSource(p,c),checkProject:p.check,onRows:rows=>{brs=rows;send();},log:append,
+   message=await engine.run({root,config:c,mode:a,signal:controller.signal,sourceRoot,contextRoot,destinationRoot:destinationRoot||sourceRoot,sourceConfig,syncProject:async()=>{await syncSource(p,sourceConfig);await syncDestination(p,c);},onMerged:async()=>{try{await syncDestination(p,c);}catch{append('Merge verified; destination folder refresh failed. Use Pull project repository to retry.');}},checkProject:p.check,onRows:rows=>{brs=rows;send();},log:append,
     approve:async({ticket,files,root:checkout})=>{
      if(disposed||controller?.signal.aborted)return false;
      // Open the generated checkout for inspection only after the operator requests it.

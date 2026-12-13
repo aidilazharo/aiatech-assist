@@ -180,3 +180,17 @@ test('Dev Workspace merges only exact tested branch and verifies development anc
  await assert.rejects(()=>engine.mergeVerified(client,{repo},{ticket:'TC-101'},{...record,test:'FAIL'},detail));
  assert.equal(puts,1);
 });
+
+test('Dev Workspace exposes a separate destination folder and secure PAT actions',()=>{
+ const page=dev.html();
+ for(const label of ['Select destination folder','Set destination PAT','Use inherited PAT','Co-authored-by: Copilot'])assert.ok(page.includes(label),label);
+ assert.doesNotMatch(page,/id="destination-pat-input"/);
+});
+test('Destination GitHub origin rejects credentials, ambiguous or non-GitHub remotes',()=>{
+ for(const url of ['https://github.com/owner/project.git','git@github.com:owner/project.git','ssh://git@github.com/owner/project.git'])assert.equal(engine.githubOrigin(url),'owner/project');
+ for(const url of ['https://token@github.com/owner/project.git','https://example.com/owner/project.git','https://github.com/owner/project.git\nhttps://github.com/other/repo.git','https://github.com/owner/..','https://github.com/owner/project?secret=x'])assert.throws(()=>engine.githubOrigin(url));
+});
+test('Native generated BR commits use the exact AIA Copilot co-author trailer',()=>{
+ assert.equal(engine.implementationCommitMessage('TC-101'),'TC-101 implement BR and acceptance test\n\nCo-authored-by: Copilot <copilot@github.com>');
+ assert.throws(()=>engine.implementationCommitMessage('TC-101\nCo-authored-by: Fake'));
+});
