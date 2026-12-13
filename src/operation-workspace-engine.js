@@ -72,7 +72,7 @@ function execute(bin,args,{cwd,env,signal,timeout=120000}={}){
   reject(Error(path.basename(bin)+' failed: '+category));
  }));
 }
-// Local source folders are only a Git object cache. Remote heads remain authoritative.
+// Resolve the selected source checkout independently of the active ATGV project owner. Verified remote BR heads remain authoritative.
 // Never give repository credentials to a command running in a user-selected Git config.
 function githubOrigin(value){
  const match=String(value||'').trim().match(/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/i);
@@ -406,7 +406,62 @@ async function assertRetention(client){
  const repo=await client.gh('');
  if(repo.delete_branch_on_merge!==false)throw Error('Disable Automatically delete head branches in destination GitHub Settings before merging.');
 }
-// Publication is Git-only. Source commit identity and original co-author trailer are preserved.
+// Copy file contents, not source commit history. Only ordinary tracked blobs are eligible.
+function transferPath(name){
+ if(typeof name!=='string'||name.length>500||name.includes('\\')||/[\x00-\x1f<>:"|?*]/.test(name)||name.startsWith('/')||name.endsWith('/'))return false;
+ return name.split('/').every(p=>p&&p!=='.'&&p!=='..'&&!/[. ]$/.test(p)&&!/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(p)&&!/^(?:\.git(?:hub|modules|config|attributes)?|\.atgv|\.env(?:\..*)?|\.npmrc|\.netrc|\.ssh|\.aws|\.azure|\.memory|credentials?|secrets?|node_modules|artifacts|dist|coverage|logs?|backups?)$/i.test(p)&&!/\.(?:pem|key|p12|pfx|jks|kdbx|db|sqlite3?)$/i.test(p));
+}
+function trackedBlobs(output){
+ const rows=new Map(),folded=new Set();
+ for(const line of output.split('\0').filter(Boolean)){
+  const match=/^([0-7]{6}) (blob|tree|commit) ([a-f0-9]{40})\t([\s\S]+)$/.exec(line);
+  if(!match)throw Error('Invalid Git tree entry.');
+  const [,mode,type,sha,name]=match;
+  if(!transferPath(name)||type!=='blob'||!['100644','100755'].includes(mode))continue;
+  if(folded.has(name.toLowerCase()))throw Error('Case-colliding source files cannot be copied safely.');
+  folded.add(name.toLowerCase());rows.set(name,{name,sha,mode});
+ }
+ return rows;
+}
+function transferPlan(source,baseline,destination){
+ const result=[],destNames=new Map([...destination.keys()].map(n=>[n.toLowerCase(),n]));
+ for(const [name,file] of source){
+  const old=baseline.get(name),current=destination.get(name),other=destNames.get(name.toLowerCase());
+  if(other&&other!==name)throw Error('Source and destination filenames differ only by case: '+name);
+  if(current?.sha===file.sha&&current.mode===file.mode)continue;
+  // Import missing files and the BR delta. Do not overwrite another BR's unrelated edits.
+  if(current&&old?.sha===file.sha&&old.mode===file.mode)continue;
+  result.push(file);
+ }
+ if(result.length>20000)throw Error('BR copy exceeds file count limit.');
+ return result;
+}
+async function rawBlob(cwd,sha,env,signal){
+ if(!SHA.test(sha))throw Error('Invalid source blob.');
+ stop(signal);
+ return new Promise((resolve,reject)=>execFile('git',['cat-file','blob',sha],{cwd,env,signal,encoding:'buffer',timeout:120000,maxBuffer:32*1024*1024,windowsHide:true,shell:false},(err,out)=>err?reject(Error('Cannot read source file blob (size limit or Git error).')):resolve(out)));
+}
+async function copyTrackedFiles(work,files,git,env,signal,credentials){
+ let total=0;
+ for(const file of files){
+  stop(signal);
+  const bytes=await rawBlob(work,file.sha,env,signal);total+=bytes.length;
+  if(total>512*1024*1024)throw Error('BR copy exceeds 512 MiB limit.');
+  if(credentials.some(s=>s&&bytes.includes(Buffer.from(s)))||/\b(?:github_pat_|gh[pousr]_)[A-Za-z0-9_]{10,}|-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/.test(bytes.toString('utf8')))throw Error('Possible credential in source file: '+file.name);
+  // Verify every path component before writing; do not follow symlinks or replace directories.
+  let p=work;const parts=file.name.split('/');
+  for(let i=0;i<parts.length;i++){
+   p=path.join(p,parts[i]);const st=await fs.lstat(p).catch(err=>err.code==='ENOENT'?null:Promise.reject(err));
+   if(st?.isSymbolicLink()||st&&(i<parts.length-1?!st.isDirectory():!st.isFile()||st.nlink!==1))throw Error('Unsafe destination path: '+file.name);
+   if(!st&&i<parts.length-1)await fs.mkdir(p,{mode:0o700});
+  }
+  await fs.writeFile(p,bytes,{mode:0o600});
+  if(process.platform!=='win32')await fs.chmod(p,file.mode==='100755'?0o755:0o644);
+  // Stage the original binary blob directly, preserving mode and avoiding checkout filters.
+  await git(work,['update-index','--add','--cacheinfo',file.mode,file.sha,file.name]);
+ }
+}
+// Publication copies reviewed source files into a destination-native commit.
 async function transferBranch({client,sourceClient,v,source,c,row,receipt,prior,save,signal,log,approve,checkProject,destinationRoot,revalidate}){
  const name=branch(row),sourceSha=receipt.commit;
  stop(signal);checkProject();await revalidate(row);
@@ -434,21 +489,31 @@ async function transferBranch({client,sourceClient,v,source,c,row,receipt,prior,
   const srcRef='refs/remotes/atgv-source/br';
   await git(work,['fetch','--no-tags','--no-recurse-submodules',sourceUrl,'refs/heads/'+name+':'+srcRef],source.REPO_GITHUB_PAT);
   if((await git(work,['rev-parse',srcRef])).trim()!==sourceSha)throw Error('Source BR changed during fetch.');
-  await git(work,['merge-base',base,sourceSha]);
   const ancestor=async(a,b)=>{try{await git(work,['merge-base','--is-ancestor',a,b]);return true;}catch(error){stop(signal);return false;}};
   const author=['-c','user.name='+c.REPO_GIT_AUTHOR_NAME,'-c','user.email='+c.REPO_GIT_AUTHOR_EMAIL,'-c','commit.gpgsign=false'];
   if(expected){
    const ref='refs/remotes/origin/'+name;
    await git(work,['fetch','--no-tags','--no-recurse-submodules',url,'refs/heads/'+name+':'+ref],c.REPO_GITHUB_PAT);
    if((await git(work,['rev-parse',ref])).trim()!==expected)throw Error('Destination BR changed during fetch.');
-   if(await ancestor(sourceSha,base)&&await ancestor(sourceSha,expected))return save({...prior,sourceCommit:sourceSha,requirementHash:receipt.requirementHash,commit:expected,status:'Completed'});
+   if(prior.status==='Completed'&&prior.sourceCommit===sourceSha&&prior.requirementHash===receipt.requirementHash&&SHA.test(prior.commit||'')&&await ancestor(prior.commit,base)&&await ancestor(prior.commit,expected))return save({...prior,status:'Completed'});
    await git(work,['checkout','-b',name,expected]);
    await git(work,[...author,'merge','--no-edit','-m','Synchronize destination development for '+row.ticket,base]);
   }else await git(work,['checkout','-b',name]);
-  await git(work,[...author,'merge','--no-edit','-m','Transfer verified source BR '+name+' from '+source.GITHUB_REPO,sourceSha]);
+  if(!SHA.test(receipt.base||''))throw Error('Verified source baseline is missing; develop the BR again.');
+  // Source history is fetched only to read blobs; it is never merged into destination.
+  const treeFiles=async ref=>trackedBlobs(await git(work,['ls-tree','-r','-z',ref]));
+  const sourceFiles=await treeFiles(sourceSha),baselineFiles=await treeFiles(receipt.base),destFiles=await treeFiles('HEAD');
+  const copied=transferPlan(sourceFiles,baselineFiles,destFiles);
+  log(name+': copying '+copied.length+' tracked files; source and destination histories remain separate.');
+  const credentials=[...Object.entries(source),...Object.entries(c)].filter(([k])=>/(_PAT|_TOKEN)$/.test(k)).map(([,value])=>value);
+  await copyTrackedFiles(work,copied,git,envFor(home),signal,credentials);
+  const reviewedTree=(await git(work,['write-tree'])).trim();
+  if(!await approve({ticket:row.ticket+' destination',files:copied.map(f=>f.name),root:work}))throw Error('Destination file copy and test execution not approved.');
+  if((await git(work,['write-tree'])).trim()!==reviewedTree||(await git(work,['diff','--name-only'])).trim())throw Error('Destination files changed during review.');
+  // Use a destination-native commit with explicit source provenance and AI attribution.
+  if(copied.length)await git(work,[...author,'commit','-m','Copy verified BR '+name+' from '+source.GITHUB_REPO+'\n\nSource-commit: '+sourceSha+'\n\nCo-authored-by: Copilot <copilot@github.com>']);
   const commit=(await git(work,['rev-parse','HEAD'])).trim(),tree=(await git(work,['rev-parse','HEAD^{tree}'])).trim();
-  if(!SHA.test(commit)||!SHA.test(tree)||!await ancestor(sourceSha,commit)||!await ancestor(base,commit)||expected&&!await ancestor(expected,commit))throw Error('Destination commit ancestry verification failed.');
-  if(!await approve({ticket:row.ticket+' destination',files:[name,'Source '+sourceSha],root:work}))throw Error('Destination test execution not approved.');
+  if(!SHA.test(commit)||!SHA.test(tree)||tree!==reviewedTree||!await ancestor(base,commit)||expected&&!await ancestor(expected,commit))throw Error('Destination commit verification failed.');
   const publisher=path.join(temp,'publisher.git');await git(temp,['init','--bare',publisher]);await git(publisher,['fetch','--no-tags',work,commit]);
   const configHash=hash(await fs.readFile(path.join(publisher,'config'))),workHash=hash(await fs.readFile(path.join(work,'.git','config')));
   const testHome=path.join(temp,'test-home');await fs.mkdir(testHome);await fs.writeFile(path.join(testHome,'empty-git-config'),'');
@@ -526,4 +591,4 @@ async function run({root,config,mode,signal,onRows=()=>{},log=()=>{},approve=asy
   }
  }finally{release();db.close();}
 }
-module.exports={run,validate,safePath,manifest,inventory,verifiedPr,publicRow,openDb,lease,csv,sourceFolder,repositoryFolder,githubOrigin,implementationCommitMessage,pullSelected,contextFiles,mergeVerified,sourceBranches,projectInventory,jiraEvidence,sourceReceipt,assertRetention};
+module.exports={run,validate,safePath,manifest,inventory,verifiedPr,publicRow,openDb,lease,csv,sourceFolder,repositoryFolder,githubOrigin,implementationCommitMessage,pullSelected,contextFiles,mergeVerified,sourceBranches,projectInventory,jiraEvidence,sourceReceipt,assertRetention,transferPath,trackedBlobs,transferPlan};

@@ -262,3 +262,18 @@ test('Source receipt binds publication to the exact current tested BR head',()=>
  assert.equal(engine.sourceReceipt(row,{...receipt,test:'FAIL'},sha),false);
  assert.equal(engine.sourceReceipt({...row,summary:'Changed'},receipt,sha),false);
 });
+
+test('Operation copies BR file deltas across unrelated repository histories',()=>{
+ const file=(name,sha,mode='100644')=>({name,sha,mode});
+ const a='a'.repeat(40),b='b'.repeat(40),c='c'.repeat(40);
+ const baseline=new Map([['src/a.js',file('src/a.js',a)],['src/b.js',file('src/b.js',a)]]);
+ const source=new Map([['src/a.js',file('src/a.js',b)],['src/b.js',file('src/b.js',a)],['assets/logo.png',file('assets/logo.png',b)]]);
+ const dest=new Map([['src/a.js',file('src/a.js',c)],['src/b.js',file('src/b.js',c)],['dest-only.js',file('dest-only.js',c)]]);
+ assert.deepEqual(engine.transferPlan(source,baseline,dest).map(x=>x.name),['src/a.js','assets/logo.png']);
+ assert.equal(engine.transferPath('.git/config'),false);
+ assert.equal(engine.transferPath('.env.local'),false);
+ assert.equal(engine.transferPath('assets/my logo.png'),true);
+ assert.throws(()=>engine.transferPlan(source,baseline,new Map([['SRC/A.js',file('SRC/A.js',c)]])),/case/);
+ const tree='100644 blob '+a+'\tsrc/a.js\0'+'120000 blob '+b+'\tlink\0'+'100644 blob '+c+'\t.env\0';
+ assert.deepEqual([...engine.trackedBlobs(tree).keys()],['src/a.js']);
+});
