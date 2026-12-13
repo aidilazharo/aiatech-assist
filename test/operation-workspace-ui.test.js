@@ -184,7 +184,7 @@ test('Operation merges only exact tested branch and verifies development ancestr
 
 test('Operation exposes a separate destination folder and secure PAT actions',()=>{
  const page=dev.html();
- for(const label of ['Select destination folder','Set destination PAT','Use inherited PAT','Co-authored-by: Copilot'])assert.ok(page.includes(label),label);
+ for(const label of ['Select destination folder','Set destination PAT','Clear PAT','Co-authored-by: Copilot'])assert.ok(page.includes(label),label);
  assert.doesNotMatch(page,/id="destination-pat-input"/);
 });
 test('Destination GitHub origin rejects credentials, ambiguous or non-GitHub remotes',()=>{
@@ -229,8 +229,8 @@ test('Operation displays and persists selected source path even when Git validat
  const vs={workspace:{isTrusted:true},ViewColumn:{One:1},window:{createWebviewPanel:()=>panel,showOpenDialog:async()=>[{fsPath:selected}]},commands:{registerCommand:(id,fn)=>{open=fn;return {dispose(){}};}}};
  const ctx={globalStorageUri:{fsPath:path.resolve('operation-test')},globalState:{get:(k,d)=>stored.get(k)||d,update:async(k,v)=>{stored.set(k,v);}},secrets:{get:async()=>undefined},subscriptions:[]};
  const p={scope:'fixture',root:'',name:'Fixture',inherited:{GITHUB_REPO:'owner/project'},check(){},pull:async()=>{throw Error('Unexpected automatic pull');}};
- const original=engine.sourceFolder;
- engine.sourceFolder=async()=>{if(fail)throw Error('Selected repository origin differs');return selected;};
+ const original=engine.repositoryFolder;
+ engine.repositoryFolder=async()=>{if(fail)throw Error('Selected repository origin differs');return {root:selected,repo:'owner/project'};};
  try{
   dev.register(vs,ctx,async()=>p);open();await handler({action:'ready'});await handler({action:'sourceFolder'});
   assert.equal(states.at(-1).sourceRoot,selected);
@@ -241,5 +241,24 @@ test('Operation displays and persists selected source path even when Git validat
   fail=false;await handler({action:'sourceFolder'});
   assert.equal(states.at(-1).sourceStatus,'Repository verified');
   assert.equal(states.at(-1).sourceRoot,selected);
- }finally{engine.sourceFolder=original;}
+ }finally{engine.repositoryFolder=original;}
+});
+
+test('Operation exposes separate source PAT and explicit destination publication',()=>{
+ const page=dev.html();for(const label of ['Source GitHub PAT','Set Source PAT','Destination GitHub PAT','Push to Destination'])assert.ok(page.includes(label),label);
+ assert.deepEqual(dev.argumentsFor('pushDestination'),['--push-destination']);
+});
+test('Destination branch deletion setting is fail-closed',async()=>{
+ await engine.assertRetention({gh:async()=>({delete_branch_on_merge:false})});
+ for(const value of [true,undefined])await assert.rejects(()=>engine.assertRetention({gh:async()=>({delete_branch_on_merge:value})}),/delete head branches/);
+});
+
+test('Source receipt binds publication to the exact current tested BR head',()=>{
+ const row={epic:'TC-100',ticket:'TC-100',branchName:'BR-001',summary:'Test',description:'',related:[],developerKeys:[]};
+ const sha='a'.repeat(40),hash=require('node:crypto').createHash('sha256').update(JSON.stringify([row.epic,row.ticket,row.summary,row.description,[],[]])).digest('hex');
+ const receipt={branch:'BR-001',commit:sha,test:'PASS',requirementHash:hash};
+ assert.equal(engine.sourceReceipt(row,receipt,sha),true);
+ assert.equal(engine.sourceReceipt(row,receipt,'b'.repeat(40)),false);
+ assert.equal(engine.sourceReceipt(row,{...receipt,test:'FAIL'},sha),false);
+ assert.equal(engine.sourceReceipt({...row,summary:'Changed'},receipt,sha),false);
 });
