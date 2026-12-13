@@ -548,7 +548,7 @@ async function fastForwardCleanCheckout({root,remote,label,runner=run,env}){
  return behind;
 }
 // Opens or fast-forwards the persistent source checkout without undoing local deletions.
-async function prepareSourceCheckout({root,source,branch,runner=run,env,previewOnly,approvedReview,onUpstreamAdvance=()=>{}}){
+async function prepareSourceCheckout({root,source,branch,runner=run,env,previewOnly,approvedReview,allowBranchSwitch=false,onUpstreamAdvance=()=>{}}){
  const stat=await fs.lstat(root);
  if(!stat.isDirectory()||stat.isSymbolicLink()||await fs.realpath(root)!==root)throw Error('Folder A is not a regular directory.');
  if(!(await fs.readdir(root)).length){
@@ -560,7 +560,14 @@ async function prepareSourceCheckout({root,source,branch,runner=run,env,previewO
  }
  const origin=await runner('git',['remote','get-url','origin'],{cwd:root});
  if(!/^https:\/\/github\.com\//i.test(origin)||githubUrl(origin,{origin:true}).name.toLowerCase()!==source.name.toLowerCase())throw Error('Folder A origin differs from Repo A. Choose a different workspace folder.');
- if(await runner('git',['symbolic-ref','--quiet','--short','HEAD'],{cwd:root})!==branch)throw Error('Folder A is on a different branch. Choose another folder or switch A manually.');
+ if(await runner('git',['symbolic-ref','--quiet','--short','HEAD'],{cwd:root})!==branch){
+  if(!allowBranchSwitch||!previewOnly||approvedReview)throw Error('Folder A is on a different branch. Choose another folder or switch A manually.');
+  await restoreManagedSourceRelease(root,runner);
+  if(await runner('git',['status','--porcelain','--untracked-files=all'],{cwd:root}))throw Error('Folder A has local changes; commit or restore them before changing branches.');
+  await runner('git',['fetch','--no-tags','origin','refs/heads/'+branch],{cwd:root,timeout:180000,env});
+  if(await runner('git',['branch','--list',branch],{cwd:root}))await runner('git',['switch',branch],{cwd:root});
+  else await runner('git',['switch','-c',branch,'FETCH_HEAD'],{cwd:root});
+ }
  await sourceDeletions(root,'.',runner);
  await runner('git',['fetch','--no-tags','origin','refs/heads/'+branch],{cwd:root,timeout:180000,env});
  const remote=await runner('git',['rev-parse','FETCH_HEAD'],{cwd:root});
@@ -579,7 +586,14 @@ async function prepareSourceCheckout({root,source,branch,runner=run,env,previewO
  await restoreManagedSourceRelease(root,runner);
  return fastForwardCleanCheckout({root,remote,label:'Folder A',runner,env});
 }
-async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder='',approveSourceDeletions=async()=>false,copyScope='.',sourceBranch='',sourcePrNumber='',baseBranch='',sourcePat,destPat,workspaceRoot='',onProgress=()=>{},runner=run,githubApi=githubApiDefault,describePr=async()=>'',planSync=async()=>null,previewOnly=false,approvedReview=null,branchOnly=false,fixedDevelopment=false}){
+const COPILOT_TRAILER='Co-authored-by: Copilot <copilot@github.com>';
+function hasCopilotTrailer(message){return /(?:^|\n)Co-authored-by:\s*Copilot\s*<copilot@github\.com>\s*(?:\n|$)/i.test(String(message||''));}
+function sourceCopyMessage(message,sourceName,sourceBranch,sha,copilotContributed=false){
+ const body=String(message||'').trim().split(/\r?\n/).filter(line=>!/^Co-authored-by:\s*Copilot\s*<copilot@github\.com>\s*$/i.test(line)).join('\n').trim();
+ return body+'\n\nReason: Synchronize reviewed source code from '+sourceName+'/'+sourceBranch+'.\nSource-commit: '+sha+(copilotContributed?'\n\n'+COPILOT_TRAILER:'');
+}
+async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder='',approveSourceDeletions=async()=>false,copyScope='.',sourceBranch='',sourcePrNumber='',baseBranch='',sourcePat,destPat,workspaceRoot='',onProgress=()=>{},runner=run,githubApi=githubApiDefault,describePr=async()=>'',planSync=async()=>null,previewOnly=false,approvedReview=null,branchOnly=false,fixedDevelopment=false,matchSourceBranch=false}){
+ if(matchSourceBranch)fixedDevelopment=true;
  if(fixedDevelopment&&!previewOnly&&!approvedReview)throw Error('Pull & Study Source before pushing development.');
  if(branchOnly&&!approvedReview)throw Error('Review the source before pushing a branch.');
  const source=githubUrl(sourceUrl),scope=scopeName(copyScope);
@@ -626,19 +640,6 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
  const remote=await githubApi.getRepository(destination,destPat);
  if(remote.nameWithOwner?.toLowerCase()!==destination.name.toLowerCase())throw Error('Repo B GitHub identity differs from local origin.');
  const prBase=baseName(baseBranch||remote.defaultBranch);
- if(fixedDevelopment&&!previewOnly&&!branchOnly&&prBase==='development')throw Error('Cannot create a PR from development to itself. Use Push to development, or choose another PR target and Pull & Study Again.');
- const developmentRef='refs/heads/development';
- const readDevelopment=async()=>{
-  const refs=await runner('git',['ls-remote','--heads','--',destination.url,developmentRef],{cwd:destRoot,timeout:120000,env:destinationEnv});
-  const line=String(refs||'').split(/\r?\n/).find(x=>x.endsWith('\t'+developmentRef));
-  const value=line?.split('\t')[0]||'';
-  if(value&&!/^[a-f0-9]{40}$/.test(value))throw Error('Invalid destination development revision.');
-  return value;
- };
- const developmentSha=fixedDevelopment?await readDevelopment():'';
- const base=fixedDevelopment&&developmentSha?'development':prBase;
- if(fixedDevelopment&&approvedReview&&(approvedReview.developmentSha!==developmentSha||approvedReview.prBase!==prBase))
-  throw Error('Destination development changed after review. Pull & Study Again.');
  // An explicit PR number selects its actual head branch and original PR metadata.
  let sourcePr=null;
  if(sourcePrNumber!==''&&sourcePrNumber!==null&&sourcePrNumber!==undefined){
@@ -655,6 +656,20 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   if(sourceInfo.nameWithOwner?.toLowerCase()!==source.name.toLowerCase())throw Error('Repo A source identity differs from GitHub; refusing to clone.');
   chosenBranch=baseName(sourceInfo.defaultBranch);
  }
+ const targetBranch=matchSourceBranch?chosenBranch:'development';
+ if(fixedDevelopment&&!previewOnly&&!branchOnly&&prBase===targetBranch)throw Error('Cannot create a PR from a branch to itself. Use branch-only push, or choose another PR target and Pull & Study Again.');
+ const developmentRef='refs/heads/'+targetBranch;
+ const readDevelopment=async()=>{
+  const refs=await runner('git',['ls-remote','--heads','--',destination.url,developmentRef],{cwd:destRoot,timeout:120000,env:destinationEnv});
+  const line=String(refs||'').split(/\r?\n/).find(x=>x.endsWith('\t'+developmentRef));
+  const value=line?.split('\t')[0]||'';
+  if(value&&!/^[a-f0-9]{40}$/.test(value))throw Error('Invalid destination development revision.');
+  return value;
+ };
+ const developmentSha=fixedDevelopment?await readDevelopment():'';
+ const base=fixedDevelopment&&developmentSha?targetBranch:prBase;
+ if(fixedDevelopment&&approvedReview&&(approvedReview.developmentSha!==developmentSha||approvedReview.prBase!==prBase))
+  throw Error('Destination development changed after review. Pull & Study Again.');
  if(!alreadyCloned){
   // A new/empty GitHub repo can advertise 'main' without having any commits.
   // A PR requires a real destination base: never initialize or push main here.
@@ -695,7 +710,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   let newerSourceHead='';
   try{
    if(sourceRoot){
-    const behind=await prepareSourceCheckout({root:cloned,source,branch:chosenBranch,runner,env:sourceEnv,previewOnly,approvedReview,onUpstreamAdvance:async remote=>{
+    const behind=await prepareSourceCheckout({root:cloned,source,branch:chosenBranch,runner,env:sourceEnv,previewOnly,approvedReview,allowBranchSwitch:matchSourceBranch,onUpstreamAdvance:async remote=>{
      newerSourceHead=remote;
      await notify('source','Repo A advanced to '+remote.slice(0,12)+'. Publishing the unchanged reviewed Folder A snapshot '+approvedReview.sourceSha.slice(0,12)+'.');
     }});
@@ -761,7 +776,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   const cleanedSourceBranch=stripCommitHashSuffix(chosenBranch,sha);
   branch=chosenBranch===base||!cleanedSourceBranch||cleanedSourceBranch===base||cleanedSourceBranch.endsWith('/')||releaseBasedName(cleanedSourceBranch,{...namingMetadata,branch:true})
    ?fallbackBranch:baseName(cleanedSourceBranch);
-  if(fixedDevelopment)branch='development';
+  if(fixedDevelopment)branch=targetBranch;
   let requiredAssets=[];
   if(distribution&&!release)releaseBlocked=releaseBlocked||'No published source release available.';
   if(distribution&&release){
@@ -838,7 +853,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
    }
    const proposedBranch=chosenBranch!==base?branch:(aiPlan.branch&&!releaseBasedName(aiPlan.branch,{...namingMetadata,branch:true})?aiPlan.branch:branch);
    const initialBranch=baseName(proposedBranch===base?fallbackBranch:proposedBranch);
-   let availableBranch=fixedDevelopment?'development':'';
+   let availableBranch=fixedDevelopment?targetBranch:'';
    for(let index=1;!fixedDevelopment&&index<=100;index++){
     const suffix=index===1?'':'-'+index;
     const candidate=baseName(initialBranch.slice(0,110-suffix.length).replace(/-$/,'')+suffix);
@@ -860,7 +875,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
    };
    return {preview:true,review:{
     ...proposed,sourceSha:sha,baseSha,sourceBranch:chosenBranch,sourceRepo:source.name,
-    destinationRepo:destination.name,base,prBase,developmentSha,copyScope:scope,
+    destinationRepo:destination.name,base,prBase,developmentSha,copyScope:scope,copilotContributed:hasCopilotTrailer(sourceMessage),
     sourcePrUrl:sourcePr?.url||'',fileCount:files.length,sourceCode:facts.codeOverview,
     codeVersion:facts.project.version||'',release,releaseNotice,sourceReleasePaths,
     sourceCommitFiles,excludedSourceCommitFiles,deletedSourceFiles,mirrorDeletes,mirrorMode:mirror,sourceFolder:sourceRoot,destinationFolder:destRoot,
@@ -880,7 +895,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
     throw Error('Source or destination changed since review. Pull and study Repo A again before publishing.');
    const value=String(approvedReview.branch||'').trim();
    branch=baseName(value);
-   if(fixedDevelopment&&branch!=='development')throw Error('ATGV: Workspace must push to development. Pull & Study Again.');
+   if(fixedDevelopment&&branch!==targetBranch)throw Error('ATGV: Workspace must push to '+targetBranch+'. Pull & Study Again.');
    if(!fixedDevelopment&&branch===base)throw Error('Destination branch must differ from base '+base+'.');
    if(!String(approvedReview.commitMessage||'').trim()||String(approvedReview.commitMessage).length>12000)throw Error('Enter a commit message up to 12000 characters.');
    if(!branchOnly){
@@ -925,14 +940,14 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   if(fixedDevelopment){
    const actualDevelopment=String(remoteBranch||'').split(/\r?\n/).find(line=>line.endsWith('\t'+developmentRef))?.split('\t')[0]||'';
    if(actualDevelopment!==developmentSha)throw Error('Destination development changed after review. Pull & Study Again.');
-   const local=await runner('git',['branch','--list','development'],{cwd:destRoot});
+   const local=await runner('git',['branch','--list',targetBranch],{cwd:destRoot});
    if(local){
     if(!developmentSha)throw Error('Repo B has an unpublished development branch. Reconcile it before publishing; no local commits were overwritten.');
-    if(oldBranch!=='development')await runner('git',['switch','development'],{cwd:destRoot});
+    if(oldBranch!==targetBranch)await runner('git',['switch',targetBranch],{cwd:destRoot});
     switched=true;
     await fastForwardCleanCheckout({root:destRoot,remote:developmentSha,label:'Folder B development',runner,env:destinationEnv});
    }else{
-    await runner('git',['switch','-c','development','refs/remotes/origin/'+base],{cwd:destRoot});
+    await runner('git',['switch','-c',targetBranch,'refs/remotes/origin/'+base],{cwd:destRoot});
     switched=true;
    }
   }else if(remoteBranch){
@@ -1078,7 +1093,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
      if(await readDevelopment()!==await runner('git',['rev-parse','HEAD'],{cwd:destRoot}))throw Error('Cannot verify created development branch.');
     }
     const existingPr=!branchOnly&&developmentSha?await githubApi.findOpenPr(destination,destPat,{branch,base:prBase}):'';
-    return {unchanged:true,prUrl:existingPr,message:'Destination development already contains the reviewed files.'+(!developmentSha?' Development branch created.':''),sourceSha:sha,sourceBranch:chosenBranch,branch,base:prBase,fileCount:0};
+    return {unchanged:true,prUrl:existingPr,message:'Destination '+targetBranch+' already contains the reviewed files.'+(!developmentSha?' Branch created.':''),sourceSha:sha,sourceBranch:chosenBranch,branch,base:prBase,fileCount:0};
    }
    if(!remoteBranch){
     await runner('git',['switch',oldBranch],{cwd:destRoot});
@@ -1088,9 +1103,11 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
    const existingPr=remoteBranch?await githubApi.findOpenPr(destination,destPat,{branch,base}):'';
    return {unchanged:true,prUrl:existingPr,message:'Repo B already has the same eligible files from Repo A '+chosenBranch+'.'+(existingPr?' Existing PR: '+existingPr:''),sourceSha:sha,sourceBranch:chosenBranch,branch,fileCount:files.length};
   }
-  const commitMessage=approvedReview?String(approvedReview.commitMessage).trim():sourceChangeCommit(sourceMessage,namingFiles,namingMetadata);
+  let commitMessage=approvedReview?String(approvedReview.commitMessage).trim():sourceChangeCommit(sourceMessage,namingFiles,namingMetadata);
+  if(matchSourceBranch)commitMessage=sourceCopyMessage(commitMessage,source.name,chosenBranch,sha,hasCopilotTrailer(sourceMessage)||approvedReview?.copilotContributed===true);
   await notify('commit','Committing the reviewed change…');
   await runner('git',['commit','-m',commitMessage],{cwd:destRoot,timeout:180000});
+  if(matchSourceBranch&&String(await runner('git',['log','-1','--format=%B'],{cwd:destRoot})).trim()!==commitMessage)throw Error('Destination commit attribution or source provenance changed. No push made.');
   if(mirror){
    const committed=parseTreeEntries(await runner('git',['ls-tree','-r','-z','HEAD'],{cwd:destRoot}));
    verifyMirrorEntries(files,sourceEntries,committed);
@@ -1154,4 +1171,4 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   throw Error(e.message+suffix);
  }finally{await fs.rm(temp,{recursive:true,force:true}).catch(()=>{});}
 }
-module.exports={stageExactSourceBlob,verifyMirrorEntries,releaseInventory,readManagedSourceRelease,restoreManagedSourceRelease,materializeSourceRelease,downloadVerifiedRelease,mirrorCodePath,mirrorRemovalPlan,parseTreeEntries,sourceDeletions,fastForwardCleanCheckout,prepareSourceCheckout,releaseBasedName,sourceChangeCommit,githubUrl,baseName,scopeName,isAllowedPath,commitSubject,genericMessage,meaningfulSubject,readableTitle,branchType,branchName,stripCommitHashSuffix,formatSubject,formatCommitMessage,formatPrDetails,validateReviewPresentation,prDetails,patEnvironment,aiSyncPlan,readSourceFacts,inspectSourceCode,sync,pruneManagedReleaseArtifacts};
+module.exports={sourceCopyMessage,hasCopilotTrailer,stageExactSourceBlob,verifyMirrorEntries,releaseInventory,readManagedSourceRelease,restoreManagedSourceRelease,materializeSourceRelease,downloadVerifiedRelease,mirrorCodePath,mirrorRemovalPlan,parseTreeEntries,sourceDeletions,fastForwardCleanCheckout,prepareSourceCheckout,releaseBasedName,sourceChangeCommit,githubUrl,baseName,scopeName,isAllowedPath,commitSubject,genericMessage,meaningfulSubject,readableTitle,branchType,branchName,stripCommitHashSuffix,formatSubject,formatCommitMessage,formatPrDetails,validateReviewPresentation,prDetails,patEnvironment,aiSyncPlan,readSourceFacts,inspectSourceCode,sync,pruneManagedReleaseArtifacts};
