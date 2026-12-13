@@ -145,3 +145,38 @@ test('Dev Workspace shows automatic model and project pull without model input',
   assert.match(source,/args\.push\('--model','auto'\)/);
  }
 });
+
+test('Dev Workspace exposes separate native folder selectors and verified merge',()=>{
+ const page=dev.html();
+ for(const label of ['Select source folder','Select context folder','Clear','remote-tracking branches','merged to development'])assert.ok(page.includes(label),label);
+});
+test('Dev Workspace context reader bounds references and excludes credentials and symlinks',async t=>{
+ const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-context-test-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+ await fs.writeFile(path.join(dir,'requirements.md'),'Approved business rules');
+ await fs.writeFile(path.join(dir,'credentials.json'),'not for AI');
+ await fs.writeFile(path.join(dir,'example.txt'),'actual-secret');
+ await fs.writeFile(path.join(dir,'private.pem'),'private material');
+ await fs.mkdir(path.join(dir,'.git'));await fs.writeFile(path.join(dir,'.git','config.txt'),'private');
+ const result=await engine.contextFiles(dir,['actual-secret']);
+ assert.deepEqual(result,[{path:'requirements.md',content:'Approved business rules'}]);
+ assert.deepEqual(await engine.contextFiles(dir,[],0),[]);
+});
+test('Dev Workspace merges only exact tested branch and verifies development ancestry',async()=>{
+ const sha='a'.repeat(40),base='b'.repeat(40),merge='c'.repeat(40),repo='owner/project';
+ const detail={number:9,head:{sha,ref:'BR/TC-101',repo:{full_name:repo}},base:{ref:'development',repo:{full_name:repo}},state:'open'};
+ let merged=false,puts=0;
+ const client={async gh(p,m,data){
+  if(p==='/pulls/9')return {...detail,merged,merge_commit_sha:merged?merge:null};
+  if(p==='/branches/development')return {commit:{sha:base}};
+  if(p==='/git/ref/heads/BR/TC-101')return {object:{sha}};
+  if(p==='/pulls/9/merge'){assert.equal(m,'PUT');assert.equal(data.sha,sha);puts++;merged=true;return {merged:true};}
+  if(p==='/compare/'+sha+'...development')return {status:'ahead',merge_base_commit:{sha}};
+  throw Error(p);
+ }};
+ const record={commit:sha,base,test:'PASS'};
+ const result=await engine.mergeVerified(client,{repo},{ticket:'TC-101'},record,detail);
+ assert.equal(result.merged,true);assert.equal(puts,1);
+ await assert.rejects(()=>engine.mergeVerified(client,{repo},{ticket:'TC-101'},{...record,test:'FAIL'},detail));
+ assert.equal(puts,1);
+});
