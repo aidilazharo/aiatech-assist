@@ -5,10 +5,10 @@ const os=require('node:os');
 const path=require('node:path');
 const KEY='atgv.devWorkspace.credentials.v1';
 const fields=[
- ['JIRA_BASE_URL','Jira URL','https://company.atlassian.net'],['JIRA_EMAIL','Jira account email',''],['JIRA_API_TOKEN','Jira API token','',true],['JIRA_EPICS','Epic keys (ordered)','TC-100,TC-200'],['JIRA_ISSUE_TYPES','BR issue types','Story,Business Requirement'],['JIRA_READY_STATUSES','Ready statuses','Ready'],
+ ['JIRA_BASE_URL','Jira URL','https://company.atlassian.net'],['JIRA_EMAIL','Jira account email',''],['JIRA_API_TOKEN','Jira API token','',true],['JIRA_EPICS','Optional BR root filter (Jira keys)','TC-100,TC-200'],['JIRA_ISSUE_TYPES','BR issue types','Story,Business Requirement'],['JIRA_READY_STATUSES','Ready statuses','Ready'],
  ['GITHUB_REPO','GitHub repository','owner/repository'],['REPO_GITHUB_LOGIN','Repository account username',''],['REPO_GITHUB_PAT','Repository PAT — read/write','',true],['REPO_GIT_AUTHOR_NAME','Commit author name',''],['REPO_GIT_AUTHOR_EMAIL','Commit author email',''],
  ...[1,2,3].flatMap(n=>[['DEV'+n+'_COPILOT_GITHUB_LOGIN','GitHub username',''],['DEV'+n+'_COPILOT_GITHUB_TOKEN','Copilot Requests PAT','',true]]),
- ['TEST_COMMAND','Project test command','npm test']
+ ['TEST_COMMAND','Project test command','npm test'],['JIRA_PROJECT_KEY','ATGV Jira project key','']
 ];
 const secrets=new Set(fields.filter(f=>f[3]).map(f=>f[0]));
 const defaults={JIRA_ISSUE_TYPES:'Story,Business Requirement',JIRA_READY_STATUSES:'Ready',TEST_COMMAND:'npm test'};
@@ -39,7 +39,7 @@ function merge(old,input,clear=[]){
 async function load(ctx){const raw=await ctx.secrets.get(KEY);return raw?JSON.parse(raw):{...defaults};}
 function publicConfig(c){return {values:Object.fromEntries(fields.filter(f=>!f[3]).map(([k])=>[k,c[k]||''])),configured:Object.fromEntries([...secrets].map(k=>[k,!!c[k]]))};}
 async function save(ctx,input,clear){const c=merge(await load(ctx),input,Array.isArray(clear)?clear:[]);await ctx.secrets.store(KEY,JSON.stringify(c));return publicConfig(c);}
-const inheritedKeys=['JIRA_BASE_URL','JIRA_EMAIL','JIRA_API_TOKEN','GITHUB_REPO','REPO_GITHUB_LOGIN','REPO_GITHUB_PAT'];
+const inheritedKeys=['JIRA_BASE_URL','JIRA_EMAIL','JIRA_API_TOKEN','JIRA_PROJECT_KEY','GITHUB_REPO','REPO_GITHUB_LOGIN','REPO_GITHUB_PAT'];
 const projectKey=p=>KEY+'.project.'+p.scope;
 function effectiveProject(saved,p){
  return merge({}, {...saved,...p.inherited,REPO_GIT_AUTHOR_NAME:saved.REPO_GIT_AUTHOR_NAME||p.authorName||'',REPO_GIT_AUTHOR_EMAIL:saved.REPO_GIT_AUTHOR_EMAIL||p.authorEmail||''});
@@ -91,7 +91,7 @@ async function checks(c,action,report,request=jsonRequest){
   });
   if(good){
    const epics=String(c.JIRA_EPICS||'').split(',').map(x=>x.trim()).filter(Boolean);
-   if(!epics.length)emit('jira.epics','MISSING');
+   if(!epics.length){const key=String(c.JIRA_PROJECT_KEY||'');if(!/^[A-Z][A-Z0-9_]{1,30}$/.test(key))emit('jira.project','MISSING');else await safe('jira.project',async()=>{const project=await request(base+'/rest/api/3/project/'+key,auth);if(project.key!==key)throw Error('project identity');});}
    for(const epic of epics){
     if(!/^[A-Z][A-Z0-9_]{1,30}-[1-9][0-9]{0,11}$/.test(epic)){emit('jira.epics','INVALID');continue;}
     await safe('jira.'+epic+'.read',async()=>{const issue=await request(base+'/rest/api/3/issue/'+encodeURIComponent(epic)+'?fields=issuetype',auth);if(issue.key!==epic)throw Error('identity');});
@@ -154,7 +154,7 @@ function markup(){
  const field=k=>{const f=fields.find(x=>x[0]===k);return '<label>'+f[1]+'<input id="'+k+'" type="'+(f[3]?'password':'text')+'" autocomplete="off" placeholder="'+f[2]+'">'+(f[3]?'<small id="hint-'+k+'"></small><label class="clear"><input type="checkbox" id="clear-'+k+'"> Remove saved token</label>':'')+'</label>';};
  const group=(title,keys)=>'<section><h2>'+title+'</h2><div class="fields">'+keys.map(field).join('')+'</div></section>';
  return '<details id="settings" open><summary>Connection settings</summary><p id="project-connection"></p><small>Jira and GitHub credentials are inherited from the active ATGV project. Manage inherited settings in ATGV Settings. Copilot PATs remain separate; Developers 2 and 3 may remain empty. Blank editable token fields retain saved tokens.</small>'+
- group('Jira Connection',fields.slice(0,6).map(x=>x[0]))+
+ group('Jira Connection',[...fields.slice(0,6).map(x=>x[0]),'JIRA_PROJECT_KEY'])+
  group('GitHub Repository',fields.slice(6,11).map(x=>x[0]))+'<small>Target branch: development (fixed).</small>'+
  '<h2>Copilot Developers</h2><small>AI model: Auto (always)</small><div class="developers">'+[1,2,3].map(n=>group('Developer '+n+(n===1?'':' (optional)'),['DEV'+n+'_COPILOT_GITHUB_LOGIN','DEV'+n+'_COPILOT_GITHUB_TOKEN'])).join('')+'</div>'+
  group('Development tests',['TEST_COMMAND'])+'<div id="config-actions"><button data-action="save">Save Configuration</button> <button data-action="github">Check GitHub</button> <button data-action="copilot">Check Copilot</button> <label class="clear"><input id="show-tokens" type="checkbox"> Show entered tokens</label></div></details>';

@@ -194,3 +194,20 @@ test('Native generated BR commits use the exact AIA Copilot co-author trailer',(
  assert.equal(engine.implementationCommitMessage('TC-101'),'TC-101 implement BR and acceptance test\n\nCo-authored-by: Copilot <copilot@github.com>');
  assert.throws(()=>engine.implementationCommitMessage('TC-101\nCo-authored-by: Fake'));
 });
+
+test('Source scan paginates and only accepts authoritative BR ref formats',async()=>{
+ const sha='a'.repeat(40),refs=await engine.sourceBranches({gh:async()=>[{name:'development',commit:{sha}},{name:'BR-012',commit:{sha}},{name:'BR/TC-101',commit:{sha}},{name:'unrelated',commit:{sha}}]});
+ assert.deepEqual([...refs.keys()],['development','BR-012','BR/TC-101']);
+});
+test('Project inventory groups nested developer tickets with Jira root and matching BR branch',()=>{
+ const sha='a'.repeat(40),created='2026-11-01T00:00:00Z';
+ const rows=[{key:'TC-100',type:'Epic',summary:'BR-001: Test',created,labels:['BR-001-A1'],status:'Ready'},
+ {key:'TC-101',type:'Story',parentKey:'TC-100',summary:'Feature',created,labels:['BR-001-B1'],status:'Ready'},
+ {key:'TC-102',type:'Task',parentKey:'TC-101',summary:'Implementation',created,labels:['BR-001-C1','atgv-role-software-developer'],status:'Ready'},
+ {key:'TC-103',type:'Task',parentKey:'TC-101',summary:'Design',created,labels:['BR-001-B2','atgv-role-ux-designer'],status:'Done',statusCategory:'done'}];
+ const v={epics:[],projectKey:'TC',ready:['Ready']},refs=new Map([['BR-001',sha]]);
+ const [row]=engine.projectInventory(rows,v,refs);
+ assert.equal(row.ticket,'TC-100');assert.equal(row.branchName,'BR-001');assert.equal(row.sourceSha,sha);
+ assert.equal(row.related.length,4);assert.deepEqual(row.developerKeys,['TC-102']);assert.equal(row.blocked,false);
+ assert.equal(engine.projectInventory(rows,v,new Map([...refs,['BR/TC-100','b'.repeat(40)]]))[0].blocked,true);
+});

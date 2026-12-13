@@ -17733,8 +17733,9 @@ async function devWorkspaceProject(){
   authorEmail=await developerBR.runGit(root,'config','--get','user.email').catch(()=>'');
  }catch{root='';}
  check();
- const inherited={JIRA_BASE_URL:String(config.get('jira.baseUrl')||''),JIRA_EMAIL:String(config.get('jira.email')||''),JIRA_API_TOKEN:jiraToken,GITHUB_REPO:owner+'/'+name,REPO_GITHUB_LOGIN:login,REPO_GITHUB_PAT:githubToken};
+ const inherited={JIRA_BASE_URL:String(config.get('jira.baseUrl')||''),JIRA_EMAIL:String(config.get('jira.email')||''),JIRA_API_TOKEN:jiraToken,JIRA_PROJECT_KEY:String(config.get('jira.projectKey')||'').toUpperCase(),GITHUB_REPO:owner+'/'+name,REPO_GITHUB_LOGIN:login,REPO_GITHUB_PAT:githubToken};
  return {id:project.id,scope:workspaceHash()+'.'+project.id,name:project.name,root,inherited,authorName:String(authorName||'').trim(),authorEmail:String(authorEmail||'').trim(),check,
+  async jiraRows(){check();if(!jiraToken)throw Error('Connect Jira in ATGV Settings.');const rows=await require('../../jira-completion-order').liveRows(config,jiraToken);check();return rows;},
   async pull(log=()=>{}){
    check();
    if(!githubToken)throw Error('Connect the project GitHub account in ATGV Settings before pulling.');
