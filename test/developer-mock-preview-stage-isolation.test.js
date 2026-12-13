@@ -4,7 +4,7 @@ const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
 test('globe never advances TDD stage and mock messages are separate',()=>{
  const ui=read('media/start.js');
  const click=ui.slice(ui.indexOf("$('developerBrOpenPreview').addEventListener"),ui.indexOf("$('developerBrRetryLocal').addEventListener"));
- assert.match(click,/mockOnly:true/);
+ assert.match(click,/developerBranchStageOpen/);
  assert.doesNotMatch(click,/developerBrStage\s*=|developerBrDone\s*=|developerBrBusy\s*=/);
  const msg=ui.slice(ui.indexOf("if(msg.type==='developerBrMockPreviewStatus')"),ui.indexOf("if(msg.type==='developerBrIssueStats')",ui.indexOf("if(msg.type==='developerBrMockPreviewStatus')")));
  assert.doesNotMatch(msg,/developerBrStage\s*=|developerBrDone\s*=|developerBrPreviewOnly\s*=/);

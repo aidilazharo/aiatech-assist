@@ -239,31 +239,37 @@ async function remoteStage({root,repo,owner,name,token,scope,check,api}){
  const prior=await stageReceipt(net.git,repo,sha,scope),stage=prior.changed&&prior.stage==='full'?'initial':prior.stage,verified=!!stage&&!prior.changed&&tested(prior.message,stage,scope);
  const historicalInitial=prior.changed&&['initial','full'].includes(prior.stage)&&tested(prior.message,prior.stage,scope);
  if(!stage)return null;
- let result={stage,commit:sha,branch:id,worktree:previewSource(stage,root,repo,id),testsRun:verified||historicalInitial,testPolicy:verified||historicalInitial?testing.policy(stage):'skipped',requiresRevalidation:prior.changed,receiptCommit:prior.sha,buildPassed:stage==='full'&&verified};
+ const previewVersions={};
+ for(const name of ['pre','initial']){
+  const receipt=await stageReceipt(net.git,repo,sha,scope,name);
+  if(receipt.stage&&(name==='pre'||tested(receipt.message,name,scope)))previewVersions[name]=receipt.sha;
+ }
+ let result={stage,commit:sha,branch:id,worktree:previewSource(stage,root,repo,id),testsRun:verified||historicalInitial,testPolicy:verified||historicalInitial?testing.policy(stage):'skipped',requiresRevalidation:prior.changed,receiptCommit:prior.sha,previewVersions,buildPassed:stage==='full'&&verified};
  if(stage==='full'&&verified){
   const rows=await api('/pulls?'+new URLSearchParams({state:'all',head:owner+':'+id,base:'development',per_page:'100'}));
   if(!Array.isArray(rows)||rows.length>=100)throw Error('Ambiguous BR pull request inventory.');
   const matches=rows.filter(p=>p.head?.sha===sha&&p.head?.ref===id&&p.base?.ref==='development'&&p.head?.repo?.full_name?.toLowerCase()===(owner+'/'+name).toLowerCase()&&p.base?.repo?.full_name?.toLowerCase()===(owner+'/'+name).toLowerCase());
   if(matches.length>1)throw Error('Ambiguous BR pull request.');
-  if(matches.length){const pr=await api('/pulls/'+matches[0].number);if(pr.merged&&pr.head?.sha===sha){const dev=await net.fetch('development');await requireAncestor(net.git,repo,sha,dev,'Remote BR completion verification');result={...result,pr:pr.number,mergeSha:pr.merge_commit_sha,development:dev};}}
+  if(matches.length){const pr=await api('/pulls/'+matches[0].number);if(pr.merged&&pr.head?.sha===sha){const dev=await net.fetch('development');await requireAncestor(net.git,repo,sha,dev,'Remote BR completion verification');if(!SHA.test(pr.merge_commit_sha||''))throw Error('Full Development merge commit unavailable.');await requireAncestor(net.git,repo,pr.merge_commit_sha,dev,'Full Development preview merge verification');previewVersions.full=pr.merge_commit_sha;result={...result,pr:pr.number,mergeSha:pr.merge_commit_sha,development:dev};}}
  }
  return result;
 }
-async function openSource({root,repo,owner,name,token,scope,stage,check}){
+// Preview only immutable successful stage commits. Never use the mutable BR
+// worktree, which may contain a failed or unpublished later stage.
+async function openSource({root,repo,owner,name,token,scope,stage,previewCommit,check}){
  const net=await transport(repo,owner,name,token,check),id=branch(scope.brId);
+ if(!stages.includes(stage)||!SHA.test(previewCommit||''))throw Error('No verified development preview version is available.');
  const remote=await net.fetch(id);if(!remote)throw Error('BR branch not published.');
- const latest=await stageReceipt(net.git,repo,remote,scope),current=latest.stage;
- if(current!==stage&&stages.indexOf(current)<stages.indexOf(stage))throw Error('Requested stage has not been committed.');
- let sha=remote;
- if(stage==='full'){sha=await net.fetch('development');await requireAncestor(net.git,repo,remote,sha,'Full development preview verification');}
- else if(stage==='pre'||stage==='initial'){
+ if(stage==='full'){
+  const development=await net.fetch('development');
+  await requireAncestor(net.git,repo,previewCommit,development,'Full Development preview verification');
+ }else{
   const historical=await stageReceipt(net.git,repo,remote,scope,stage);
-  if(!historical.stage)throw Error('Requested development stage receipt unavailable.');
-  sha=stage==='initial'&&current==='initial'?remote:historical.sha;
+  if(!historical.stage||historical.sha!==previewCommit||stage==='initial'&&!tested(historical.message,stage,scope))throw Error('Requested successful stage changed; refresh its preview.');
  }
- const historicalInitial=stage==='initial'&&current==='full';
- const folder=historicalInitial?path.join(root,'artifacts','output',id,'initial-application'):previewSource(stage,root,repo,id);
- return checkout(root,repo,folder,sha,net.git,{branchName:stage==='initial'&&!historicalInitial?id:''});
+ // Each successful version has an independent detached checkout.
+ const folder=path.join(root,'artifacts','output',id,'stage-previews',stage+'-'+previewCommit);
+ return checkout(root,repo,folder,previewCommit,net.git);
 }
 async function readCommittedDesign({repo,brId,worktree,expected}){
  const id=branch(brId),file='design/'+id+'/handoff.json';

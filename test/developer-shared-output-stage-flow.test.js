@@ -30,5 +30,5 @@ test('single development button and adjacent globe use existing scoped handlers'
  assert.doesNotMatch(html,/id="developerBrPreDevelopment"/);
  assert.match(html,/id="developerBrStart"[^>]*>Pre-Development<\/button><button id="developerBrOpenPreview"/);
  assert.match(ui,/function developerNextStage\(\)/);
- assert.match(ui,/mockOnly:true/);
+ assert.match(ui,/developerBranchStageOpen/);
 });
