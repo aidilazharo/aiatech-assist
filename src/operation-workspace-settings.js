@@ -57,7 +57,7 @@ async function loadProject(ctx,p){
 function projectPublic(c,p){return {...publicConfig(c),inherited:inheritedKeys,project:p.name,repositoryPath:p.root||'Checkout will be recovered before pull'};}
 async function saveProject(ctx,p,input,clear){
  const current=await loadProject(ctx,p),editable={};
- for(const [k] of fields)if(!inheritedKeys.includes(k)&&Object.hasOwn(input||{},k))editable[k]=input[k];
+ for(const [k] of fields)if(k!=='TEST_COMMAND'&&!inheritedKeys.includes(k)&&Object.hasOwn(input||{},k))editable[k]=input[k];
  const next=effectiveProject(merge(current,editable,Array.isArray(clear)?clear.filter(k=>!inheritedKeys.includes(k)):[]),p);
  const stored=Object.fromEntries(Object.entries(next).filter(([k])=>!inheritedKeys.includes(k)));
  p.check();await ctx.secrets.store(projectKey(p),JSON.stringify(stored));
@@ -83,10 +83,7 @@ async function resolveDevelopmentConfig(c,folder,readGit=readLocalGit){
  if(folder){
   if(!next.REPO_GIT_AUTHOR_NAME)next.REPO_GIT_AUTHOR_NAME=await readGit(folder,['config','--get','user.name']);
   if(!next.REPO_GIT_AUTHOR_EMAIL)next.REPO_GIT_AUTHOR_EMAIL=await readGit(folder,['config','--get','user.email']);
-  if(!next.TEST_COMMAND){
-   const raw=await readGit(folder,['show','refs/remotes/origin/development:package.json'])||await readGit(folder,['show','HEAD:package.json']);
-   try{const pkg=JSON.parse(raw);if(typeof pkg.scripts?.test==='string'&&pkg.scripts.test.trim()&&!/no test specified/i.test(pkg.scripts.test))next.TEST_COMMAND=(/^(npm|pnpm|yarn)@/.exec(pkg.packageManager||'')?.[1]||'npm')+' test';}catch{}
-  }
+
  }
  return merge({},next);
 }
@@ -95,7 +92,6 @@ function developmentMissing(c,{copilot=true}={}){
  if(copilot)runnerConfig(c);
  if(!String(c.REPO_GIT_AUTHOR_NAME||'').trim())missing.push('Commit author name (Git user.name)');
  if(!/^[^\s<>@]+@[^\s<>@]+$/.test(String(c.REPO_GIT_AUTHOR_EMAIL||'')))missing.push('Commit author email (Git user.email)');
- if(!String(c.TEST_COMMAND||'').trim())missing.push('Project test command (e.g. npm test)');
  return missing;
 }
 function copilotEnvironment(home,token,base={}){
@@ -204,12 +200,12 @@ async function probe(token){
 function markup(){
  const field=k=>{const f=fields.find(x=>x[0]===k);return '<label>'+f[1]+'<input id="'+k+'" type="'+(f[3]?'password':'text')+'" autocomplete="off" placeholder="'+f[2]+'">'+(f[3]?'<small id="hint-'+k+'"></small><label class="clear"><input type="checkbox" id="clear-'+k+'"> Remove saved token</label>':'')+'</label>';};
  const group=(title,keys)=>'<section><h2>'+title+'</h2><div class="fields">'+keys.map(field).join('')+'</div></section>';
- return '<details id="settings" hidden><summary>Development settings</summary><p id="project-connection"></p><small>Jira and GitHub credentials are inherited from the active ATGV project. Manage inherited settings in ATGV Settings. Copilot PATs are optional; leave all three blank to use your signed-in local Copilot CLI. Author and test command are detected where available. Blank editable token fields retain saved tokens.</small>'+
+ return '<details id="settings" hidden><summary>Development settings</summary><p id="project-connection"></p><small>Jira and GitHub credentials are inherited from the active ATGV project. Manage inherited settings in ATGV Settings. Copilot PATs are optional; leave all three blank to use your signed-in local Copilot CLI. Git author is detected where available. Project-wide test commands and dependency installations are disabled. Blank editable token fields retain saved tokens.</small>'+
  group('Jira Connection',[...fields.slice(0,6).map(x=>x[0]),'JIRA_PROJECT_KEY'])+
  group('GitHub Repository',fields.slice(6,11).map(x=>x[0]))+'<small>Target branch: development (fixed).</small>'+
  '<h2>Copilot Developers</h2><small>AI model: Auto (always)</small><div class="developers">'+[1,2,3].map(n=>group('Developer '+n+' (optional)',['DEV'+n+'_COPILOT_GITHUB_LOGIN','DEV'+n+'_COPILOT_GITHUB_TOKEN'])).join('')+'</div>'+
- group('Development tests',['TEST_COMMAND'])+'<div id="config-actions"><button data-action="save">Save Configuration</button> <button data-action="github">Check GitHub</button> <button data-action="copilot">Check Copilot</button> <label class="clear"><input id="show-tokens" type="checkbox"> Show entered tokens</label></div></details>';
+ '<small>BR-specific acceptance checks use Node.js built-ins only. No npm tests or dependency installation.</small>'+'<div id="config-actions"><button data-action="save">Save Configuration</button> <button data-action="github">Check GitHub</button> <button data-action="copilot">Check Copilot</button> <label class="clear"><input id="show-tokens" type="checkbox"> Show entered tokens</label></div></details>';
 }
 const style='details{border:1px solid var(--vscode-panel-border);padding:14px;margin:14px 0}summary{cursor:pointer;font-weight:bold}section{border:1px solid var(--vscode-panel-border);padding:12px;margin:10px 0}section h2{margin:0 0 8px}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}.fields label{display:flex;flex-direction:column;gap:4px}input{font:inherit;padding:7px;color:var(--vscode-input-foreground);background:var(--vscode-input-background);border:1px solid var(--vscode-input-border,var(--vscode-panel-border));min-width:0}.fields .clear,.clear{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:11px}.developers{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px}.developers .fields{grid-template-columns:1fr}#config-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}';
-function script(){return 'const settingsFields='+JSON.stringify(fields.map(f=>[f[0],!!f[3]]))+';document.getElementById("show-tokens").addEventListener("change",e=>{for(const [k,secret] of settingsFields)if(secret)document.getElementById(k).type=e.target.checked?"text":"password"});document.querySelector("[data-action=save]").addEventListener("click",()=>{const values={},clear=[];for(const [k,secret] of settingsFields){values[k]=document.getElementById(k).value;if(secret&&document.getElementById("clear-"+k).checked)clear.push(k)}api.postMessage({action:"saveConfig",values,clear})});window.addEventListener("message",e=>{if(e.data.type!=="configuration")return;const c=e.data.config;document.getElementById("project-connection").textContent=c.project?"Project: "+c.project+" · "+c.repositoryPath:"Open an ATGV project first.";for(const [k,secret] of settingsFields){const el=document.getElementById(k),inherited=(c.inherited||[]).includes(k);el.value=secret?"":c.values[k]||"";el.readOnly=inherited;if(secret){document.getElementById("hint-"+k).textContent=(c.configured[k]?(inherited?"Inherited from ATGV":"Saved securely"):"Not configured");const clear=document.getElementById("clear-"+k);clear.checked=false;clear.disabled=inherited;clear.closest("label").hidden=inherited}}});';}
+function script(){return 'const settingsFields='+JSON.stringify(fields.filter(f=>f[0]!=='TEST_COMMAND').map(f=>[f[0],!!f[3]]))+';document.getElementById("show-tokens").addEventListener("change",e=>{for(const [k,secret] of settingsFields)if(secret)document.getElementById(k).type=e.target.checked?"text":"password"});document.querySelector("[data-action=save]").addEventListener("click",()=>{const values={},clear=[];for(const [k,secret] of settingsFields){values[k]=document.getElementById(k).value;if(secret&&document.getElementById("clear-"+k).checked)clear.push(k)}api.postMessage({action:"saveConfig",values,clear})});window.addEventListener("message",e=>{if(e.data.type!=="configuration")return;const c=e.data.config;document.getElementById("project-connection").textContent=c.project?"Project: "+c.project+" · "+c.repositoryPath:"Open an ATGV project first.";for(const [k,secret] of settingsFields){const el=document.getElementById(k),inherited=(c.inherited||[]).includes(k);el.value=secret?"":c.values[k]||"";el.readOnly=inherited;if(secret){document.getElementById("hint-"+k).textContent=(c.configured[k]?(inherited?"Inherited from ATGV":"Saved securely"):"Not configured");const clear=document.getElementById("clear-"+k);clear.checked=false;clear.disabled=inherited;clear.closest("label").hidden=inherited}}});';}
 module.exports={merge,load,save,publicConfig,loadProject,saveProject,projectPublic,runnerConfig,checks,markup,style,script,resolveDevelopmentConfig,developmentMissing,copilotEnvironment,probe};

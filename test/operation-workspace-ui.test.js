@@ -360,8 +360,24 @@ test('Operation main screen omits old diagnostics section',()=>{
 });
 test('Operation detects author and test script and falls back to local CLI',async()=>{
  const c=await settings.resolveDevelopmentConfig({},'/repo',async(folder,args)=>args.includes('user.name')?'Author':args.includes('user.email')?'author@example.com':JSON.stringify({scripts:{test:'vitest run'},packageManager:'pnpm@10.0.0'}));
- assert.equal(c.REPO_GIT_AUTHOR_NAME,'Author');assert.equal(c.REPO_GIT_AUTHOR_EMAIL,'author@example.com');assert.equal(c.TEST_COMMAND,'pnpm test');
+ assert.equal(c.REPO_GIT_AUTHOR_NAME,'Author');assert.equal(c.REPO_GIT_AUTHOR_EMAIL,'author@example.com');assert.equal(c.TEST_COMMAND,'');
  assert.equal(settings.runnerConfig(c).ACCOUNTS,'LOCAL');assert.deepEqual(settings.developmentMissing(c),[]);
  const missing=await settings.resolveDevelopmentConfig({},'/repo',async()=>'');
- assert.equal(settings.developmentMissing(missing).length,3);
+ assert.equal(settings.developmentMissing(missing).length,2);
+});
+
+test('Operation never requires or executes a project-wide test command',()=>{
+ const c={REPO_GIT_AUTHOR_NAME:'Author',REPO_GIT_AUTHOR_EMAIL:'author@example.com'};
+ assert.deepEqual(settings.developmentMissing(c),[]);
+ assert.deepEqual(settings.developmentMissing({...c,TEST_COMMAND:'npm test'}),[]);
+ assert.doesNotMatch(dev.html(),/id="TEST_COMMAND"/);
+ assert.match(dev.html(),/No npm tests or dependency installation/);
+ const source=require('node:fs').readFileSync(require.resolve('../src/operation-workspace-engine'),'utf8');
+ assert.doesNotMatch(source,/await execute\([^\n]+c\.TEST_COMMAND/);
+ assert.match(source,/await execute\(nodeExecutable\(\),\[testScript\]/);
+ assert.match(source,/await execute\(nodeExecutable\(\),\[script\]/);
+});
+test('Dependency-free BR checks reject external dependencies and subprocesses',()=>{
+ assert.equal(engine.validateDependencyFreeCheck('const assert=require("node:assert");const fs=require("node:fs");assert.ok(fs.existsSync("src"));'),true);
+ for(const code of ['require("vitest")','import x from "react"','require("./app")','require("node:child_process")','npm ci','npx exec vitest'])assert.throws(()=>engine.validateDependencyFreeCheck(code));
 });

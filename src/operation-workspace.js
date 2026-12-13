@@ -137,12 +137,12 @@ function register(vscode,ctx,resolveProject){
    }
    if(a==='develop'){
     try{await engine.sourceFolder(sourceRoot,source.GITHUB_REPO);sourceStatus='Repository verified';}catch(e){sourceStatus='Source folder cannot be used: '+clean(e.message);throw e;}
-    const yes=await vscode.window.showWarningMessage('Start local BR development using read-only source '+source.GITHUB_REPO+'? Neither remote repository will be modified. Copilot receives BR/source context. Project and generated tests run as your OS user without an OS sandbox, and may access local files or network. Use a dedicated non-admin account and trusted repository. Each generated change needs approval before tests run. Selected context text may be sent to Copilot; choose only files approved for this use. Local development continues with saved checkpoints until all visible BRs are verified or you Stop. Destination publication remains separate.',{modal:true},'Start development');
+    const yes=await vscode.window.showWarningMessage('Start local BR development using read-only source '+source.GITHUB_REPO+'? Neither remote repository will be modified. Copilot receives BR/source context. Dependency-free BR acceptance checks run as your OS user without an OS sandbox, and may access local files or network. Use a dedicated non-admin account and trusted repository. Each generated change needs approval before tests run. Selected context text may be sent to Copilot; choose only files approved for this use. Local development continues with saved checkpoints until all visible BRs are verified or you Stop. Destination publication remains separate.',{modal:true},'Start development');
     if(yes!=='Start development'){message='Cancelled';return;}
     if(settings.runnerConfig(source).ACCOUNTS==='LOCAL'){message='Checking signed-in Copilot CLI';send();const result=await settings.probe('');if(result!=='PASS'){message='Copilot CLI: '+result+'. Sign in using copilot /login or set a Copilot PAT in Settings.';append(message);return;}}
    }
    if(a==='pushDestination'){
-    const yes=await vscode.window.showWarningMessage('Copy locally developed BR files based on '+source.GITHUB_REPO+' into '+c.GITHUB_REPO+' and merge destination commits into development? Repository histories may differ. Existing destination files not changed by the BR are preserved. Both BR branches will be retained. Destination code is tested before merging.',{modal:true},'Push to Destination');if(yes!=='Push to Destination'){message='Cancelled';return;}
+    const yes=await vscode.window.showWarningMessage('Copy locally developed BR files based on '+source.GITHUB_REPO+' into '+c.GITHUB_REPO+' and merge destination commits into development? Repository histories may differ. Existing destination files not changed by the BR are preserved. Both BR branches will be retained. A focused BR acceptance check runs before merging; no npm tests or dependency installation.',{modal:true},'Push to Destination');if(yes!=='Push to Destination'){message='Cancelled';return;}
    }
    if(disposed)return;
    controller=new AbortController();output='';message='Running '+a;send();
@@ -154,7 +154,7 @@ function register(vscode,ctx,resolveProject){
      if(review==='Approve tests')return !controller?.signal.aborted;
      if(review==='Inspect files'){
       await vscode.commands.executeCommand('revealFileInOS',vscode.Uri.file(checkout));
-      const confirm=await vscode.window.showWarningMessage('After reviewing '+ticket+', approve running the generated code and configured project test command as your OS user?',{modal:true},'Approve tests');
+      const confirm=await vscode.window.showWarningMessage('After reviewing '+ticket+', approve running the dependency-free BR acceptance check as your OS user?',{modal:true},'Approve tests');
       return confirm==='Approve tests'&&!controller?.signal.aborted;
      }
      return false;
