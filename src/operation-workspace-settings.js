@@ -82,7 +82,7 @@ async function jsonRequest(url,auth,method='GET',data){
 async function checks(c,action,report,request=jsonRequest){
  let ok=true;const emit=(name,result)=>{report({kind:'check',name,result,updated:new Date().toISOString()});if(result!=='PASS'&&result!=='NOT_PROVEN_READ_ONLY')ok=false;};
  const safe=async(name,fn)=>{try{await fn();emit(name,'PASS');return true;}catch(e){emit(name,/^HTTP \d{3}$/.test(e.message)?e.message:'FAIL / missing or invalid configuration');return false;}};
- if(action==='jira'||action==='access'){
+ if(action==='jira'||action==='access'||action==='accessRead'){
   let base,auth;const good=await safe('jira.authentication',async()=>{
    if(!c.JIRA_BASE_URL||!c.JIRA_EMAIL||!c.JIRA_API_TOKEN)throw Error('missing');
    base=origin(c.JIRA_BASE_URL);auth={Authorization:'Basic '+Buffer.from(c.JIRA_EMAIL+':'+c.JIRA_API_TOKEN).toString('base64')};
@@ -105,22 +105,38 @@ async function checks(c,action,report,request=jsonRequest){
    }
   }
  }
- if(action==='github'||action==='access'){
-  const base='https://api.github.com',auth={Authorization:'Bearer '+(c.REPO_GITHUB_PAT||''),'X-GitHub-Api-Version':'2022-11-28'};
-  const good=await safe('github.authentication',async()=>{if(!c.REPO_GITHUB_PAT||!c.REPO_GITHUB_LOGIN)throw Error('missing');const me=await request(base+'/user',auth);if(me.login?.toLowerCase()!==c.REPO_GITHUB_LOGIN.toLowerCase())throw Error('identity');});
+ if(['github','access','githubRead','accessRead'].includes(action)){
+  const write=action==='github'||action==='access',base='https://api.github.com';
+  const auth={...(c.REPO_GITHUB_PAT?{Authorization:'Bearer '+c.REPO_GITHUB_PAT}:{}),'X-GitHub-Api-Version':'2022-11-28'};
+  const good=await safe('github.authentication',async()=>{
+   if(!c.REPO_GITHUB_PAT){if(write)throw Error('Write PAT required');return;}
+   if(!c.REPO_GITHUB_LOGIN)throw Error('missing');
+   const me=await request(base+'/user',auth);
+   if(me.login?.toLowerCase()!==c.REPO_GITHUB_LOGIN.toLowerCase())throw Error('identity');
+  });
   if(good){
    const name=repo(c.GITHUB_REPO);
    if(!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(name))emit('github.repository','MISSING / INVALID');
    else{
     const url=base+'/repos/'+name.split('/').map(encodeURIComponent).join('/');
-    await safe('github.repository',async()=>{const r=await request(url,auth);if(r.full_name?.toLowerCase()!==name.toLowerCase()||r.permissions?.push!==true)throw Error('access');});
-    await safe('github.development',async()=>{await request(url+'/branches/development',auth);});
-    await safe('github.pull_requests',async()=>{const p=await request(url+'/pulls?per_page=1',auth);if(!Array.isArray(p))throw Error('pulls');});
-    emit('github.write_scope','NOT_PROVEN_READ_ONLY');
+    const readable=await safe('github.repository',async()=>{
+     const r=await request(url,auth);
+     if(r.full_name?.toLowerCase()!==name.toLowerCase()||(!c.REPO_GITHUB_PAT&&r.private!==false)||(write&&r.permissions?.push!==true))throw Error('access');
+    });
+    if(readable){
+     await safe('github.development',async()=>{await request(url+'/branches/development',auth);});
+     if(write){
+      await safe('github.pull_requests',async()=>{const p=await request(url+'/pulls?per_page=1',auth);if(!Array.isArray(p))throw Error('pulls');});
+      emit('github.write_scope','NOT_PROVEN_READ_ONLY');
+     }else{
+      await safe('github.branches.read',async()=>{const b=await request(url+'/branches?per_page=1',auth);if(!Array.isArray(b))throw Error('branches');});
+      emit('github.read_only','NOT_PROVEN_READ_ONLY');
+     }
+    }
    }
   }
  }
- if(action==='copilot'||action==='access'){
+ if(action==='copilot'||action==='access'||action==='accessRead'){
   let count=0;
   for(const n of [1,2,3]){
    const name=c['DEV'+n+'_COPILOT_GITHUB_LOGIN'],token=c['DEV'+n+'_COPILOT_GITHUB_TOKEN'];

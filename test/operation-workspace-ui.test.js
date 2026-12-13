@@ -256,7 +256,8 @@ test('Destination branch deletion setting is fail-closed',async()=>{
 test('Source receipt binds publication to the exact current tested BR head',()=>{
  const row={epic:'TC-100',ticket:'TC-100',branchName:'BR-001',summary:'Test',description:'',related:[],developerKeys:[]};
  const sha='a'.repeat(40),hash=require('node:crypto').createHash('sha256').update(JSON.stringify([row.epic,row.ticket,row.summary,row.description,[],[]])).digest('hex');
- const receipt={branch:'BR-001',commit:sha,test:'PASS',requirementHash:hash};
+ row.sourceBase='c'.repeat(40);
+ const receipt={branch:'BR-001',commit:sha,test:'PASS',requirementHash:hash,localOnly:true,verifiedSourceHead:sha,sourceBase:row.sourceBase};
  assert.equal(engine.sourceReceipt(row,receipt,sha),true);
  assert.equal(engine.sourceReceipt(row,receipt,'b'.repeat(40)),false);
  assert.equal(engine.sourceReceipt(row,{...receipt,test:'FAIL'},sha),false);
@@ -330,4 +331,25 @@ test('Fetch existing source BR by exact remote name and verify head before and a
  assert.equal(calls.filter(x=>x==='/git/ref/heads/BR-0001').length,2);
  let checks=0;
  await assert.rejects(()=>engine.fetchLatestBr({git,work:'/work',url:'https://github.com/example/source.git',row,client:{gh:async()=>({object:{sha:++checks===1?sha:'b'.repeat(40)}})},expected:sha}),/advanced during fetch/);
+});
+
+test('Read-only public source access does not send a GitHub token or require push rights',async()=>{
+ const calls=[],rows=[];
+ const ok=await settings.checks({GITHUB_REPO:'owner/public'},'githubRead',r=>rows.push(r),async(url,auth)=>{
+  calls.push(url);assert.equal(auth.Authorization,undefined);
+  if(url.endsWith('/repos/owner/public'))return {full_name:'owner/public',private:false};
+  if(url.includes('/branches?'))return [];
+  if(url.endsWith('/branches/development'))return {};
+  throw Error('Unexpected request '+url);
+ });
+ assert.equal(ok,true);assert.equal(calls.some(x=>x.endsWith('/user')),false);
+ assert.equal(await settings.checks({GITHUB_REPO:'owner/public'},'github',()=>{},async()=>{throw Error('unexpected');}),false);
+});
+test('Local receipt binds local commit to upstream head and base, not remote commit equality',()=>{
+ const row={ticket:'TC-100',branchName:'BR-001',sourceBase:'a'.repeat(40)};
+ const h=require('node:crypto').createHash('sha256').update(JSON.stringify([row.epic,row.ticket,row.summary,row.description,[],[]])).digest('hex');
+ const receipt={branch:'BR-001',commit:'b'.repeat(40),verifiedSourceHead:'c'.repeat(40),sourceBase:row.sourceBase,localOnly:true,test:'PASS',requirementHash:h};
+ assert.equal(engine.sourceReceipt(row,receipt,receipt.verifiedSourceHead),true);
+ assert.equal(engine.sourceReceipt(row,receipt,receipt.commit),false);
+ assert.equal(engine.sourceReceipt({...row,sourceBase:'d'.repeat(40)},receipt,receipt.verifiedSourceHead),false);
 });
