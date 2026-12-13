@@ -49,11 +49,11 @@ test('Operation stores credentials but never sends saved tokens to webview',asyn
  assert.equal(JSON.stringify(result).includes('ai-secret'),false);
  await settings.save(ctx,{JIRA_API_TOKEN:''},[]);
  assert.equal((await settings.load(ctx)).JIRA_API_TOKEN,'jira-secret');
- assert.equal(settings.runnerConfig(await settings.load(ctx)).ACCOUNTS,'DEV1');
+ assert.equal(settings.runnerConfig(await settings.load(ctx)).ACCOUNTS,'NATIVE');
  await settings.save(ctx,{},['JIRA_API_TOKEN']);
  assert.equal((await settings.load(ctx)).JIRA_API_TOKEN,'');
- assert.throws(()=>settings.merge({}, {REPO_GITHUB_PAT:'same',DEV1_COPILOT_GITHUB_TOKEN:'same'}));
- assert.throws(()=>settings.runnerConfig({DEV1_COPILOT_GITHUB_LOGIN:'dev'}));
+ assert.equal(settings.merge({}, {REPO_GITHUB_PAT:'same',DEV1_COPILOT_GITHUB_TOKEN:'same'}).DEV1_COPILOT_GITHUB_TOKEN,undefined);
+ assert.equal(settings.runnerConfig({DEV1_COPILOT_GITHUB_LOGIN:'dev'}).ACCOUNTS,'NATIVE');
  assert.throws(()=>settings.merge({}, {JIRA_BASE_URL:'http://example.com'}));
 });
 test('Jira-only check works without Copilot or GitHub CLI',async()=>{
@@ -73,7 +73,7 @@ test('Jira-only check works without Copilot or GitHub CLI',async()=>{
 });
 test('Operation renders connection settings and separate check actions',()=>{
  const page=dev.html();
- for(const name of ['JIRA_API_TOKEN','REPO_GITHUB_PAT','DEV1_COPILOT_GITHUB_TOKEN','DEV3_COPILOT_GITHUB_TOKEN','Save Configuration','Check GitHub','Check Copilot'])assert.ok(page.includes(name));
+ for(const name of ['JIRA_API_TOKEN','REPO_GITHUB_PAT','Save Configuration','Check GitHub','Check AI'])assert.ok(page.includes(name));
  assert.match(page,/type="password"/);
 });
 
@@ -120,14 +120,14 @@ test('Operation inherits active project credentials without copying them to save
  let c=await settings.loadProject(ctx,p);
  assert.equal(c.JIRA_API_TOKEN,'existing-jira');
  assert.equal(c.REPO_GIT_AUTHOR_NAME,'Commit Author');
- assert.equal(c.DEV2_COPILOT_GITHUB_LOGIN,'');
- assert.equal(c.DEV3_COPILOT_GITHUB_TOKEN,'');
+ assert.equal(c.DEV2_COPILOT_GITHUB_LOGIN,undefined);
+ assert.equal(c.DEV3_COPILOT_GITHUB_TOKEN,undefined);
  const publicConfig=await settings.saveProject(ctx,p,{JIRA_API_TOKEN:'unauthorized-override',GITHUB_REPO:'other/repo',DEV1_COPILOT_GITHUB_LOGIN:'developer',DEV1_COPILOT_GITHUB_TOKEN:'dev-token',DEV1_COPILOT_MODEL:'manual'},['REPO_GITHUB_PAT']);
  c=await settings.loadProject(ctx,p);
  assert.equal(c.JIRA_API_TOKEN,'existing-jira');
  assert.equal(c.GITHUB_REPO,'owner/project');
  assert.equal(c.REPO_GITHUB_PAT,'existing-repo');
- assert.equal(settings.runnerConfig(c).ACCOUNTS,'DEV1');
+ assert.equal(settings.runnerConfig(c).ACCOUNTS,'NATIVE');
  assert.equal(c.DEV1_COPILOT_MODEL,undefined);
  assert.equal(JSON.stringify(publicConfig).includes('existing-jira'),false);
  assert.equal(JSON.stringify(publicConfig).includes('existing-repo'),false);
@@ -184,7 +184,7 @@ test('Operation merges only exact tested branch and verifies development ancestr
 
 test('Operation exposes a separate destination folder and secure PAT actions',()=>{
  const page=dev.html();
- for(const label of ['Select destination folder','Set destination PAT','Clear PAT','Co-authored-by: Copilot'])assert.ok(page.includes(label),label);
+ for(const label of ['Select destination folder','Set destination PAT','Clear PAT','Copilot co-author when used'])assert.ok(page.includes(label),label);
  assert.doesNotMatch(page,/id="destination-pat-input"/);
 });
 test('Destination GitHub origin rejects credentials, ambiguous or non-GitHub remotes',()=>{
@@ -215,7 +215,7 @@ test('Project inventory groups nested developer tickets with Jira root and match
 
 test('Operation follows folder-first layout and exposes a distinct command',()=>{
  const page=dev.html();
- for(const label of ['Source Code Folder','Context Files Folder','Destination Repository Folder','Destination GitHub PAT','Copilot co-author automatically enabled','Pull project repository','Start / Resume continuous development'])assert.ok(page.includes(label),label);
+ for(const label of ['Source Code Folder','Context Files Folder','Destination Repository Folder','Destination GitHub PAT','AI attribution automatically enabled','Pull project repository','Start / Resume continuous development'])assert.ok(page.includes(label),label);
  assert.ok(page.indexOf('Source Code Folder')<page.indexOf('Context Files Folder'));
  assert.ok(page.indexOf('Destination GitHub PAT')<page.indexOf('Development settings'));
  assert.ok(!page.includes('ATGV: Dev Workspace'));
@@ -358,10 +358,10 @@ test('Operation main screen omits old diagnostics section',()=>{
  const page=dev.html();assert.doesNotMatch(page,/<h2>BR register|<h2>Access checks|<h2>Live runner output|id="output"|id="runner"/);
  assert.match(page,/id="settings" hidden/);assert.match(page,/id="toggle-settings"/);assert.match(page,/Open logs/);
 });
-test('Operation detects author and test script and falls back to local CLI',async()=>{
+test('Operation detects author without a test command or CLI account',async()=>{
  const c=await settings.resolveDevelopmentConfig({},'/repo',async(folder,args)=>args.includes('user.name')?'Author':args.includes('user.email')?'author@example.com':JSON.stringify({scripts:{test:'vitest run'},packageManager:'pnpm@10.0.0'}));
  assert.equal(c.REPO_GIT_AUTHOR_NAME,'Author');assert.equal(c.REPO_GIT_AUTHOR_EMAIL,'author@example.com');assert.equal(c.TEST_COMMAND,'');
- assert.equal(settings.runnerConfig(c).ACCOUNTS,'LOCAL');assert.deepEqual(settings.developmentMissing(c),[]);
+ assert.equal(settings.runnerConfig(c).ACCOUNTS,'NATIVE');assert.deepEqual(settings.developmentMissing(c),[]);
  const missing=await settings.resolveDevelopmentConfig({},'/repo',async()=>'');
  assert.equal(settings.developmentMissing(missing).length,2);
 });
@@ -382,20 +382,31 @@ test('Dependency-free BR checks reject external dependencies and subprocesses',(
  for(const code of ['require("vitest")','import x from "react"','require("./app")','require("node:child_process")','npm ci','npx exec vitest'])assert.throws(()=>engine.validateDependencyFreeCheck(code));
 });
 
-test('Operation resolves Windows Copilot native installation without updated PATH',()=>{
- const exe='C:\\Users\\tester\\AppData\\Local\\GitHubCopilotCLI\\copilot.exe';
- const cmd=settings.copilotCommand(['--version'],{platform:'win32',env:{Path:'C:\\Windows\\System32',LOCALAPPDATA:'C:\\Users\\tester\\AppData\\Local'},exists:p=>p===exe});
- assert.deepEqual(cmd,{bin:exe,args:['--version']});
+test('Operation native model path selects exact tracked source and returns a validated manifest',async()=>{
+ const files=new Map([['src/app.js',{}],['src/style.css',{}],['.env',{}]]);
+ const seen=[];
+ const result=await engine.modelManifest({target:{maxInputTokens:32000},inventory:files,read:async p=>p==='src/app.js'?'module.exports=1;':'body{color:red}',request:async prompt=>{seen.push(prompt);return seen.length===1?'{"paths":["src/app.js","src/style.css"]}':'{"files":[{"path":"src/app.js","content":"module.exports=2;"},{"path":"tests/br/TC-101.js","content":"require(\"node:assert\").ok(true)"}]}';},evidence:'Jira requirement',prompt:'Preserve existing design',validate:x=>engine.manifest(x,'TC-101')});
+ assert.equal(result.length,2);assert.match(seen[1],/body\{color:red\}/);assert.match(seen[1],/Jira requirement/);
+ assert.throws(()=>engine.parseReadPaths('{"paths":[".env"]}',new Set(['src/app.js'])));
+ assert.equal(engine.sourceTextAllowed('.env'),false);
 });
-test('Operation resolves npm-installed Copilot JS entry without running cmd shims',()=>{
- const folder='C:\\Users\\tester\\AppData\\Roaming\\npm',root=folder+'\\node_modules\\@github\\copilot',entry=root+'\\index.js';
- const cmd=settings.copilotCommand(['--version'],{platform:'win32',env:{APPDATA:'C:\\Users\\tester\\AppData\\Roaming'},exists:p=>p===entry,read:p=>JSON.stringify({name:'@github/copilot',bin:{copilot:'index.js'}}),resolveNode:()=> 'C:\\Program Files\\nodejs\\node.exe'});
- assert.equal(cmd.bin,'C:\\Program Files\\nodejs\\node.exe');assert.deepEqual(cmd.args,[entry,'--version']);
- assert.throws(()=>settings.copilotCommand([],{platform:'win32',env:{Path:folder},exists:p=>p===entry,read:()=>JSON.stringify({name:'@github/copilot',bin:'../outside.js'})}),/not found/i);
+test('Operation fallback does not require CLI and respects abort',async()=>{
+ let endpoint=0;
+ const result=await engine.operationProviderChain([{name:'native',run:async()=>{throw Error('no quota')}},{name:'endpoint',run:async()=>{endpoint++;return 'manifest'}}]);
+ assert.equal(result,'manifest');assert.equal(endpoint,1);
+ assert.equal(await engine.operationProviderChain([{name:'native',run:async()=> 'native'},{name:'endpoint',run:async()=>{throw Error('unexpected')}}]),'native');
+ const abort=new AbortController();abort.abort();await assert.rejects(()=>engine.operationProviderChain([{name:'native',run:async()=> 'unexpected'}],{signal:abort.signal}),/Stopped/);
+ assert.equal(engine.aiTrailer({kind:'vscode-copilot',label:'Copilot'}),'Co-authored-by: Copilot <copilot@github.com>');
+ assert.equal(engine.aiTrailer({kind:'ollama',label:'Qwen'}),'AI-assisted-by: Qwen');
 });
-test('Operation distinguishes missing CLI from missing credentials',()=>{
- assert.match(settings.copilotFailureMessage('CLI_NOT_FOUND'),/winget install/);
- assert.match(settings.copilotFailureMessage('AUTH_OR_ENTITLEMENT'),/copilot login/);
- assert.doesNotMatch(settings.copilotFailureMessage('CLI_NOT_FOUND'),/PAT/);
- assert.throws(()=>settings.copilotCommand([],{platform:'win32',env:{Path:'.;C:\\Windows'},exists:()=>false,read:()=>{throw Error('missing');}}),{code:'CLI_NOT_FOUND'});
+
+test('Operation has no CLI execution or mandatory Copilot account configuration',()=>{
+ assert.equal(settings.copilotCommand,undefined);
+ assert.doesNotMatch(dev.html(),/DEV[123]_COPILOT_GITHUB|Copilot Requests PAT|installed Copilot CLI/);
+ const fs=require('node:fs');
+ for(const name of ['operation-workspace-engine','operation-workspace-settings','operation-workspace']){
+  const source=fs.readFileSync(require.resolve('../src/'+name),'utf8');
+  assert.doesNotMatch(source,/copilotCommand\(|copilotEnvironment\(|viaCli|settings\.probe\(|copilot\.exe/);
+ }
+ assert.deepEqual(settings.developmentMissing({REPO_GIT_AUTHOR_NAME:'Author',REPO_GIT_AUTHOR_EMAIL:'author@example.com',DEV1_COPILOT_GITHUB_LOGIN:'legacy'}),[]);
 });

@@ -17735,6 +17735,29 @@ async function operationProject(){
  check();
  const inherited={JIRA_BASE_URL:String(config.get('jira.baseUrl')||''),JIRA_EMAIL:String(config.get('jira.email')||''),JIRA_API_TOKEN:jiraToken,JIRA_PROJECT_KEY:String(config.get('jira.projectKey')||'').toUpperCase(),GITHUB_REPO:owner+'/'+name,REPO_GITHUB_LOGIN:login,REPO_GITHUB_PAT:githubToken};
  return {id:project.id,scope:workspaceHash()+'.'+project.id,name:project.name,root,inherited,authorName:String(authorName||'').trim(),authorEmail:String(authorEmail||'').trim(),check,
+  async operationAi(kind,signal){
+   check();signal?.throwIfAborted();
+   const configured=cfg().get('rag.provider','auto');
+   if(configured==='none')throw Error('ATGV AI is disabled.');
+   let target;
+   if(kind==='native')target=await resolveAiTarget({vscodeApi:vscode,config:{provider:'auto',preferredVendor:'copilot'}});
+   else if(kind==='configured'){
+    if(!['openai','anthropic','azure-openai','openai-compatible','ollama'].includes(configured))throw Error('No approved configured endpoint provider.');
+    target=await activeAiTarget('software-developer');
+    if(target.kind!==configured)throw Error('AI provider changed.');
+   }else throw Error('Unknown Operation AI provider.');
+   check();signal?.throwIfAborted();
+   const label=String(target.label||target.name||target.kind).slice(0,160);
+   const fixed={...target,allowModelFallback:false};
+   return {kind:kind==='native'?'vscode-copilot':target.kind,label,maxInputTokens:target.model?.maxInputTokens||target.contextWindow||32000,
+    async request(prompt,parentSignal){
+     check();parentSignal?.throwIfAborted();
+     const combined=AbortSignal.any([AbortSignal.timeout(180000),...(parentSignal?[parentSignal]:[])]);
+     const end=beginAiActivity();
+     try{const text=await sendAiText({vscodeApi:vscode,target:fixed,prompt,maxChars:1500000,signal:combined,timeoutMs:180000,json:false});check();parentSignal?.throwIfAborted();return text;}
+     finally{end();}
+    }};
+  },
   async jiraRows(){check();if(!jiraToken)throw Error('Connect Jira in ATGV Settings.');const rows=await require('../../jira-completion-order').liveRows(config,jiraToken);check();return rows;},
   async pull(log=()=>{}){
    check();
