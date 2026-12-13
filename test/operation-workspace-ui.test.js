@@ -1,0 +1,222 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const dev=require('../src/operation-workspace');
+const pkg=require('../package.json');
+test('Operation command is contributed and activated',()=>{
+  assert.ok(pkg.contributes.commands.some(x=>x.command==='atgvAssist.operation'&&x.title==='ATGV: Operation'));
+  assert.ok(pkg.activationEvents.includes('onCommand:atgvAssist.operation'));
+  assert.ok(!pkg.activationEvents.includes('onCommand:atgvAssist.devWorkspace'));
+});
+test('Operation only allows fixed runner arguments',()=>{
+  assert.deepEqual(dev.argumentsFor('jira'),['--check-jira']);
+  assert.deepEqual(dev.argumentsFor('access'),['--check-access']);
+  assert.deepEqual(dev.argumentsFor('develop'),[]);
+  assert.deepEqual(dev.argumentsFor('status'),['--status']);
+  assert.throws(()=>dev.argumentsFor('--arbitrary'));
+  assert.throws(()=>dev.argumentsFor('constructor'));
+  assert.throws(()=>dev.argumentsFor('develop; rm -rf /'));
+});
+test('Operation renders PR-open separately from merged and parses access checks',()=>{
+  const br={epic:'TC-100',ticket:'TC-101',account:'DEV1',status:'pr-open',pr_number:42,commit_sha:'abc'};
+  const row=dev.parseStatus(JSON.stringify(br));
+  assert.equal(row.branch,'BR/TC-101');assert.equal(row.pr,42);assert.equal(row.status,'pr-open');
+  assert.equal(dev.parseStatus(JSON.stringify({...br,status:'merged'})).status,'merged');
+  assert.equal(dev.parseStatus(JSON.stringify({check_name:'jira.authentication',result:'PASS'})).kind,'check');
+  assert.equal(dev.parseStatus('not JSON'),null);
+  assert.equal(dev.parseStatus(JSON.stringify({ticket:'../escape'})),null);
+});
+test('Operation output redaction and restrictive CSP',()=>{
+  assert.equal(dev.clean('github_pat_sample123'),'[REDACTED]');
+  assert.equal(dev.clean('ghp_sample123'),'[REDACTED]');
+  const page=dev.html();
+  assert.match(page,/default-src 'none'/);
+  assert.match(page,/script-src 'nonce-/);
+  assert.match(page,/textContent/);
+  assert.doesNotMatch(page,/innerHTML\s*=/);
+  assert.match(page,/Operation/);
+});
+
+const settings=require('../src/operation-workspace-settings');
+test('Operation stores credentials but never sends saved tokens to webview',async()=>{
+ const values=new Map(),ctx={secrets:{async get(k){return values.get(k);},async store(k,v){values.set(k,v);}}};
+ const input={JIRA_BASE_URL:'https://example.atlassian.net',JIRA_API_TOKEN:'jira-secret',GITHUB_REPO:'https://github.com/owner/project.git',REPO_GITHUB_PAT:'repo-secret',DEV1_COPILOT_GITHUB_LOGIN:'publisher',DEV1_COPILOT_GITHUB_TOKEN:'ai-secret'};
+ const result=await settings.save(ctx,input,[]);
+ assert.equal(result.configured.JIRA_API_TOKEN,true);
+ assert.equal(result.values.GITHUB_REPO,'owner/project');
+ assert.equal(JSON.stringify(result).includes('jira-secret'),false);
+ assert.equal(JSON.stringify(result).includes('repo-secret'),false);
+ assert.equal(JSON.stringify(result).includes('ai-secret'),false);
+ await settings.save(ctx,{JIRA_API_TOKEN:''},[]);
+ assert.equal((await settings.load(ctx)).JIRA_API_TOKEN,'jira-secret');
+ assert.equal(settings.runnerConfig(await settings.load(ctx)).ACCOUNTS,'DEV1');
+ await settings.save(ctx,{},['JIRA_API_TOKEN']);
+ assert.equal((await settings.load(ctx)).JIRA_API_TOKEN,'');
+ assert.throws(()=>settings.merge({}, {REPO_GITHUB_PAT:'same',DEV1_COPILOT_GITHUB_TOKEN:'same'}));
+ assert.throws(()=>settings.runnerConfig({DEV1_COPILOT_GITHUB_LOGIN:'dev'}));
+ assert.throws(()=>settings.merge({}, {JIRA_BASE_URL:'http://example.com'}));
+});
+test('Jira-only check works without Copilot or GitHub CLI',async()=>{
+ const seen=[],rows=[];
+ const request=async(url,auth,method,body)=>{
+  seen.push({url,method,body});
+  if(url.endsWith('/myself'))return {accountId:'a',active:true,emailAddress:'a@example.com'};
+  if(url.includes('/issue/'))return {key:'TC-100'};
+  if(url.includes('/search/jql'))return {issues:[]};
+  return {permissions:{BROWSE_PROJECTS:{havePermission:true}}};
+ };
+ const ok=await settings.checks({JIRA_BASE_URL:'https://example.atlassian.net',JIRA_EMAIL:'a@example.com',JIRA_API_TOKEN:'token',JIRA_EPICS:'TC-100'},'jira',row=>rows.push(row),request);
+ assert.equal(ok,true);assert.equal(seen.length,4);
+ assert.ok(rows.some(r=>r.name==='jira.TC-100.search'&&r.result==='PASS'));
+ assert.ok(rows.some(r=>r.name==='jira.TC-100.EDIT_ISSUES'&&r.result==='DENIED'));
+ assert.ok(seen.every(r=>r.url.startsWith('https://example.atlassian.net/')));
+});
+test('Operation renders connection settings and separate check actions',()=>{
+ const page=dev.html();
+ for(const name of ['JIRA_API_TOKEN','REPO_GITHUB_PAT','DEV1_COPILOT_GITHUB_TOKEN','DEV3_COPILOT_GITHUB_TOKEN','Save Configuration','Check GitHub','Check Copilot'])assert.ok(page.includes(name));
+ assert.match(page,/type="password"/);
+});
+
+const engine=require('../src/operation-workspace-engine');
+test('Native Operation no longer requires a Linux runner',()=>{
+ const page=dev.html();
+ assert.doesNotMatch(page,/Select Linux runner|Development requires Linux/);
+ assert.match(page,/Native Windows, macOS and Linux development/);
+ assert.match(page,/Start continuous development/);
+ assert.match(page,/Test script/);
+});
+test('Native manifest requires acceptance test and rejects protected or duplicate files',()=>{
+ const k='TC-101',valid={files:[{path:'src/app.js',content:'module.exports=1;'}, {path:'tests/br/'+k+'.js',content:'require("node:assert").equal(1,1);'}]};
+ assert.equal(engine.manifest(JSON.stringify(valid),k).length,2);
+ for(const path of ['../outside.js','.git/config','.github/workflows/x.yml','.env','src/CON.js','src/secret.pem','src\\outside.js'])assert.equal(engine.safePath(path),false,path);
+ assert.throws(()=>engine.manifest(JSON.stringify({files:[valid.files[0]]}),k));
+ assert.throws(()=>engine.manifest(JSON.stringify({files:[...valid.files,{path:'SRC/APP.js',content:'duplicate'}]}),k));
+ assert.throws(()=>engine.manifest(JSON.stringify(valid),k,['module.exports']));
+});
+test('Native BR completion requires exact tested PR head',()=>{
+ const sha='a'.repeat(40);
+ assert.equal(engine.verifiedPr({head:{sha}},{commit:sha,test:'PASS'}),true);
+ assert.equal(engine.verifiedPr({head:{sha:'b'.repeat(40)}},{commit:sha,test:'PASS'}),false);
+ assert.equal(engine.verifiedPr({head:{sha}},{commit:sha,test:'FAIL'}),false);
+ assert.match(engine.csv([{ticket:'TC-101',status:'Completed',account:'=unsafe'}]),/"'=unsafe"/);
+});
+test('Native inventory preserves configured epic order and Jira Rank page order',async()=>{
+ const calls=[];
+ const client={async jira(p,m,d){
+  calls.push({p,d});
+  if(p.startsWith('/issue/'))return {key:p.split('/')[2].split('?')[0],fields:{issuetype:{name:'Epic'}}};
+  const epic=d.jql.includes('TC-200')?'TC-200':'TC-100';
+  const key=epic==='TC-200'?'TC-201':'TC-101';
+  return {issues:[{key,fields:{parent:{key:epic},issuetype:{name:'Story'},status:{name:'Ready'},summary:key}}],isLast:true};
+ }};
+ const rows=await engine.inventory(client,{epics:['TC-200','TC-100'],types:['Story']});
+ assert.deepEqual(rows.map(x=>x.ticket),['TC-201','TC-101']);
+ assert.match(calls[1].d.jql,/ORDER BY Rank ASC/);
+});
+
+test('Operation inherits active project credentials without copying them to saved settings',async()=>{
+ const values=new Map(),ctx={secrets:{async get(k){return values.get(k);},async store(k,v){values.set(k,v);}}};
+ const p={scope:'workspace.project',name:'Project',root:'/repo',authorName:'Commit Author',authorEmail:'author@example.com',check(){},inherited:{JIRA_BASE_URL:'https://example.atlassian.net',JIRA_EMAIL:'me@example.com',JIRA_API_TOKEN:'existing-jira',GITHUB_REPO:'owner/project',REPO_GITHUB_LOGIN:'publisher',REPO_GITHUB_PAT:'existing-repo'}};
+ let c=await settings.loadProject(ctx,p);
+ assert.equal(c.JIRA_API_TOKEN,'existing-jira');
+ assert.equal(c.REPO_GIT_AUTHOR_NAME,'Commit Author');
+ assert.equal(c.DEV2_COPILOT_GITHUB_LOGIN,'');
+ assert.equal(c.DEV3_COPILOT_GITHUB_TOKEN,'');
+ const publicConfig=await settings.saveProject(ctx,p,{JIRA_API_TOKEN:'unauthorized-override',GITHUB_REPO:'other/repo',DEV1_COPILOT_GITHUB_LOGIN:'developer',DEV1_COPILOT_GITHUB_TOKEN:'dev-token',DEV1_COPILOT_MODEL:'manual'},['REPO_GITHUB_PAT']);
+ c=await settings.loadProject(ctx,p);
+ assert.equal(c.JIRA_API_TOKEN,'existing-jira');
+ assert.equal(c.GITHUB_REPO,'owner/project');
+ assert.equal(c.REPO_GITHUB_PAT,'existing-repo');
+ assert.equal(settings.runnerConfig(c).ACCOUNTS,'DEV1');
+ assert.equal(c.DEV1_COPILOT_MODEL,undefined);
+ assert.equal(JSON.stringify(publicConfig).includes('existing-jira'),false);
+ assert.equal(JSON.stringify(publicConfig).includes('existing-repo'),false);
+ assert.equal(JSON.stringify([...values]).includes('existing-jira'),false);
+ assert.equal(JSON.stringify([...values]).includes('existing-repo'),false);
+ assert.ok(publicConfig.inherited.includes('JIRA_API_TOKEN'));
+});
+test('Operation shows automatic model and project pull without model input',()=>{
+ const page=dev.html();
+ assert.match(page,/AI model: Auto \(always\)/);
+ assert.match(page,/Pull project repository/);
+ assert.doesNotMatch(page,/DEV[123]_COPILOT_MODEL/);
+ const fs=require('node:fs'),path=require('node:path');
+ for(const file of ['operation-workspace-settings.js','operation-workspace-engine.js']){
+  const source=fs.readFileSync(path.join(__dirname,'../src',file),'utf8');
+  assert.match(source,/args\.push\('--model','auto'\)/);
+ }
+});
+
+test('Operation exposes separate native folder selectors and verified merge',()=>{
+ const page=dev.html();
+ for(const label of ['Select source folder','Select context folder','Clear','remote-tracking branches','merged to development'])assert.ok(page.includes(label),label);
+});
+test('Operation context reader bounds references and excludes credentials and symlinks',async t=>{
+ const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-context-test-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+ await fs.writeFile(path.join(dir,'requirements.md'),'Approved business rules');
+ await fs.writeFile(path.join(dir,'credentials.json'),'not for AI');
+ await fs.writeFile(path.join(dir,'example.txt'),'actual-secret');
+ await fs.writeFile(path.join(dir,'private.pem'),'private material');
+ await fs.mkdir(path.join(dir,'.git'));await fs.writeFile(path.join(dir,'.git','config.txt'),'private');
+ const result=await engine.contextFiles(dir,['actual-secret']);
+ assert.deepEqual(result,[{path:'requirements.md',content:'Approved business rules'}]);
+ assert.deepEqual(await engine.contextFiles(dir,[],0),[]);
+});
+test('Operation merges only exact tested branch and verifies development ancestry',async()=>{
+ const sha='a'.repeat(40),base='b'.repeat(40),merge='c'.repeat(40),repo='owner/project';
+ const detail={number:9,head:{sha,ref:'BR/TC-101',repo:{full_name:repo}},base:{ref:'development',repo:{full_name:repo}},state:'open'};
+ let merged=false,puts=0;
+ const client={async gh(p,m,data){
+  if(p==='/pulls/9')return {...detail,merged,merge_commit_sha:merged?merge:null};
+  if(p==='/branches/development')return {commit:{sha:base}};
+  if(p==='/git/ref/heads/BR/TC-101')return {object:{sha}};
+  if(p==='/pulls/9/merge'){assert.equal(m,'PUT');assert.equal(data.sha,sha);puts++;merged=true;return {merged:true};}
+  if(p==='/compare/'+sha+'...development')return {status:'ahead',merge_base_commit:{sha}};
+  throw Error(p);
+ }};
+ const record={commit:sha,base,test:'PASS'};
+ const result=await engine.mergeVerified(client,{repo},{ticket:'TC-101'},record,detail);
+ assert.equal(result.merged,true);assert.equal(puts,1);
+ await assert.rejects(()=>engine.mergeVerified(client,{repo},{ticket:'TC-101'},{...record,test:'FAIL'},detail));
+ assert.equal(puts,1);
+});
+
+test('Operation exposes a separate destination folder and secure PAT actions',()=>{
+ const page=dev.html();
+ for(const label of ['Select destination folder','Set destination PAT','Use inherited PAT','Co-authored-by: Copilot'])assert.ok(page.includes(label),label);
+ assert.doesNotMatch(page,/id="destination-pat-input"/);
+});
+test('Destination GitHub origin rejects credentials, ambiguous or non-GitHub remotes',()=>{
+ for(const url of ['https://github.com/owner/project.git','git@github.com:owner/project.git','ssh://git@github.com/owner/project.git'])assert.equal(engine.githubOrigin(url),'owner/project');
+ for(const url of ['https://token@github.com/owner/project.git','https://example.com/owner/project.git','https://github.com/owner/project.git\nhttps://github.com/other/repo.git','https://github.com/owner/..','https://github.com/owner/project?secret=x'])assert.throws(()=>engine.githubOrigin(url));
+});
+test('Native generated BR commits use the exact AIA Copilot co-author trailer',()=>{
+ assert.equal(engine.implementationCommitMessage('TC-101'),'TC-101 implement BR and acceptance test\n\nCo-authored-by: Copilot <copilot@github.com>');
+ assert.throws(()=>engine.implementationCommitMessage('TC-101\nCo-authored-by: Fake'));
+});
+
+test('Source scan paginates and only accepts authoritative BR ref formats',async()=>{
+ const sha='a'.repeat(40),refs=await engine.sourceBranches({gh:async()=>[{name:'development',commit:{sha}},{name:'BR-012',commit:{sha}},{name:'BR/TC-101',commit:{sha}},{name:'unrelated',commit:{sha}}]});
+ assert.deepEqual([...refs.keys()],['development','BR-012','BR/TC-101']);
+});
+test('Project inventory groups nested developer tickets with Jira root and matching BR branch',()=>{
+ const sha='a'.repeat(40),created='2026-11-01T00:00:00Z';
+ const rows=[{key:'TC-100',type:'Epic',summary:'BR-001: Test',created,labels:['BR-001-A1'],status:'Ready'},
+ {key:'TC-101',type:'Story',parentKey:'TC-100',summary:'Feature',created,labels:['BR-001-B1'],status:'Ready'},
+ {key:'TC-102',type:'Task',parentKey:'TC-101',summary:'Implementation',created,labels:['BR-001-C1','atgv-role-software-developer'],status:'Ready'},
+ {key:'TC-103',type:'Task',parentKey:'TC-101',summary:'Design',created,labels:['BR-001-B2','atgv-role-ux-designer'],status:'Done',statusCategory:'done'}];
+ const v={epics:[],projectKey:'TC',ready:['Ready']},refs=new Map([['BR-001',sha]]);
+ const [row]=engine.projectInventory(rows,v,refs);
+ assert.equal(row.ticket,'TC-100');assert.equal(row.branchName,'BR-001');assert.equal(row.sourceSha,sha);
+ assert.equal(row.related.length,4);assert.deepEqual(row.developerKeys,['TC-102']);assert.equal(row.blocked,false);
+ assert.equal(engine.projectInventory(rows,v,new Map([...refs,['BR/TC-100','b'.repeat(40)]]))[0].blocked,true);
+});
+
+test('Operation follows folder-first layout and exposes a distinct command',()=>{
+ const page=dev.html();
+ for(const label of ['Source Code Folder','Context Files Folder','Destination Repository Folder','Destination GitHub PAT','Copilot co-author automatically enabled','Pull project repository','Start continuous development'])assert.ok(page.includes(label),label);
+ assert.ok(page.indexOf('Source Code Folder')<page.indexOf('Context Files Folder'));
+ assert.ok(page.indexOf('Destination GitHub PAT')<page.indexOf('Connection settings'));
+ assert.ok(!page.includes('ATGV: Dev Workspace'));
+});

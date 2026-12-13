@@ -55,7 +55,7 @@ async function main() {
         const sourceCommands = pkg.contributes.commands.map(c => c.command);
         const expected = [...sourceCommands].sort();
         assert.equal(new Set(expected).size, expected.length, 'Duplicate commands in source manifest');
-        for (const required of ['atgvAssist.ai', 'atgvAssist.refreshUnifiedArtifacts', 'atgvAssist.reportIssue', 'atgvAssist.reset', 'atgvAssist.restart', 'atgvAssist.start', 'atgvAssist.workspace']) {
+        for (const required of ['atgvAssist.ai', 'atgvAssist.operation', 'atgvAssist.refreshUnifiedArtifacts', 'atgvAssist.reportIssue', 'atgvAssist.reset', 'atgvAssist.restart', 'atgvAssist.start', 'atgvAssist.workspace']) {
             assert.ok(expected.includes(required), 'Missing required ATGV command: ' + required);
         }
         assert.deepEqual(manifest.contributes.commands, pkg.contributes.commands, 'Packaged command contributions differ from source package.json');
@@ -65,7 +65,11 @@ async function main() {
         for (const file of ['src/dev-workspace.js','src/dev-workspace-settings.js','src/dev-workspace-engine.js']) {
             assert.ok(!fs.existsSync(path.join(root,file)), 'Retired Dev Workspace runtime must not be packaged: ' + file);
         }
-        console.log('VSIX command manifest verified: ' + expected.length + ' commands; retired standalone Dev Workspace absent.');
+        assert.ok(manifest.activationEvents.includes('onCommand:atgvAssist.operation'), 'Operation activation event missing');
+        for(const file of ['src/operation-workspace.js','src/operation-workspace-settings.js','src/operation-workspace-engine.js']){
+            assert.ok(fs.statSync(path.join(root,file)).isFile(), 'Missing Operation runtime: '+file);
+        }
+        console.log('VSIX command manifest verified: ' + expected.length + ' commands; Operation runtime present; retired Dev Workspace absent.');
         if (integrityOnly) {
             console.log('VSIX package integrity verified:', manifest.version, '— runtime activation and regression tests deferred to 00:00–06:00 MYT.');
             return;

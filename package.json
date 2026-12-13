@@ -33,7 +33,8 @@
     "onCommand:atgvAssist.restart",
     "onStartupFinished",
     "onCommand:atgvAssist.reportIssue",
-    "onCommand:atgvAssist.ai"
+    "onCommand:atgvAssist.ai",
+    "onCommand:atgvAssist.operation"
   ],
   "icon": "assets/icon.png",
   "contributes": {
@@ -72,6 +73,11 @@
         "command": "atgvAssist.reportIssue",
         "title": "ATGV: Report an Issue",
         "icon": "$(report)"
+      },
+      {
+        "command": "atgvAssist.operation",
+        "title": "ATGV: Operation",
+        "icon": "$(tools)"
       }
     ],
     "configuration": {
