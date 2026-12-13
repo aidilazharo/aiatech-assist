@@ -25,7 +25,7 @@ function validate(c,develop=false,write=false){
  if(write&&(!c.REPO_GITHUB_PAT||!c.REPO_GITHUB_LOGIN))throw Error('Destination GitHub write PAT required.');
  if(c.REPO_GITHUB_PAT&&!c.REPO_GITHUB_LOGIN)throw Error('Configure username for supplied GitHub PAT.');
  const accounts=develop?list(settings.runnerConfig(c).ACCOUNTS):[];
- if(develop&&(!accounts.length||!c.REPO_GIT_AUTHOR_NAME||!c.REPO_GIT_AUTHOR_EMAIL||!c.TEST_COMMAND))throw Error('Configure Copilot account, commit author and project test command.');
+ if(develop){const missing=settings.developmentMissing(c);if(missing.length)throw Error('Missing: '+missing.join('; '));}
  return {epics,types,ready,accounts,site:u.origin,repo:c.GITHUB_REPO,projectKey:c.JIRA_PROJECT_KEY||''};
 }
 function safePath(name){
@@ -401,7 +401,7 @@ async function implement({client,v,c,row,record,save,signal,log,approve,checkPro
     const args=['-p',prompt,'--silent','--available-tools=view,read','--deny-tool=write,shell','--no-ask-user','--no-auto-update','--no-custom-instructions','--disable-builtin-mcps','--disable-mcp-server','computer-use','--sync-session=off'];
     args.push('--model','auto');
     log(row.ticket+': studying existing application and requesting implementation from '+record.account);
-    raw=await execute(process.platform==='win32'?'copilot.exe':'copilot',args,{cwd:work,env:envFor(home,token),signal,timeout:1800000});
+    raw=await execute(process.platform==='win32'?'copilot.exe':'copilot',args,{cwd:work,env:settings.copilotEnvironment(home,token,envFor(home)),signal,timeout:1800000});
    }finally{await fs.rm(evidencePath,{force:true});}
    if((await git(work,['status','--porcelain','--untracked-files=all'])).trim())throw Error('Copilot modified checkout outside the manifest; refusing.');
    files=manifest(raw,row.ticket,credentials);
@@ -647,7 +647,7 @@ async function run({root,config,mode,signal,onRows=()=>{},log=()=>{},approve=asy
   if(mode==='pushDestination'){
    const c=settings.merge({},config),dest=validate(c,false,true);
    if(dest.repo.toLowerCase()===v.repo.toLowerCase())throw Error('Select a different destination repository.');
-   if(!c.REPO_GIT_AUTHOR_NAME||!c.REPO_GIT_AUTHOR_EMAIL||!c.TEST_COMMAND)throw Error('Configure commit author and project test command.');
+   const missing=settings.developmentMissing(c,{copilot:false});if(missing.length)throw Error('Missing: '+missing.join('; '));
    await sourceFolder(destinationRoot,dest.repo,signal);
    if(!await settings.checks(c,'github',r=>log('destination '+r.name+': '+r.result)))throw Error('Destination GitHub access failed.');
    const client=api(c,dest,signal),ds=store(db,hash(scope+'|destination|'+dest.repo.toLowerCase()));

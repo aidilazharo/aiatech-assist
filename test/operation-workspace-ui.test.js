@@ -81,9 +81,9 @@ const engine=require('../src/operation-workspace-engine');
 test('Native Operation no longer requires a Linux runner',()=>{
  const page=dev.html();
  assert.doesNotMatch(page,/Select Linux runner|Development requires Linux/);
- assert.match(page,/Native Windows, macOS and Linux development/);
+ assert.doesNotMatch(page,/Native Windows, macOS and Linux development/);
  assert.match(page,/Start \/ Resume continuous development/);
- assert.match(page,/Test script/);
+ assert.doesNotMatch(page,/<h2>BR register|<h2>Access checks|<h2>Live runner output/);
 });
 test('Native manifest requires acceptance test and rejects protected or duplicate files',()=>{
  const k='TC-101',valid={files:[{path:'src/app.js',content:'module.exports=1;'}, {path:'tests/br/'+k+'.js',content:'require("node:assert").equal(1,1);'}]};
@@ -149,7 +149,7 @@ test('Operation shows automatic model and project pull without model input',()=>
 
 test('Operation exposes separate native folder selectors and verified merge',()=>{
  const page=dev.html();
- for(const label of ['Select source folder','Select context folder','Clear','remote-tracking branches','merged to development'])assert.ok(page.includes(label),label);
+ for(const label of ['Select source folder','Select context folder','Clear','remote-tracking branches','Push to Destination'])assert.ok(page.includes(label),label);
 });
 test('Operation context reader bounds references and excludes credentials and symlinks',async t=>{
  const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
@@ -217,7 +217,7 @@ test('Operation follows folder-first layout and exposes a distinct command',()=>
  const page=dev.html();
  for(const label of ['Source Code Folder','Context Files Folder','Destination Repository Folder','Destination GitHub PAT','Copilot co-author automatically enabled','Pull project repository','Start / Resume continuous development'])assert.ok(page.includes(label),label);
  assert.ok(page.indexOf('Source Code Folder')<page.indexOf('Context Files Folder'));
- assert.ok(page.indexOf('Destination GitHub PAT')<page.indexOf('Connection settings'));
+ assert.ok(page.indexOf('Destination GitHub PAT')<page.indexOf('Development settings'));
  assert.ok(!page.includes('ATGV: Dev Workspace'));
 });
 
@@ -352,4 +352,16 @@ test('Local receipt binds local commit to upstream head and base, not remote com
  assert.equal(engine.sourceReceipt(row,receipt,receipt.verifiedSourceHead),true);
  assert.equal(engine.sourceReceipt(row,receipt,receipt.commit),false);
  assert.equal(engine.sourceReceipt({...row,sourceBase:'d'.repeat(40)},receipt,receipt.verifiedSourceHead),false);
+});
+
+test('Operation main screen omits old diagnostics section',()=>{
+ const page=dev.html();assert.doesNotMatch(page,/<h2>BR register|<h2>Access checks|<h2>Live runner output|id="output"|id="runner"/);
+ assert.match(page,/id="settings" hidden/);assert.match(page,/id="toggle-settings"/);assert.match(page,/Open logs/);
+});
+test('Operation detects author and test script and falls back to local CLI',async()=>{
+ const c=await settings.resolveDevelopmentConfig({},'/repo',async(folder,args)=>args.includes('user.name')?'Author':args.includes('user.email')?'author@example.com':JSON.stringify({scripts:{test:'vitest run'},packageManager:'pnpm@10.0.0'}));
+ assert.equal(c.REPO_GIT_AUTHOR_NAME,'Author');assert.equal(c.REPO_GIT_AUTHOR_EMAIL,'author@example.com');assert.equal(c.TEST_COMMAND,'pnpm test');
+ assert.equal(settings.runnerConfig(c).ACCOUNTS,'LOCAL');assert.deepEqual(settings.developmentMissing(c),[]);
+ const missing=await settings.resolveDevelopmentConfig({},'/repo',async()=>'');
+ assert.equal(settings.developmentMissing(missing).length,3);
 });
