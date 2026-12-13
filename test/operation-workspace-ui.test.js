@@ -82,7 +82,7 @@ test('Native Operation no longer requires a Linux runner',()=>{
  const page=dev.html();
  assert.doesNotMatch(page,/Select Linux runner|Development requires Linux/);
  assert.match(page,/Native Windows, macOS and Linux development/);
- assert.match(page,/Start continuous development/);
+ assert.match(page,/Start \/ Resume continuous development/);
  assert.match(page,/Test script/);
 });
 test('Native manifest requires acceptance test and rejects protected or duplicate files',()=>{
@@ -215,7 +215,7 @@ test('Project inventory groups nested developer tickets with Jira root and match
 
 test('Operation follows folder-first layout and exposes a distinct command',()=>{
  const page=dev.html();
- for(const label of ['Source Code Folder','Context Files Folder','Destination Repository Folder','Destination GitHub PAT','Copilot co-author automatically enabled','Pull project repository','Start continuous development'])assert.ok(page.includes(label),label);
+ for(const label of ['Source Code Folder','Context Files Folder','Destination Repository Folder','Destination GitHub PAT','Copilot co-author automatically enabled','Pull project repository','Start / Resume continuous development'])assert.ok(page.includes(label),label);
  assert.ok(page.indexOf('Source Code Folder')<page.indexOf('Context Files Folder'));
  assert.ok(page.indexOf('Destination GitHub PAT')<page.indexOf('Connection settings'));
  assert.ok(!page.includes('ATGV: Dev Workspace'));
@@ -292,4 +292,24 @@ test('Legacy inventory and destination mappings can reuse different spellings in
  assert.equal(src.branchName,'BR_0001');assert.equal(src.sourceSha,sha);
  const dest=engine.resolveBrBranch(new Map([['BR-001',sha]]),src.branchName,src.ticket);
  assert.equal(dest.name,'BR-001');assert.equal(dest.existing,true);
+});
+
+test('Operation checkpoints bind generated files to exact BR, source base and evidence',()=>{
+ const row={ticket:'TC-100',branchName:'BR-001',summary:'Feature'},base='a'.repeat(40),head='b'.repeat(40),c={TEST_COMMAND:'npm test'};
+ const key=engine.checkpointIdentity(row,base,head,'evidence',[],c);
+ assert.equal(key,engine.checkpointIdentity(row,base,head,'evidence',[],c));
+ assert.notEqual(key,engine.checkpointIdentity(row,base,'c'.repeat(40),'evidence',[],c));
+ assert.notEqual(key,engine.checkpointIdentity(row,base,head,'changed evidence',[],c));
+ assert.notEqual(key,engine.checkpointIdentity(row,base,head,'evidence',[],{TEST_COMMAND:'npm run test:all'}));
+});
+test('Operation queue backs off failed BRs without blocking remaining work',()=>{
+ const row={ticket:'TC-100',branchName:'BR-001',summary:'Feature'},head='b'.repeat(40);
+ const requirement=require('node:crypto').createHash('sha256').update(JSON.stringify([row.epic,row.ticket,row.summary,row.description,[],[]])).digest('hex');
+ const old={retryRequirement:requirement,retryHead:head,retryAt:2000,retryCount:1};
+ assert.equal(engine.queueDecision(row,old,head,1000),'Retry scheduled');
+ assert.equal(engine.queueDecision(row,old,head,3000),'Ready');
+ assert.equal(engine.queueDecision({...row,ticket:'TC-101'},{},head,1000),'Ready');
+ assert.equal(engine.queueDecision(row,{...old,reviewDeferred:true},head,3000),'Review deferred');
+ assert.equal(engine.queueDecision({...row,blocked:true},old,head,3000),'Blocked / review');
+ assert.equal(engine.retryDelay(1),15000);assert.equal(engine.retryDelay(100),300000);
 });
