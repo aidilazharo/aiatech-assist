@@ -220,3 +220,26 @@ test('Operation follows folder-first layout and exposes a distinct command',()=>
  assert.ok(page.indexOf('Destination GitHub PAT')<page.indexOf('Connection settings'));
  assert.ok(!page.includes('ATGV: Dev Workspace'));
 });
+
+test('Operation displays and persists selected source path even when Git validation fails',async()=>{
+ const path=require('node:path'),stored=new Map(),states=[];
+ const selected=path.resolve('selected source with spaces');
+ let handler,open,dispose,fail=true;
+ const panel={webview:{postMessage:async m=>{if(m.type==='state')states.push(m);},onDidReceiveMessage:fn=>{handler=fn;}},onDidDispose:fn=>{dispose=fn;},reveal(){},dispose(){}};
+ const vs={workspace:{isTrusted:true},ViewColumn:{One:1},window:{createWebviewPanel:()=>panel,showOpenDialog:async()=>[{fsPath:selected}]},commands:{registerCommand:(id,fn)=>{open=fn;return {dispose(){}};}}};
+ const ctx={globalStorageUri:{fsPath:path.resolve('operation-test')},globalState:{get:(k,d)=>stored.get(k)||d,update:async(k,v)=>{stored.set(k,v);}},secrets:{get:async()=>undefined},subscriptions:[]};
+ const p={scope:'fixture',root:'',name:'Fixture',inherited:{GITHUB_REPO:'owner/project'},check(){},pull:async()=>{throw Error('Unexpected automatic pull');}};
+ const original=engine.sourceFolder;
+ engine.sourceFolder=async()=>{if(fail)throw Error('Selected repository origin differs');return selected;};
+ try{
+  dev.register(vs,ctx,async()=>p);open();await handler({action:'ready'});await handler({action:'sourceFolder'});
+  assert.equal(states.at(-1).sourceRoot,selected);
+  assert.match(states.at(-1).sourceStatus,/origin differs/);
+  assert.equal(stored.get('atgv.operation.folders.fixture').sourceRoot,selected);
+  dispose();open();await handler({action:'ready'});
+  assert.equal(states.at(-1).sourceRoot,selected);
+  fail=false;await handler({action:'sourceFolder'});
+  assert.equal(states.at(-1).sourceStatus,'Repository verified');
+  assert.equal(states.at(-1).sourceRoot,selected);
+ }finally{engine.sourceFolder=original;}
+});
