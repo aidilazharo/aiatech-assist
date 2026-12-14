@@ -14,7 +14,10 @@ async function prepare({stage,folder,repo,generate,check,progress,snapshots,chec
  const key=require('./developer-stage-recovery').digest(JSON.stringify({source,discovery}));
  const cached=checkpoint?.state.red?.key===key?checkpoint.state.red.raw:null;
  if(cached)await update('red','Resuming saved RED tests; executing again to verify the current test runner.');
- const raw=cached||await generate({stage,source,reference:[],worktree:folder,testPhase:'red',discovery});
+ const manifest=await harness.validatedRed({cached,check,generate:repairFeedback=>generate({stage,source,reference:[],worktree:folder,testPhase:'red',discovery,repairFeedback}),onReject:async({fromCache,attempts,category})=>{
+  await checkpoint?.save({red:null,phase:'red-rejected'});
+  await update('red',(fromCache?'Saved RED candidate rejected':'RED candidate '+attempts+'/3 rejected')+' · '+category+' Repairing without writing rejected tests.');
+ },validate:async raw=>{
  const manifest=tdd.guardManifest(raw,{kind:'test'});
  if(!manifest.files.length||manifest.files.length>(stage==='initial'?3:20))throw Error('Invalid number of stage test files.');
  harness.assertTestIntegrity(manifest.files);
@@ -27,6 +30,9 @@ async function prepare({stage,folder,repo,generate,check,progress,snapshots,chec
   await require('./ux-ticket-designs').checkPath(folder,target);
   if(await fs.lstat(target).then(()=>true,e=>e.code==='ENOENT'?false:Promise.reject(e)))throw Error('Existing tests are immutable: '+file.path);
  }
+
+ return manifest;
+ }});
  await checkpoint?.save({red:{key,raw:JSON.stringify(manifest)},phase:'red-generated'});
  const before=await tdd.snapshotBeforeChanges(folder,manifest.files);snapshots.push(...before);
  const written=await pipeline.writeGenerated(folder,manifest.files);
