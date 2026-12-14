@@ -1,13 +1,14 @@
 'use strict';
 const fs=require('node:fs/promises'),path=require('node:path');
 const tdd=require('./developer-tdd'),pipeline=require('./developer-br-pipeline'),driver=require('./developer-git'),focused=require('./developer-focused-test');
+const harness=require('./developer-verification-harness');
 const policy=stage=>({pre:'skipped',initial:'minimal-tdd-passed',full:'full-tdd-passed'})[stage];
 const summary=stage=>({pre:'No tests',initial:'Minimal TDD / smoke tests',full:'Full TDD / regression / build'})[stage];
 async function prepare({stage,folder,repo,generate,check,progress,snapshots,checkpoint=null}){
  if(stage==='pre')return null;
  const update=async(phase,message)=>{check();await progress(phase,message);};
  const discovery=await tdd.discoverTestConfiguration(folder,repo,{onProgress:m=>update('red',m)});
- if(stage==='full')tdd.verifyBaseline(await tdd.runTests(folder,repo,update,check,'baseline'));
+ if(stage==='full'){const baseline=await tdd.runTests(folder,repo,update,check,'baseline');tdd.verifyBaseline(baseline);harness.assertProof(baseline,'baseline');}
  await update('red',summary(stage)+': generate executable behavioral tests before implementation.');
  const source=await pipeline.snapshotSource(folder,30);
  const key=require('./developer-stage-recovery').digest(JSON.stringify({source,discovery}));
@@ -16,6 +17,7 @@ async function prepare({stage,folder,repo,generate,check,progress,snapshots,chec
  const raw=cached||await generate({stage,source,reference:[],worktree:folder,testPhase:'red',discovery});
  const manifest=tdd.guardManifest(raw,{kind:'test'});
  if(!manifest.files.length||manifest.files.length>(stage==='initial'?3:20))throw Error('Invalid number of stage test files.');
+ harness.assertTestIntegrity(manifest.files);
  if(tdd.allowedDiscoveredPaths(manifest.files,discovery).length)throw Error('Generated tests do not match approved runner discovery.');
  for(const file of manifest.files){
   if(!require('./project-predevelopment-output').allowedSource(file.path)||/(?:^|\/)(?:design|artifacts|private|secrets|credentials)(?:\/|$)/i.test(file.path))throw Error('Protected test path.');
@@ -52,24 +54,26 @@ async function prepare({stage,folder,repo,generate,check,progress,snapshots,chec
  if(!canFocus&&!await tdd.proveDiscoveredPassingTests({worktree:folder,original:repo,files:manifest.files,onUpdate:update,checkStopped:check,discovery}))throw Error('Generated stage tests were not discovered by the approved runner.');
  const red=await run('red');
  if(red.some(x=>!x.passed))tdd.verifyRed(red);
- else await update('red','Existing implementation already satisfies the discovered tests; retain as regression coverage (no fabricated RED failure).');
+ else {harness.assertProof(red,'existing regression coverage');await update('red','Existing implementation already satisfies the discovered tests; retain as regression coverage (no fabricated RED failure).');}
  await tdd.assertLockedTests(locked);
  await checkpoint?.save({phase:'red-verified'});
  return {written,locked,run,red,async finish(){
   await tdd.assertLockedTests(locked);
   const green=await run('green');
   if(green.some(x=>!x.passed))throw Error('GREEN tests failed: '+green.filter(x=>!x.passed).map(x=>String(x.focusedExecution?.details||x.failureDetails||x.logs||'').slice(-1800)).join('\n').slice(-4500));
-  tdd.verifyBaseline(green);
+  tdd.verifyBaseline(green);harness.assertProof(green,'green');
   await checkpoint?.save({phase:'green-verified'});
   if(stage==='full'){
    await update('verify','Running full configured regression suite.');
-   tdd.verifyBaseline(await tdd.runTests(folder,repo,update,check,'regression'));
+   const regression=await tdd.runTests(folder,repo,update,check,'regression');tdd.verifyBaseline(regression);harness.assertProof(regression,'regression');
    await checkpoint?.save({phase:'regression-verified'});
    const inspected=await driver.inspectScripts(folder);
+   if(!inspected.targets.length)throw Error('Full Development has no approved build targets.');
    for(const target of inspected.targets){
     check();await update('build','Building '+(target.relative||'application'));
     const result=await driver.executeLocal(folder,{relative:target.relative,operation:'build',phase:'build',checkStopped:check,onProgress:m=>update('build',m)});
     if(!result.passed)throw Error('Full Development build failed for '+(target.relative||'application')+'. '+String(result.logs||'').slice(-1500));
+    harness.assertProof([result],'build');
    }
   }
   await tdd.assertLockedTests(locked);

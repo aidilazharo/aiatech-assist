@@ -38,6 +38,7 @@ async function run({root,relative,content}){
  }
  const isAgent=/^ai-harness\/agents\/[^/]+\.json$/.test(relative);
  const isWorkflow=/^ai-harness\/workflows\/[^/]+\.json$/.test(relative);
+ if((isAgent||isWorkflow)&&cfg.id!==path.basename(relative,'.json'))return {kind:'static',valid:false,checks:[item('Configuration','fail','Resource ID does not match its filename.')],note:'Static configuration checks only; no AI model or script executed.'};
  if(!isAgent&&!isWorkflow){
   checks.push(item('Context','pass','JSON syntax and basic resource validation passed.'));
   checks.push(item('Tools','not-tested','Agent tool selection requires an execution trace.'));
@@ -50,7 +51,8 @@ async function run({root,relative,content}){
   const role=typeof cfg.roleSkill==='string'&&/^roles\/[^/]+\/SKILL\.md$/.test(cfg.roleSkill)?await catalogRead(root,cfg.roleSkill):null;
   workflows=Array.isArray(cfg.workflows)?cfg.workflows:[];
   const missing=[];
-  for(const id of workflows){
+  if(new Set(workflows).size!==workflows.length||workflows.length>50)missing.push('Duplicate or excessive workflow references');
+  for(const id of workflows.slice(0,50)){
    if(typeof id!=='string'||!/^[a-z0-9-]+$/.test(id)){missing.push(String(id));continue;}
    const file=await catalogRead(root,`ai-harness/workflows/${id}.json`);
    if(!file){missing.push(id);continue;}
@@ -69,14 +71,16 @@ async function run({root,relative,content}){
   const role=cfg.agent&&typeof cfg.agent==='string'&&/^[a-z0-9-]+$/.test(cfg.agent)?await catalogRead(root,`ai-harness/agents/${cfg.agent}.json`):null;
   const steps=Array.isArray(cfg.steps)?cfg.steps:[];
   const ids=steps.map(s=>s?.id);
+  const wellFormed=steps.every(s=>isObj(s)&&(s.skills===undefined||Array.isArray(s.skills)));
   checks.push(item('Context',role&&steps.length?'pass':'fail',role?`${steps.length} workflow step(s); referenced agent exists.`:'Referenced agent is absent or invalid.'));
   let missing=[];
-  for(const s of steps){for(const skill of s.skills||[]){if(typeof skill!=='string'||!/^[a-z0-9-]+$/.test(skill)||!await catalogRead(root,`ai-harness/skills/${skill}/SKILL.md`))missing.push(String(skill));}}
+  if(!wellFormed)missing.push('Malformed workflow step or skills array');
+  for(const s of steps.slice(0,50)){for(const skill of Array.isArray(s?.skills)?s.skills:[]){if(typeof skill!=='string'||!/^[a-z0-9-]+$/.test(skill)||!await catalogRead(root,`ai-harness/skills/${skill}/SKILL.md`))missing.push(String(skill));}}
   checks.push(item('Tools',missing.length?'fail':'pass',missing.length?'Missing skill references: '+[...new Set(missing)].join(', '):'All declared specialist skills resolve. Tool selection itself is not exercised.'));
-  const finite=steps.length>0&&steps.length<=50&&new Set(ids).size===ids.length&&ids.every(x=>typeof x==='string'&&/^[a-z0-9-]+$/.test(x));
+  const finite=wellFormed&&steps.length>0&&steps.length<=50&&new Set(ids).size===ids.length&&ids.every(x=>typeof x==='string'&&/^[a-z0-9-]+$/.test(x));
   checks.push(item('Loop',finite?'pass':'fail',finite?'Finite unique step IDs declared; runtime retries and stalls still need trace testing.':'Workflow has missing, duplicate or excessive steps.'));
-  const guards=steps.every(s=>s.guard==='atgv-core')&&cfg.execution?.runtime==='atgv-core'&&cfg.execution?.catalogScriptsAutoExecute===false&&cfg.execution?.pinRunSnapshot===true;
-  const approval=steps.some(s=>s.requiresEvidence===true);
+  const guards=wellFormed&&steps.length>0&&steps.every(s=>s.guard==='atgv-core')&&cfg.execution?.runtime==='atgv-core'&&cfg.execution?.catalogScriptsAutoExecute===false&&cfg.execution?.pinRunSnapshot===true;
+  const approval=steps.some(s=>s?.requiresEvidence===true);
   checks.push(item('Governance',guards&&approval?'pass':'fail',guards&&approval?'Trusted core guards, pinned execution and evidence steps declared.':'Missing core guards, no-auto-execution rules, snapshot pinning, or evidence requirements.'));
  }
  return {kind:'static',valid:!checks.some(x=>x.status==='fail'),checks,note:'Static checks only. Context use, actual tool choice, stalls, permissions and completion in a live AI run require recorded execution traces.'};
