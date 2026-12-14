@@ -4,6 +4,7 @@
 const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
 const exec=require('node:util').promisify(require('node:child_process').execFile);
 const sync=require('./repo-sync-pr'),api=require('./repo-sync-github-api'),{redact}=require('./repo-sync-branch-batch');
+const pushGuard=require('./repo-sync-push-guard');
 const SHA=/^[a-f0-9]{40}$/,BR=/^BR-\d{1,6}$/;
 const secret=/PRIVATE KEY|(?:github_pat_|gh[pousr]_|sk-)[A-Za-z0-9_-]{20,}|(?:password|api[_-]?key|client[_-]?secret|access[_-]?token)\s*[:=]\s*['"][^'"]+/i;
 function allowed(name){
@@ -30,7 +31,7 @@ async function run({source,destination,sourcePat,destPat,folder,ids,readRequirem
  if(source.name.toLowerCase()===destination.name.toLowerCase())throw Error('Repositories must differ.');
  const check=()=>{if(signal?.aborted)throw Error('Stopped by user.');};
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-project-br-'));
- let done=0,failed=0,unchanged=0;
+ let done=0,failed=0,unchanged=0,blocked=false;
  try{
   const env={...process.env};for(const key of Object.keys(env))if(/^GIT_/i.test(key))delete env[key];
   const empty=path.join(temp,'empty-config');await fs.writeFile(empty,'');
@@ -111,16 +112,17 @@ async function run({source,destination,sourcePat,destPat,folder,ids,readRequirem
     if(nextTree===oldTree){unchanged++;await progress(id+' · No code difference. No commit or PR created.');continue;}
     const refreshed=await readRequirement(id);if(hash({requirements:refreshed,sourceSha})!==key)throw Error('BR or Jira changed during development; retry against current requirements.');
     if(await remote(source,sa,id)!==sourceSha||await remote(destination,da,id)!==expected||!expected&&await remote(destination,da,'development')!==dev)throw Error('Remote changed during development; retry against latest commits.');
+    await pushGuard.checkSizes(git,nextTree,base,message=>progress(id+' · '+message));
     const message=id+' implement published BR and Jira items\n\nATGV-Requirement-Study: '+key+'\nSource-commit: '+sourceSha+'\nJira: '+requirements.items.map(x=>x.key).join(', ')+(answer.copilot?'\n\nCo-authored-by: Copilot <copilot@github.com>':'\n\nAI-assisted-by: configured AI service');
     const commit=(await git(['commit-tree',nextTree,'-p',base,'-m',message])).trim();
     if(!SHA.test(commit)||(await git(['show','-s','--format=%P',commit])).trim()!==base)throw Error('Destination commit verification failed.');
-    check();await git(['push','--no-follow-tags','--force-with-lease=refs/heads/'+id+':'+expected,destination.url,commit+':refs/heads/'+id],da);
+    check();await pushGuard.publish({git:args=>git(args,da),args:['push','--no-follow-tags','--force-with-lease=refs/heads/'+id+':'+expected,destination.url,commit+':refs/heads/'+id],readRemote:()=>remote(destination,da,id),expected,commit,check,log:message=>progress(id+' · '+message)});
     if(await remote(destination,da,id)!==commit)throw Error('Commit push could not be verified; refresh branch.');
     await progress(id+' · Committed '+commit.slice(0,12)+'; creating PR into development');
     check();const url=await openPr();done++;await progress(id+' · PR '+url);
-   }catch(error){if(signal?.aborted)break;failed++;await progress(id+' · ERROR: '+redact(error,tokens));}
+   }catch(error){if(signal?.aborted)break;failed++;await progress(id+' · ERROR: '+redact(error,tokens));if(error.code==='ATGV_DESTINATION_HTTP_403'||pushGuard.forbidden(error)){blocked=true;await progress('Paused remaining BRs after destination HTTP 403. Resolve access and resume.');break;}}
   }
-  return {failed,stopped:!!signal?.aborted,message:(signal?.aborted?'Stopped. ':'Finished. ')+done+' PRs created/reused, '+unchanged+' no-change proposals, '+failed+' failed. No tests executed; PR review required.'};
+  return {failed,stopped:!!signal?.aborted||blocked,message:(signal?.aborted||blocked?'Stopped. ':'Finished. ')+done+' PRs created/reused, '+unchanged+' no-change proposals, '+failed+' failed. No tests executed; PR review required.'};
  }finally{await fs.rm(temp,{recursive:true,force:true});}
 }
 module.exports={run,allowed,manifest};

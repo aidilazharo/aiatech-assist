@@ -8,6 +8,7 @@ const {execFile}=require('node:child_process');
 const {promisify}=require('node:util');
 const exec=promisify(execFile);
 const {githubUrl,patEnvironment,isAllowedPath,parseTreeEntries,sourceCopyMessage,hasCopilotTrailer}=require('./repo-sync-pr');
+const pushGuard=require('./repo-sync-push-guard');
 const SHA=/^[a-f0-9]{40}$/;
 const isMain=branch=>branch.toLowerCase()==='main';
 function parseHeads(raw){
@@ -80,7 +81,7 @@ async function transferAll({sourceUrl,destinationUrl,sourcePat,destPat,folder,ch
   const remoteHead=async(repo,auth,branch)=>(parseHeads(await git(['ls-remote','--heads','--',repo.url,'refs/heads/'+branch],auth))).get(branch)||'';
   stage='Discover source branches';
   const snapshot=await heads(source,sa),branches=branchList(snapshot);
-  let completed=0,failed=0,unchanged=0;
+  let completed=0,failed=0,unchanged=0,blocked=false;
   const progress=async(message)=>onProgress(completed+'/'+branches.length+' completed · '+failed+' failed · '+message);
   const current=Object.create(null);
   for(const branch of branches){
@@ -146,6 +147,8 @@ async function transferAll({sourceUrl,destinationUrl,sourcePat,destPat,folder,ch
      if(await remoteHead(source,sa,branch)!==sourceSha||await remoteHead(destination,da,branch)!==expected)throw Error('Remote changed during verification.');
      await put(branch,{sourceSha,destinationSha:expected,status:'Completed',stage:'Unchanged',reason:'',updatedAt:new Date().toISOString(),copilotContributed});completed++;unchanged++;await progress(branch+' · unchanged');continue;
     }
+    await step('Check destination upload size');
+    await pushGuard.checkSizes(git,tree,parent,message=>diagnostic(message));
     await step('Create destination commit');
     const message=sourceCopyMessage('Migrate branch '+branch,source.name,branch,sourceSha,copilotContributed||hasCopilotTrailer(await git(['log','-1','--format=%B',sourceSha])));
     commit=(await git(['commit-tree',tree,...(parent?['-p',parent]:[]),'-F','-'],{},message+'\n')).trim();
@@ -158,7 +161,7 @@ async function transferAll({sourceUrl,destinationUrl,sourcePat,destPat,folder,ch
     // No force update: lease additionally protects new-branch creation and exact expected parent.
     if(isMain(branch))throw Error('main is excluded.');
     await step('Push destination branch');
-    await git(['push','--no-follow-tags','--force-with-lease=refs/heads/'+branch+':'+expected,destination.url,commit+':refs/heads/'+branch],da);
+    await pushGuard.publish({git:args=>git(args,da),args:['push','--no-follow-tags','--force-with-lease=refs/heads/'+branch+':'+expected,destination.url,commit+':refs/heads/'+branch],readRemote:()=>remoteHead(destination,da,branch),expected,commit,log:message=>diagnostic(message),check:()=>{if(signal?.aborted)throw Error('Stopped by user before push.');}});
     await step('Verify destination push');
     if(await remoteHead(destination,da,branch)!==commit)throw Error('Destination push could not be verified.');
     await put(branch,{sourceSha,destinationSha:commit,status:'Completed',stage:'Push verified',reason:'',updatedAt:new Date().toISOString(),copilotContributed});completed++;await progress(branch+' · pushed '+commit.slice(0,12));
@@ -166,9 +169,10 @@ async function transferAll({sourceUrl,destinationUrl,sourcePat,destPat,folder,ch
     failed++;const reason=redact(error,tokens);
     await put(branch,{sourceSha,destinationSha:expected,status:'Error',stage,reason,updatedAt:new Date().toISOString(),copilotContributed});
     await diagnostic(reason,'ERROR');await progress(branch+' · '+stage+' · '+reason);
+    if(error.code==='ATGV_DESTINATION_HTTP_403'||pushGuard.forbidden(error)){blocked=true;await progress('Paused remaining branches after destination HTTP 403. Replace/authorize the Destination PAT or resolve proxy restrictions, then Resume. Completed checkpoints retained.');break;}
    }
   }
-  const stopped=!!signal?.aborted;
+  const stopped=!!signal?.aborted||blocked;
   const message=(stopped?'Stopped. ':'Finished. ')+completed+'/'+branches.length+' branches verified ('+unchanged+' unchanged/checkpointed), '+failed+' failed. main excluded. Resume to retry or refresh.';
   return {completed,failed,unchanged,stopped,message};
  }finally{await fs.rm(temp,{recursive:true,force:true});}

@@ -543,10 +543,10 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
   let access;
   try{access=await testConnection(repo,credentials.token,kind);}
   catch(error){
-   if(!credentials.shared)throw error;
-   // A shared account may lack access to a particular repository. Only accept
+   if(!credentials.shared&&kind!=='Destination')throw error;
+   // A shared or saved destination account may lack access to a particular repository. Only accept
    // an explicitly entered alternative, and verify it before storing it.
-   const token=await vscode.window.showInputBox({title:'GitHub '+kind+' repository credential',prompt:'The shared GitHub connection could not access '+repo.name+'. Enter an authorized repository-specific PAT, or cancel.',password:true,ignoreFocusOut:true,validateInput:value=>value&&value.trim().length>=20?null:'Enter a PAT of at least 20 characters.'});
+   const token=await vscode.window.showInputBox({title:'GitHub '+kind+' repository credential',prompt:'The GitHub credential could not verify access to '+repo.name+'. Enter a replacement repository-specific PAT, or cancel.',password:true,ignoreFocusOut:true,validateInput:value=>value&&value.trim().length>=20?null:'Enter a PAT of at least 20 characters.'});
    if(!token)throw error;
    credentials={key:credentials.key,token:String(token).trim(),save:true,shared:false};
    access=await testConnection(repo,credentials.token,kind);

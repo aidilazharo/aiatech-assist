@@ -1102,7 +1102,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
    if(fixedDevelopment){
     if(await readDevelopment()!==developmentSha)throw Error('Destination development changed after review. Pull & Study Again.');
     if(!developmentSha){
-     await runner('git',['push','--force-with-lease='+developmentRef+':','--set-upstream','origin','HEAD:'+developmentRef],{cwd:destRoot,timeout:180000,env:destinationEnv});
+     await require('./repo-sync-push-guard').publish({git:args=>runner('git',args,{cwd:destRoot,timeout:180000,env:destinationEnv}),args:['push','--force-with-lease='+developmentRef+':','--set-upstream','origin','HEAD:'+developmentRef]});
      pushed=true;
      if(await readDevelopment()!==await runner('git',['rev-parse','HEAD'],{cwd:destRoot}))throw Error('Cannot verify created development branch.');
     }
@@ -1140,8 +1140,8 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
    if(reviewedBase!==approvedReview.baseSha||await runner('git',['rev-parse','HEAD^'],{cwd:destRoot})!==reviewedBase)throw Error('Development commit is not based on the reviewed destination revision. No push made.');
    // Exact lease protects concurrent writers; verified parent ensures this is
    // strictly a fast-forward (or initial creation), never a history rewrite.
-   await runner('git',['push','--force-with-lease='+developmentRef+':'+developmentSha,'--set-upstream','origin','HEAD:'+developmentRef],{cwd:destRoot,timeout:180000,env:destinationEnv});
-  }else await runner('git',['push','--force-with-lease=refs/heads/'+branch+':','--set-upstream','origin',branch],{cwd:destRoot,timeout:180000,env:destinationEnv});
+   await require('./repo-sync-push-guard').publish({git:args=>runner('git',args,{cwd:destRoot,timeout:180000,env:destinationEnv}),args:['push','--force-with-lease='+developmentRef+':'+developmentSha,'--set-upstream','origin','HEAD:'+developmentRef]});
+  }else await require('./repo-sync-push-guard').publish({git:args=>runner('git',args,{cwd:destRoot,timeout:180000,env:destinationEnv}),args:['push','--force-with-lease=refs/heads/'+branch+':','--set-upstream','origin',branch]});
   pushed=true;
   if(releaseBlobs.size||fixedDevelopment){
    const local=await runner('git',['rev-parse','HEAD'],{cwd:destRoot});
