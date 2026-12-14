@@ -3,7 +3,7 @@
   "kind": "atgv-active-implementation-backlog",
   "scope": "extension",
   "baseline": "dde45b08ac21a690f3d9ebf6a8fb569373535615",
-  "updated": "2026-12-11",
+  "updated": "2026-12-15",
   "purpose": "Single source-only backlog document: tasks is the remaining implementation/audit queue; verificationTasks holds source-audited implemented work awaiting mandatory acceptance. Both queues are active until acceptance closure.",
   "priorityDefinitions": {
     "P0": "Release, security, data-integrity or core workflow blocker",
@@ -38,7 +38,8 @@
     "Use implementationStatus and verificationStatus as independent sources of truth. Unknown requires a source and acceptance coverage audit; not_started requires implementation; partial requires only missing implementation; completed skips code generation and proceeds directly to local headless VS Code acceptance. Do not infer completion from a commit alone or infer missing code from missing test evidence.",
     "On starting task-specific local headless acceptance, set verificationStatus=running; on completed attempt record passed or failed, verificationDateTime and verificationGitHash from the exact tested source. Revert abandoned running attempts to pending. Any relevant source or acceptance change invalidates stale passing evidence and returns verification to pending; preserve prior results in Git history.",
     "If local headless tests fail, investigate the actual failure and repair only the cause; change implementationStatus to partial only if a missing or defective implementation is established. If tests pass, close only when implementationStatus=completed, recorded commit evidence is valid, every required acceptance case passed, and tested source matches the candidate. Preserve the existing no-live-UAT/no-production-confirmation closure policy.",
-    "Keep legacy status synchronized with the new status fields on subsequent task updates, preserving explicitly documented blockers. Existing legacy statuses are retained on migration until the next task audit, to avoid breaking legacy readers. Record completed task ID, commit identity, verification timestamp and evidence in Git history before removal."
+    "Keep legacy status synchronized with the new status fields on subsequent task updates, preserving explicitly documented blockers. Existing legacy statuses are retained on migration until the next task audit, to avoid breaking legacy readers. Record completed task ID, commit identity, verification timestamp and evidence in Git history before removal.",
+    "2026-12-15 programme: execute ATGV-NEXT phases in sequence according to programme2027; dependency closure controls eligibility, not target date. Preserve legacy work and prioritize blockers; do not bypass security, tests, role approvals, training-data rights or operational promotion. Treat programme phaseSchedule as historical planning metadata even after completed task IDs are removed from active queues."
   ],
   "sourceNotes": [
     "Existing .memory/ATGV-UIUX-IMPLEMENTATION.md tracker has no fully verified items at baseline; its bounded-recovery implementation is retained only as verification work.",
@@ -57,7 +58,8 @@
     "2026-12-04: Added independent per-task commit tracking; backfilled 16 task-to-commit associations from inspected main-branch history and changed source filenames. These are known implementation contributions, not exhaustive latest-commit audits or verified completion. Remaining entries are unaudited (null); no existing task status or acceptance criteria changed.",
     "2026-12-04: Split implementation and verification tracking. Existing commit metadata, IDs, priority, legacy status, acceptance criteria and dependencies are retained. Initial classifications use explicit outstanding implementation work and recorded commit evidence: PERSONA-001 has implementation recorded and verification-only acceptance; HEADLESS-001 is documented as not implemented; ambiguous remaining tasks are unknown pending audit. No qualifying headless acceptance results are recorded, so all verification statuses are pending. No task closed.",
     "2026-12-04: AIA-only dual-branch discovery, branch-specific Library selection and Git checkout support committed. Local headless acceptance and full release regression remain pending.",
-    "2026-12-07 source audit at 26b3a6636086a73bd7a87b1adda9bdd30f14baf0: moved BR-002, BR-003, BR-005, PERSONA-001, UI-32 into verificationTasks. Audited existing source, implementation commit evidence and relevant test definitions; no headless acceptance was executed. HEADLESS-001, UI-09, UI-26, UI-27 and UI-30 have documented partial implementation and remaining gaps. Other tasks retained without inferring completion. Dependencies remain unsatisfied until acceptance."
+    "2026-12-07 source audit at 26b3a6636086a73bd7a87b1adda9bdd30f14baf0: moved BR-002, BR-003, BR-005, PERSONA-001, UI-32 into verificationTasks. Audited existing source, implementation commit evidence and relevant test definitions; no headless acceptance was executed. HEADLESS-001, UI-09, UI-26, UI-27 and UI-30 have documented partial implementation and remaining gaps. Other tasks retained without inferring completion. Dependencies remain unsatisfied until acceptance.",
+    "2026-12-15: Generic centralized processing, governed SDLC and teacher-student AI roadmap added from user-directed planning. Private source documents, policies, credentials, training examples and model weights are deliberately excluded from this public repository."
   ],
   "tasks": [
     {
@@ -1081,6 +1083,490 @@
       ]
     },
     {
+      "id": "ATGV-NEXT-AUDIT",
+      "priority": "P0",
+      "area": "architecture",
+      "title": "Source audit and consolidation",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Map 20 governance invariants, 28 target checks and all active legacy tasks to actual source/test evidence; classify gaps and remove only proven dead code. Resolve workflow conflicts, preserve IDs/data and inventory server, skills and runner.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 1,
+      "targetDate": "2026-12-17"
+    },
+    {
+      "id": "ATGV-NEXT-CONTRACTS",
+      "priority": "P0",
+      "area": "architecture",
+      "title": "Shared artifact and workflow contracts",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Version initiative/app/release/artifact/evidence contracts; preserve BR/Jira identity and map UR/FR/AC/SEC/TK/TC/QA/UAT/ADR/CLAR/CR/BUG/TD/CFG. Reversible SQLite/artifact migration; validated messages, revision/provenance, role isolation and pure core ports.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-AUDIT"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 2,
+      "targetDate": "2026-12-19"
+    },
+    {
+      "id": "ATGV-NEXT-SERVER",
+      "priority": "P0",
+      "area": "server",
+      "title": "Central processing API and database",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Extend service/server.js into always-on secure API with PostgreSQL, SSO/RBAC, TLS, migrations, readiness, protected artifact store and secret manager. Server owns jobs; Jira delivery/governance, Confluence living architecture, Git source; local SQLite cache/offline drafts; no split brain.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-CONTRACTS"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 3,
+      "targetDate": "2026-12-22"
+    },
+    {
+      "id": "ATGV-NEXT-QUEUE",
+      "priority": "P0",
+      "area": "server",
+      "title": "Durable distributed jobs",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Transactional queue/outbox, scoped leases/fencing, idempotency, dependencies, priorities, bounded retries, dead-letter, cancellation, checkpoint/resume and live event replay. Verify multi-device access, crash recovery, duplicate prevention and reconciliation before retrying writes.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-SERVER"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 4,
+      "targetDate": "2026-12-24"
+    },
+    {
+      "id": "ATGV-NEXT-HARNESS",
+      "priority": "P0",
+      "area": "ai",
+      "title": "Central AI harness and worker pool",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Approved provider routing by classification/capability/quota, isolated role contexts, token budgets, six scoped subagents (digest/discovery/policy/app fanout/FR slice/critique), Stop All, PII/secret scanning and tool allowlists. No AI direct integration credentials/mutations or unapproved fallback.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-QUEUE"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 5,
+      "targetDate": "2026-12-27"
+    },
+    {
+      "id": "ATGV-NEXT-MODEL-SERVE",
+      "priority": "P0",
+      "area": "local-ai",
+      "title": "Self-hosted inference and compute readiness",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Inventory actual CPU/RAM/GPU/VRAM/disk; benchmark licensed open-weight coding/general models; pin weights and quantization. Implement runtime-neutral inference API using Transformers, vLLM, llama.cpp or equivalent; Ollama optional, never required. Authenticate, restrict egress, resource-limit, stream, monitor and rollback.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-HARNESS"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 6,
+      "targetDate": "2026-12-29"
+    },
+    {
+      "id": "ATGV-NEXT-MODEL-DATA",
+      "priority": "P0",
+      "area": "local-ai",
+      "title": "Teacher–student data and governance",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Select teacher providers only where their terms/license and enterprise approval explicitly permit training/distillation. Version approved instruction/output, code/test, role examples and reviewed correction pairs; independent quality filtering, PII/secret scan, deduplication, source provenance, dataset rights, isolated train/validation/held-out splits. Never harvest unauthorized chats/logs, private reasoning or customer data; use synthetic or authorized examples; keep weights/data outside public Git.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-MODEL-SERVE"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 7,
+      "targetDate": "2026-12-31"
+    },
+    {
+      "id": "ATGV-NEXT-MODEL-TRAIN",
+      "priority": "P0",
+      "area": "local-ai",
+      "title": "ATGV student model distillation and fine-tuning",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Implement reproducible response-level knowledge distillation using approved teacher examples and licensed open-weight student, SFT with Transformers/PEFT LoRA/QLoRA or equivalent, pinned environment, checkpoints and adapter export. Optional preference training on independently verified chosen/rejected pairs. Separate training from inference and build workers; approve GPU and cost budget; test synthetic training smoke and real GPU runbook; no foundation pretraining or Ollama requirement.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-MODEL-DATA"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 8,
+      "targetDate": "2027-01-03"
+    },
+    {
+      "id": "ATGV-NEXT-MODEL-EVAL",
+      "priority": "P0",
+      "area": "local-ai",
+      "title": "Independent model evaluation and promotion",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Benchmark base/student/authorized teachers on untouched held-out BA/SA/UX/Dev/QA/policy tasks, actual test pass, citation accuracy, security, latency and costs. Start shadow mode; route low-confidence or failed validations to permitted teachers, retain reviewed feedback for next training version. Define per-role independence gates (e.g. >=90% teacher verified success, >=95% in-scope deterministic validation, zero critical security failures on agreed suite; thresholds subject to audit and approval); human promotion, canary, rollback, model registry and drift checks. Do not claim actual training or autonomy from fixtures; production promotion requires real approved weights/evals.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-MODEL-TRAIN"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 9,
+      "targetDate": "2027-01-05"
+    },
+    {
+      "id": "ATGV-NEXT-SKILLS",
+      "priority": "P0",
+      "area": "governance",
+      "title": "Enterprise skills and policy RAG",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Extend trusted enterprise/group/project/local plus bundled fallback skills, immutable precedence/tamper healing, standard role SKILL.md and evaluations. Local PDF/DOCX/MD BM25 index, exact page/paragraph or honest stable anchors, quote verification and human ADR/waivers; never fabricate compliance.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-MODEL-EVAL"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 10,
+      "targetDate": "2027-01-08"
+    },
+    {
+      "id": "ATGV-NEXT-EXEC",
+      "priority": "P0",
+      "area": "server",
+      "title": "Central application execution and preview",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Rootless isolated worktrees/containers, language-specific dependency and test execution, resource/egress limits, authenticated immutable preview by BR/revision/stage/commit, last successful globe fallback, offline export, separate source/destination credentials and copy-before-push. Verify malicious repo isolation, concurrent jobs and cleanup.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-SKILLS"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 11,
+      "targetDate": "2027-01-11"
+    },
+    {
+      "id": "ATGV-NEXT-CLIENT",
+      "priority": "P0",
+      "area": "server",
+      "title": "VS Code thin client",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Submit/cancel/resume remote jobs; uploads, live status/replay, multi-device reconnect, preview and review/approval UI; route role processing to server without duplicate local execution. Keep editing and offline draft/cache; migration and headless client compatibility.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-EXEC"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 12,
+      "targetDate": "2027-01-13"
+    },
+    {
+      "id": "ATGV-NEXT-RESILIENCE",
+      "priority": "P0",
+      "area": "server",
+      "title": "Central security and resilience",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Scoped RBAC, identities, credential rotation, encryption, retention, audit logs, restore/backup, monitoring and recovery objectives; integrate service lifecycle with run repository, not cron as job processor. Test isolation, restore, recovery, redaction and fail-closed authorization.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-CLIENT"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 13,
+      "targetDate": "2027-01-15"
+    },
+    {
+      "id": "ATGV-NEXT-SYNC",
+      "priority": "P0",
+      "area": "integration",
+      "title": "Unified Jira, Confluence and Git integration",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Single initiative identity/cache; Epic UR, FSD task, FR stories with TECH_SPEC, TK/QA/UAT subtasks; living SAD/SEC/APP_ONEPAGER in Confluence; optional Git mirror. Idempotent paginated ADF/attachment sync, optimistic conflicts, outbox, independent PATs and no Git write requirement for noncoders.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-RESILIENCE"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 14,
+      "targetDate": "2027-01-18"
+    },
+    {
+      "id": "ATGV-NEXT-TRIAGE",
+      "priority": "P0",
+      "area": "governance",
+      "title": "Three-track risk classification",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Full governance for integration/topology/PII-IAM/off-TRM; fast-track retains FSD and TECH_SPEC; config-only signed CONFIG_SPEC with maker-checker. Three-question free-text/authz/financial-actuarial exemption guard, countersign where flagged, unknown risk fails closed; joint UR walkthrough, ROM and rationale.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-SYNC"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 15,
+      "targetDate": "2027-01-20"
+    },
+    {
+      "id": "ATGV-NEXT-GATES",
+      "priority": "P0",
+      "area": "governance",
+      "title": "Security architecture and governance gates",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "STRIDE, SEC control IDs, InfoSec and risk approvals, maker-checker, trusted identity and author!=approver. Map nine cross-project Jira governance gates, signed exemptions and multi-app approvals; revision invalidation, server-side Jira/Git protection backstop; test negative paths.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-TRM"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 17,
+      "targetDate": "2027-01-24"
+    },
+    {
+      "id": "ATGV-NEXT-DEV",
+      "priority": "P0",
+      "area": "development",
+      "title": "Three-stage development and hybrid execution",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Keep pre-development as isolated nonrelease prototype without tests; initial minimal TDD/smoke, full verified TDD/regression/build/SAST/SCA; scope drift, test integrity, /deslop, proof-before-done. Stop governed PR at independent review; no auto-merge without verified peer approval. AI autonomous/assisted and human legacy/low-code packet + ICD/mock handoff; checkpoints and globe fallback.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-TECHLEAD"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 21,
+      "targetDate": "2027-02-02"
+    },
+    {
+      "id": "ATGV-NEXT-ACCEPT",
+      "priority": "P0",
+      "area": "quality",
+      "title": "Central orchestration and model readiness acceptance",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Three-track end-to-end server/client tests, concurrent jobs, cross-device resume, provider failover and data restrictions; student training pipeline and shadow/fallback gates; document operational blockers and never equate mocked acceptance with real production deployment or trained-model independence.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-PM"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 26,
+      "targetDate": "2027-02-12"
+    },
+    {
       "id": "SQLITE-004",
       "priority": "P1",
       "area": "sqlite-sync",
@@ -1728,6 +2214,249 @@
       ]
     },
     {
+      "id": "ATGV-NEXT-TRM",
+      "priority": "P1",
+      "area": "architecture",
+      "title": "Solution architecture and TRM",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Living SAD/app context/SYS_ARCH, redlines, ADR, ICD/API contracts, approved stack, Azure PaaS-first sizing and policy-grounded DR/HA. UR before FSD for Track 1; validate ArchiMate XML/custom template, JSON, OpenAPI and ARB Word export; human final call.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-TRIAGE"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 16,
+      "targetDate": "2027-01-22"
+    },
+    {
+      "id": "ATGV-NEXT-BA",
+      "priority": "P1",
+      "area": "business-analysis",
+      "title": "Business Analyst and FSD",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Preserve original UR and BR IDs, generate FSD/FR/BDD AC, release tags, Jira mapping, early UAT, business approval and CLAR/CR. Mandatory governed pre-generation grill with recommended options, low-confidence guard and explicit assumptions; routine draft automation without fabricating approvals.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-GATES"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 18,
+      "targetDate": "2027-01-26"
+    },
+    {
+      "id": "ATGV-NEXT-UX",
+      "priority": "P1",
+      "area": "design",
+      "title": "UI/UX workspace and application context",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Keep dedicated UX role and offline prototypes; existing screen discovery, before/after comparisons, design system, living screen catalogue, versioned approval and FR/AC links; use central preview and preserve approved design evidence.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-BA"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 19,
+      "targetDate": "2027-01-28"
+    },
+    {
+      "id": "ATGV-NEXT-TECHLEAD",
+      "priority": "P1",
+      "area": "development",
+      "title": "Technical Lead and atomic task contracts",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Per-story/per-app approved TECH_SPEC, optional discovery spike, SYS_ARCH and TECH_DELTA. Independent checker before slicing 1 app/repo vertical TK with dependencies, target files, 1–3 AC, TC, verification and scope; 100% AC tally and confirmed human-platform estimates.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-UX"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 20,
+      "targetDate": "2027-01-30"
+    },
+    {
+      "id": "ATGV-NEXT-RTM",
+      "priority": "P1",
+      "area": "verification",
+      "title": "Deterministic requirements traceability",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Link FR/CFG→AC→TK→TC→QA/UAT and SEC controls, release tags, explicit partial/undelivered/untested/failed/deferred/complete; require actual test execution and version-bound evidence, not presence of artifacts; 100% in-scope coverage and CSV.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-DEV"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 22,
+      "targetDate": "2027-02-04"
+    },
+    {
+      "id": "ATGV-NEXT-QA",
+      "priority": "P1",
+      "area": "verification",
+      "title": "Independent QA and real SIT",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "QA cases, actual integration/contract/regression and conditional VAPT/load evidence; synthetic test data, defect triage and retest. Distinguish mocks from real SIT; critical/high blockers prevent UAT; approved config track verification alternative.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-RTM"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 23,
+      "targetDate": "2027-02-06"
+    },
+    {
+      "id": "ATGV-NEXT-UAT",
+      "priority": "P1",
+      "area": "verification",
+      "title": "Business UAT and defect lifecycle",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Adversarial independent UAT context and five buckets (happy/negative/boundary/compliance/financial where applicable); Word/CSV export and reimport, traceable evidence/sign-off; four defect origins, CLAR/CR, regression re-SIT and documented waiver/BAU.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-QA"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 24,
+      "targetDate": "2027-02-08"
+    },
+    {
+      "id": "ATGV-NEXT-PM",
+      "priority": "P1",
+      "area": "management",
+      "title": "PM command center and effort telemetry",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Cross-app Jira pulse, Gantt, RAID, ROM/refined/actual effort, approval SLA and critical-path status, deterministic health using RTM/defects, anonymized phase worklogs; no individual performance scoring; status report export.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-UAT"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 25,
+      "targetDate": "2027-02-10"
+    },
+    {
+      "id": "ATGV-NEXT-AUDITPACK",
+      "priority": "P1",
+      "area": "release",
+      "title": "Go-live audit pack and CAB handoff",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Export Word/CSV audit pack and tamper-evident manifest with exact release SHA, verified policy/SEC controls, RTM 100% R1, all nine gates approved or validly exempted, signed CI/SAST/IaC/SBOM and UAT evidence links; CAB/production approval remains separate.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-ACCEPT"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 27,
+      "targetDate": "2027-02-13"
+    },
+    {
       "id": "UI-22",
       "priority": "P2",
       "area": "BA",
@@ -2176,6 +2905,121 @@
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#40"
       ]
+    },
+    {
+      "id": "ATGV-NEXT-RELEASE",
+      "priority": "P4",
+      "area": "release",
+      "title": "Full programme verification and ATGV 1.0 candidate",
+      "status": "pending",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "All target 28 checks, existing regression, role evals and local headless acceptance; Windows/macOS/Linux compatibility, central failure recovery, security and three-track scenarios; verify VSIX packaging/install and source identity. Preserve offline capability and measure size rather than arbitrary 5 MB cap. Reconcile all existing active tasks through verified closure; no unresolved critical failures; do not claim live release/model promotion without evidence.",
+        "Audit current source and reuse working implementation; run task-specific isolated headless VS Code acceptance and applicable server/model/component regressions on exact candidate source. Record evidence; never claim fixture results are live production or model quality."
+      ],
+      "dependsOn": [
+        "ATGV-NEXT-AUDITPACK",
+        "BUILD-001",
+        "HEADLESS-001",
+        "SQLITE-001",
+        "SQLITE-002",
+        "BR-007",
+        "BR-008",
+        "BR-001",
+        "UI-01",
+        "UI-04",
+        "UI-10",
+        "UI-03",
+        "AI-001",
+        "BA-QUEUE-001",
+        "UI-06",
+        "BR-004",
+        "JIRA-003",
+        "SYNC-002",
+        "SQLITE-003",
+        "UI-07",
+        "UI-08",
+        "UI-09",
+        "UI-02",
+        "JIRA-001",
+        "UXDEV-001",
+        "UXDEV-002",
+        "UXDEV-003",
+        "UXDEV-004",
+        "UXDEV-005",
+        "UXDEV-006",
+        "UXDEV-007",
+        "UI-05",
+        "SQLITE-006",
+        "SQLITE-005",
+        "ARCH-001",
+        "UI-24",
+        "UI-26",
+        "OUTPUT-001",
+        "BR-009",
+        "BA-READINESS-001",
+        "SQLITE-004",
+        "BR-006",
+        "JIRA-002",
+        "SEC-001",
+        "SYNC-001",
+        "UI-15",
+        "UXDEV-008",
+        "UXDEV-009",
+        "UXDEV-010",
+        "UXDEV-011",
+        "GIT-CUMULATIVE-001",
+        "BR-ORDER-001",
+        "SKILLS-001",
+        "UI-11",
+        "UI-12",
+        "UI-13",
+        "UI-14",
+        "UI-16",
+        "UI-17",
+        "UI-18",
+        "UI-19",
+        "UI-20",
+        "REL-001",
+        "PM-001",
+        "DIAG-001",
+        "PROTOTYPE-001",
+        "UI-22",
+        "UI-23",
+        "UI-21",
+        "UI-25",
+        "UI-27",
+        "UI-28",
+        "UI-29",
+        "UI-30",
+        "UI-31",
+        "UI-33",
+        "UI-35",
+        "UI-36",
+        "UI-34",
+        "UI-37",
+        "MAINT-STYLE-001",
+        "UI-38",
+        "UI-39",
+        "UI-40",
+        "BR-002",
+        "BR-003",
+        "BR-005",
+        "PERSONA-001",
+        "UI-32"
+      ],
+      "sources": [
+        ".memory/implementation-backlog.json#programme2027"
+      ],
+      "programmePhase": 28,
+      "targetDate": "2027-02-15"
     }
   ],
   "commitTracking": {
@@ -2412,5 +3256,223 @@
         "note": "UAT draft generation and traceability implemented; no test execution or pass results claimed."
       }
     }
-  ]
+  ],
+  "programme2027": {
+    "name": "ATGV centralized governed SDLC and independent AI programme",
+    "startDate": "2026-12-15",
+    "targetDate": "2027-02-15",
+    "timezone": "Asia/Kuala_Lumpur",
+    "phaseCount": 28,
+    "planningStatus": "target-not-guarantee",
+    "phaseOrder": [
+      "ATGV-NEXT-AUDIT",
+      "ATGV-NEXT-CONTRACTS",
+      "ATGV-NEXT-SERVER",
+      "ATGV-NEXT-QUEUE",
+      "ATGV-NEXT-HARNESS",
+      "ATGV-NEXT-MODEL-SERVE",
+      "ATGV-NEXT-MODEL-DATA",
+      "ATGV-NEXT-MODEL-TRAIN",
+      "ATGV-NEXT-MODEL-EVAL",
+      "ATGV-NEXT-SKILLS",
+      "ATGV-NEXT-EXEC",
+      "ATGV-NEXT-CLIENT",
+      "ATGV-NEXT-RESILIENCE",
+      "ATGV-NEXT-SYNC",
+      "ATGV-NEXT-TRIAGE",
+      "ATGV-NEXT-TRM",
+      "ATGV-NEXT-GATES",
+      "ATGV-NEXT-BA",
+      "ATGV-NEXT-UX",
+      "ATGV-NEXT-TECHLEAD",
+      "ATGV-NEXT-DEV",
+      "ATGV-NEXT-RTM",
+      "ATGV-NEXT-QA",
+      "ATGV-NEXT-UAT",
+      "ATGV-NEXT-PM",
+      "ATGV-NEXT-ACCEPT",
+      "ATGV-NEXT-AUDITPACK",
+      "ATGV-NEXT-RELEASE"
+    ],
+    "phaseSchedule": [
+      {
+        "phase": 1,
+        "id": "ATGV-NEXT-AUDIT",
+        "title": "Source audit and consolidation",
+        "targetDate": "2026-12-17"
+      },
+      {
+        "phase": 2,
+        "id": "ATGV-NEXT-CONTRACTS",
+        "title": "Shared artifact and workflow contracts",
+        "targetDate": "2026-12-19"
+      },
+      {
+        "phase": 3,
+        "id": "ATGV-NEXT-SERVER",
+        "title": "Central processing API and database",
+        "targetDate": "2026-12-22"
+      },
+      {
+        "phase": 4,
+        "id": "ATGV-NEXT-QUEUE",
+        "title": "Durable distributed jobs",
+        "targetDate": "2026-12-24"
+      },
+      {
+        "phase": 5,
+        "id": "ATGV-NEXT-HARNESS",
+        "title": "Central AI harness and worker pool",
+        "targetDate": "2026-12-27"
+      },
+      {
+        "phase": 6,
+        "id": "ATGV-NEXT-MODEL-SERVE",
+        "title": "Self-hosted inference and compute readiness",
+        "targetDate": "2026-12-29"
+      },
+      {
+        "phase": 7,
+        "id": "ATGV-NEXT-MODEL-DATA",
+        "title": "Teacher–student data and governance",
+        "targetDate": "2026-12-31"
+      },
+      {
+        "phase": 8,
+        "id": "ATGV-NEXT-MODEL-TRAIN",
+        "title": "ATGV student model distillation and fine-tuning",
+        "targetDate": "2027-01-03"
+      },
+      {
+        "phase": 9,
+        "id": "ATGV-NEXT-MODEL-EVAL",
+        "title": "Independent model evaluation and promotion",
+        "targetDate": "2027-01-05"
+      },
+      {
+        "phase": 10,
+        "id": "ATGV-NEXT-SKILLS",
+        "title": "Enterprise skills and policy RAG",
+        "targetDate": "2027-01-08"
+      },
+      {
+        "phase": 11,
+        "id": "ATGV-NEXT-EXEC",
+        "title": "Central application execution and preview",
+        "targetDate": "2027-01-11"
+      },
+      {
+        "phase": 12,
+        "id": "ATGV-NEXT-CLIENT",
+        "title": "VS Code thin client",
+        "targetDate": "2027-01-13"
+      },
+      {
+        "phase": 13,
+        "id": "ATGV-NEXT-RESILIENCE",
+        "title": "Central security and resilience",
+        "targetDate": "2027-01-15"
+      },
+      {
+        "phase": 14,
+        "id": "ATGV-NEXT-SYNC",
+        "title": "Unified Jira, Confluence and Git integration",
+        "targetDate": "2027-01-18"
+      },
+      {
+        "phase": 15,
+        "id": "ATGV-NEXT-TRIAGE",
+        "title": "Three-track risk classification",
+        "targetDate": "2027-01-20"
+      },
+      {
+        "phase": 16,
+        "id": "ATGV-NEXT-TRM",
+        "title": "Solution architecture and TRM",
+        "targetDate": "2027-01-22"
+      },
+      {
+        "phase": 17,
+        "id": "ATGV-NEXT-GATES",
+        "title": "Security architecture and governance gates",
+        "targetDate": "2027-01-24"
+      },
+      {
+        "phase": 18,
+        "id": "ATGV-NEXT-BA",
+        "title": "Business Analyst and FSD",
+        "targetDate": "2027-01-26"
+      },
+      {
+        "phase": 19,
+        "id": "ATGV-NEXT-UX",
+        "title": "UI/UX workspace and application context",
+        "targetDate": "2027-01-28"
+      },
+      {
+        "phase": 20,
+        "id": "ATGV-NEXT-TECHLEAD",
+        "title": "Technical Lead and atomic task contracts",
+        "targetDate": "2027-01-30"
+      },
+      {
+        "phase": 21,
+        "id": "ATGV-NEXT-DEV",
+        "title": "Three-stage development and hybrid execution",
+        "targetDate": "2027-02-02"
+      },
+      {
+        "phase": 22,
+        "id": "ATGV-NEXT-RTM",
+        "title": "Deterministic requirements traceability",
+        "targetDate": "2027-02-04"
+      },
+      {
+        "phase": 23,
+        "id": "ATGV-NEXT-QA",
+        "title": "Independent QA and real SIT",
+        "targetDate": "2027-02-06"
+      },
+      {
+        "phase": 24,
+        "id": "ATGV-NEXT-UAT",
+        "title": "Business UAT and defect lifecycle",
+        "targetDate": "2027-02-08"
+      },
+      {
+        "phase": 25,
+        "id": "ATGV-NEXT-PM",
+        "title": "PM command center and effort telemetry",
+        "targetDate": "2027-02-10"
+      },
+      {
+        "phase": 26,
+        "id": "ATGV-NEXT-ACCEPT",
+        "title": "Central orchestration and model readiness acceptance",
+        "targetDate": "2027-02-12"
+      },
+      {
+        "phase": 27,
+        "id": "ATGV-NEXT-AUDITPACK",
+        "title": "Go-live audit pack and CAB handoff",
+        "targetDate": "2027-02-13"
+      },
+      {
+        "phase": 28,
+        "id": "ATGV-NEXT-RELEASE",
+        "title": "Full programme verification and ATGV 1.0 candidate",
+        "targetDate": "2027-02-15"
+      }
+    ],
+    "legacyScope": "All existing active implementation and verification items remain in scope; final phase depends on their verified closure. No historical approval or evidence is overwritten.",
+    "sequence": "Each new programme phase must pass its predecessor's existing acceptance and closure rules before execution; independent legacy repairs and verification can proceed under existing priority policy. A missed date is a blocker/replan signal, not authority to skip tests.",
+    "modelStrategy": "Licensed open-weight student, approved teacher-output distillation, isolated fine-tuning and held-out verification; Ollama optional; external providers remain permitted fallbacks until per-role independence is proven. No unauthorized training or production promotion.",
+    "operationalDependencies": [
+      "Approved infrastructure/GPU capacity and cost budget",
+      "Approved training data and teacher output rights",
+      "Enterprise SSO, secret manager and deployment permissions",
+      "Actual trained-model evaluation and operational promotion approval"
+    ],
+    "deadlinePolicy": "Target all phases by 15 February 2027; report schedule variance, preserve safety and verification gates, and explicitly separate implementation closure from live deployment/training acceptance."
+  }
 }
