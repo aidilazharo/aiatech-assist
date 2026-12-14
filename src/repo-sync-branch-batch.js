@@ -1,6 +1,7 @@
 'use strict';
-// Entire-tree, destination-native branch migration. No worktree checkout, source writes,
-// source ancestry, PR, or dependency execution. Only destination refs are pushed.
+// Entire-tree, destination-native branch migration with separate local Git repositories.
+// Copy eligible file blobs only; never copy source refs, ancestry, config or credentials.
+// No worktree checkout, source writes, PR, or dependency execution.
 const fs=require('node:fs/promises');
 const os=require('node:os');
 const path=require('node:path');
@@ -46,28 +47,49 @@ function redact(error,tokens=[]){
  message=message.replace(/(https?:\/\/)[^/\s@]+@/gi,'$1[REDACTED]@').replace(/\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)\b/g,'[REDACTED]').replace(/(authorization:\s*(?:basic|bearer)\s+)\S+/gi,'$1[REDACTED]');
  return message.trim().slice(0,8000);
 }
+async function copySourceBlobs(sourceGit,destinationGit,entries,packPrefix){
+ const ids=[...new Set([...entries.values()].filter(e=>['100644','100755'].includes(e.mode)).map(e=>e.sha))];
+ if(!ids.length)return 0;
+ if(ids.some(sha=>!SHA.test(sha)))throw Error('Invalid source blob identity.');
+ const inspect=async()=>String(await destinationGit(['cat-file','--batch-check=%(objectname) %(objecttype)'],{},ids.join('\n')+'\n')).trim().split(/\r?\n/);
+ const missing=rows=>{
+  if(rows.length!==ids.length)throw Error('Destination blob inventory mismatch.');
+  return ids.filter((sha,i)=>{if(rows[i]===sha+' blob')return false;if(rows[i]===sha+' missing')return true;throw Error('Unexpected destination object type: '+sha);});
+ };
+ const pending=missing(await inspect());
+ if(pending.length){
+  // Git writes a self-contained pack of explicitly named blobs, not commits or trees.
+  await sourceGit(['pack-objects','--no-reuse-delta','--no-reuse-object',packPrefix],pending.join('\n')+'\n');
+  if(missing(await inspect()).length)throw Error('Destination file copy verification failed.');
+ }
+ return pending.length;
+}
 async function transferAll({sourceUrl,destinationUrl,sourcePat,destPat,folder,checkpoint={},save=async()=>{},signal,copilotContributed=false,onProgress=async()=>{},onRows=async()=>{},onDiagnostic=async()=>{}}){
  const source=githubUrl(sourceUrl),destination=githubUrl(destinationUrl);
  if(source.name.toLowerCase()===destination.name.toLowerCase())throw Error('Repositories must differ.');
  const tokens=[sourcePat,destPat],sa=patEnvironment(sourcePat),da=patEnvironment(destPat);
  const rows=Object.assign(Object.create(null),checkpoint&&typeof checkpoint==='object'?checkpoint:{});
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-branch-batch-'));
+ const sourceDir=path.join(temp,'source'),destinationDir=path.join(temp,'destination');
  // Get the user's configured commit identity before isolating Git configuration.
  const identity=async key=>String((await exec('git',['config','--get',key],{cwd:folder,windowsHide:true,timeout:10000})).stdout).trim();
  try{
   const name=await identity('user.name').catch(()=>''),email=await identity('user.email').catch(()=>'');
   if(!name||!email||/[\r\n<>]/.test(name)||/[\r\n<>]/.test(email))throw Error('Configure Git user.name and user.email before transferring branches.');
   const empty=path.join(temp,'empty-config');await fs.writeFile(empty,'');
+  await fs.mkdir(sourceDir);await fs.mkdir(destinationDir);
   const env={...process.env};
-  for(const key of Object.keys(env))if(/^GIT_/i.test(key))delete env[key];
+  for(const key of Object.keys(env))if(/^(?:GIT_|GCM_|GH_TOKEN$|GITHUB_TOKEN$|COPILOT_GITHUB_TOKEN$)/i.test(key))delete env[key];
   Object.assign(env,{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:empty,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'Never',GIT_AUTHOR_NAME:name,GIT_AUTHOR_EMAIL:email,GIT_COMMITTER_NAME:name,GIT_COMMITTER_EMAIL:email});
   let activeBranch='',stage='Initialize';
   const diagnostic=async(message,level='INFO')=>onDiagnostic({branch:activeBranch,stage,level,message});
-  const git=async(args,auth={},input=null)=>{
+  const git=async(args,auth={},input=null,cwd=auth===sa?sourceDir:destinationDir)=>{
+   if(auth===sa&&(!['fetch','ls-remote'].includes(args[0])||!args.includes(source.url)||cwd!==sourceDir))throw Error('Source repository is read-only.');
+   if(auth===da&&(!args.includes(destination.url)||cwd!==destinationDir))throw Error('Destination credential/repository mismatch.');
    const started=Date.now();
    const operation=args[0]+(auth===sa?' [source]':auth===da?' [destination]':' [local]');
    try{
-    const child=exec('git',args,{cwd:temp,env:{...env,...auth},encoding:'utf8',windowsHide:true,timeout:240000,maxBuffer:32*1024*1024});
+    const child=exec('git',args,{cwd,env:{...env,...auth},encoding:'utf8',windowsHide:true,timeout:240000,maxBuffer:32*1024*1024});
     if(input!==null){child.child.stdin.on('error',()=>{});child.child.stdin.end(input);}
     else child.child.stdin.end();
     const result=await child;
@@ -76,7 +98,10 @@ async function transferAll({sourceUrl,destinationUrl,sourcePat,destPat,folder,ch
     return result.stdout;
    }catch(error){const reason='git '+operation+': '+redact(error,tokens);await diagnostic(reason,'ERROR');throw Error(reason);}
   };
+  const sourceGit=(args,input=null)=>git(args,{},input,sourceDir);
+  await sourceGit(['init','--bare','--quiet','.']);
   await git(['init','--bare','--quiet','.']);
+  await diagnostic('Isolated local source and destination repositories initialized. Source network operations are read-only.');
   const heads=async(repo,auth)=>parseHeads(await git(['ls-remote','--heads','--',repo.url],auth));
   const remoteHead=async(repo,auth,branch)=>(parseHeads(await git(['ls-remote','--heads','--',repo.url,'refs/heads/'+branch],auth))).get(branch)||'';
   stage='Discover source branches';
@@ -117,7 +142,7 @@ async function transferAll({sourceUrl,destinationUrl,sourcePat,destPat,folder,ch
     await progress(branch+' · fetching source and destination');
     // Fetch exactly the pinned remote tips. Local refs are not destination refs.
     await git(['fetch','--quiet','--no-tags','--depth=1',source.url,'+refs/heads/'+branch+':refs/atgv/source'],sa);
-    if((await git(['rev-parse','refs/atgv/source'])).trim()!==sourceSha)throw Error('Source branch changed during discovery; resume to refresh.');
+    if((await sourceGit(['rev-parse','refs/atgv/source'])).trim()!==sourceSha)throw Error('Source branch changed during discovery; resume to refresh.');
     await step('Read destination branch');
     expected=await remoteHead(destination,da,branch);
     const old=rows[branch];
@@ -132,9 +157,14 @@ async function transferAll({sourceUrl,destinationUrl,sourcePat,destPat,folder,ch
     }
     await step('Build and verify file tree');
     const parent=expected||defaultBase;
-    const src=parseTreeEntries(await git(['ls-tree','-r','-z',sourceSha]));
+    const src=parseTreeEntries(await sourceGit(['ls-tree','-r','-z',sourceSha]));
     const dst=parent?parseTreeEntries(await git(['ls-tree','-r','-z',parent])):new Map();
     const entries=selectedTree(src,dst);
+    await step('Copy source files to local destination');
+    const eligibleSource=new Map([...src].filter(([file])=>isAllowedPath(file)));
+    const copied=await copySourceBlobs(sourceGit,git,eligibleSource,path.join(destinationDir,'objects','pack','pack'));
+    await diagnostic('Verified destination file copy: '+copied+' new file blobs; source Git history and credentials not copied.');
+    await step('Build and verify destination file tree');
     // An empty temporary index avoids source history, checkout filters and executable hooks.
     await git(['read-tree','--empty']);
     if(entries.size)await git(['update-index','-z','--index-info'],{},[...entries].map(([file,e])=>e.mode+' '+e.sha+'\t'+file+'\0').join(''));
@@ -150,7 +180,7 @@ async function transferAll({sourceUrl,destinationUrl,sourcePat,destPat,folder,ch
     await step('Check destination upload size');
     await pushGuard.checkSizes(git,tree,parent,message=>diagnostic(message));
     await step('Create destination commit');
-    const message=sourceCopyMessage('Migrate branch '+branch,source.name,branch,sourceSha,copilotContributed||hasCopilotTrailer(await git(['log','-1','--format=%B',sourceSha])));
+    const message=sourceCopyMessage('Migrate branch '+branch,source.name,branch,sourceSha,copilotContributed||hasCopilotTrailer(await sourceGit(['log','-1','--format=%B',sourceSha])));
     commit=(await git(['commit-tree',tree,...(parent?['-p',parent]:[]),'-F','-'],{},message+'\n')).trim();
     if(!SHA.test(commit)||(await git(['rev-parse',commit+'^{tree}'])).trim()!==tree||(await git(['log','-1','--format=%B',commit])).trim()!==message)throw Error('New commit verification failed.');
     const parents=(await git(['cat-file','-p',commit])).split('\n').filter(s=>s.startsWith('parent '));
@@ -177,4 +207,4 @@ async function transferAll({sourceUrl,destinationUrl,sourcePat,destPat,folder,ch
   return {completed,failed,unchanged,stopped,message};
  }finally{await fs.rm(temp,{recursive:true,force:true});}
 }
-module.exports={transferAll,parseHeads,branchList,selectedTree,redact};
+module.exports={transferAll,parseHeads,branchList,selectedTree,redact,copySourceBlobs};
