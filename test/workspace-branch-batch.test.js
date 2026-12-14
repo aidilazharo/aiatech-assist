@@ -32,7 +32,7 @@ test('copies only file blobs between isolated Git stores, preserves binary and s
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-isolated-copy-test-'));
  const source=path.join(root,'source'),destination=path.join(root,'destination');
  const run=(cwd,args,input)=>{
-  const result=spawnSync('git',args,{cwd,input,encoding:'buffer',windowsHide:true});
+  const result=spawnSync('git',args,{cwd,input:typeof input==='string'?Buffer.from(input):input,windowsHide:true});
   if(result.error)throw result.error;
   if(result.status!==0)throw Error(result.stderr.toString());
   return result.stdout;
