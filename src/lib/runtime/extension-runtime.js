@@ -1555,7 +1555,6 @@ async function readToken(key,identity){
     throw new Error('The connection URL or account has changed. Re-save this credential.');
   return parsed.token;
 }
-async function saveProjectToken(project,kind,token){await storeToken(secretKey(project,kind),credentialEndpoint(project,kind),token);}
 async function readProjectToken(project,kind){
   const projectKey=secretKey(project,kind);
                                                                                                   
@@ -1582,21 +1581,6 @@ async function getGithubToken(project,interactive=false){
   if(config.get('github.apiUrl')!=='https://api.github.com')throw new Error('GitHub Enterprise requires a project token.');
   try{return (await workspaceGithubSession(interactive))?.accessToken;}
   catch(e){report('GitHub authentication: '+e.message);return undefined;}
-}
-async function setSecret(kind,scope='project'){
-  const project=scope==='project'?current().project:null;
-  const label=kind==='github'?'GitHub':'Atlassian';
-  const identity=project?credentialEndpoint(project,kind):globalCredentialEndpoint(kind);
-  const labelScope=project?`project ${project.name}`:'extension-wide settings';
-  const token=await uiInput({prompt:`${label} API token for ${labelScope}`,password:true,ignoreFocusOut:true,validateInput:v=>v.trim()?'':`${label} token required`});
-  if(token===undefined)return false;
-  if(kind==='github'){
-    const user=await githubCredentials.account(identity.endpoint,token.trim(),requestJson);
-    identity.login=user.login;
-  }
-  await storeToken(project?secretKey(project,kind):globalSecretKey(kind),identity,token.trim());
-  uiInformation(`${label} token saved for ${labelScope}.`);
-  tree?.refresh();await refreshDashboard();return true;
 }
 async function setLlmToken(){
   const token=await uiInput({prompt:'Approved model provider API key (shared RAG endpoint)',password:true,ignoreFocusOut:true});
@@ -8933,47 +8917,6 @@ async function documentDeveloperCompleted(config,token,scope){
 async function assertDocumentDeveloperOpen(config,token,scope){
  if(await documentDeveloperCompleted(config,token,scope))throw Object.assign(Error('All Developer Jira tasks are completed; this BR is locked.'),{code:'ATGV_DEVELOPER_COMPLETED'});
 }
-async function reconcileDocumentDeveloperCompletion({projectId,config,token,row,record,approval,scope,check}){
- const order=require('../../jira-completion-order'),ownership=require('../../br-ownership'),sync=require('../../developer-br-jira-sync');
- const sandbox=require('../../project-development-sandbox'),root=aiRoot();
- let execution=null,completion=null;
- try{
-  if(!record?.checkpoint||record.status!=='complete'||record.revision!==row.revision||record.approvalSha!==approval.sha||record.isolatedWorkspace)throw Error('Verified current full-development evidence is required.');
-  const self=await requestJson(baseAtlassian(config)+'/rest/api/3/myself',{token,basicEmail:String(config.get('jira.email')||'').trim()});
-  execution=await acquireSharedRoleExecution({projectId,config,token,brId:row.brId,roleId:'software-developer',self,localOnly:true});
-  check();await sandbox.assertOutput(root,record.worktree,approval.root,approval);
-  await developerTdd.verifyCheckpoint(record.worktree,record.checkpoint);
-  const evidence=(await sandbox.completionEvidence(root))[row.brId];
-  if(evidence?.status!=='verified-local'||evidence.revision!==row.revision||evidence.stackSha!==approval.sha)throw Error('Local completion evidence changed; no Jira updates were attempted.');
-  completion=await acquireSharedRoleExecution({projectId,config,token,brId:row.brId,roleId:'software-developer',self,completionOnly:true});
-  const eligible=sync.completedKeys(record.criteria||[],scope.entries.map(e=>e.key));
-  const service=await cumulativeReleaseService(projectId,config);
-  const trace=workflowTrace('developerDocumentJiraReconcile',{projectId,brId:row.brId});
-  let pending=scope.entries.filter(e=>eligible.includes(e.key)),warnings=[];
-  for(let pass=0;pending.length&&pass<scope.entries.length;pass++){
-   const retry=[];warnings=[];
-   for(const entry of pending)try{
-    check();await completion.assertHeld();
-    const live=await jiraReadIssue(config,token,entry.key);
-    if(live.key!==entry.key||live.fields?.project?.key!==validProjectKey(config.get('jira.projectKey'))||!ownership.matchesRoleTask(entry,live))throw Error('Jira role mapping changed.');
-    if(order.done(live))continue;
-    await order.assertReady(config,token,entry.key);
-    await service.verifyIntegrated(approval.root,entry.key,{required:true});
-    await assignSharedCompleted({execution:completion,entry,config,token,check});
-    const result=await sync.sync({entry,phase:'complete',projectKey:validProjectKey(config.get('jira.projectKey')),accountId:self.accountId,read:key=>jiraReadIssue(config,token,key),transitions:key=>jiraAvailableTransitions(config,token,key),move:(key,id,updated)=>jiraMove(config,token,key,id,updated),validate:ownership.matchesRoleTask,completionTransition:order.completionTransition,verifyDelivery:async key=>{await order.assertReady(config,token,key);await service.verifyIntegrated(approval.root,key,{required:true});},check});
-    if(result.reason)throw Error(result.reason);
-    await trace('jira-status-sync','complete',{jiraKey:entry.key,detail:result.status});
-   }catch(error){check();retry.push(entry);warnings.push(entry.key+': '+String(error.message||error).slice(0,200));}
-   if(retry.length===pending.length)break;pending=retry;
-  }
-  record.jiraCompletionVerified=await documentDeveloperCompleted(config,token,scope);
-  record.jiraCompletionWarning=record.jiraCompletionVerified?'':warnings.join('; ')||'Some mapped Developer tasks do not yet have verified acceptance or delivery evidence.';
-  await developerTdd.saveRecord(context.globalStorageUri.fsPath,record);
-  return record.jiraCompletionVerified?{status:'complete',completedBy:record.completedBy||self.displayName}:{status:'pending-jira',error:record.jiraCompletionWarning};
- }catch(error){check();return {status:'pending-jira',error:String(error.message||error).slice(0,600)};}
- finally{await releaseSharedRoleExecution(completion);await releaseSharedRoleExecution(execution);}
-}
-
 function branchStageReceipt(projectId,br,approvalSha){
  const row=context.workspaceState.get('developer.branchStage.'+projectId+'.'+br?.id);
  return row?.revision===br?.approvedRevision&&row.approvalSha===approvalSha?row:null;
@@ -17327,17 +17270,6 @@ async function syncAll(){
 }
 async function showText(title,body){
   const doc=await vscode.workspace.openTextDocument({language:'markdown',content:body});await vscode.window.showTextDocument(doc,{preview:true});
-}
-async function showPage(id){
-  const {store:local}=current(),doc=local.getById(id);if(!doc)throw new Error('Document not in active project index.');
-  if(doc.provider==='Confluence'){
-    const file=local.mirrorPath(doc);try{await fs.access(file);}catch{await local.mirrorConfluence(doc);await local.saveMirrors();}
-    const editor=await vscode.workspace.openTextDocument(vscode.Uri.file(file));await vscode.window.showTextDocument(editor);return;
-  }
-  if(doc.provider==='Workspace'){await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.parse(doc.url)));return;}
-  const pick=await uiQuickPick([{label:'Open in browser',value:'browser'},{label:'Read indexed snapshot',value:'local'}],{placeHolder:doc.title});
-  if(pick?.value==='browser'&&doc.url)await vscode.env.openExternal(vscode.Uri.parse(doc.url));
-  if(pick?.value==='local')await showText(doc.title,doc.text);
 }
 const cite=(d,n)=>`[${n+1}] ${d.title} (${d.provider})\n${d.url||'Local snapshot'}\n${d.text.slice(0,700)}${d.text.length>700?'…':''}`;
 async function search(){
