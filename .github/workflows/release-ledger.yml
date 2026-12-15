@@ -1,0 +1,52 @@
+name: Release ledger
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-ledger.yml'
+      - 'scripts/release-ledger.py'
+    tags: ['**']
+  release:
+    types: [published]
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: release-ledger
+  cancel-in-progress: false
+jobs:
+  ledger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Reconcile release history
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            git fetch origin main --tags
+            git reset --hard origin/main
+            python3 scripts/release-ledger.py
+            git add release.json RELEASE_NOTES.md
+            if git diff --cached --quiet; then
+              break
+            fi
+            git commit -m "chore(release-ledger): refresh release history [skip ci]"
+            if git push origin HEAD:main; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then
+              exit 1
+            fi
+          done
+          python3 scripts/release-ledger.py --sync-release "${RELEASE_TAG:-latest}"
