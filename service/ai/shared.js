@@ -1,12 +1,12 @@
 'use strict';
+const {encodeJsonBlock,readJsonBlock}=require('../../src/confluence-json-record');
 const crypto = require('node:crypto');
 const { getConfluenceSpace, getConfluencePage, writeConfluence, baseConfluence, requestJson } = require('../../src/clients');
 const MARKER = 'ATGV_AI_MEMORY_V1:';
 const titleFor = id => `ATGV AI Memory [${id}]`;
 const safeId = id => { if (!/^[a-z][a-z0-9-]{0,48}$/.test(String(id)))
     throw Error('Invalid project identifier.'); return id; };
-function decode(body) { const found = String(body || '').match(new RegExp(MARKER + '([A-Za-z0-9+/=]+)')); if (!found)
-    throw Error('Confluence memory page has unrecognized content; refusing overwrite.'); const value = JSON.parse(Buffer.from(found[1], 'base64').toString('utf8')); if (value.schema !== 1 || !value.jobs || !value.manifest)
+function decode(body) { const value=JSON.parse(readJsonBlock(body,MARKER,460000,{missing:'Confluence memory page has unrecognized content; refusing overwrite.'})); if (value.schema !== 1 || !value.jobs || !value.manifest)
     throw Error('Invalid shared memory schema.'); return value; }
 function assertNoSecrets(value) { const risky = /^(?:password|secret|api[_-]?key|access[_-]?token|authorization|private[_-]?key)$/i; const scan = (input) => { if (typeof input === 'string') {
     if (/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|Bearer\s+[a-z0-9._~+/=-]{16,}|(?:password|secret|api[_-]?key|access[_-]?token|authorization)\s*[:=]\s*[^\s,;]{8,}/i.test(input))
@@ -22,7 +22,7 @@ else if (input && typeof input === 'object')
         scan(item);
     } }; scan(value); return true; }
 function encode(value) { assertNoSecrets(value.manifest); const data = Buffer.from(JSON.stringify(value)); if (data.length > 460000)
-    throw Error('Shared memory manifest exceeds Confluence page limit. Reduce history.'); return `<p>ATGV shared AI memory. Managed by the extension.</p><p>${MARKER}${data.toString('base64')}</p>`; }
+    throw Error('Shared memory manifest exceeds Confluence page limit. Reduce history.'); return `<p>ATGV shared AI memory. Managed by the extension.</p>${encodeJsonBlock(MARKER,data.toString('utf8'),460000)}`; }
 function empty(id) { return { schema: 1, projectId: id, manifest: { schema: 1, project: id, approved: [], documents: [], decisions: [], acceptedProposals: [] }, jobs: {}, updated: new Date().toISOString() }; }
 class SharedMemory {
     constructor({ config, token, projectId, request = requestJson, spaceLookup = getConfluenceSpace, pageRead = getConfluencePage, pageWrite = writeConfluence }) { this.config = config; this.token = token; this.projectId = safeId(projectId); this.request = request; this.spaceLookup = spaceLookup; this.pageRead = pageRead; this.pageWrite = pageWrite; if (!token)

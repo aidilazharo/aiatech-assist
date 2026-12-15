@@ -1,4 +1,5 @@
 'use strict';
+const {encodeJsonBlock,readJsonBlock}=require('./confluence-json-record');
 // Each independent cycle is a separate versioned Confluence page. Never write
 // the legacy project-wide BR register from this module.
 const crypto=require('node:crypto');
@@ -121,16 +122,14 @@ function validate(s,projectId,id){
 function body(state){
  const raw=JSON.stringify(state);
  if(Buffer.byteLength(raw)>MAX_STATE)throw Error('Independent BR state exceeds the safe size limit. Split the source before retrying; no state was overwritten.');
- return '<h1>'+esc(state.title)+'</h1><p>Cycle: '+esc(state.id)+'</p><p>Owner account: '+esc(state.ownerId)+'</p><p>Status: '+esc(status(state))+'</p><p>Source: '+esc(state.source?.name||'Not uploaded')+'</p><p>'+(publicationComplete(state)?'Jira publication verified.':'Jira publication not yet verified.')+' Manage this record using ATGV; do not edit the state marker.</p><p>ATGV-BR-STATE-V1:'+Buffer.from(raw,'utf8').toString('base64')+'</p>';
+ return '<h1>'+esc(state.title)+'</h1><p>Cycle: '+esc(state.id)+'</p><p>Owner account: '+esc(state.ownerId)+'</p><p>Status: '+esc(status(state))+'</p><p>Source: '+esc(state.source?.name||'Not uploaded')+'</p><p>'+(publicationComplete(state)?'Jira publication verified.':'Jira publication not yet verified.')+' Manage this record using ATGV; do not edit the state marker.</p>'+encodeJsonBlock('ATGV-BR-STATE-V1:',raw,MAX_STATE);
 }
 function decode(page,projectId,spaceId){
  const title=String(page?.title||''),id=title.slice(prefix(projectId).length);
  if(!PAGE.test(String(page?.id||''))||String(page.spaceId)!==String(spaceId)||page.status!=='current'||title!==titleFor(projectId,id)||!ID.test(id))
   throw Error('Unverified independent BR page identity.');
  const html=String(page.body?.storage?.value||'');
- const matches=[...html.matchAll(/ATGV-BR-STATE-V1:([A-Za-z0-9+/=]+)/g)];
- if(matches.length!==1||matches[0][1].length>MAX_STATE*2)throw Error('Missing or invalid independent BR state marker.');
- const raw=Buffer.from(matches[0][1],'base64').toString('utf8');
+ const raw=readJsonBlock(html,'ATGV-BR-STATE-V1:',MAX_STATE,{missing:'Missing or invalid independent BR state marker.'});
  if(Buffer.byteLength(raw)>MAX_STATE)throw Error('Independent BR state exceeds the safe size limit.');
  const state=validate(JSON.parse(raw),projectId,id);
  const revision=Number(page.version?.number);

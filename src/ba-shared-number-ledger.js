@@ -1,4 +1,5 @@
 'use strict';
+const {encodeJsonBlock,readJsonBlock}=require('./confluence-json-record');
 // Shared numeric BR reservation foundation. All publishers must use the same
 // canonical Confluence page before numeric reservations can authorize writes.
 // Legacy approved numbers may be reserved without silently renumbering them.
@@ -58,17 +59,14 @@ function encode(state){
  validate(state,state.projectScope);
  const raw=JSON.stringify(state);
  if(Buffer.byteLength(raw)>768*1024)throw Error('Shared BR number ledger exceeds safe page size.');
- return '<p>ATGV shared BR number reservations. Do not edit or reset.</p><p>'+MARKER+Buffer.from(raw).toString('base64')+'</p>';
+ return '<p>ATGV shared BR number reservations. Do not edit or reset.</p>'+encodeJsonBlock(MARKER,raw,768*1024);
 }
 function decode(page,{projectScope,spaceId,pageId}){
  if(!numeric(String(pageId))||!numeric(String(spaceId))||String(page?.id)!==String(pageId)||
   String(page?.spaceId)!==String(spaceId)||page.status!=='current'||page.title!==titleFor(projectScope)||
   !Number.isSafeInteger(page.version?.number)||page.version.number<1)throw Error('Unverified canonical BR number ledger page.');
- const matches=[...String(page.body?.storage?.value||'').matchAll(/ATGV-BR-NUMBER-LEDGER-V1:([A-Za-z0-9+/=]+)/g)];
- if(matches.length!==1||matches[0][1].length>1100000)throw Error('Invalid shared BR number ledger marker.');
- const raw=Buffer.from(matches[0][1],'base64');
- if(raw.length>768*1024)throw Error('Shared BR number ledger exceeds safe page size.');
- return {revision:page.version.number,state:validate(JSON.parse(raw.toString('utf8')),projectScope)};
+ const raw=readJsonBlock(page.body?.storage?.value,MARKER,768*1024,{missing:'Invalid shared BR number ledger marker.'});
+ return {revision:page.version.number,state:validate(JSON.parse(raw),projectScope)};
 }
 // readPage/updatePage must use a verified canonical page and Confluence
 // compare-and-swap revision. Allocation never creates a ledger or retries

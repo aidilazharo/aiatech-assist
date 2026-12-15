@@ -1,4 +1,5 @@
 'use strict';
+const {encodeJsonBlock,readJsonBlock}=require('./confluence-json-record');
 const { requestJson, baseAtlassian, baseConfluence, getConfluenceSpace } = require('./clients');
 const { identifier, accountIdentifier, transitionOwnership } = require('./ownership');
 const STATE_MARKER = 'ATGV_OWNERSHIP_V1:';
@@ -10,17 +11,14 @@ function encodeState(documents) {
     const text = JSON.stringify({ schema: 1, documents });
     if (Buffer.byteLength(text) > MAX_REGISTRY_BYTES)
         throw new Error('Coordination registry is too large. Split documents into separate projects.');
-    return '<p>ATGV ownership and approvals. Managed by ATGV; do not edit manually.</p><p>' + STATE_MARKER + Buffer.from(text).toString('base64') + '</p>';
+    return '<p>ATGV ownership and approvals. Managed by ATGV; do not edit manually.</p>' + encodeJsonBlock(STATE_MARKER,text,MAX_REGISTRY_BYTES);
 }
 function decodeState(body) {
-    const match = new RegExp(STATE_MARKER + '([a-zA-Z0-9+/=]+)').exec(String(body || ''));
-    if (!match)
-        throw new Error('The Confluence coordination page does not contain an ATGV registry. Refusing to overwrite it.');
     let data;
     try {
-        data = JSON.parse(Buffer.from(match[1], 'base64').toString('utf8'));
-    }
-    catch {
+        data = JSON.parse(readJsonBlock(body,STATE_MARKER,MAX_REGISTRY_BYTES,{missing:'The Confluence coordination page does not contain an ATGV registry. Refusing to overwrite it.',invalid:'Invalid ATGV coordination registry encoding.'}));
+    } catch (error) {
+        if(String(error.message).includes('does not contain an ATGV registry'))throw error;
         throw new Error('Invalid ATGV coordination registry encoding.');
     }
     if (data.schema !== 1 || !data.documents || typeof data.documents !== 'object' || Array.isArray(data.documents))

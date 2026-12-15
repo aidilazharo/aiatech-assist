@@ -1,4 +1,5 @@
 'use strict';
+const {encodeJsonBlock,readJsonBlock}=require('./confluence-json-record');
 // Shared cross-user status, not the authority for Jira issues, Git commits or BR approvals.
 // Store only bounded metadata, never source documents, credentials, AI prompts or artifacts.
 const crypto=require('node:crypto');
@@ -16,11 +17,8 @@ function projectKey(value){
 function pageTitle(project){return 'ATGV Project Activities ['+projectKey(project)+']';}
 function empty(project){return {schema:1,project:projectKey(project),records:{},events:[]};}
 function decode(body,project){
- const found=new RegExp(MARKER+'([A-Za-z0-9+/=]+)').exec(String(body||''));
- if(!found)throw Error('Confluence activity page is not an ATGV-managed activity store. No content was overwritten.');
- const bytes=Buffer.from(found[1],'base64');
- if(bytes.length>MAX_BYTES)throw Error('Project activity store is too large to safely read.');
- let value;try{value=JSON.parse(bytes.toString('utf8'));}catch{throw Error('Invalid shared activity data.');}
+ const raw=readJsonBlock(body,MARKER,MAX_BYTES,{missing:'Confluence activity page is not an ATGV-managed activity store. No content was overwritten.'});
+ let value;try{value=JSON.parse(raw);}catch{throw Error('Invalid shared activity data.');}
  if(value?.schema!==1||value.project!==projectKey(project)||!value.records||typeof value.records!=='object'||Array.isArray(value.records)||!Array.isArray(value.events))
   throw Error('Project activity store identity or schema mismatch.');
  if(Object.keys(value.records).length>MAX_RECORDS||value.events.length>MAX_EVENTS)throw Error('Project activity data exceeds supported bounds.');
@@ -29,7 +27,7 @@ function decode(body,project){
 function encode(value){
  const payload=Buffer.from(JSON.stringify(value));
  if(payload.length>MAX_BYTES)throw Error('Shared activities exceed the safe Confluence page size.');
- return '<p>ATGV project activity metadata. Managed by ATGV; do not edit manually.</p><p>'+MARKER+payload.toString('base64')+'</p>';
+ return '<p>ATGV project activity metadata. Managed by ATGV; do not edit manually.</p>'+encodeJsonBlock(MARKER,payload.toString('utf8'),MAX_BYTES);
 }
 function normalize(event){
  const type=clean(event.type,50).toLowerCase(),subject=clean(event.subject,80).toUpperCase();

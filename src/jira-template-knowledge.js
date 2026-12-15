@@ -1,4 +1,5 @@
 'use strict';
+const {encodeJsonBlock,readJsonBlock}=require('./confluence-json-record');
 // Source-aware, opt-in TRM-style Story AC / Definition of Done suggestions.
 // Templates are suggestions until an authorized BA explicitly approves them.
 const fs=require('node:fs/promises');const path=require('node:path');const crypto=require('node:crypto');
@@ -60,14 +61,12 @@ function templateValid(record){
  return record;
 }
 const remoteBody=(record,projectId)=>{
- const data=Buffer.from(JSON.stringify({projectId,template:templateValid(record)}),'utf8').toString('base64');
- return '<p>ATGV Approved Project Jira Story Definition of Done (version-controlled). Changes require explicit BA reapproval.</p><pre data-atgv-approved-jira-template="1">'+data+'</pre>';
+ const data=JSON.stringify({projectId,template:templateValid(record)});
+ return '<p>ATGV Approved Project Jira Story Definition of Done (version-controlled). Changes require explicit BA reapproval.</p>'+encodeJsonBlock('ATGV_APPROVED_JIRA_TEMPLATE_V1:',data,22500);
 };
 function parseRemoteBody(html,projectId){
- const text=String(html||'');
- const matches=[...text.matchAll(/<pre data-atgv-approved-jira-template="1">([A-Za-z0-9+/=]+)<\/pre>/g)];
- if(matches.length!==1||matches[0][1].length>30000)throw Error('Remote Confluence template page has unrecognized format or multiple records; no local changes.');
- const payload=JSON.parse(Buffer.from(matches[0][1],'base64').toString('utf8'));
+ const raw=readJsonBlock(html,'ATGV_APPROVED_JIRA_TEMPLATE_V1:',22500,{legacyPattern:/<pre data-atgv-approved-jira-template="1">([A-Za-z0-9+/=]+)<\/pre>/g,missing:'Remote Confluence template page has unrecognized format or multiple records; no local changes.'});
+ const payload=JSON.parse(raw);
  if(payload.projectId!==projectId)throw Error('Confluence template belongs to another project; no local changes.');
  return templateValid(payload.template);
 }
