@@ -18,7 +18,7 @@ function decodeState(body) {
     try {
         data = JSON.parse(readJsonBlock(body,STATE_MARKER,MAX_REGISTRY_BYTES,{missing:'The Confluence coordination page does not contain an ATGV registry. Refusing to overwrite it.',invalid:'Invalid ATGV coordination registry encoding.'}));
     } catch (error) {
-        if(String(error.message).includes('does not contain an ATGV registry'))throw error;
+        if(error.code==='ATGV_CONFLUENCE_JSON_MIGRATION_REQUIRED'||String(error.message).includes('does not contain an ATGV registry'))throw error;
         throw new Error('Invalid ATGV coordination registry encoding.');
     }
     if (data.schema !== 1 || !data.documents || typeof data.documents !== 'object' || Array.isArray(data.documents))

@@ -83,7 +83,7 @@ test('Confluence registry refuses foreign or malformed page data',async t=>{
  const x=fixture();t.after(x.close);
  x.state.page={id:'99',title:pageTitle('tech-cockpit'),spaceId:'123',version:{number:1},body:{storage:{value:'<p>This page was not created by ATGV</p>'}}};
  await assert.rejects(x.user('alice@company.test').list(),/does not contain an ATGV registry/);
- assert.throws(()=>decodeState('<p>ATGV_OWNERSHIP_V1:bad</p>'),/Invalid ATGV coordination registry encoding/);
+ assert.throws(()=>decodeState('<p>ATGV_OWNERSHIP_V1:bad</p>'),{code:'ATGV_CONFLUENCE_JSON_MIGRATION_REQUIRED'});
  assert.throws(()=>encodeState({many:'x'.repeat(800000)}),/too large/);
 });
 test('Local and Confluence provider use the same revision and owner-only approval rules',()=>{

@@ -65,7 +65,7 @@ const remoteBody=(record,projectId)=>{
  return '<p>ATGV Approved Project Jira Story Definition of Done (version-controlled). Changes require explicit BA reapproval.</p>'+encodeJsonBlock('ATGV_APPROVED_JIRA_TEMPLATE_V1:',data,22500);
 };
 function parseRemoteBody(html,projectId){
- const raw=readJsonBlock(html,'ATGV_APPROVED_JIRA_TEMPLATE_V1:',22500,{legacyPattern:/<pre data-atgv-approved-jira-template="1">([A-Za-z0-9+/=]+)<\/pre>/g,missing:'Remote Confluence template page has unrecognized format or multiple records; no local changes.'});
+ const raw=readJsonBlock(html,'ATGV_APPROVED_JIRA_TEMPLATE_V1:',22500,{missing:'Remote Confluence template page has unrecognized format or multiple records; no local changes.'});
  const payload=JSON.parse(raw);
  if(payload.projectId!==projectId)throw Error('Confluence template belongs to another project; no local changes.');
  return templateValid(payload.template);

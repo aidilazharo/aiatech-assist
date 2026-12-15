@@ -11,13 +11,11 @@ test('Confluence JSON records are readable and preserve special characters',()=>
  assert.equal(readJsonBlock(html,marker,4096),raw);
  assert.equal(readJsonBlock(html.replace('&lt;','&#60;'),marker,4096),raw);
 });
-test('Confluence old records can be read but are written only as JSON',()=>{
- const raw=JSON.stringify({schema:1,documents:{}});
- const old='<p>'+marker+Buffer.from(raw).toString('base64')+'</p>';
- const result=readJsonBlock(old,marker,4096);
- assert.equal(result,raw);
- assert.match(encodeJsonBlock(marker,result,4096),/ATGV_TEST_V1_JSON:/);
- assert.equal(readJsonBlock('<pre data-atgv-approved-jira-template="1">'+Buffer.from(raw).toString('base64')+'</pre>',marker,4096,{legacyPattern:/<pre data-atgv-approved-jira-template="1">([A-Za-z0-9+/=]+)<\/pre>/g}),raw);
+test('Confluence runtime rejects legacy storage without overwriting it',()=>{
+ const legacy='<p>'+marker+'eyJzY2hlbWEiOjF9</p>';
+ assert.throws(()=>readJsonBlock(legacy,marker,4096),{code:'ATGV_CONFLUENCE_JSON_MIGRATION_REQUIRED'});
+ assert.throws(()=>readJsonBlock('<pre data-atgv-approved-jira-template="1">eyJzY2hlbWEiOjF9</pre>','ATGV_APPROVED_JIRA_TEMPLATE_V1:',4096),{code:'ATGV_CONFLUENCE_JSON_MIGRATION_REQUIRED'});
+ assert.throws(()=>readJsonBlock('<pre>ATGV_TEST_V1_JSON:\nnot JSON</pre>',marker,4096),/Invalid Confluence JSON record/);
 });
 test('Confluence record marker and byte limits fail closed',()=>{
  const raw=JSON.stringify({value:'中文'});
