@@ -1,0 +1,1189 @@
+{
+  "schema_version": 1,
+  "repository": "aidilazharo/aiatech-assist",
+  "branch": "main",
+  "history_complete": false,
+  "scope": "partial snapshot of latest 100 main commits; full tagged history requires generator",
+  "unresolved_tag_count": 795,
+  "releases": [
+    {
+      "source_sha": "76b1569d30141c8e78f311124de6f0b0adb45006",
+      "tags": [
+        "v0.1.73-package-build.5"
+      ],
+      "status": "tagged",
+      "github_releases": [],
+      "commit_count": 20,
+      "commits": [
+        {
+          "sha": "c65ab59f0587f7371a44999ee6b3af3d01d3bf28",
+          "date": "2026-12-11T02:32:12Z",
+          "subject": "Register Dev Workspace independently of ATGV role initialization"
+        },
+        {
+          "sha": "87a445f78896a9c72701dbc11b5942b6b67adad3",
+          "date": "2026-12-11T02:32:15Z",
+          "subject": "Expose ATGV Dev Workspace command in VS Code command palette"
+        },
+        {
+          "sha": "5ff2c1ce48b6e20b96a72110c49ceab4703929e5",
+          "date": "2026-12-11T02:32:39Z",
+          "subject": "Add Dev Workspace command, argument allowlist, status parsing and CSP tests"
+        },
+        {
+          "sha": "d9ddd612741a29b94dd2b16634eba69eae4821f8",
+          "date": "2026-12-11T02:43:44Z",
+          "subject": "Size published BR verification budget to complete inventory and coalesce duplicate developer status requests"
+        },
+        {
+          "sha": "a30c851cae8f67f13e670836ea072b09153ca191",
+          "date": "2026-12-11T02:44:02Z",
+          "subject": "Refresh pending ownership views across computers and log transfer outcomes"
+        },
+        {
+          "sha": "4acfed5c66bd6dc490f8d2d638da1b2e9289193f",
+          "date": "2026-12-11T03:35:32Z",
+          "subject": "Implement encrypted Dev Workspace settings form and independent cross-platform access checks"
+        },
+        {
+          "sha": "44249ffdd1e1a2b303253cde987af027350bb692",
+          "date": "2026-12-11T03:35:57Z",
+          "subject": "Integrate Dev Workspace settings and cross-platform access checks into actual VS Code webview"
+        },
+        {
+          "sha": "10c5c5b469d23ca1b3c13d4e38488d41b18316b3",
+          "date": "2026-12-11T03:36:07Z",
+          "subject": "Recognize Dev Workspace in package integrity and activation verification"
+        },
+        {
+          "sha": "d0baea9a0b78407801a1eeafbdb1140172e35c65",
+          "date": "2026-12-11T03:36:37Z",
+          "subject": "Reject partially configured Copilot developers and avoid raw invalid URL errors"
+        },
+        {
+          "sha": "3b170b9c312aab8f7b9576b07484c52ffce1de29",
+          "date": "2026-12-11T03:36:40Z",
+          "subject": "Cover encrypted settings, independent Jira diagnostics and native settings UI"
+        },
+        {
+          "sha": "ae47429e852058cf59219f0942b0494669f713d3",
+          "date": "2026-12-11T03:44:35Z",
+          "subject": "Implement native Jira Copilot BR orchestration with SQLite checkpoints, test receipts and PR reconciliation"
+        },
+        {
+          "sha": "63cfb76cf10e0b5f52fdb1d7fb7ec992d79b3ac6",
+          "date": "2026-12-11T03:45:04Z",
+          "subject": "Run Dev Workspace natively in VS Code on Windows macOS and Linux"
+        },
+        {
+          "sha": "2b86336b835cb9053f9949b0281dc83a890a08d0",
+          "date": "2026-12-11T03:46:01Z",
+          "subject": "Pin reviewed test tree, separate Git publishing directory and bound test repair attempts"
+        },
+        {
+          "sha": "1aa62958a084f90576149e916b35abe7ae1bdba9",
+          "date": "2026-12-11T03:46:57Z",
+          "subject": "Retain redacted native Dev Workspace execution logs"
+        },
+        {
+          "sha": "b9cb75a12042ab9fe4f21845fee49c85b0fb9f6c",
+          "date": "2026-12-11T03:47:27Z",
+          "subject": "Export completed BR reports and bind merge evidence to current requirement content"
+        },
+        {
+          "sha": "749f273302d13c87ff63833a3c6f3a433c98b71a",
+          "date": "2026-12-11T03:47:44Z",
+          "subject": "Cover native Dev Workspace inventory, test manifest and verified PR completion"
+        },
+        {
+          "sha": "68dbd5db3efd6fc097069df94446dce39def6429",
+          "date": "2026-12-11T04:01:17Z",
+          "subject": "Synchronize activation regression contract with Dev Workspace command"
+        },
+        {
+          "sha": "cebc72ae91015a9e186ab8644daceb1ae3f055f8",
+          "date": "2026-12-11T04:01:20Z",
+          "subject": "Synchronize activation regression contract with Dev Workspace command"
+        },
+        {
+          "sha": "bade0f92bb3aaff6fc8101dff97fd6cc7d568043",
+          "date": "2026-12-11T04:02:02Z",
+          "subject": "Validate VSIX command and activation contracts against exact source and require Dev Workspace runtime"
+        },
+        {
+          "sha": "76b1569d30141c8e78f311124de6f0b0adb45006",
+          "date": "2026-12-11T04:02:19Z",
+          "subject": "Log exact VSIX build stage and failure exit without relaxing packaging checks"
+        }
+      ],
+      "changes": [
+        "Register Dev Workspace independently of ATGV role initialization",
+        "Expose ATGV Dev Workspace command in VS Code command palette",
+        "Add Dev Workspace command, argument allowlist, status parsing and CSP tests",
+        "Size published BR verification budget to complete inventory and coalesce duplicate developer status requests",
+        "Refresh pending ownership views across computers and log transfer outcomes",
+        "Implement encrypted Dev Workspace settings form and independent cross-platform access checks",
+        "Integrate Dev Workspace settings and cross-platform access checks into actual VS Code webview",
+        "Recognize Dev Workspace in package integrity and activation verification",
+        "Reject partially configured Copilot developers and avoid raw invalid URL errors",
+        "Cover encrypted settings, independent Jira diagnostics and native settings UI",
+        "Implement native Jira Copilot BR orchestration with SQLite checkpoints, test receipts and PR reconciliation",
+        "Run Dev Workspace natively in VS Code on Windows macOS and Linux",
+        "Pin reviewed test tree, separate Git publishing directory and bound test repair attempts",
+        "Retain redacted native Dev Workspace execution logs",
+        "Export completed BR reports and bind merge evidence to current requirement content",
+        "Cover native Dev Workspace inventory, test manifest and verified PR completion",
+        "Synchronize activation regression contract with Dev Workspace command",
+        "Validate VSIX command and activation contracts against exact source and require Dev Workspace runtime",
+        "Log exact VSIX build stage and failure exit without relaxing packaging checks"
+      ]
+    },
+    {
+      "source_sha": "1f0ae445eb9459f743d57bc23f11e7486b7ed0d0",
+      "tags": [
+        "v0.1.73-package-build.6"
+      ],
+      "status": "tagged",
+      "github_releases": [],
+      "commit_count": 10,
+      "commits": [
+        {
+          "sha": "2a1fc7bcc44edd7dd6f5b7b9599ab9e632313fc5",
+          "date": "2026-12-11T04:16:32Z",
+          "subject": "Expose active ATGV project credential resolver and authenticated fast-forward pull to Dev Workspace"
+        },
+        {
+          "sha": "41cf0eec3096aef87e32ac70984c286f4f36c509",
+          "date": "2026-12-11T04:17:49Z",
+          "subject": "Inherit project credentials, keep optional developers empty and enforce automatic Copilot model"
+        },
+        {
+          "sha": "f159e1ae59c60f869d488874ce120e224de2c241",
+          "date": "2026-12-11T04:18:07Z",
+          "subject": "Always synchronize project repository before development and use Copilot auto model for every request"
+        },
+        {
+          "sha": "2539559af5ca5e30aaf704134f23935cedddd6ce",
+          "date": "2026-12-11T04:18:32Z",
+          "subject": "Connect Dev Workspace page to active ATGV project settings and automatic repository pull"
+        },
+        {
+          "sha": "19f971f741b84147f735058043dade611ef2278b",
+          "date": "2026-12-11T04:18:39Z",
+          "subject": "Wire active project bridge into Dev Workspace activation"
+        },
+        {
+          "sha": "fcab7b85cd8cf254ebb129a4f0356e9d8131ed29",
+          "date": "2026-12-11T04:19:00Z",
+          "subject": "Test inherited project credentials, optional developers and forced Auto model"
+        },
+        {
+          "sha": "035f9e84b6337096d5df0e99914a20b8af14ce65",
+          "date": "2026-12-11T04:36:09Z",
+          "subject": "Show all visible published Developer BRs independently of UI UX approval"
+        },
+        {
+          "sha": "dffe9e4fdfd34b3e715ddf541fad9a52b425b7c5",
+          "date": "2026-12-11T04:36:34Z",
+          "subject": "Cover published Developer BR visibility independently of design approval and task readiness"
+        },
+        {
+          "sha": "d80428401cf94e1be7a4eaf478f9d64a63f23a69",
+          "date": "2026-12-11T04:40:38Z",
+          "subject": "Recover missing output worktree pointer only from verified Git metadata without replacing source"
+        },
+        {
+          "sha": "1f0ae445eb9459f743d57bc23f11e7486b7ed0d0",
+          "date": "2026-12-11T04:40:59Z",
+          "subject": "Test output Git pointer recovery and preservation of unregistered source"
+        }
+      ],
+      "changes": [
+        "Expose active ATGV project credential resolver and authenticated fast-forward pull to Dev Workspace",
+        "Inherit project credentials, keep optional developers empty and enforce automatic Copilot model",
+        "Always synchronize project repository before development and use Copilot auto model for every request",
+        "Connect Dev Workspace page to active ATGV project settings and automatic repository pull",
+        "Wire active project bridge into Dev Workspace activation",
+        "Test inherited project credentials, optional developers and forced Auto model",
+        "Show all visible published Developer BRs independently of UI UX approval",
+        "Cover published Developer BR visibility independently of design approval and task readiness",
+        "Recover missing output worktree pointer only from verified Git metadata without replacing source",
+        "Test output Git pointer recovery and preservation of unregistered source"
+      ]
+    },
+    {
+      "source_sha": "b434a890986ecff86f8b2fb99620ea369051d6c0",
+      "tags": [
+        "v0.1.73-package-build.7"
+      ],
+      "status": "tagged",
+      "github_releases": [],
+      "commit_count": 6,
+      "commits": [
+        {
+          "sha": "5073de3a180f92588e479e1aeedd6a097e894455",
+          "date": "2026-12-11T05:09:25Z",
+          "subject": "Implement BR branch stage commits, Copilot attribution, untested PR integration and stage-specific previews"
+        },
+        {
+          "sha": "46b325840cdfa28d96692219479f58f905115cbd",
+          "date": "2026-12-11T05:11:00Z",
+          "subject": "Integrate branch-based stages, sequential document queue and stage-specific globe preview"
+        },
+        {
+          "sha": "3a78375d1ee00bf191475e753adbb42791c7fba4",
+          "date": "2026-12-11T05:11:36Z",
+          "subject": "Route Developer Workspace buttons to branch stages and label skipped tests honestly"
+        },
+        {
+          "sha": "b49b98d402ab3b951e19564f744e78e35ad71e4a",
+          "date": "2026-12-11T05:11:53Z",
+          "subject": "Rename Developer Tasks page to Developer Workspace"
+        },
+        {
+          "sha": "3d629a57cb31f34d7525191674cff7213705f900",
+          "date": "2026-12-11T05:12:24Z",
+          "subject": "Recover branch stage from remote commit receipts and preserve no-change and source safety evidence"
+        },
+        {
+          "sha": "b434a890986ecff86f8b2fb99620ea369051d6c0",
+          "date": "2026-12-11T05:13:00Z",
+          "subject": "Reconcile remote stage commits across users and resume pending full-development merge"
+        }
+      ],
+      "changes": [
+        "Implement BR branch stage commits, Copilot attribution, untested PR integration and stage-specific previews",
+        "Integrate branch-based stages, sequential document queue and stage-specific globe preview",
+        "Route Developer Workspace buttons to branch stages and label skipped tests honestly",
+        "Rename Developer Tasks page to Developer Workspace",
+        "Recover branch stage from remote commit receipts and preserve no-change and source safety evidence",
+        "Reconcile remote stage commits across users and resume pending full-development merge"
+      ]
+    },
+    {
+      "source_sha": "a135ae9063320cb571add329ff28bced3440afd2",
+      "tags": [
+        "v0.1.73-package-build.8"
+      ],
+      "status": "tagged",
+      "github_releases": [],
+      "commit_count": 2,
+      "commits": [
+        {
+          "sha": "1697b334cf94490c3e6ddc4c92616be30145d8a0",
+          "date": "2026-12-11T05:26:43Z",
+          "subject": "Add offline prototype development-source foundation and acceptance backlog"
+        },
+        {
+          "sha": "a135ae9063320cb571add329ff28bced3440afd2",
+          "date": "2026-12-11T05:27:11Z",
+          "subject": "Record prototype foundation commit evidence; keep acceptance pending"
+        }
+      ],
+      "changes": [
+        "Add offline prototype development-source foundation and acceptance backlog",
+        "Record prototype foundation commit evidence; keep acceptance pending"
+      ]
+    },
+    {
+      "source_sha": "2c04ec451cc97f8d28ff62bd7ba40ef656483aa4",
+      "tags": [
+        "v0.1.74-package-build.1"
+      ],
+      "status": "tagged",
+      "github_releases": [],
+      "commit_count": 2,
+      "commits": [
+        {
+          "sha": "60c153fa9306abbdf2c21d29450a0dbc9251288b",
+          "date": "2026-12-11T06:39:13Z",
+          "subject": "Fix Developer Workspace Git ancestry diagnostics and shallow history recovery"
+        },
+        {
+          "sha": "2c04ec451cc97f8d28ff62bd7ba40ef656483aa4",
+          "date": "2026-12-11T06:50:41Z",
+          "subject": "Prepare and verify BR branches before Copilot initialization"
+        }
+      ],
+      "changes": [
+        "Fix Developer Workspace Git ancestry diagnostics and shallow history recovery",
+        "Prepare and verify BR branches before Copilot initialization"
+      ]
+    },
+    {
+      "source_sha": "fde7063b332b129d50497ec7b1daff9af1f36df6",
+      "tags": [
+        "v0.1.74-package-build.2",
+        "v0.1.74-package-build.20261212"
+      ],
+      "status": "tagged",
+      "github_releases": [],
+      "commit_count": 5,
+      "commits": [
+        {
+          "sha": "0e5c1bb96463877eef626b2e36fbcfa1d181a176",
+          "date": "2026-12-11T08:23:49Z",
+          "subject": "Provision shared project and BR branches from Jira publication"
+        },
+        {
+          "sha": "13c27115570e6e52902c665b39487d0dd458c6a3",
+          "date": "2026-12-11T08:24:58Z",
+          "subject": "Publish approved design handoff into the shared BR branch"
+        },
+        {
+          "sha": "ce1dd249784fdb960b82551697b0eda8d5e08e63",
+          "date": "2026-12-11T08:25:49Z",
+          "subject": "Refresh early BR branches safely and cover Git design publication"
+        },
+        {
+          "sha": "20a492017cf48e2b347d04e2dac8e568e40e1f69",
+          "date": "2026-12-11T08:28:27Z",
+          "subject": "Keep completed BR previews available and refresh merged output safely"
+        },
+        {
+          "sha": "fde7063b332b129d50497ec7b1daff9af1f36df6",
+          "date": "2026-12-11T08:29:35Z",
+          "subject": "Reconcile existing Jira BR branches and read shared approved designs"
+        }
+      ],
+      "changes": [
+        "Provision shared project and BR branches from Jira publication",
+        "Publish approved design handoff into the shared BR branch",
+        "Refresh early BR branches safely and cover Git design publication",
+        "Keep completed BR previews available and refresh merged output safely",
+        "Reconcile existing Jira BR branches and read shared approved designs"
+      ]
+    },
+    {
+      "source_sha": "f38c5a95a3ed5ff7786d4a3f099c46f790f89977",
+      "tags": [
+        "v0.1.74-package-build.20261213"
+      ],
+      "status": "tagged",
+      "github_releases": [],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "f38c5a95a3ed5ff7786d4a3f099c46f790f89977",
+          "date": "2026-12-12T03:33:13Z",
+          "subject": "Allow shared UI/UX review overwrite and explicitly publish design PR"
+        }
+      ],
+      "changes": [
+        "Allow shared UI/UX review overwrite and explicitly publish design PR"
+      ]
+    },
+    {
+      "source_sha": "98c27260d9335ef79573a79798a0720f87870b2f",
+      "tags": [
+        "v0.1.74-package-build.20261214"
+      ],
+      "status": "tagged",
+      "github_releases": [],
+      "commit_count": 4,
+      "commits": [
+        {
+          "sha": "f8f0fa589c10b2924f8a2b129a0e96180d2dce7b",
+          "date": "2026-12-12T03:37:04Z",
+          "subject": "Complete UI/UX after verified design PR merge and sync Jira"
+        },
+        {
+          "sha": "9e3d52448ad70069236f33963212dd2bbf8fc355",
+          "date": "2026-12-12T03:56:05Z",
+          "subject": "Fit workflow circles to workspace and clarify design PR progress"
+        },
+        {
+          "sha": "32c58a87d8ec458427bec8a8c41ed5d6999ef1fb",
+          "date": "2026-12-12T04:04:52Z",
+          "subject": "Recover interrupted local execution locks and pause blocked document queues"
+        },
+        {
+          "sha": "98c27260d9335ef79573a79798a0720f87870b2f",
+          "date": "2026-12-12T04:22:53Z",
+          "subject": "Resolve Design Workspace source safely when output is not a Git checkout"
+        }
+      ],
+      "changes": [
+        "Complete UI/UX after verified design PR merge and sync Jira",
+        "Fit workflow circles to workspace and clarify design PR progress",
+        "Recover interrupted local execution locks and pause blocked document queues",
+        "Resolve Design Workspace source safely when output is not a Git checkout"
+      ]
+    },
+    {
+      "source_sha": "2e8553350c227f83fb09886a9bf9e4f7cdda385d",
+      "tags": [
+        "v0.1.74-package-build.20261215"
+      ],
+      "status": "tagged",
+      "github_releases": [],
+      "commit_count": 3,
+      "commits": [
+        {
+          "sha": "41b4f98e521a83999aaf06d422ea8ee68da41f85",
+          "date": "2026-12-12T04:32:49Z",
+          "subject": "Enforce stage-specific minimal TDD and full regression gates in Developer Workspace"
+        },
+        {
+          "sha": "e93a043ff94254bed9d2ad249a3087cd804bb1a7",
+          "date": "2026-12-12T04:34:18Z",
+          "subject": "Require verified initial receipt and bounded GREEN repairs without modifying tests"
+        },
+        {
+          "sha": "2e8553350c227f83fb09886a9bf9e4f7cdda385d",
+          "date": "2026-12-12T04:59:44Z",
+          "subject": "Recover legacy local execution locks with confirmation and atomic publication"
+        }
+      ],
+      "changes": [
+        "Enforce stage-specific minimal TDD and full regression gates in Developer Workspace",
+        "Require verified initial receipt and bounded GREEN repairs without modifying tests",
+        "Recover legacy local execution locks with confirmation and atomic publication"
+      ]
+    },
+    {
+      "source_sha": "6b6132d327b34a641e192a27135e5f11f9e55912",
+      "tags": [
+        "v0.1.74-package-build.20261216"
+      ],
+      "status": "tagged",
+      "github_releases": [],
+      "commit_count": 2,
+      "commits": [
+        {
+          "sha": "7d68c06012ca0edb603f57cc699c9fd3f2ae6ed6",
+          "date": "2026-12-12T05:12:07Z",
+          "subject": "Rename Design Workspace publication button to Approve and Publish"
+        },
+        {
+          "sha": "6b6132d327b34a641e192a27135e5f11f9e55912",
+          "date": "2026-12-12T05:36:29Z",
+          "subject": "Fix UI/UX approval blocked by preview artifact restoration race"
+        }
+      ],
+      "changes": [
+        "Rename Design Workspace publication button to Approve and Publish",
+        "Fix UI/UX approval blocked by preview artifact restoration race"
+      ]
+    },
+    {
+      "source_sha": "7065b2a7c68e9d4df619a8f254dc83a9801424fb",
+      "tags": [
+        "v0.1.74-package-build.20261217"
+      ],
+      "status": "tagged",
+      "github_releases": [],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "7065b2a7c68e9d4df619a8f254dc83a9801424fb",
+          "date": "2026-12-12T09:06:46Z",
+          "subject": "Remove redundant bottom progress bar from Design Workspace"
+        }
+      ],
+      "changes": [
+        "Remove redundant bottom progress bar from Design Workspace"
+      ]
+    },
+    {
+      "source_sha": "30fba414768bce15899439640d47a541cf64c880",
+      "tags": [
+        "v0.1.74-package-build.20261218"
+      ],
+      "status": "tagged",
+      "github_releases": [],
+      "commit_count": 2,
+      "commits": [
+        {
+          "sha": "b9cffe9e3f9acbc603b7117db57f44586fe6dd29",
+          "date": "2026-12-12T09:18:09Z",
+          "subject": "Load existing BR branch design for preview without AI regeneration"
+        },
+        {
+          "sha": "30fba414768bce15899439640d47a541cf64c880",
+          "date": "2026-12-12T09:20:16Z",
+          "subject": "Complete UI/UX Jira tasks on verified BR branch publication independently of PR merge"
+        }
+      ],
+      "changes": [
+        "Load existing BR branch design for preview without AI regeneration",
+        "Complete UI/UX Jira tasks on verified BR branch publication independently of PR merge"
+      ]
+    },
+    {
+      "source_sha": "b3112aed485712214581866590c2e080a1dcd5e4",
+      "tags": [
+        "v0.1.74-package-build.20261219"
+      ],
+      "status": "tagged",
+      "github_releases": [],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "b3112aed485712214581866590c2e080a1dcd5e4",
+          "date": "2026-12-12T09:51:14Z",
+          "subject": "Return design preview to role workspace and verify extracted VSIX runtime dependencies"
+        }
+      ],
+      "changes": [
+        "Return design preview to role workspace and verify extracted VSIX runtime dependencies"
+      ]
+    },
+    {
+      "source_sha": "5c22da319b7878684b2f031e6c23ce659ee0f6ab",
+      "tags": [
+        "v0.1.74-package-build.20261220"
+      ],
+      "status": "tagged",
+      "github_releases": [],
+      "commit_count": 3,
+      "commits": [
+        {
+          "sha": "f956a7154e342708922458c4568f4d2eb077c90d",
+          "date": "2026-12-12T11:18:23Z",
+          "subject": "Hide Approve and Publish after revision-specific verified completion"
+        },
+        {
+          "sha": "dde720d222c79884cf34bd3746dd0012fe0f9a81",
+          "date": "2026-12-12T11:20:51Z",
+          "subject": "Reconcile approved stack and BR branch ancestry safely before developer stages"
+        },
+        {
+          "sha": "5c22da319b7878684b2f031e6c23ce659ee0f6ab",
+          "date": "2026-12-12T11:21:30Z",
+          "subject": "Preserve historical initial test receipt and refresh remote tracking refs safely"
+        }
+      ],
+      "changes": [
+        "Hide Approve and Publish after revision-specific verified completion",
+        "Reconcile approved stack and BR branch ancestry safely before developer stages",
+        "Preserve historical initial test receipt and refresh remote tracking refs safely"
+      ]
+    },
+    {
+      "source_sha": "ab466b2b86761ddd5826549d348bfe3e31fd548e",
+      "tags": [
+        "v0.1.74-local.ab466b2b86761ddd5826549d348bfe3e31fd548e",
+        "v0.1.74-package-build.20261221"
+      ],
+      "status": "published",
+      "github_releases": [
+        {
+          "tag": "v0.1.74-package-build.20261221",
+          "draft": false,
+          "published_at": "2026-12-13T15:09:15Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.74-package-build.20261221"
+        },
+        {
+          "tag": "v0.1.74-local.ab466b2b86761ddd5826549d348bfe3e31fd548e",
+          "draft": false,
+          "published_at": "2026-12-13T15:07:36Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.74-local.ab466b2b86761ddd5826549d348bfe3e31fd548e"
+        }
+      ],
+      "commit_count": 3,
+      "commits": [
+        {
+          "sha": "4a49945338c80fc25ea1dfd5cfb88d72687eb061",
+          "date": "2026-12-13T14:41:24Z",
+          "subject": "Add Dev Workspace source and context folders with verified BR integration"
+        },
+        {
+          "sha": "d544104f4c4a8846852da98292279c8172f09d5b",
+          "date": "2026-12-13T14:47:50Z",
+          "subject": "Add destination repository selection and Copilot attribution to Dev Workspace"
+        },
+        {
+          "sha": "ab466b2b86761ddd5826549d348bfe3e31fd548e",
+          "date": "2026-12-13T14:54:25Z",
+          "subject": "Discover Jira BR hierarchy and source branches in Dev Workspace"
+        }
+      ],
+      "changes": [
+        "Add Dev Workspace source and context folders with verified BR integration",
+        "Add destination repository selection and Copilot attribution to Dev Workspace",
+        "Discover Jira BR hierarchy and source branches in Dev Workspace"
+      ]
+    },
+    {
+      "source_sha": "9c9f047acfb24d5076e7ef164cfc7652858fea0d",
+      "tags": [
+        "v0.1.74-local.9c9f047acfb24d5076e7ef164cfc7652858fea0d"
+      ],
+      "status": "published",
+      "github_releases": [
+        {
+          "tag": "v0.1.74-local.9c9f047acfb24d5076e7ef164cfc7652858fea0d",
+          "draft": false,
+          "published_at": "2026-12-13T15:22:51Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.74-local.9c9f047acfb24d5076e7ef164cfc7652858fea0d"
+        }
+      ],
+      "commit_count": 2,
+      "commits": [
+        {
+          "sha": "479f2c5315bbb17ad0e0a3760bbc4c5670117f58",
+          "date": "2026-12-13T15:19:45Z",
+          "subject": "Remove standalone ATGV Dev Workspace command and runtime"
+        },
+        {
+          "sha": "9c9f047acfb24d5076e7ef164cfc7652858fea0d",
+          "date": "2026-12-13T15:21:37Z",
+          "subject": "Introduce standalone ATGV Operation with folder-first development workflow"
+        }
+      ],
+      "changes": [
+        "Remove standalone ATGV Dev Workspace command and runtime",
+        "Introduce standalone ATGV Operation with folder-first development workflow"
+      ]
+    },
+    {
+      "source_sha": "526db900707a4f635c481e66a5b55ae3b93d77fd",
+      "tags": [
+        "v0.1.74-package-build.20261222"
+      ],
+      "status": "published",
+      "github_releases": [
+        {
+          "tag": "v0.1.74-package-build.20261222",
+          "draft": false,
+          "published_at": "2026-12-13T15:38:08Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.74-package-build.20261222"
+        }
+      ],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "526db900707a4f635c481e66a5b55ae3b93d77fd",
+          "date": "2026-12-13T15:36:27Z",
+          "subject": "Show selected Operation source folder immediately and surface validation errors"
+        }
+      ],
+      "changes": [
+        "Show selected Operation source folder immediately and surface validation errors"
+      ]
+    },
+    {
+      "source_sha": "92fe5f1cc4d9dd060ed24d698242083e0e8378cd",
+      "tags": [
+        "v0.1.74-local.92fe5f1cc4d9dd060ed24d698242083e0e8378cd"
+      ],
+      "status": "tagged",
+      "github_releases": [],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "92fe5f1cc4d9dd060ed24d698242083e0e8378cd",
+          "date": "2026-12-13T15:45:45Z",
+          "subject": "Separate source BR development from explicit destination publication and retain branches"
+        }
+      ],
+      "changes": [
+        "Separate source BR development from explicit destination publication and retain branches"
+      ]
+    },
+    {
+      "source_sha": "736dd46d9bb4c9af3606f274b388bea0ba7e6f78",
+      "tags": [
+        "v0.1.74-local.736dd46d9bb4c9af3606f274b388bea0ba7e6f78"
+      ],
+      "status": "tagged",
+      "github_releases": [],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "736dd46d9bb4c9af3606f274b388bea0ba7e6f78",
+          "date": "2026-12-13T16:00:37Z",
+          "subject": "Copy Operation BR files into destination without shared Git history"
+        }
+      ],
+      "changes": [
+        "Copy Operation BR files into destination without shared Git history"
+      ]
+    },
+    {
+      "source_sha": "bb871f722c40868b2e01ee9008e26ca291a48c07",
+      "tags": [
+        "v0.1.75-package-build.1"
+      ],
+      "status": "published",
+      "github_releases": [
+        {
+          "tag": "v0.1.75-package-build.1",
+          "draft": false,
+          "published_at": "2026-12-13T16:07:36Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.75-package-build.1"
+        }
+      ],
+      "commit_count": 2,
+      "commits": [
+        {
+          "sha": "350de90459e31bd88ad5700159e462cbda199476",
+          "date": "2026-12-13T16:02:22Z",
+          "subject": "Reuse equivalent existing BR branch names in Operation repositories"
+        },
+        {
+          "sha": "bb871f722c40868b2e01ee9008e26ca291a48c07",
+          "date": "2026-12-13T16:06:52Z",
+          "subject": "release: advance scheduled version 2026-12-14 [skip ci]"
+        }
+      ],
+      "changes": [
+        "Reuse equivalent existing BR branch names in Operation repositories",
+        "release: advance scheduled version 2026-12-14 [skip ci]"
+      ]
+    },
+    {
+      "source_sha": "77cd5be31ebc68762e874dcd8f6b120f49a739ec",
+      "tags": [
+        "v0.1.75-local.77cd5be31ebc68762e874dcd8f6b120f49a739ec"
+      ],
+      "status": "published",
+      "github_releases": [
+        {
+          "tag": "v0.1.75-local.77cd5be31ebc68762e874dcd8f6b120f49a739ec",
+          "draft": false,
+          "published_at": "2026-12-13T16:09:56Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.75-local.77cd5be31ebc68762e874dcd8f6b120f49a739ec"
+        }
+      ],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "77cd5be31ebc68762e874dcd8f6b120f49a739ec",
+          "date": "2026-12-13T16:08:41Z",
+          "subject": "Preserve source application design and resume continuous Operation BR development from checkpoints"
+        }
+      ],
+      "changes": [
+        "Preserve source application design and resume continuous Operation BR development from checkpoints"
+      ]
+    },
+    {
+      "source_sha": "f9f6737afb2fd81b23b1cf6cb1ea65617c2189bd",
+      "tags": [
+        "v0.1.75-local.f9f6737afb2fd81b23b1cf6cb1ea65617c2189bd",
+        "v0.1.75-package-build.2"
+      ],
+      "status": "published",
+      "github_releases": [
+        {
+          "tag": "v0.1.75-package-build.2",
+          "draft": false,
+          "published_at": "2026-12-13T16:39:05Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.75-package-build.2"
+        },
+        {
+          "tag": "v0.1.75-local.f9f6737afb2fd81b23b1cf6cb1ea65617c2189bd",
+          "draft": false,
+          "published_at": "2026-12-13T16:27:46Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.75-local.f9f6737afb2fd81b23b1cf6cb1ea65617c2189bd"
+        }
+      ],
+      "commit_count": 2,
+      "commits": [
+        {
+          "sha": "241d07eebf9dd40f8bcf1f7cdb7b7434cec16de8",
+          "date": "2026-12-13T16:16:42Z",
+          "subject": "Verify latest source remote BR commits before Operation development and publication"
+        },
+        {
+          "sha": "f9f6737afb2fd81b23b1cf6cb1ea65617c2189bd",
+          "date": "2026-12-13T16:25:54Z",
+          "subject": "Keep Operation source remote read-only and save local BR commits for destination publication"
+        }
+      ],
+      "changes": [
+        "Verify latest source remote BR commits before Operation development and publication",
+        "Keep Operation source remote read-only and save local BR commits for destination publication"
+      ]
+    },
+    {
+      "source_sha": "55063966d85c0ff5d3210b53b78ee8a2fb6e1b7c",
+      "tags": [
+        "v0.1.75-local.55063966d85c0ff5d3210b53b78ee8a2fb6e1b7c"
+      ],
+      "status": "published",
+      "github_releases": [
+        {
+          "tag": "v0.1.75-local.55063966d85c0ff5d3210b53b78ee8a2fb6e1b7c",
+          "draft": false,
+          "published_at": "2026-12-13T16:41:51Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.75-local.55063966d85c0ff5d3210b53b78ee8a2fb6e1b7c"
+        }
+      ],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "55063966d85c0ff5d3210b53b78ee8a2fb6e1b7c",
+          "date": "2026-12-13T16:39:47Z",
+          "subject": "Simplify Operation interface and resolve missing development configuration"
+        }
+      ],
+      "changes": [
+        "Simplify Operation interface and resolve missing development configuration"
+      ]
+    },
+    {
+      "source_sha": "0dc7eefdde227e8415e4a2dee0b0c927537c75b5",
+      "tags": [
+        "v0.1.75-local.0dc7eefdde227e8415e4a2dee0b0c927537c75b5",
+        "v0.1.75-package-build.3"
+      ],
+      "status": "published",
+      "github_releases": [
+        {
+          "tag": "v0.1.75-package-build.3",
+          "draft": false,
+          "published_at": "2026-12-13T17:10:09Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.75-package-build.3"
+        },
+        {
+          "tag": "v0.1.75-local.0dc7eefdde227e8415e4a2dee0b0c927537c75b5",
+          "draft": false,
+          "published_at": "2026-12-13T16:57:46Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.75-local.0dc7eefdde227e8415e4a2dee0b0c927537c75b5"
+        }
+      ],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "0dc7eefdde227e8415e4a2dee0b0c927537c75b5",
+          "date": "2026-12-13T16:56:41Z",
+          "subject": "Remove Operation npm test and dependency installation requirements"
+        }
+      ],
+      "changes": [
+        "Remove Operation npm test and dependency installation requirements"
+      ]
+    },
+    {
+      "source_sha": "3dbf5fe9bbb01b69aca6d6dd1ccf3d84e1ed5898",
+      "tags": [
+        "v0.1.75-local.3dbf5fe9bbb01b69aca6d6dd1ccf3d84e1ed5898",
+        "v0.1.75-package-build.4"
+      ],
+      "status": "published",
+      "github_releases": [
+        {
+          "tag": "v0.1.75-package-build.4",
+          "draft": false,
+          "published_at": "2026-12-13T17:41:06Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.75-package-build.4"
+        },
+        {
+          "tag": "v0.1.75-local.3dbf5fe9bbb01b69aca6d6dd1ccf3d84e1ed5898",
+          "draft": false,
+          "published_at": "2026-12-13T17:20:08Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.75-local.3dbf5fe9bbb01b69aca6d6dd1ccf3d84e1ed5898"
+        }
+      ],
+      "commit_count": 2,
+      "commits": [
+        {
+          "sha": "9e7a9f30089e4f4825c9d7a6d45fd67a3ca575d3",
+          "date": "2026-12-13T17:10:46Z",
+          "subject": "Resolve installed Copilot CLI on Windows and distinguish installation from authentication"
+        },
+        {
+          "sha": "3dbf5fe9bbb01b69aca6d6dd1ccf3d84e1ed5898",
+          "date": "2026-12-13T17:18:51Z",
+          "subject": "Use VS Code Copilot and configured AI endpoints in Operation without Copilot CLI"
+        }
+      ],
+      "changes": [
+        "Resolve installed Copilot CLI on Windows and distinguish installation from authentication",
+        "Use VS Code Copilot and configured AI endpoints in Operation without Copilot CLI"
+      ]
+    },
+    {
+      "source_sha": "9452433148068006697711c88bf8d7d141901104",
+      "tags": [
+        "v0.1.75-local.9452433148068006697711c88bf8d7d141901104",
+        "v0.1.75-package-build.5"
+      ],
+      "status": "published",
+      "github_releases": [
+        {
+          "tag": "v0.1.75-package-build.5",
+          "draft": false,
+          "published_at": "2026-12-13T21:48:01Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.75-package-build.5"
+        },
+        {
+          "tag": "v0.1.75-local.9452433148068006697711c88bf8d7d141901104",
+          "draft": false,
+          "published_at": "2026-12-13T21:40:35Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.75-local.9452433148068006697711c88bf8d7d141901104"
+        }
+      ],
+      "commit_count": 2,
+      "commits": [
+        {
+          "sha": "e3a9ac8d6031b5f82ad633bffcdeeb7352d23fed",
+          "date": "2026-12-13T21:28:36Z",
+          "subject": "Publish reviewed project branches individually with accurate Copilot attribution"
+        },
+        {
+          "sha": "9452433148068006697711c88bf8d7d141901104",
+          "date": "2026-12-13T21:37:11Z",
+          "subject": "Add resumable whole-branch migration excluding main"
+        }
+      ],
+      "changes": [
+        "Publish reviewed project branches individually with accurate Copilot attribution",
+        "Add resumable whole-branch migration excluding main"
+      ]
+    },
+    {
+      "source_sha": "49aca703d7936cf92b54ebf5e95c5dca3e40dcdf",
+      "tags": [
+        "v0.1.75-local.49aca703d7936cf92b54ebf5e95c5dca3e40dcdf"
+      ],
+      "status": "published",
+      "github_releases": [
+        {
+          "tag": "v0.1.75-local.49aca703d7936cf92b54ebf5e95c5dca3e40dcdf",
+          "draft": false,
+          "published_at": "2026-12-13T21:59:07Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.75-local.49aca703d7936cf92b54ebf5e95c5dca3e40dcdf"
+        }
+      ],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "49aca703d7936cf92b54ebf5e95c5dca3e40dcdf",
+          "date": "2026-12-13T21:58:17Z",
+          "subject": "Support large tracked source files in Workspace sync"
+        }
+      ],
+      "changes": [
+        "Support large tracked source files in Workspace sync"
+      ]
+    },
+    {
+      "source_sha": "cb45bb787344f3edb7b4e5eb04eea156f0ae1519",
+      "tags": [
+        "v0.1.75-package-build.6"
+      ],
+      "status": "published",
+      "github_releases": [
+        {
+          "tag": "v0.1.75-package-build.6",
+          "draft": false,
+          "published_at": "2026-12-13T22:19:06Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.75-package-build.6"
+        }
+      ],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "cb45bb787344f3edb7b4e5eb04eea156f0ae1519",
+          "date": "2026-12-13T22:09:20Z",
+          "subject": "Retire standalone ATGV Operation and Dev Workspace"
+        }
+      ],
+      "changes": [
+        "Retire standalone ATGV Operation and Dev Workspace"
+      ]
+    },
+    {
+      "source_sha": "ca22465460d5d7fd95157a7aaf1586c01125c916",
+      "tags": [
+        "v0.1.75-local.ca22465460d5d7fd95157a7aaf1586c01125c916",
+        "v0.1.75-package-build.7"
+      ],
+      "status": "published",
+      "github_releases": [
+        {
+          "tag": "v0.1.75-package-build.7",
+          "draft": false,
+          "published_at": "2026-12-13T22:44:06Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.75-package-build.7"
+        },
+        {
+          "tag": "v0.1.75-local.ca22465460d5d7fd95157a7aaf1586c01125c916",
+          "draft": false,
+          "published_at": "2026-12-13T22:21:28Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.75-local.ca22465460d5d7fd95157a7aaf1586c01125c916"
+        }
+      ],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "ca22465460d5d7fd95157a7aaf1586c01125c916",
+          "date": "2026-12-13T22:20:20Z",
+          "subject": "Expose branch migration failure stages and persistent transfer logs"
+        }
+      ],
+      "changes": [
+        "Expose branch migration failure stages and persistent transfer logs"
+      ]
+    },
+    {
+      "source_sha": "9dffa73a6cd248f042785649a9d1a7d9be93d01b",
+      "tags": [
+        "v0.1.75-package-build.8"
+      ],
+      "status": "published",
+      "github_releases": [
+        {
+          "tag": "v0.1.75-package-build.8",
+          "draft": false,
+          "published_at": "2026-12-13T23:18:03Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.75-package-build.8"
+        }
+      ],
+      "commit_count": 3,
+      "commits": [
+        {
+          "sha": "08456bef68b24306da7925fd02975b56e56eb420",
+          "date": "2026-12-13T22:56:05Z",
+          "subject": "Recover branch development receipts and local stage checkpoints"
+        },
+        {
+          "sha": "ac8d80fc519aaf0d1ded4b02537380f8a36f4fc8",
+          "date": "2026-12-13T23:01:40Z",
+          "subject": "Support concurrent BR publishing and independent design approval"
+        },
+        {
+          "sha": "9dffa73a6cd248f042785649a9d1a7d9be93d01b",
+          "date": "2026-12-13T23:12:13Z",
+          "subject": "Preserve successful BR preview versions and retry failed stage"
+        }
+      ],
+      "changes": [
+        "Recover branch development receipts and local stage checkpoints",
+        "Support concurrent BR publishing and independent design approval",
+        "Preserve successful BR preview versions and retry failed stage"
+      ]
+    }
+  ],
+  "unreleased": {
+    "commit_count": 13,
+    "commits": [
+      {
+        "sha": "323c11c3c705b79be96df1f5b01d3dd2b337fdda",
+        "date": "2026-12-13T23:37:40Z",
+        "subject": "Add Project Repository BR and Jira driven destination development"
+      },
+      {
+        "sha": "672ef54c1bce8a41516ef0625af138f3bf6c8e29",
+        "date": "2026-12-14T01:35:31Z",
+        "subject": "Guard Workspace destination Git pushes and explain HTTP 403"
+      },
+      {
+        "sha": "9164165edbf07480b4c477fe823521fdca2139d8",
+        "date": "2026-12-14T01:49:42Z",
+        "subject": "Isolate source and destination Git stores for branch transfer"
+      },
+      {
+        "sha": "1546d5e360f1fd3bfea1b51d087b3d004488f59a",
+        "date": "2026-12-14T01:49:58Z",
+        "subject": "Test isolated destination file copying without source history"
+      },
+      {
+        "sha": "be62431d165eb3fee9b8af713e66a514bcab9b14",
+        "date": "2026-12-14T01:50:20Z",
+        "subject": "Use portable Buffer input in isolated Git copy regression"
+      },
+      {
+        "sha": "42dccc54b422e32e52a0a63b74fd58d3e943f8e4",
+        "date": "2026-12-14T06:17:42Z",
+        "subject": "Remove unreferenced private extension host functions"
+      },
+      {
+        "sha": "1307f95df0e3863f556156344419ddbf99e38ba6",
+        "date": "2026-12-14T06:28:17Z",
+        "subject": "Strengthen ATGV verification harness and catalog validation"
+      },
+      {
+        "sha": "e59995994f732f69b62e9fba4df1d2562a674c54",
+        "date": "2026-12-14T06:50:07Z",
+        "subject": "Recover invalid generated RED tests with bounded harness repair"
+      },
+      {
+        "sha": "8c4b2c982e93bb670124878dd378d32444bda38d",
+        "date": "2026-12-14T16:08:47Z",
+        "subject": "release: advance scheduled version 2026-12-15 [skip ci]"
+      },
+      {
+        "sha": "73ff707d51352d80d545e40affb2ad270314706a",
+        "date": "2026-12-14T21:30:47Z",
+        "subject": "Plan centralized ATGV governance and teacher-student AI programme through 2027-02-15"
+      },
+      {
+        "sha": "ac3d313dc678fb8aafddbaf46c4ed9f200cff0d3",
+        "date": "2026-12-15T16:08:03Z",
+        "subject": "release: advance scheduled version 2026-12-16 [skip ci]"
+      },
+      {
+        "sha": "02d5b63466aa5723788687f5f1451bd103ffa1ae",
+        "date": "2026-12-15T21:43:49Z",
+        "subject": "fix(confluence): store ATGV records as readable JSON instead of Base64"
+      },
+      {
+        "sha": "d416667f4fe3ae7331a8f7951e0430855e6218a4",
+        "date": "2026-12-15T21:55:40Z",
+        "subject": "fix(confluence): require plain JSON at runtime and isolate legacy migration"
+      }
+    ],
+    "changes": [
+      "Add Project Repository BR and Jira driven destination development",
+      "Guard Workspace destination Git pushes and explain HTTP 403",
+      "Isolate source and destination Git stores for branch transfer",
+      "Test isolated destination file copying without source history",
+      "Use portable Buffer input in isolated Git copy regression",
+      "Remove unreferenced private extension host functions",
+      "Strengthen ATGV verification harness and catalog validation",
+      "Recover invalid generated RED tests with bounded harness repair",
+      "release: advance scheduled version 2026-12-15 [skip ci]",
+      "Plan centralized ATGV governance and teacher-student AI programme through 2027-02-15",
+      "release: advance scheduled version 2026-12-16 [skip ci]",
+      "fix(confluence): store ATGV records as readable JSON instead of Base64",
+      "fix(confluence): require plain JSON at runtime and isolate legacy migration"
+    ]
+  },
+  "draft_releases": [
+    {
+      "tag": "v0.1.73-package-build.2",
+      "target": "6057e86d70c3ef2692911c5e403bb282c0d9f521"
+    },
+    {
+      "tag": "v0.1.72-package-build.7",
+      "target": "f5439bdb9355368ef6c1dfe08937232aaa8dd5cf"
+    },
+    {
+      "tag": "v0.1.72-package-build.16",
+      "target": "0b21e289929c25e56c28d839fe6a24edef411f03"
+    },
+    {
+      "tag": "v0.1.70-package-build.20261246",
+      "target": "54ba514b0e900f24b6e711f9a00a764bd9470f62"
+    },
+    {
+      "tag": "v0.1.70-package-build.20261237",
+      "target": "ec309b791bf9f30c434c210c605998bb89d2f484"
+    },
+    {
+      "tag": "v0.1.69-build.21",
+      "target": "d89a5f2f82fe9b6d8f77d7fc3f789de37c454772"
+    },
+    {
+      "tag": "v0.1.69-build.3",
+      "target": "1ec765ac4edf79e299c75d52785b5315d7bd3cac"
+    },
+    {
+      "tag": "v0.1.68-build.35",
+      "target": "5fb59fa4195a48ce694bb92ee68eb21a014cacdc"
+    },
+    {
+      "tag": "v0.1.68-build.17",
+      "target": "5c729fa2755c61cd2686ef3511accb27ccc4df4d"
+    },
+    {
+      "tag": "v0.1.67-build.11",
+      "target": "70cfdc30a315e3959fbc3b841edd1a9a76e0e067"
+    }
+  ]
+}
