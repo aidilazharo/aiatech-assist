@@ -5,9 +5,15 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2206**. Release groups: **816**.
+Tracked source commits: **2206**. Release groups: **817**.
 
 ## Unreleased
+
+No additional source commits.
+
+## v0.1.77-package-build.8
+
+Status: **published** · 0 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/9294fac058d82902f2ff77e0525d3d730a22f647)
 
 No additional source commits.
 

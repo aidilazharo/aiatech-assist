@@ -37025,6 +37025,27 @@
           "fix(ba): persist incomplete Epic reviews and pause independent BR drafts"
         ]
       }
+    },
+    {
+      "source_sha": "9294fac058d82902f2ff77e0525d3d730a22f647",
+      "tags": [
+        "v0.1.77-package-build.8"
+      ],
+      "status": "published",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.77-package-build.8",
+          "draft": false,
+          "prerelease": false,
+          "published_at": "2026-12-16T07:22:06Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.77-package-build.8"
+        }
+      ],
+      "commit_count": 0,
+      "commits": [],
+      "changes": [],
+      "changes_by_category": {}
     }
   ],
   "unreleased": {
