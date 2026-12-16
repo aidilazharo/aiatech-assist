@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2244,
+  "total_commit_count": 2246,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -37946,6 +37946,46 @@
       "commits": [],
       "changes": [],
       "changes_by_category": {}
+    },
+    {
+      "source_sha": "8ad20a347c40cc7323fb61a70943329e4e749194",
+      "tags": [
+        "v0.1.78-package-build.12"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.78-package-build.12",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-3da4899f89c2921d3928"
+        }
+      ],
+      "commit_count": 2,
+      "commits": [
+        {
+          "sha": "43a12f30c6e443e902f2a7cc43b2f37222b5a5e1",
+          "date": "2026-12-17T05:58:21+08:00",
+          "subject": "fix(ba): simplify document review and move approval to Jira section header"
+        },
+        {
+          "sha": "8ad20a347c40cc7323fb61a70943329e4e749194",
+          "date": "2026-12-17T06:01:02+08:00",
+          "subject": "fix(ba): retain Requirement heading and visible disabled publication control"
+        }
+      ],
+      "changes": [
+        "fix(ba): simplify document review and move approval to Jira section header",
+        "fix(ba): retain Requirement heading and visible disabled publication control"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "fix(ba): simplify document review and move approval to Jira section header",
+          "fix(ba): retain Requirement heading and visible disabled publication control"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -37998,6 +38038,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.78-package-build.12",
+      "target": "8ad20a347c40cc7323fb61a70943329e4e749194"
     }
   ],
   "unresolved_releases": [],
