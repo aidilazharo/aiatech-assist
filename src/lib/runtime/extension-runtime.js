@@ -9301,20 +9301,26 @@ async function epicDraftAccess(projectId,check=()=>{}){
  const [me,permissions]=await Promise.all([requestJson(site+'/rest/api/3/myself',auth),requestJson(site+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+'&permissions=BROWSE_PROJECTS',auth)]);
  check();if(!me?.accountId||permissions?.permissions?.BROWSE_PROJECTS?.havePermission!==true)throw Error('Verified Jira account and Browse Projects permission required.');
  const service=require('../../ba-epic-drafts'),store=service.store({root:require('node:path').dirname(registry.fileFor(projectId)),projectId,site,projectKey,actor:String(me.accountId),check});
- return {service,store,site,auth};
+ return {service,store,site,auth,actor:String(me.accountId)};
 }
 async function openEpicBRDraft(projectId,{url,id,files}={}){
  const epoch=activationEpoch,check=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed during Epic review.');};
- const {service,store,site,auth}=await epicDraftAccess(projectId,check);
- const record=id?await store.read(id):files?await store.createDocuments(files):await store.create(url);
+ const {service,store,site,auth,actor}=await epicDraftAccess(projectId,check);
+ let record=id?await store.read(id):files?await store.createDocuments(files,{fullBR:true}):await store.create(url,{fullBR:true});
+ if(record.fullBR&&record.linked===true){return openIndependentBACycles(projectId,{openPageId:record.linkedPageId});}
  check();const ui=require('../../ba-independent-cycle-workspace').createBRWebview(dashboard,projectId);
  const boundCheck=()=>{check();if(ui.closed||ui.stopRequested)throw Error('Epic review paused. Your last checkpoint is retained.');};
  try{
   await ui.startGuided(record.sourceType==='documents'?'Reviewing Business Documents':'Resuming Jira Epic '+record.epicKey,service.overview(record));
-  await service.run({record,store,ui,check:boundCheck,selectFiles:()=>vscode.window.showOpenDialog({title:'Upload Business Requirements documents',canSelectMany:true,canSelectFiles:true,canSelectFolders:false}),jira:require('../../ba-new-requirement-jira').jiraAdapter({site,auth,request:requestJson,check:boundCheck}),
+  record=await service.run({record,store,ui,check:boundCheck,selectFiles:()=>vscode.window.showOpenDialog({title:'Upload Business Requirements documents',canSelectMany:true,canSelectFiles:true,canSelectFolders:false}),jira:require('../../ba-new-requirement-jira').jiraAdapter({site,auth,request:requestJson,check:boundCheck}),
    ai:async(prompt,maxChars,options={})=>{boundCheck();const {modelOffset=0,...requestOptions}=options,primary=await activeAiTarget('business-analyst'),candidates=modelOffset?await require('../../developer-model-recovery').candidates(primary,vscode):[primary];boundCheck();return aiAnswer(candidates[modelOffset%candidates.length]||primary,prompt,maxChars,{...requestOptions,json:prompt.includes('Return JSON only:'),diagnosticRole:'business-analyst',diagnostics:false});}
   });
  }finally{ui.dispose();}
+ if(record?.fullBR&&record.stage==='questions'){
+  check();const bundle=service.fullBRBundle(record);
+  if(record.sourceType==='documents')for(const item of record.items.filter(x=>record.selectedIds.includes(x.id))){await store.original(record,item);check();}
+  return openIndependentBACycles(projectId,{sourceBundle:{...bundle,actor,pageId:record.linkedPageId||'',onCreated:async pageId=>{check();record=await store.save(record,{linkedPageId:pageId});},onAttached:async pageId=>{check();if(record.linkedPageId!==pageId)throw Error('BR source link changed.');record=await store.save(record,{linked:true});}}});
+ }
 }
 // Historical order repair is label-only: no new dependencies, ownership reset,
 // Jira status changes or interactive confirmation from the current role.
@@ -9455,7 +9461,7 @@ async function runBACompletionOrder({projectId,requestId,automatic=false,publish
 const baIndependentWorkspaceRequests=new Set();
 const foregroundBAProcessing=new Set();
 const baForegroundBusy=projectId=>foregroundBAProcessing.has(projectId)||baPreparationRun?.projectId===projectId||baPublicationRun?.projectId===projectId;
-async function openIndependentBACycles(projectId,{createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,transferNoticesOnly=false,openPageId='',deleteRecord=null,visibilityRecord=null}={}){
+async function openIndependentBACycles(projectId,{createImmediately=false,openUpload=false,sourceBundle=null,overviewOnly=false,publishedRootsOnly=false,transferNoticesOnly=false,openPageId='',deleteRecord=null,visibilityRecord=null}={}){
  requireOpened();
  if(activeProject?.id!==projectId)throw Error('Project changed. Reopen Business Analyst My Work.');
  const opensSession=!overviewOnly&&!publishedRootsOnly&&!transferNoticesOnly&&!deleteRecord&&!visibilityRecord;
@@ -9507,7 +9513,7 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
   const sourceVault=new ConfluenceSourceVault({registry,projectId,config,token});
   let roleStudy,baPersona;
   return await require('../../ba-independent-cycle-workspace').openWorkspace({
-   vscode,dashboardPanel:dashboard,projectId,config,token,registry,identity,check,sourceVault,createImmediately,openUpload,overviewOnly,publishedRootsOnly,transferNoticesOnly,openPageId,deleteRecord,visibilityRecord,
+   vscode,dashboardPanel:dashboard,projectId,config,token,registry,identity,check,sourceVault,createImmediately,openUpload,sourceBundle,overviewOnly,publishedRootsOnly,transferNoticesOnly,openPageId,deleteRecord,visibilityRecord,
    onBusy:busy=>{if(busy)foregroundBAProcessing.add(projectId);else foregroundBAProcessing.delete(projectId);},
    confirmDelete:async(message,label)=>label==='Delete'?(await uiInput({prompt:message+' Type DELETE to confirm.',placeHolder:'DELETE',ignoreFocusOut:true}))==='DELETE':(await uiWarning(message,{modal:true},label))===label,
    deletePublished:async({row,journal,actor,guard})=>{
@@ -16115,9 +16121,6 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          if(!choice){cancelled=true;break;}
          if(!['documents','jira'].includes(choice.id))throw Error('Invalid requirement source.');
          if(choice.id==='documents'){
-          // Full BR creation retains the independent discovery, review, Jira plan and manual publish pipeline.
-          // Attachment-only review remains an explicit alternative, never an implicit migration.
-          if(choice.fullWorkflow===true){await openIndependentBACycles(projectId,{createImmediately:true,openUpload:true});break;}
           const files=await vscode.window.showOpenDialog({title:'Upload Business Requirements documents',canSelectMany:true,canSelectFiles:true,canSelectFolders:false});check();
           if(!files?.length){cancelled=true;break;}
           await openEpicBRDraft(projectId,{files});
