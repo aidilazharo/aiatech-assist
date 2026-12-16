@@ -12758,9 +12758,15 @@ function paintIndependentBRProgress(){
   if(!bar||!badge)continue;
   const active=detail.dataset.brProgressSection===activeKey;
   const savedState=detail.dataset.savedState||'not-started',savedPercent=Number(detail.dataset.savedPercent)||0;
-  const state=active?'in-progress':savedState;detail.dataset.status=state;badge.dataset.state=state;badge.textContent=brSectionStatus(state);
+  const key=detail.dataset.brProgressSection;
+  // A guided scoring or grilling operation starts only after host-side source selection is saved.
+  const sourceReady=session.mode==='guided'&&['complexity','grill','draft','publication'].includes(activeKey)&&key==='sources';
+  const scoreDone=session.mode==='guided'&&!session.guidedStep?.epicDraft?.fullBR&&['grill','draft','publication'].includes(activeKey)&&key==='complexity';
+  const state=active?'in-progress':sourceReady?'ready':scoreDone?'completed':savedState;
+  const value=sourceReady||scoreDone?100:savedPercent;
+  detail.dataset.status=state;badge.dataset.state=state;badge.textContent=brSectionStatus(state);
   if(active){summary.setAttribute('aria-current','step');if(Number.isFinite(progress.percent)){bar.value=progress.percent;percent.textContent=Math.round(progress.percent)+'%';}else{bar.removeAttribute('value');percent.textContent='…';}}
-  else{bar.value=savedPercent;percent.textContent=savedPercent+'%';if(detail.dataset.savedCurrent==='true')summary.setAttribute('aria-current','step');else summary.removeAttribute('aria-current');}
+  else{bar.value=value;percent.textContent=value+'%';if(!activeKey&&detail.dataset.savedCurrent==='true')summary.setAttribute('aria-current','step');else summary.removeAttribute('aria-current');}
  }
 }
 function independentBRProgressPanel(root){
