@@ -12803,6 +12803,48 @@ function atgvIndependentBRRender(message){
  $('baAutoTitle').textContent=message.workflow?String(message.title||'').replace(/\.(?:pdf|docx?|xlsx?|txt|md|rtf|odt|csv)$/i,''):'';
  const owner=$('baAutoOwnership');owner.textContent=message.workflow?'BR owner: '+(message.workflow.ownerName||'Name unavailable')+(message.workflow.writable?'':' · Read-only'):'';owner.hidden=!message.workflow;
  if(!message.workflow)el('h3',message.title,root);
+ // Traceability to New Requirement and Grilling of Requirement (16 Dec 2026).
+ // These are specification excerpts, not assertions that acceptance tests passed.
+ const brSpec={
+  sources:{refs:'FR-01–05',items:[
+   ['FR-01','Clicking New Requirement shows Upload documents and Import from Jira Epic. A session uses either one or more uploaded documents or one Jira Epic link, not both.'],
+   ['FR-02','Accept multiple Word (.docx), Excel (.xlsx), PowerPoint (.pptx), or PDF (.pdf) files. Show each filename, processing status, and checkbox. Only successfully processed files are selectable.'],
+   ['FR-03','Validate the Epic URL and display the Epic and all accessible stories and tasks in a hierarchy, with issue key, summary, and issue type.'],
+   ['FR-04','Start with nothing selected. Allow any subset of eligible items and display the selection count. Enable Start Grilling only when at least one eligible item is selected.'],
+   ['FR-05','Enforce the selected-item list in the grilling request. Use only selected content to ask about gaps, ambiguities, conflicts, and missing acceptance criteria.']
+  ],legacy:'The source document is visible here; multi-file selection and Jira hierarchy are not demonstrated by this section.'},
+  complexity:{refs:'FR-10.1–10.5',items:[
+   ['FR-10.1','Produce one document-level complexity assessment for each selected file, labelled by filename. Do not score unchecked files.'],
+   ['FR-10.2','Produce one complexity assessment for each selected story, labelled Story title [Jira key]. Do not score unchecked stories or replace individual results with a session score.'],
+   ['FR-10.3','Assess the entire Functional Specification Document independently. Also score each story or functional section separately. Do not average component scores to obtain the document score.'],
+   ['FR-10.4','Show the Complexity Index, band, red flags, evidence-confidence rating and the rationale for each dimension.'],
+   ['FR-10.5','A user can override questioning depth by providing a reason. The override leaves computed scores and open decisions unchanged.']
+  ],legacy:'This section shows a saved assessment; per-source scoring, FSD roll-ups and depth override require separate verification.'},
+  grill:{refs:'FR-05, FR-11',items:[
+   ['FR-05','Identify the filename or issue key behind each question and use the answers to produce an editable draft. Import and grilling do not modify Jira issues or original files.'],
+   ['FR-11','Review dependencies and inconsistencies between selected stories in the same session. Use only selected content. Start with material gaps; deepen the review for higher-complexity work where relevant, including integrations, handoffs, exceptions and failure paths. Explain the question, its source, why it matters, its impact if unanswered, and a recommendation with its trade-off. Provide exactly one free-text answer box per question. Verify ambiguous or contradictory answers; mark deferrals pending.']
+  ],legacy:'Question and answer controls are present. Source, impact, trade-off, verification and deferred-decision behavior require verification.'},
+  discovery:{refs:'Supports FR-11',support:true,items:[['FR-11','Start with material gaps; deepen the review for higher-complexity work where relevant, including integrations, handoffs, exceptions and failure paths.']],legacy:'The fixed 12-question Discovery stage is an existing ATGV process, not an explicit requirement of the latest specifications.'},
+  'ai-review':{refs:'FR-05, FR-11',items:[['FR-05','Identify the filename or issue key behind each question and use the answers to produce an editable draft.'],['FR-11','Verify ambiguous or contradictory answers; mark deferrals pending.']],legacy:'AI review and source mapping support these requirements; a separate AI Review stage is not explicitly mandated.'},
+  readiness:{refs:'FR-12–13',items:[
+   ['FR-12','Display a deterministic readiness score with a check-by-check breakdown. A readiness check is Met only when supported by selected sources or verified by the user without an unresolved contradiction. Open checks earn zero; exclude Not Applicable checks only after the user confirms them. Recommend finishing only when the score threshold and mandatory checks qualify. The user can finish and save at any score.'],
+   ['FR-13','Show Critical decisions when found, on finish, and at publish if still open. Allow Jira publication after acknowledgement and confirmation.']
+  ],legacy:'Discovery progress is not the required readiness score. The breakdown, severity warnings and finish-at-any-score behavior require verification.'},
+  draft:{refs:'FR-05, FR-07, FR-13',items:[['FR-05','Identify the filename or issue key behind each question and use the answers to produce an editable draft.'],['FR-07','Include a snapshot of the reviewed requirement.'],['FR-13','Include the score, warning, pending decisions, affected stories and impact in the snapshot.']],legacy:'Generated requirement cards are present; editable draft and reviewed snapshot evidence require verification.'},
+  'jira-items':{refs:'FR-06–08 boundary',support:true,items:[['FR-06','For a requirement created without a Jira source, show Publish to Jira Epic on the requirement review screen.'],['FR-08','Attach the files to the Epic itself. Do not create an Epic, change its description, or update any stories or tasks.']],legacy:'Jira work-item generation is a separate ATGV full-BR operation, not the evidence-only publication specified here.'},
+  completed:{refs:'FR-09',items:[['FR-09','On success, show a link to the Epic and record the requirement version and files published.']],legacy:'Published BR history is visible; attachment-level publication results and retry behavior require verification.'},
+  publication:{refs:'FR-06–09, FR-13',items:[['FR-06','Verify permission to add attachments before uploading.'],['FR-07','Let the user select which original documents used in grilling to attach as evidence. Selection for grilling does not automatically select a file for publishing. Do not include the grilling transcript or unselected files.'],['FR-08','Preview the destination Epic and the exact files to be uploaded, including the requirement snapshot. Upload only after explicit confirmation. Attach the files to the Epic itself. Do not create an Epic, change its description, or update any stories or tasks.'],['FR-09','On success, show a link to the Epic and record the requirement version and files published.'],['FR-13','Allow Jira publication after acknowledgement and confirmation.']],legacy:'Manual approval is present, but full-BR work-item publishing must not be confused with evidence-only Epic attachment publication.'}
+ };
+ function showBRSpec(key,detail,title,body,legacy=false){
+  const spec=brSpec[key];if(!spec)return;
+  detail.dataset.brSpecMatch=spec.support?'support':'mapped';
+  const marker=el('small',spec.refs,title,'atgv-br-spec-marker');
+  marker.title='Latest specification mapping — not an acceptance-test result';
+  const note=el('div',undefined,body,'atgv-br-spec-note');
+  el('strong',spec.support?'Related requirement / workflow boundary':'Latest requirement text (excerpts)',note);
+  for(const [id,requirement] of spec.items){const line=el('p',undefined,note);el('strong',id+' — ',line);line.append(document.createTextNode(requirement));}
+  if(legacy&&spec.legacy)el('p',spec.legacy,note,'atgv-br-spec-caveat');
+ }
  if(message.mode==='guided'){
   const step=message.guidedStep||{},panel=el('div',undefined,root,'ba-auto-artifacts'),evidence=step.workspaceEvidence||{};
   $('baAutoTitle').textContent=step.epicDraft?.sourceType==='documents'?'Business Requirements · Documents':'Business Requirements · Jira Epic';
@@ -12831,7 +12873,7 @@ function atgvIndependentBRRender(message){
    const title=el('strong',(index+1)+'. '+label,heading);title.style.minWidth='0';title.style.overflowWrap='anywhere';
    const badge=el('span',current?'Current step':index<sections.findIndex(([id])=>id===activeSection)?'Earlier step':'Upcoming',heading,'ba-auto-badge');badge.dataset.state=current?'in-progress':'not-started';
    if(current){heading.setAttribute('aria-current','step');detail.dataset.status='in-progress';}
-   bodies[key]=el('div',undefined,detail,'ba-auto-body');
+   bodies[key]=el('div',undefined,detail,'ba-auto-body');showBRSpec(key,detail,title,bodies[key]);
   }
   const body=bodies[activeSection];
   if(fullBR)for(const key of ['discovery','ai-review','jira-items','completed'])el('p','Available after the selected source evidence is saved.',bodies[key],'muted');
@@ -12987,10 +13029,13 @@ function atgvIndependentBRRender(message){
    el('span',percent+'%',summary,'atgv-independent-section-percent');
    const badge=el('span',state==='ready'?'Ready':state==='completed'?'Completed':state==='in-progress'?'In progress':state==='blocked'?'Blocked':'Not started',summary,'ba-auto-badge');badge.dataset.state=state;
    summary.title='Expand to view process details';
-   return el('div',undefined,d,'ba-auto-body');
+   const body=el('div',undefined,d,'ba-auto-body');
+   const specKey={'Business Documents':'sources','Complexity Assessment':'complexity','Grill UI':'grill','Discovery':'discovery','AI Review and Source Mapping':'ai-review','Readiness Assessment':'readiness','Generated Requirements':'draft','Jira Work Items':'jira-items','Completed requirements':'completed'}[title];
+   showBRSpec(specKey,d,name,body,true);
+   return body;
   }
   if(w.decisionRecovery){const note=el('p','Saved Business Requirements are available read-only. The generalized decision binding requires verification before any editing or Jira publication.',artifacts,'muted');note.setAttribute('role','alert');}
-  const header=el('div',undefined,artifacts,'atgv-independent-question');el('strong','Full Business Requirements workflow',header);el('p',[w.id,w.status].filter(Boolean).join(' · '),header,'muted');const overall=el('progress',undefined,header,'atgv-independent-section-progress');overall.max=100;overall.value=Math.max(0,Math.min(100,Number(w.progress)||0));overall.setAttribute('aria-label','Business Requirements progress');el('span',' '+overall.value+'%',header,'atgv-independent-section-percent');
+  const header=el('div',undefined,artifacts,'atgv-independent-question atgv-br-workflow-header');el('strong','Full Business Requirements workflow',header);el('p',[w.id,w.status].filter(Boolean).join(' · '),header,'muted');const overall=el('progress',undefined,header,'atgv-independent-section-progress');overall.max=100;overall.value=Math.max(0,Math.min(100,Number(w.progress)||0));overall.setAttribute('aria-label','Business Requirements progress');el('span',' '+overall.value+'%',header,'atgv-independent-section-percent');
   const source=section('Business Documents','',w.source?'ready':'not-started',w.source?100:0);
   if(w.source){source.closest('details').open=true;el('p',w.source,source);}
   else el('p','No business documents uploaded.',source,'muted');
@@ -13070,6 +13115,7 @@ function atgvIndependentBRRender(message){
   if(w.transferAccepted)el('p','Ownership transfer accepted · synchronizing Jira',ownership,'muted');
   action('cancel',ownership);action('accept',ownership,true);action('reject',ownership);action('restore',ownership);
   const actions=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-actions');
+  const publishSpec=el('details',undefined,artifacts,'ba-auto-artifact atgv-br-publication-spec');const publishHeading=el('summary',undefined,publishSpec);const publishTitle=el('strong','Jira Publication',publishHeading);const publishBody=el('div',undefined,publishSpec,'ba-auto-body');showBRSpec('publication',publishSpec,publishTitle,publishBody,true);
   action('journal-view',actions);action('legacy-recovery',actions);action('compare-br-revision',actions,true);
   if(w.revisionPending)el('p','Source revision: review existing BR/Jira identities before publication. Duplicate creation is blocked.',actions,'muted');
   // The final publication action is explicit and available only for the reviewed plan.
