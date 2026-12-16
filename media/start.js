@@ -7658,6 +7658,8 @@ function formatDateTime(value){
   return 'Updated: '+date.toLocaleString();
 }
 function setWorkflowStep(id,active){const node=$(id);if(node)node.classList.toggle('active',!!active);}
+const BA_SKIPPED_ANSWER='Skipped by BA — information not provided; do not infer business rules.';
+function baAnswerSkipped(value){return String(value||'').trim()===BA_SKIPPED_ANSWER;}
 function noOpenDecisions(value){return /^(?:none|no (?:open|outstanding|unresolved) (?:decisions|questions|issues)|n\/a)[.!]?$/i.test(String(value||'').trim());}
 function currentDiscoveryReadiness(){
   if(!discoveryDirty||!$('discoveryQuestions')?.children.length)return discoveryData?.readiness||{filled:0,total:12,missing:[],canReview:false,needsDecision:false};
@@ -8644,6 +8646,7 @@ function renderBAOwner(){
  const canEdit=baCanEdit('ba-discovery');
  $('discoveryImport').disabled=selectedRole!=='business-analyst'||!!baBusyTask||!(brState?.restartPending||(brState?.sourceDocuments||[]).length&&!baMappingComplete());
  for(const node of document.querySelectorAll('#discoveryQuestions textarea'))node.readOnly=!canEdit;
+ for(const node of document.querySelectorAll('#discoveryQuestions [data-discovery-skip]'))node.disabled=!canEdit;
  renderDiscoverySummary();
 }
 function baMappingComplete(){
@@ -8968,6 +8971,7 @@ function renderDiscovery(){
       const questionLabel=document.createElement('label');questionLabel.htmlFor='ba-'+key;questionLabel.textContent=(idx+1)+'. '+label;
       const state=document.createElement('span');state.className='ba-question-state';state.textContent=answer.trim()?'Answered':'Required';
       labelRow.append(questionLabel,state);
+      const skip=document.createElement('button');skip.type='button';skip.className='secondary';skip.dataset.discoverySkip=key;skip.setAttribute('aria-label','Skip question '+(idx+1));labelRow.append(skip);
       const area=document.createElement('textarea');area.id='ba-'+key;area.rows=5;area.maxLength=100000;area.placeholder='Add the evidence, context or decision for this question.';
       area.value=answer;area.readOnly=!baCanEdit('ba-discovery');
       const counter=document.createElement('small');counter.className='discovery-answer-count';
@@ -8989,7 +8993,8 @@ function renderDiscovery(){
           area.dispatchEvent(new Event('input',{bubbles:true})); // Manual Save is still required.
         });
       }
-      const updateCounter=()=>{counter.textContent=area.value.length.toLocaleString()+' / 100,000';state.textContent=area.value.trim()?'Answered':'Required';wrap.classList.toggle('complete',!!area.value.trim());if(noDecisionCheckbox)noDecisionCheckbox.checked=noOpenDecisions(area.value);};
+      let beforeSkip='';const updateCounter=()=>{const skipped=baAnswerSkipped(area.value);counter.textContent=area.value.length.toLocaleString()+' / 100,000';state.textContent=skipped?'Skipped':area.value.trim()?'Answered':'Required';skip.textContent=skipped?'Undo skip':'Skip';skip.setAttribute('aria-label',(skipped?'Undo skip for question ':'Skip question ')+(idx+1));skip.disabled=area.readOnly;wrap.classList.toggle('complete',!!area.value.trim());if(noDecisionCheckbox)noDecisionCheckbox.checked=noOpenDecisions(area.value);};
+      skip.addEventListener('click',()=>{if(area.readOnly)return;if(baAnswerSkipped(area.value))area.value=beforeSkip;else{beforeSkip=area.value;area.value=BA_SKIPPED_ANSWER;}area.dispatchEvent(new Event('input',{bubbles:true}));});
       updateCounter();area.addEventListener('input',()=>{if(!applyingAiReview)preserveReviewOnSave=false;discoveryDirty=true;$('discoverySave').disabled=!baCanEdit('ba-discovery');updateCounter();refreshDiscoveryGroupCounts();renderDiscoverySummary();$('baDiscoverySaveStatus').textContent='Unsaved changes · click Save 12 Questions to save manually';});
       wrap.append(labelRow,area,helper);if(noDecisionChoice)wrap.append(noDecisionChoice);wrap.append(counter);section.append(wrap);
     }
@@ -13021,7 +13026,23 @@ function atgvIndependentBRRender(message){
   }else{const panel=section('Grill UI','','not-started',0);el('p','No Grill questions recorded for this BR.',panel,'muted');}
   const questions=Array.isArray(w.questions)?w.questions:entries.filter(i=>i.group==='question');
   const discovery=section('Discovery','12 questions',w.reviewConfirmed?'ready':w.source?'in-progress':'not-started',w.reviewConfirmed?100:Math.round(80*questions.filter(i=>String(i.answer||'').trim()).length/12)+(w.review?10:0));
-  for(const [index,item] of questions.entries()){const row=el('div',undefined,discovery,'atgv-independent-question');el('strong',(index+1)+'. '+item.label,row);el('p',item.answer||'Not answered yet',row,'muted');}
+  const discoverySave=get('discovery-save'),discoveryContinue=get('discovery-continue'),discoveryFields=[];
+  for(const [index,item] of questions.entries()){
+   const row=el('div',undefined,discovery,'atgv-independent-question'),head=el('div',undefined,row,'atgv-independent-toolbar');el('strong',(index+1)+'. '+item.label,head);
+   if(!discoverySave){el('p',baAnswerSkipped(item.answer)?'Skipped — information not provided':item.answer||'Not answered yet',row,'muted');continue;}
+   const skip=el('button','Skip',head,'secondary');skip.type='button';skip.dataset.discoverySkip=item.key;
+   const area=el('textarea',undefined,row);area.rows=3;area.maxLength=100000;area.value=item.answer||'';area.style.width='100%';area.setAttribute('aria-label','Question '+(index+1)+': '+item.label);
+   const status=el('small','',row,'muted');let beforeSkip='';const update=()=>{const skipped=baAnswerSkipped(area.value);skip.textContent=skipped?'Undo skip':'Skip';skip.setAttribute('aria-label',(skipped?'Undo skip for question ':'Skip question ')+(index+1));status.textContent=skipped?'Skipped — information not provided':area.value.trim()?'Answered':'Unanswered';};
+   skip.addEventListener('click',()=>{if(baAnswerSkipped(area.value))area.value=beforeSkip;else{beforeSkip=area.value;area.value=BA_SKIPPED_ANSWER;}update();});area.addEventListener('input',update);update();discoveryFields.push({key:item.key,area});
+  }
+  if(discoverySave){
+   discovery.closest('details').open=true;
+   el('p','Skip any question you cannot answer. Skipped fields remain explicit evidence gaps; question 12 is not a no-open-decisions confirmation.',discovery,'muted');
+   const toolbar=el('div',undefined,discovery,'atgv-independent-toolbar'),read=()=>Object.fromEntries(discoveryFields.map(({key,area})=>[key,area.value]));
+   const submit=(label,item,pause=false)=>{const b=el('button',label,toolbar,item===discoveryContinue?'':'secondary');b.type='button';b.addEventListener('click',()=>{sendAnswer({index:item.index,answers:read(),pause});if(pause)navigate('ba-overview');});};
+   submit('Save Discovery',discoverySave);submit('Save & Pause',discoverySave,true);if(discoveryContinue)submit('Continue to AI Review',discoveryContinue);
+   atgvIndependentBRPause=()=>sendAnswer({index:discoverySave.index,answers:read(),pause:true});
+  }
   const review=section('AI Review and Source Mapping','',w.reviewConfirmed?'ready':w.review?'in-progress':'not-started',w.reviewConfirmed?100:w.review?50:0);
   if(w.review){const preview=el('pre',w.review,review);preview.style.whiteSpace='pre-wrap';preview.style.overflowWrap='anywhere';}else el('p','AI review and source mapping will appear after discovery.',review,'muted');
   const readiness=section('Readiness Assessment','',w.reviewConfirmed?'ready':w.source?'in-progress':'not-started',w.reviewConfirmed?100:0);
@@ -13066,6 +13087,7 @@ function atgvIndependentBRRender(message){
   if(atgvIndependentBRStopping)return;
   if(w.grillPending){if(w.autoGrill&&get('grill-generate'))sendAnswer(get('grill-generate').index);return;}
  if(w.writable&&w.autoMap&&get('map'))sendAnswer(get('map').index);
+  else if(discoverySave)return; // Let the BA skip or edit any question before AI preparation.
   else if(w.writable&&w.autoResolve&&autoResolve)sendAnswer(autoResolve.index);
   else if(w.writable&&!w.review&&autoReview)sendAnswer(autoReview.index);
   else if(w.writable&&!w.reviewConfirmed&&get('confirm'))sendAnswer(get('confirm').index);
