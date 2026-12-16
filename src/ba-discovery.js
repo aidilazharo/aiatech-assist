@@ -57,6 +57,9 @@ function normalize(answers = {}, options = {}) {
 // Any actual unresolved decisions are valuable BA evidence, not a reason to block AI Review.
 const NO_OPEN_DECISIONS = /^(?:none|no (?:open|outstanding|unresolved) (?:decisions|questions|issues)|n\/a)[.!]?$/i;
 function noOpenDecisions(value) { return NO_OPEN_DECISIONS.test(String(value || '').trim()); }
+function validAnswerSubmission(answers) {
+    return !!answers && typeof answers === 'object' && !Array.isArray(answers) && Object.keys(answers).length === QUESTIONS.length && QUESTIONS.every(([key]) => Object.prototype.hasOwnProperty.call(answers,key) && typeof answers[key] === 'string' && answers[key].length <= MAX_ANSWER_LENGTH);
+}
 function assess(answers) {
     const filled = QUESTIONS.filter(([k]) => answers[k]?.trim()).length;
     const unresolved = String(answers.questions || '').trim();
@@ -110,4 +113,4 @@ async function save(registry, id, answers, baseRevision) {
         return load(registry, id);
     });
 }
-module.exports = { QUESTIONS, MAX_ANSWER_LENGTH, assess, noOpenDecisions, changesForRegistration, load, save, asMarkdown };
+module.exports = { QUESTIONS, MAX_ANSWER_LENGTH, validAnswerSubmission, assess, noOpenDecisions, changesForRegistration, load, save, asMarkdown };
