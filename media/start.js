@@ -346,10 +346,17 @@ window.addEventListener('message',event=>{
 });
 let hostModalQueue=[],hostModalCurrent=null;
 document.body.appendChild($('hostDialog'));
+function updateRequirementSourceDialog(){
+ const isJira=$('hostRequirementJira').checked;
+ $('hostRequirementEpicFields').classList.toggle('hidden',!isJira);
+ $('hostRequirementEpicUrl').disabled=!isJira;
+ $('hostDialogConfirm').textContent=isJira?'Import Epic':'Choose Files';
+ $('hostDialogError').textContent='';
+}
 function hostDialogNext(){
  if(hostModalCurrent||!hostModalQueue.length)return;
  hostModalCurrent=hostModalQueue.shift();const req=hostModalCurrent;
- $('hostDialogTitle').textContent=req.dialogType==='confirm'?'Confirm action':req.dialogType==='select'?'Choose an option':req.dialogType==='radio'?'Select Repository Folder':'Enter information';
+ $('hostDialogTitle').textContent=req.dialogType==='requirement-source'?'New Requirement':req.dialogType==='confirm'?'Confirm action':req.dialogType==='select'?'Choose an option':req.dialogType==='radio'?'Select Repository Folder':'Enter information';
  $('hostDialogMessage').textContent=req.message;
  $('hostDialogViewDetails').classList.toggle('hidden',!req.hasDetails);
  $('hostDialogViewDetails').textContent=req.detailsLabel||'View Full Deletion Preview';
@@ -366,19 +373,41 @@ function hostDialogNext(){
   }
  }else {input.value=req.value||'';input.type=req.password?'password':'text';input.placeholder=req.placeholder||'';}
  $('hostDialogError').textContent='';$('hostDialogConfirm').textContent=req.confirm||'Confirm';
+ const sourceDialog=req.dialogType==='requirement-source';
+ $('hostDialogRequirementSource').classList.toggle('hidden',!sourceDialog);
+ if(sourceDialog){
+  $('hostRequirementDocuments').checked=true;$('hostRequirementJira').checked=false;
+  $('hostRequirementEpicUrl').value='';updateRequirementSourceDialog();
+ }
  $('hostDialog').classList.remove('hidden');$('hostDialog').setAttribute('aria-hidden','false');
- (req.dialogType==='input'?input: req.dialogType==='select'?$('hostDialogSelect'):req.dialogType==='radio'?($('hostDialogRadio').querySelector('input:checked')||$('hostDialogConfirm')):$('hostDialogConfirm')).focus();
+ (sourceDialog?$('hostRequirementDocuments'):req.dialogType==='input'?input: req.dialogType==='select'?$('hostDialogSelect'):req.dialogType==='radio'?($('hostDialogRadio').querySelector('input:checked')||$('hostDialogConfirm')):$('hostDialogConfirm')).focus();
 }
 function resolveHostDialog(accepted){
  const req=hostModalCurrent;if(!req)return;
  const input=$('hostDialogInput'),select=$('hostDialogSelect');
  const radio=$('hostDialogRadio'),selected=radio.querySelector('input:checked');
  let value=req.dialogType==='confirm'?(req.confirm||'Confirm'):req.dialogType==='input'?input.value:req.dialogType==='radio'?(selected?(req.items||[])[Number(selected.value)]:undefined):select?(req.items||[])[Number(select.value)]:undefined;
+ if(req.dialogType==='requirement-source'&&accepted){
+  const jira=$('hostRequirementJira').checked;
+  const url=$('hostRequirementEpicUrl').value.trim();
+  if(jira){
+   let parsed;try{parsed=new URL(url);}catch{}
+   if(!parsed||parsed.protocol!=='https:'||parsed.username||parsed.password||!/^\/browse\/[a-z][a-z0-9_]*-[1-9][0-9]*\/?$/i.test(parsed.pathname)){
+    $('hostDialogError').textContent='Enter a complete HTTPS Jira Epic URL (not an issue key).';$('hostRequirementEpicUrl').focus();return;
+   }
+  }
+  value=jira?{id:'jira',url}:{id:'documents'};
+ }
  if(accepted&&req.dialogType==='radio'&&!value){$('hostDialogError').textContent='Select a repository folder.';return;}
  if(req.dialogType==='input'&&accepted&&req.password&&!String(value).trim()){$('hostDialogError').textContent='A value is required.';input.focus();return;}
  $('hostDialog').classList.add('hidden');$('hostDialog').setAttribute('aria-hidden','true');if(select){select.classList.add('hidden');select.replaceChildren();}radio.classList.add('hidden');radio.replaceChildren();input.value='';input.type='text';
+ $('hostDialogRequirementSource').classList.add('hidden');$('hostRequirementEpicUrl').value='';
  hostModalCurrent=null;send('hostDialogResponse',{requestId:req.requestId,accepted,value:accepted?value:undefined});hostDialogNext();
 }
+$('hostRequirementDocuments').addEventListener('change',updateRequirementSourceDialog);
+$('hostRequirementJira').addEventListener('change',()=>{updateRequirementSourceDialog();$('hostRequirementEpicUrl').focus();});
+$('hostRequirementEpicUrl').addEventListener('input',()=>{$('hostDialogError').textContent='';});
+$('hostRequirementEpicUrl').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();resolveHostDialog(true);}});
 $('hostDialogCancel').addEventListener('click',()=>resolveHostDialog(false));
 $('hostDialogConfirm').addEventListener('click',()=>resolveHostDialog(true));
 $('hostDialogViewDetails').addEventListener('click',e=>{e.preventDefault();if(hostModalCurrent?.hasDetails)send('hostDialogViewDetails',{requestId:hostModalCurrent.requestId});});

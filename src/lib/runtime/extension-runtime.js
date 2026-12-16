@@ -667,7 +667,7 @@ async function askHostDialog(type,message,opts={}){
  const requestId=crypto.randomUUID();
  return new Promise(resolve=>{
   const timer=setTimeout(()=>{const old=pendingHostDialogs.get(requestId);if(old){pendingHostDialogs.delete(requestId);resolve(undefined);}},opts.details?600000:120000);timer.unref?.();
-  pendingHostDialogs.set(requestId,{resolve,timer,details:opts.details||'',projectId:activeProject?.id||null});
+  pendingHostDialogs.set(requestId,{resolve,timer,dialogType:type,details:opts.details||'',projectId:activeProject?.id||null});
   Promise.resolve(dashboard.webview.postMessage({type:'hostDialogRequest',requestId,dialogType:type,message:String(message||'').slice(0,10000),confirm:opts.confirm||'Confirm',value:opts.value||'',password:!!opts.password,placeholder:opts.placeholder||'',items:opts.items||[],hasDetails:!!opts.details,detailsLabel:opts.detailsLabel||'View Full Deletion Preview'})).then(ok=>{if(!ok){clearTimeout(timer);pendingHostDialogs.delete(requestId);resolve(undefined);}}).catch(()=>{clearTimeout(timer);pendingHostDialogs.delete(requestId);resolve(undefined);});
  });
 }
@@ -13394,7 +13394,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         await vscode.window.showTextDocument(document,{preview:false,viewColumn:vscode.ViewColumn.Beside});
         break;
       }
-      case 'hostDialogResponse':{const item=pendingHostDialogs.get(msg.requestId);if(item){pendingHostDialogs.delete(msg.requestId);clearTimeout(item.timer);item.resolve(msg.accepted?msg.value:undefined);}break;}
+      case 'hostDialogResponse':{const item=pendingHostDialogs.get(msg.requestId);if(item){pendingHostDialogs.delete(msg.requestId);clearTimeout(item.timer);const sameProject=item.dialogType!=='requirement-source'||item.projectId===(activeProject?.id||null);item.resolve(msg.accepted===true&&sameProject?msg.value:undefined);}break;}
       case 'aiSendConsentResponse':{const item=pendingAiConsents.get(msg.requestId);if(item){pendingAiConsents.delete(msg.requestId);clearTimeout(item.timer);item.resolve(msg.accepted===true);}break;}
       case 'openWorkspaceFolder':{const picked=await vscode.window.showOpenDialog({canSelectFiles:false,canSelectFolders:true,canSelectMany:false,openLabel:'Open Folder in VS Code'});if(picked?.[0])await vscode.commands.executeCommand('vscode.openFolder',picked[0],false);break;}
       case 'guideTokenLink':{const urls={jira:'https://id.atlassian.com/manage-profile/security/api-tokens',confluence:'https://id.atlassian.com/manage-profile/security/api-tokens',github:'https://github.com/settings/personal-access-tokens'};const url=urls[String(msg.provider||'')];if(!url)throw Error('Unsupported token documentation link.');await vscode.env.openExternal(vscode.Uri.parse(url));break;}
@@ -16086,6 +16086,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          const check=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed during requirement review.');};
          const project=await registry.read(projectId);
          await require('../../ba-new-requirement-ui').openNewRequirement({vscode,root:require('node:path').dirname(registry.fileFor(projectId)),check,
+          chooseSource:()=>askHostDialog('requirement-source','Choose one source for this requirement.'),
           getJira:async()=>{check();const latest=await registry.read(projectId),config=effectiveConfig(latest),token=await getAtlassianToken(latest);check();return require('../../ba-new-requirement-jira').jiraAdapter({site:baseAtlassian(config),auth:{token,basicEmail:String(config.get('jira.email')||'').trim()},request:requestJson,check});},
           ai:async(prompt,maxChars)=>{check();const target=await activeAiTarget('business-analyst');check();return aiAnswer(target,prompt,maxChars,{diagnosticRole:'business-analyst',diagnostics:false});}
          });

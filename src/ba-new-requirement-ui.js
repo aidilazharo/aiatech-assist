@@ -12,11 +12,18 @@ async function safeDir(root,...parts){
  }
  return dir;
 }
-async function openNewRequirement({vscode,root,ai,getJira,check=()=>{}}){
+async function openNewRequirement({vscode,root,ai,getJira,chooseSource,check=()=>{}}){
  const w=vscode.window, pick=(items,options={})=>w.showQuickPick(items,{ignoreFocusOut:true,...options});
- const choose=await pick([{label:'Upload documents',id:'documents'},{label:'Import from Jira Epic',id:'jira'}],{title:'New Requirement'});
- if(!choose)return;
+ if(typeof chooseSource!=='function')throw Error('Open New Requirement from the ATGV dashboard.');
+ const choose=await chooseSource();check();
+ if(choose===undefined)return;
+ if(!choose||!['documents','jira'].includes(choose.id))throw Error('Invalid requirement source.');
  const sourceType=choose.id,items=[];let selectedIds=[];
+ const selectFiles=()=>w.showOpenDialog({canSelectMany:true,canSelectFiles:true,canSelectFolders:false});
+ const initialFiles=sourceType==='documents'?await selectFiles():null;check();
+ if(sourceType==='documents'&&!initialFiles?.length)return;
+ const epicUrl=sourceType==='jira'?String(choose.url||'').trim():'';
+ if(sourceType==='jira'&&(!epicUrl||epicUrl.length>2048))throw Error('Enter a valid Jira Epic URL.');
  const dir=await safeDir(root,'artifacts','new-requirements',crypto.randomUUID());
  const write=async(name,bytes)=>{check();const file=path.join(dir,name);await fs.writeFile(file,bytes,{flag:'wx',mode:0o600});return file;};
  const persist=async(name,value)=>{check();const file=path.join(dir,name),temp=file+'.'+crypto.randomUUID()+'.tmp';try{await fs.writeFile(temp,JSON.stringify(value,null,2)+'\n',{flag:'wx',mode:0o600});await fs.rename(temp,file);}finally{await fs.rm(temp,{force:true});}};
@@ -33,7 +40,14 @@ async function openNewRequirement({vscode,root,ai,getJira,check=()=>{}}){
    row.bytes=bytes;row.text=result.text;row.status='ready';row.artifact=path.basename(copied);
   }catch(error){row.status='failed';row.error=String(error.message||error);}
  }
+ async function addFiles(files){
+  for(const uri of files||[]){check();if(uri.scheme!=='file'||items.some(x=>x.file===uri.fsPath))continue;
+   const row={id:crypto.randomUUID(),name:path.basename(uri.fsPath),reference:path.basename(uri.fsPath),sourceType,status:'processing',file:uri.fsPath};items.push(row);
+   await w.withProgress({location:vscode.ProgressLocation.Notification,title:'Processing '+row.name},()=>process(row));
+  }
+ }
  if(sourceType==='documents'){
+  await addFiles(initialFiles);
   while(true){
    check();
    const action=await pick([
@@ -44,12 +58,7 @@ async function openNewRequirement({vscode,root,ai,getJira,check=()=>{}}){
    ],{title:'New Requirement · Documents'});
    if(!action)return;
    if(action.id==='upload'){
-    const files=await w.showOpenDialog({canSelectMany:true,canSelectFiles:true,canSelectFolders:false});
-    if(!files)continue;
-    for(const uri of files){if(uri.scheme!=='file'||items.some(x=>x.file===uri.fsPath))continue;
-     const row={id:crypto.randomUUID(),name:path.basename(uri.fsPath),reference:path.basename(uri.fsPath),sourceType,status:'processing',file:uri.fsPath};items.push(row);
-     await w.withProgress({location:vscode.ProgressLocation.Notification,title:'Processing '+row.name},()=>process(row));
-    }
+    const files=await selectFiles();if(!files)continue;await addFiles(files);
    }else if(action.id==='retry')await process(action.row);
    else if(action.id==='remove'){items.splice(items.indexOf(action.row),1);selectedIds=selectedIds.filter(id=>id!==action.row.id);}
    else if(action.id==='select'){
@@ -59,7 +68,7 @@ async function openNewRequirement({vscode,root,ai,getJira,check=()=>{}}){
   }
  }else{
   jira=await getJira();
-  const value=await w.showInputBox({title:'Import from Jira Epic',prompt:'Enter the existing Jira Epic URL',ignoreFocusOut:true});if(!value)return;
+  const value=epicUrl; // Host Jira adapter validates configured site and Epic issue type.
   while(true){
    const result=await w.withProgress({location:vscode.ProgressLocation.Notification,title:'Loading Jira Epic'},()=>jira.importEpic(value));
    if(!result.incomplete){items.push(...result.items);break;}
