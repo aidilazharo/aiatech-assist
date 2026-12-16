@@ -5,11 +5,23 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2195**. Release groups: **811**.
+Tracked source commits: **2197**. Release groups: **812**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.77-package-build.3
+
+Status: **draft** · 2 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/aa3aac1fc156ad89a7f84609f7c6494a948c54d4)
+
+### Fixes
+
+- fix(ba): open Business Requirements workspace after verified document upload
+
+### Features
+
+- feat(ba): embed persistent source-guided Grill UI in BR workspace
 
 ## v0.1.77-package-build.2
 

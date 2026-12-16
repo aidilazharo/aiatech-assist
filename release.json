@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2195,
+  "total_commit_count": 2197,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -36816,6 +36816,48 @@
           "feat(ba): keep guided review, draft and Jira evidence interactions in ATGV modals"
         ]
       }
+    },
+    {
+      "source_sha": "aa3aac1fc156ad89a7f84609f7c6494a948c54d4",
+      "tags": [
+        "v0.1.77-package-build.3"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.77-package-build.3",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-2b78c06abbef79c6d10c"
+        }
+      ],
+      "commit_count": 2,
+      "commits": [
+        {
+          "sha": "dcc15e8c0a38685bb4250d445ef34f34eb343aec",
+          "date": "2026-12-16T12:50:29+08:00",
+          "subject": "fix(ba): open Business Requirements workspace after verified document upload"
+        },
+        {
+          "sha": "aa3aac1fc156ad89a7f84609f7c6494a948c54d4",
+          "date": "2026-12-16T12:58:34+08:00",
+          "subject": "feat(ba): embed persistent source-guided Grill UI in BR workspace"
+        }
+      ],
+      "changes": [
+        "fix(ba): open Business Requirements workspace after verified document upload",
+        "feat(ba): embed persistent source-guided Grill UI in BR workspace"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "fix(ba): open Business Requirements workspace after verified document upload"
+        ],
+        "Features": [
+          "feat(ba): embed persistent source-guided Grill UI in BR workspace"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -36864,6 +36906,10 @@
     {
       "tag": "v0.1.73-package-build.2",
       "target": "6057e86d70c3ef2692911c5e403bb282c0d9f521"
+    },
+    {
+      "tag": "v0.1.77-package-build.3",
+      "target": "aa3aac1fc156ad89a7f84609f7c6494a948c54d4"
     }
   ],
   "unresolved_releases": [],
