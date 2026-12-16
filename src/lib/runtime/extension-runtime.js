@@ -16115,6 +16115,9 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          if(!choice){cancelled=true;break;}
          if(!['documents','jira'].includes(choice.id))throw Error('Invalid requirement source.');
          if(choice.id==='documents'){
+          // Full BR creation retains the independent discovery, review, Jira plan and manual publish pipeline.
+          // Attachment-only review remains an explicit alternative, never an implicit migration.
+          if(choice.fullWorkflow===true){await openIndependentBACycles(projectId,{createImmediately:true,openUpload:true});break;}
           const files=await vscode.window.showOpenDialog({title:'Upload Business Requirements documents',canSelectMany:true,canSelectFiles:true,canSelectFolders:false});check();
           if(!files?.length){cancelled=true;break;}
           await openEpicBRDraft(projectId,{files});
