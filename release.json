@@ -36864,15 +36864,15 @@
       "tags": [
         "v0.1.77-package-build.4"
       ],
-      "status": "draft",
+      "status": "published",
       "platform_publications": [],
       "github_releases": [
         {
           "tag": "v0.1.77-package-build.4",
-          "draft": true,
+          "draft": false,
           "prerelease": false,
-          "published_at": null,
-          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-b0dbcdbf32ef7db88fcd"
+          "published_at": "2026-12-16T05:37:11Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.77-package-build.4"
         }
       ],
       "commit_count": 2,
@@ -36946,10 +36946,6 @@
     {
       "tag": "v0.1.73-package-build.2",
       "target": "6057e86d70c3ef2692911c5e403bb282c0d9f521"
-    },
-    {
-      "tag": "v0.1.77-package-build.4",
-      "target": "e483f87957bfb930a7e300267c84de4ee56e50a4"
     }
   ],
   "unresolved_releases": [],
