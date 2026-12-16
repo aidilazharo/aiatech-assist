@@ -5,11 +5,19 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2208**. Release groups: **820**.
+Tracked source commits: **2209**. Release groups: **821**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.77-package-build.12
+
+Status: **draft** · 1 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/03ad727676e9cc1f298cad29c84a74c4d1b25875)
+
+### Features
+
+- feat(ba): unify document and Epic grilling, FSD assessments and safe attachment recovery
 
 ## v0.1.77-package-build.11
 

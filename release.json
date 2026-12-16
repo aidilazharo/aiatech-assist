@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2208,
+  "total_commit_count": 2209,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -37128,6 +37128,39 @@
       "commits": [],
       "changes": [],
       "changes_by_category": {}
+    },
+    {
+      "source_sha": "03ad727676e9cc1f298cad29c84a74c4d1b25875",
+      "tags": [
+        "v0.1.77-package-build.12"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.77-package-build.12",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-0c5fcd0da15d7faa8367"
+        }
+      ],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "03ad727676e9cc1f298cad29c84a74c4d1b25875",
+          "date": "2026-12-16T16:56:00+08:00",
+          "subject": "feat(ba): unify document and Epic grilling, FSD assessments and safe attachment recovery"
+        }
+      ],
+      "changes": [
+        "feat(ba): unify document and Epic grilling, FSD assessments and safe attachment recovery"
+      ],
+      "changes_by_category": {
+        "Features": [
+          "feat(ba): unify document and Epic grilling, FSD assessments and safe attachment recovery"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -37176,6 +37209,10 @@
     {
       "tag": "v0.1.73-package-build.2",
       "target": "6057e86d70c3ef2692911c5e403bb282c0d9f521"
+    },
+    {
+      "tag": "v0.1.77-package-build.12",
+      "target": "03ad727676e9cc1f298cad29c84a74c4d1b25875"
     }
   ],
   "unresolved_releases": [],
