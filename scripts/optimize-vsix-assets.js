@@ -29,6 +29,7 @@ async function run(){
   const input=await fs.readFile(file,'utf8');
   if(!input.trim())continue;
   let result;
+  try {
   if(!terser||!CleanCSS){
    result=file.endsWith('.js')?offline.javascript(input):offline.css(input);
   }else if(file.endsWith('.js')){
@@ -41,6 +42,11 @@ async function run(){
    if(parsed.errors.length)throw Error('CSS minification failed: '+relative+': '+parsed.errors.join('; '));
    if(!parsed.styles)throw Error('CSS minification produced empty output: '+relative);
    result=parsed.styles+'\n';
+  }
+  } catch (error) {
+   const line=error?.line??error?.loc?.line, column=error?.col??error?.loc?.column;
+   const location=Number.isInteger(line)?':'+line+(Number.isInteger(column)?':'+(column+1):''):'';
+   throw Error('VSIX asset optimization failed: '+relative+location+' — '+String(error?.message||error),{cause:error});
   }
   const originalBytes=Buffer.byteLength(input),optimizedBytes=Buffer.byteLength(result);
   // Avoid bigger packages and keep the original if the tool made no reduction.
