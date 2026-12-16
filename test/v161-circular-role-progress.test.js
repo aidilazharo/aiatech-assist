@@ -55,5 +55,17 @@ test('BR workflow keeps an inset, single-line status and requirement traceabilit
  assert.match(shared,/#discoveryView #atgvIndependentBR\{[^}]*padding:16px!important/);
  assert.match(shared,/summary>\.ba-auto-badge\{[^}]*white-space:nowrap!important;[^}]*min-width:116px/);
  for(const token of ['data-br-spec-match="mapped"','data-br-spec-match="support"','atgv-br-spec-marker','atgv-br-spec-note'])assert.ok(shared.includes(token),token);
- for(const token of ['FR-01–05','FR-10.1–10.5','FR-12–13','FR-06–09, FR-13','Latest requirement text (excerpts)','not an acceptance-test result','showBRSpec(key,detail,title,bodies[key])','showBRSpec(specKey,d,name,body,true)'])assert.ok(client.includes(token),token);
+ for(const token of ['FR-01–05','FR-10.1–10.5','FR-12–13','FR-06–09, FR-13','Requirement text (excerpts)','not an acceptance-test result','showBRSpec(key,detail,title,bodies[key])','showBRSpec(specKey,d,name,body,true)'])assert.ok(client.includes(token),token);
+});
+
+test('requirement text and FR reference numbers are hidden by default and share a header toggle',()=>{
+ const shared=fs.readFileSync(path.join(root,'media/atgv-consistency.css'),'utf8');
+ const html=fs.readFileSync(path.join(root,'src/lib/webview/dashboard-html.js'),'utf8');
+ assert.match(html,/id="baRequirementVisibilityToggle"[^>]*aria-pressed="false"[^>]*hidden>Show Requirements/);
+ assert.match(client,/let atgvBRSpecVisible=false/);
+ assert.match(client,/if\(!sameSession\)atgvBRSpecVisible=false/);
+ assert.match(client,/atgvBRSpecVisible=!atgvBRSpecVisible;syncBRSpecToggle\(true\)/);
+ assert.match(client,/root\.dataset\.brSpecVisible=String\(atgvBRSpecVisible\)/);
+ assert.match(shared,/#atgvIndependentBR:not\(\[data-br-spec-visible="true"\]\) :is\(\.atgv-br-spec-marker,\.atgv-br-spec-note\)\{display:none!important\}/);
+ assert.doesNotMatch(client,/Latest requirement text \(excerpts\)/);
 });
