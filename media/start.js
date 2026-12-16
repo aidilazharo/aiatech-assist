@@ -12879,7 +12879,7 @@ function atgvIndependentBRRender(message){
   const marker=el('small',spec.refs,title,'atgv-br-spec-marker');
   marker.title='Requirement specification mapping — not an acceptance-test result';
   const note=el('div',undefined,body,'atgv-br-spec-note');
-  if(spec.support)el('strong','Related requirement / workflow boundary',note);
+  el('strong','Requirement',note);
   for(const [id,requirement] of spec.items){const line=el('p',undefined,note);el('strong',id+' — ',line);line.append(document.createTextNode(requirement));}
   if(legacy&&spec.legacy)el('p',spec.legacy,note,'atgv-br-spec-caveat');
  }
@@ -12925,7 +12925,7 @@ function atgvIndependentBRRender(message){
    const meter=el('progress',undefined,heading,'atgv-independent-section-progress');meter.max=100;meter.value=value;meter.setAttribute('aria-label',label+' progress');
    el('span',value+'%',heading,'atgv-independent-section-percent');
    const badge=el('span',brSectionStatus(state),heading,'ba-auto-badge');badge.dataset.state=state;
-   if(key==='publication'&&!step.epicDraft?.publicationComplete){publicationButton=el('button','Approved and Publish',heading);publicationButton.type='button';publicationButton.disabled=true;publicationButton.style.whiteSpace='nowrap';publicationButton.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();});}
+   if(key==='publication'){publicationButton=el('button','Approved and Publish',heading);publicationButton.type='button';publicationButton.disabled=true;publicationButton.style.whiteSpace='nowrap';publicationButton.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();});}
    if(current)heading.setAttribute('aria-current','step');
    bodies[key]=el('div',undefined,detail,'ba-auto-body');showBRSpec(key,detail,title,bodies[key]);
   }
@@ -13056,7 +13056,7 @@ function atgvIndependentBRRender(message){
    const preview=el('details',undefined,body);el('summary','Review exact publication snapshot',preview);el('pre',step.snapshot,preview);
    const label=el('label',undefined,body),ack=el('input',undefined,label);ack.type='checkbox';
    el('span',r.critical.length?'I acknowledge the unresolved Critical decisions and confirm this attachment.':'I confirm this reviewed snapshot and destination.',label);
-   if(publicationButton){const sync=()=>{publicationButton.disabled=!ack.checked;};ack.addEventListener('change',sync);publicationButton.addEventListener('click',()=>{if(ack.checked)sendAnswer({action:'publish',acknowledged:true,confirmationId:step.confirmationId});});sync();}
+   if(publicationButton){const sync=()=>{publicationButton.disabled=step.epicDraft?.publicationComplete===true||!ack.checked;};ack.addEventListener('change',sync);publicationButton.addEventListener('click',()=>{if(ack.checked)sendAnswer({action:'publish',acknowledged:true,confirmationId:step.confirmationId});});sync();}
   }else if(step.kind==='draft'){
    if(step.reviewEvidence){const r=step.reviewEvidence;el('p','Readiness '+r.readiness.displayed+'/100 · '+(r.readiness.warning||'No Critical decision pending'),body);for(const d of [...r.critical,...r.important])el('p',d.severity+' · '+d.reference+' · '+d.question+' · '+d.impact,body);}
    const area=el('textarea',undefined,body);area.rows=20;area.maxLength=500000;area.value=step.draft||'';area.setAttribute('aria-label','Generated Business Requirements');area.style.width='100%';
