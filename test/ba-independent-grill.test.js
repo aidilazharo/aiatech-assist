@@ -32,3 +32,12 @@ test('empty question set needs explicit completion',()=>{
  assert.equal(g.pending(q),true);
  assert.equal(g.pending(change(q,actor,'grill-complete',{sourceChecksum:checksum,answers:[]})),false);
 });
+
+test('Saved incomplete Grill blocks discovery and decision generalization until completed',()=>{
+ let s=change(blank('demo',actor),actor,'upload',{source:{checksum,name:'sample.pdf',attachment:'source-'+checksum+'.pdf'}});
+ s=change(s,actor,'grill-questions',{sourceChecksum:checksum,questions:[{key:'scope',question:'Which users?'}]});
+ assert.throws(()=>change(s,actor,'discovery',{answers:{}}),/Complete the Grill/);
+ assert.throws(()=>change(s,actor,'generalize-decisions',{answers:{}}),/Complete the Grill/);
+ s=change(s,actor,'grill-complete',{sourceChecksum:checksum,answers:['Staff only']});
+ assert.doesNotThrow(()=>change(s,actor,'discovery',{answers:g.merge({},s.grill)}));
+});

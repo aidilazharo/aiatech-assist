@@ -484,7 +484,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const publicationComplete=publisher.complete(s),completed=publisher.completedRequirements(s);
    const sourceWritable=sourceReplacementAllowed(s,actor)||writable&&!s.source;
    const revisionPending=reconciliation.requiresReconciliation(s)&&!publicationComplete;
-   const canPublish=own&&!s.archivedAt&&!s.transfer&&!publicationComplete&&!revisionPending&&!!s.jiraPlan;
+   const canPublish=own&&!grillPending&&!s.archivedAt&&!s.transfer&&!publicationComplete&&!revisionPending&&!!s.jiraPlan;
    const items=[{label:'Select BR',action:'back'},{label:'New Business Requirements',action:'new'}];
    if(s.transfer)items.push({label:'Refresh ownership',action:'refresh-transfer'});
    const deleteBlocked=overviewRemovalBlocker(s,actor);
@@ -598,6 +598,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       break;
      }
      case 'map':
+      if(grillPending)throw Error('Complete the Grill review before mapping discovery.');
       autoMapAttempts.add(row.pageId+':'+row.revision);
       row=await mapAndReview(row);break;
      case 'resume-preparation':{

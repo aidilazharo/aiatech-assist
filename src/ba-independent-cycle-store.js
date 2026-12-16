@@ -284,9 +284,11 @@ function change(s,actor,action,payload={}){
    next.mappingCheckpoint={sourceChecksum,total,parts:[...prior.parts,{sectionHash,answers:clean}]};break;
   }
   case 'discovery':
+   if(next.grill&&!next.grill.completed)throw Error('Complete the Grill review first.');
    if(!next.source)throw Error('Upload a verified source first.');
    next.answers=answersOf(payload.answers);delete next.decisionDraft;delete next.mappingCheckpoint;invalidate(next);break;
   case 'generalize-decisions':{
+   if(next.grill&&!next.grill.completed)throw Error('Complete the Grill review first.');
    if(!next.source||!assess(next.answers).needsDecision)throw Error('No outstanding discovery decisions to generalize.');
    next.answers=answersOf(payload.answers);invalidate(next);delete next.decisionDraft;
    if(assess(next.answers).needsDecision){if(payload.decisionDraft?.binding!==decisionResolution.binding(next.answers))throw Error('Generalized draft binding mismatch.');next.decisionDraft={binding:payload.decisionDraft.binding};}

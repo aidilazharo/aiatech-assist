@@ -12810,8 +12810,11 @@ function atgvIndependentBRRender(message){
    }else{
     el('p',done?'Saved clarification evidence.':total?'Answer each question. Enter Not yet decided for unresolved business decisions.':'AI identified no material clarification questions. Confirm to continue.',panel,'muted');
     const fields=[];
+    const categories=new Map((w.questions||[]).map(q=>[q.key,q.label]));
+    const count=el('p',answered+' of '+total+' questions answered',panel,'muted');count.setAttribute('aria-live','polite');
     for(const [index,q] of record.questions.entries()){
      const row=el('div',undefined,panel,'atgv-independent-question');
+     if(categories.has(q.key))el('p',categories.get(q.key),row,'muted');
      const label=el('label',(index+1)+'. '+q.question,row);const id='atgv-grill-answer-'+index;label.htmlFor=id;
      if(done||!w.writable){el('p',record.answers[index]||'Not answered yet',row);continue;}
      const input=el('textarea',undefined,row);input.id=id;input.rows=3;input.maxLength=12000;input.value=record.answers[index]||'';input.style.width='100%';fields.push(input);
@@ -12820,7 +12823,7 @@ function atgvIndependentBRRender(message){
      const toolbar=el('div',undefined,panel,'atgv-independent-toolbar');
      const save=get('grill-save'),finish=get('grill-complete');
      if(save){const b=el('button','Save answers',toolbar,'secondary');b.type='button';b.addEventListener('click',()=>sendAnswer({index:save.index,answers:fields.map(x=>x.value)}));}
-     if(finish){const b=el('button','Complete Grill & Continue',toolbar);b.type='button';const sync=()=>{b.disabled=fields.some(x=>!x.value.trim());};fields.forEach(x=>x.addEventListener('input',sync));sync();b.addEventListener('click',()=>sendAnswer({index:finish.index,answers:fields.map(x=>x.value)}));}
+     if(finish){const b=el('button','Complete Grill & Continue',toolbar);b.type='button';const sync=()=>{const n=fields.filter(x=>x.value.trim()).length;count.textContent=n+' of '+total+' questions answered';b.disabled=n!==total;};fields.forEach(x=>x.addEventListener('input',sync));sync();b.addEventListener('click',()=>sendAnswer({index:finish.index,answers:fields.map(x=>x.value)}));}
     }
    }
   }
