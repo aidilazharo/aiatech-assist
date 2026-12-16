@@ -7,6 +7,7 @@ const path=require('node:path');
 const {verifyIdentity}=require('./ba-independent-intake');
 const {QUESTIONS,MAX_ANSWER_LENGTH,assess}=require('./ba-discovery');
 const decisionResolution=require('./ba-discovery-decision-resolution');
+const grill=require('./ba-independent-grill');
 const {validateProposal}=require('./br-workflow');
 const jiraPreview=require('./ba-independent-jira-preview');
 const publicationIntent=require('./ba-independent-publication-intent');
@@ -82,6 +83,7 @@ function validate(s,projectId,id){
   typeof s.ownerId!=='string'||!s.ownerId||typeof s.createdBy!=='string'||!s.createdBy||
   typeof s.title!=='string'||s.title.length>220||!Array.isArray(s.requirements)||!Array.isArray(s.history))
   throw Error('Independent BR state is invalid or belongs to another project.');
+ if(s.grill!==undefined)grill.validate(s.grill,s.source?.checksum);
  if(s.visibility!==undefined&&!['hide','show'].includes(s.visibility))throw Error('Invalid shared BR visibility.');
  if(s.revisionOf!==undefined)require('./ba-independent-reconciliation').revisionLink(s);
  answersOf(s.answers);
@@ -251,14 +253,27 @@ function change(s,actor,action,payload={}){
    clearJiraPlan(next);next.archivedAt=now();next.archivedBy=actor;break;
   case 'upload':
    if(next.source)throw Error('This BR already has a source. Use Replace source document.');
-   next.source=payload.source;next.title=payload.source.name.slice(0,220);next.answers=answersOf();delete next.decisionDraft;delete next.mappingCheckpoint;invalidate(next);break;
+   next.source=payload.source;next.title=payload.source.name.slice(0,220);next.answers=answersOf();delete next.grill;delete next.decisionDraft;delete next.mappingCheckpoint;invalidate(next);break;
   case 'replace-source':
    if(!next.source)throw Error('Upload a source first.');
    if(next.source.checksum===payload.source.checksum)throw Error('The replacement has identical bytes; existing BR is unchanged.');
    if((next.sourceHistory||[]).length>=50)throw Error('Source history limit reached; existing history preserved.');
    next.sourceHistory=[...(next.sourceHistory||[]),{...next.source,replacedAt:now(),replacedBy:actor}];
    next.source=payload.source;next.title=payload.source.name.slice(0,220);
-   next.answers=answersOf();delete next.decisionDraft;delete next.mappingCheckpoint;invalidate(next);break;
+   next.answers=answersOf();delete next.grill;delete next.decisionDraft;delete next.mappingCheckpoint;invalidate(next);break;
+  case 'grill-questions':{
+   if(!grill.pending(next)||next.grill||payload.sourceChecksum!==next.source.checksum)throw Error('Grill questions are stale or already saved.');
+   const questions=grill.normalizeQuestions(payload.questions);
+   next.grill={sourceChecksum:next.source.checksum,questions,answers:questions.map(()=>''),completed:false};break;
+  }
+  case 'grill-save':
+  case 'grill-complete':{
+   if(!grill.pending(next)||!next.grill||payload.sourceChecksum!==next.source.checksum)throw Error('Grill review changed. Reopen the BR.');
+   const completed=action==='grill-complete';
+   next.grill={...next.grill,answers:grill.answersFor(next.grill.questions,payload.answers,completed),completed};
+   if(completed&&assess(next.answers).canReview){next.answers=answersOf(grill.merge(next.answers,next.grill));delete next.decisionDraft;delete next.mappingCheckpoint;invalidate(next);}
+   break;
+  }
   case 'mapping-checkpoint':{
    if(!next.source||next.review||next.requirements.length)throw Error('Source mapping is not editable.');
    const {sourceChecksum,sectionHash,index,total,answers}=payload;
@@ -278,6 +293,7 @@ function change(s,actor,action,payload={}){
    break;
   }
   case 'review':
+   if(next.grill&&!next.grill.completed)throw Error('Complete the Grill review first.');
    if(!next.source||!assess(next.answers).canReview)throw Error('Complete all 12 discovery answers first.');
    if(typeof payload.text!=='string'||!payload.text.trim()||payload.text.length>60000)throw Error('Invalid AI review.');
    invalidate(next);next.review={text:payload.text,at:now(),confirmed:false};break;
@@ -423,7 +439,7 @@ class CycleStore{
   await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
   const saved=await this.read(pageId);
   if(['archive-overview','archive-published-deleted'].includes(action)&&(saved.revision<=current.revision||saved.state.id!==current.state.id||saved.state.archivedBy!==actor||!saved.state.archivedAt))throw Error('Draft removal could not be verified. Refresh Business Requirements.');
-  if(['transfer','begin-transfer-acceptance','accept','reject','cancel'].includes(action)&&(saved.revision!==current.revision+1||JSON.stringify(saved.state)!==JSON.stringify(next)))throw Error('Ownership change could not be verified. Reopen the BR before retrying.');
+  if(['grill-questions','grill-save','grill-complete','transfer','begin-transfer-acceptance','accept','reject','cancel'].includes(action)&&(saved.revision!==current.revision+1||JSON.stringify(saved.state)!==JSON.stringify(next)))throw Error('Ownership change could not be verified. Reopen the BR before retrying.');
   if(action==='record-jira-preflight'&&(saved.revision<=current.revision||saved.state.publicationIntent?.fingerprint!==next.publicationIntent.fingerprint))throw Error('Saved Jira preparation could not be verified. Reopen the BR before retrying.');
   return saved;
  }

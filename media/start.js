@@ -12799,6 +12799,31 @@ function atgvIndependentBRRender(message){
   if(w.source){source.closest('details').open=true;el('p',w.source,source);}
   else el('p','No business documents uploaded.',source,'muted');
   const sourceActions=el('div',undefined,source,'atgv-independent-toolbar');action('upload',sourceActions,true);action('replace-source',sourceActions);
+  if(w.grillPending||w.grill){
+   const record=w.grill,done=record?.completed===true,total=record?.questions?.length||0;
+   const answered=(record?.answers||[]).filter(a=>String(a||'').trim()).length;
+   const panel=section('Grill UI',record?answered+'/'+total+' answered':'AI-guided review',done?'completed':'in-progress',done?100:total?Math.floor(100*answered/total):0);
+   panel.closest('details').open=!done;
+   if(!record){
+    el('p','AI identifies material questions from the uploaded document. Review them before automatic discovery and requirement generation.',panel,'muted');
+    action('grill-generate',panel,true);
+   }else{
+    el('p',done?'Saved clarification evidence.':total?'Answer each question. Enter Not yet decided for unresolved business decisions.':'AI identified no material clarification questions. Confirm to continue.',panel,'muted');
+    const fields=[];
+    for(const [index,q] of record.questions.entries()){
+     const row=el('div',undefined,panel,'atgv-independent-question');
+     const label=el('label',(index+1)+'. '+q.question,row);const id='atgv-grill-answer-'+index;label.htmlFor=id;
+     if(done||!w.writable){el('p',record.answers[index]||'Not answered yet',row);continue;}
+     const input=el('textarea',undefined,row);input.id=id;input.rows=3;input.maxLength=12000;input.value=record.answers[index]||'';input.style.width='100%';fields.push(input);
+    }
+    if(!done&&w.writable){
+     const toolbar=el('div',undefined,panel,'atgv-independent-toolbar');
+     const save=get('grill-save'),finish=get('grill-complete');
+     if(save){const b=el('button','Save answers',toolbar,'secondary');b.type='button';b.addEventListener('click',()=>sendAnswer({index:save.index,answers:fields.map(x=>x.value)}));}
+     if(finish){const b=el('button','Complete Grill & Continue',toolbar);b.type='button';const sync=()=>{b.disabled=fields.some(x=>!x.value.trim());};fields.forEach(x=>x.addEventListener('input',sync));sync();b.addEventListener('click',()=>sendAnswer({index:finish.index,answers:fields.map(x=>x.value)}));}
+    }
+   }
+  }
   const questions=Array.isArray(w.questions)?w.questions:entries.filter(i=>i.group==='question');
   const discovery=section('Discovery','12 questions',w.reviewConfirmed?'ready':w.source?'in-progress':'not-started',w.reviewConfirmed?100:Math.round(80*questions.filter(i=>String(i.answer||'').trim()).length/12)+(w.review?10:0));
   for(const [index,item] of questions.entries()){const row=el('div',undefined,discovery,'atgv-independent-question');el('strong',(index+1)+'. '+item.label,row);el('p',item.answer||'Not answered yet',row,'muted');}
@@ -12830,6 +12855,7 @@ function atgvIndependentBRRender(message){
   const autoReview=get('review');
   const autoResolve=get('resolve-decisions');
   if(atgvIndependentBRStopping)return;
+  if(w.grillPending){if(w.autoGrill&&get('grill-generate'))sendAnswer(get('grill-generate').index);return;}
  if(w.writable&&w.autoMap&&get('map'))sendAnswer(get('map').index);
   else if(w.writable&&w.autoResolve&&autoResolve)sendAnswer(autoResolve.index);
   else if(w.writable&&!w.review&&autoReview)sendAnswer(autoReview.index);
