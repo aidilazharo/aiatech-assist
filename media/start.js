@@ -12779,6 +12779,7 @@ function atgvIndependentBRRender(message){
    el('summary',a.label+' · Complexity '+a.index+'/100 · '+a.band,detail);
    const body=el('div',undefined,detail,'ba-auto-body');
    el('p','Evidence confidence: '+a.confidence+' · Weighted total '+a.weightedTotal+'/125',body);
+   el('p',[a.type,a.date,a.scorer].filter(Boolean).join(' · '),body,'muted');
    if(a.redFlags?.length)el('p','Red flags: '+a.redFlags.join(', '),body,'muted');
    if(a.riskPlan)el('p',a.riskPlan,body);
    for(const d of a.dimensions||[])el('p',d.name+' · '+d.score+'/5 (weight '+d.weight+'): '+d.rationale,body);
@@ -12801,7 +12802,7 @@ function atgvIndependentBRRender(message){
   $('baAutoTitle').textContent='Business Requirements · Jira Epic';
   if(step.message)el('p',step.message,body,'muted');
   showAssessments(step.assessments,body);
-  const marks=[...$('baAutoSteps').querySelectorAll('[data-ba-auto-stage]')],stage=['sources','loading'].includes(step.kind)?0:step.kind==='questions'?1:2;
+  const marks=[...$('baAutoSteps').querySelectorAll('[data-ba-auto-stage]')],stage=['sources','loading'].includes(step.kind)?0:['questions','governed-questions','governed-readiness'].includes(step.kind)?1:2;
   marks.forEach((mark,i)=>{mark.dataset.state=i<stage?'ready':i===stage?'manual':'draft';mark.firstElementChild.textContent=i<stage?'✓':String(i+1);});
   if(step.kind==='loading'){atgvIndependentBRDispatch=null;independentBRProgressPanel(root);renderBAIndependentResume();return;}
   atgvIndependentBRPause=()=>sendAnswer(null);
@@ -12812,13 +12813,74 @@ function atgvIndependentBRRender(message){
    const selected=()=>fields.filter(x=>x.checked&&!x.disabled).map(x=>x.value);
    primary(step.confirm||'Generate Grill Questions',()=>({action:'start',selectedIds:selected()}),()=>selected().length>0);
    atgvIndependentBRPause=()=>sendAnswer({action:'pause',selectedIds:selected()});
+  }else if(step.kind==='governed-questions'){
+   const fields=[],counter=el('p','',body,'muted');counter.setAttribute('aria-live','polite');
+   const prior=new Map((step.verification||[]).map(v=>[v.id,v]));
+   for(const [i,q] of step.questions.entries()){
+    const row=el('div',undefined,body,'atgv-independent-question');
+    el('strong',q.severity+' · '+q.reference,row);
+    if(q.severity==='Critical')el('p','Critical decision pending · '+q.impact,row,'muted');
+    const label=el('label',(i+1)+'. '+q.question,row);label.htmlFor='atgv-governed-answer-'+i;
+    for(const [name,value] of [['Why',q.why],['Impact',q.impact],['Recommendation (not confirmed)',q.recommendation],['Trade-off',q.tradeoff]])el('p',name+': '+value,row);
+    if(prior.get(q.id)?.followUp)el('p','Follow-up: '+prior.get(q.id).followUp,row);
+    const input=el('textarea',undefined,row);input.id=label.htmlFor;input.rows=3;input.maxLength=12000;input.value=step.answers?.[i]||'';input.style.width='100%';fields.push(input);
+   }
+   const answers=()=>fields.map(f=>f.value),sync=()=>{counter.textContent=answers().filter(a=>a.trim()).length+' of '+fields.length+' questions answered';};body.addEventListener('input',sync);sync();
+   primary('Verify answers',()=>({action:'verify',answers:answers()}),()=>true);
+   primary('Finish Grilling',()=>({action:'finish',answers:answers()}),()=>true);
+   const level=el('select',undefined,body);for(const v of ['shallow','standard','deep']){const opt=el('option',v,level);opt.value=v;}level.value=step.depth?.level||'standard';level.setAttribute('aria-label','Review depth');
+   const reason=el('input',undefined,body);reason.value=step.depth?.reason||'';reason.maxLength=2000;reason.placeholder='Reason for review depth override';reason.setAttribute('aria-label','Reason for review depth override');
+   primary('Save review depth',()=>({action:'depth',level:level.value,reason:reason.value,answers:answers()}),()=>!!reason.value.trim());
+   atgvIndependentBRPause=()=>sendAnswer({action:'pause',answers:answers()});
+  }else if(step.kind==='governed-readiness'){
+   const verification=new Map((step.verification||[]).map(v=>[v.id,v])),decisionFields=[];
+   for(const [i,q] of step.questions.entries()){
+    const row=el('div',undefined,body,'atgv-independent-question'),v=verification.get(q.id);
+    el('strong',q.severity+' · '+q.reference,row);el('p',q.question,row);el('p','Answer: '+(step.answers[i]||'Unanswered'),row);
+    if(v?.followUp)el('p','Follow-up: '+v.followUp,row);
+    const label=el('label',undefined,row),input=el('input',undefined,label);input.type='checkbox';input.disabled=v?.status!=='clear'||!step.answers[i]?.trim()||/^(?:not yet decided|pending|defer(?:red)?|unknown|tbd|not sure)[.! ]*$/i.test(step.answers[i].trim());input.checked=!input.disabled&&step.confirmed?.includes(q.id)===true;el('span','Confirm this decision is resolved',label);decisionFields.push({q,input});
+   }
+   const names={scope:'Outcome and scope',actorsAndRules:'Actors and rules',dependencies:'Dependencies and consistency',exceptions:'Exceptions',acceptanceCriteria:'Testable acceptance criteria'};
+   const weights={scope:20,actorsAndRules:20,dependencies:20,exceptions:15,acceptanceCriteria:25};
+   const checks=[];
+   for(const c of step.checks){
+    const row=el('div',undefined,body,'atgv-independent-question');el('strong',names[c.key]+' ('+weights[c.key]+')',row);
+    const select=el('select',undefined,row);select.setAttribute('aria-label',names[c.key]);for(const v of ['Open','Met','Not Applicable']){const opt=el('option',v,select);opt.value=v;}select.value=c.status;
+    const evidence=el('input',undefined,row);evidence.maxLength=2000;evidence.value=c.evidence||'';evidence.placeholder='Source or verified reason';evidence.setAttribute('aria-label',names[c.key]+' evidence');
+    const label=el('label',undefined,row),confirmed=el('input',undefined,label);confirmed.type='checkbox';confirmed.checked=c.confirmed===true;el('span','I verify this evidence / exclusion',label);checks.push({key:c.key,select,evidence,confirmed});
+   }
+   const score=el('p','',body);score.setAttribute('aria-live','polite');
+   const read=action=>({action,confirmed:decisionFields.filter(x=>x.input.checked&&!x.input.disabled).map(x=>x.q.id),checks:checks.map(x=>({key:x.key,status:x.select.value,evidence:x.evidence.value,confirmed:x.confirmed.checked}))});
+   const update=()=>{
+    const p=read('finish'),open=decisionFields.filter(x=>!p.confirmed.includes(x.q.id)).map(x=>x.q);let total=0,earned=0;const statuses={};
+    for(const c of p.checks){const valid=c.confirmed&&c.evidence.trim()&&!open.some(q=>q.severity!=='Minor'&&q.checks.includes(c.key));const status=valid?c.status:'Open';statuses[c.key]=status;if(status!=='Not Applicable')total+=weights[c.key];if(status==='Met')earned+=weights[c.key];}
+    const raw=total?Math.floor(100*earned/total):0,critical=open.some(q=>q.severity==='Critical'),displayed=critical?Math.min(raw,69):raw;
+    score.textContent='Readiness '+displayed+'/100 (raw '+raw+') · '+(displayed>=85&&statuses.scope==='Met'&&statuses.acceptanceCriteria==='Met'&&!critical?'Finish Grilling recommended':'Continue grilling recommended')+(critical?' · Low confidence: critical decision pending':'');
+   };body.addEventListener('input',update);body.addEventListener('change',update);update();
+   primary('Continue grilling',()=>read('continue'),()=>true);
+   primary('Finish Grilling',()=>read('finish'),()=>true);
+   atgvIndependentBRPause=()=>sendAnswer(read('pause'));
   }else if(step.kind==='questions'){
    const fields=[],counter=el('p','',body,'muted');counter.setAttribute('aria-live','polite');
    for(const [i,q] of (step.questions||[]).entries()){const row=el('div',undefined,body,'atgv-independent-question');el('p',q.reference,row,'muted');const label=el('label',(i+1)+'. '+q.question,row);const input=el('textarea',undefined,row);input.id='atgv-guided-answer-'+i;label.htmlFor=input.id;input.value=step.answers?.[i]||'';input.rows=3;input.maxLength=12000;input.style.width='100%';fields.push(input);}
    const valid=()=>{const count=fields.filter(x=>x.value.trim()).length;counter.textContent=count+' of '+fields.length+' questions answered';return count===fields.length;};
    primary(step.confirm||'Complete Grill & Continue',()=>fields.map(x=>x.value),valid);
    atgvIndependentBRPause=()=>sendAnswer({action:'pause',answers:fields.map(x=>x.value)});
+  }else if(step.kind==='epic-destination'){
+   const input=el('input',undefined,body);input.placeholder='Existing Jira Epic URL or key';input.setAttribute('aria-label','Destination Jira Epic');input.maxLength=2048;
+   primary('Validate destination Epic',()=>input.value.trim(),()=>!!input.value.trim());
+  }else if(step.kind==='epic-publish'){
+   const r=step.reviewEvidence;
+   el('strong',step.epic.key+' · '+step.epic.summary,body);
+   el('p','Readiness '+r.readiness.displayed+'/100 · '+(r.readiness.warning||'No Critical decision pending'),body);
+   for(const d of [...r.critical,...r.important])el('p',d.severity+' · '+d.reference+' · '+d.question+' · '+d.impact,body);
+   for(const f of step.manifest||[])el('p',f.name+' · '+f.size+' bytes',body);
+   const preview=el('details',undefined,body);el('summary','Review exact publication snapshot',preview);el('pre',step.snapshot,preview);
+   const label=el('label',undefined,body),ack=el('input',undefined,label);ack.type='checkbox';
+   el('span',r.critical.length?'I acknowledge the unresolved Critical decisions and confirm this attachment.':'I confirm this reviewed snapshot and destination.',label);
+   primary('Approved and Publish',()=>({action:'publish',acknowledged:ack.checked,confirmationId:step.confirmationId}),()=>ack.checked);
   }else if(step.kind==='draft'){
+   if(step.reviewEvidence){const r=step.reviewEvidence;el('p','Readiness '+r.readiness.displayed+'/100 · '+(r.readiness.warning||'No Critical decision pending'),body);for(const d of [...r.critical,...r.important])el('p',d.severity+' · '+d.reference+' · '+d.question+' · '+d.impact,body);}
    const area=el('textarea',undefined,body);area.rows=20;area.maxLength=500000;area.value=step.draft||'';area.setAttribute('aria-label','Generated Business Requirements');area.style.width='100%';
    el('p','Existing Jira Epic import is a review-only source. Saving this draft does not create or update Jira work items.',body,'muted');
    primary('Save reviewed requirement',()=>({action:'save',draft:area.value}),()=>!!area.value.trim());

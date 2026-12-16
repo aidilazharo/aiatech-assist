@@ -49,6 +49,10 @@ function safeFilename(value) {
  if (!name || name.length > 220 || /[\/\\\x00-\x1f]/.test(name) || name === '.' || name === '..') throw Error('Invalid attachment filename.');
  return name;
 }
+function createReviewSnapshotPlan({version,snapshot,epic,canAttach}){
+ // Same immutable manifest and permission gates; no original-document evidence.
+ return createEvidencePlan({sourceType:'documents',version,snapshot,reviewedIds:['reviewed-snapshot'],evidenceIds:[],documents:[],epic,canAttach});
+}
 function createEvidencePlan({sourceType, version, snapshot, reviewedIds, evidenceIds, documents, epic, canAttach}) {
  if (sourceType !== 'documents') throw Error('Evidence publishing is available only for document-based requirements.');
  if (!epic || !keyPattern.test(epic.key || '') || canAttach !== true) throw Error('Verify the Epic and Create Attachments permission first.');
@@ -99,4 +103,4 @@ async function publishEvidence({plan, confirmedId, validateDestination, upload, 
  const complete = plan.files.every(file => state.files[file.id]?.status === 'attached');
  return {complete,journal:state};
 }
-module.exports = {epicKey,selectedSources,grillingRequest,confirmEpic,createEvidencePlan,publishEvidence};
+module.exports = {epicKey,selectedSources,grillingRequest,confirmEpic,createEvidencePlan,createReviewSnapshotPlan,publishEvidence};

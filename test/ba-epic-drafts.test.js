@@ -11,14 +11,18 @@ test('Epic checkpoints persist before import and resume partial Grill answers wi
   const item={id:'TC-1',reference:'TC-1',sourceType:'jira',status:'ready',summary:'Approval',text:'Approval is required.',type:'Epic',parent:null};
   let imports=0,models=0;
   const jira={importEpic:async()=>{imports++;return {items:[item],incomplete:false};}};
-  const ai=async()=>{models++;return models===1?JSON.stringify({questions:[{sourceId:'TC-1',question:'Who approves?'},{sourceId:'TC-1',question:'When?'}]}):'## Requirements\nApproval workflow';};
+  const governed=require('../src/ba-grilling-decisions');
+  const question=(decisionKey,question)=>({decisionKey,question,sourceIds:['TC-1'],severity:'Critical',checks:['actorsAndRules'],why:'Missing rule',impact:'QA cannot verify',recommendation:'Confirm the rule',tradeoff:'Clarification takes time'});
+  const raw={questions:[question('approver','Who approves?'),question('timing','When?')]};
+  const qs=governed.questions(raw,[{id:'TC-1'}]);
+  const ai=async()=>{models++;return models===1?JSON.stringify(raw):models===2?JSON.stringify({decisions:qs.map(q=>({id:q.id,status:'clear'}))}):'## Requirements\nApproval workflow';};
   const progress=async(_title,_section,fn)=>fn({signal:new AbortController().signal,progress:{report(){}}});
   let ui={runProgress:progress,guided:async s=>s.kind==='sources'?{action:'start',selectedIds:['TC-1']}:{action:'pause',answers:['Manager','']}};
   await run({record,store:service,ui,jira,ai});service=store(args);record=await service.read(record.id);
   assert.equal(record.stage,'answers');assert.deepEqual(record.answers,['Manager','']);assert.equal((await service.list())[0].canResume,true);
-  ui={runProgress:progress,guided:async s=>{if(s.kind==='questions'){assert.deepEqual(s.answers,['Manager','']);return ['Manager','Within one day'];}if(s.kind==='draft')return {action:'save',draft:s.draft};return 'Done';}};
+  ui={runProgress:progress,guided:async s=>{if(s.kind==='governed-questions'){assert.deepEqual(s.answers,['Manager','']);return {action:'finish',answers:['Manager','Within one day']};}if(s.kind==='governed-readiness')return {action:'finish',confirmed:qs.map(q=>q.id),checks:governed.emptyChecks()};if(s.kind==='draft')return {action:'save',draft:s.draft};if(s.kind==='epic-destination')return undefined;return 'Done';}};
   await run({record,store:service,ui,jira,ai});record=await service.read(record.id);
-  assert.equal(record.stage,'complete');assert.equal(imports,1);assert.equal(models,2);assert.equal((await service.list())[0].publicationComplete,false);
+  assert.equal(record.stage,'complete');assert.equal(imports,1);assert.equal(models,3);assert.equal((await service.list())[0].publicationComplete,false);
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
 test('failed import retains a resumable record and never creates Jira issues',async()=>{
