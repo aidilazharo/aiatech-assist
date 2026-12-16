@@ -12806,7 +12806,8 @@ function atgvIndependentBRRender(message){
    panel.closest('details').open=!done;
    if(!record){
     el('p','AI identifies material questions from the uploaded document. Review them before automatic discovery and requirement generation.',panel,'muted');
-    action('grill-generate',panel,true);
+    if(w.grillError){const note=el('p',w.grillError,panel,'muted');note.setAttribute('role','alert');}
+    action('grill-generate',panel,true,w.grillError?'Retry Grill Questions':undefined);
    }else{
     el('p',done?'Saved clarification evidence.':total?'Answer each question. Enter Not yet decided for unresolved business decisions.':'AI identified no material clarification questions. Confirm to continue.',panel,'muted');
     const fields=[];
