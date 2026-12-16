@@ -14,7 +14,7 @@ function questions(raw,selected){
   if(!q||!Object.hasOwn(ranks,q.severity)||!Array.isArray(q.sourceIds)||!q.sourceIds.length||new Set(q.sourceIds).size!==q.sourceIds.length||q.sourceIds.some(id=>!ids.has(id))||!Array.isArray(q.checks)||!q.checks.length||q.checks.some(k=>!keys.includes(k)))throw Error('Invalid decision source, severity or checks.');
   const question=clean(q.question),sourceIds=q.sourceIds.slice().sort(),decisionKey=clean(q.decisionKey,120).toLowerCase(),id=hash(decisionKey);
   if(seen.has(id))throw Error('Duplicate shared decision; group affected stories in one question.');seen.add(id);
-  return {id,decisionKey,sourceIds,reference:sourceIds.join(', '),question,severity:q.severity,checks:[...new Set(q.checks)],why:clean(q.why),impact:clean(q.impact),recommendation:clean(q.recommendation),tradeoff:clean(q.tradeoff)};
+  return {id,decisionKey,sourceIds,reference:sourceIds.map(id=>selected.find(s=>s.id===id)?.reference||id).join(', '),question,severity:q.severity,checks:[...new Set(q.checks)],why:clean(q.why),impact:clean(q.impact),recommendation:clean(q.recommendation),tradeoff:clean(q.tradeoff)};
  }).sort((a,b)=>ranks[a.severity]-ranks[b.severity]);
 }
 function decisions(qs,answers,verification,confirmed=[]){
@@ -36,7 +36,7 @@ function verification(raw,qs){
  });
 }
 function summary(ds,checks){
- if(!Array.isArray(checks)||checks.length!==keys.length)throw Error('Five readiness checks required.');
+ if(!Array.isArray(checks)||checks.length!==keys.length||new Set(checks.map(c=>c?.key)).size!==keys.length)throw Error('Five readiness checks required.');
  const open=ds.filter(d=>d.status!=='Resolved'),critical=open.filter(d=>d.severity==='Critical'),important=open.filter(d=>d.severity==='Important');
  const verified=keys.map(key=>{
   const c=checks.find(x=>x.key===key);if(!c||!['Met','Open','Not Applicable'].includes(c.status))throw Error('Invalid readiness check.');

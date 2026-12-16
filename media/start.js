@@ -12799,9 +12799,10 @@ function atgvIndependentBRRender(message){
  if(!message.workflow)el('h3',message.title,root);
  if(message.mode==='guided'){
   const step=message.guidedStep||{},panel=el('div',undefined,root,'ba-auto-artifacts'),body=el('div',undefined,panel,'ba-auto-body');
-  $('baAutoTitle').textContent='Business Requirements · Jira Epic';
+  $('baAutoTitle').textContent=step.epicDraft?.sourceType==='documents'?'Business Requirements · Documents':'Business Requirements · Jira Epic';
   if(step.message)el('p',step.message,body,'muted');
   showAssessments(step.assessments,body);
+  for(const gap of step.rollupGaps||[])el('p','FSD roll-up gap: '+gap.gap+' points · '+gap.policy+' · '+gap.message,body,'muted');
   const marks=[...$('baAutoSteps').querySelectorAll('[data-ba-auto-stage]')],stage=['sources','loading'].includes(step.kind)?0:['questions','governed-questions','governed-readiness'].includes(step.kind)?1:2;
   marks.forEach((mark,i)=>{mark.dataset.state=i<stage?'ready':i===stage?'manual':'draft';mark.firstElementChild.textContent=i<stage?'✓':String(i+1);});
   if(step.kind==='loading'){atgvIndependentBRDispatch=null;independentBRProgressPanel(root);renderBAIndependentResume();return;}
@@ -12809,8 +12810,17 @@ function atgvIndependentBRRender(message){
   const bar=el('div',undefined,body,'atgv-independent-toolbar');
   const primary=(label,read,valid)=>{const b=el('button',label,bar);b.type='button';const sync=()=>{b.disabled=!valid();};body.addEventListener('input',sync);body.addEventListener('change',sync);b.addEventListener('click',()=>{if(valid())sendAnswer(read());});sync();return b;};
   if(step.kind==='sources'){
-   const fields=[];for(const item of step.items||[]){const label=el('label',undefined,body,'atgv-independent-question');const input=el('input',undefined,label);input.type='checkbox';input.value=item.id;input.disabled=item.status!=='ready';input.checked=!input.disabled&&item.selected!==false;el('span',item.label,label);if(item.type)el('small',' · '+item.type,label);fields.push(input);}
+   const fields=[],rows=[];for(const item of step.items||[]){const row=el('div',undefined,body,'atgv-independent-question'),label=el('label',undefined,row);const input=el('input',undefined,label);input.type='checkbox';input.value=item.id;input.disabled=item.status!=='ready';input.checked=!input.disabled&&item.selected===true;el('span',item.label,label);if(item.type)el('small',' · '+item.type,label);if(item.error)el('p',item.error,row,'muted');fields.push(input);rows.push({row,item});}
    const selected=()=>fields.filter(x=>x.checked&&!x.disabled).map(x=>x.value);
+   if(step.sourceType==='documents'){
+    for(const {row,item} of rows){
+     const remove=el('button','Remove',row,'secondary');remove.type='button';remove.addEventListener('click',()=>sendAnswer({action:'remove',id:item.id,selectedIds:selected()}));
+     if(item.status==='failed'){const retry=el('button','Retry',row,'secondary');retry.type='button';retry.addEventListener('click',()=>sendAnswer({action:'retry',id:item.id,selectedIds:selected()}));}
+    }
+    primary('Add documents',()=>({action:'upload',selectedIds:selected()}),()=>true);
+   }
+   if(step.sourceType==='jira')primary('Refresh Jira sources',()=>({action:'refresh',selectedIds:selected()}),()=>true);
+   const count=el('p','',body,'muted'),sync=()=>{count.textContent=selected().length+' sources selected';};body.addEventListener('change',sync);sync();
    primary(step.confirm||'Generate Grill Questions',()=>({action:'start',selectedIds:selected()}),()=>selected().length>0);
    atgvIndependentBRPause=()=>sendAnswer({action:'pause',selectedIds:selected()});
   }else if(step.kind==='governed-questions'){
@@ -12831,6 +12841,8 @@ function atgvIndependentBRRender(message){
    const level=el('select',undefined,body);for(const v of ['shallow','standard','deep']){const opt=el('option',v,level);opt.value=v;}level.value=step.depth?.level||'standard';level.setAttribute('aria-label','Review depth');
    const reason=el('input',undefined,body);reason.value=step.depth?.reason||'';reason.maxLength=2000;reason.placeholder='Reason for review depth override';reason.setAttribute('aria-label','Reason for review depth override');
    primary('Save review depth',()=>({action:'depth',level:level.value,reason:reason.value,answers:answers()}),()=>!!reason.value.trim());
+   el('p','Revising sources saves current answers and assessments in history. Resume to review the new source selection and verify decisions again.',body,'muted');
+   primary('Save and revise sources',()=>({action:'revise',answers:answers()}),()=>true);
    atgvIndependentBRPause=()=>sendAnswer({action:'pause',answers:answers()});
   }else if(step.kind==='governed-readiness'){
    const verification=new Map((step.verification||[]).map(v=>[v.id,v])),decisionFields=[];
@@ -12866,6 +12878,9 @@ function atgvIndependentBRRender(message){
    const valid=()=>{const count=fields.filter(x=>x.value.trim()).length;counter.textContent=count+' of '+fields.length+' questions answered';return count===fields.length;};
    primary(step.confirm||'Complete Grill & Continue',()=>fields.map(x=>x.value),valid);
    atgvIndependentBRPause=()=>sendAnswer({action:'pause',answers:fields.map(x=>x.value)});
+  }else if(step.kind==='epic-evidence'){
+   const fields=[];for(const item of step.items||[]){const label=el('label',undefined,body,'atgv-independent-question'),input=el('input',undefined,label);input.type='checkbox';input.value=item.id;el('span',item.label,label);fields.push(input);}
+   primary('Preview Attachments',()=>({ids:fields.filter(x=>x.checked).map(x=>x.value)}),()=>true);
   }else if(step.kind==='epic-destination'){
    const input=el('input',undefined,body);input.placeholder='Existing Jira Epic URL or key';input.setAttribute('aria-label','Destination Jira Epic');input.maxLength=2048;
    primary('Validate destination Epic',()=>input.value.trim(),()=>!!input.value.trim());
@@ -12882,7 +12897,7 @@ function atgvIndependentBRRender(message){
   }else if(step.kind==='draft'){
    if(step.reviewEvidence){const r=step.reviewEvidence;el('p','Readiness '+r.readiness.displayed+'/100 · '+(r.readiness.warning||'No Critical decision pending'),body);for(const d of [...r.critical,...r.important])el('p',d.severity+' · '+d.reference+' · '+d.question+' · '+d.impact,body);}
    const area=el('textarea',undefined,body);area.rows=20;area.maxLength=500000;area.value=step.draft||'';area.setAttribute('aria-label','Generated Business Requirements');area.style.width='100%';
-   el('p','Existing Jira Epic import is a review-only source. Saving this draft does not create or update Jira work items.',body,'muted');
+   el('p','Saving this review does not create or update Jira work items. Publication requires a separate destination and manual approval.',body,'muted');
    primary('Save reviewed requirement',()=>({action:'save',draft:area.value}),()=>!!area.value.trim());
    atgvIndependentBRPause=()=>sendAnswer({action:'pause',draft:area.value});
   }else if(step.kind==='result'){for(const line of step.lines||[])el('p',line,body);button(step.confirm||'Continue',step.confirm||'Continue',bar,true);}

@@ -3069,6 +3069,7 @@
       "verificationDateTime": null,
       "verificationGitHash": null,
       "acceptance": [
+        "2026-12-16: New Requirement document modal now selects multiple files into the shared governed BR workspace; each document copied and checkpointed separately, explicit source selection, add/remove/retry, source-bound FSD heading validation. Existing independent BRs preserved. Connected Jira identity remains required for the new document route. Verify unchecked-source isolation and document-only disconnected intake.",
         "New Epic reviews start with no sources selected. Document multi-selection, FSD structure and selected-only end-to-end isolation remain open.",
         "Unify document multi-select and selected-only source binding; detect FSD components; preserve IDs and verify no unchecked source content reaches AI.",
         "Preserve manual Approved and Publish, selected-source-only analysis, ownership, saved drafts and source integrity. Verify required acceptance scenarios in isolated headless VS Code; do not close from unit tests/source presence alone."
@@ -3093,6 +3094,7 @@
       "verificationDateTime": null,
       "verificationGitHash": null,
       "acceptance": [
+        "2026-12-16: Independently assess selected documents and selected stories; classify FSD and verify exact source heading boundaries, independently assess components. No averaging. Original rubric and acceptance verification remain open.",
         "Individual scores and full metadata display available. FSD component scoring and original rubric verification remain open.",
         "Shared 13-dimension scoring and per-source display added; complete FSD independent component scoring, original rubric evidence anchors, conservative uncertainty/confidence verification, complete labels/scorer/date and headless tests.",
         "Preserve manual Approved and Publish, selected-source-only analysis, ownership, saved drafts and source integrity. Verify required acceptance scenarios in isolated headless VS Code; do not close from unit tests/source presence alone."
@@ -3117,6 +3119,7 @@
       "verificationDateTime": null,
       "verificationGitHash": null,
       "acceptance": [
+        "2026-12-16: Deep override adds novel questions without modifying scores; verified refinements trigger reassessment with history; explicit source revision resets scores and retains prior evidence. FSD roll-up uses provisional per-component absolute gap >15; red-flag remedy selection policy and original rubric still need confirmation. Verify reassessment and acceptance.",
         "Epic review depth and reason persisted; actual depth-driven additional questioning, material-change reassessment, multi-story rollup policy and original rubric remain open.",
         "Numeric red-flag modifiers and single-component gap helper added; implement override reason, rescore on material changes and clarity refinement, determine approved multi-story FSD baseline and red-flag remedy selection.",
         "Preserve manual Approved and Publish, selected-source-only analysis, ownership, saved drafts and source integrity. Verify required acceptance scenarios in isolated headless VS Code; do not close from unit tests/source presence alone."
@@ -3141,6 +3144,7 @@
       "verificationDateTime": null,
       "verificationGitHash": null,
       "acceptance": [
+        "2026-12-16: Document and Epic paths use the same selected-only adaptive governed question flow; verify ambiguity, shared decisions, impact/trade-offs, follow-ups and depth-driven additional questions. Verify all specified fixture scenarios.",
         "Epic guided decisions now have severity, selected-source IDs, dependency/conflict prompt, shared decision key, rationale, impact, recommendation/trade-off, AI ambiguity verification and follow-up. Document integration, robust decision identity across revisions and actual fixture acceptance remain open.",
         "Implement verified cross-story dependency/conflict analysis, shared decisions, severity prioritization, source-linked impact and recommendation/trade-off, adaptive follow-ups, unchecked dependency verification.",
         "Preserve manual Approved and Publish, selected-source-only analysis, ownership, saved drafts and source integrity. Verify required acceptance scenarios in isolated headless VS Code; do not close from unit tests/source presence alone."
@@ -3165,6 +3169,7 @@
       "verificationDateTime": null,
       "verificationGitHash": null,
       "acceptance": [
+        "2026-12-16: Both paths share rich decision UI and verification; source revision preserves prior decision/check/answer evidence and requires fresh review. Verify confirmation preservation, resolved decision deduplication and source revision acceptance.",
         "Epic guided decision questions, confirmation, pending/open/resolved evidence and verification screen implemented. Document integration and change-aware decision lifecycle remain open.",
         "Add rich question metadata, one free-text answer per question, ambiguity verification, persisted Open/Pending/Resolved states, dedup and cross-story decision application; do not infer approvals.",
         "Preserve manual Approved and Publish, selected-source-only analysis, ownership, saved drafts and source integrity. Verify required acceptance scenarios in isolated headless VS Code; do not close from unit tests/source presence alone."
@@ -3189,6 +3194,7 @@
       "verificationDateTime": null,
       "verificationGitHash": null,
       "acceptance": [
+        "2026-12-16: Both paths now use the same deterministic readiness review, user-verified evidence and N/A, critical cap, finish at any score. Run required acceptance.",
         "Epic readiness screen calculates deterministic five-check readiness, confirmed evidence/N/A, unresolved contradiction and Critical cap, finish at any score. Document integration and headless acceptance remain open.",
         "Shared calculator added; integrate verified evidence and confirmed N/A status, display breakdown, independent readiness cap and mandatory checks, allow finish at every score.",
         "Preserve manual Approved and Publish, selected-source-only analysis, ownership, saved drafts and source integrity. Verify required acceptance scenarios in isolated headless VS Code; do not close from unit tests/source presence alone."
@@ -3213,6 +3219,7 @@
       "verificationDateTime": null,
       "verificationGitHash": null,
       "acceptance": [
+        "2026-12-16: Both paths share severity display, warnings and pending-decision summary with manual acknowledgement. Verify noninterruptive minor gaps and all warning scenarios.",
         "Epic severity and grouped Critical/Important warnings at review and publish added. Document path and full warning behavior acceptance remain open.",
         "Classify Critical/Important/Minor, group decisions, display warnings at discovery/finish/publish and avoid interruptions for Minor gaps.",
         "Preserve manual Approved and Publish, selected-source-only analysis, ownership, saved drafts and source integrity. Verify required acceptance scenarios in isolated headless VS Code; do not close from unit tests/source presence alone."
@@ -3237,6 +3244,7 @@
       "verificationDateTime": null,
       "verificationGitHash": null,
       "acceptance": [
+        "2026-12-16: Both paths share early finish, draft generation, editable review and saved risk/readiness summary. Verify requirements output and acceptance.",
         "Epic finish at any score, verified decision evidence, editable draft and saved review summary implemented. Document integration and acceptance remain open.",
         "Finish at any score; generate editable draft with verified decisions and unresolved risks, include complexity and readiness breakdown; preserve pending status.",
         "Preserve manual Approved and Publish, selected-source-only analysis, ownership, saved drafts and source integrity. Verify required acceptance scenarios in isolated headless VS Code; do not close from unit tests/source presence alone."
@@ -3261,6 +3269,7 @@
       "verificationDateTime": null,
       "verificationGitHash": null,
       "acceptance": [
+        "2026-12-16: Shared snapshot-only publication with optional explicitly selected original documents, manual destination and approval. Unknown attachment outcomes reconcile using unique filename/size and downloaded SHA-256 content; unresolved ambiguity stays blocked, never blindly retries. Verify exact Jira content/permissions and journal recovery via fixtures.",
         "Epic reviewed snapshot attachment-only path with manual destination, permission, acknowledgement and exact manifest confirmation; persistent journal refuses unknown outcomes. Document attachment integration and verified reconciliation for uncertain writes remain open.",
         "Reuse existing attachment primitives; validate user-confirmed destination Epic and permissions; acknowledgment and manual approval; immutable snapshot and durable journal; never modify child fields or create duplicate issues.",
         "Preserve manual Approved and Publish, selected-source-only analysis, ownership, saved drafts and source integrity. Verify required acceptance scenarios in isolated headless VS Code; do not close from unit tests/source presence alone."
@@ -3285,6 +3294,7 @@
       "verificationDateTime": null,
       "verificationGitHash": null,
       "acceptance": [
+        "2026-12-16: Both paths save governed checkpoints and source revisions in owner-scoped project artifacts. Cross-device private synchronization and disconnected document identity support remain open. Run all 15 AC groups, headless VS Code and VSIX verification.",
         "Epic checkpoints retain decision evidence, depth, verification, readiness, reviewed snapshot and publication journal. Document expanded evidence and cross-device recovery remain open.",
         "Persist expanded review data and source revisions, support pause/resume and recover failures in both paths; acceptance across documents and Epics, verify all 15 AC groups, headless VS Code and VSIX packaging.",
         "Preserve manual Approved and Publish, selected-source-only analysis, ownership, saved drafts and source integrity. Verify required acceptance scenarios in isolated headless VS Code; do not close from unit tests/source presence alone."

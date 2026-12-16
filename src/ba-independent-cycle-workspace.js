@@ -909,16 +909,21 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
   if(msg.value===null)return finish(undefined);
   if(mode==='guided'){
    const step=data.guidedStep,value=msg.value;
-   if(step.kind==='sources'){if(!value||!['start','pause'].includes(value.action)||!Array.isArray(value.selectedIds)||(value.action==='start'&&!value.selectedIds.length)||new Set(value.selectedIds).size!==value.selectedIds.length||value.selectedIds.some(id=>!step.items.some(x=>x.id===id&&x.status==='ready')))return;}
+   if(step.kind==='sources'){
+    const actions=step.sourceType==='documents'?['start','pause','upload','remove','retry']:['start','pause','refresh'];
+    if(!value||!actions.includes(value.action)||!Array.isArray(value.selectedIds)||(value.action==='start'&&!value.selectedIds.length)||new Set(value.selectedIds).size!==value.selectedIds.length||value.selectedIds.some(id=>!step.items.some(x=>x.id===id&&x.status==='ready')))return;
+    if(['remove','retry'].includes(value.action)&&!step.items.some(x=>x.id===value.id&&(value.action==='remove'||x.status==='failed')))return;
+   }
    else if(step.kind==='questions'){const paused=value?.action==='pause',answers=paused?value.answers:value;if(!Array.isArray(answers)||answers.length!==step.questions.length||answers.some(x=>typeof x!=='string'||(!paused&&!x.trim())||x.length>12000))return;}
    else if(step.kind==='governed-questions'){
-    if(!value||!['verify','finish','pause','depth'].includes(value.action)||!Array.isArray(value.answers)||value.answers.length!==step.questions.length||value.answers.some(x=>typeof x!=='string'||x.length>12000))return;
+    if(!value||!['verify','finish','pause','depth','revise'].includes(value.action)||!Array.isArray(value.answers)||value.answers.length!==step.questions.length||value.answers.some(x=>typeof x!=='string'||x.length>12000))return;
     if(value.action==='depth'&&(!['shallow','standard','deep'].includes(value.level)||typeof value.reason!=='string'||!value.reason.trim()||value.reason.length>2000))return;
    }
    else if(step.kind==='governed-readiness'){
     if(!value||!['continue','finish','pause'].includes(value.action)||!Array.isArray(value.confirmed)||!Array.isArray(value.checks))return;
     try{const d=require('./ba-grilling-decisions');d.summary(d.decisions(step.questions,step.answers,step.verification,value.confirmed),value.checks);}catch{return;}
    }
+   else if(step.kind==='epic-evidence'){if(!value||!Array.isArray(value.ids)||new Set(value.ids).size!==value.ids.length||value.ids.some(id=>!step.items.some(x=>x.id===id)))return;}
    else if(step.kind==='epic-destination'){if(typeof value!=='string'||!value.trim()||value.length>2048)return;}
    else if(step.kind==='epic-publish'){
     if(!value||value.action!=='publish'||value.confirmationId!==step.confirmationId||typeof value.acknowledged!=='boolean'||(step.reviewEvidence?.critical?.length&&value.acknowledged!==true))return;

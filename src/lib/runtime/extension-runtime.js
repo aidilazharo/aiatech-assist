@@ -9303,15 +9303,15 @@ async function epicDraftAccess(projectId,check=()=>{}){
  const service=require('../../ba-epic-drafts'),store=service.store({root:require('node:path').dirname(registry.fileFor(projectId)),projectId,site,projectKey,actor:String(me.accountId),check});
  return {service,store,site,auth};
 }
-async function openEpicBRDraft(projectId,{url,id}={}){
+async function openEpicBRDraft(projectId,{url,id,files}={}){
  const epoch=activationEpoch,check=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed during Epic review.');};
  const {service,store,site,auth}=await epicDraftAccess(projectId,check);
- const record=id?await store.read(id):await store.create(url);
+ const record=id?await store.read(id):files?await store.createDocuments(files):await store.create(url);
  check();const ui=require('../../ba-independent-cycle-workspace').createBRWebview(dashboard,projectId);
  const boundCheck=()=>{check();if(ui.closed||ui.stopRequested)throw Error('Epic review paused. Your last checkpoint is retained.');};
  try{
-  await ui.startGuided('Resuming Jira Epic '+record.epicKey,service.overview(record));
-  await service.run({record,store,ui,check:boundCheck,jira:require('../../ba-new-requirement-jira').jiraAdapter({site,auth,request:requestJson,check:boundCheck}),
+  await ui.startGuided(record.sourceType==='documents'?'Reviewing Business Documents':'Resuming Jira Epic '+record.epicKey,service.overview(record));
+  await service.run({record,store,ui,check:boundCheck,selectFiles:()=>vscode.window.showOpenDialog({title:'Upload Business Requirements documents',canSelectMany:true,canSelectFiles:true,canSelectFolders:false}),jira:require('../../ba-new-requirement-jira').jiraAdapter({site,auth,request:requestJson,check:boundCheck}),
    ai:async(prompt,maxChars,options={})=>{boundCheck();const {modelOffset=0,...requestOptions}=options,primary=await activeAiTarget('business-analyst'),candidates=modelOffset?await require('../../developer-model-recovery').candidates(primary,vscode):[primary];boundCheck();return aiAnswer(candidates[modelOffset%candidates.length]||primary,prompt,maxChars,{...requestOptions,json:prompt.includes('Return JSON only:'),diagnosticRole:'business-analyst',diagnostics:false});}
   });
  }finally{ui.dispose();}
@@ -16115,7 +16115,9 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          if(!choice){cancelled=true;break;}
          if(!['documents','jira'].includes(choice.id))throw Error('Invalid requirement source.');
          if(choice.id==='documents'){
-          await openIndependentBACycles(projectId,{createImmediately:true,openUpload:true});
+          const files=await vscode.window.showOpenDialog({title:'Upload Business Requirements documents',canSelectMany:true,canSelectFiles:true,canSelectFolders:false});check();
+          if(!files?.length){cancelled=true;break;}
+          await openEpicBRDraft(projectId,{files});
          }else{
           await openEpicBRDraft(projectId,{url:choice.url});
          }

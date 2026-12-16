@@ -9,7 +9,7 @@ test('New Requirement source choice is modal; import and Grill stay inline',()=>
  assert.match(html,/id="hostRequirementEpicUrl" type="url"/);
  assert.doesNotMatch(ui,/atgvInlineEpicUrl/);
  assert.match(host,/await service\.run\(\{record,store,ui/);
- assert.match(host,/await ui\.startGuided\('Resuming Jira Epic '/);
+ assert.match(host,/await ui\.startGuided\(record\.sourceType==='documents'/);
 });
 test('canceling source modal never opens a native Quick Pick or creates artifacts',async()=>{
  await openNewRequirement({vscode:{window:{showQuickPick:()=>assert.fail('native source picker'),showOpenDialog:()=>assert.fail('file picker')}},root:'unused',chooseSource:async()=>undefined});
@@ -25,15 +25,13 @@ test('dashboard document source opens the BR workspace without separate review o
  await openNewRequirement({vscode:{window:{showOpenDialog:()=>assert.fail('duplicate file picker')}},root:'unused',chooseSource:async()=>({id:'documents'}),openDocumentWorkspace:async()=>{opened++;},reviewSources:()=>assert.fail('separate source review')});
  assert.equal(opened,1);
 });
-test('dashboard upload binds to independent BR workspace and renders saved document before mapping',()=>{
+test('dashboard upload selects multiple documents and reuses the guided BR workspace',()=>{
  const host=read('src/lib/runtime/extension-runtime.js'),workspace=read('src/ba-independent-cycle-workspace.js'),ui=read('media/start.js');
- assert.match(host,/if\(choice\.id==='documents'\)\{\s*await openIndependentBACycles\(projectId,\{createImmediately:true,openUpload:true\}\)/);
- const initial=workspace.slice(workspace.indexOf(' if(createImmediately){'),workspace.indexOf(' let firstVisit=!createImmediately;'));
- assert.ok(initial.indexOf('if(!files?.length)return;')<initial.indexOf('await createBlankRecord()'));
- assert.match(initial,/await upload\(row,\{selectedFile,deferMapping:true\}\)/);
- assert.match(initial,/await workspace\(row,false,true\)/);
- assert.match(workspace,/if\(deferMapping\)return saved;/);
- assert.match(ui,/source\.closest\('details'\)\.open=true/);
+ assert.match(host,/if\(choice\.id==='documents'\)\{\s*const files=await vscode\.window\.showOpenDialog\(\{title:'Upload Business Requirements documents',canSelectMany:true/);
+ assert.match(host,/await openEpicBRDraft\(projectId,\{files\}\)/);
+ assert.match(workspace,/step\.sourceType==='documents'\?/);
+ assert.match(ui,/primary\('Add documents'/);
+ assert.match(ui,/primary\('Save and revise sources'/);
 });
 
 test('Jira source uses the same inline BR workspace without requirement dialogs',async()=>{
@@ -41,7 +39,7 @@ test('Jira source uses the same inline BR workspace without requirement dialogs'
  await openNewRequirement({vscode:{window:{}},root:'unused',chooseSource:async()=>({id:'jira',url:'https://example.atlassian.net/browse/TC-1'}),openJiraWorkspace:async choice=>{opened++;assert.equal(choice.id,'jira');},reviewSources:()=>assert.fail('separate source review'),requirementStep:()=>assert.fail('separate step')});
  assert.equal(opened,1);
  const host=read('src/lib/runtime/extension-runtime.js'),ui=read('media/start.js');
- assert.match(host,/await ui\.startGuided\('Resuming Jira Epic '/);
+ assert.match(host,/await ui\.startGuided\(record\.sourceType==='documents'/);
  assert.match(host,/await service\.run\(\{record,store,ui/);
  assert.doesNotMatch(host,/requirementStep:step=>askHostDialog\('requirement-step'/);
  assert.match(ui,/if\(message\.mode==='guided'\)/);

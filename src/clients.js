@@ -36,7 +36,8 @@ function jira404Hint(url) {
     return 'Verify the configured Jira Base URL and the REST endpoint. For project-specific requests also check Browse Projects and API-token access.';
 }
 async function requestJson(url, options = {}) {
-    const { token, basicEmail, method = 'GET', data, form, headers = {}, signal, timeoutMs = 25000 } = options;
+    const { token, basicEmail, method = 'GET', data, form, headers = {}, signal, timeoutMs = 25000, binaryLimit } = options;
+    if(binaryLimit!==undefined&&(!Number.isSafeInteger(binaryLimit)||binaryLimit<1||binaryLimit>16*1024*1024||method!=='GET'))throw Error('Invalid binary response limit.');
     if (form !== undefined && (data !== undefined || !(form instanceof FormData))) throw Error('Invalid multipart request.');
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 600000)
         throw Error('Invalid request timeout.');
@@ -59,6 +60,13 @@ async function requestJson(url, options = {}) {
         const safeDetail=token?explanation.split(String(token)).join('[REDACTED]'):explanation;
         const error=new Error(`HTTP ${response.status} from ${destination.host} ${context}: ${safeDetail}${hint ? ' ' + hint : ''}`);
         error.status=response.status;error.githubDiagnostic=destination.hostname==='api.github.com'?hint:'';throw error;
+    }
+    if(binaryLimit!==undefined){
+        if(!response.body)throw Error('Attachment content unavailable.');
+        const reader=response.body.getReader(),chunks=[];let total=0;
+        try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>binaryLimit)throw Error('Attachment exceeds verification limit.');chunks.push(Buffer.from(value));}}
+        finally{await reader.cancel().catch(()=>{});}
+        return Buffer.concat(chunks,total);
     }
     return response.status === 204 ? {} : response.json();
 }

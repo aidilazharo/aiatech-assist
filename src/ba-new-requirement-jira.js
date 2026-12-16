@@ -44,6 +44,18 @@ function jiraAdapter({site,auth,request,check=()=>{}}){
   if(!Array.isArray(result)||result.length!==1||String(result[0]?.filename)!==name||Number(result[0]?.size)!==bytes.length||!result[0]?.id)throw Error('Jira did not confirm the exact uploaded attachment.');
   return {id:String(result[0].id)};
  }
- return {importEpic,validateDestination,upload};
+ // Reconcile an ambiguous write only by exact attachment content, not filename alone.
+ async function reconcile(key,file){
+  key=keyOf(key,true);await validateDestination(key);
+  const issue=await call('/rest/api/3/issue/'+encodeURIComponent(key)+'?fields=attachment');
+  if(issue?.key!==key||!Array.isArray(issue.fields?.attachment))throw Error('Attachment inventory unavailable.');
+  const matches=issue.fields.attachment.filter(a=>a.filename===file.name&&Number(a.size)===file.bytes.length&&/^\d+$/.test(String(a.id||'')));
+  if(matches.length!==1)return null;
+  const attachment=matches[0],bytes=await call('/rest/api/3/attachment/content/'+encodeURIComponent(attachment.id)+'?redirect=false',{binaryLimit:file.bytes.length,headers:{Accept:'application/octet-stream'},timeoutMs:120000});
+  const expected=require('node:crypto').createHash('sha256').update(file.bytes).digest('hex');
+  if(!Buffer.isBuffer(bytes)||bytes.length!==file.bytes.length||require('node:crypto').createHash('sha256').update(bytes).digest('hex')!==expected)return null;
+  return {id:String(attachment.id)};
+ }
+ return {importEpic,validateDestination,upload,reconcile};
 }
 module.exports={jiraAdapter};
