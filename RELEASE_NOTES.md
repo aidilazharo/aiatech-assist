@@ -5,11 +5,20 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2199**. Release groups: **813**.
+Tracked source commits: **2201**. Release groups: **814**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.77-package-build.5
+
+Status: **draft** · 2 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/e813d9f9cc85916747070d306f8db6a9cae5df7a)
+
+### Fixes
+
+- fix(ba): normalize malformed Grill AI responses and retry validation
+- fix(ba): require manual Approved and Publish action before Jira publication
 
 ## v0.1.77-package-build.4
 

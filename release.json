@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2199,
+  "total_commit_count": 2201,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -36898,6 +36898,46 @@
           "fix(build): skip rebuilding verified VSIX for current main commit"
         ]
       }
+    },
+    {
+      "source_sha": "e813d9f9cc85916747070d306f8db6a9cae5df7a",
+      "tags": [
+        "v0.1.77-package-build.5"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.77-package-build.5",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-083ec0720b637a8eddda"
+        }
+      ],
+      "commit_count": 2,
+      "commits": [
+        {
+          "sha": "41cb80c2a17b9e78332af3e3d4219b50121769ac",
+          "date": "2026-12-16T13:38:29+08:00",
+          "subject": "fix(ba): normalize malformed Grill AI responses and retry validation"
+        },
+        {
+          "sha": "e813d9f9cc85916747070d306f8db6a9cae5df7a",
+          "date": "2026-12-16T13:42:43+08:00",
+          "subject": "fix(ba): require manual Approved and Publish action before Jira publication"
+        }
+      ],
+      "changes": [
+        "fix(ba): normalize malformed Grill AI responses and retry validation",
+        "fix(ba): require manual Approved and Publish action before Jira publication"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "fix(ba): normalize malformed Grill AI responses and retry validation",
+          "fix(ba): require manual Approved and Publish action before Jira publication"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -36946,6 +36986,10 @@
     {
       "tag": "v0.1.73-package-build.2",
       "target": "6057e86d70c3ef2692911c5e403bb282c0d9f521"
+    },
+    {
+      "tag": "v0.1.77-package-build.5",
+      "target": "e813d9f9cc85916747070d306f8db6a9cae5df7a"
     }
   ],
   "unresolved_releases": [],
