@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2234,
+  "total_commit_count": 2239,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -37643,6 +37643,63 @@
       "changes_by_category": {
         "Features": [
           "feat(ba): hide requirement traceability by default with header toggle"
+        ]
+      }
+    },
+    {
+      "source_sha": "c440c7b5bccc9caabbb2caa45039c703dafe1472",
+      "tags": [
+        "v0.1.78-package-build.1"
+      ],
+      "status": "published",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.78-package-build.1",
+          "draft": false,
+          "prerelease": false,
+          "published_at": "2026-12-16T16:09:45Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.78-package-build.1"
+        }
+      ],
+      "commit_count": 5,
+      "commits": [
+        {
+          "sha": "f6b0c7251d3b461e607e2d3d7cb9b44841c4e197",
+          "date": "2026-12-17T00:00:14+08:00",
+          "subject": "fix(ba): use eye icons for requirement visibility toggle"
+        },
+        {
+          "sha": "09633c199c1cefeecbddd36403cfd1c5b855d5a8",
+          "date": "2026-12-17T00:00:18+08:00",
+          "subject": "fix(ba): use eye icons for requirement visibility toggle"
+        },
+        {
+          "sha": "d73325efae25c7684c99c37ae7277e455db55839",
+          "date": "2026-12-17T00:00:21+08:00",
+          "subject": "fix(ba): use eye icons for requirement visibility toggle"
+        },
+        {
+          "sha": "338b69b8969b8364cf3abe222e338660a850ec66",
+          "date": "2026-12-17T00:00:24+08:00",
+          "subject": "fix(ba): use eye icons for requirement visibility toggle"
+        },
+        {
+          "sha": "c440c7b5bccc9caabbb2caa45039c703dafe1472",
+          "date": "2026-12-17T00:09:01+08:00",
+          "subject": "release: advance scheduled version 2026-12-17 [skip ci]"
+        }
+      ],
+      "changes": [
+        "fix(ba): use eye icons for requirement visibility toggle",
+        "release: advance scheduled version 2026-12-17 [skip ci]"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "fix(ba): use eye icons for requirement visibility toggle"
+        ],
+        "Build, testing and maintenance": [
+          "release: advance scheduled version 2026-12-17 [skip ci]"
         ]
       }
     }
