@@ -13,7 +13,7 @@ No additional source commits.
 
 ## v0.1.77-package-build.7
 
-Status: **draft** · 2 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/4eb17bb9cc1ca11fb9484029074c3fbd216cb12a)
+Status: **published** · 2 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/4eb17bb9cc1ca11fb9484029074c3fbd216cb12a)
 
 ### Fixes
 
