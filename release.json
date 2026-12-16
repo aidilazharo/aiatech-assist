@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2190,
+  "total_commit_count": 2195,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -36753,6 +36753,69 @@
           "release: advance scheduled version 2026-12-16 [skip ci]"
         ]
       }
+    },
+    {
+      "source_sha": "c62116f482199810f8a2fed5e05f9527d13e16a0",
+      "tags": [
+        "v0.1.77-package-build.2"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.77-package-build.2",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-f1654649393e5a51eeed"
+        }
+      ],
+      "commit_count": 5,
+      "commits": [
+        {
+          "sha": "23aa41dfaf00185e8b9b16db0cee63febffccf73",
+          "date": "2026-12-16T12:25:55+08:00",
+          "subject": "fix(startup): reopen ATGV on external VSIX activation without redundant reload"
+        },
+        {
+          "sha": "b6a76f20488aac3c7d3f3c33d763c10204c0de00",
+          "date": "2026-12-16T12:28:51+08:00",
+          "subject": "feat(ba): choose New Requirement document or Jira Epic URL in dashboard modal"
+        },
+        {
+          "sha": "89ef4386e0c2bf37fca8d3f2b683f9b1097509ce",
+          "date": "2026-12-16T12:37:35+08:00",
+          "subject": "feat(ba): move document and Jira review selection into dashboard modal"
+        },
+        {
+          "sha": "bb0e45fc6aa4a4ada857848e12323b972d6e3195",
+          "date": "2026-12-16T12:38:30+08:00",
+          "subject": "feat(ba): keep guided review, draft and Jira evidence interactions in ATGV modals"
+        },
+        {
+          "sha": "c62116f482199810f8a2fed5e05f9527d13e16a0",
+          "date": "2026-12-16T12:43:34+08:00",
+          "subject": "fix(ba): recover legacy Confluence BR and ownership JSON on access"
+        }
+      ],
+      "changes": [
+        "fix(startup): reopen ATGV on external VSIX activation without redundant reload",
+        "feat(ba): choose New Requirement document or Jira Epic URL in dashboard modal",
+        "feat(ba): move document and Jira review selection into dashboard modal",
+        "feat(ba): keep guided review, draft and Jira evidence interactions in ATGV modals",
+        "fix(ba): recover legacy Confluence BR and ownership JSON on access"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "fix(startup): reopen ATGV on external VSIX activation without redundant reload",
+          "fix(ba): recover legacy Confluence BR and ownership JSON on access"
+        ],
+        "Features": [
+          "feat(ba): choose New Requirement document or Jira Epic URL in dashboard modal",
+          "feat(ba): move document and Jira review selection into dashboard modal",
+          "feat(ba): keep guided review, draft and Jira evidence interactions in ATGV modals"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -36801,6 +36864,10 @@
     {
       "tag": "v0.1.73-package-build.2",
       "target": "6057e86d70c3ef2692911c5e403bb282c0d9f521"
+    },
+    {
+      "tag": "v0.1.77-package-build.2",
+      "target": "c62116f482199810f8a2fed5e05f9527d13e16a0"
     }
   ],
   "unresolved_releases": [],

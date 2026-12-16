@@ -5,11 +5,26 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2190**. Release groups: **810**.
+Tracked source commits: **2195**. Release groups: **811**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.77-package-build.2
+
+Status: **draft** · 5 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/c62116f482199810f8a2fed5e05f9527d13e16a0)
+
+### Fixes
+
+- fix(startup): reopen ATGV on external VSIX activation without redundant reload
+- fix(ba): recover legacy Confluence BR and ownership JSON on access
+
+### Features
+
+- feat(ba): choose New Requirement document or Jira Epic URL in dashboard modal
+- feat(ba): move document and Jira review selection into dashboard modal
+- feat(ba): keep guided review, draft and Jira evidence interactions in ATGV modals
 
 ## v0.1.77-package-build.1
 
