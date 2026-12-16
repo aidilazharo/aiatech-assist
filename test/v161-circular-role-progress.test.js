@@ -45,7 +45,15 @@ test('shared rotating arc covers actual execution without rotating numbers',()=>
 
 test('BR section progress uses all remaining space rather than native intrinsic width',()=>{
  const shared=fs.readFileSync(path.join(root,'media/atgv-consistency.css'),'utf8');
- assert.match(shared,/grid-template-columns:minmax\(0,clamp\(150px,21%,240px\)\) minmax\(0,1fr\) 42px 88px!important/);
+ assert.match(shared,/grid-template-columns:minmax\(0,clamp\(180px,26%,300px\)\) minmax\(0,1fr\) 42px 116px!important/);
  assert.match(shared,/summary>progress\.atgv-independent-section-progress\{[^}]*justify-self:stretch!important;[^}]*width:100%!important;inline-size:100%!important;max-width:none!important/);
  assert.doesNotMatch(shared,/\.atgv-independent-section-progress\{[^}]*width:160px/);
+});
+
+test('BR workflow keeps an inset, single-line status and requirement traceability',()=>{
+ const shared=fs.readFileSync(path.join(root,'media/atgv-consistency.css'),'utf8');
+ assert.match(shared,/#discoveryView #atgvIndependentBR\{[^}]*padding:16px!important/);
+ assert.match(shared,/summary>\.ba-auto-badge\{[^}]*white-space:nowrap!important;[^}]*min-width:116px/);
+ for(const token of ['data-br-spec-match="mapped"','data-br-spec-match="support"','atgv-br-spec-marker','atgv-br-spec-note'])assert.ok(shared.includes(token),token);
+ for(const token of ['FR-01–05','FR-10.1–10.5','FR-12–13','FR-06–09, FR-13','Latest requirement text (excerpts)','not an acceptance-test result','showBRSpec(key,detail,title,bodies[key])','showBRSpec(specKey,d,name,body,true)'])assert.ok(client.includes(token),token);
 });
