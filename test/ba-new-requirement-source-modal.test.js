@@ -18,3 +18,19 @@ test('upload choice opens the native multi-file picker immediately; cancel prese
  await openNewRequirement({vscode:{window:{showQuickPick:()=>assert.fail('native source picker'),showOpenDialog:async options=>{picked++;assert.equal(options.canSelectMany,true);return undefined;}}},root:'unused',chooseSource:async()=>({id:'documents'})});
  assert.equal(picked,1);
 });
+
+test('dashboard document source opens the BR workspace without separate review or picker',async()=>{
+ let opened=0;
+ await openNewRequirement({vscode:{window:{showOpenDialog:()=>assert.fail('duplicate file picker')}},root:'unused',chooseSource:async()=>({id:'documents'}),openDocumentWorkspace:async()=>{opened++;},reviewSources:()=>assert.fail('separate source review')});
+ assert.equal(opened,1);
+});
+test('dashboard upload binds to independent BR workspace and renders saved document before mapping',()=>{
+ const host=read('src/lib/runtime/extension-runtime.js'),workspace=read('src/ba-independent-cycle-workspace.js'),ui=read('media/start.js');
+ assert.match(host,/openDocumentWorkspace:\(\)=>\{check\(\);return openIndependentBACycles\(projectId,\{createImmediately:true,openUpload:true\}\);\}/);
+ const initial=workspace.slice(workspace.indexOf(' if(createImmediately){'),workspace.indexOf(' let firstVisit=!createImmediately;'));
+ assert.ok(initial.indexOf('if(!files?.length)return;')<initial.indexOf('await createBlankRecord()'));
+ assert.match(initial,/await upload\(row,\{selectedFile,deferMapping:true\}\)/);
+ assert.match(initial,/await workspace\(row,false,true\)/);
+ assert.match(workspace,/if\(deferMapping\)return saved;/);
+ assert.match(ui,/source\.closest\('details'\)\.open=true/);
+});

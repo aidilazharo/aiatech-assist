@@ -403,8 +403,8 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   },2);
  }
  async function mapAndReview(row){return prepareLocal(row);}
- async function upload(row,{replace=false,publishedRevision=false}={}){
-  const picked=await vscode.window.showOpenDialog({title:'Upload source for '+row.state.id,canSelectMany:false,canSelectFiles:true,canSelectFolders:false});
+ async function upload(row,{replace=false,publishedRevision=false,selectedFile=null,deferMapping=false}={}){
+  const picked=selectedFile?[selectedFile]:await vscode.window.showOpenDialog({title:'Upload source for '+row.state.id,canSelectMany:false,canSelectFiles:true,canSelectFolders:false});
   if(!picked?.length)return row;
   await guard();const file=picked[0].fsPath,stat=await fs.lstat(file);
   if(!stat.isFile()||stat.isSymbolicLink()||stat.size>12*1024*1024)throw Error('Select a regular source file of 12 MB or less.');
@@ -429,6 +429,9 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   },0);
   await mirrorArtifacts(saved);
   await notify('BR source verified: '+saved.state.id);
+  // First render the verified source in the BR workspace. The existing autoMap
+  // action starts preparation after the workflow state reaches the webview.
+  if(deferMapping)return saved;
   // Upload automatically maps the source; a mapping failure leaves the source
   // saved and retryable, not an empty or destructive reset.
   try{return await mapAndReview(saved);}catch(error){await notify('Source saved. Discovery mapping can be retried: '+String(error.message||error),true);return saved;}
@@ -743,7 +746,23 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   return;
  }
  if(createImmediately){
-  const row=await createBlankRecord();await notify('Business Requirement created: '+row.state.id);
+  // Do not create an empty remote draft if the user cancels the file picker.
+  let selectedFile=null;
+  if(openUpload){
+   const files=await vscode.window.showOpenDialog({title:'Upload Business Requirements document',canSelectMany:false,canSelectFiles:true,canSelectFolders:false});
+   if(!files?.length)return;
+   selectedFile=files[0];await guard();
+   if(selectedFile.scheme!=='file')throw Error('Select a local business document.');
+   const stat=await fs.lstat(selectedFile.fsPath);
+   if(!stat.isFile()||stat.isSymbolicLink()||stat.size>12*1024*1024)throw Error('Select a regular source file of 12 MB or less.');
+  }
+  let row=await createBlankRecord();ui.setActivePage(row.pageId);
+  await remember(row.pageId);lastPage=row.pageId;
+  await notify('Business Requirement created: '+row.state.id);
+  if(selectedFile){
+   try{row=await upload(row,{selectedFile,deferMapping:true});}
+   catch(error){await guard();row=await store.read(row.pageId);await notify('Source upload incomplete. Reopen or retry this BR: '+String(error.message||error),true);}
+  }
   await workspace(row,false,true);
  }
  let firstVisit=!createImmediately;

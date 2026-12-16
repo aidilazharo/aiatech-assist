@@ -16087,6 +16087,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          const project=await registry.read(projectId);
          await require('../../ba-new-requirement-ui').openNewRequirement({vscode,root:require('node:path').dirname(registry.fileFor(projectId)),check,
           chooseSource:()=>askHostDialog('requirement-source','Choose one source for this requirement.'),
+          openDocumentWorkspace:()=>{check();return openIndependentBACycles(projectId,{createImmediately:true,openUpload:true});},
           reviewSources:({sourceType,items})=>askHostDialog('requirement-review','Select the sources to include in the guided review.',{reviewSource:sourceType,items}),
           requirementStep:step=>askHostDialog('requirement-step',step.message||'',{requirementStep:step}),
           getJira:async()=>{check();const latest=await registry.read(projectId),config=effectiveConfig(latest),token=await getAtlassianToken(latest);check();return require('../../ba-new-requirement-jira').jiraAdapter({site:baseAtlassian(config),auth:{token,basicEmail:String(config.get('jira.email')||'').trim()},request:requestJson,check});},

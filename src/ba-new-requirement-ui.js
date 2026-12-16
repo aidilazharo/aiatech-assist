@@ -12,13 +12,16 @@ async function safeDir(root,...parts){
  }
  return dir;
 }
-async function openNewRequirement({vscode,root,ai,getJira,chooseSource,reviewSources,requirementStep,check=()=>{}}){
+async function openNewRequirement({vscode,root,ai,getJira,chooseSource,reviewSources,requirementStep,openDocumentWorkspace,check=()=>{}}){
  const w=vscode.window;
  const modal=async step=>{check();if(typeof requirementStep!=='function')throw Error('Open requirement review in the ATGV dashboard.');const value=await requirementStep(step);check();return value;};
  if(typeof chooseSource!=='function')throw Error('Open New Requirement from the ATGV dashboard.');
  const choose=await chooseSource();check();
  if(choose===undefined)return;
  if(!choose||!['documents','jira'].includes(choose.id))throw Error('Invalid requirement source.');
+ // Uploaded documents belong to the durable Business Requirements workspace,
+ // not the separate guided Jira Epic review. Keep the selected project bound.
+ if(choose.id==='documents'&&typeof openDocumentWorkspace==='function')return openDocumentWorkspace();
  const sourceType=choose.id,items=[];let selectedIds=[];
  const selectFiles=()=>w.showOpenDialog({canSelectMany:true,canSelectFiles:true,canSelectFolders:false});
  const initialFiles=sourceType==='documents'?await selectFiles():null;check();

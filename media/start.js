@@ -12796,7 +12796,7 @@ function atgvIndependentBRRender(message){
    return el('div',undefined,d,'ba-auto-body');
   }
   const source=section('Business Documents','',w.source?'ready':'not-started',w.source?100:0);
-  if(w.source)el('p',w.source,source);
+  if(w.source){source.closest('details').open=true;el('p',w.source,source);}
   else el('p','No business documents uploaded.',source,'muted');
   const sourceActions=el('div',undefined,source,'atgv-independent-toolbar');action('upload',sourceActions,true);action('replace-source',sourceActions);
   const questions=Array.isArray(w.questions)?w.questions:entries.filter(i=>i.group==='question');
