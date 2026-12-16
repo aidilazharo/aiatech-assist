@@ -5,11 +5,20 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2197**. Release groups: **812**.
+Tracked source commits: **2199**. Release groups: **813**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.77-package-build.4
+
+Status: **draft** · 2 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/e483f87957bfb930a7e300267c84de4ee56e50a4)
+
+### Fixes
+
+- fix(ba): enforce inline Grill completion and show live answer progress
+- fix(build): skip rebuilding verified VSIX for current main commit
 
 ## v0.1.77-package-build.3
 

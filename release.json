@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2197,
+  "total_commit_count": 2199,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -36858,6 +36858,46 @@
           "feat(ba): embed persistent source-guided Grill UI in BR workspace"
         ]
       }
+    },
+    {
+      "source_sha": "e483f87957bfb930a7e300267c84de4ee56e50a4",
+      "tags": [
+        "v0.1.77-package-build.4"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.77-package-build.4",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-b0dbcdbf32ef7db88fcd"
+        }
+      ],
+      "commit_count": 2,
+      "commits": [
+        {
+          "sha": "3c0e9b391b3c258c4113ef453242191c30f1f28e",
+          "date": "2026-12-16T13:16:01+08:00",
+          "subject": "fix(ba): enforce inline Grill completion and show live answer progress"
+        },
+        {
+          "sha": "e483f87957bfb930a7e300267c84de4ee56e50a4",
+          "date": "2026-12-16T13:31:54+08:00",
+          "subject": "fix(build): skip rebuilding verified VSIX for current main commit"
+        }
+      ],
+      "changes": [
+        "fix(ba): enforce inline Grill completion and show live answer progress",
+        "fix(build): skip rebuilding verified VSIX for current main commit"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "fix(ba): enforce inline Grill completion and show live answer progress",
+          "fix(build): skip rebuilding verified VSIX for current main commit"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -36906,6 +36946,10 @@
     {
       "tag": "v0.1.73-package-build.2",
       "target": "6057e86d70c3ef2692911c5e403bb282c0d9f521"
+    },
+    {
+      "tag": "v0.1.77-package-build.4",
+      "target": "e483f87957bfb930a7e300267c84de4ee56e50a4"
     }
   ],
   "unresolved_releases": [],
