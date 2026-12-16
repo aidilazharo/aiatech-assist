@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2201,
+  "total_commit_count": 2204,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -36938,6 +36938,53 @@
           "fix(ba): require manual Approved and Publish action before Jira publication"
         ]
       }
+    },
+    {
+      "source_sha": "2c624ef086898fbe6158ed7303b2fb1188a2f77b",
+      "tags": [
+        "v0.1.77-package-build.6"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.77-package-build.6",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-2eb0ddd05a22c3090ca0"
+        }
+      ],
+      "commit_count": 3,
+      "commits": [
+        {
+          "sha": "871ecac72797b2d7ee80bf23e55fecfd217fcc4e",
+          "date": "2026-12-16T14:09:57+08:00",
+          "subject": "fix(ba): recover stale generalized decisions and reopen saved BR safely"
+        },
+        {
+          "sha": "50ed9e00d3cd7b156b669b632592397c41dbb469",
+          "date": "2026-12-16T14:16:54+08:00",
+          "subject": "fix(ba): keep Jira Epic review and Grill processing inside BR workspace"
+        },
+        {
+          "sha": "2c624ef086898fbe6158ed7303b2fb1188a2f77b",
+          "date": "2026-12-16T14:24:42+08:00",
+          "subject": "fix(ba): open new requirement source and Jira Epic URL inline in BR workspace"
+        }
+      ],
+      "changes": [
+        "fix(ba): recover stale generalized decisions and reopen saved BR safely",
+        "fix(ba): keep Jira Epic review and Grill processing inside BR workspace",
+        "fix(ba): open new requirement source and Jira Epic URL inline in BR workspace"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "fix(ba): recover stale generalized decisions and reopen saved BR safely",
+          "fix(ba): keep Jira Epic review and Grill processing inside BR workspace",
+          "fix(ba): open new requirement source and Jira Epic URL inline in BR workspace"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -36986,6 +37033,10 @@
     {
       "tag": "v0.1.73-package-build.2",
       "target": "6057e86d70c3ef2692911c5e403bb282c0d9f521"
+    },
+    {
+      "tag": "v0.1.77-package-build.6",
+      "target": "2c624ef086898fbe6158ed7303b2fb1188a2f77b"
     }
   ],
   "unresolved_releases": [],
