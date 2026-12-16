@@ -19,6 +19,7 @@
     "blocked"
   ],
   "executionPolicy": [
+    "2026-12-16 owner priority: complete BA-GRILL-01 through BA-GRILL-10 (GR-001–060) alongside BA-NEW-REQUIREMENT; audit existing source first and close only with required acceptance evidence. Original complexity rubric, red-flag remedy choice, and multi-story FSD comparison baseline remain specification gaps; document provisional policies rather than claiming confirmed business decisions.",
     "2026-12-16 owner priority: focus BA-NEW-REQUIREMENT until all four gates (BA UI, Jira attachments, end-to-end verification, VSIX release) are verified complete. Do not mark complete from source presence alone.",
     "2026-12-07 owner-directed implementation audit: move source-audited implementation-complete tasks from tasks to verificationTasks in this same document without claiming acceptance or deleting acceptance criteria, sources, commit tracking, or dependency references. Idle implementation agents must select only tasks, not verificationTasks. Both arrays together are the unresolved task set; a dependency on either array remains unsatisfied until qualifying acceptance closure. Remove a fully verified task from its queue and all dependent arrays in both queues in the same change. If acceptance exposes a code gap, return the affected item to tasks with a scoped repair and retain history.",
     "Read this list first on each coding cycle; refresh main and inspect actual implementation and latest CI before editing.",
@@ -3052,6 +3053,236 @@
       ],
       "programmePhase": 28,
       "targetDate": "2027-02-15"
+    },
+    {
+      "id": "BA-GRILL-01",
+      "priority": "P0",
+      "area": "BA",
+      "title": "GR-001–006: source selection and workflow",
+      "status": "in_progress",
+      "implementationStatus": "partial",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Unify document multi-select and selected-only source binding; detect FSD components; preserve IDs and verify no unchecked source content reaches AI.",
+        "Preserve manual Approved and Publish, selected-source-only analysis, ownership, saved drafts and source integrity. Verify required acceptance scenarios in isolated headless VS Code; do not close from unit tests/source presence alone."
+      ],
+      "dependsOn": [],
+      "sources": [
+        "Owner-provided RequirementGrilling-Requiremen.docx: FR-10.1–10.3, FR-11; AC12.3, AC13f"
+      ]
+    },
+    {
+      "id": "BA-GRILL-02",
+      "priority": "P0",
+      "area": "BA",
+      "title": "GR-007–016: individual complexity assessment",
+      "status": "in_progress",
+      "implementationStatus": "partial",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Shared 13-dimension scoring and per-source display added; complete FSD independent component scoring, original rubric evidence anchors, conservative uncertainty/confidence verification, complete labels/scorer/date and headless tests.",
+        "Preserve manual Approved and Publish, selected-source-only analysis, ownership, saved drafts and source integrity. Verify required acceptance scenarios in isolated headless VS Code; do not close from unit tests/source presence alone."
+      ],
+      "dependsOn": [],
+      "sources": [
+        "Owner-provided RequirementGrilling-Requiremen.docx: FR-10.1–10.4; AC13a–c, AC13f"
+      ]
+    },
+    {
+      "id": "BA-GRILL-03",
+      "priority": "P0",
+      "area": "BA",
+      "title": "GR-017–023: modifiers and re-assessment",
+      "status": "in_progress",
+      "implementationStatus": "partial",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Numeric red-flag modifiers and single-component gap helper added; implement override reason, rescore on material changes and clarity refinement, determine approved multi-story FSD baseline and red-flag remedy selection.",
+        "Preserve manual Approved and Publish, selected-source-only analysis, ownership, saved drafts and source integrity. Verify required acceptance scenarios in isolated headless VS Code; do not close from unit tests/source presence alone."
+      ],
+      "dependsOn": [],
+      "sources": [
+        "Owner-provided RequirementGrilling-Requiremen.docx: FR-10.5; AC13d–e"
+      ]
+    },
+    {
+      "id": "BA-GRILL-04",
+      "priority": "P0",
+      "area": "BA",
+      "title": "GR-024–032: adaptive interview",
+      "status": "in_progress",
+      "implementationStatus": "partial",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Implement verified cross-story dependency/conflict analysis, shared decisions, severity prioritization, source-linked impact and recommendation/trade-off, adaptive follow-ups, unchecked dependency verification.",
+        "Preserve manual Approved and Publish, selected-source-only analysis, ownership, saved drafts and source integrity. Verify required acceptance scenarios in isolated headless VS Code; do not close from unit tests/source presence alone."
+      ],
+      "dependsOn": [],
+      "sources": [
+        "Owner-provided RequirementGrilling-Requiremen.docx: FR-11; AC12.1–3, AC14b"
+      ]
+    },
+    {
+      "id": "BA-GRILL-05",
+      "priority": "P0",
+      "area": "BA",
+      "title": "GR-033–039: question UI and decisions",
+      "status": "in_progress",
+      "implementationStatus": "partial",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Add rich question metadata, one free-text answer per question, ambiguity verification, persisted Open/Pending/Resolved states, dedup and cross-story decision application; do not infer approvals.",
+        "Preserve manual Approved and Publish, selected-source-only analysis, ownership, saved drafts and source integrity. Verify required acceptance scenarios in isolated headless VS Code; do not close from unit tests/source presence alone."
+      ],
+      "dependsOn": [],
+      "sources": [
+        "Owner-provided RequirementGrilling-Requiremen.docx: FR-11; AC12.2, AC14"
+      ]
+    },
+    {
+      "id": "BA-GRILL-06",
+      "priority": "P0",
+      "area": "BA",
+      "title": "GR-040–045: deterministic readiness",
+      "status": "in_progress",
+      "implementationStatus": "partial",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Shared calculator added; integrate verified evidence and confirmed N/A status, display breakdown, independent readiness cap and mandatory checks, allow finish at every score.",
+        "Preserve manual Approved and Publish, selected-source-only analysis, ownership, saved drafts and source integrity. Verify required acceptance scenarios in isolated headless VS Code; do not close from unit tests/source presence alone."
+      ],
+      "dependsOn": [],
+      "sources": [
+        "Owner-provided RequirementGrilling-Requiremen.docx: FR-12; AC15a–b, AC16a"
+      ]
+    },
+    {
+      "id": "BA-GRILL-07",
+      "priority": "P0",
+      "area": "BA",
+      "title": "GR-046–050: warning severity",
+      "status": "in_progress",
+      "implementationStatus": "not_started",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Classify Critical/Important/Minor, group decisions, display warnings at discovery/finish/publish and avoid interruptions for Minor gaps.",
+        "Preserve manual Approved and Publish, selected-source-only analysis, ownership, saved drafts and source integrity. Verify required acceptance scenarios in isolated headless VS Code; do not close from unit tests/source presence alone."
+      ],
+      "dependsOn": [],
+      "sources": [
+        "Owner-provided RequirementGrilling-Requiremen.docx: FR-13; AC14b, AC16a"
+      ]
+    },
+    {
+      "id": "BA-GRILL-08",
+      "priority": "P0",
+      "area": "BA",
+      "title": "GR-051–053: finish and reviewed draft",
+      "status": "in_progress",
+      "implementationStatus": "partial",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Finish at any score; generate editable draft with verified decisions and unresolved risks, include complexity and readiness breakdown; preserve pending status.",
+        "Preserve manual Approved and Publish, selected-source-only analysis, ownership, saved drafts and source integrity. Verify required acceptance scenarios in isolated headless VS Code; do not close from unit tests/source presence alone."
+      ],
+      "dependsOn": [],
+      "sources": [
+        "Owner-provided RequirementGrilling-Requiremen.docx: FR-12–13; AC12.2, AC16a"
+      ]
+    },
+    {
+      "id": "BA-GRILL-09",
+      "priority": "P0",
+      "area": "BA",
+      "title": "GR-054–057: acknowledged attachment publication",
+      "status": "in_progress",
+      "implementationStatus": "partial",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Reuse existing attachment primitives; validate user-confirmed destination Epic and permissions; acknowledgment and manual approval; immutable snapshot and durable journal; never modify child fields or create duplicate issues.",
+        "Preserve manual Approved and Publish, selected-source-only analysis, ownership, saved drafts and source integrity. Verify required acceptance scenarios in isolated headless VS Code; do not close from unit tests/source presence alone."
+      ],
+      "dependsOn": [],
+      "sources": [
+        "Owner-provided RequirementGrilling-Requiremen.docx: FR-13; AC16b"
+      ]
+    },
+    {
+      "id": "BA-GRILL-10",
+      "priority": "P0",
+      "area": "BA",
+      "title": "GR-058–060: persistence and integration",
+      "status": "in_progress",
+      "implementationStatus": "partial",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "Persist expanded review data and source revisions, support pause/resume and recover failures in both paths; acceptance across documents and Epics, verify all 15 AC groups, headless VS Code and VSIX packaging.",
+        "Preserve manual Approved and Publish, selected-source-only analysis, ownership, saved drafts and source integrity. Verify required acceptance scenarios in isolated headless VS Code; do not close from unit tests/source presence alone."
+      ],
+      "dependsOn": [],
+      "sources": [
+        "Owner-provided RequirementGrilling-Requiremen.docx: FR-10–13 and owner pause/resume requirement"
+      ]
     }
   ],
   "commitTracking": {

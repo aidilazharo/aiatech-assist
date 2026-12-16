@@ -41,12 +41,12 @@ function parse(raw){
  }
  return normalizeQuestions(result);
 }
-async function generateQuestions({ai,doc,answers,signal,verify=()=>{},onAttempt=()=>{}}){
+async function generateQuestions({ai,doc,answers,assessment,signal,verify=()=>{},onAttempt=()=>{}}){
  let reason='';
  for(let attempt=0;attempt<3;attempt++){
   signal?.throwIfAborted();verify();onAttempt(attempt+1);
   const correction=reason?'\nPrevious response failed validation: '+reason+' Return the complete corrected JSON object. Do not omit unresolved questions.':'';
-  const raw=await ai(prompt(doc,answers)+correction,24000,{json:true,signal,modelOffset:attempt});
+  const raw=await ai(prompt(doc,answers)+(assessment?'\nUse these source-specific complexity findings to deepen material integration, dependency, exception and failure review: '+JSON.stringify(assessment):'')+correction,24000,{json:true,signal,modelOffset:attempt});
   signal?.throwIfAborted();verify();
   try{return parse(raw);}catch(error){reason=String(error.message||'Invalid Grill questions').slice(0,200);}
  }
@@ -60,6 +60,7 @@ function answersFor(questions,answers,complete=false){
 }
 function validate(record,checksum){
  if(!record||record.sourceChecksum!==checksum||typeof record.completed!=='boolean')throw Error('Grill source changed.');
+ if(record.assessment){require('./ba-grilling-rubric').validateAssessment(record.assessment);if(record.assessment.sourceId!==checksum)throw Error('Complexity assessment source changed.');}
  const questions=normalizeQuestions(record.questions);
  answersFor(questions,record.answers,record.completed);
  return record;

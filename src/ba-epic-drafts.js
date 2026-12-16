@@ -2,7 +2,7 @@
 // Durable, owner-scoped local checkpoints for review-only Jira Epic imports.
 // No Jira writes; existing Epic identity is never converted into a new Epic.
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
-const core=require('./ba-new-requirement');
+const core=require('./ba-new-requirement'),rubric=require('./ba-grilling-rubric');
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const MAX=12*1024*1024;
 const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -67,7 +67,7 @@ async function run({record,store,ui,jira,ai,check=()=>{}}){
  let d=record;
  const save=async patch=>{check();d=await store.save(d,patch);};
  const work=(title,section,fn)=>ui.runProgress(title,section,async({signal,progress})=>{check();progress.report({message:title});const value=await fn(signal);signal.throwIfAborted();check();return value;});
- const ask=step=>ui.guided({...step,epicDraft:overview(d)});
+ const ask=step=>ui.guided({...step,epicDraft:overview(d),assessments:d.assessments||[]});
  const pause=value=>value===undefined||value?.action==='pause';
  if(d.stage==='import'){
   const result=await work('Loading Jira Epic',0,()=>jira.importEpic(d.epicUrl));
@@ -83,8 +83,16 @@ async function run({record,store,ui,jira,ai,check=()=>{}}){
  }
  if(d.stage==='questions'){
   const selected=core.selectedSources('jira',d.items,d.selectedIds),req=core.grillingRequest('jira',d.items,d.selectedIds);
+  // Score each selected story independently; no session aggregate.
+  const assessments=[...(d.assessments||[])];
+  for(const source of selected){
+   const item=d.items.find(x=>x.id===source.id);
+   if(String(item?.type||'').toLowerCase()!=='story'||assessments.some(a=>a.sourceId===source.id))continue;
+   const a=await work('Scoring '+source.id,0,signal=>rubric.assessSource({source:{id:source.id,label:item.summary+' ['+source.id+']',type:'Story',text:source.text},ai,signal,verify:check}));
+   assessments.push(a);await save({assessments});
+  }
   let questions,last;
-  for(let i=0;i<3;i++){const raw=await work('Generating Grill questions',1,signal=>ai(req.prompt+'\nReturn JSON only: {"questions":[{"sourceId":"selected ID","question":"question"}]}. At most 25 questions.'+(i?'\nCorrect previous invalid JSON or source references.':''),40000,{signal,modelOffset:i}));try{questions=parseQuestions(raw,selected);break;}catch(e){last=e;}}
+  for(let i=0;i<3;i++){const raw=await work('Generating Grill questions',1,signal=>ai(req.prompt+'\nUse the individual complexity assessments to deepen review of material integrations, handoffs, exceptions and failure paths: '+JSON.stringify(assessments)+'\nReturn JSON only: {"questions":[{"sourceId":"selected ID","question":"question"}]}. At most 25 questions.'+(i?'\nCorrect previous invalid JSON or source references.':''),40000,{signal,modelOffset:i}));try{questions=parseQuestions(raw,selected);break;}catch(e){last=e;}}
   if(!questions)throw last||Error('Invalid Grill questions.');
   await save({stage:'answers',questions,answers:questions.map(()=> '')});
  }

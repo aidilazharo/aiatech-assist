@@ -599,10 +599,11 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       try{
        row=await busy('Generating Grill questions',async({signal,verify,progress})=>{
         const {doc}=await extractedSource(row,verify);verify();
-        const questions=await grill.generateQuestions({ai,doc:doc.text,answers:s.answers,signal,verify,
+        const assessment=await require('./ba-grilling-rubric').assessSource({source:{id:s.source.checksum,label:s.source.name,type:'Document',text:doc.text},ai,signal,verify});
+        const questions=await grill.generateQuestions({ai,doc:doc.text,answers:s.answers,assessment,signal,verify,
          onAttempt:n=>progress.report({message:n===1?'Identifying source-specific decisions and gaps':'Correcting Grill question format ('+n+'/3)'})});
         await guard({force:true});verify();
-        return store.save(row.pageId,row.revision,'grill-questions',{sourceChecksum:s.source.checksum,questions},actor);
+        return store.save(row.pageId,row.revision,'grill-questions',{sourceChecksum:s.source.checksum,questions,assessment},actor);
        },0);
       }catch(error){
        grillErrors.set(attemptKey,'Grill generation did not complete. The uploaded source is saved. Select Retry Grill Questions.');

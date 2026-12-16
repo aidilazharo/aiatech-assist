@@ -266,7 +266,7 @@ function change(s,actor,action,payload={}){
   case 'grill-questions':{
    if(!grill.pending(next)||next.grill||payload.sourceChecksum!==next.source.checksum)throw Error('Grill questions are stale or already saved.');
    const questions=grill.normalizeQuestions(payload.questions);
-   next.grill={sourceChecksum:next.source.checksum,questions,answers:questions.map(()=>''),completed:false};break;
+   next.grill={sourceChecksum:next.source.checksum,questions,answers:questions.map(()=>''),completed:false,...(payload.assessment?{assessment:payload.assessment}:{})};break;
   }
   case 'grill-save':
   case 'grill-complete':{

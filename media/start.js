@@ -12772,6 +12772,20 @@ function atgvIndependentBRRender(message){
   else{root.replaceChildren();independentBRProgressPanel(root);}
   vscode.postMessage({type:'atgvIndependentBRAnswer',session:message.session,projectId:message.projectId,id:message.id,value});
  }
+ function showAssessments(items,parent){
+  if(!Array.isArray(items)||!items.length)return;
+  for(const a of items){
+   const detail=el('details',undefined,parent,'ba-auto-artifact');detail.open=true;
+   el('summary',a.label+' · Complexity '+a.index+'/100 · '+a.band,detail);
+   const body=el('div',undefined,detail,'ba-auto-body');
+   el('p','Evidence confidence: '+a.confidence+' · Weighted total '+a.weightedTotal+'/125',body);
+   if(a.redFlags?.length)el('p','Red flags: '+a.redFlags.join(', '),body,'muted');
+   if(a.riskPlan)el('p',a.riskPlan,body);
+   for(const d of a.dimensions||[])el('p',d.name+' · '+d.score+'/5 (weight '+d.weight+'): '+d.rationale,body);
+   for(const key of ['risks','assumptions','questions','dependencies'])if(a[key]?.length){el('strong',key[0].toUpperCase()+key.slice(1),body);for(const value of a[key])el('p',value,body);}
+   el('p','Next step: '+a.nextStep,body);
+  }
+ }
  function button(label,value,parent=root,primary=false){const b=el('button',label,parent,primary?'':'secondary');b.type='button';b.addEventListener('click',()=>sendAnswer(value));return b;}
  atgvIndependentBRDispatch=sendAnswer;
  renderBAIndependentResume();
@@ -12786,6 +12800,7 @@ function atgvIndependentBRRender(message){
   const step=message.guidedStep||{},panel=el('div',undefined,root,'ba-auto-artifacts'),body=el('div',undefined,panel,'ba-auto-body');
   $('baAutoTitle').textContent='Business Requirements · Jira Epic';
   if(step.message)el('p',step.message,body,'muted');
+  showAssessments(step.assessments,body);
   const marks=[...$('baAutoSteps').querySelectorAll('[data-ba-auto-stage]')],stage=['sources','loading'].includes(step.kind)?0:step.kind==='questions'?1:2;
   marks.forEach((mark,i)=>{mark.dataset.state=i<stage?'ready':i===stage?'manual':'draft';mark.firstElementChild.textContent=i<stage?'✓':String(i+1);});
   if(step.kind==='loading'){atgvIndependentBRDispatch=null;independentBRProgressPanel(root);renderBAIndependentResume();return;}
@@ -12840,6 +12855,7 @@ function atgvIndependentBRRender(message){
    const answered=(record?.answers||[]).filter(a=>String(a||'').trim()).length;
    const panel=section('Grill UI',record?answered+'/'+total+' answered':'AI-guided review',done?'completed':'in-progress',done?100:total?Math.floor(100*answered/total):0);
    panel.closest('details').open=!done;
+   if(record?.assessment)showAssessments([record.assessment],panel);
    if(!record){
     el('p','AI identifies material questions from the uploaded document. Review them before automatic discovery and requirement generation.',panel,'muted');
     if(w.grillError){const note=el('p',w.grillError,panel,'muted');note.setAttribute('role','alert');}
