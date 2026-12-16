@@ -6170,12 +6170,7 @@ async function runBRPreparation(from,{repairReport}={}){
     message:result?.error||'Business Requirements preparation finished.'});
   }
  }
- // Uploaded source documents are approved inputs. Publish the exact verified
- // plan automatically after preparation releases its lock; failures remain resumable.
- const ready=baPreparationSessions.get(projectId);
- if(!signal.aborted&&activeProject?.id===projectId&&ready?.phase==='ready'&&ready.preview?.revision===prepared?.revision&&!ready.preview?.conflicts?.length){
-  await runPreparedPublication({projectId,roleId:'business-analyst',revision:prepared.revision,registerRevision:prepared.revision});
- }
+ // Preparation stops at the verified Jira preview. Publication requires the explicit BA action.
 }
 
 async function runPreparedPublication(msg){

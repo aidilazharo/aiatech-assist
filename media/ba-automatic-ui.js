@@ -712,7 +712,8 @@
   const publishLabel=phase==='publishing'?'Publishing…':'Approved and Publish';publish.textContent=publishLabel;
   publish.title=publishLabel;publish.setAttribute('aria-label',publishLabel);
   const completed=ATGVCompletedBRHistory.group(completedBARecords()).length>0;
-  publish.disabled=sharedReadOnly()||!canPublishPrepared(phase,unsaved,completed);
+  publish.hidden=publicationComplete;
+   publish.disabled=publicationComplete||sharedReadOnly()||!canPublishPrepared(phase,unsaved,completed);
   if(publish.disabled&&!busy())publish.title='All preparation sections must be Ready or Completed before publication.';if(foreignOwners().length)publish.title=readOnlyMessage();
   const reopen=state?.preview?.reopenRows?.length||0;
   const skipped=(state?.preview?.reopenSkipped||state?.reopenSkipped||[]).length;

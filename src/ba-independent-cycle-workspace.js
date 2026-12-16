@@ -463,7 +463,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   if(autoUpload&&personal&&!row.state.transfer&&!row.state.archivedAt&&!row.state.source)row=await upload(row);
   let publicationPhase='Approved and Publish';
   const logPublication=(status,detail)=>logBA('ba-publication',publicationPhase,status,detail);
-  const grillErrors=new Map(),autoGrillAttempts=new Set(),autoReviewAttempts=new Set(),autoGenerateAttempts=new Set(),autoDecisionAttempts=new Set(),autoMapAttempts=new Set(),autoPreviewAttempts=new Set(),autoConfirmAttempts=new Set(),autoPublishAttempts=new Set(),publicationErrors=new Map(),decisionFeedback=new Map();
+  const grillErrors=new Map(),autoGrillAttempts=new Set(),autoReviewAttempts=new Set(),autoGenerateAttempts=new Set(),autoDecisionAttempts=new Set(),autoMapAttempts=new Set(),autoPreviewAttempts=new Set(),autoConfirmAttempts=new Set(),publicationErrors=new Map(),decisionFeedback=new Map();
   while(!ui.closed&&!ui.stopRequested){
    ui.setActivePage(row.pageId);await guard();row=await store.read(row.pageId);await guard();
    const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer&&!s.archivedAt&&!s.publicationJournal;
@@ -523,7 +523,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const questionEvidence=discovery.QUESTIONS.map(([key,label])=>({key,label,answer:own||s.transfer?.to===actor?s.answers[key]||'':''}));
    const stage=publicationComplete?4:!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;
    const ownerName=await ownerDisplayName(s.ownerId);
-   const choice=canPublish&&!autoPublishAttempts.has(row.pageId)?{action:'jira-publish'}:await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:revisionPending&&s.requirements.length?'Revision — reconciliation required':status(s),revisionPending,writable,sourceWritable,mine:own,transferPending:!!s.transfer,transferAccepted:!!s.transfer?.acceptedAt,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,grillPending,grillError:own?grillErrors.get(row.pageId+':'+row.revision)||'':'',grill:own||s.transfer?.to===actor?s.grill||null:null,autoGrill:writable&&grillPending&&!s.grill&&!autoGrillAttempts.has(row.pageId+':'+row.revision),questions:questionEvidence,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan&&!s.transfer?jiraPreview.markdown(s,jiraPreview.prepare(publicationComplete?{...s,ownerId:s.publicationJournal.actor,transfer:null}:s,{validateArchived:!!s.archivedAt})):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(revisionPending?'Linked source revision: compare and reconcile existing Jira identities; duplicate publication is blocked.':publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',autoPublish:canPublish&&!autoPublishAttempts.has(row.pageId),completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
+   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:revisionPending&&s.requirements.length?'Revision — reconciliation required':status(s),revisionPending,writable,sourceWritable,mine:own,transferPending:!!s.transfer,transferAccepted:!!s.transfer?.acceptedAt,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,grillPending,grillError:own?grillErrors.get(row.pageId+':'+row.revision)||'':'',grill:own||s.transfer?.to===actor?s.grill||null:null,autoGrill:writable&&grillPending&&!s.grill&&!autoGrillAttempts.has(row.pageId+':'+row.revision),questions:questionEvidence,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan&&!s.transfer?jiraPreview.markdown(s,jiraPreview.prepare(publicationComplete?{...s,ownerId:s.publicationJournal.actor,transfer:null}:s,{validateArchived:!!s.archivedAt})):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(revisionPending?'Linked source revision: compare and reconcile existing Jira identities; duplicate publication is blocked.':publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',canPublish,completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
    if(ui.stopRequested)return;
@@ -609,7 +609,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       row=await mapAndReview(row);break;
      case 'resume-preparation':{
       if((!writable&&!canPublish)||!s.source)break;
-      autoPublishAttempts.delete(row.pageId);publicationErrors.delete(row.pageId);
+      publicationErrors.delete(row.pageId);
       for(const attempts of [autoReviewAttempts,autoGenerateAttempts,autoDecisionAttempts,autoMapAttempts,autoPreviewAttempts,autoConfirmAttempts])attempts.clear();
       if(writable&&!s.requirements.length)row=await prepareLocal(row);
       break;
@@ -637,12 +637,18 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       break;
      }
      case 'jira-publish':{
-      if(!canPublish)break;
-      autoPublishAttempts.add(row.pageId);
+      if(!canPublish||choice.manualPublish!==true)break;
+      const approvedBinding=s.jiraPlan.binding;
+      const readApproved=async()=>{
+       await guard({force:true});const current=await store.read(row.pageId);
+       if(current.state.ownerId!==actor||current.state.jiraPlan?.binding!==approvedBinding||current.state.transfer||current.state.archivedAt)throw Error('BR or Jira preview changed since approval. Review the current plan and click Approved and Publish again.');
+       return current;
+      };
+      await readApproved();
       publicationErrors.delete(row.pageId);
       publicationPhase='Approved and Publish';
-      await logPublication('started','Automatic publication started.');
-      row=await busy('Approved and Publish',async({verify,progress})=>publisher.retryPublication({check:verify,read:()=>store.read(row.pageId),run:async()=>publisher.publish({row:await store.read(row.pageId),store,actor,config,token,site:jiraSite,auth,projectId:String(remoteProject.id),projectKey:jiraKey,request:requestJson,guard,check:verify,
+      await logPublication('started','User approved publication.');
+      row=await busy('Approved and Publish',async({verify,progress})=>publisher.retryPublication({check:verify,read:()=>store.read(row.pageId),run:async()=>publisher.publish({row:await readApproved(),store,actor,config,token,site:jiraSite,auth,projectId:String(remoteProject.id),projectKey:jiraKey,request:requestJson,guard,check:verify,
        reserve:async current=>{
         const record=await registrySetup.initializeMissing({...ledgerOptions,actor,identity:guard,verifyAdmin,createPage:storeOptions.createPage,readFloor,readRecovery:()=>Promise.all([store.list(),legacyStore.list()]),check:verify,
          onPhase:async phase=>{publicationPhase=phase;await logPublication('started','Scanning readable Jira and BR recovery inventory.');}});
@@ -678,7 +684,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       const prior=row.revision;
       row=await publisher.authorizeLegacyRootRetry({row,store,actor,config,token,site:jiraSite,auth,projectId:String(remoteProject.id),projectKey:jiraKey,request:requestJson,guard,check,confirm,
        verifyReservations:async roots=>numberLedger.assignmentsFor((await numberLedger.inspect({...ledgerOptions,check})).state,roots)});
-      if(row.revision!==prior){autoPublishAttempts.delete(row.pageId);publicationErrors.delete(row.pageId);}
+      if(row.revision!==prior){publicationErrors.delete(row.pageId);}
       break;
      }
      case 'journal-view':await view(['# Publication recovery journal','',...s.publicationJournal.items.map(i=>i.path+' · '+i.status+(i.key?' · '+i.key:i.observedKey?' · response '+i.observedKey:'')),'','Publication is complete only when every journal item is independently verified.'].join('\n'));break;
@@ -886,13 +892,14 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
   const {mode,data,finish}=pending;
   if(msg.value===null)return finish(undefined);
   if(mode==='pick'&&msg.value&&typeof msg.value==='object'&&!Array.isArray(msg.value)){
-   const {index,answers}=msg.value,action=data.items[index]?.action;
+   const {index,answers,manualPublish}=msg.value,action=data.items[index]?.action;
+   if(Number.isInteger(index)&&action==='jira-publish'&&manualPublish===true&&data.workflow?.canPublish===true)return finish({index,manualPublish:true});
    if(!Number.isInteger(index)||!['grill-save','grill-complete'].includes(action)||!data.workflow?.writable||!data.workflow?.grillPending||!data.workflow.grill)return;
    try{grill.answersFor(data.workflow.grill.questions,answers,action==='grill-complete');}catch{return;}
    return finish({index,answers});
   }
   if((mode==='pick'||mode==='transfer')&&(!Number.isInteger(msg.value)||msg.value<0||msg.value>=data.items.length))return;
-  if(mode==='pick'&&Number.isInteger(msg.value)&&['grill-save','grill-complete'].includes(data.items[msg.value]?.action))return;
+  if(mode==='pick'&&Number.isInteger(msg.value)&&['grill-save','grill-complete','jira-publish'].includes(data.items[msg.value]?.action))return;
   if(mode==='input'&&(typeof msg.value!=='string'||msg.value.length>data.maxLength))return;
   if((mode==='confirm'||mode==='view')&&msg.value!==true)return;
   finish(msg.value);
@@ -930,7 +937,7 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
    send({running:true,percent:null});
    try{return await work({signal:current.controller.signal,progress});}finally{send({running:false});if(operation===current)operation=null;}
   },
-  async pick(items,title,extra={}){const i=await ask('pick',title,{items:items.map(({label,description,detail,action,group,answer,key})=>({label,description,detail,action,group,answer,key})),...extra});return i==='refresh-transfer'?{action:'refresh-transfer'}:Number.isInteger(i)?items[i]:i&&Number.isInteger(i.index)?{...items[i.index],answers:i.answers}:undefined;},
+  async pick(items,title,extra={}){const i=await ask('pick',title,{items:items.map(({label,description,detail,action,group,answer,key})=>({label,description,detail,action,group,answer,key})),...extra});return i==='refresh-transfer'?{action:'refresh-transfer'}:Number.isInteger(i)?items[i]:i&&Number.isInteger(i.index)?{...items[i.index],answers:i.answers,manualPublish:i.manualPublish===true}:undefined;},
   async transfer(users,count){
    const items=users.map(user=>({label:user.name||user.displayName||'Business Analyst'}));
    const i=await ask('transfer','Transfer BR ownership',{items,count});

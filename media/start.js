@@ -12840,7 +12840,7 @@ function atgvIndependentBRRender(message){
   const jiraActions=el('div',undefined,jira,'atgv-independent-toolbar');action('jira-preflight-saved',jiraActions); // Recovery actions must remain accessible while sections are locked.
   if(w.jiraFieldMapping){el('h3','Jira field mapping',jira);el('pre',w.jiraFieldMapping,jira);}
   const historyPercent=w.requirementCount?Math.floor(100*(w.completedCount||0)/w.requirementCount):0;
-  const history=section('Completed requirements','',w.publicationComplete?'completed':w.publicationBlocked?'blocked':w.autoPublish||w.journalExists||w.completedCount?'in-progress':'not-started',historyPercent);
+  const history=section('Completed requirements','',w.publicationComplete?'completed':w.publicationBlocked?'blocked':w.journalExists||w.completedCount?'in-progress':'not-started',historyPercent);
   if(w.publicationBlocked)history.closest('details').querySelector('.ba-auto-badge').title=w.publicationBlocked;
   for(const r of w.completedRequirements||[])el('p',r.id+' · '+r.title+' · '+r.key,history);
   if(!w.completedCount)el('p','No verified published requirements for this BR.',history,'muted');
@@ -12854,8 +12854,18 @@ function atgvIndependentBRRender(message){
   const actions=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-actions');
   action('journal-view',actions);action('legacy-recovery',actions);action('compare-br-revision',actions,true);
   if(w.revisionPending)el('p','Source revision: review existing BR/Jira identities before publication. Duplicate creation is blocked.',actions,'muted');
-  // Publication is automatic; the footer is a status indicator, not a manual trigger.
-  const publish=el('button',w.publicationComplete?'Approved and Published':w.revisionPending?'Reconciliation Required':'Approved and Publish',actions);publish.type='button';publish.disabled=true;publish.title=w.publicationComplete?'Jira publication verified.':w.publicationBlocked||'Automatic Jira publication pending or in progress.';
+  // The final publication action is explicit and available only for the reviewed plan.
+  if(!w.publicationComplete){
+   const publishAction=get('jira-publish');
+   const publish=el('button',w.revisionPending?'Reconciliation Required':'Approved and Publish',actions);
+   publish.type='button';publish.disabled=!publishAction||w.canPublish!==true||w.grillPending||w.revisionPending;
+   publish.title=publish.disabled?(w.publicationBlocked||'Complete preparation before approval.'):'Review the prepared requirements and click to approve and publish to Jira.';
+   if(!publish.disabled){
+    jira.closest('details').open=true;
+    el('p',w.journalExists?'Review saved publication progress before retrying.':'Ready for your approval. Nothing will be published until you click Approved and Publish.',actions,'muted');
+    publish.addEventListener('click',()=>sendAnswer({index:publishAction.index,manualPublish:true}));
+   }
+  }
   const autoReview=get('review');
   const autoResolve=get('resolve-decisions');
   if(atgvIndependentBRStopping)return;
@@ -12866,7 +12876,6 @@ function atgvIndependentBRRender(message){
   else if(w.writable&&!w.reviewConfirmed&&get('confirm'))sendAnswer(get('confirm').index);
   else if(w.writable&&w.autoGenerate&&get('generate'))sendAnswer(get('generate').index);
   else if(w.writable&&w.autoPreview&&get('jira-preview'))sendAnswer(get('jira-preview').index);
-  else if(w.autoPublish&&get('jira-publish'))sendAnswer(get('jira-publish').index);
  }else if(message.mode==='pick'){
   const list=el('div',undefined,root,'atgv-independent-list');
   if(!message.items.length)el('p','No matching Business Requirements.',list,'muted');

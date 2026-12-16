@@ -10,18 +10,18 @@ test('requirements are completed only after every descendant is confirmed',()=>{
 test('automatic publication cannot run for a different owner',async()=>{
  await assert.rejects(publish({row:{state:{ownerId:'other'}},actor:'me',guard:async()=>{}}),/current BR owner/);
 });
-test('embedded BR expands sections before publication and dispatches publication automatically',()=>{
+test('embedded BR exposes preview and requires a manual publish click',()=>{
  const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const host=fs.readFileSync(path.join(__dirname,'../src/ba-independent-cycle-workspace.js'),'utf8');
  assert.match(ui,/function atgvIndependentBRSectionsReady\(workflow\)\{return !!workflow;\}/);
- assert.match(ui,/w\.autoPublish&&get\('jira-publish'\)/);
  assert.match(ui,/Jira field mapping/);
-});
-
-test('automatic publication footer is never a manual Jira create trigger',()=>{
- const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
- assert.doesNotMatch(ui,/action\('jira-publish',actions,true\)/);
- assert.match(ui,/const publish=el\('button',w\.publicationComplete\?'Approved and Published':'Approved and Publish',actions\);publish\.type='button';publish\.disabled=true/);
- assert.match(ui,/w\.autoPublish&&get\('jira-publish'\)/);
+ assert.doesNotMatch(ui,/w\.autoPublish/);
+ assert.match(ui,/publish\.addEventListener\('click',\(\)=>sendAnswer\(\{index:publishAction\.index,manualPublish:true\}\)\)/);
+ assert.match(ui,/if\(!w\.publicationComplete\)\{/);
+ assert.match(host,/const choice=await pick\(items,s\.title/);
+ assert.match(host,/if\(!canPublish\|\|choice\.manualPublish!==true\)break/);
+ assert.match(host,/current\.state\.jiraPlan\?\.binding!==approvedBinding/);
+ assert.match(host,/\['grill-save','grill-complete','jira-publish'\]\.includes\(data\.items\[msg\.value\]\?\.action\)/);
 });
 
 test('transient failures retry automatically but uncertain writes never retry',async()=>{
@@ -84,13 +84,14 @@ test('uploaded approved source labels only the generated BR root',()=>{
  assert.deepEqual(publicationLabels({kind:'Task',path:'r/t',parent:'r',roleLabel:'atgv-role-ux-designer'},state),['atgv-role-ux-designer']);
 });
 
-test('legacy prepared BR publication is dispatched automatically after preparation unlocks',()=>{
+test('legacy BR preparation stops at preview and publication requires its manual command',()=>{
  const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
- const preparation=host.slice(host.indexOf('async function runBRPreparation('),host.indexOf('function requireBAWorkspace(msg)'));
- assert.ok(preparation.indexOf('baPreparationRun=null')<preparation.indexOf('await runPreparedPublication({projectId'));
- assert.match(preparation,/ready\?\.phase==='ready'/);
- assert.match(preparation,/!signal\.aborted/);
- assert.match(preparation,/ready\.preview\?\.revision===prepared\?\.revision/);
+ const ui=fs.readFileSync(path.join(__dirname,'../media/ba-automatic-ui.js'),'utf8');
+ const preparation=host.slice(host.indexOf('async function runBRPreparation('),host.indexOf('async function runPreparedPublication('));
+ assert.ok(preparation.includes('baPreparationRun=null'));
+ assert.doesNotMatch(preparation,/runPreparedPublication\(/);
+ assert.match(host,/case 'baPublishPrepared':\{\s*await runPreparedPublication\(msg\)/);
+ assert.match(ui,/get\('baAutoPublish'\)\.addEventListener\('click'/);
 });
 
 test('child recovery scans verified parent/type across pages without relying on the label index',async()=>{
