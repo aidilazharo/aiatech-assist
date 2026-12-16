@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2183,
+  "total_commit_count": 2190,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -36581,115 +36581,185 @@
           "Preserve successful BR preview versions and retry failed stage"
         ]
       }
-    }
-  ],
-  "unreleased": {
-    "commit_count": 13,
-    "commits": [
-      {
-        "sha": "323c11c3c705b79be96df1f5b01d3dd2b337fdda",
-        "date": "2026-12-14T07:37:40+08:00",
-        "subject": "Add Project Repository BR and Jira driven destination development"
-      },
-      {
-        "sha": "672ef54c1bce8a41516ef0625af138f3bf6c8e29",
-        "date": "2026-12-14T09:35:31+08:00",
-        "subject": "Guard Workspace destination Git pushes and explain HTTP 403"
-      },
-      {
-        "sha": "9164165edbf07480b4c477fe823521fdca2139d8",
-        "date": "2026-12-14T09:49:42+08:00",
-        "subject": "Isolate source and destination Git stores for branch transfer"
-      },
-      {
-        "sha": "1546d5e360f1fd3bfea1b51d087b3d004488f59a",
-        "date": "2026-12-14T09:49:58+08:00",
-        "subject": "Test isolated destination file copying without source history"
-      },
-      {
-        "sha": "be62431d165eb3fee9b8af713e66a514bcab9b14",
-        "date": "2026-12-14T09:50:20+08:00",
-        "subject": "Use portable Buffer input in isolated Git copy regression"
-      },
-      {
-        "sha": "42dccc54b422e32e52a0a63b74fd58d3e943f8e4",
-        "date": "2026-12-14T14:17:42+08:00",
-        "subject": "Remove unreferenced private extension host functions"
-      },
-      {
-        "sha": "1307f95df0e3863f556156344419ddbf99e38ba6",
-        "date": "2026-12-14T14:28:17+08:00",
-        "subject": "Strengthen ATGV verification harness and catalog validation"
-      },
-      {
-        "sha": "e59995994f732f69b62e9fba4df1d2562a674c54",
-        "date": "2026-12-14T14:50:07+08:00",
-        "subject": "Recover invalid generated RED tests with bounded harness repair"
-      },
-      {
-        "sha": "8c4b2c982e93bb670124878dd378d32444bda38d",
-        "date": "2026-12-15T00:08:47+08:00",
-        "subject": "release: advance scheduled version 2026-12-15 [skip ci]"
-      },
-      {
-        "sha": "73ff707d51352d80d545e40affb2ad270314706a",
-        "date": "2026-12-15T05:30:47+08:00",
-        "subject": "Plan centralized ATGV governance and teacher-student AI programme through 2027-02-15"
-      },
-      {
-        "sha": "ac3d313dc678fb8aafddbaf46c4ed9f200cff0d3",
-        "date": "2026-12-16T00:08:03+08:00",
-        "subject": "release: advance scheduled version 2026-12-16 [skip ci]"
-      },
-      {
-        "sha": "02d5b63466aa5723788687f5f1451bd103ffa1ae",
-        "date": "2026-12-16T05:43:49+08:00",
-        "subject": "fix(confluence): store ATGV records as readable JSON instead of Base64"
-      },
-      {
-        "sha": "d416667f4fe3ae7331a8f7951e0430855e6218a4",
-        "date": "2026-12-16T05:55:40+08:00",
-        "subject": "fix(confluence): require plain JSON at runtime and isolate legacy migration"
-      }
-    ],
-    "changes": [
-      "Add Project Repository BR and Jira driven destination development",
-      "Guard Workspace destination Git pushes and explain HTTP 403",
-      "Isolate source and destination Git stores for branch transfer",
-      "Test isolated destination file copying without source history",
-      "Use portable Buffer input in isolated Git copy regression",
-      "Remove unreferenced private extension host functions",
-      "Strengthen ATGV verification harness and catalog validation",
-      "Recover invalid generated RED tests with bounded harness repair",
-      "release: advance scheduled version 2026-12-15 [skip ci]",
-      "Plan centralized ATGV governance and teacher-student AI programme through 2027-02-15",
-      "release: advance scheduled version 2026-12-16 [skip ci]",
-      "fix(confluence): store ATGV records as readable JSON instead of Base64",
-      "fix(confluence): require plain JSON at runtime and isolate legacy migration"
-    ],
-    "changes_by_category": {
-      "Features": [
-        "Add Project Repository BR and Jira driven destination development"
+    },
+    {
+      "source_sha": "3360bd12b4172eaaf8ff7481a585888e9cc26c38",
+      "tags": [
+        "v0.1.77-package-build.1"
       ],
-      "Updates": [
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.77-package-build.1",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-381a7f892d01139dee45"
+        }
+      ],
+      "commit_count": 20,
+      "commits": [
+        {
+          "sha": "323c11c3c705b79be96df1f5b01d3dd2b337fdda",
+          "date": "2026-12-14T07:37:40+08:00",
+          "subject": "Add Project Repository BR and Jira driven destination development"
+        },
+        {
+          "sha": "672ef54c1bce8a41516ef0625af138f3bf6c8e29",
+          "date": "2026-12-14T09:35:31+08:00",
+          "subject": "Guard Workspace destination Git pushes and explain HTTP 403"
+        },
+        {
+          "sha": "9164165edbf07480b4c477fe823521fdca2139d8",
+          "date": "2026-12-14T09:49:42+08:00",
+          "subject": "Isolate source and destination Git stores for branch transfer"
+        },
+        {
+          "sha": "1546d5e360f1fd3bfea1b51d087b3d004488f59a",
+          "date": "2026-12-14T09:49:58+08:00",
+          "subject": "Test isolated destination file copying without source history"
+        },
+        {
+          "sha": "be62431d165eb3fee9b8af713e66a514bcab9b14",
+          "date": "2026-12-14T09:50:20+08:00",
+          "subject": "Use portable Buffer input in isolated Git copy regression"
+        },
+        {
+          "sha": "42dccc54b422e32e52a0a63b74fd58d3e943f8e4",
+          "date": "2026-12-14T14:17:42+08:00",
+          "subject": "Remove unreferenced private extension host functions"
+        },
+        {
+          "sha": "1307f95df0e3863f556156344419ddbf99e38ba6",
+          "date": "2026-12-14T14:28:17+08:00",
+          "subject": "Strengthen ATGV verification harness and catalog validation"
+        },
+        {
+          "sha": "e59995994f732f69b62e9fba4df1d2562a674c54",
+          "date": "2026-12-14T14:50:07+08:00",
+          "subject": "Recover invalid generated RED tests with bounded harness repair"
+        },
+        {
+          "sha": "8c4b2c982e93bb670124878dd378d32444bda38d",
+          "date": "2026-12-15T00:08:47+08:00",
+          "subject": "release: advance scheduled version 2026-12-15 [skip ci]"
+        },
+        {
+          "sha": "73ff707d51352d80d545e40affb2ad270314706a",
+          "date": "2026-12-15T05:30:47+08:00",
+          "subject": "Plan centralized ATGV governance and teacher-student AI programme through 2027-02-15"
+        },
+        {
+          "sha": "ac3d313dc678fb8aafddbaf46c4ed9f200cff0d3",
+          "date": "2026-12-16T00:08:03+08:00",
+          "subject": "release: advance scheduled version 2026-12-16 [skip ci]"
+        },
+        {
+          "sha": "02d5b63466aa5723788687f5f1451bd103ffa1ae",
+          "date": "2026-12-16T05:43:49+08:00",
+          "subject": "fix(confluence): store ATGV records as readable JSON instead of Base64"
+        },
+        {
+          "sha": "d416667f4fe3ae7331a8f7951e0430855e6218a4",
+          "date": "2026-12-16T05:55:40+08:00",
+          "subject": "fix(confluence): require plain JSON at runtime and isolate legacy migration"
+        },
+        {
+          "sha": "499a935b3a426304daa46fd480240335e68c5a30",
+          "date": "2026-12-16T09:47:55+08:00",
+          "subject": "feat(ba): add selected-source requirement and evidence publication core"
+        },
+        {
+          "sha": "8f577d2bfa864b881aa4b4fdc5fc35dc4e1afa5d",
+          "date": "2026-12-16T09:55:43+08:00",
+          "subject": "feat(ba): connect New Requirement review UI and Jira multipart evidence adapter"
+        },
+        {
+          "sha": "54bb859c0132f913a77fa2bcb9a5fd7196ca90e7",
+          "date": "2026-12-16T11:31:45+08:00",
+          "subject": "feat(ba): expose all process sections, broaden document intake and bootstrap Windows VSIX build"
+        },
+        {
+          "sha": "e79114bbeac173e267379030e95d6f1aedeb5f4e",
+          "date": "2026-12-16T11:54:00+08:00",
+          "subject": "fix(build): normalize BAT blob to LF for clean Git checkouts"
+        },
+        {
+          "sha": "63265acb908a37ba80a371b7cce7a4a76ff92be9",
+          "date": "2026-12-16T11:57:29+08:00",
+          "subject": "fix(vsix): escape Operation Workspace apostrophe and report asset parse locations"
+        },
+        {
+          "sha": "ec3f7fdba97095297b61319703c4a6400e3859da",
+          "date": "2026-12-16T12:11:46+08:00",
+          "subject": "fix(build): collect verified VSIX from legacy enterprise parent output"
+        },
+        {
+          "sha": "3360bd12b4172eaaf8ff7481a585888e9cc26c38",
+          "date": "2026-12-16T12:12:48+08:00",
+          "subject": "fix(build): restrict Windows VSIX builder to public ATGV main repository"
+        }
+      ],
+      "changes": [
+        "Add Project Repository BR and Jira driven destination development",
         "Guard Workspace destination Git pushes and explain HTTP 403",
         "Isolate source and destination Git stores for branch transfer",
         "Test isolated destination file copying without source history",
         "Use portable Buffer input in isolated Git copy regression",
         "Remove unreferenced private extension host functions",
         "Strengthen ATGV verification harness and catalog validation",
-        "Plan centralized ATGV governance and teacher-student AI programme through 2027-02-15"
-      ],
-      "Fixes": [
         "Recover invalid generated RED tests with bounded harness repair",
-        "fix(confluence): store ATGV records as readable JSON instead of Base64",
-        "fix(confluence): require plain JSON at runtime and isolate legacy migration"
-      ],
-      "Build, testing and maintenance": [
         "release: advance scheduled version 2026-12-15 [skip ci]",
-        "release: advance scheduled version 2026-12-16 [skip ci]"
-      ]
+        "Plan centralized ATGV governance and teacher-student AI programme through 2027-02-15",
+        "release: advance scheduled version 2026-12-16 [skip ci]",
+        "fix(confluence): store ATGV records as readable JSON instead of Base64",
+        "fix(confluence): require plain JSON at runtime and isolate legacy migration",
+        "feat(ba): add selected-source requirement and evidence publication core",
+        "feat(ba): connect New Requirement review UI and Jira multipart evidence adapter",
+        "feat(ba): expose all process sections, broaden document intake and bootstrap Windows VSIX build",
+        "fix(build): normalize BAT blob to LF for clean Git checkouts",
+        "fix(vsix): escape Operation Workspace apostrophe and report asset parse locations",
+        "fix(build): collect verified VSIX from legacy enterprise parent output",
+        "fix(build): restrict Windows VSIX builder to public ATGV main repository"
+      ],
+      "changes_by_category": {
+        "Features": [
+          "Add Project Repository BR and Jira driven destination development",
+          "feat(ba): add selected-source requirement and evidence publication core",
+          "feat(ba): connect New Requirement review UI and Jira multipart evidence adapter",
+          "feat(ba): expose all process sections, broaden document intake and bootstrap Windows VSIX build"
+        ],
+        "Updates": [
+          "Guard Workspace destination Git pushes and explain HTTP 403",
+          "Isolate source and destination Git stores for branch transfer",
+          "Test isolated destination file copying without source history",
+          "Use portable Buffer input in isolated Git copy regression",
+          "Remove unreferenced private extension host functions",
+          "Strengthen ATGV verification harness and catalog validation",
+          "Plan centralized ATGV governance and teacher-student AI programme through 2027-02-15"
+        ],
+        "Fixes": [
+          "Recover invalid generated RED tests with bounded harness repair",
+          "fix(confluence): store ATGV records as readable JSON instead of Base64",
+          "fix(confluence): require plain JSON at runtime and isolate legacy migration",
+          "fix(build): normalize BAT blob to LF for clean Git checkouts",
+          "fix(vsix): escape Operation Workspace apostrophe and report asset parse locations",
+          "fix(build): collect verified VSIX from legacy enterprise parent output",
+          "fix(build): restrict Windows VSIX builder to public ATGV main repository"
+        ],
+        "Build, testing and maintenance": [
+          "release: advance scheduled version 2026-12-15 [skip ci]",
+          "release: advance scheduled version 2026-12-16 [skip ci]"
+        ]
+      }
     }
+  ],
+  "unreleased": {
+    "commit_count": 0,
+    "commits": [],
+    "changes": [],
+    "changes_by_category": {}
   },
   "draft_releases": [
     {
@@ -36731,6 +36801,10 @@
     {
       "tag": "v0.1.73-package-build.2",
       "target": "6057e86d70c3ef2692911c5e403bb282c0d9f521"
+    },
+    {
+      "tag": "v0.1.77-package-build.1",
+      "target": "3360bd12b4172eaaf8ff7481a585888e9cc26c38"
     }
   ],
   "unresolved_releases": [],

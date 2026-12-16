@@ -5,13 +5,22 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2183**. Release groups: **809**.
+Tracked source commits: **2190**. Release groups: **810**.
 
 ## Unreleased
+
+No additional source commits.
+
+## v0.1.77-package-build.1
+
+Status: **draft** · 20 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/3360bd12b4172eaaf8ff7481a585888e9cc26c38)
 
 ### Features
 
 - Add Project Repository BR and Jira driven destination development
+- feat(ba): add selected-source requirement and evidence publication core
+- feat(ba): connect New Requirement review UI and Jira multipart evidence adapter
+- feat(ba): expose all process sections, broaden document intake and bootstrap Windows VSIX build
 
 ### Updates
 
@@ -28,6 +37,10 @@ Tracked source commits: **2183**. Release groups: **809**.
 - Recover invalid generated RED tests with bounded harness repair
 - fix(confluence): store ATGV records as readable JSON instead of Base64
 - fix(confluence): require plain JSON at runtime and isolate legacy migration
+- fix(build): normalize BAT blob to LF for clean Git checkouts
+- fix(vsix): escape Operation Workspace apostrophe and report asset parse locations
+- fix(build): collect verified VSIX from legacy enterprise parent output
+- fix(build): restrict Windows VSIX builder to public ATGV main repository
 
 ### Build, testing and maintenance
 
