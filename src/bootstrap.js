@@ -69,7 +69,8 @@ async function installationSignature(extensionDirectory, version) {
     const manifest = path.join(extensionDirectory, 'package.json');
     const stat = await fs.stat(manifest, { bigint: true });
     // Replacements can share a change time, and the filesystem can reuse file IDs.
-    return `${version}|${path.resolve(extensionDirectory)}|${stat.dev}|${stat.ino}|${stat.birthtimeNs}|${stat.ctimeNs}`;
+    const digest = require('node:crypto').createHash('sha256').update(await fs.readFile(manifest)).digest('hex');
+    return `${version}|${path.resolve(extensionDirectory)}|${stat.dev}|${stat.ino}|${stat.birthtimeNs}|${stat.ctimeNs}|${digest}`;
 }
 
 // Selects the lifecycle action based on a pending start or changed installation signature.

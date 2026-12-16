@@ -17527,63 +17527,36 @@ async function reset(){
 
 async function installationStartup(){
   await ready;
-  // Source hosts do not close source tabs or enter the installed VSIX reload loop.
   if(developerSourceEditor.isDevelopment(vscode,context)){
-    await vscode.commands.executeCommand('atgvAssist.start',{skipReload:true});
+    await start({skipReload:true});
     return;
   }
   const pendingStart='atgvAssist.startAfterWindowReload';
   const pendingRestart='atgvAssist.restartAfterWindowReload';
   const pendingInstall='atgvAssist.pendingStartAfterReload';
   const signatureKey='atgvAssist.installationSignature';
-  const signature=await installationSignature(context.extensionUri.fsPath,require('../../../package.json').version);
-  if(context.workspaceState.get(pendingRestart,false)){
-    await context.workspaceState.update(pendingRestart,undefined);
-    await validateStartupFolder();
-    // Reloading the window is not a destructive Reset: preserve tabs, files,
-    // project identity, settings and secrets, then reopen the ATGV dashboard.
-    await context.globalState.update('atgvAssist.installationSignature',signature);
-    await vscode.commands.executeCommand('atgvAssist.start',{skipReload:true,preserveStartupPage:true});
-    return;
-  }
-
+  const manifest=require('../../../package.json');
+  const signature=await installationSignature(context.extensionUri.fsPath,manifest.version);
+  const restart=!!context.workspaceState.get(pendingRestart,false);
   const pending=!!context.globalState.get(pendingInstall,false);
   const pendingFromStart=!!context.workspaceState.get(pendingStart,false);
   const action=lifecycleAction(signature,context.globalState.get(signatureKey,''),pending);
-  const dirty=()=>vscode.workspace.textDocuments?.some(document=>document.isDirty)||vscode.window.tabGroups?.all?.some(group=>group.tabs.some(tab=>tab.isDirty));
-  if(action==='none'&&!pendingFromStart)return;
-  // An automatic install/update must not reload or close editors in an unrelated folder.
+  if(action==='none'&&!pendingFromStart&&!restart)return;
   try{await validateStartupFolder();}catch(error){
     report('ATGV automatic startup skipped: '+error.message);
-    await context.globalState.update(pendingInstall,undefined);
-    await context.workspaceState.update(pendingStart,undefined);
     return;
   }
-  // Save the upgrade fingerprint only after a safe reload or successful startup.
-  // Unsaved editors must never be discarded by installing or updating ATGV.
-  if(dirty()){
-    await context.globalState.update(pendingInstall,undefined);
-    await context.workspaceState.update(pendingStart,undefined);
-    await uiInformation('ATGV update detected. Save or close unsaved editors first; run ATGV: Start to finish startup safely.');
-    return;
-  }
-  if(action==='offer-reload'&&!pendingFromStart){
-    await context.globalState.update(pendingInstall,true);
-    try{await vscode.commands.executeCommand('workbench.action.reloadWindow');}
-    catch(error){await context.globalState.update(pendingInstall,undefined);throw error;}
-    return;
-  }
-  // After reload close only safe/clean editors, then run ATGV Start without a second reload.
-  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-  if(dirty()||vscode.window.tabGroups?.all?.some(group=>group.tabs.length)){
-    await uiInformation('ATGV startup paused: some editor tabs remain open. Save or close those tabs, then run ATGV: Start.');
-    return;
-  }
+  // Activation already runs in the current extension host. Do not reload the
+  // window again or close editors after an external CLI VSIX installation.
+  // Invoke Start directly so an error cannot be swallowed by the command wrapper.
+  const resumeWizard=restart||context.workspaceState.get('atgvAssist.startupWizardPage')===1;
+  report('ATGV installation startup: '+manifest.version+' | source '+(manifest.atgvBuild?.sourceSha||'unavailable')+' | build '+(manifest.atgvBuild?.contentSha256||'unavailable'));
+  await start(resumeWizard?{skipReload:true,preserveStartupPage:true}:{skipReload:true});
+  await context.globalState.update(signatureKey,signature);
   await context.globalState.update(pendingInstall,undefined);
   await context.workspaceState.update(pendingStart,undefined);
-  await context.globalState.update(signatureKey,signature);
-  const resumeWizard=context.workspaceState.get('atgvAssist.startupWizardPage')===1;
-  await vscode.commands.executeCommand('atgvAssist.start',resumeWizard?{skipReload:true,preserveStartupPage:true}:{skipReload:true});
+  await context.workspaceState.update(pendingRestart,undefined);
+  report('ATGV installation startup completed.');
 }
 function activate(ctx){
   // VS Code SecretStorage retains only the non-exportable workspace vault key.
