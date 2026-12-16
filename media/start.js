@@ -12757,6 +12757,7 @@ function atgvIndependentBRRender(message){
  // navigation focus; Resume returns to the existing pending interaction.
  if(!atgvIndependentBRDetached&&view!=='discovery')setView('discovery');
  closeIndependentBRTransferDialog();
+ const expandedGrillingSections=new Set(sameSession?Array.from(root.querySelectorAll('details[data-br-grilling-section][open]'),node=>node.dataset.brGrillingSection):[]);
  if(!['transfer','confirm'].includes(message.mode))root.replaceChildren();root.removeAttribute('aria-busy');let sent=false;
  function el(tag,text,parent=root,cls=''){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;parent.append(node);return node;}
  function sendAnswer(value){
@@ -12798,13 +12799,64 @@ function atgvIndependentBRRender(message){
  const owner=$('baAutoOwnership');owner.textContent=message.workflow?'BR owner: '+(message.workflow.ownerName||'Name unavailable')+(message.workflow.writable?'':' · Read-only'):'';owner.hidden=!message.workflow;
  if(!message.workflow)el('h3',message.title,root);
  if(message.mode==='guided'){
-  const step=message.guidedStep||{},panel=el('div',undefined,root,'ba-auto-artifacts'),body=el('div',undefined,panel,'ba-auto-body');
+  const step=message.guidedStep||{},panel=el('div',undefined,root,'ba-auto-artifacts'),evidence=step.workspaceEvidence||{};
   $('baAutoTitle').textContent=step.epicDraft?.sourceType==='documents'?'Business Requirements · Documents':'Business Requirements · Jira Epic';
+  const sections=[
+   ['sources','Business Documents / Jira Sources'],
+   ['complexity','Complexity Assessment'],
+   ['grill','Grill Questions and Decisions'],
+   ['readiness','Readiness Assessment'],
+   ['draft','Generated Business Requirements'],
+   ['publication','Jira Publication']
+  ];
+  const activeByKind={sources:'sources',questions:'grill','governed-questions':'grill','governed-readiness':'readiness',draft:'draft','epic-destination':'publication','epic-evidence':'publication','epic-publish':'publication',result:'publication'};
+  const activeByStage={import:'sources',sources:'sources',questions:'complexity',answers:'grill',draft:'draft',review:'draft',complete:'publication'};
+  const activeSection=activeByKind[step.kind]||activeByStage[evidence.stage]||'sources',bodies={};
+  if(step.epicDraft){el('p',step.epicDraft.title+' · '+step.epicDraft.status,panel);el('p','Saved checkpoint '+step.epicDraft.revision+' · '+step.epicDraft.progress+'%',panel,'muted');}
+  for(const [key,label] of sections){
+   const detail=el('details',undefined,panel,'ba-auto-artifact');detail.dataset.brGrillingSection=key;detail.open=key===activeSection||expandedGrillingSections.has(key);
+   const heading=el('summary',label+(key===activeSection?' · Current step':''),detail);
+   if(key===activeSection)heading.setAttribute('aria-current','step');
+   bodies[key]=el('div',undefined,detail,'ba-auto-body');
+  }
+  const body=bodies[activeSection];
+  if(step.kind!=='sources'){
+   for(const item of evidence.sources||[])el('p',item.label+' · '+item.status+(item.selected?' · Selected':' · Not selected'),bodies.sources);
+   if(!evidence.sources?.length)el('p','No sources saved yet.',bodies.sources,'muted');
+  }
+  showAssessments(step.assessments,bodies.complexity);
+  if(!step.assessments?.length)el('p','Individual complexity assessments will appear here after scoring.',bodies.complexity,'muted');
+  for(const gap of step.rollupGaps||[])el('p','FSD roll-up gap: '+gap.gap+' points · '+gap.policy+' · '+gap.message,bodies.complexity,'muted');
+  if(evidence.assessmentRevisions)el('p','Previous assessment sets saved: '+evidence.assessmentRevisions,bodies.complexity,'muted');
+  if(evidence.sourceRevisions)el('p','Previous source revisions saved: '+evidence.sourceRevisions,bodies.sources,'muted');
+  if(!['questions','governed-questions'].includes(step.kind)){
+   if(evidence.depth)el('p','Review depth: '+evidence.depth.level+' · '+evidence.depth.reason,bodies.grill);
+   for(const d of evidence.decisions||[]){
+    const row=el('div',undefined,bodies.grill,'atgv-independent-question');
+    el('strong',[d.severity,d.status,d.reference].filter(Boolean).join(' · '),row);
+    el('p',d.question,row);el('p','Answer: '+(d.answer||'Unanswered'),row);
+    for(const [label,value] of [['Why',d.why],['Impact',d.impact],['Recommendation (not confirmed)',d.recommendation],['Trade-off',d.tradeoff],['Follow-up',d.followUp]])if(value)el('p',label+': '+value,row);
+   }
+   if(!evidence.decisions?.length)el('p','No questions recorded yet.',bodies.grill,'muted');
+  }
+  if(step.kind!=='governed-readiness'){
+   const r=evidence.readiness;
+   if(r){
+    el('strong','Readiness '+r.displayed+'/100 · '+(r.recommendFinish?'Finish Grilling recommended':'Continue grilling recommended'),bodies.readiness);
+    if(r.warning)el('p',r.warning,bodies.readiness);
+    for(const c of r.rows||[])el('p',c.key+' · '+c.status+' · '+c.earned+'/'+c.weight,bodies.readiness);
+   }else el('p','Readiness is calculated after evidence verification.',bodies.readiness,'muted');
+  }
+  if(step.kind!=='draft'){
+   if(evidence.draft){const preview=el('pre',evidence.draft,bodies.draft);preview.style.whiteSpace='pre-wrap';preview.style.overflowWrap='anywhere';}
+   else el('p','No reviewed draft saved yet.',bodies.draft,'muted');
+  }
+  const p=evidence.publication;
+  if(p){el('strong',(p.complete?'Approved and Published':'Publication pending')+' · '+(p.key||''),bodies.publication);for(const f of p.files||[])el('p',f.name+' · '+f.status+(f.attachmentId?' · Attachment '+f.attachmentId:''),bodies.publication);}
+  else if(activeSection!=='publication'||step.kind==='loading')el('p','Publication requires a verified destination and explicit user approval.',bodies.publication,'muted');
   if(step.message)el('p',step.message,body,'muted');
-  showAssessments(step.assessments,body);
-  for(const gap of step.rollupGaps||[])el('p','FSD roll-up gap: '+gap.gap+' points · '+gap.policy+' · '+gap.message,body,'muted');
-  const marks=[...$('baAutoSteps').querySelectorAll('[data-ba-auto-stage]')],stage=['sources','loading'].includes(step.kind)?0:['questions','governed-questions','governed-readiness'].includes(step.kind)?1:2;
-  marks.forEach((mark,i)=>{mark.dataset.state=i<stage?'ready':i===stage?'manual':'draft';mark.firstElementChild.textContent=i<stage?'✓':String(i+1);});
+  const marks=[...$('baAutoSteps').querySelectorAll('[data-ba-auto-stage]')],stage=activeSection==='sources'?0:['complexity','grill','readiness'].includes(activeSection)?1:activeSection==='draft'?2:3;
+  marks.forEach((mark,i)=>{const complete=step.epicDraft?.publicationComplete===true||i<stage;mark.dataset.state=complete?'ready':i===stage?'manual':'draft';mark.firstElementChild.textContent=complete?'✓':String(i+1);if(i===stage&&!complete)mark.setAttribute('aria-current','step');else mark.removeAttribute('aria-current');});
   if(step.kind==='loading'){atgvIndependentBRDispatch=null;independentBRProgressPanel(root);renderBAIndependentResume();return;}
   atgvIndependentBRPause=()=>sendAnswer(null);
   const bar=el('div',undefined,body,'atgv-independent-toolbar');

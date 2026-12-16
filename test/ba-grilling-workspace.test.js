@@ -1,0 +1,25 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {workspaceEvidence}=require('../src/ba-epic-drafts');
+const g=require('../src/ba-grilling-decisions');
+test('workspace evidence preserves selected sources, pending decisions, readiness, draft and publication without raw unchecked content',()=>{
+ const q=g.questions({questions:[{decisionKey:'approval',sourceIds:['APP-11'],severity:'Critical',checks:['actorsAndRules'],question:'Who approves?',why:'Unspecified role',impact:'Authorization cannot be tested',recommendation:'Verify role',tradeoff:'Time to clarify'}]},[{id:'APP-11',reference:'APP-11'}]);
+ const checks=g.emptyChecks(),decisions=g.decisions(q,['Not yet decided'],[],[]);
+ const reviewEvidence=g.summary(decisions,checks);
+ const d={sourceType:'jira',stage:'complete',revision:7,reviewVersion:1,items:[{id:'APP-11',summary:'Selected',status:'ready',text:'Selected text'},{id:'APP-13',summary:'Unchecked',status:'ready',text:'UNCHECKED_PRIVATE_MARKER'}],selectedIds:['APP-11'],questions:q,answers:['Not yet decided'],checks,reviewEvidence,draft:'Reviewed requirement',publication:{epic:{key:'EPIC-100'},complete:true,journal:{files:{snapshot:{name:'review.md',status:'attached',attachmentId:'1'}}}}};
+ const e=workspaceEvidence(d);
+ assert.equal(e.sources.filter(s=>s.selected).length,1);
+ assert.equal(e.decisions[0].status,'Pending');
+ assert.equal(e.readiness.recommendFinish,false);
+ assert.equal(e.draft,'Reviewed requirement');
+ assert.equal(e.publication.key,'EPIC-100');
+ assert.equal(e.publication.files[0].attachmentId,'1');
+ assert.doesNotMatch(JSON.stringify(e),/UNCHECKED_PRIVATE_MARKER/);
+});
+test('guided BR workspace uses six expandable sections without separate dialogs',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ for(const name of ['Business Documents / Jira Sources','Complexity Assessment','Grill Questions and Decisions','Readiness Assessment','Generated Business Requirements','Jira Publication'])assert.ok(ui.includes(name),name);
+ assert.match(ui,/detail\.dataset\.brGrillingSection=key/);
+ assert.match(ui,/expandedGrillingSections\.has\(key\)/);
+ assert.match(ui,/const body=bodies\[activeSection\]/);
+});

@@ -87,6 +87,21 @@ function overview(d){
  const i=stages.indexOf(d.stage),complete=d.stage==='complete',published=!!d.publication?.complete;
  return {pageId:'epic:'+d.id,id:'epic:'+d.id,revision:d.revision,title:d.sourceType==='documents'?(d.items||[]).map(x=>x.name).join(', ').slice(0,220)||'New Business Documents':'Jira Epic '+d.epicKey+(d.summary?' · '+d.summary:''),mine:true,canResume:!complete||!!d.reviewEvidence&&!published,canDelete:false,sourceType:d.sourceType||'jira',reviewComplete:complete,publicationComplete:published,completedRequirements:[],status:published?'Approved and Published':complete?'Review completed (not published)':'Not completed · '+[d.sourceType==='documents'?'Import documents':'Import Jira Epic','Select sources','Generate Grill questions','Grill review','Generate requirements','Review requirements','Review completed'][i],progress:complete&&d.reviewEvidence&&!published?90:[5,20,30,45,65,85,100][i],updatedAt:d.updatedAt};
 }
+// Read-only workspace evidence: never send unchecked source text or original bytes.
+function workspaceEvidence(d){
+ const selected=new Set(d.selectedIds||[]),sourceType=d.sourceType||'jira';
+ const sources=(d.items||[]).map(x=>({id:x.id,label:sourceType==='documents'?x.name:x.id+' · '+x.summary,type:x.type,status:x.status,selected:selected.has(x.id)}));
+ const questions=d.questions||[],answers=d.answers||[];
+ let decisions=[],readiness=null;
+ if(d.reviewVersion&&questions.length===answers.length&&questions.every(q=>typeof q.id==='string'&&Array.isArray(q.checks))){
+  decisions=governed.decisions(questions,answers,d.verification||[],d.confirmed||[]);
+  if(d.checks)readiness=governed.summary(decisions,d.checks).readiness;
+ }else decisions=questions.map((q,i)=>({question:q.question,reference:q.reference,answer:answers[i]||'',status:'Unverified'}));
+ const review=d.reviewEvidence;
+ if(review&&['draft','review','complete'].includes(d.stage)){decisions=review.decisions;readiness=review.readiness;}
+ const pub=d.publication;
+ return {stage:d.stage,revision:d.revision,sources,decisions,readiness,depth:d.depth||null,assessmentRevisions:(d.assessmentHistory||[]).length,sourceRevisions:(d.revisionHistory||[]).length,draft:typeof d.draft==='string'&&['review','complete'].includes(d.stage)?d.draft:'',publication:pub?{key:pub.epic?.key,complete:pub.complete===true,files:Object.values(pub.journal?.files||{}).map(f=>({name:f.name,status:f.status,attachmentId:f.attachmentId||''}))}:null};
+}
 function parseQuestions(raw,selected){
  const ids=new Set(selected.map(s=>s.id));
  const parsed=JSON.parse(String(raw||'').trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,''));
@@ -100,7 +115,7 @@ async function run({record,store,ui,jira,ai,selectFiles,check=()=>{}}){
  let d=record;const sourceType=d.sourceType||'jira';
  const save=async patch=>{check();d=await store.save(d,patch);};
  const work=(title,section,fn)=>ui.runProgress(title,section,async({signal,progress})=>{check();progress.report({message:title});const value=await fn(signal);signal.throwIfAborted();check();return value;});
- const ask=step=>ui.guided({...step,epicDraft:overview(d),assessments:d.assessments||[],rollupGaps:d.rollupGaps||[]});
+ const ask=step=>ui.guided({...step,epicDraft:overview(d),workspaceEvidence:workspaceEvidence(d),assessments:d.assessments||[],rollupGaps:d.rollupGaps||[]});
  const pause=value=>value===undefined||value?.action==='pause';
  if(d.stage==='import'&&sourceType==='documents'){
   if(!d.items.length&&selectFiles){const files=await selectFiles();if(!files?.length)return d;d=await store.copyDocuments(d,files);}
@@ -276,4 +291,4 @@ async function run({record,store,ui,jira,ai,selectFiles,check=()=>{}}){
  if(d.stage==='complete')await ask({kind:'result',title:d.publication?.complete?'Approved and Published':'Requirement review completed',message:d.publication?.complete?'Reviewed snapshot attached to '+d.publication.epic.key+'. Existing child stories were not changed.':'Reviewed requirements saved locally. Existing Jira work items were not changed.',lines:[d.draft],confirm:'Done'});
  return d;
 }
-module.exports={store,overview,run,parseQuestions};
+module.exports={store,overview,workspaceEvidence,run,parseQuestions};
