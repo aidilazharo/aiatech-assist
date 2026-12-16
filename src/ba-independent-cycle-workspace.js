@@ -516,6 +516,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       else items.unshift({label:'Save Grill Answers',action:'grill-save'},{label:'Complete Grill Review',action:'grill-complete'});
      }else{
      items.unshift({label:'Resume BR',action:'resume-preparation'});
+     if(!s.review&&!s.requirements.length)items.unshift({label:'Save Discovery',action:'discovery-save'},{label:'Continue to AI Review',action:'discovery-continue'});
      if(!discovery.assess(s.answers).canReview)items.unshift({label:'Retry source preparation',action:'map'});
      if(discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!s.decisionDraft)items.unshift({label:'Resolve outstanding decisions with AI',action:'resolve-decisions'});
      if(!s.review&&discovery.assess(s.answers).canReview&&!autoReviewAttempts.has(row.pageId+':'+row.revision))items.unshift({label:'AI Review',action:'review'});
@@ -621,7 +622,17 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      case 'map':
       if(grillPending)throw Error('Complete the Grill review before mapping discovery.');
       autoMapAttempts.add(row.pageId+':'+row.revision);
-      row=await mapAndReview(row);break;
+      row=await map(row);break;
+     case 'discovery-save':
+     case 'discovery-continue':{
+      if(!writable||grillPending||!s.source||s.review||s.requirements.length)throw Error('Discovery is no longer editable.');
+      if(!discovery.validAnswerSubmission(choice.answers))throw Error('Invalid discovery answers.');
+      const changed=discovery.QUESTIONS.some(([key])=>String(s.answers[key]||'').trim()!==choice.answers[key].trim());
+      if(changed)row=await store.save(row.pageId,row.revision,'discovery',{answers:choice.answers},actor);
+      if(choice.pause){ui.dispose();return;}
+      if(choice.action==='discovery-continue')row=await prepareLocal(row);
+      break;
+     }
      case 'resume-preparation':{
       if((!writable&&!canPublish)||!s.source)break;
       publicationErrors.delete(row.pageId);
@@ -936,12 +947,13 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
   if(mode==='pick'&&msg.value&&typeof msg.value==='object'&&!Array.isArray(msg.value)){
    const {index,answers,manualPublish}=msg.value,action=data.items[index]?.action;
    if(Number.isInteger(index)&&action==='jira-publish'&&manualPublish===true&&data.workflow?.canPublish===true)return finish({index,manualPublish:true});
+   if(Number.isInteger(index)&&['discovery-save','discovery-continue'].includes(action)&&data.workflow?.writable&&data.workflow.source&&!data.workflow.grillPending&&!data.workflow.review&&!data.workflow.requirementCount&&discovery.validAnswerSubmission(answers))return finish({index,answers,pause:action==='discovery-save'&&msg.value.pause===true});
    if(!Number.isInteger(index)||!['grill-save','grill-complete'].includes(action)||!data.workflow?.writable||!data.workflow?.grillPending||!data.workflow.grill)return;
    try{grill.answersFor(data.workflow.grill.questions,answers,action==='grill-complete');}catch{return;}
    return finish({index,answers,pause:msg.value.pause===true&&action==='grill-save'});
   }
   if((mode==='pick'||mode==='transfer')&&(!Number.isInteger(msg.value)||msg.value<0||msg.value>=data.items.length))return;
-  if(mode==='pick'&&Number.isInteger(msg.value)&&['grill-save','grill-complete','jira-publish'].includes(data.items[msg.value]?.action))return;
+  if(mode==='pick'&&Number.isInteger(msg.value)&&['grill-save','grill-complete','jira-publish','discovery-save','discovery-continue'].includes(data.items[msg.value]?.action))return;
   if(mode==='input'&&(typeof msg.value!=='string'||msg.value.length>data.maxLength))return;
   if((mode==='confirm'||mode==='view')&&msg.value!==true)return;
   finish(msg.value);
