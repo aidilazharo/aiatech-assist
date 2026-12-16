@@ -45,7 +45,7 @@ test('independent BR review runs automatically without view or run review button
  assert.match(host,/autoReviewAttempts\.add\(row\.pageId\+':'\+row\.revision\)/);
  assert.match(ui,/if\(w\.writable&&!w\.review&&autoReview\)sendAnswer\(autoReview\.index\)/);
  assert.match(ui,/w\.autoPreview&&get\('jira-preview'\)/);
- assert.match(ui,/el\('h3','AI Review',discovery\)/);
+ assert.match(ui,/section\('AI Review and Source Mapping'/);
 });
 
 test('independent published ownership transfer is offered only to the current owner',()=>{
@@ -58,7 +58,7 @@ test('independent published ownership transfer is offered only to the current ow
 
 test('BR footer aligns the lock hint and actions, and shows verified owner names rather than account IDs',()=>{
  const root=path.join(__dirname,'..'),ui=fs.readFileSync(path.join(root,'media/start.js'),'utf8'),host=fs.readFileSync(path.join(root,'src/ba-independent-cycle-workspace.js'),'utf8'),css=fs.readFileSync(path.join(root,'media/start.css'),'utf8');
- assert.match(ui,/const idleNote=sectionsReady\?'':'Sections unlock after Approved and Publish completes successfully\.'/);
+ assert.match(ui,/const idleNote=''/);
  assert.match(ui,/footerNote\.dataset\.idleText=idleNote/);
  assert.match(ui,/const message=working\?\(running\?\[progress\.title,progress\.message/);
  assert.match(ui,/footerNote\.textContent=message/);
@@ -154,4 +154,11 @@ test('BR transfer confirmation is modal and incoming notification cannot expire 
  assert.equal(notices([row],'receiver')[0].pageId,'1');
  assert.equal(notices([{...row,state:{...row.state,transfer:null}}],'receiver').length,0);
  assert.equal(notices([{...row,state:{...row.state,published:false}}],'receiver').length,0);
+});
+
+test('each discovery question can be skipped and undone, with explicit continuation and validated payloads',()=>{
+ const root=path.join(__dirname,'..'),ui=fs.readFileSync(path.join(root,'media/start.js'),'utf8'),host=fs.readFileSync(path.join(root,'src/ba-independent-cycle-workspace.js'),'utf8'),d=require('../src/ba-discovery');
+ assert.match(ui,/skip\.dataset\.discoverySkip=item\.key/);assert.match(ui,/skip\.dataset\.discoverySkip=key/);assert.match(ui,/Undo skip/);assert.match(ui,/else if\(discoverySave\)return/);assert.match(host,/case 'discovery-continue'/);assert.match(host,/discovery\.validAnswerSubmission\(answers\)/);
+ const answers=Object.fromEntries(d.QUESTIONS.map(([key])=>[key,'Skipped by BA — information not provided; do not infer business rules.']));
+ assert.equal(d.validAnswerSubmission(answers),true);assert.equal(d.assess(answers).canReview,true);assert.equal(d.assess(answers).needsDecision,true);assert.equal(d.assess(answers).canApprove,false);assert.equal(d.validAnswerSubmission({...answers,extra:'bad'}),false);assert.equal(d.validAnswerSubmission({...answers,problem:123}),false);
 });
