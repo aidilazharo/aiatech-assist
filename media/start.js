@@ -12581,6 +12581,17 @@ requestNetworkHealth();
  * Legacy controls remain mounted but are hidden and never receive independent
  * state. Only the host resolves the selected page, ownership and revision. */
 let atgvIndependentBRSession=null,atgvIndependentBRDispatch=null,atgvIndependentBRPause=null,baIndependentClosingProject='';
+let atgvBRSpecVisible=false;
+function syncBRSpecToggle(available){
+ const root=$('atgvIndependentBR'),toggle=$('baRequirementVisibilityToggle');if(!root||!toggle)return;
+ root.dataset.brSpecVisible=String(atgvBRSpecVisible);
+ toggle.hidden=!available;toggle.setAttribute('aria-pressed',String(atgvBRSpecVisible));
+ toggle.textContent=atgvBRSpecVisible?'Hide Requirements':'Show Requirements';toggle.title=atgvBRSpecVisible?'Hide requirement text and reference numbers':'Show requirement text and reference numbers';
+}
+$('baRequirementVisibilityToggle')?.addEventListener('click',()=>{
+ const toggle=$('baRequirementVisibilityToggle');if(toggle.hidden||!atgvIndependentBRSession)return;
+ atgvBRSpecVisible=!atgvBRSpecVisible;syncBRSpecToggle(true);
+});
 let atgvIndependentBRDetached=false,atgvIndependentBRLastWorkflow=null,atgvIndependentBRLastTitle='',atgvIndependentBRProgress=null,atgvIndependentBRStopping=false;
 // A screen transition is not a cancellation. A pending operation or its next
 // manual interaction remains attached to the same verified project session.
@@ -12676,6 +12687,7 @@ function atgvIndependentBRClose(sendClose=false){
  if(sendClose)vscode.postMessage({type:'atgvIndependentBRAnswer',session:session.session,projectId:session.projectId,close:true});
  const page=$('discoveryView'),root=$('atgvIndependentBR');
  page?.removeAttribute('data-independent-br');page?.removeAttribute('data-independent-mode');if(root){root.replaceChildren();root.hidden=true;}
+ atgvBRSpecVisible=false;syncBRSpecToggle(false);
  atgvIndependentBRHeader(null);
  window.dispatchEvent(new Event('atgv:viewchange'));
 }
@@ -12751,6 +12763,7 @@ function atgvIndependentBRRender(message){
   vscode.postMessage({type:'atgvIndependentBRAnswer',session:message.session,projectId:message.projectId,close:true});return;
  }
  if(atgvIndependentBRSession&&!sameSession)atgvIndependentBRClose(true);
+ if(!sameSession)atgvBRSpecVisible=false;
  // Keep saved snapshots and subsequent automatic actions in the same session,
  // even while the user is viewing another screen in the verified project.
  const root=$('atgvIndependentBR'),page=$('discoveryView');
@@ -12798,6 +12811,7 @@ function atgvIndependentBRRender(message){
  renderBAIndependentResume();
  if(message.mode==='transfer'){renderIndependentBRTransferDialog(message,sendAnswer);return;}
  if(message.mode==='confirm'){renderIndependentBRConfirmDialog(message,sendAnswer);return;}
+ syncBRSpecToggle(message.mode==='guided'||message.mode==='pick'&&!!message.workflow);
  atgvIndependentBRHeader(message.workflow,message.items);
  if(!message.workflow)$('baNewRequirement').disabled=!message.items?.some(i=>i.action==='new');
  $('baAutoTitle').textContent=message.workflow?String(message.title||'').replace(/\.(?:pdf|docx?|xlsx?|txt|md|rtf|odt|csv)$/i,''):'';
@@ -12824,7 +12838,7 @@ function atgvIndependentBRRender(message){
    ['FR-05','Identify the filename or issue key behind each question and use the answers to produce an editable draft. Import and grilling do not modify Jira issues or original files.'],
    ['FR-11','Review dependencies and inconsistencies between selected stories in the same session. Use only selected content. Start with material gaps; deepen the review for higher-complexity work where relevant, including integrations, handoffs, exceptions and failure paths. Explain the question, its source, why it matters, its impact if unanswered, and a recommendation with its trade-off. Provide exactly one free-text answer box per question. Verify ambiguous or contradictory answers; mark deferrals pending.']
   ],legacy:'Question and answer controls are present. Source, impact, trade-off, verification and deferred-decision behavior require verification.'},
-  discovery:{refs:'Supports FR-11',support:true,items:[['FR-11','Start with material gaps; deepen the review for higher-complexity work where relevant, including integrations, handoffs, exceptions and failure paths.']],legacy:'The fixed 12-question Discovery stage is an existing ATGV process, not an explicit requirement of the latest specifications.'},
+  discovery:{refs:'Supports FR-11',support:true,items:[['FR-11','Start with material gaps; deepen the review for higher-complexity work where relevant, including integrations, handoffs, exceptions and failure paths.']],legacy:'The fixed 12-question Discovery stage is an existing ATGV process, not an explicit requirement of the specifications.'},
   'ai-review':{refs:'FR-05, FR-11',items:[['FR-05','Identify the filename or issue key behind each question and use the answers to produce an editable draft.'],['FR-11','Verify ambiguous or contradictory answers; mark deferrals pending.']],legacy:'AI review and source mapping support these requirements; a separate AI Review stage is not explicitly mandated.'},
   readiness:{refs:'FR-12–13',items:[
    ['FR-12','Display a deterministic readiness score with a check-by-check breakdown. A readiness check is Met only when supported by selected sources or verified by the user without an unresolved contradiction. Open checks earn zero; exclude Not Applicable checks only after the user confirms them. Recommend finishing only when the score threshold and mandatory checks qualify. The user can finish and save at any score.'],
@@ -12839,9 +12853,9 @@ function atgvIndependentBRRender(message){
   const spec=brSpec[key];if(!spec)return;
   detail.dataset.brSpecMatch=spec.support?'support':'mapped';
   const marker=el('small',spec.refs,title,'atgv-br-spec-marker');
-  marker.title='Latest specification mapping — not an acceptance-test result';
+  marker.title='Requirement specification mapping — not an acceptance-test result';
   const note=el('div',undefined,body,'atgv-br-spec-note');
-  el('strong',spec.support?'Related requirement / workflow boundary':'Latest requirement text (excerpts)',note);
+  el('strong',spec.support?'Related requirement / workflow boundary':'Requirement text (excerpts)',note);
   for(const [id,requirement] of spec.items){const line=el('p',undefined,note);el('strong',id+' — ',line);line.append(document.createTextNode(requirement));}
   if(legacy&&spec.legacy)el('p',spec.legacy,note,'atgv-br-spec-caveat');
  }
