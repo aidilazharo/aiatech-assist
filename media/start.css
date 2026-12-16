@@ -3764,3 +3764,8 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 .atgv-requirement-review-text small{color:var(--vscode-descriptionForeground)}
 .atgv-requirement-review-child{margin-left:16px}
 .atgv-requirement-review-row button{flex:none}
+
+.atgv-requirement-step-fields{display:grid;gap:10px;max-height:55vh;overflow:auto;padding:4px 0}
+.atgv-requirement-step-fields textarea{width:100%;resize:vertical;min-height:76px}
+.atgv-requirement-step-fields label{overflow-wrap:anywhere}
+.atgv-requirement-step-fields p{white-space:pre-wrap;overflow-wrap:anywhere}

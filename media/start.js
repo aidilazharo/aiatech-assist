@@ -387,10 +387,32 @@ function renderRequirementReview(req){
  if(!items.length){const empty=document.createElement('p');empty.className='muted';empty.textContent=docs?'No documents uploaded.':'No eligible Jira items.';list.append(empty);}
  $('hostDialogConfirm').textContent='Start Grilling';updateRequirementReviewCount();
 }
+function renderRequirementStep(req){
+ const fields=$('hostRequirementStepFields'),actions=$('hostRequirementStepActions');fields.replaceChildren();actions.replaceChildren();
+ const step=req.requirementStep||{},kind=step.kind;
+ const make=(tag,text,parent=fields)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;parent.append(el);return el;};
+ if(kind==='questions'){
+  for(const [i,q] of (step.questions||[]).entries()){
+   const label=make('label',String(i+1)+'. '+q.question+' · '+q.reference);
+   const input=make('textarea');input.id='hostRequirementAnswer'+i;input.rows=3;input.maxLength=12000;input.value=q.answer||'';label.htmlFor=input.id;
+  }
+ }else if(kind==='draft'){
+  const input=make('textarea');input.id='hostRequirementDraft';input.rows=16;input.value=step.draft||'';input.setAttribute('aria-label','Editable requirement draft');
+  if(step.canPublish){const button=make('button','Publish to Jira Epic',actions);button.type='button';button.className='secondary';button.addEventListener('click',()=>resolveHostDialog(true,{action:'publish'}));}
+ }else if(kind==='destination'){
+  const label=make('label','Existing Jira Epic URL or issue key');const input=make('input');input.id='hostRequirementDestination';input.type='text';input.maxLength=2048;input.placeholder='https://your-site.atlassian.net/browse/PROJ-123';label.htmlFor=input.id;
+ }else if(kind==='evidence'){
+  for(const item of step.items||[]){const label=make('label');label.className='atgv-requirement-review-label';const input=make('input',undefined,label);input.type='checkbox';input.value=item.id;make('span',item.label,label);}
+ }else if(kind==='confirm'||kind==='result'){
+  for(const line of step.lines||[])make('p',line);
+ }
+ $('hostDialogConfirm').textContent=step.confirm||'Continue';
+ $('hostDialogConfirm').disabled=step.disabled===true;
+}
 function hostDialogNext(){
  if(hostModalCurrent||!hostModalQueue.length)return;
  hostModalCurrent=hostModalQueue.shift();const req=hostModalCurrent;
- $('hostDialogTitle').textContent=req.dialogType==='requirement-review'?(req.reviewSource==='documents'?'New Requirement · Documents':'New Requirement · Jira Epic'):req.dialogType==='requirement-source'?'New Requirement':req.dialogType==='confirm'?'Confirm action':req.dialogType==='select'?'Choose an option':req.dialogType==='radio'?'Select Repository Folder':'Enter information';
+ $('hostDialogTitle').textContent=req.dialogType==='requirement-step'?(req.requirementStep?.title||'New Requirement'):req.dialogType==='requirement-review'?(req.reviewSource==='documents'?'New Requirement · Documents':'New Requirement · Jira Epic'):req.dialogType==='requirement-source'?'New Requirement':req.dialogType==='confirm'?'Confirm action':req.dialogType==='select'?'Choose an option':req.dialogType==='radio'?'Select Repository Folder':'Enter information';
  $('hostDialogMessage').textContent=req.message;
  $('hostDialogViewDetails').classList.toggle('hidden',!req.hasDetails);
  $('hostDialogViewDetails').textContent=req.detailsLabel||'View Full Deletion Preview';
@@ -409,6 +431,9 @@ function hostDialogNext(){
  $('hostDialogError').textContent='';$('hostDialogConfirm').textContent=req.confirm||'Confirm';
  const sourceDialog=req.dialogType==='requirement-source',reviewDialog=req.dialogType==='requirement-review';
  $('hostDialogConfirm').disabled=false;
+ const requirementStep=req.dialogType==='requirement-step';
+ $('hostRequirementStep').classList.toggle('hidden',!requirementStep);
+ if(requirementStep)renderRequirementStep(req);
  $('hostRequirementReview').classList.toggle('hidden',!reviewDialog);
  if(reviewDialog)renderRequirementReview(req);
  $('hostDialogRequirementSource').classList.toggle('hidden',!sourceDialog);
@@ -417,7 +442,7 @@ function hostDialogNext(){
   $('hostRequirementEpicUrl').value='';updateRequirementSourceDialog();
  }
  $('hostDialog').classList.remove('hidden');$('hostDialog').setAttribute('aria-hidden','false');
- (reviewDialog?($('hostRequirementReviewRows').querySelector('input:not(:disabled)')||$('hostDialogCancel')):sourceDialog?$('hostRequirementDocuments'):req.dialogType==='input'?input: req.dialogType==='select'?$('hostDialogSelect'):req.dialogType==='radio'?($('hostDialogRadio').querySelector('input:checked')||$('hostDialogConfirm')):$('hostDialogConfirm')).focus();
+ (requirementStep?($('hostRequirementStepFields').querySelector('textarea,input')||$('hostDialogConfirm')):reviewDialog?($('hostRequirementReviewRows').querySelector('input:not(:disabled)')||$('hostDialogCancel')):sourceDialog?$('hostRequirementDocuments'):req.dialogType==='input'?input: req.dialogType==='select'?$('hostDialogSelect'):req.dialogType==='radio'?($('hostDialogRadio').querySelector('input:checked')||$('hostDialogConfirm')):$('hostDialogConfirm')).focus();
 }
 function resolveHostDialog(accepted,reviewAction=null){
  const req=hostModalCurrent;if(!req)return;
@@ -435,6 +460,18 @@ function resolveHostDialog(accepted,reviewAction=null){
   }
   value=jira?{id:'jira',url}:{id:'documents'};
  }
+ if(req.dialogType==='requirement-step'&&accepted){
+  const step=req.requirementStep||{};
+  if(step.kind==='questions')value=[...$('hostRequirementStepFields').querySelectorAll('textarea')].map(x=>x.value);
+  else if(step.kind==='draft'){
+   const draft=$('hostRequirementDraft').value;
+   if(!draft.trim()){$('hostDialogError').textContent='The reviewed requirement cannot be empty.';return;}
+   value={action:reviewAction?.action||'save',draft};
+  }else if(step.kind==='destination'){
+   value=$('hostRequirementDestination').value.trim();if(!value){$('hostDialogError').textContent='Enter a Jira Epic URL or key.';return;}
+  }else if(step.kind==='evidence')value=[...$('hostRequirementStepFields').querySelectorAll('input[type="checkbox"]:checked')].map(x=>x.value);
+  else value=step.confirm||'Continue';
+ }
  if(req.dialogType==='requirement-review'&&accepted){
   const selectedIds=requirementReviewSelection();
   const action=reviewAction?.action||'start';
@@ -445,7 +482,7 @@ function resolveHostDialog(accepted,reviewAction=null){
  if(req.dialogType==='input'&&accepted&&req.password&&!String(value).trim()){$('hostDialogError').textContent='A value is required.';input.focus();return;}
  $('hostDialog').classList.add('hidden');$('hostDialog').setAttribute('aria-hidden','true');if(select){select.classList.add('hidden');select.replaceChildren();}radio.classList.add('hidden');radio.replaceChildren();input.value='';input.type='text';
  $('hostDialogRequirementSource').classList.add('hidden');$('hostRequirementEpicUrl').value='';
- $('hostRequirementReview').classList.add('hidden');$('hostRequirementReviewRows').replaceChildren();$('hostDialogConfirm').disabled=false;
+ $('hostRequirementReview').classList.add('hidden');$('hostRequirementReviewRows').replaceChildren();$('hostRequirementStep').classList.add('hidden');$('hostRequirementStepFields').replaceChildren();$('hostRequirementStepActions').replaceChildren();$('hostDialogConfirm').disabled=false;
  hostModalCurrent=null;send('hostDialogResponse',{requestId:req.requestId,accepted,value:accepted?value:undefined});hostDialogNext();
 }
 $('hostRequirementAddFiles').addEventListener('click',()=>{if(hostModalCurrent?.dialogType==='requirement-review'&&hostModalCurrent.reviewSource==='documents')resolveHostDialog(true,{action:'upload'});});
