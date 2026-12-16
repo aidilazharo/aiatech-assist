@@ -18,9 +18,9 @@ async function create({projectId,identity,filename,bytes,createPage,upload,downl
  const owner=verifyIdentity(identity);
  if(!/^[a-z][a-z0-9-]{0,48}$/.test(String(projectId)))throw Error('Invalid independent BR project identity.');
  const name=path.basename(String(filename||''));
- const ext=path.extname(name).toLowerCase();
- if(!['.pdf','.docx','.xlsx'].includes(ext)||!Buffer.isBuffer(bytes)||bytes.length<10||bytes.length>12*1024*1024)
-  throw Error('Select one Word, PDF or Excel source document of 12 MB or less.');
+ const ext=require('./ba-document-formats').sourceExtension(name);
+ if(!name||!Buffer.isBuffer(bytes)||bytes.length<10||bytes.length>12*1024*1024)
+  throw Error('Select one nonempty source document of 12 MB or less.');
  const cycleId='BR-DRAFT-'+uuid();
  if(!/^BR-DRAFT-[a-f0-9-]{36}$/i.test(cycleId))throw Error('Invalid independent draft identity.');
  const checksum=crypto.createHash('sha256').update(bytes).digest('hex');

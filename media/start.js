@@ -12517,7 +12517,7 @@ function renderIndependentBRConfirmDialog(message,sendAnswer){
  dialog.append(header,description,footer);document.body.append(dialog);atgvIndependentBRTransferDialog=dialog;syncIndependentBRTransferDialog();
 }
 function atgvIndependentBRSourceAction(workflow){return workflow?.source?'replace-source':'upload';}
-function atgvIndependentBRSectionsReady(workflow){return workflow?.publicationComplete===true;}
+function atgvIndependentBRSectionsReady(workflow){return !!workflow;}
 function atgvIndependentBRSourceEnabled(workflow,items=[]){
  if(!workflow||workflow.mine!==true||workflow.transferPending)return false;
  const action=atgvIndependentBRSourceAction(workflow);
@@ -12650,7 +12650,7 @@ function atgvIndependentBRRender(message){
   if(message.workflow){
    root.setAttribute('aria-busy','true');$('baAutoSteps').setAttribute('aria-busy','true');
    for(const node of root.querySelectorAll('button,select,input,textarea'))node.disabled=true;
-   for(const d of root.querySelectorAll('.ba-auto-artifact')){d.dataset.locked='true';d.open=false;d.querySelector('summary').setAttribute('aria-disabled','true');}
+   // Keep read-only process accordions expandable during background work. Mutation controls remain disabled.
    paintIndependentBRProgress();
    // Wait for verified host progress before animating a section.
   }else{root.replaceChildren();independentBRProgressPanel(root);}
@@ -12681,24 +12681,22 @@ function atgvIndependentBRRender(message){
    const meter=el('progress',undefined,summary,'atgv-independent-section-progress');meter.max=100;meter.value=percent;meter.setAttribute('aria-label',title+' progress');
    el('span',percent+'%',summary,'atgv-independent-section-percent');
    const badge=el('span',state==='ready'?'Ready':state==='completed'?'Completed':state==='in-progress'?'In progress':state==='blocked'?'Blocked':'Not started',summary,'ba-auto-badge');badge.dataset.state=state;
-   if(!sectionsReady){summary.setAttribute('aria-disabled','true');summary.title='Sections unlock after Approved and Publish completes successfully.';}
-   summary.addEventListener('click',event=>{if(d.dataset.locked==='true')event.preventDefault();});
-   summary.addEventListener('keydown',event=>{if(d.dataset.locked==='true'&&['Enter',' '].includes(event.key))event.preventDefault();});
-   d.addEventListener('toggle',()=>{if(d.dataset.locked==='true'&&d.open)d.open=false;});
+   summary.title='Expand to view process details';
    return el('div',undefined,d,'ba-auto-body');
   }
   const source=section('Business Documents','',w.source?'ready':'not-started',w.source?100:0);
   if(w.source)el('p',w.source,source);
   else el('p','No business documents uploaded.',source,'muted');
   const sourceActions=el('div',undefined,source,'atgv-independent-toolbar');action('upload',sourceActions,true);action('replace-source',sourceActions);
-  const questions=entries.filter(i=>i.group==='question');
+  const questions=Array.isArray(w.questions)?w.questions:entries.filter(i=>i.group==='question');
   const discovery=section('Discovery','12 questions',w.reviewConfirmed?'ready':w.source?'in-progress':'not-started',w.reviewConfirmed?100:Math.round(80*questions.filter(i=>String(i.answer||'').trim()).length/12)+(w.review?10:0));
-  for(const item of questions){const row=el('div',undefined,discovery,'atgv-independent-question');el('strong',item.label,row);el('p',item.answer||'Not specified in source',row,'muted');}
+  for(const [index,item] of questions.entries()){const row=el('div',undefined,discovery,'atgv-independent-question');el('strong',(index+1)+'. '+item.label,row);el('p',item.answer||'Not answered yet',row,'muted');}
   if(w.review){el('h3','AI Review',discovery);el('pre',w.review,discovery);}
   const requirements=section('Generated Requirements','',w.requirementCount?'ready':'not-started',w.requirementCount?100:0);
+  if(!w.requirements.length)el('p','No generated requirements yet.',requirements,'muted');
   w.requirements.forEach(r=>{const d=el('details',undefined,requirements);el('summary',r.title,d);el('p',r.objective,d);el('p',r.scope,d);el('p',r.acceptanceCriteria,d);});
   const jira=section('Jira Work Items','',w.planPrepared?'ready':'not-started',w.planPrepared?100:0);
-  if(w.jiraDraftPreview)el('pre',w.jiraDraftPreview,jira);
+  if(w.jiraDraftPreview)el('pre',w.jiraDraftPreview,jira);else el('p','No Jira work items prepared yet.',jira,'muted');
   const jiraActions=el('div',undefined,jira,'atgv-independent-toolbar');action('jira-preflight-saved',jiraActions); // Recovery actions must remain accessible while sections are locked.
   if(w.jiraFieldMapping){el('h3','Jira field mapping',jira);el('pre',w.jiraFieldMapping,jira);}
   const historyPercent=w.requirementCount?Math.floor(100*(w.completedCount||0)/w.requirementCount):0;
@@ -12708,7 +12706,7 @@ function atgvIndependentBRRender(message){
   if(!w.completedCount)el('p','No verified published requirements for this BR.',history,'muted');
   independentBRProgressPanel(root);
   const footer=el('div',undefined,root,'ba-auto-footer atgv-independent-toolbar');
-  const idleNote=sectionsReady?'':'Sections unlock after Approved and Publish completes successfully.';
+  const idleNote='';
   const footerNote=el('p',idleNote,footer,'muted atgv-independent-lock-note');footerNote.dataset.idleText=idleNote;footerNote.hidden=!idleNote;footerNote.setAttribute('role','status');footerNote.setAttribute('aria-live','polite');
   const ownership=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-ownership');
   if(w.transferAccepted)el('p','Ownership transfer accepted · synchronizing Jira',ownership,'muted');

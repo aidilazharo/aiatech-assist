@@ -24,9 +24,7 @@ async function checkedDirectory(registry, id) {
 async function store(registry, id, document, originalPath, { expectedByteDigest = '' } = {}) {
     if (!DIGEST.test(document.digest))
         throw Error('Invalid source document digest.');
-    const extension = path.extname(document.name).toLowerCase();
-    if (!['.pdf', '.docx'].includes(extension))
-        throw Error('Unsupported source document format.');
+    const extension = require('./ba-document-formats').sourceExtension(document.name);
     const folder = await checkedDirectory(registry, id), storedName = document.digest + extension;
     const target = path.join(folder, storedName), st = await fs.lstat(target).catch(e => e.code === 'ENOENT' ? null : Promise.reject(e));
     const bytes = await fs.readFile(originalPath);
@@ -57,7 +55,7 @@ async function store(registry, id, document, originalPath, { expectedByteDigest 
 }
 async function read(registry, id, entry) {
     const ext = path.extname(String(entry.storedName || '')).toLowerCase();
-    if (!DIGEST.test(String(entry.digest || '')) || !['.pdf', '.docx'].includes(ext) || entry.storedName !== entry.digest + ext)
+    if (!DIGEST.test(String(entry.digest || '')) || !/^\.[a-z0-9]{1,16}$/.test(ext) || entry.storedName !== entry.digest + ext)
         throw Error('Source document was uploaded before stored-source processing was supported. Re-upload the file to process it.');
     const folder = await checkedDirectory(registry, id), file = path.join(folder, entry.storedName);
     const st = await fs.lstat(file).catch(e => e.code === 'ENOENT' ? null : Promise.reject(e));
@@ -90,7 +88,7 @@ async function read(registry, id, entry) {
 // this does not re-extract text or mutate the approved Business Requirement.
 async function originalBytes(registry, id, entry) {
     const ext = path.extname(String(entry.storedName || '')).toLowerCase();
-    if (!DIGEST.test(String(entry.digest || '')) || !['.pdf', '.docx'].includes(ext) || entry.storedName !== entry.digest + ext)
+    if (!DIGEST.test(String(entry.digest || '')) || !/^\.[a-z0-9]{1,16}$/.test(ext) || entry.storedName !== entry.digest + ext)
         throw Error('Original uploaded source document is unavailable. Re-upload it to restore downloadable evidence.');
     if (!DIGEST.test(String(entry.byteDigest || '')))
         throw Error('Original source checksum is unavailable for this legacy upload. Re-upload the document to establish a verified original.');
@@ -105,7 +103,7 @@ async function originalBytes(registry, id, entry) {
 }
 async function removeStored(registry, id, entry) {
     const extension = path.extname(String(entry.storedName || '')).toLowerCase();
-    if (!DIGEST.test(String(entry.digest || '')) || !['.pdf', '.docx'].includes(extension) || entry.storedName !== entry.digest + extension)
+    if (!DIGEST.test(String(entry.digest || '')) || !/^\.[a-z0-9]{1,16}$/.test(extension) || entry.storedName !== entry.digest + extension)
         throw Error('Invalid stored source metadata.');
     const directory = await checkedDirectory(registry, id), file = path.join(directory, entry.storedName);
     const stat = await fs.lstat(file).catch(error => error.code === 'ENOENT' ? null : Promise.reject(error));

@@ -10,9 +10,9 @@ test('requirements are completed only after every descendant is confirmed',()=>{
 test('automatic publication cannot run for a different owner',async()=>{
  await assert.rejects(publish({row:{state:{ownerId:'other'}},actor:'me',guard:async()=>{}}),/current BR owner/);
 });
-test('embedded BR expands sections only after verified publication and dispatches publication automatically',()=>{
+test('embedded BR expands sections before publication and dispatches publication automatically',()=>{
  const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
- assert.match(ui,/function atgvIndependentBRSectionsReady\(workflow\)\{return workflow\?\.publicationComplete===true;\}/);
+ assert.match(ui,/function atgvIndependentBRSectionsReady\(workflow\)\{return !!workflow;\}/);
  assert.match(ui,/w\.autoPublish&&get\('jira-publish'\)/);
  assert.match(ui,/Jira field mapping/);
 });

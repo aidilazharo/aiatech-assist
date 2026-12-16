@@ -17,6 +17,7 @@ const MAX_SECTION_ANSWER_LENGTH = 5000;
 const { extractDocx } = require('./docx-extractor');
 const { extractXlsx } = require('./xlsx-requirements');
 const { extractPptx } = require('./pptx-extractor');
+const { sourceExtension, extractOther } = require('./ba-document-formats');
 function extractBasicPdf(data) {
     const latin = data.toString('latin1');
     if (!latin.startsWith('%PDF-'))
@@ -93,13 +94,11 @@ async function extractPdf(file, data, { run = execFileAsync, platform = process.
 async function importDocumentText(file, { readFile = fs.readFile, pdfExtractor = extractPdf } = {}) {
     if (typeof file !== 'string')
         throw Error('Invalid document selection.');
-    const ext = path.extname(file).toLowerCase();
-    if (!['.pdf', '.docx', '.xlsx', '.pptx'].includes(ext))
-        throw Error('Choose a .docx Word document, .pdf, .xlsx workbook or .pptx presentation. Convert older .doc files to .docx.');
+    const ext = sourceExtension(file);
     const data = await readFile(file);
     if (!Buffer.isBuffer(data) || data.length < 10 || data.length > MAX_FILE_BYTES)
         throw Error('Document must be 12 MB or smaller.');
-    const extracted = (ext === '.docx' ? extractDocx(data) : ext === '.xlsx' ? extractXlsx(data) : ext === '.pptx' ? extractPptx(data) : await pdfExtractor(file, data)).replace(/\0/g, '').trim();
+    const extracted = (ext === '.docx' ? extractDocx(data) : ext === '.xlsx' ? extractXlsx(data) : ext === '.pptx' ? extractPptx(data) : ext === '.pdf' || data.subarray(0,5).toString('ascii') === '%PDF-' ? await pdfExtractor(file, data) : extractOther(data,ext)).replace(/\0/g, '').trim();
     if (extracted.length < 15)
         throw Error('Document has insufficient readable text to map into 12 questions.');
     return { name: path.basename(file), text: extracted.slice(0, MAX_EXTRACTED), truncated: extracted.length > MAX_EXTRACTED, characters: Math.min(extracted.length, MAX_EXTRACTED) };

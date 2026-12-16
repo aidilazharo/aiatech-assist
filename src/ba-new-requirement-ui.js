@@ -27,7 +27,7 @@ async function openNewRequirement({vscode,root,ai,getJira,check=()=>{}}){
    check();
    const stat=await fs.lstat(row.file);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>importer.MAX_FILE_BYTES)throw Error('Choose a regular file of 12 MB or less.');
    const bytes=await fs.readFile(row.file);if(bytes.length>importer.MAX_FILE_BYTES)throw Error('File exceeds 12 MB.');
-   const copied=await write(row.id+'-'+crypto.randomUUID()+path.extname(row.file).toLowerCase(),bytes);
+   const copied=await write(row.id+'-'+crypto.randomUUID()+require('./ba-document-formats').sourceExtension(row.file),bytes);
    const result=await importer.importDocumentText(copied);
    if(result.truncated)throw Error('Document text exceeds import limit; split the document and retry.');
    row.bytes=bytes;row.text=result.text;row.status='ready';row.artifact=path.basename(copied);
@@ -44,7 +44,7 @@ async function openNewRequirement({vscode,root,ai,getJira,check=()=>{}}){
    ],{title:'New Requirement · Documents'});
    if(!action)return;
    if(action.id==='upload'){
-    const files=await w.showOpenDialog({canSelectMany:true,canSelectFiles:true,canSelectFolders:false,filters:{Documents:['docx','xlsx','pptx','pdf']}});
+    const files=await w.showOpenDialog({canSelectMany:true,canSelectFiles:true,canSelectFolders:false});
     if(!files)continue;
     for(const uri of files){if(uri.scheme!=='file'||items.some(x=>x.file===uri.fsPath))continue;
      const row={id:crypto.randomUUID(),name:path.basename(uri.fsPath),reference:path.basename(uri.fsPath),sourceType,status:'processing',file:uri.fsPath};items.push(row);

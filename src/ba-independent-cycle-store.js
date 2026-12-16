@@ -89,7 +89,7 @@ function validate(s,projectId,id){
  if(s.automaticGeneralization!==undefined&&s.automaticGeneralization!==true)throw Error('Invalid automatic generalization mode.');
  if(s.jiraRoleCoverageVersion!==undefined&&![2,3].includes(s.jiraRoleCoverageVersion))throw Error('Invalid Jira role coverage version.');
  if(s.decisionDraft!==undefined&&(!s.source||!assess(s.answers).needsDecision||s.decisionDraft?.binding!==decisionResolution.binding(s.answers)))throw Error('Stale generalized decision draft.');
- if(s.source&&(!SHA.test(s.source.checksum)||!/^source-[a-f0-9]{64}\.(pdf|docx|xlsx)$/.test(s.source.attachment)||
+ if(s.source&&(!SHA.test(s.source.checksum)||!/^source-[a-f0-9]{64}\.[a-z0-9]{1,16}$/.test(s.source.attachment)||
   !s.source.attachment.startsWith('source-'+s.source.checksum+'.')||typeof s.source.name!=='string'))throw Error('Invalid source identity.');
  if(s.sourceHistory!==undefined&&(!Array.isArray(s.sourceHistory)||s.sourceHistory.length>50||s.sourceHistory.some(x=>!x||!SHA.test(x.checksum)||!/^source-[a-f0-9]{64}\.(pdf|docx|xlsx)$/.test(x.attachment)||!x.attachment.startsWith('source-'+x.checksum+'.')||typeof x.name!=='string')))throw Error('Invalid prior source identity.');
  if(s.transfer&&(s.transfer.from!==s.ownerId||typeof s.transfer.to!=='string'||!s.transfer.to||s.transfer.to===s.ownerId))throw Error('Invalid transfer state.');
@@ -516,8 +516,8 @@ class CycleStore{
   assertWritable(row.state,actor);
   if(row.state.source&&!replace)throw Error('This BR already has a source.');
   if(replace&&!row.state.source)throw Error('Upload a source first.');
-  const name=path.basename(String(filename||'')),ext=path.extname(name).toLowerCase();
-  if(!['.pdf','.docx','.xlsx'].includes(ext)||!Buffer.isBuffer(bytes)||bytes.length<10||bytes.length>12*1024*1024||name.length>220)throw Error('Select one valid Word, PDF or Excel file of 12 MB or less.');
+  const name=path.basename(String(filename||'')),ext=require('./ba-document-formats').sourceExtension(name);
+  if(!name||!Buffer.isBuffer(bytes)||bytes.length<10||bytes.length>12*1024*1024||name.length>220)throw Error('Select a nonempty document of 12 MB or less.');
   const checksum=digest(bytes),attachment='source-'+checksum+ext;
   if(replace&&row.state.source.checksum===checksum)throw Error('The replacement has identical bytes; existing BR is unchanged.');
   const matches=(await this.attachments(pageId)).filter(x=>x.title===attachment);
