@@ -12,7 +12,7 @@ async function safeDir(root,...parts){
  }
  return dir;
 }
-async function openNewRequirement({vscode,root,ai,getJira,chooseSource,check=()=>{}}){
+async function openNewRequirement({vscode,root,ai,getJira,chooseSource,reviewSources,check=()=>{}}){
  const w=vscode.window, pick=(items,options={})=>w.showQuickPick(items,{ignoreFocusOut:true,...options});
  if(typeof chooseSource!=='function')throw Error('Open New Requirement from the ATGV dashboard.');
  const choose=await chooseSource();check();
@@ -46,40 +46,35 @@ async function openNewRequirement({vscode,root,ai,getJira,chooseSource,check=()=
    await w.withProgress({location:vscode.ProgressLocation.Notification,title:'Processing '+row.name},()=>process(row));
   }
  }
+ if(typeof reviewSources!=='function')throw Error('Open source review in the ATGV dashboard.');
  if(sourceType==='documents'){
   await addFiles(initialFiles);
-  while(true){
-   check();
-   const action=await pick([
-    {label:'Upload documents',id:'upload'},{label:'Select review documents',id:'select',description:selectedIds.length+' selected'},
-    ...items.filter(x=>x.status==='failed').flatMap(x=>[{label:'Retry '+x.name,id:'retry',row:x,description:x.error},{label:'Remove '+x.name,id:'remove',row:x}]),
-    ...items.map(x=>({label:x.name,id:'info',description:x.status,detail:x.error||''})),
-    ...(selectedIds.length?[{label:'Start Grilling',id:'start',description:selectedIds.length+' selected'}]:[])
-   ],{title:'New Requirement · Documents'});
-   if(!action)return;
-   if(action.id==='upload'){
-    const files=await selectFiles();if(!files)continue;await addFiles(files);
-   }else if(action.id==='retry')await process(action.row);
-   else if(action.id==='remove'){items.splice(items.indexOf(action.row),1);selectedIds=selectedIds.filter(id=>id!==action.row.id);}
-   else if(action.id==='select'){
-    const chosen=await pick(items.filter(x=>x.status==='ready').map(x=>({label:x.name,id:x.id,picked:selectedIds.includes(x.id)})),{canPickMany:true,title:'Select review documents'});
-    if(chosen!==undefined)selectedIds=chosen.map(x=>x.id);
-   }else if(action.id==='start')break;
-  }
  }else{
   jira=await getJira();
-  const value=epicUrl; // Host Jira adapter validates configured site and Epic issue type.
   while(true){
-   const result=await w.withProgress({location:vscode.ProgressLocation.Notification,title:'Loading Jira Epic'},()=>jira.importEpic(value));
+   const result=await w.withProgress({location:vscode.ProgressLocation.Notification,title:'Loading Jira Epic'},()=>jira.importEpic(epicUrl));
+   check();
    if(!result.incomplete){items.push(...result.items);break;}
    const retry=await w.showWarningMessage('Jira import incomplete: '+result.error,{modal:true},'Retry');if(retry!=='Retry')return;
   }
-  while(true){
-   const chosen=await pick(items.map(x=>({label:(x.parent?'    ':'')+x.id+' · '+x.summary,description:x.type,id:x.id,picked:selectedIds.includes(x.id)})),{canPickMany:true,title:'Select Epic, stories or tasks independently'});
-   if(chosen===undefined)return;selectedIds=chosen.map(x=>x.id);
-   if(!selectedIds.length){await w.showInformationMessage('Select at least one item to start grilling.');continue;}
-   const go=await pick([{label:'Start Grilling',id:'start'},{label:'Change selection',id:'change'}],{title:selectedIds.length+' selected'});if(!go)return;if(go.id==='start')break;
-  }
+ }
+ while(true){
+  check();
+  // Send only presentation metadata to the webview, never extracted text or bytes.
+  const result=await reviewSources({sourceType,items:items.map(row=>({id:row.id,label:sourceType==='documents'?row.name:row.id+' · '+row.summary,type:row.type||'',parent:row.parent||null,status:row.status,error:row.error||'',selected:selectedIds.includes(row.id)}))});
+  check();if(result===undefined)return;
+  if(!result||!Array.isArray(result.selectedIds))throw Error('Invalid review selection.');
+  const readyIds=new Set(items.filter(row=>row.status==='ready').map(row=>row.id));
+  if(new Set(result.selectedIds).size!==result.selectedIds.length||result.selectedIds.some(id=>!readyIds.has(id)))throw Error('Invalid or unprocessed review source.');
+  selectedIds=result.selectedIds.slice();
+  if(result.action==='start'){core.selectedSources(sourceType,items,selectedIds);break;}
+  if(sourceType!=='documents')throw Error('Invalid Jira review action.');
+  if(result.action==='upload'){const files=await selectFiles();if(files)await addFiles(files);continue;}
+  const row=items.find(item=>item.id===result.id);
+  if(!row)throw Error('Review document not found.');
+  if(result.action==='retry'&&row.status==='failed'){await w.withProgress({location:vscode.ProgressLocation.Notification,title:'Processing '+row.name},()=>process(row));continue;}
+  if(result.action==='remove'){items.splice(items.indexOf(row),1);selectedIds=selectedIds.filter(id=>id!==row.id);continue;}
+  throw Error('Invalid document review action.');
  }
  const selected=core.selectedSources(sourceType,items,selectedIds);
  const req=core.grillingRequest(sourceType,items,selectedIds);
