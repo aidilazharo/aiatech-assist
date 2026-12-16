@@ -16079,17 +16079,17 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          if(!settings.enabled.includes('business-analyst'))throw Error('Business Analyst is disabled for this project.');
          const epoch=activationEpoch;
          const check=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed during requirement review.');};
-         const project=await registry.read(projectId);
-         await require('../../ba-new-requirement-ui').openNewRequirement({vscode,root:require('node:path').dirname(registry.fileFor(projectId)),check,
-          chooseSource:()=>askHostDialog('requirement-source','Choose one source for this requirement.'),
-          openDocumentWorkspace:()=>{check();return openIndependentBACycles(projectId,{createImmediately:true,openUpload:true});},
-          openJiraWorkspace:async choice=>{
-           check();
-           const ui=require('../../ba-independent-cycle-workspace').createBRWebview(dashboard,projectId);
-           const boundCheck=()=>{check();if(ui.closed||ui.stopRequested)throw Error('Business Requirements review stopped.');};
-           try{
-            await ui.startGuided('Importing Jira Epic');
-            return await require('../../ba-new-requirement-ui').openNewRequirement({vscode,root:require('node:path').dirname(registry.fileFor(projectId)),check:boundCheck,
+         const ui=require('../../ba-independent-cycle-workspace').createBRWebview(dashboard,projectId);
+         const boundCheck=()=>{check();if(ui.closed||ui.stopRequested)throw Error('Business Requirements review stopped.');};
+         try{
+          const choice=await ui.guided({kind:'source-entry',title:'New Business Requirements',message:'Choose your requirement source.'});
+          if(!choice)return;
+          boundCheck();
+          if(choice.id==='documents'){
+           ui.dispose();check();await openIndependentBACycles(projectId,{createImmediately:true,openUpload:true});
+          }else{
+           await ui.startGuided('Importing Jira Epic');
+            await require('../../ba-new-requirement-ui').openNewRequirement({vscode,root:require('node:path').dirname(registry.fileFor(projectId)),check:boundCheck,
              chooseSource:async()=>choice,
              reviewSources:({sourceType,items})=>ui.guided({kind:'sources',title:'Business Documents · Jira Epic',message:'Select existing Jira work items to review.',sourceType,items,confirm:'Generate Grill Questions'}),
              requirementStep:step=>ui.guided(step),
@@ -16097,9 +16097,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
              getJira:async()=>{boundCheck();const latest=await registry.read(projectId),config=effectiveConfig(latest),token=await getAtlassianToken(latest);boundCheck();return require('../../ba-new-requirement-jira').jiraAdapter({site:baseAtlassian(config),auth:{token,basicEmail:String(config.get('jira.email')||'').trim()},request:requestJson,check:boundCheck});},
              ai:async(prompt,maxChars,options={})=>{boundCheck();const target=await activeAiTarget('business-analyst');boundCheck();return aiAnswer(target,prompt,maxChars,{...options,diagnosticRole:'business-analyst',diagnostics:false});}
             });
-           }finally{ui.dispose();}
           }
-         });
+         }finally{ui.dispose();}
          break;
         }
         let identity;

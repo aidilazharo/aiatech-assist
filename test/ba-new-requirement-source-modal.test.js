@@ -2,13 +2,14 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {openNewRequirement}=require('../src/ba-new-requirement-ui');
 const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
-test('New Requirement source modal contains two exclusive choices and an Epic URL field',()=>{
- const html=read('src/lib/webview/dashboard-html.js'),ui=read('media/start.js'),host=read('src/lib/runtime/extension-runtime.js');
- assert.match(html,/id="hostRequirementDocuments" value="documents"/);
- assert.match(html,/id="hostRequirementJira" value="jira"/);
- assert.match(html,/id="hostRequirementEpicUrl" type="url"/);
- assert.match(ui,/value=jira\?\{id:'jira',url\}:\{id:'documents'\}/);
- assert.match(host,/chooseSource:\(\)=>askHostDialog\('requirement-source'/);
+test('New Requirement source and Epic URL are rendered in the BR workspace',()=>{
+ const ui=read('media/start.js'),host=read('src/lib/runtime/extension-runtime.js'),workspace=read('src/ba-independent-cycle-workspace.js');
+ assert.match(host,/ui\.guided\(\{kind:'source-entry'/);
+ assert.doesNotMatch(host,/chooseSource:\(\)=>askHostDialog\('requirement-source'/);
+ assert.match(ui,/if\(step\.kind==='source-entry'\)/);
+ assert.match(ui,/atgvInlineEpicUrl/);
+ assert.match(ui,/primary\('Import Jira Epic'/);
+ assert.match(workspace,/if\(step\.kind==='source-entry'\)/);
 });
 test('canceling source modal never opens a native Quick Pick or creates artifacts',async()=>{
  await openNewRequirement({vscode:{window:{showQuickPick:()=>assert.fail('native source picker'),showOpenDialog:()=>assert.fail('file picker')}},root:'unused',chooseSource:async()=>undefined});
@@ -26,7 +27,7 @@ test('dashboard document source opens the BR workspace without separate review o
 });
 test('dashboard upload binds to independent BR workspace and renders saved document before mapping',()=>{
  const host=read('src/lib/runtime/extension-runtime.js'),workspace=read('src/ba-independent-cycle-workspace.js'),ui=read('media/start.js');
- assert.match(host,/openDocumentWorkspace:\(\)=>\{check\(\);return openIndependentBACycles\(projectId,\{createImmediately:true,openUpload:true\}\);\}/);
+ assert.match(host,/ui\.dispose\(\);check\(\);await openIndependentBACycles\(projectId,\{createImmediately:true,openUpload:true\}\)/);
  const initial=workspace.slice(workspace.indexOf(' if(createImmediately){'),workspace.indexOf(' let firstVisit=!createImmediately;'));
  assert.ok(initial.indexOf('if(!files?.length)return;')<initial.indexOf('await createBlankRecord()'));
  assert.match(initial,/await upload\(row,\{selectedFile,deferMapping:true\}\)/);
@@ -40,7 +41,7 @@ test('Jira source uses the same inline BR workspace without requirement dialogs'
  await openNewRequirement({vscode:{window:{}},root:'unused',chooseSource:async()=>({id:'jira',url:'https://example.atlassian.net/browse/TC-1'}),openJiraWorkspace:async choice=>{opened++;assert.equal(choice.id,'jira');},reviewSources:()=>assert.fail('separate source review'),requirementStep:()=>assert.fail('separate step')});
  assert.equal(opened,1);
  const host=read('src/lib/runtime/extension-runtime.js'),ui=read('media/start.js');
- assert.match(host,/openJiraWorkspace:async choice=>/);
+ assert.match(host,/await ui\.startGuided\('Importing Jira Epic'\)/);
  assert.match(host,/requirementStep:step=>ui\.guided\(step\)/);
  assert.doesNotMatch(host,/requirementStep:step=>askHostDialog\('requirement-step'/);
  assert.match(ui,/if\(message\.mode==='guided'\)/);
