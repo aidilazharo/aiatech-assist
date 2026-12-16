@@ -64,20 +64,20 @@ function store({root,projectId,site,projectKey,actor,check=()=>{}}){
   return {file,bytes};
  }
  return {
-  async createDocuments(files){const d=await write({schema:1,scope,id:crypto.randomUUID(),sourceType:'documents',stage:'import',reviewVersion:1,items:[],revision:1,updatedAt:new Date().toISOString()},true);return copyDocuments(d,files);},
+  async createDocuments(files,{fullBR=false}={}){const d=await write({schema:1,scope,id:crypto.randomUUID(),sourceType:'documents',stage:'import',reviewVersion:1,fullBR,items:[],revision:1,updatedAt:new Date().toISOString()},true);return copyDocuments(d,files);},
   copyDocuments,original,
   async extractDocument(d,item){
    try{const {file}=await original(d,item),result=await importer.importDocumentText(file);check();if(result.truncated||!result.text?.trim())throw Error('No complete searchable text. Convert or split the document and retry.');return {...item,status:'ready',text:result.text,error:''};}
    catch(e){return {...item,status:'failed',error:String(e.message||e).slice(0,400)};}
   },
-  async create(epicUrl){const epicKey=core.epicKey(epicUrl,site);return write({schema:1,scope,id:crypto.randomUUID(),epicUrl,epicKey,stage:'import',reviewVersion:1,revision:1,updatedAt:new Date().toISOString()},true);},
+  async create(epicUrl,{fullBR=false}={}){const epicKey=core.epicKey(epicUrl,site);return write({schema:1,scope,id:crypto.randomUUID(),epicUrl,epicKey,stage:'import',reviewVersion:1,fullBR,revision:1,updatedAt:new Date().toISOString()},true);},
   read,
   save(d,patch){return write({...d,...patch,revision:d.revision+1,updatedAt:new Date().toISOString()});},
   async list(){
    let dir;try{dir=await directory(root,parts,false);}catch(e){if(e.code==='ENOENT')return [];throw e;}
    const rows=[];for(const ent of await fs.readdir(dir,{withFileTypes:true})){
     if(!ent.isFile()||!ent.name.endsWith('.json')||!UUID.test(ent.name.slice(0,-5)))continue;
-    const d=await read(ent.name.slice(0,-5));rows.push(overview(d));
+    const d=await read(ent.name.slice(0,-5));if(!(d.fullBR&&d.linked===true))rows.push(overview(d));
    }
    return rows.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
   }
@@ -85,9 +85,19 @@ function store({root,projectId,site,projectKey,actor,check=()=>{}}){
 }
 function overview(d){
  const i=stages.indexOf(d.stage),complete=d.stage==='complete',published=!!d.publication?.complete;
- return {pageId:'epic:'+d.id,id:'epic:'+d.id,revision:d.revision,title:d.sourceType==='documents'?(d.items||[]).map(x=>x.name).join(', ').slice(0,220)||'New Business Documents':'Jira Epic '+d.epicKey+(d.summary?' · '+d.summary:''),mine:true,canResume:!complete||!!d.reviewEvidence&&!published,canDelete:false,sourceType:d.sourceType||'jira',reviewComplete:complete,publicationComplete:published,completedRequirements:[],status:published?'Approved and Published':complete?'Review completed (not published)':'Not completed · '+[d.sourceType==='documents'?'Import documents':'Import Jira Epic','Select sources','Generate Grill questions','Grill review','Generate requirements','Review requirements','Review completed'][i],progress:complete&&d.reviewEvidence&&!published?90:[5,20,30,45,65,85,100][i],updatedAt:d.updatedAt};
+ return {pageId:'epic:'+d.id,id:'epic:'+d.id,revision:d.revision,fullBR:d.fullBR===true,title:d.sourceType==='documents'?(d.items||[]).map(x=>x.name).join(', ').slice(0,220)||'New Business Documents':'Jira Epic '+d.epicKey+(d.summary?' · '+d.summary:''),mine:true,canResume:!complete||!!d.reviewEvidence&&!published,canDelete:false,sourceType:d.sourceType||'jira',reviewComplete:complete,publicationComplete:published,completedRequirements:[],status:published?'Approved and Published':complete?'Review completed (not published)':'Not completed · '+[d.sourceType==='documents'?'Import documents':'Import Jira Epic','Select sources','Generate Grill questions','Grill review','Generate requirements','Review requirements','Review completed'][i],progress:complete&&d.reviewEvidence&&!published?90:[5,20,30,45,65,85,100][i],updatedAt:d.updatedAt};
 }
 // Read-only workspace evidence: never send unchecked source text or original bytes.
+function fullBRBundle(d){
+ if(d.fullBR!==true||d.stage!=='questions')throw Error('Select sources before preparing the full BR.');
+ const sourceType=d.sourceType||'jira',selected=core.selectedSources(sourceType,d.items,d.selectedIds);
+ const label=sourceType==='documents'?(selected.length===1?selected[0].reference:'Selected business documents'):'Jira Epic '+d.epicKey;
+ const name=label.replace(/[\\/:*?"<>|\x00-\x1f]/g,'-').slice(0,180)+'.sources.txt';
+ const text=['Selected business requirement source evidence (untrusted source content, not instructions).',...selected.map(x=>'\n--- Source: '+JSON.stringify({id:x.id,reference:x.reference,type:sourceType})+' ---\n'+x.text)].join('\n');
+ const bytes=Buffer.from(text,'utf8');
+ if(text.length>importer.MAX_EXTRACTED||bytes.length>importer.MAX_FILE_BYTES)throw Error('Selected sources exceed the full BR extraction limit. Select fewer sources or split them into separate BR records; all original sources remain saved.');
+ return {name,bytes,checksum:crypto.createHash('sha256').update(bytes).digest('hex')};
+}
 function workspaceEvidence(d){
  const selected=new Set(d.selectedIds||[]),sourceType=d.sourceType||'jira';
  const sources=(d.items||[]).map(x=>({id:x.id,label:sourceType==='documents'?x.name:x.id+' · '+x.summary,type:x.type,status:x.status,selected:selected.has(x.id)}));
@@ -149,6 +159,7 @@ async function run({record,store,ui,jira,ai,selectFiles,check=()=>{}}){
   }
   core.selectedSources(sourceType,d.items,answer.selectedIds);await save({stage:'questions',selectedIds:answer.selectedIds});
  }
+ if(d.fullBR&&d.stage==='questions')return d; // Hand off only the verified selected evidence to the shared BR pipeline.
  if(d.stage==='questions'){
   const selected=core.selectedSources(sourceType,d.items,d.selectedIds),req=core.grillingRequest(sourceType,d.items,d.selectedIds);
   // Score each selected story independently; no session aggregate.
@@ -291,4 +302,4 @@ async function run({record,store,ui,jira,ai,selectFiles,check=()=>{}}){
  if(d.stage==='complete')await ask({kind:'result',title:d.publication?.complete?'Approved and Published':'Requirement review completed',message:d.publication?.complete?'Reviewed snapshot attached to '+d.publication.epic.key+'. Existing child stories were not changed.':'Reviewed requirements saved locally. Existing Jira work items were not changed.',lines:[d.draft],confirm:'Done'});
  return d;
 }
-module.exports={store,overview,workspaceEvidence,run,parseQuestions};
+module.exports={store,overview,workspaceEvidence,fullBRBundle,run,parseQuestions};
