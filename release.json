@@ -37757,6 +37757,27 @@
           "fix(ba): reflect verified source and assessment transitions in progress headers"
         ]
       }
+    },
+    {
+      "source_sha": "3725e312db6c74ee21ccf6ee44dcb394cb249242",
+      "tags": [
+        "v0.1.78-package-build.3"
+      ],
+      "status": "published",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.78-package-build.3",
+          "draft": false,
+          "prerelease": false,
+          "published_at": "2026-12-16T17:06:22Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.78-package-build.3"
+        }
+      ],
+      "commit_count": 0,
+      "commits": [],
+      "changes": [],
+      "changes_by_category": {}
     }
   ],
   "unreleased": {
