@@ -71,7 +71,7 @@ async function removeOverviewRecord({store,actor,request,confirm,deletePublished
  if(saved.state.id!==row.state.id||saved.revision<=row.revision||!saved.state.archivedAt||saved.state.archivedBy!==actor)throw Error('Draft removal could not be verified. Refresh the overview.');
  return {archived:true,pageId:row.pageId};
 }
-async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,overviewOnly=false,publishedRootsOnly=false,transferNoticesOnly=false,openPageId='',deleteRecord=null,visibilityRecord=null,confirmDelete=async()=>false,deletePublished,remember=async()=>{},lastPage='',notify=async()=>{},diagnostic=async()=>{},onPublished=null,onBusy=()=>{}}){
+async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,createImmediately=false,openUpload=false,sourceBundle=null,overviewOnly=false,publishedRootsOnly=false,transferNoticesOnly=false,openPageId='',deleteRecord=null,visibilityRecord=null,confirmDelete=async()=>false,deletePublished,remember=async()=>{},lastPage='',notify=async()=>{},diagnostic=async()=>{},onPublished=null,onBusy=()=>{}}){
  let ui,backgroundPublication=false;
  const actor=verifyIdentity(await identity());
  const guard=async(options)=>{if(ui?.closed&&!backgroundPublication)throw Error('BR webview closed.');check();const live=await identity(options);if(verifyIdentity(live)!==actor)throw Error('Account changed while opening independent BRs.');return live;};
@@ -802,6 +802,25 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     await logPublication('failed',reason.slice(0,1500));
    }await notify(String(error.message||error),true);}
   }
+ }
+ if(sourceBundle){
+  await guard({force:true});
+  const {name,bytes,checksum,onCreated,onAttached}=sourceBundle;
+  if(sourceBundle.actor!==actor||typeof name!=='string'||!Buffer.isBuffer(bytes)||crypto.createHash('sha256').update(bytes).digest('hex')!==checksum||typeof onCreated!=='function'||typeof onAttached!=='function')throw Error('Invalid or foreign selected-source bundle.');
+  let row=null;
+  if(sourceBundle.pageId){
+   if(!/^\d+$/.test(String(sourceBundle.pageId)))throw Error('Invalid saved BR source link.');
+   row=await store.readForView(String(sourceBundle.pageId));
+   if(row.state.ownerId!==actor||row.state.createdBy!==actor||row.state.transfer)throw Error('Saved BR source link is not owned by the current BA.');
+   if(row.state.archivedAt&&!row.state.source)row=null; // A previously abandoned empty record may have been cleaned up.
+   else if(row.state.archivedAt||row.state.source&&row.state.source.checksum!==checksum)throw Error('Saved BR source link changed; no new record created.');
+  }
+  if(!row){row=await createBlankRecord();await onCreated(row.pageId);}
+  ui.setActivePage(row.pageId);await remember(row.pageId);lastPage=row.pageId;
+  if(!row.state.source){
+   row=await busy('Saving selected BR sources',async({verify})=>{verify();await guard({force:true});verify();localSQLite.saveSource(queueRoot,queueScope(row),checksum,name,bytes);return store.attach(row.pageId,row.revision,name,bytes,actor);},0);
+  }
+  await onAttached(row.pageId);await mirrorArtifacts(row);await workspace(row,false,true);return;
  }
  if(openPageId){
   if(!/^\d+$/.test(String(openPageId)))throw Error('Invalid Business Requirement page.');
