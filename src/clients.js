@@ -36,14 +36,15 @@ function jira404Hint(url) {
     return 'Verify the configured Jira Base URL and the REST endpoint. For project-specific requests also check Browse Projects and API-token access.';
 }
 async function requestJson(url, options = {}) {
-    const { token, basicEmail, method = 'GET', data, headers = {}, signal, timeoutMs = 25000 } = options;
+    const { token, basicEmail, method = 'GET', data, form, headers = {}, signal, timeoutMs = 25000 } = options;
+    if (form !== undefined && (data !== undefined || !(form instanceof FormData))) throw Error('Invalid multipart request.');
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 600000)
         throw Error('Invalid request timeout.');
     const auth = token ? (basicEmail ? 'Basic ' + Buffer.from(`${basicEmail}:${token}`).toString('base64') : 'Bearer ' + token) : undefined;
     const response = await fetch(url, { method, headers: {
-            'Accept': 'application/json', 'Content-Type': 'application/json',
+            'Accept': 'application/json', ...(form === undefined ? {'Content-Type': 'application/json'} : {}),
             ...(auth ? { 'Authorization': auth } : {}), ...headers
-        }, body: data === undefined ? undefined : JSON.stringify(data), redirect: 'error', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs) });
+        }, body: form !== undefined ? form : data === undefined ? undefined : JSON.stringify(data), redirect: 'error', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs) });
     if (!response.ok) {
         let body = '';
         try { body = (await response.text()).slice(0, 2000); } catch { /* Body may be absent. */ }

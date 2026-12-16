@@ -16080,8 +16080,15 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         // the project register. Keep legacy restart explicit and separate.
         if(msg.command==='createBusinessRequirements'){
          if(msg.projectId!==projectId)throw Error('Select the intended project before creating a Business Requirement.');
-         if(coordinationProvider()!=='jira-confluence')throw Error('Connect Jira and Confluence before creating a new Business Requirement.');
-         await openIndependentBACycles(projectId,{createImmediately:true,openUpload:false});
+         const settings=await getRoleSettings(registry,projectId);
+         if(!settings.enabled.includes('business-analyst'))throw Error('Business Analyst is disabled for this project.');
+         const epoch=activationEpoch;
+         const check=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed during requirement review.');};
+         const project=await registry.read(projectId);
+         await require('../../ba-new-requirement-ui').openNewRequirement({vscode,root:require('node:path').dirname(registry.fileFor(projectId)),check,
+          getJira:async()=>{check();const latest=await registry.read(projectId),config=effectiveConfig(latest),token=await getAtlassianToken(latest);check();return require('../../ba-new-requirement-jira').jiraAdapter({site:baseAtlassian(config),auth:{token,basicEmail:String(config.get('jira.email')||'').trim()},request:requestJson,check});},
+          ai:async(prompt,maxChars)=>{check();const target=await activeAiTarget('business-analyst');check();return aiAnswer(target,prompt,maxChars,{diagnosticRole:'business-analyst',diagnostics:false});}
+         });
          break;
         }
         let identity;
