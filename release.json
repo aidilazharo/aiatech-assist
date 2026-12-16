@@ -37086,6 +37086,27 @@
           "feat(ba): govern Epic grilling decisions, readiness and manually approved snapshots"
         ]
       }
+    },
+    {
+      "source_sha": "469c74bd704e38be0a485bbceb3a364f736fbb94",
+      "tags": [
+        "v0.1.77-package-build.10"
+      ],
+      "status": "published",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.77-package-build.10",
+          "draft": false,
+          "prerelease": false,
+          "published_at": "2026-12-16T08:12:08Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.77-package-build.10"
+        }
+      ],
+      "commit_count": 0,
+      "commits": [],
+      "changes": [],
+      "changes_by_category": {}
     }
   ],
   "unreleased": {
