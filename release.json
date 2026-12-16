@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2239,
+  "total_commit_count": 2244,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -37702,6 +37702,61 @@
           "release: advance scheduled version 2026-12-17 [skip ci]"
         ]
       }
+    },
+    {
+      "source_sha": "5791918e55f136eaa671004375fa82695ec705c7",
+      "tags": [
+        "v0.1.78-package-build.2"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.78-package-build.2",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-095dab9246f5f38fe733"
+        }
+      ],
+      "commit_count": 5,
+      "commits": [
+        {
+          "sha": "8dde62a3a43d37abcfe7c633ece842ba1f246b93",
+          "date": "2026-12-17T00:19:26+08:00",
+          "subject": "fix(ba): center section progress and normalize workflow status"
+        },
+        {
+          "sha": "cf9e234afb30818b6fd5ecf7551b25f030657f53",
+          "date": "2026-12-17T00:19:30+08:00",
+          "subject": "fix(ba): center section progress and normalize workflow status"
+        },
+        {
+          "sha": "785f88229d73a031f06bead60ca6390164945f90",
+          "date": "2026-12-17T00:19:33+08:00",
+          "subject": "fix(ba): center section progress and normalize workflow status"
+        },
+        {
+          "sha": "c994cb379aea5756cfd5c245f5a7ec4c192e801b",
+          "date": "2026-12-17T00:19:35+08:00",
+          "subject": "fix(ba): center section progress and normalize workflow status"
+        },
+        {
+          "sha": "5791918e55f136eaa671004375fa82695ec705c7",
+          "date": "2026-12-17T00:19:54+08:00",
+          "subject": "fix(ba): reflect verified source and assessment transitions in progress headers"
+        }
+      ],
+      "changes": [
+        "fix(ba): center section progress and normalize workflow status",
+        "fix(ba): reflect verified source and assessment transitions in progress headers"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "fix(ba): center section progress and normalize workflow status",
+          "fix(ba): reflect verified source and assessment transitions in progress headers"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -37754,6 +37809,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.78-package-build.2",
+      "target": "5791918e55f136eaa671004375fa82695ec705c7"
     }
   ],
   "unresolved_releases": [],
