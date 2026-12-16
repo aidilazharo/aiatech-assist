@@ -27,7 +27,7 @@ test('dashboard document source opens the BR workspace without separate review o
 });
 test('dashboard upload selects multiple documents and reuses the guided BR workspace',()=>{
  const host=read('src/lib/runtime/extension-runtime.js'),workspace=read('src/ba-independent-cycle-workspace.js'),ui=read('media/start.js');
- assert.match(host,/if\(choice\.id==='documents'\)\{\s*const files=await vscode\.window\.showOpenDialog\(\{title:'Upload Business Requirements documents',canSelectMany:true/);
+ assert.match(host,/if\(choice\.id==='documents'\)\{[\s\S]*?const files=await vscode\.window\.showOpenDialog\(\{title:'Upload Business Requirements documents',canSelectMany:true/);
  assert.match(host,/await openEpicBRDraft\(projectId,\{files\}\)/);
  assert.match(workspace,/step\.sourceType==='documents'\?/);
  assert.match(ui,/primary\('Add documents'/);
@@ -43,4 +43,11 @@ test('Jira source uses the same inline BR workspace without requirement dialogs'
  assert.match(host,/await service\.run\(\{record,store,ui/);
  assert.doesNotMatch(host,/requirementStep:step=>askHostDialog\('requirement-step'/);
  assert.match(ui,/if\(message\.mode==='guided'\)/);
+});
+
+test('full document BR is explicit and uses original independent workspace with upload',()=>{
+ const host=read('src/lib/runtime/extension-runtime.js'),ui=read('media/start.js'),html=read('src/lib/webview/dashboard-html.js');
+ assert.match(html,/id="hostRequirementFullWorkflow" checked/);
+ assert.match(ui,/fullWorkflow:\$\('hostRequirementFullWorkflow'\)\?\.checked===true/);
+ assert.match(host,/if\(choice\.fullWorkflow===true\)\{await openIndependentBACycles\(projectId,\{createImmediately:true,openUpload:true\}\);break;\}/);
 });
