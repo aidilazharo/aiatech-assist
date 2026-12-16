@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2219,
+  "total_commit_count": 2230,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -37481,6 +37481,122 @@
           "feat(ba): allow individual discovery question skips"
         ]
       }
+    },
+    {
+      "source_sha": "f0eab101e93911263d138cca21830491a946c8f7",
+      "tags": [
+        "v0.1.77-package-build.25"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.77-package-build.25",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-ce3c5f2cf996c131c505"
+        }
+      ],
+      "commit_count": 0,
+      "commits": [],
+      "changes": [],
+      "changes_by_category": {}
+    },
+    {
+      "source_sha": "59d4289ce04edec70ee9f07551b324298ee0f958",
+      "tags": [
+        "v0.1.77-package-build.26"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.77-package-build.26",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-8db20fa956ddffe45a9b"
+        }
+      ],
+      "commit_count": 11,
+      "commits": [
+        {
+          "sha": "af5d6c6c81ab7e7a1a89f2c7236bba097874b28a",
+          "date": "2026-12-16T22:43:54+08:00",
+          "subject": "fix(ba): unify document and Epic source intake"
+        },
+        {
+          "sha": "75f04acfcfcf0d974eee6d6d757e14a4099393d4",
+          "date": "2026-12-16T22:43:58+08:00",
+          "subject": "fix(ba): unify document and Epic source intake"
+        },
+        {
+          "sha": "6ffd3255456911ffee03691a80f82dc5cfc8e195",
+          "date": "2026-12-16T22:44:04+08:00",
+          "subject": "fix(ba): unify document and Epic source intake"
+        },
+        {
+          "sha": "7850322c60f327bab1fac1c85196c40f1b11bfd3",
+          "date": "2026-12-16T22:44:08+08:00",
+          "subject": "fix(ba): unify document and Epic source intake"
+        },
+        {
+          "sha": "1141b9f39b27c7d0fec1b7c4f520afe9dabd1a15",
+          "date": "2026-12-16T22:44:11+08:00",
+          "subject": "fix(ba): unify document and Epic source intake"
+        },
+        {
+          "sha": "a325c3022d161adc826c7058b65da701815fbaed",
+          "date": "2026-12-16T22:44:14+08:00",
+          "subject": "fix(ba): unify document and Epic source intake"
+        },
+        {
+          "sha": "d73bb66b5447749adb9d9d51fdcf91e170c1542b",
+          "date": "2026-12-16T22:44:17+08:00",
+          "subject": "fix(ba): unify document and Epic source intake"
+        },
+        {
+          "sha": "2dafa432522f52c95dc991a9741d30cc27465f81",
+          "date": "2026-12-16T22:44:41+08:00",
+          "subject": "fix(ba): keep oversized source selections resumable"
+        },
+        {
+          "sha": "91b8ef83504a3ddafe80eda9f2be7b2019873a9a",
+          "date": "2026-12-16T22:52:21+08:00",
+          "subject": "feat(ba): show latest requirement traceability in BR workflow"
+        },
+        {
+          "sha": "7a82d89c9d6ab4a09d8aed2319207519e09ce807",
+          "date": "2026-12-16T22:52:43+08:00",
+          "subject": "fix(ba): inset workflow and reserve single-line status column"
+        },
+        {
+          "sha": "59d4289ce04edec70ee9f07551b324298ee0f958",
+          "date": "2026-12-16T22:52:55+08:00",
+          "subject": "test(ba): cover workflow padding, status width and spec mapping"
+        }
+      ],
+      "changes": [
+        "fix(ba): unify document and Epic source intake",
+        "fix(ba): keep oversized source selections resumable",
+        "feat(ba): show latest requirement traceability in BR workflow",
+        "fix(ba): inset workflow and reserve single-line status column",
+        "test(ba): cover workflow padding, status width and spec mapping"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "fix(ba): unify document and Epic source intake",
+          "fix(ba): keep oversized source selections resumable",
+          "fix(ba): inset workflow and reserve single-line status column"
+        ],
+        "Features": [
+          "feat(ba): show latest requirement traceability in BR workflow"
+        ],
+        "Build, testing and maintenance": [
+          "test(ba): cover workflow padding, status width and spec mapping"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -37529,6 +37645,14 @@
     {
       "tag": "v0.1.73-package-build.2",
       "target": "6057e86d70c3ef2692911c5e403bb282c0d9f521"
+    },
+    {
+      "tag": "v0.1.77-package-build.25",
+      "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.77-package-build.26",
+      "target": "59d4289ce04edec70ee9f07551b324298ee0f958"
     }
   ],
   "unresolved_releases": [],

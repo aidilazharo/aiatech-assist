@@ -5,9 +5,33 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2219**. Release groups: **833**.
+Tracked source commits: **2230**. Release groups: **835**.
 
 ## Unreleased
+
+No additional source commits.
+
+## v0.1.77-package-build.26
+
+Status: **draft** · 11 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/59d4289ce04edec70ee9f07551b324298ee0f958)
+
+### Fixes
+
+- fix(ba): unify document and Epic source intake
+- fix(ba): keep oversized source selections resumable
+- fix(ba): inset workflow and reserve single-line status column
+
+### Features
+
+- feat(ba): show latest requirement traceability in BR workflow
+
+### Build, testing and maintenance
+
+- test(ba): cover workflow padding, status width and spec mapping
+
+## v0.1.77-package-build.25
+
+Status: **draft** · 0 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/f0eab101e93911263d138cca21830491a946c8f7)
 
 No additional source commits.
 
