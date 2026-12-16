@@ -23,3 +23,11 @@ test('guided BR workspace uses six expandable sections without separate dialogs'
  assert.match(ui,/expandedGrillingSections\.has\(key\)/);
  assert.match(ui,/const body=bodies\[activeSection\]/);
 });
+
+test('full BR keeps discovery, Grill, review, readiness and Jira publication visible',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ for(const name of ['Complexity Assessment','Grill UI','Discovery','AI Review and Source Mapping','Readiness Assessment','Generated Requirements','Jira Work Items','Completed requirements'])assert.ok(ui.includes('section(\''+name+'\''),name);
+ assert.match(ui,/fullWorkflow:\$\('hostRequirementFullWorkflow'\)\?\.checked===true/);
+ assert.match(ui,/manualPublish:true/);
+ assert.match(ui,/Document attachment review/);
+});
