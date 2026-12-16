@@ -12586,7 +12586,7 @@ function syncBRSpecToggle(available){
  const root=$('atgvIndependentBR'),toggle=$('baRequirementVisibilityToggle');if(!root||!toggle)return;
  root.dataset.brSpecVisible=String(atgvBRSpecVisible);
  toggle.hidden=!available;toggle.setAttribute('aria-pressed',String(atgvBRSpecVisible));
- toggle.textContent=atgvBRSpecVisible?'Hide Requirements':'Show Requirements';toggle.title=atgvBRSpecVisible?'Hide requirement text and reference numbers':'Show requirement text and reference numbers';
+ toggle.title=atgvBRSpecVisible?'Hide requirement text and reference numbers':'Show requirement text and reference numbers';toggle.setAttribute('aria-label',toggle.title);
 }
 $('baRequirementVisibilityToggle')?.addEventListener('click',()=>{
  const toggle=$('baRequirementVisibilityToggle');if(toggle.hidden||!atgvIndependentBRSession)return;
