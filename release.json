@@ -37986,6 +37986,27 @@
           "fix(ba): retain Requirement heading and visible disabled publication control"
         ]
       }
+    },
+    {
+      "source_sha": "d13af7ece663ff642c04be310b18d572c15470ee",
+      "tags": [
+        "v0.1.78-package-build.13"
+      ],
+      "status": "published",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.78-package-build.13",
+          "draft": false,
+          "prerelease": false,
+          "published_at": "2026-12-16T22:49:20Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.78-package-build.13"
+        }
+      ],
+      "commit_count": 0,
+      "commits": [],
+      "changes": [],
+      "changes_by_category": {}
     }
   ],
   "unreleased": {
