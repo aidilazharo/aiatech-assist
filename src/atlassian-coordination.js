@@ -1,6 +1,7 @@
 'use strict';
 const {encodeJsonBlock,readJsonBlock}=require('./confluence-json-record');
-const { requestJson, baseAtlassian, baseConfluence, getConfluenceSpace } = require('./clients');
+const { requestJson, baseAtlassian, baseConfluence, getConfluenceSpace, writeConfluence } = require('./clients');
+const { recoverJsonPage } = require('./confluence-json-migration');
 const { identifier, accountIdentifier, transitionOwnership } = require('./ownership');
 const STATE_MARKER = 'ATGV_OWNERSHIP_V1:';
 const MAX_REGISTRY_BYTES = 768 * 1024;
@@ -106,6 +107,13 @@ class JiraConfluenceCoordination {
         }
         if (full.title !== pageTitle(this.project) || String(full.spaceId) !== String(space.id))
             throw new Error('Confluence coordination page identity changed.');
+        full = await recoverJsonPage({
+            page: full, spaceId: String(space.id), pageId: String(page.id), title: pageTitle(this.project),
+            readPage: id => requestJson(`${this.site}/api/v2/pages/${encodeURIComponent(id)}?body-format=storage`, this.credentials),
+            updatePage: args => writeConfluence(this.config, this.token, args),
+            validatePage: value => decodeState(value.body?.storage?.value),
+            check: () => this.identity()
+        });
         const version = Number(full.version?.number);
         if (!Number.isSafeInteger(version) || version < 1)
             throw new Error('Missing Confluence registry version.');

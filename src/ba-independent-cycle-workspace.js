@@ -2,6 +2,8 @@
 // Host-side independent BR workspace with journaled Jira publication.
 const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
 const {CycleStore,applyPreparation,status,progress:cycleProgress,sharedProjectId,overviewRemovalBlocker,sourceReplacementAllowed}=require('./ba-independent-cycle-store');
+const cycleRecords=require('./ba-independent-cycle-store');
+const {recoverJsonPage}=require('./confluence-json-migration');
 const discovery=require('./ba-discovery');
 const decisionResolution=require('./ba-discovery-decision-resolution');
 const brQueue=require('./ba-br-queue');
@@ -119,11 +121,24 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   if(next)throw Error('Too many pages to enumerate safely. No incomplete list is presented.');
   return pages;
  };
- const storeOptions={spaceId:String(space.id),identity:guard,listPages,
-  createPage:args=>writeConfluence(config,token,args),readPage:id=>getConfluencePage(config,token,id),
-  updatePage:args=>writeConfluence(config,token,args),upload:(...args)=>sourceVault.upload(...args),
-  download:(...args)=>sourceVault.download(...args),attachments:(...args)=>sourceVault.attachments(...args)};
  const projectScope=numberLedger.scope(jiraSite,String(remoteProject.id));
+ const readPage=id=>getConfluencePage(config,token,id);
+ const updatePage=args=>writeConfluence(config,token,args);
+ const readManagedPage=async id=>{
+  const page=await readPage(id),title=String(page?.title||'');
+  let validatePage;
+  if(title===numberLedger.titleFor(projectScope))validatePage=p=>numberLedger.decode(p,{projectScope,spaceId:String(space.id),pageId:String(id)});
+  else {
+   const scope=[sharedId,projectId].find(value=>title.startsWith(cycleRecords.prefix(value)));
+   if(!scope)return page;
+   validatePage=p=>cycleRecords.decode(p,scope,String(space.id));
+  }
+  return recoverJsonPage({page,spaceId:String(space.id),pageId:String(id),title,readPage,updatePage,validatePage,check:guard});
+ };
+ const storeOptions={spaceId:String(space.id),identity:guard,listPages,
+  createPage:updatePage,readPage:readManagedPage,
+  updatePage,upload:(...args)=>sourceVault.upload(...args),
+  download:(...args)=>sourceVault.download(...args),attachments:(...args)=>sourceVault.attachments(...args)};
  const ledgerOptions={projectScope,spaceId:String(space.id),listPages,readPage:storeOptions.readPage,check};
  const readFloor=()=>registrySetup.visibleFloor({request:requestJson,site:jiraSite,auth,projectId:String(remoteProject.id),projectKey:jiraKey,check});
  const verifyAdmin=async()=>{

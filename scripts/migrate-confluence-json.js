@@ -1,48 +1,9 @@
 'use strict';
 // One-time admin migration, never imported by extension or workers.
 // Dry-run unless --apply is explicitly supplied. Stop all writers first.
-const {encodeJsonBlock,readJsonBlock}=require('../src/confluence-json-record');
+const {readJsonBlock}=require('../src/confluence-json-record');
+const {specFor,convertPage}=require('../src/confluence-json-migration');
 const clients=require('../src/clients');
-const crypto=require('node:crypto');
-const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
-const specs=[
- {title:/^ATGV · BR Cycle · ([a-z][a-z0-9-]{0,48}) · (BR-DRAFT-[a-f0-9-]{36})$/i,marker:'ATGV-BR-STATE-V1:',max:900000,valid:(v,m)=>v.schema===1&&v.projectId===m[1]&&v.id===m[2]},
- {title:/^ATGV · BR Number Ledger · ([a-f0-9]{64})$/,marker:'ATGV-BR-NUMBER-LEDGER-V1:',max:768*1024,valid:(v,m)=>v.schema===1&&v.projectScope===m[1]&&Array.isArray(v.reservations)&&Number.isSafeInteger(v.highWater)},
- {title:/^ATGV Ownership Registry \[([^\]]+)\]$/,marker:'ATGV_OWNERSHIP_V1:',max:768*1024,valid:v=>v.schema===1&&object(v.documents)},
- {title:/^ATGV Project Activities \[([^\]]+)\]$/,marker:'ATGV_PROJECT_ACTIVITY_V1:',max:180*1024,valid:(v,m)=>v.schema===1&&String(v.project).toLowerCase()===m[1].toLowerCase()&&object(v.records)&&Array.isArray(v.events)},
- {title:/^ATGV AI Memory \[([a-z][a-z0-9-]{0,48})\]$/,marker:'ATGV_AI_MEMORY_V1:',max:460000,valid:(v,m)=>v.schema===1&&v.projectId===m[1]&&object(v.jobs)&&object(v.manifest)},
- {title:/^ATGV Approved Jira DoD - .+ - ([a-f0-9]{10})$/,marker:'ATGV_APPROVED_JIRA_TEMPLATE_V1:',max:22500,pattern:/<pre data-atgv-approved-jira-template="1">\s*([A-Za-z0-9+/=]+)\s*<\/pre>/g,valid:(v,m)=>typeof v.projectId==='string'&&object(v.template)&&crypto.createHash('sha256').update(JSON.stringify(v.projectId)).digest('hex').slice(0,10)===m[1]},
- {title:/^ATGV Unified Diagnostic Log \[([A-Z][A-Z0-9_]{0,29})\]$/,marker:'ATGV_DEVELOPER_LOG_V1:',max:37500,valid:v=>v.schema===1&&object(v.sources)}
-];
-const escapeRegex=s=>s.replace(/[.*+?^$\{\}()|[\]\\]/g,'\\$&');
-function specFor(title){return specs.find(s=>s.title.test(String(title||'')));}
-function convertPage(page,spaceId){
- const spec=specFor(page?.title);
- if(!spec)return null;
- if(!/^\d+$/.test(String(page.id))||String(page.spaceId)!==String(spaceId)||page.status!=='current'||!Number.isSafeInteger(page.version?.number)||page.version.number<1||typeof page.body?.storage?.value!=='string')throw Error('Unverified page identity or revision.');
- const body=page.body.storage.value;
- const pattern=spec.pattern||new RegExp('<p(?:\\s[^>]*)?>\\s*'+escapeRegex(spec.marker)+'([A-Za-z0-9+/=]+)\\s*<\\/p>','g');
- const matches=[...body.matchAll(pattern)];
- const nextMarker=spec.marker.replace(/:$/,'')+'_JSON:';
- const validate=raw=>{
-  const value=JSON.parse(raw);
-  if(!object(value)||!spec.valid(value,spec.title.exec(page.title)))throw Error('Unrecognized record schema or project identity.');
- };
- if(body.includes('<pre')&&body.includes(nextMarker)){
-  if(matches.length)throw Error('Mixed record formats; manual review required.');
-  const raw=readJsonBlock(body,spec.marker,spec.max);validate(raw);return {status:'json',raw,spec};
- }
- if(matches.length!==1)throw Error('Missing or ambiguous legacy record; manual review required.');
- const encoded=matches[0][1];
- if(encoded.length>Math.ceil(spec.max/3)*4)throw Error('Legacy record exceeds safe size.');
- const bytes=Buffer.from(encoded,'base64');
- if(bytes.toString('base64')!==encoded||bytes.length>spec.max)throw Error('Invalid legacy record encoding.');
- const raw=new TextDecoder('utf-8',{fatal:true}).decode(bytes);validate(raw);
- const match=matches[0];
- const bodyHtml=body.slice(0,match.index)+encodeJsonBlock(spec.marker,raw,spec.max)+body.slice(match.index+match[0].length);
- if(readJsonBlock(bodyHtml,spec.marker,spec.max)!==raw)throw Error('Migration round-trip verification failed.');
- return {status:'migrate',bodyHtml,raw,spec};
-}
 async function migrate({config,token,spaceId,apply=false,api=clients,log=console.log}){
  if(!/^\d+$/.test(String(spaceId))||!token)throw Error('An explicit numeric space ID and authorized token are required.');
  const site=api.baseConfluence(config),root=site+'/api/v2/spaces/'+spaceId+'/pages';

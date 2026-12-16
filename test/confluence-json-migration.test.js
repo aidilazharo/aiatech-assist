@@ -20,3 +20,41 @@ test('Migration preflight does not write and explicit apply verifies version and
  assert.deepEqual(await migrate({...opts,apply:true}),{migrated:1,planned:1});assert.equal(writes,1);
  assert.deepEqual(await migrate({...opts,apply:true}),{migrated:0,planned:0});
 });
+
+const {recoverJsonPage}=require('../src/confluence-json-migration');
+function recoveryFixture(){
+ let page=fixture(),writes=0;
+ const readPage=async()=>structuredClone(page);
+ const updatePage=async p=>{assert.equal(p.version,page.version.number);writes++;page.version.number++;page.body.storage.value=p.bodyHtml;};
+ const validatePage=p=>JSON.parse(readJsonBlock(p.body.storage.value,marker,768*1024));
+ const options={spaceId:'2',pageId:'1',title:page.title,readPage,updatePage,validatePage};
+ return {options,readPage,get writes(){return writes},get page(){return page}};
+}
+test('BR recovery migrates once, retains content and returns verified new revision',async()=>{
+ const f=recoveryFixture();
+ const migrated=await recoverJsonPage({...f.options,page:await f.readPage()});
+ assert.equal(migrated.version.number,4);assert.equal(f.writes,1);
+ assert.equal(readJsonBlock(migrated.body.storage.value,marker,768*1024),raw);
+ assert.match(migrated.body.storage.value,/Keep this text/);
+ await recoverJsonPage({...f.options,page:await f.readPage()});assert.equal(f.writes,1);
+});
+test('Recovery refuses wrong space, schema and changed legacy revisions without writing',async()=>{
+ const f=recoveryFixture(),page=await f.readPage();
+ await assert.rejects(recoverJsonPage({...f.options,page,spaceId:'3'}),/identity/);
+ await assert.rejects(recoverJsonPage({...f.options,page,validatePage:p=>{f.options.validatePage(p);throw Error('schema rejected');}}),/schema rejected/);
+ f.page.version.number++;
+ await assert.rejects(recoverJsonPage({...f.options,page}),{code:'ATGV_CONFLUENCE_JSON_MIGRATION_REQUIRED'});
+ assert.equal(f.writes,0);
+});
+test('Recovery accepts concurrent verified JSON conversion, never repeats a write',async()=>{
+ const f=recoveryFixture(),page=await f.readPage();
+ f.page.version.number++;f.page.body.storage.value=convertPage(page,'2').bodyHtml;
+ const result=await recoverJsonPage({...f.options,page});
+ assert.equal(result.version.number,4);assert.equal(f.writes,0);
+});
+test('Recovery rejects denied edits and unverified readback',async()=>{
+ const f=recoveryFixture(),page=await f.readPage();
+ await assert.rejects(recoverJsonPage({...f.options,page,updatePage:async()=>{throw Error('HTTP 403');}}),/HTTP 403/);
+ await assert.rejects(recoverJsonPage({...f.options,page,updatePage:async()=>{}}),/readback/);
+ assert.equal(f.writes,0);
+});
