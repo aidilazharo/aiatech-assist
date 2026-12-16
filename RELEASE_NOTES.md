@@ -5,11 +5,20 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2206**. Release groups: **817**.
+Tracked source commits: **2208**. Release groups: **818**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.77-package-build.9
+
+Status: **draft** · 2 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/365e7e614c7c4e28fe1aad68a074198c0b3ab27b)
+
+### Features
+
+- feat(ba): add individual complexity assessments and deterministic grilling rubric; track remaining acceptance scope
+- feat(ba): govern Epic grilling decisions, readiness and manually approved snapshots
 
 ## v0.1.77-package-build.8
 

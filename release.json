@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2206,
+  "total_commit_count": 2208,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -37046,6 +37046,46 @@
       "commits": [],
       "changes": [],
       "changes_by_category": {}
+    },
+    {
+      "source_sha": "365e7e614c7c4e28fe1aad68a074198c0b3ab27b",
+      "tags": [
+        "v0.1.77-package-build.9"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.77-package-build.9",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-32c8fa8cf7374b07d366"
+        }
+      ],
+      "commit_count": 2,
+      "commits": [
+        {
+          "sha": "7e4bc9664e391e984f114b7916cfac0993d4472f",
+          "date": "2026-12-16T15:37:36+08:00",
+          "subject": "feat(ba): add individual complexity assessments and deterministic grilling rubric; track remaining acceptance scope"
+        },
+        {
+          "sha": "365e7e614c7c4e28fe1aad68a074198c0b3ab27b",
+          "date": "2026-12-16T15:44:24+08:00",
+          "subject": "feat(ba): govern Epic grilling decisions, readiness and manually approved snapshots"
+        }
+      ],
+      "changes": [
+        "feat(ba): add individual complexity assessments and deterministic grilling rubric; track remaining acceptance scope",
+        "feat(ba): govern Epic grilling decisions, readiness and manually approved snapshots"
+      ],
+      "changes_by_category": {
+        "Features": [
+          "feat(ba): add individual complexity assessments and deterministic grilling rubric; track remaining acceptance scope",
+          "feat(ba): govern Epic grilling decisions, readiness and manually approved snapshots"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -37094,6 +37134,10 @@
     {
       "tag": "v0.1.73-package-build.2",
       "target": "6057e86d70c3ef2692911c5e403bb282c0d9f521"
+    },
+    {
+      "tag": "v0.1.77-package-build.9",
+      "target": "365e7e614c7c4e28fe1aad68a074198c0b3ab27b"
     }
   ],
   "unresolved_releases": [],
