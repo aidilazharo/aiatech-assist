@@ -1427,3 +1427,9 @@ body:not(.gate-mode) #contentPane:has(> #workView:not(.hidden):has(> #discoveryV
  #discoveryView #atgvIndependentBR .ba-auto-artifact>summary:not(:has(>progress))>.ba-auto-badge{grid-column:3;grid-row:1}
  #discoveryView #atgvIndependentBR .atgv-br-publication-spec>summary>strong{grid-column:1/-1}
 }
+
+/* Requirement traceability is opt-in for the active BR session. Keep workflow and source controls visible. */
+#discoveryView #atgvIndependentBR:not([data-br-spec-visible="true"]) :is(.atgv-br-spec-marker,.atgv-br-spec-note){display:none!important}
+#discoveryView #baRequirementVisibilityToggle[hidden]{display:none!important}
+#discoveryView #baRequirementVisibilityToggle{white-space:nowrap;flex:0 0 auto}
+#discoveryView #baRequirementVisibilityToggle[aria-pressed="true"]{border-color:var(--vscode-focusBorder,#58a6ff)}
