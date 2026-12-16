@@ -5,11 +5,23 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2210**. Release groups: **832**.
+Tracked source commits: **2219**. Release groups: **833**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.77-package-build.24
+
+Status: **draft** · 9 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/ee7e01484b2444ac4de3dfba899420ba6e4cb874)
+
+### Fixes
+
+- fix(ba): restore full BR workflow and clarify guided review
+
+### Features
+
+- feat(ba): allow individual discovery question skips
 
 ## v0.1.77-package-build.23
 
