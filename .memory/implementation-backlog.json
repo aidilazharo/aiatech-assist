@@ -3,7 +3,7 @@
   "kind": "atgv-active-implementation-backlog",
   "scope": "extension",
   "baseline": "dde45b08ac21a690f3d9ebf6a8fb569373535615",
-  "updated": "2026-12-15",
+  "updated": "2026-12-16",
   "purpose": "Single source-only backlog document: tasks is the remaining implementation/audit queue; verificationTasks holds source-audited implemented work awaiting mandatory acceptance. Both queues are active until acceptance closure.",
   "priorityDefinitions": {
     "P0": "Release, security, data-integrity or core workflow blocker",
@@ -62,6 +62,34 @@
     "2026-12-15: Generic centralized processing, governed SDLC and teacher-student AI roadmap added from user-directed planning. Private source documents, policies, credentials, training examples and model weights are deliberately excluded from this public repository."
   ],
   "tasks": [
+    {
+      "id": "BA-NEW-REQUIREMENT",
+      "priority": "P0",
+      "area": "BA",
+      "title": "New Requirement: selected source grilling and optional attachment-only Jira Epic publication",
+      "status": "in_progress",
+      "implementationStatus": "unknown",
+      "codeCommitted": null,
+      "gitHash": null,
+      "commitDateTime": null,
+      "commitRepository": null,
+      "verificationStatus": "pending",
+      "verificationDateTime": null,
+      "verificationGitHash": null,
+      "acceptance": [
+        "FR-01/AC01: New Requirement shows mutually exclusive Upload documents and Import from Jira Epic; no Jira or Confluence connection required to create/review a document-only draft. Preserve project-local artifacts and existing BR workflows.",
+        "FR-02/AC02/AC06/AC07: multi-select DOCX/XLSX/PPTX/PDF intake; independent processing status and checkboxes, retry/remove per failed file, searchable PDF error, cancel preserves existing selections. Workbook is evidence only, not issue creation.",
+        "FR-03/AC03/AC04/AC06: validate configured-site Epic URL and type/access; fetch all accessible stories/tasks with paginated hierarchy, show incomplete results and retry. No parent auto-selection or child cascade; failed import has no eligible items.",
+        "FR-04/FR-05/AC02–AC05: none initially selected; count and disable Start Grilling until eligible selection. Use host-side ba-new-requirement selected-source payload for every model question and editable draft; selected references only, no RAG or stale context leakage. No Jira/original writes. Verify unique markers in unchecked document and unchecked story absent from actual model input.",
+        "FR-06–FR-08/AC08–AC10: document-only review screen Publish to Jira Epic; validate URL/key and existing Epic, display key/summary, check Create Attachments permission, choose separately from reviewed original files only; preview exact versioned snapshot and selected evidence, require explicit confirmation. Multipart raw binary only; no Base64 payload, no transcript, issue creation, description change, child updates, or automatic sync.",
+        "FR-09/AC11: wire publication journal to durable project-local state with serialized execution, version and file IDs, destination link, partial result and retry known failed files only; reconcile ambiguous network outcomes against Jira before retry. Full success only when all confirmed attachments verified.",
+        "Core selection/manifest/journal primitives and PPTX extractor are initial source implementation only. Integrate UI, host handlers, selected-only AI question/answer/editable draft, paginated Jira import, permission checks, multipart transport, persistent journal and reconciliation. Run targeted fixtures and headless acceptance against exact candidate source; no live Jira mutation without explicit confirmation."
+      ],
+      "dependsOn": [],
+      "sources": [
+        "Owner-provided New Requirement Functional Specification, FR-01–FR-09, AC01–AC11 (2026-12-16)"
+      ]
+    },
     {
       "id": "BUILD-001",
       "priority": "P0",
@@ -414,7 +442,8 @@
       "verificationDateTime": null,
       "verificationGitHash": null,
       "acceptance": [
-        "Verify all uploaded documents and sections are mapped with per-section source evidence before approval."
+        "Verify all uploaded documents and sections are mapped with per-section source evidence before approval.",
+        "For the New Requirement flow, map all sections of selected successfully processed sources only; unselected uploads must never enter AI input. See BA-NEW-REQUIREMENT."
       ],
       "dependsOn": [],
       "sources": [
