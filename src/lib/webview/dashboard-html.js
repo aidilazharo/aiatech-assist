@@ -448,6 +448,7 @@ function html(webview,{resumeLibrary=false}={}){
         <button id="baAutoBack" type="button" class="secondary ba-heading-icon" title="Project Items" aria-label="Project Items"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"/></svg></button>
         <button id="baNewRequirement" type="button" title="New Business Requirements" aria-label="New Business Requirement"><svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg> New Business Requirements</button>
         <button id="baDownloadUnifiedLog" type="button" class="secondary ba-heading-icon ba-unified-log" title="Download unified log" aria-label="Download unified log"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-4-4 4 4 4-4M5 17v4h14v-4"/></svg></button>
+        <button id="baRequirementVisibilityToggle" type="button" class="secondary" aria-pressed="false" aria-controls="atgvIndependentBR" title="Show requirement text and reference numbers" data-no-action-icon="true" hidden>Show Requirements</button>
       </div>
     </div>
     <div id="baAutoFeedback"></div>
