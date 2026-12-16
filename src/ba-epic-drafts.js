@@ -157,7 +157,13 @@ async function run({record,store,ui,jira,ai,selectFiles,check=()=>{}}){
    else if(answer.action==='retry'){const item=d.items.find(x=>x.id===answer.id&&x.status==='failed'&&x.artifact);if(item){const extracted=await work('Retry '+item.name,0,()=>store.extractDocument(d,item));await save({items:d.items.map(x=>x.id===item.id?extracted:x)});}}
    else throw Error('Invalid source action.');continue;
   }
-  core.selectedSources(sourceType,d.items,answer.selectedIds);await save({stage:'questions',selectedIds:answer.selectedIds});
+  core.selectedSources(sourceType,d.items,answer.selectedIds);
+  if(d.fullBR){
+   // Validate the bundle before advancing, so oversize selections can be revised on resume.
+   await save({selectedIds:answer.selectedIds});
+   fullBRBundle({...d,stage:'questions'});
+  }
+  await save({stage:'questions',selectedIds:answer.selectedIds});
  }
  if(d.fullBR&&d.stage==='questions')return d; // Hand off only the verified selected evidence to the shared BR pipeline.
  if(d.stage==='questions'){
