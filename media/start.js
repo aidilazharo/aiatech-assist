@@ -350,7 +350,6 @@ function updateRequirementSourceDialog(){
  const isJira=$('hostRequirementJira').checked;
  $('hostRequirementEpicFields').classList.toggle('hidden',!isJira);
  $('hostRequirementEpicUrl').disabled=!isJira;
- const full=$('hostRequirementFullWorkflow');if(full){full.disabled=isJira;$('hostRequirementFullWorkflowRow').classList.toggle('hidden',isJira);}
  $('hostDialogConfirm').textContent=isJira?'Import Epic':'Choose Files';
  $('hostDialogError').textContent='';
 }
@@ -440,7 +439,7 @@ function hostDialogNext(){
  $('hostDialogRequirementSource').classList.toggle('hidden',!sourceDialog);
  if(sourceDialog){
   $('hostRequirementDocuments').checked=true;$('hostRequirementJira').checked=false;
-  $('hostRequirementEpicUrl').value='';if($('hostRequirementFullWorkflow'))$('hostRequirementFullWorkflow').checked=true;updateRequirementSourceDialog();
+  $('hostRequirementEpicUrl').value='';updateRequirementSourceDialog();
  }
  $('hostDialog').classList.remove('hidden');$('hostDialog').setAttribute('aria-hidden','false');
  (requirementStep?($('hostRequirementStepFields').querySelector('textarea,input')||$('hostDialogConfirm')):reviewDialog?($('hostRequirementReviewRows').querySelector('input:not(:disabled)')||$('hostDialogCancel')):sourceDialog?$('hostRequirementDocuments'):req.dialogType==='input'?input: req.dialogType==='select'?$('hostDialogSelect'):req.dialogType==='radio'?($('hostDialogRadio').querySelector('input:checked')||$('hostDialogConfirm')):$('hostDialogConfirm')).focus();
@@ -459,7 +458,7 @@ function resolveHostDialog(accepted,reviewAction=null){
     $('hostDialogError').textContent='Enter a complete HTTPS Jira Epic URL (not an issue key).';$('hostRequirementEpicUrl').focus();return;
    }
   }
-  value=jira?{id:'jira',url}:{id:'documents',fullWorkflow:$('hostRequirementFullWorkflow')?.checked===true};
+  value=jira?{id:'jira',url}:{id:'documents'};
  }
  if(req.dialogType==='requirement-step'&&accepted){
   const step=req.requirementStep||{};
@@ -12807,7 +12806,10 @@ function atgvIndependentBRRender(message){
  if(message.mode==='guided'){
   const step=message.guidedStep||{},panel=el('div',undefined,root,'ba-auto-artifacts'),evidence=step.workspaceEvidence||{};
   $('baAutoTitle').textContent=step.epicDraft?.sourceType==='documents'?'Business Requirements · Documents':'Business Requirements · Jira Epic';
-  const sections=[
+  const fullBR=step.epicDraft?.fullBR===true;
+  const sections=fullBR?[
+   ['sources','Business Documents / Jira Sources'],['complexity','Complexity Assessment'],['grill','Grill Questions and Decisions'],['discovery','Discovery — 12 Questions'],['ai-review','AI Review and Source Mapping'],['readiness','Readiness Assessment'],['draft','Generated Business Requirements'],['jira-items','Jira Work Items'],['completed','Completed Requirements'],['publication','Jira Publication']
+  ]:[
    ['sources','Business Documents / Jira Sources'],
    ['complexity','Complexity Assessment'],
    ['grill','Grill Questions and Decisions'],
@@ -12819,8 +12821,8 @@ function atgvIndependentBRRender(message){
   const activeByStage={import:'sources',sources:'sources',questions:'complexity',answers:'grill',draft:'draft',review:'draft',complete:'publication'};
   const activeSection=activeByKind[step.kind]||activeByStage[evidence.stage]||'sources',bodies={};
   const overview=el('div',undefined,panel,'atgv-independent-question');
-  el('strong',step.epicDraft?.sourceType==='documents'?'Document attachment review':'Jira Epic attachment review',overview);
-  el('p','This review attaches approved evidence to an existing Epic. For 12-question discovery, AI review and Jira work-item creation, return to the BR list and choose the full Business Requirements workflow. Existing checkpoints are retained.',overview,'muted');
+  el('strong',fullBR?'Business Requirements workflow':step.epicDraft?.sourceType==='documents'?'Document attachment review':'Jira Epic attachment review',overview);
+  el('p',fullBR?'Select source evidence to continue to Grilling, Discovery, AI Review and Jira work item preparation. Publication always requires manual approval.':'Existing attachment review — saved checkpoints are retained and publication is limited to approved attachments.',overview,'muted');
   if(step.epicDraft){el('h3',step.epicDraft.title,overview);el('p',step.epicDraft.status+' · Saved checkpoint '+step.epicDraft.revision,overview,'muted');const meter=el('progress',undefined,overview,'atgv-independent-section-progress');meter.max=100;meter.value=Math.max(0,Math.min(100,Number(step.epicDraft.progress)||0));meter.setAttribute('aria-label','Saved review progress');el('span',' '+meter.value+'%',overview,'atgv-independent-section-percent');}
   for(const [key,label] of sections){
    const detail=el('details',undefined,panel,'ba-auto-artifact');detail.dataset.brGrillingSection=key;detail.open=key===activeSection||expandedGrillingSections.has(key);
@@ -12832,6 +12834,7 @@ function atgvIndependentBRRender(message){
    bodies[key]=el('div',undefined,detail,'ba-auto-body');
   }
   const body=bodies[activeSection];
+  if(fullBR)for(const key of ['discovery','ai-review','jira-items','completed'])el('p','Available after the selected source evidence is saved.',bodies[key],'muted');
   if(step.kind!=='sources'){
    for(const item of evidence.sources||[])el('p',item.label+' · '+item.status+(item.selected?' · Selected':' · Not selected'),bodies.sources);
    if(!evidence.sources?.length)el('p','No sources saved yet.',bodies.sources,'muted');
@@ -12885,7 +12888,7 @@ function atgvIndependentBRRender(message){
    }
    if(step.sourceType==='jira')primary('Refresh Jira sources',()=>({action:'refresh',selectedIds:selected()}),()=>true);
    const count=el('p','',body,'muted'),sync=()=>{count.textContent=selected().length+' sources selected';};body.addEventListener('change',sync);sync();
-   primary(step.confirm||'Generate Grill Questions',()=>({action:'start',selectedIds:selected()}),()=>selected().length>0);
+   primary(fullBR?'Start Grilling':step.confirm||'Generate Grill Questions',()=>({action:'start',selectedIds:selected()}),()=>selected().length>0);
    atgvIndependentBRPause=()=>sendAnswer({action:'pause',selectedIds:selected()});
   }else if(step.kind==='governed-questions'){
    const fields=[],counter=el('p','',body,'muted');counter.setAttribute('aria-live','polite');
