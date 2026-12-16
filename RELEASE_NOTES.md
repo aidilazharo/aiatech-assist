@@ -5,11 +5,19 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2209**. Release groups: **830**.
+Tracked source commits: **2210**. Release groups: **831**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.77-package-build.22
+
+Status: **published** · 1 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/47dee094fceb4aa0bb773f11e1bcb4af478a93ec)
+
+### Features
+
+- feat(ba): integrate persistent expandable grilling sections into BR workspace
 
 ## v0.1.77-package-build.21
 
