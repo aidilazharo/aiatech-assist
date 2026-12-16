@@ -26,7 +26,7 @@ test('guided BR workspace uses six expandable sections without separate dialogs'
 
 test('full BR keeps discovery, Grill, review, readiness and Jira publication visible',()=>{
  const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
- for(const name of ['Complexity Assessment','Grill UI','Discovery','AI Review and Source Mapping','Readiness Assessment','Generated Requirements','Jira Work Items','Completed requirements'])assert.ok(ui.includes('section(\''+name+'\''),name);
+ for(const name of ['Complexity Assessment','Grill Questions and Decisions','Discovery','AI Review and Source Mapping','Readiness Assessment','Generated Requirements','Jira Work Items','Completed requirements'])assert.ok(ui.includes('section(\''+name+'\''),name);
  assert.doesNotMatch(ui,/hostRequirementFullWorkflow/);
  assert.match(ui,/manualPublish:true/);
  assert.match(ui,/Document attachment review/);
@@ -39,4 +39,12 @@ test('full BR source bundle includes only selected verified source references',(
   const bundle=fullBRBundle(d);assert.match(bundle.bytes.toString(),/Selected business rules/);assert.doesNotMatch(bundle.bytes.toString(),/UNCHECKED_PRIVATE_MARKER/);assert.match(bundle.checksum,/^[a-f0-9]{64}$/);
   assert.throws(()=>fullBRBundle({...d,selectedIds:['missing']}),/Selected source/);
  }
+});
+
+test('guided and full BR stage headers display centered progress and professional statuses',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ assert.doesNotMatch(ui,/section\('Grill UI'|current\?'Current step'|\?'Earlier step':'Upcoming'/);
+ assert.match(ui,/detail\.dataset\.brProgressSection=key/);assert.match(ui,/el\('progress',undefined,heading,'atgv-independent-section-progress'\)/);
+ assert.match(ui,/function brProgressSection/);assert.match(ui,/Awaiting Approval/);assert.match(ui,/Awaiting Input/);
+ assert.match(ui,/if\(!root\.querySelector\('\[data-br-progress-section\]'\)\)/);
 });
