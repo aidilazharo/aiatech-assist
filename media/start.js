@@ -12764,7 +12764,8 @@ function atgvIndependentBRRender(message){
    // Keep read-only process accordions expandable during background work. Mutation controls remain disabled.
    paintIndependentBRProgress();
    // Wait for verified host progress before animating a section.
-  }else{root.replaceChildren();independentBRProgressPanel(root);}
+  }else if(message.mode==='guided'){for(const node of root.querySelectorAll('button,select,input,textarea'))node.disabled=true;independentBRProgressPanel(root);}
+  else{root.replaceChildren();independentBRProgressPanel(root);}
   vscode.postMessage({type:'atgvIndependentBRAnswer',session:message.session,projectId:message.projectId,id:message.id,value});
  }
  function button(label,value,parent=root,primary=false){const b=el('button',label,parent,primary?'':'secondary');b.type='button';b.addEventListener('click',()=>sendAnswer(value));return b;}
@@ -12777,6 +12778,31 @@ function atgvIndependentBRRender(message){
  $('baAutoTitle').textContent=message.workflow?String(message.title||'').replace(/\.(?:pdf|docx?|xlsx?|txt|md|rtf|odt|csv)$/i,''):'';
  const owner=$('baAutoOwnership');owner.textContent=message.workflow?'BR owner: '+(message.workflow.ownerName||'Name unavailable')+(message.workflow.writable?'':' · Read-only'):'';owner.hidden=!message.workflow;
  if(!message.workflow)el('h3',message.title,root);
+ if(message.mode==='guided'){
+  const step=message.guidedStep||{},panel=el('div',undefined,root,'ba-auto-artifacts'),body=el('div',undefined,panel,'ba-auto-body');
+  $('baAutoTitle').textContent='Business Requirements · Jira Epic';
+  if(step.message)el('p',step.message,body,'muted');
+  const marks=[...$('baAutoSteps').querySelectorAll('[data-ba-auto-stage]')],stage=step.kind==='sources'||step.kind==='loading'?0:step.kind==='questions'?1:2;
+  marks.forEach((mark,i)=>{mark.dataset.state=i<stage?'ready':i===stage?'manual':'draft';mark.firstElementChild.textContent=i<stage?'✓':String(i+1);});
+  if(step.kind==='loading'){atgvIndependentBRDispatch=null;independentBRProgressPanel(root);renderBAIndependentResume();return;}
+  const bar=el('div',undefined,body,'atgv-independent-toolbar');
+  const primary=(label,read,valid)=>{const b=el('button',label,bar);b.type='button';const sync=()=>{b.disabled=!valid();};body.addEventListener('input',sync);body.addEventListener('change',sync);b.addEventListener('click',()=>{if(valid())sendAnswer(read());});sync();return b;};
+  if(step.kind==='sources'){
+   const fields=[];for(const item of step.items||[]){const label=el('label',undefined,body,'atgv-independent-question');const input=el('input',undefined,label);input.type='checkbox';input.value=item.id;input.disabled=item.status!=='ready';input.checked=!input.disabled;el('span',item.label,label);if(item.type)el('small',' · '+item.type,label);fields.push(input);}
+   const selected=()=>fields.filter(x=>x.checked&&!x.disabled).map(x=>x.value);
+   primary(step.confirm||'Generate Grill Questions',()=>({action:'start',selectedIds:selected()}),()=>selected().length>0);
+  }else if(step.kind==='questions'){
+   const fields=[],counter=el('p','',body,'muted');counter.setAttribute('aria-live','polite');
+   for(const [i,q] of (step.questions||[]).entries()){const row=el('div',undefined,body,'atgv-independent-question');el('p',q.reference,row,'muted');const label=el('label',(i+1)+'. '+q.question,row);const input=el('textarea',undefined,row);input.id='atgv-guided-answer-'+i;label.htmlFor=input.id;input.rows=3;input.maxLength=12000;input.style.width='100%';fields.push(input);}
+   const valid=()=>{const count=fields.filter(x=>x.value.trim()).length;counter.textContent=count+' of '+fields.length+' questions answered';return count===fields.length;};
+   primary(step.confirm||'Complete Grill & Continue',()=>fields.map(x=>x.value),valid);
+  }else if(step.kind==='draft'){
+   const area=el('textarea',undefined,body);area.rows=20;area.maxLength=500000;area.value=step.draft||'';area.setAttribute('aria-label','Generated Business Requirements');area.style.width='100%';
+   el('p','Existing Jira Epic import is a review-only source. Saving this draft does not create or update Jira work items.',body,'muted');
+   primary('Save reviewed requirement',()=>({action:'save',draft:area.value}),()=>!!area.value.trim());
+  }else if(step.kind==='result'){for(const line of step.lines||[])el('p',line,body);button(step.confirm||'Continue',step.confirm||'Continue',bar,true);}
+  button('Cancel',null,bar);body.append(bar);return;
+ }
  if(message.mode==='pick'&&message.workflow){
   const w=message.workflow,entries=message.items.map((item,index)=>({...item,index})),get=action=>entries.find(i=>i.action===action);
   // Use the same project BR heading and original four-stage progress bar.

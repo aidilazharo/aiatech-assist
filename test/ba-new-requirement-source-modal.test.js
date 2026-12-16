@@ -34,3 +34,14 @@ test('dashboard upload binds to independent BR workspace and renders saved docum
  assert.match(workspace,/if\(deferMapping\)return saved;/);
  assert.match(ui,/source\.closest\('details'\)\.open=true/);
 });
+
+test('Jira source uses the same inline BR workspace without requirement dialogs',async()=>{
+ let opened=0;
+ await openNewRequirement({vscode:{window:{}},root:'unused',chooseSource:async()=>({id:'jira',url:'https://example.atlassian.net/browse/TC-1'}),openJiraWorkspace:async choice=>{opened++;assert.equal(choice.id,'jira');},reviewSources:()=>assert.fail('separate source review'),requirementStep:()=>assert.fail('separate step')});
+ assert.equal(opened,1);
+ const host=read('src/lib/runtime/extension-runtime.js'),ui=read('media/start.js');
+ assert.match(host,/openJiraWorkspace:async choice=>/);
+ assert.match(host,/requirementStep:step=>ui\.guided\(step\)/);
+ assert.doesNotMatch(host,/requirementStep:step=>askHostDialog\('requirement-step'/);
+ assert.match(ui,/if\(message\.mode==='guided'\)/);
+});

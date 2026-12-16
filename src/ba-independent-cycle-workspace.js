@@ -904,6 +904,15 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
   if(!pending||msg.id!==pending.id)return;
   const {mode,data,finish}=pending;
   if(msg.value===null)return finish(undefined);
+  if(mode==='guided'){
+   const step=data.guidedStep,value=msg.value;
+   if(step.kind==='sources'){if(!value||value.action!=='start'||!Array.isArray(value.selectedIds)||!value.selectedIds.length||new Set(value.selectedIds).size!==value.selectedIds.length||value.selectedIds.some(id=>!step.items.some(x=>x.id===id&&x.status==='ready')))return;}
+   else if(step.kind==='questions'){if(!Array.isArray(value)||value.length!==step.questions.length||value.some(x=>typeof x!=='string'||!x.trim()||x.length>12000))return;}
+   else if(step.kind==='draft'){if(!value||value.action!=='save'||typeof value.draft!=='string'||!value.draft.trim()||value.draft.length>500000)return;}
+   else if(step.kind==='result'){if(value!==(step.confirm||'Continue'))return;}
+   else return;
+   return finish(value);
+  }
   if(mode==='pick'&&msg.value&&typeof msg.value==='object'&&!Array.isArray(msg.value)){
    const {index,answers,manualPublish}=msg.value,action=data.items[index]?.action;
    if(Number.isInteger(index)&&action==='jira-publish'&&manualPublish===true&&data.workflow?.canPublish===true)return finish({index,manualPublish:true});
@@ -956,6 +965,8 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
    const i=await ask('transfer','Transfer BR ownership',{items,count});
    return Number.isInteger(i)?users[i]:undefined;
   },
+  async startGuided(title){if(closed||pending)throw Error('BR workspace is unavailable.');const ok=await panel.webview.postMessage({type:'atgvIndependentBRState',session,projectId,id:++sequence,mode:'guided',title,guidedStep:{kind:'loading'}});if(ok===false){close(false);throw Error('BR workspace could not open.');}},
+  guided(step){return ask('guided',step.title||'Business Requirements',{guidedStep:step});},
   input(title,value,maxLength){return ask('input',title,{value,maxLength});},
   async confirm(title,label){return (await ask('confirm',title,{label}))===true;},
   async view(content){await ask('view','BR details',{content:String(content)});},

@@ -16083,10 +16083,22 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          await require('../../ba-new-requirement-ui').openNewRequirement({vscode,root:require('node:path').dirname(registry.fileFor(projectId)),check,
           chooseSource:()=>askHostDialog('requirement-source','Choose one source for this requirement.'),
           openDocumentWorkspace:()=>{check();return openIndependentBACycles(projectId,{createImmediately:true,openUpload:true});},
-          reviewSources:({sourceType,items})=>askHostDialog('requirement-review','Select the sources to include in the guided review.',{reviewSource:sourceType,items}),
-          requirementStep:step=>askHostDialog('requirement-step',step.message||'',{requirementStep:step}),
-          getJira:async()=>{check();const latest=await registry.read(projectId),config=effectiveConfig(latest),token=await getAtlassianToken(latest);check();return require('../../ba-new-requirement-jira').jiraAdapter({site:baseAtlassian(config),auth:{token,basicEmail:String(config.get('jira.email')||'').trim()},request:requestJson,check});},
-          ai:async(prompt,maxChars)=>{check();const target=await activeAiTarget('business-analyst');check();return aiAnswer(target,prompt,maxChars,{diagnosticRole:'business-analyst',diagnostics:false});}
+          openJiraWorkspace:async choice=>{
+           check();
+           const ui=require('../../ba-independent-cycle-workspace').createBRWebview(dashboard,projectId);
+           const boundCheck=()=>{check();if(ui.closed||ui.stopRequested)throw Error('Business Requirements review stopped.');};
+           try{
+            await ui.startGuided('Importing Jira Epic');
+            return await require('../../ba-new-requirement-ui').openNewRequirement({vscode,root:require('node:path').dirname(registry.fileFor(projectId)),check:boundCheck,
+             chooseSource:async()=>choice,
+             reviewSources:({sourceType,items})=>ui.guided({kind:'sources',title:'Business Documents · Jira Epic',message:'Select existing Jira work items to review.',sourceType,items,confirm:'Generate Grill Questions'}),
+             requirementStep:step=>ui.guided(step),
+             runProgress:(title,section,fn)=>ui.runProgress(title,section,async({signal,progress})=>{boundCheck();progress.report({message:title});const result=await fn(signal);signal.throwIfAborted();boundCheck();return result;}),
+             getJira:async()=>{boundCheck();const latest=await registry.read(projectId),config=effectiveConfig(latest),token=await getAtlassianToken(latest);boundCheck();return require('../../ba-new-requirement-jira').jiraAdapter({site:baseAtlassian(config),auth:{token,basicEmail:String(config.get('jira.email')||'').trim()},request:requestJson,check:boundCheck});},
+             ai:async(prompt,maxChars,options={})=>{boundCheck();const target=await activeAiTarget('business-analyst');boundCheck();return aiAnswer(target,prompt,maxChars,{...options,diagnosticRole:'business-analyst',diagnostics:false});}
+            });
+           }finally{ui.dispose();}
+          }
          });
          break;
         }
