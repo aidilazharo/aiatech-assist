@@ -27,7 +27,16 @@ test('guided BR workspace uses six expandable sections without separate dialogs'
 test('full BR keeps discovery, Grill, review, readiness and Jira publication visible',()=>{
  const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
  for(const name of ['Complexity Assessment','Grill UI','Discovery','AI Review and Source Mapping','Readiness Assessment','Generated Requirements','Jira Work Items','Completed requirements'])assert.ok(ui.includes('section(\''+name+'\''),name);
- assert.match(ui,/fullWorkflow:\$\('hostRequirementFullWorkflow'\)\?\.checked===true/);
+ assert.doesNotMatch(ui,/hostRequirementFullWorkflow/);
  assert.match(ui,/manualPublish:true/);
  assert.match(ui,/Document attachment review/);
+});
+
+test('full BR source bundle includes only selected verified source references',()=>{
+ const {fullBRBundle}=require('../src/ba-epic-drafts');
+ for(const sourceType of ['documents','jira']){
+  const d={fullBR:true,stage:'questions',sourceType,epicKey:'APP-1',selectedIds:['one'],items:[{id:'one',reference:'Selected source',sourceType,status:'ready',text:'Selected business rules'},{id:'two',reference:'Unchecked',sourceType,status:'ready',text:'UNCHECKED_PRIVATE_MARKER'}]};
+  const bundle=fullBRBundle(d);assert.match(bundle.bytes.toString(),/Selected business rules/);assert.doesNotMatch(bundle.bytes.toString(),/UNCHECKED_PRIVATE_MARKER/);assert.match(bundle.checksum,/^[a-f0-9]{64}$/);
+  assert.throws(()=>fullBRBundle({...d,selectedIds:['missing']}),/Selected source/);
+ }
 });
