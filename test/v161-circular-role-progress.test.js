@@ -61,7 +61,12 @@ test('BR workflow keeps an inset, single-line status and requirement traceabilit
 test('requirement text and FR reference numbers are hidden by default and share a header toggle',()=>{
  const shared=fs.readFileSync(path.join(root,'media/atgv-consistency.css'),'utf8');
  const html=fs.readFileSync(path.join(root,'src/lib/webview/dashboard-html.js'),'utf8');
- assert.match(html,/id="baRequirementVisibilityToggle"[^>]*aria-pressed="false"[^>]*hidden>Show Requirements/);
+ assert.match(html,/id="baRequirementVisibilityToggle"[^>]*class="secondary ba-heading-icon"[^>]*aria-pressed="false"[^>]*hidden><svg class="ba-requirement-eye"/);
+ assert.match(html,/<svg class="ba-requirement-eye-off"/);
+ assert.match(client,/toggle.setAttribute\('aria-label',toggle.title\)/);
+ assert.match(shared,/\[aria-pressed="false"\] \.ba-requirement-eye-off/);
+ assert.match(shared,/\[aria-pressed="true"\] \.ba-requirement-eye/);
+ assert.doesNotMatch(client,/toggle\.textContent=atgvBRSpecVisible/);
  assert.match(client,/let atgvBRSpecVisible=false/);
  assert.match(client,/if\(!sameSession\)atgvBRSpecVisible=false/);
  assert.match(client,/atgvBRSpecVisible=!atgvBRSpecVisible;syncBRSpecToggle\(true\)/);
