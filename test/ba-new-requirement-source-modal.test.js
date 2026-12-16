@@ -2,14 +2,14 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {openNewRequirement}=require('../src/ba-new-requirement-ui');
 const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
-test('New Requirement source and Epic URL are rendered in the BR workspace',()=>{
- const ui=read('media/start.js'),host=read('src/lib/runtime/extension-runtime.js'),workspace=read('src/ba-independent-cycle-workspace.js');
- assert.match(host,/ui\.guided\(\{kind:'source-entry'/);
- assert.doesNotMatch(host,/chooseSource:\(\)=>askHostDialog\('requirement-source'/);
- assert.match(ui,/if\(step\.kind==='source-entry'\)/);
- assert.match(ui,/atgvInlineEpicUrl/);
- assert.match(ui,/primary\('Import Jira Epic'/);
- assert.match(workspace,/if\(step\.kind==='source-entry'\)/);
+test('New Requirement source choice is modal; import and Grill stay inline',()=>{
+ const ui=read('media/start.js'),host=read('src/lib/runtime/extension-runtime.js'),html=read('src/lib/webview/dashboard-html.js');
+ assert.match(host,/const choice=await askHostDialog\('requirement-source'/);
+ assert.match(html,/id="hostDialogRequirementSource"/);
+ assert.match(html,/id="hostRequirementEpicUrl" type="url"/);
+ assert.doesNotMatch(ui,/atgvInlineEpicUrl/);
+ assert.match(host,/requirementStep:step=>ui\.guided\(step\)/);
+ assert.match(host,/await ui\.startGuided\('Importing Jira Epic'\)/);
 });
 test('canceling source modal never opens a native Quick Pick or creates artifacts',async()=>{
  await openNewRequirement({vscode:{window:{showQuickPick:()=>assert.fail('native source picker'),showOpenDialog:()=>assert.fail('file picker')}},root:'unused',chooseSource:async()=>undefined});
@@ -27,7 +27,7 @@ test('dashboard document source opens the BR workspace without separate review o
 });
 test('dashboard upload binds to independent BR workspace and renders saved document before mapping',()=>{
  const host=read('src/lib/runtime/extension-runtime.js'),workspace=read('src/ba-independent-cycle-workspace.js'),ui=read('media/start.js');
- assert.match(host,/ui\.dispose\(\);check\(\);await openIndependentBACycles\(projectId,\{createImmediately:true,openUpload:true\}\)/);
+ assert.match(host,/if\(choice\.id==='documents'\)\{\s*await openIndependentBACycles\(projectId,\{createImmediately:true,openUpload:true\}\)/);
  const initial=workspace.slice(workspace.indexOf(' if(createImmediately){'),workspace.indexOf(' let firstVisit=!createImmediately;'));
  assert.ok(initial.indexOf('if(!files?.length)return;')<initial.indexOf('await createBlankRecord()'));
  assert.match(initial,/await upload\(row,\{selectedFile,deferMapping:true\}\)/);

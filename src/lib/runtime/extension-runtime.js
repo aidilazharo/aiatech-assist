@@ -16079,15 +16079,17 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          if(!settings.enabled.includes('business-analyst'))throw Error('Business Analyst is disabled for this project.');
          const epoch=activationEpoch;
          const check=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed during requirement review.');};
-         const ui=require('../../ba-independent-cycle-workspace').createBRWebview(dashboard,projectId);
-         const boundCheck=()=>{check();if(ui.closed||ui.stopRequested)throw Error('Business Requirements review stopped.');};
-         try{
-          const choice=await ui.guided({kind:'source-entry',title:'New Business Requirements',message:'Choose your requirement source.'});
-          if(!choice)return;
-          boundCheck();
-          if(choice.id==='documents'){
-           ui.dispose();check();await openIndependentBACycles(projectId,{createImmediately:true,openUpload:true});
-          }else{
+         // Only source selection is modal. All processing uses the BR workspace.
+         const choice=await askHostDialog('requirement-source','Choose your requirement source.');
+         check();
+         if(!choice){cancelled=true;break;}
+         if(!['documents','jira'].includes(choice.id))throw Error('Invalid requirement source.');
+         if(choice.id==='documents'){
+          await openIndependentBACycles(projectId,{createImmediately:true,openUpload:true});
+         }else{
+          const ui=require('../../ba-independent-cycle-workspace').createBRWebview(dashboard,projectId);
+          const boundCheck=()=>{check();if(ui.closed||ui.stopRequested)throw Error('Business Requirements review stopped.');};
+          try{
            await ui.startGuided('Importing Jira Epic');
             await require('../../ba-new-requirement-ui').openNewRequirement({vscode,root:require('node:path').dirname(registry.fileFor(projectId)),check:boundCheck,
              chooseSource:async()=>choice,
@@ -16097,8 +16099,8 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
              getJira:async()=>{boundCheck();const latest=await registry.read(projectId),config=effectiveConfig(latest),token=await getAtlassianToken(latest);boundCheck();return require('../../ba-new-requirement-jira').jiraAdapter({site:baseAtlassian(config),auth:{token,basicEmail:String(config.get('jira.email')||'').trim()},request:requestJson,check:boundCheck});},
              ai:async(prompt,maxChars,options={})=>{boundCheck();const target=await activeAiTarget('business-analyst');boundCheck();return aiAnswer(target,prompt,maxChars,{...options,diagnosticRole:'business-analyst',diagnostics:false});}
             });
-          }
-         }finally{ui.dispose();}
+          }finally{ui.dispose();}
+         }
          break;
         }
         let identity;

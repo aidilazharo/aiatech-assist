@@ -12780,24 +12780,14 @@ function atgvIndependentBRRender(message){
  if(!message.workflow)el('h3',message.title,root);
  if(message.mode==='guided'){
   const step=message.guidedStep||{},panel=el('div',undefined,root,'ba-auto-artifacts'),body=el('div',undefined,panel,'ba-auto-body');
-  $('baAutoTitle').textContent=step.kind==='source-entry'?'New Business Requirements':'Business Requirements · Jira Epic';
+  $('baAutoTitle').textContent='Business Requirements · Jira Epic';
   if(step.message)el('p',step.message,body,'muted');
-  const marks=[...$('baAutoSteps').querySelectorAll('[data-ba-auto-stage]')],stage=['source-entry','sources','loading'].includes(step.kind)?0:step.kind==='questions'?1:2;
+  const marks=[...$('baAutoSteps').querySelectorAll('[data-ba-auto-stage]')],stage=['sources','loading'].includes(step.kind)?0:step.kind==='questions'?1:2;
   marks.forEach((mark,i)=>{mark.dataset.state=i<stage?'ready':i===stage?'manual':'draft';mark.firstElementChild.textContent=i<stage?'✓':String(i+1);});
   if(step.kind==='loading'){atgvIndependentBRDispatch=null;independentBRProgressPanel(root);renderBAIndependentResume();return;}
   const bar=el('div',undefined,body,'atgv-independent-toolbar');
   const primary=(label,read,valid)=>{const b=el('button',label,bar);b.type='button';const sync=()=>{b.disabled=!valid();};body.addEventListener('input',sync);body.addEventListener('change',sync);b.addEventListener('click',()=>{if(valid())sendAnswer(read());});sync();return b;};
-  if(step.kind==='source-entry'){
-   const choices=el('div',undefined,body,'atgv-independent-toolbar');
-   button('Upload Document',{id:'documents'},choices,true);
-   const field=el('div',undefined,body,'atgv-independent-question');
-   const label=el('label','Jira Epic URL',field);label.htmlFor='atgvInlineEpicUrl';
-   const url=el('input',undefined,field);url.id='atgvInlineEpicUrl';url.type='url';url.maxLength=2048;url.autocomplete='off';url.placeholder='https://your-site.atlassian.net/browse/PROJ-123';url.style.width='100%';
-   el('p','Paste the full HTTPS URL of an existing Jira Epic.',field,'muted');
-   const valid=()=>{try{const parsed=new URL(url.value.trim());return !parsed.username&&!parsed.password&&parsed.protocol==='https:'&&/^\/browse\/[a-z][a-z0-9_]*-[1-9][0-9]*\/?$/i.test(parsed.pathname);}catch{return false;}};
-   const submit=primary('Import Jira Epic',()=>({id:'jira',url:url.value.trim()}),valid);
-   url.addEventListener('keydown',e=>{if(e.key==='Enter'&&valid()){e.preventDefault();submit.click();}});
-  }else if(step.kind==='sources'){
+  if(step.kind==='sources'){
    const fields=[];for(const item of step.items||[]){const label=el('label',undefined,body,'atgv-independent-question');const input=el('input',undefined,label);input.type='checkbox';input.value=item.id;input.disabled=item.status!=='ready';input.checked=!input.disabled;el('span',item.label,label);if(item.type)el('small',' · '+item.type,label);fields.push(input);}
    const selected=()=>fields.filter(x=>x.checked&&!x.disabled).map(x=>x.value);
    primary(step.confirm||'Generate Grill Questions',()=>({action:'start',selectedIds:selected()}),()=>selected().length>0);

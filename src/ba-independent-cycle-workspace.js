@@ -906,14 +906,7 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
   if(msg.value===null)return finish(undefined);
   if(mode==='guided'){
    const step=data.guidedStep,value=msg.value;
-   if(step.kind==='source-entry'){
-    if(!value||typeof value!=='object'||!['documents','jira'].includes(value.id))return;
-    if(value.id==='jira'){
-     if(typeof value.url!=='string'||value.url.length>2048)return;
-     try{const url=new URL(value.url);if(url.protocol!=='https:'||url.username||url.password||!/^\/browse\/[a-z][a-z0-9_]*-[1-9][0-9]*\/?$/i.test(url.pathname))return;}catch{return;}
-    }
-   }
-   else if(step.kind==='sources'){if(!value||value.action!=='start'||!Array.isArray(value.selectedIds)||!value.selectedIds.length||new Set(value.selectedIds).size!==value.selectedIds.length||value.selectedIds.some(id=>!step.items.some(x=>x.id===id&&x.status==='ready')))return;}
+   if(step.kind==='sources'){if(!value||value.action!=='start'||!Array.isArray(value.selectedIds)||!value.selectedIds.length||new Set(value.selectedIds).size!==value.selectedIds.length||value.selectedIds.some(id=>!step.items.some(x=>x.id===id&&x.status==='ready')))return;}
    else if(step.kind==='questions'){if(!Array.isArray(value)||value.length!==step.questions.length||value.some(x=>typeof x!=='string'||!x.trim()||x.length>12000))return;}
    else if(step.kind==='draft'){if(!value||value.action!=='save'||typeof value.draft!=='string'||!value.draft.trim()||value.draft.length>500000)return;}
    else if(step.kind==='result'){if(value!==(step.confirm||'Continue'))return;}
