@@ -5,11 +5,20 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2204**. Release groups: **815**.
+Tracked source commits: **2206**. Release groups: **816**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.77-package-build.7
+
+Status: **draft** · 2 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/4eb17bb9cc1ca11fb9484029074c3fbd216cb12a)
+
+### Fixes
+
+- fix(ba): restore source selection modal while keeping BR processing inline
+- fix(ba): persist incomplete Epic reviews and pause independent BR drafts
 
 ## v0.1.77-package-build.6
 

@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2204,
+  "total_commit_count": 2206,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -36985,6 +36985,46 @@
           "fix(ba): open new requirement source and Jira Epic URL inline in BR workspace"
         ]
       }
+    },
+    {
+      "source_sha": "4eb17bb9cc1ca11fb9484029074c3fbd216cb12a",
+      "tags": [
+        "v0.1.77-package-build.7"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.77-package-build.7",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-724f25de2576837bdaae"
+        }
+      ],
+      "commit_count": 2,
+      "commits": [
+        {
+          "sha": "828cf860d30826766c0b92b46184a7bb6fcad232",
+          "date": "2026-12-16T14:33:10+08:00",
+          "subject": "fix(ba): restore source selection modal while keeping BR processing inline"
+        },
+        {
+          "sha": "4eb17bb9cc1ca11fb9484029074c3fbd216cb12a",
+          "date": "2026-12-16T14:42:15+08:00",
+          "subject": "fix(ba): persist incomplete Epic reviews and pause independent BR drafts"
+        }
+      ],
+      "changes": [
+        "fix(ba): restore source selection modal while keeping BR processing inline",
+        "fix(ba): persist incomplete Epic reviews and pause independent BR drafts"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "fix(ba): restore source selection modal while keeping BR processing inline",
+          "fix(ba): persist incomplete Epic reviews and pause independent BR drafts"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -37033,6 +37073,10 @@
     {
       "tag": "v0.1.73-package-build.2",
       "target": "6057e86d70c3ef2692911c5e403bb282c0d9f521"
+    },
+    {
+      "tag": "v0.1.77-package-build.7",
+      "target": "4eb17bb9cc1ca11fb9484029074c3fbd216cb12a"
     }
   ],
   "unresolved_releases": [],
