@@ -45,9 +45,11 @@ test('Jira source uses the same inline BR workspace without requirement dialogs'
  assert.match(ui,/if\(message\.mode==='guided'\)/);
 });
 
-test('full document BR is explicit and uses original independent workspace with upload',()=>{
- const host=read('src/lib/runtime/extension-runtime.js'),ui=read('media/start.js'),html=read('src/lib/webview/dashboard-html.js');
- assert.match(html,/id="hostRequirementFullWorkflow" checked/);
- assert.match(ui,/fullWorkflow:\$\('hostRequirementFullWorkflow'\)\?\.checked===true/);
- assert.match(host,/if\(choice\.fullWorkflow===true\)\{await openIndependentBACycles\(projectId,\{createImmediately:true,openUpload:true\}\);break;\}/);
+test('only two source options; both new sources use the same full BR pipeline',()=>{
+ const host=read('src/lib/runtime/extension-runtime.js'),ui=read('media/start.js'),html=read('src/lib/webview/dashboard-html.js'),drafts=read('src/ba-epic-drafts.js'),workspace=read('src/ba-independent-cycle-workspace.js');
+ assert.doesNotMatch(html,/hostRequirementFullWorkflow/);assert.doesNotMatch(ui,/hostRequirementFullWorkflow/);
+ assert.match(host,/store\.createDocuments\(files,\{fullBR:true\}\)/);assert.match(host,/store\.create\(url,\{fullBR:true\}\)/);
+ assert.match(host,/openIndependentBACycles\(projectId,\{sourceBundle:/);
+ assert.match(drafts,/if\(d\.fullBR&&d\.stage==='questions'\)return d/);
+ assert.match(workspace,/await onAttached\(row\.pageId\);await mirrorArtifacts\(row\);await workspace\(row,false,true\)/);
 });
