@@ -37182,6 +37182,27 @@
       "commits": [],
       "changes": [],
       "changes_by_category": {}
+    },
+    {
+      "source_sha": "4ded249a2c618fb4a95df1c9b7fc2d0675aa7a7d",
+      "tags": [
+        "v0.1.77-package-build.14"
+      ],
+      "status": "published",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.77-package-build.14",
+          "draft": false,
+          "prerelease": false,
+          "published_at": "2026-12-16T10:01:20Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.77-package-build.14"
+        }
+      ],
+      "commit_count": 0,
+      "commits": [],
+      "changes": [],
+      "changes_by_category": {}
     }
   ],
   "unreleased": {
