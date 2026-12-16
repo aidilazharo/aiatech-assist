@@ -42,10 +42,10 @@ function transferNotices(rows,actor){
 }
 function overviewRows(rows,actor){
  return rows.filter(r=>!r.state.archivedAt&&canViewCycle(r.state,actor)).map(r=>{
-  const s=r.state,own=s.ownerId===actor,transfer=!!s.transfer,canResume=own&&!transfer&&(!s.publicationJournal||Array.isArray(s.publicationJournal.items));
-  const deleteBlocked=overviewRemovalBlocker(s,actor);
+  const s=r.state,own=s.ownerId===actor,transfer=!!s.transfer,canResume=!r.decisionRecovery&&own&&!transfer&&(!s.publicationJournal||Array.isArray(s.publicationJournal.items));
+  const deleteBlocked=r.decisionRecovery?'Decision draft requires recovery before changes.':overviewRemovalBlocker(s,actor);
   return {pageId:String(r.pageId),revision:r.revision,title:s.source?.name||s.title,id:s.id,ownerId:s.ownerId,mine:own,canResume,canDelete:!deleteBlocked,deleteBlocked,
-   visibility:s.visibility==='hide'?'hide':'show',status:reconciliation.requiresReconciliation(s)&&!publisher.complete(s)&&s.requirements.length?'Revision — reconciliation required':r.status,progress:r.progress,prepared:!!s.publicationIntent,publicationComplete:publisher.complete(s),completedRequirements:publisher.complete(s)?publisher.completedRequirements(s):[],transfer};
+   visibility:s.visibility==='hide'?'hide':'show',status:r.decisionRecovery?'Decision draft recovery required':reconciliation.requiresReconciliation(s)&&!publisher.complete(s)&&s.requirements.length?'Revision — reconciliation required':r.status,progress:r.progress,prepared:!!s.publicationIntent,publicationComplete:publisher.complete(s),completedRequirements:publisher.complete(s)?publisher.completedRequirements(s):[],transfer};
  });
 }
 // Only the exact owner, page and revision displayed in the overview may be removed.
@@ -132,7 +132,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   else {
    const scope=[sharedId,projectId].find(value=>title.startsWith(cycleRecords.prefix(value)));
    if(!scope)return page;
-   validatePage=p=>cycleRecords.decode(p,scope,String(space.id));
+   validatePage=p=>cycleRecords.decode(p,scope,String(space.id),{allowStaleDecision:true});
   }
   return recoverJsonPage({page,spaceId:String(space.id),pageId:String(id),title,readPage,updatePage,validatePage,check:guard});
  };
@@ -187,7 +187,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  if(deleteRecord){const result=await removeOverviewRecord({store,actor,request:deleteRecord,confirm:confirmDelete,deletePublished,guard,busy:()=>{const session=activeDashboardSessions.get(dashboardPanel);return !!session&&(!session.activePageId||session.activePageId===String(deleteRecord.pageId));}});if(result.archived&&lastPage===result.pageId)await remember('');return result;}
  // On overview refresh, clear abandoned owned empty records, never the currently open upload.
  if(overviewOnly){
-  const {rows,errors}=await store.list();await guard();
+  const {rows,errors}=await store.list({viewOnly:true});await guard();
   const retained=[];
   for(const row of rows){
    if(!activeDashboardSessions.has(dashboardPanel)&&row.mine&&row.progress===0&&!row.state.archivedAt){
@@ -451,7 +451,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   return row;
  }
  async function workspace(row,autoUpload=false,personalOnly=false){
-  await guard();row=await store.read(row.pageId);await guard();
+  await guard();row=await store.readForView(row.pageId);await guard();
   if(!canViewCycle(row.state,actor))throw Error('This unpublished Business Requirement is private to its creator.');
   let personal=row.state.ownerId===actor;
   if(personalOnly&&(!personal||row.state.archivedAt)){
@@ -465,9 +465,22 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   const logPublication=(status,detail)=>logBA('ba-publication',publicationPhase,status,detail);
   const grillErrors=new Map(),autoGrillAttempts=new Set(),autoReviewAttempts=new Set(),autoGenerateAttempts=new Set(),autoDecisionAttempts=new Set(),autoMapAttempts=new Set(),autoPreviewAttempts=new Set(),autoConfirmAttempts=new Set(),publicationErrors=new Map(),decisionFeedback=new Map();
   while(!ui.closed&&!ui.stopRequested){
-   ui.setActivePage(row.pageId);await guard();row=await store.read(row.pageId);await guard();
+   ui.setActivePage(row.pageId);await guard();row=await store.readForView(row.pageId);await guard();
    const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer&&!s.archivedAt&&!s.publicationJournal;
    if(!canViewCycle(s,actor))return;
+   if(row.decisionRecovery){
+    if(own&&!s.transfer&&!s.archivedAt&&s.source&&!s.review&&!s.requirements.length&&!s.jiraPlan&&!s.jiraPlanApproval&&!s.publicationIntent&&!s.publicationJournal){
+     try{row=await store.recoverDecisionDraft(row.pageId,row.revision,actor);await notify('Stale decision draft cleared; original discovery answers retained.');continue;}
+     catch(error){await notify('Decision recovery could not be saved. Showing retained BR read-only.',true);}
+    }
+    const showEvidence=own||s.transfer?.to===actor,done=publisher.complete(s),completed=publisher.completedRequirements(s);
+    await pick([{label:'Select BR',action:'back'}],s.title,{workflow:{
+     stage:done?4:s.jiraPlan?3:s.requirements.length?2:1,progress:cycleProgress(s),status:'Decision draft recovery required',decisionRecovery:true,writable:false,sourceWritable:false,mine:own,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName:await ownerDisplayName(s.ownerId),
+     grill:showEvidence?s.grill||null:null,reviewConfirmed:!!s.review?.confirmed,questions:discovery.QUESTIONS.map(([key,label])=>({key,label,answer:showEvidence?s.answers[key]||'':''})),review:showEvidence?s.review?.text||'':'',
+     requirements:showEvidence?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[],requirementCount:s.requirements.length,planPrepared:!!s.jiraPlan,publicationComplete:done,completedRequirements:own?completed:[],completedCount:completed.length,publicationBlocked:'Stale generalized decision draft; existing data retained. Publication and editing are blocked until the binding is verified.'
+    }});
+    return;
+   }
    await mirrorArtifacts(row);
    if((!own||s.archivedAt)&&lastPage===row.pageId){await remember('');lastPage='';}
    if((personal||personalOnly)&&!own&&s.transfer?.to!==actor&&s.transfer?.from!==actor)return;
@@ -779,7 +792,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  }
  if(openPageId){
   if(!/^\d+$/.test(String(openPageId)))throw Error('Invalid Business Requirement page.');
-  await guard();const row=await store.read(String(openPageId));await guard();
+  await guard();const row=await store.readForView(String(openPageId));await guard();
   if(row.state.archivedAt)throw Error('This Business Requirement is archived. Refresh the overview.');
   await workspace(row);
   return;
@@ -809,8 +822,8 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   if(firstVisit){
    firstVisit=false;
    try{
-    const {rows,errors}=await store.list();await guard();
-    const landing=personalLanding(rows.filter(row=>canViewCycle(row.state,actor)),actor,errors);
+    const {rows,errors}=await store.list({viewOnly:true});await guard();
+     const landing=personalLanding(rows.filter(row=>canViewCycle(row.state,actor)),actor,errors);
     if(lastPage&&!errors.length&&!landing.active.some(row=>row.pageId===lastPage)){await remember('');lastPage='';}
     // Selection is project-wide; never automatically open a specific draft here.
     if(landing.incoming.length){
@@ -825,7 +838,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   if(choice.action==='shared-legacy'){ui.selectLegacy();return;}
   if(choice.action==='resume'){
    try{
-    await guard();const row=await store.read(lastPage);await guard();
+    await guard();const row=await store.readForView(lastPage);await guard();
     if(row.state.ownerId!==actor||row.state.archivedAt)throw Error('The selected BR is no longer your active draft.');
     await workspace(row,false,true);
    }catch(error){await remember('');lastPage='';await notify('Last selected BR could not be resumed. Select your own draft from the worklist: '+String(error.message||error),true);}
@@ -863,7 +876,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    }
    continue;
   }
-  const {rows,errors}=await store.list();
+  const {rows,errors}=await store.list({viewOnly:true});
   if(errors.length)await notify(errors.length+' BR record(s) need review; valid BRs remain available.',true);
   const visible=rows.filter(r=>canViewCycle(r.state,actor)).filter(r=>choice.action==='archived'?r.mine&&!!r.state.archivedAt:!r.state.archivedAt&&(choice.action==='mine'?r.mine:choice.action==='transfers'?r.state.transfer&&(r.state.transfer.to===actor||r.state.transfer.from===actor):true));
   const selected=await pick(visible.map(r=>({label:r.state.title,description:(r.mine?'Mine':'Read-only')+' · '+r.progress+'% · '+r.status,detail:r.state.id+' · '+r.state.ownerId,row:r})),visible.length?'Select Business Requirement':'No matching Business Requirements');

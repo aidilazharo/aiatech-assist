@@ -12795,6 +12795,7 @@ function atgvIndependentBRRender(message){
    summary.title='Expand to view process details';
    return el('div',undefined,d,'ba-auto-body');
   }
+  if(w.decisionRecovery){const note=el('p','Saved Business Requirements are available read-only. The generalized decision binding requires verification before any editing or Jira publication.',artifacts,'muted');note.setAttribute('role','alert');}
   const source=section('Business Documents','',w.source?'ready':'not-started',w.source?100:0);
   if(w.source){source.closest('details').open=true;el('p',w.source,source);}
   else el('p','No business documents uploaded.',source,'muted');

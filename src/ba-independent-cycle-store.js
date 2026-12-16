@@ -78,7 +78,8 @@ function emptyDraft(s,actor){
   !Object.values(s.answers||{}).some(value=>String(value||'').trim())&&
   !s.jiraPlan&&!s.jiraPlanApproval&&!s.publicationIntent&&!s.publicationJournal;
 }
-function validate(s,projectId,id){
+function staleDecision(s){return s.decisionDraft!==undefined&&(!s.source||!assess(s.answers).needsDecision||!decisionResolution.matchesBinding(s.answers,s.decisionDraft?.binding));}
+function validate(s,projectId,id,{allowStaleDecision=false}={}){
  if(!s||s.schema!==1||s.projectId!==projectId||s.id!==id||!PROJECT.test(projectId)||!ID.test(id)||
   typeof s.ownerId!=='string'||!s.ownerId||typeof s.createdBy!=='string'||!s.createdBy||
   typeof s.title!=='string'||s.title.length>220||!Array.isArray(s.requirements)||!Array.isArray(s.history))
@@ -90,14 +91,15 @@ function validate(s,projectId,id){
  if(s.mappingCheckpoint!==undefined){const cp=s.mappingCheckpoint;if(!s.source||cp.sourceChecksum!==s.source.checksum||!Number.isSafeInteger(cp.total)||cp.total<1||cp.total>500||!Array.isArray(cp.parts)||cp.parts.length>cp.total||cp.parts.some(part=>!SHA.test(part.sectionHash)||Object.values(answersOf(part.answers)).some(value=>value.length>5000)))throw Error('Invalid source mapping checkpoint.');}
  if(s.automaticGeneralization!==undefined&&s.automaticGeneralization!==true)throw Error('Invalid automatic generalization mode.');
  if(s.jiraRoleCoverageVersion!==undefined&&![2,3].includes(s.jiraRoleCoverageVersion))throw Error('Invalid Jira role coverage version.');
- if(s.decisionDraft!==undefined&&(!s.source||!assess(s.answers).needsDecision||s.decisionDraft?.binding!==decisionResolution.binding(s.answers)))throw Error('Stale generalized decision draft.');
+ const stale=staleDecision(s);
+ if(stale&&!allowStaleDecision){const error=Error('Stale generalized decision draft.');error.code='ATGV_STALE_DECISION_DRAFT';throw error;}
  if(s.source&&(!SHA.test(s.source.checksum)||!/^source-[a-f0-9]{64}\.[a-z0-9]{1,16}$/.test(s.source.attachment)||
   !s.source.attachment.startsWith('source-'+s.source.checksum+'.')||typeof s.source.name!=='string'))throw Error('Invalid source identity.');
  if(s.sourceHistory!==undefined&&(!Array.isArray(s.sourceHistory)||s.sourceHistory.length>50||s.sourceHistory.some(x=>!x||!SHA.test(x.checksum)||!/^source-[a-f0-9]{64}\.(pdf|docx|xlsx)$/.test(x.attachment)||!x.attachment.startsWith('source-'+x.checksum+'.')||typeof x.name!=='string')))throw Error('Invalid prior source identity.');
  if(s.transfer&&(s.transfer.from!==s.ownerId||typeof s.transfer.to!=='string'||!s.transfer.to||s.transfer.to===s.ownerId))throw Error('Invalid transfer state.');
  if(s.review&&(typeof s.review.text!=='string'||!s.review.text.trim()||s.review.text.length>60000||typeof s.review.confirmed!=='boolean'))throw Error('Invalid review.');
  if(s.requirements.length){
-  if(!s.review?.confirmed||!decisionResolution.canDraft(s))throw Error('Generated requirements are not bound to confirmed discovery.');
+  if(!s.review?.confirmed||(!decisionResolution.canDraft(s)&&!(allowStaleDecision&&stale)))throw Error('Generated requirements are not bound to confirmed discovery.');
   validateProposal(s.requirements);
   const ids=s.requirements.map(r=>r.id);
   if(new Set(ids).size!==ids.length||ids.some(id=>!Number.isSafeInteger(requirementNumber(s,id))))throw Error('Invalid cycle-scoped requirement identity.');
@@ -126,17 +128,17 @@ function body(state){
  if(Buffer.byteLength(raw)>MAX_STATE)throw Error('Independent BR state exceeds the safe size limit. Split the source before retrying; no state was overwritten.');
  return '<h1>'+esc(state.title)+'</h1><p>Cycle: '+esc(state.id)+'</p><p>Owner account: '+esc(state.ownerId)+'</p><p>Status: '+esc(status(state))+'</p><p>Source: '+esc(state.source?.name||'Not uploaded')+'</p><p>'+(publicationComplete(state)?'Jira publication verified.':'Jira publication not yet verified.')+' Manage this record using ATGV; do not edit the state marker.</p>'+encodeJsonBlock('ATGV-BR-STATE-V1:',raw,MAX_STATE);
 }
-function decode(page,projectId,spaceId){
+function decode(page,projectId,spaceId,{allowStaleDecision=false}={}){
  const title=String(page?.title||''),id=title.slice(prefix(projectId).length);
  if(!PAGE.test(String(page?.id||''))||String(page.spaceId)!==String(spaceId)||page.status!=='current'||title!==titleFor(projectId,id)||!ID.test(id))
   throw Error('Unverified independent BR page identity.');
  const html=String(page.body?.storage?.value||'');
  const raw=readJsonBlock(html,'ATGV-BR-STATE-V1:',MAX_STATE,{missing:'Missing or invalid independent BR state marker.'});
  if(Buffer.byteLength(raw)>MAX_STATE)throw Error('Independent BR state exceeds the safe size limit.');
- const state=validate(JSON.parse(raw),projectId,id);
+ const state=validate(JSON.parse(raw),projectId,id,{allowStaleDecision});
  const revision=Number(page.version?.number);
  if(!Number.isSafeInteger(revision)||revision<1)throw Error('Unverified independent BR page revision.');
- return {pageId:String(page.id),revision,state};
+ return {pageId:String(page.id),revision,state,...(allowStaleDecision&&staleDecision(state)?{decisionRecovery:true}:{})};
 }
 // Overview removal is deliberately reversible and never touches Jira or attachments.
 function overviewRemovalBlocker(state,actor){
@@ -388,12 +390,32 @@ class CycleStore{
   if(!PAGE.test(String(pageId)))throw Error('Invalid BR page ID.');
   return decode(await this.readPage(String(pageId)),this.projectId,this.spaceId);
  }
- async list(){
+ async readForView(pageId){
+  if(!PAGE.test(String(pageId)))throw Error('Invalid BR page ID.');
+  return decode(await this.readPage(String(pageId)),this.projectId,this.spaceId,{allowStaleDecision:true});
+ }
+ async recoverDecisionDraft(pageId,revision,expectedActor){
+  const actor=await this.actor();
+  if(actor!==expectedActor)throw Error('Verified BR owner required for decision recovery.');
+  const row=await this.readForView(pageId),s=row.state;
+  if(row.revision!==revision||s.ownerId!==actor||s.transfer||s.archivedAt)throw Error('BR changed or is not writable.');
+  // Never rewrite generated requirements, confirmed review, or publication evidence.
+  if(!row.decisionRecovery||!s.source||s.review||s.requirements.length||s.jiraPlan||s.jiraPlanApproval||s.publicationIntent||s.publicationJournal)return row;
+  const next=structuredClone(s);delete next.decisionDraft;
+  event(next,actor,'recover-stale-decision-draft');
+  validate(next,this.projectId,s.id);
+  if(await this.actor()!==actor)throw Error('Verified account changed before recovery.');
+  await this.updatePage({pageId:row.pageId,title:titleFor(this.projectId,s.id),bodyHtml:body(next),version:row.revision});
+  const saved=await this.read(row.pageId);
+  if(saved.revision!==row.revision+1||JSON.stringify(saved.state)!==JSON.stringify(next))throw Error('Decision recovery could not be verified.');
+  return saved;
+ }
+ async list({viewOnly=false}={}){
   const actor=await this.actor(),pages=await this.listPages(this.spaceId),rows=[],errors=[];
   const candidates=pages.filter(p=>String(p.title||'').startsWith(prefix(this.projectId)));
   for(let offset=0;offset<candidates.length;offset+=4){
    await Promise.all(candidates.slice(offset,offset+4).map(async p=>{
-    try{const row=await this.read(p.id);rows.push({...row,status:status(row.state),progress:progress(row.state),mine:row.state.ownerId===actor});}
+    try{const row=await (viewOnly?this.readForView(p.id):this.read(p.id));rows.push({...row,status:status(row.state),progress:progress(row.state),mine:row.state.ownerId===actor});}
     catch(e){errors.push({pageId:String(p.id),message:String(e.message||e).slice(0,240)});}
    }));
   }

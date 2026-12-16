@@ -362,3 +362,25 @@ test('local preparation synchronizes in one version-checked write and cannot app
  await assert.rejects(a.syncPreparation(row.pageId,base,payload,'a'),/Remote BR changed/);
  assert.equal((await a.read(row.pageId)).revision,base+1);
 });
+
+test('stale decision binding does not hide a saved BR and only safe drafts can be recovered',async()=>{
+ const {store,pages}=fixture(),a=store('a'),b=store('b');
+ const {body}=require('../src/ba-independent-cycle-store');
+ let x=await a.create();x=await a.attach(x.pageId,x.revision,'source.pdf',bytes);
+ x=await a.save(x.pageId,x.revision,'discovery',{answers:{...answers,questions:'Who approves?'}});
+ const stale={...x.state,decisionDraft:{binding:'f'.repeat(64)}};
+ pages.get(x.pageId).body.storage.value=body(stale);
+ await assert.rejects(a.read(x.pageId),/Stale generalized/);
+ const visible=await a.readForView(x.pageId);assert.equal(visible.decisionRecovery,true);assert.deepEqual(visible.state.answers,stale.answers);
+ assert.equal((await a.list({viewOnly:true})).rows.length,1);
+ await assert.rejects(b.recoverDecisionDraft(x.pageId,x.revision,'b'),/not writable/);
+ const saved=await a.recoverDecisionDraft(x.pageId,x.revision,'a');
+ assert.equal(saved.state.decisionDraft,undefined);assert.deepEqual(saved.state.answers,stale.answers);assert.deepEqual(await a.original(saved),bytes);
+});
+test('historical key ordering validates only identical decision evidence',()=>{
+ const g=require('../src/ba-discovery-decision-resolution');
+ const current={...answers,questions:'Who approves?'};
+ const reordered=Object.fromEntries(Object.entries(current).reverse());
+ assert.equal(g.matchesBinding(reordered,g.binding(current)),true);
+ assert.equal(g.matchesBinding({...reordered,scope:'Changed'},g.binding(current)),false);
+});

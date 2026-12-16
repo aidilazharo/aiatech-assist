@@ -1,8 +1,16 @@
 'use strict';
-const {assess,MAX_ANSWER_LENGTH}=require('./ba-discovery');
+const {assess,MAX_ANSWER_LENGTH,QUESTIONS}=require('./ba-discovery');
 const crypto=require('node:crypto');
 const binding=answers=>crypto.createHash('sha256').update(JSON.stringify(answers)).digest('hex');
-function canDraft(state){const a=assess(state.answers);return a.canApprove||(a.canReview&&a.needsDecision&&state.decisionDraft?.binding===binding(state.answers));}
+// Accept historical property ordering only when the exact same answer values hash to the saved binding.
+function matchesBinding(answers,saved){
+ if(typeof saved!=='string'||!answers||typeof answers!=='object')return false;
+ if(saved===binding(answers))return true;
+ const names=Object.keys(answers),ordered=QUESTIONS.map(([key])=>key);
+ if(names.length!==ordered.length||ordered.some(key=>!Object.hasOwn(answers,key)))return false;
+ return [ordered,names.slice().sort()].some(keys=>saved===binding(Object.fromEntries(keys.map(key=>[key,answers[key]]))));
+}
+function canDraft(state){const a=assess(state.answers);return a.canApprove||(a.canReview&&a.needsDecision&&matchesBinding(state.answers,state.decisionDraft?.binding));}
 const normalize=text=>String(text||'').replace(/\s+/g,' ').trim();
 function decisions(answers){
  const lines=String(answers.questions||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
@@ -50,4 +58,4 @@ function apply(raw,answers,source){
  if(Object.values(next).some(x=>typeof x!=='string'||x.length>MAX_ANSWER_LENGTH)||!assess(next).canReview)throw Error('Resolved decisions exceed safe Discovery limits.');
  return {changed:true,answers:next,feedback,decisionDraft:remaining.length?{binding:binding(next)}:null};
 }
-module.exports={prompt,apply,binding,canDraft};
+module.exports={prompt,apply,binding,matchesBinding,canDraft};
