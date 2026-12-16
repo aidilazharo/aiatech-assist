@@ -1434,3 +1434,12 @@ body:not(.gate-mode) #contentPane:has(> #workView:not(.hidden):has(> #discoveryV
 #discoveryView #baRequirementVisibilityToggle{flex:0 0 auto}
 #discoveryView #baRequirementVisibilityToggle[aria-pressed="false"] .ba-requirement-eye-off,#discoveryView #baRequirementVisibilityToggle[aria-pressed="true"] .ba-requirement-eye{display:none!important}
 #discoveryView #baRequirementVisibilityToggle[aria-pressed="true"]{border-color:var(--vscode-focusBorder,#58a6ff)}
+
+/* BR stage progress occupies the middle of each section; summary shows overall percent only. */
+#discoveryView #atgvIndependentBR .atgv-br-workflow-header{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+#discoveryView #atgvIndependentBR .atgv-br-workflow-header>p{flex:1 1 100%;margin:0}
+#discoveryView #atgvIndependentBR .atgv-br-workflow-header>h3{flex:1 1 100%;margin:0}
+#discoveryView #atgvIndependentBR .atgv-br-overall-percent{margin-inline-start:auto;white-space:nowrap}
+#discoveryView #atgvIndependentBR .ba-auto-badge:is([data-state="awaiting-input"],[data-state="awaiting-approval"]){color:var(--vscode-charts-orange,#e5ad50);border-color:currentColor}
+#discoveryView #atgvIndependentBR .ba-auto-badge[data-state="not-started"]{color:var(--vscode-descriptionForeground,#8b949e);border-color:var(--vscode-widget-border,#454b54)}
+#discoveryView #atgvIndependentBR .ba-auto-artifact>summary>.ba-auto-badge{font-size:11px}
