@@ -17,10 +17,6 @@ where git.exe >nul 2>&1 || call :install Git.Git || goto :fail
 set "STEP=Install Node.js and npm if missing or outdated"
 call :node_ready || call :install OpenJS.NodeJS.LTS || goto :fail
 call :node_ready || goto :fail
-set "STEP=Install Python if missing or outdated"
-call :python_ready || call :install Python.Python.3.12 || goto :fail
-call :python_ready || goto :fail
-
 set "STEP=Clone the public ATGV repository if missing"
 if not exist "%SOURCE%" git clone --branch main --single-branch "%REPOSITORY%" "%SOURCE%" || goto :fail
 set "STEP=Validate repository origin (public ATGV only)"
@@ -46,6 +42,21 @@ set "UNTRACKED="
 for /f "delims=" %%I in ('git -C "%SOURCE%" ls-files --others --exclude-standard -- src assets media resources design-system service scripts') do set "UNTRACKED=1"
 if defined UNTRACKED goto :fail
 
+set "STEP=Read package version"
+set "VSIX_NAME="
+for /f "delims=" %%I in ('node -e "const p=require(require('node:path').join(process.env.SOURCE,'package.json'));if(!/^[a-zA-Z0-9_.-]+$/.test(p.name) || !/^\d+\.\d+\.\d+$/.test(p.version))process.exit(1);console.log(p.name+'-'+p.version+'.vsix')"') do set "VSIX_NAME=%%I"
+if not defined VSIX_NAME goto :fail
+set "STEP=Check existing verified VSIX for latest main"
+set "RESULT_DIR="
+for /f "delims=" %%I in ('node -e "const f=require('node:fs'),p=require('node:path'),c=require('node:crypto'),e=process.env;const root=p.join(e.SOURCE,'dist','local-vsix');if(!f.existsSync(root))process.exit(0);const prefix=e.COMMIT.slice(0,12)+'-';const dirs=f.readdirSync(root,{withFileTypes:true}).filter(x=>x.isDirectory()&&x.name.startsWith(prefix)).map(x=>x.name).sort().reverse();const regular=x=>{const s=f.lstatSync(x);return s.isFile()&&!s.isSymbolicLink();};for(const n of dirs){try{const d=p.join(root,n),file=p.join(d,e.VSIX_NAME),receipt=p.join(d,'build-info.json'),sum=p.join(d,'vsix.sha256');if(!regular(file)||!regular(receipt)||!regular(sum))continue;const m=JSON.parse(f.readFileSync(receipt,'utf8')),size=f.statSync(file).size;if(m.repository!==e.REPOSITORY||m.branch!==e.BRANCH||m.commit!==e.COMMIT||m.file!==e.VSIX_NAME||m.bytes!==size||size===0||!(/^[a-f0-9]{64}$/).test(m.sha256)||m.verified!=='repository build-script verification passed; full regression not requested')continue;const sha=c.createHash('sha256').update(f.readFileSync(file)).digest('hex');if(sha!==m.sha256||f.readFileSync(sum,'utf8').trim()!==sha+'  '+e.VSIX_NAME)continue;console.log(d);break;}catch(err){continue;}} "') do set "RESULT_DIR=%%I"
+if defined RESULT_DIR goto :already_created
+echo No verified VSIX for latest main commit %COMMIT%.
+echo Building %VSIX_NAME%...
+
+set "STEP=Install Python if missing or outdated"
+call :python_ready || call :install Python.Python.3.12 || goto :fail
+call :python_ready || goto :fail
+
 set "STEP=Install npm build dependencies"
 pushd "%SOURCE%" || goto :fail
 if exist package-lock.json (
@@ -57,10 +68,6 @@ set "RC=%ERRORLEVEL%"
 popd
 if not "%RC%"=="0" goto :fail
 rem ATGV's Python packaging uses the standard library; zopfli is optional.
-set "STEP=Read package version"
-set "VSIX_NAME="
-for /f "delims=" %%I in ('node -e "const p=require(require('node:path').join(process.env.SOURCE,'package.json'));if(!/^[a-zA-Z0-9_.-]+$/.test(p.name) || !/^\d+\.\d+\.\d+$/.test(p.version))process.exit(1);console.log(p.name+'-'+p.version+'.vsix')"') do set "VSIX_NAME=%%I"
-if not defined VSIX_NAME goto :fail
 set "RUN_ID="
 for /f "delims=" %%I in ('node -p "new Date().toISOString().replace(/[^0-9]/g,'')+'-'+require('node:crypto').randomBytes(3).toString('hex')"') do set "RUN_ID=%%I"
 if not defined RUN_ID goto :fail
@@ -81,6 +88,15 @@ set "STEP=Write SHA-256 and build receipt"
 node -e "const f=require('node:fs'),p=require('node:path'),c=require('node:crypto'),e=process.env;const d=e.RESULT_DIR,n=e.VSIX_NAME,file=p.join(d,n),st=f.lstatSync(file);if(!st.isFile()||st.isSymbolicLink()||!st.size)throw Error('Invalid VSIX output');const sha=c.createHash('sha256').update(f.readFileSync(file)).digest('hex');f.writeFileSync(p.join(d,'vsix.sha256'),sha+'  '+n+'\n');f.writeFileSync(p.join(d,'build-info.json'),JSON.stringify({repository:e.REPOSITORY,branch:e.BRANCH,commit:e.COMMIT,file:n,sha256:sha,bytes:st.size,verified:'repository build-script verification passed; full regression not requested',builtAt:new Date().toISOString()},null,2)+'\n')" || goto :fail
 echo.
 echo SUCCESS - repository build and verification completed.
+echo "%RESULT_DIR%\%VSIX_NAME%"
+echo Install: code --install-extension "%RESULT_DIR%\%VSIX_NAME%" --force
+if /i not "%ATGV_NO_PAUSE%"=="1" pause
+exit /b 0
+
+:already_created
+echo.
+echo SUCCESS - latest VSIX already created and SHA-256 verified.
+echo Source commit: %COMMIT%
 echo "%RESULT_DIR%\%VSIX_NAME%"
 echo Install: code --install-extension "%RESULT_DIR%\%VSIX_NAME%" --force
 if /i not "%ATGV_NO_PAUSE%"=="1" pause
