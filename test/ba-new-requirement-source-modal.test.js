@@ -8,8 +8,8 @@ test('New Requirement source choice is modal; import and Grill stay inline',()=>
  assert.match(html,/id="hostDialogRequirementSource"/);
  assert.match(html,/id="hostRequirementEpicUrl" type="url"/);
  assert.doesNotMatch(ui,/atgvInlineEpicUrl/);
- assert.match(host,/requirementStep:step=>ui\.guided\(step\)/);
- assert.match(host,/await ui\.startGuided\('Importing Jira Epic'\)/);
+ assert.match(host,/await service\.run\(\{record,store,ui/);
+ assert.match(host,/await ui\.startGuided\('Resuming Jira Epic '/);
 });
 test('canceling source modal never opens a native Quick Pick or creates artifacts',async()=>{
  await openNewRequirement({vscode:{window:{showQuickPick:()=>assert.fail('native source picker'),showOpenDialog:()=>assert.fail('file picker')}},root:'unused',chooseSource:async()=>undefined});
@@ -41,8 +41,8 @@ test('Jira source uses the same inline BR workspace without requirement dialogs'
  await openNewRequirement({vscode:{window:{}},root:'unused',chooseSource:async()=>({id:'jira',url:'https://example.atlassian.net/browse/TC-1'}),openJiraWorkspace:async choice=>{opened++;assert.equal(choice.id,'jira');},reviewSources:()=>assert.fail('separate source review'),requirementStep:()=>assert.fail('separate step')});
  assert.equal(opened,1);
  const host=read('src/lib/runtime/extension-runtime.js'),ui=read('media/start.js');
- assert.match(host,/await ui\.startGuided\('Importing Jira Epic'\)/);
- assert.match(host,/requirementStep:step=>ui\.guided\(step\)/);
+ assert.match(host,/await ui\.startGuided\('Resuming Jira Epic '/);
+ assert.match(host,/await service\.run\(\{record,store,ui/);
  assert.doesNotMatch(host,/requirementStep:step=>askHostDialog\('requirement-step'/);
  assert.match(ui,/if\(message\.mode==='guided'\)/);
 });

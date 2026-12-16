@@ -614,6 +614,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      case 'grill-complete':{
       if(!writable||!grillPending||!s.grill)throw Error('Grill review is not editable.');
       row=await store.save(row.pageId,row.revision,choice.action,{sourceChecksum:s.source.checksum,answers:choice.answers},actor);
+      if(choice.action==='grill-save'&&choice.pause){ui.dispose();return;}
       break;
      }
      case 'map':
@@ -816,6 +817,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    catch(error){await guard();row=await store.read(row.pageId);await notify('Source upload incomplete. Reopen or retry this BR: '+String(error.message||error),true);}
   }
   await workspace(row,false,true);
+  return;
  }
  let firstVisit=!createImmediately;
  while(!ui.closed&&!ui.stopRequested){
@@ -906,9 +908,9 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
   if(msg.value===null)return finish(undefined);
   if(mode==='guided'){
    const step=data.guidedStep,value=msg.value;
-   if(step.kind==='sources'){if(!value||value.action!=='start'||!Array.isArray(value.selectedIds)||!value.selectedIds.length||new Set(value.selectedIds).size!==value.selectedIds.length||value.selectedIds.some(id=>!step.items.some(x=>x.id===id&&x.status==='ready')))return;}
-   else if(step.kind==='questions'){if(!Array.isArray(value)||value.length!==step.questions.length||value.some(x=>typeof x!=='string'||!x.trim()||x.length>12000))return;}
-   else if(step.kind==='draft'){if(!value||value.action!=='save'||typeof value.draft!=='string'||!value.draft.trim()||value.draft.length>500000)return;}
+   if(step.kind==='sources'){if(!value||!['start','pause'].includes(value.action)||!Array.isArray(value.selectedIds)||(value.action==='start'&&!value.selectedIds.length)||new Set(value.selectedIds).size!==value.selectedIds.length||value.selectedIds.some(id=>!step.items.some(x=>x.id===id&&x.status==='ready')))return;}
+   else if(step.kind==='questions'){const paused=value?.action==='pause',answers=paused?value.answers:value;if(!Array.isArray(answers)||answers.length!==step.questions.length||answers.some(x=>typeof x!=='string'||(!paused&&!x.trim())||x.length>12000))return;}
+   else if(step.kind==='draft'){if(!value||!['save','pause'].includes(value.action)||typeof value.draft!=='string'||(value.action==='save'&&!value.draft.trim())||value.draft.length>500000)return;}
    else if(step.kind==='result'){if(value!==(step.confirm||'Continue'))return;}
    else return;
    return finish(value);
@@ -918,7 +920,7 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
    if(Number.isInteger(index)&&action==='jira-publish'&&manualPublish===true&&data.workflow?.canPublish===true)return finish({index,manualPublish:true});
    if(!Number.isInteger(index)||!['grill-save','grill-complete'].includes(action)||!data.workflow?.writable||!data.workflow?.grillPending||!data.workflow.grill)return;
    try{grill.answersFor(data.workflow.grill.questions,answers,action==='grill-complete');}catch{return;}
-   return finish({index,answers});
+   return finish({index,answers,pause:msg.value.pause===true&&action==='grill-save'});
   }
   if((mode==='pick'||mode==='transfer')&&(!Number.isInteger(msg.value)||msg.value<0||msg.value>=data.items.length))return;
   if(mode==='pick'&&Number.isInteger(msg.value)&&['grill-save','grill-complete','jira-publish'].includes(data.items[msg.value]?.action))return;
@@ -959,13 +961,13 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
    send({running:true,percent:null});
    try{return await work({signal:current.controller.signal,progress});}finally{send({running:false});if(operation===current)operation=null;}
   },
-  async pick(items,title,extra={}){const i=await ask('pick',title,{items:items.map(({label,description,detail,action,group,answer,key})=>({label,description,detail,action,group,answer,key})),...extra});return i==='refresh-transfer'?{action:'refresh-transfer'}:Number.isInteger(i)?items[i]:i&&Number.isInteger(i.index)?{...items[i.index],answers:i.answers,manualPublish:i.manualPublish===true}:undefined;},
+  async pick(items,title,extra={}){const i=await ask('pick',title,{items:items.map(({label,description,detail,action,group,answer,key})=>({label,description,detail,action,group,answer,key})),...extra});return i==='refresh-transfer'?{action:'refresh-transfer'}:Number.isInteger(i)?items[i]:i&&Number.isInteger(i.index)?{...items[i.index],answers:i.answers,manualPublish:i.manualPublish===true,pause:i.pause===true}:undefined;},
   async transfer(users,count){
    const items=users.map(user=>({label:user.name||user.displayName||'Business Analyst'}));
    const i=await ask('transfer','Transfer BR ownership',{items,count});
    return Number.isInteger(i)?users[i]:undefined;
   },
-  async startGuided(title){if(closed||pending)throw Error('BR workspace is unavailable.');const ok=await panel.webview.postMessage({type:'atgvIndependentBRState',session,projectId,id:++sequence,mode:'guided',title,guidedStep:{kind:'loading'}});if(ok===false){close(false);throw Error('BR workspace could not open.');}},
+  async startGuided(title,epicDraft=null){if(closed||pending)throw Error('BR workspace is unavailable.');const ok=await panel.webview.postMessage({type:'atgvIndependentBRState',session,projectId,id:++sequence,mode:'guided',title,guidedStep:{kind:'loading',epicDraft}});if(ok===false){close(false);throw Error('BR workspace could not open.');}},
   guided(step){return ask('guided',step.title||'Business Requirements',{guidedStep:step});},
   input(title,value,maxLength){return ask('input',title,{value,maxLength});},
   async confirm(title,label){return (await ask('confirm',title,{label}))===true;},
