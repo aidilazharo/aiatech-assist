@@ -60,8 +60,15 @@ if not defined VSIX_NAME goto :fail
 set "RUN_ID="
 for /f "delims=" %%I in ('node -p "new Date().toISOString().replace(/[^0-9]/g,'')+'-'+require('node:crypto').randomBytes(3).toString('hex')"') do set "RUN_ID=%%I"
 if not defined RUN_ID goto :fail
-set "ATGV_VSIX_OUTPUT_DIR=%SOURCE%\dist\local-vsix\%COMMIT:~0,12%-%RUN_ID%"
-mkdir "%ATGV_VSIX_OUTPUT_DIR%" || goto :fail
+set "RESULT_DIR=%SOURCE%\dist\local-vsix\%COMMIT:~0,12%-%RUN_ID%"
+set "STEP=Create isolated output folder"
+mkdir "%RESULT_DIR%" || goto :fail
+set "ATGV_VSIX_OUTPUT_DIR=%RESULT_DIR%"
+set "LEGACY_LAYOUT="
+rem Older enterprise packaging scripts always write into the checkout's parent.
+findstr /L /C:"ATGV_VSIX_OUTPUT_DIR" "%SOURCE%\scripts\build-vsix.js" >nul 2>&1 || set "LEGACY_LAYOUT=1"
+findstr /L /C:"ATGV_VSIX_OUTPUT_DIR" "%SOURCE%\scripts\package-vsix.py" >nul 2>&1 || set "LEGACY_LAYOUT=1"
+if defined LEGACY_LAYOUT call :prepare_legacy || goto :fail
 set "ATGV_PACKAGE_INTEGRITY_ONLY=1"
 set "STEP=Build and verify VSIX"
 pushd "%SOURCE%" || goto :fail
@@ -69,14 +76,29 @@ node scripts\build-vsix.js
 set "RC=%ERRORLEVEL%"
 popd
 if not "%RC%"=="0" goto :fail
-if not exist "%ATGV_VSIX_OUTPUT_DIR%\%VSIX_NAME%" goto :fail
+set "STEP=Collect newly generated VSIX"
+if defined LEGACY_LAYOUT call :collect_legacy || goto :fail
+if not exist "%RESULT_DIR%\%VSIX_NAME%" goto :fail
 set "STEP=Write SHA-256 and build receipt"
-node -e "const f=require('node:fs'),p=require('node:path'),c=require('node:crypto'),e=process.env;const d=e.ATGV_VSIX_OUTPUT_DIR,n=e.VSIX_NAME,file=p.join(d,n),sha=c.createHash('sha256').update(f.readFileSync(file)).digest('hex');f.writeFileSync(p.join(d,'vsix.sha256'),sha+'  '+n+'\n');f.writeFileSync(p.join(d,'build-info.json'),JSON.stringify({branch:e.BRANCH,commit:e.COMMIT,file:n,sha256:sha,bytes:f.statSync(file).size,verified:'package integrity only',builtAt:new Date().toISOString()},null,2)+'\n')" || goto :fail
+node -e "const f=require('node:fs'),p=require('node:path'),c=require('node:crypto'),e=process.env;const d=e.RESULT_DIR,n=e.VSIX_NAME,file=p.join(d,n),st=f.lstatSync(file);if(!st.isFile()||st.isSymbolicLink()||!st.size)throw Error('Invalid VSIX output');const sha=c.createHash('sha256').update(f.readFileSync(file)).digest('hex');f.writeFileSync(p.join(d,'vsix.sha256'),sha+'  '+n+'\n');f.writeFileSync(p.join(d,'build-info.json'),JSON.stringify({branch:e.BRANCH,commit:e.COMMIT,file:n,sha256:sha,bytes:st.size,verified:'repository build-script verification passed; full regression not requested',layout:e.LEGACY_LAYOUT?'legacy-parent':'isolated',builtAt:new Date().toISOString()},null,2)+'\n')" || goto :fail
 echo.
-echo SUCCESS - package integrity verified.
-echo "%ATGV_VSIX_OUTPUT_DIR%\%VSIX_NAME%"
-echo Install: code --install-extension "%ATGV_VSIX_OUTPUT_DIR%\%VSIX_NAME%" --force
+echo SUCCESS - repository build and verification completed.
+echo "%RESULT_DIR%\%VSIX_NAME%"
+echo Install: code --install-extension "%RESULT_DIR%\%VSIX_NAME%" --force
 if /i not "%ATGV_NO_PAUSE%"=="1" pause
+exit /b 0
+
+:prepare_legacy
+set "STEP=Prepare legacy parent-directory output"
+for %%D in ("%SOURCE%\..") do set "ATGV_VSIX_OUTPUT_DIR=%%~fD"
+rem Preserve an older same-version package and ensure it cannot be mistaken for this run.
+node -e "const f=require('node:fs'),p=require('node:path'),e=process.env;const old=p.join(e.ATGV_VSIX_OUTPUT_DIR,e.VSIX_NAME);let st;try{st=f.lstatSync(old)}catch(err){if(err.code!=='ENOENT')throw err}if(st){if(!st.isFile()||st.isSymbolicLink())throw Error('Unsafe previous VSIX path');const backup=p.join(e.RESULT_DIR,'previous');f.mkdirSync(backup);f.renameSync(old,p.join(backup,e.VSIX_NAME));console.log('Previous VSIX preserved in '+backup)}" || exit /b 1
+echo Legacy repository: package output will be collected from "%ATGV_VSIX_OUTPUT_DIR%".
+exit /b 0
+
+:collect_legacy
+rem Only collect after the repository's build and verifier exit successfully.
+node -e "const f=require('node:fs'),p=require('node:path'),c=require('node:crypto'),e=process.env;const from=p.join(e.ATGV_VSIX_OUTPUT_DIR,e.VSIX_NAME),to=p.join(e.RESULT_DIR,e.VSIX_NAME),st=f.lstatSync(from);if(!st.isFile()||st.isSymbolicLink()||!st.size)throw Error('Missing or invalid newly built legacy VSIX');f.copyFileSync(from,to,f.constants.COPYFILE_EXCL);const hash=x=>c.createHash('sha256').update(f.readFileSync(x)).digest('hex');if(hash(from)!==hash(to))throw Error('VSIX copy integrity mismatch');" || exit /b 1
 exit /b 0
 
 :node_ready
@@ -104,6 +126,7 @@ echo.
 echo FAILED: %STEP%
 echo If dependencies were just installed, reopen Command Prompt and rerun.
 echo Local changes are never reset. No GitHub release was published.
-if defined ATGV_VSIX_OUTPUT_DIR echo Files in "%ATGV_VSIX_OUTPUT_DIR%" are NOT verified by this run.
+if defined RESULT_DIR echo Files in "%RESULT_DIR%" are NOT certified by this run.
+if defined LEGACY_LAYOUT if exist "%RESULT_DIR%\previous\%VSIX_NAME%" echo Previous package preserved in "%RESULT_DIR%\previous".
 if /i not "%ATGV_NO_PAUSE%"=="1" pause
 exit /b 1
