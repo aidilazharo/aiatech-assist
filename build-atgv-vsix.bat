@@ -1,17 +1,16 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
-rem Run in ATGV checkout root or beside aiatech-assist. Optional argument: local repo folder.
+rem Build exclusively from aidilazharo/aiatech-assist main.
+rem Place this file beside aiatech-assist, or inside its repository root.
 rem No git push, version bump, full regression or GitHub publishing.
-set "STEP=Locate existing repository"
-set "SOURCE=%~1"
-if not defined SOURCE if exist "%~dp0package.json" if exist "%~dp0scripts\build-vsix.js" set "SOURCE=%~dp0"
-if not defined SOURCE if exist "%~dp0aiatech-assist\package.json" set "SOURCE=%~dp0aiatech-assist"
-if not defined SOURCE if exist "%~dp0my-fow-technology-app-techassists-dev-sdlc\package.json" set "SOURCE=%~dp0my-fow-technology-app-techassists-dev-sdlc"
-if not defined SOURCE goto :fail
+set "REPOSITORY=https://github.com/aidilazharo/aiatech-assist.git"
+set "BRANCH=main"
+set "STEP=Locate ATGV source folder"
+set "SOURCE=%~dp0aiatech-assist"
+if exist "%~dp0package.json" if exist "%~dp0scripts\build-vsix.js" set "SOURCE=%~dp0"
 for %%D in ("%SOURCE%") do set "SOURCE=%%~fD"
-if not exist "%SOURCE%\scripts\build-vsix.js" goto :fail
-set "BRANCH=%~2"
-if not defined BRANCH set "BRANCH=main"
+echo Source repository: %REPOSITORY%
+echo Source folder: "%SOURCE%"
 
 set "STEP=Install Git if missing"
 where git.exe >nul 2>&1 || call :install Git.Git || goto :fail
@@ -22,6 +21,11 @@ set "STEP=Install Python if missing or outdated"
 call :python_ready || call :install Python.Python.3.12 || goto :fail
 call :python_ready || goto :fail
 
+set "STEP=Clone the public ATGV repository if missing"
+if not exist "%SOURCE%" git clone --branch main --single-branch "%REPOSITORY%" "%SOURCE%" || goto :fail
+set "STEP=Validate repository origin (public ATGV only)"
+node -e "const cp=require('node:child_process'),p=require('node:path'),e=process.env;const git=(...a)=>cp.execFileSync('git',['-C',e.SOURCE,...a],{encoding:'utf8'}).trim();const allowed=['https://github.com/aidilazharo/aiatech-assist','https://github.com/aidilazharo/aiatech-assist.git','git@github.com:aidilazharo/aiatech-assist.git','ssh://git@github.com/aidilazharo/aiatech-assist.git'];const urls=git('remote','get-url','--all','origin').split(/\r?\n/);if(urls.length!==1||!allowed.includes(urls[0])||p.resolve(git('rev-parse','--show-toplevel')).toLowerCase()!==p.resolve(e.SOURCE).toLowerCase())throw Error('Wrong checkout. Only aidilazharo/aiatech-assist is allowed; no remote was changed.');console.log('Verified origin: '+urls[0]);" || goto :fail
+if not exist "%SOURCE%\scripts\build-vsix.js" goto :fail
 set "STEP=Validate checkout and protect local changes"
 git -C "%SOURCE%" rev-parse --is-inside-work-tree >nul 2>&1 || goto :fail
 git check-ref-format --branch "%BRANCH%" >nul 2>&1 || goto :fail
@@ -30,8 +34,8 @@ for /f "delims=" %%I in ('git -C "%SOURCE%" branch --show-current') do set "CURR
 if not "%CURRENT_BRANCH%"=="%BRANCH%" goto :fail
 git -C "%SOURCE%" diff --quiet || goto :fail
 git -C "%SOURCE%" diff --cached --quiet || goto :fail
-set "STEP=Pull latest source from existing origin"
-git -C "%SOURCE%" pull --ff-only origin "%BRANCH%" || goto :fail
+set "STEP=Pull latest public ATGV main"
+git -C "%SOURCE%" pull --ff-only --no-rebase origin "%BRANCH%" || goto :fail
 set "COMMIT="
 set "REMOTE_COMMIT="
 for /f "delims=" %%I in ('git -C "%SOURCE%" rev-parse HEAD') do set "COMMIT=%%I"
@@ -64,11 +68,6 @@ set "RESULT_DIR=%SOURCE%\dist\local-vsix\%COMMIT:~0,12%-%RUN_ID%"
 set "STEP=Create isolated output folder"
 mkdir "%RESULT_DIR%" || goto :fail
 set "ATGV_VSIX_OUTPUT_DIR=%RESULT_DIR%"
-set "LEGACY_LAYOUT="
-rem Older enterprise packaging scripts always write into the checkout's parent.
-findstr /L /C:"ATGV_VSIX_OUTPUT_DIR" "%SOURCE%\scripts\build-vsix.js" >nul 2>&1 || set "LEGACY_LAYOUT=1"
-findstr /L /C:"ATGV_VSIX_OUTPUT_DIR" "%SOURCE%\scripts\package-vsix.py" >nul 2>&1 || set "LEGACY_LAYOUT=1"
-if defined LEGACY_LAYOUT call :prepare_legacy || goto :fail
 set "ATGV_PACKAGE_INTEGRITY_ONLY=1"
 set "STEP=Build and verify VSIX"
 pushd "%SOURCE%" || goto :fail
@@ -77,10 +76,9 @@ set "RC=%ERRORLEVEL%"
 popd
 if not "%RC%"=="0" goto :fail
 set "STEP=Collect newly generated VSIX"
-if defined LEGACY_LAYOUT call :collect_legacy || goto :fail
 if not exist "%RESULT_DIR%\%VSIX_NAME%" goto :fail
 set "STEP=Write SHA-256 and build receipt"
-node -e "const f=require('node:fs'),p=require('node:path'),c=require('node:crypto'),e=process.env;const d=e.RESULT_DIR,n=e.VSIX_NAME,file=p.join(d,n),st=f.lstatSync(file);if(!st.isFile()||st.isSymbolicLink()||!st.size)throw Error('Invalid VSIX output');const sha=c.createHash('sha256').update(f.readFileSync(file)).digest('hex');f.writeFileSync(p.join(d,'vsix.sha256'),sha+'  '+n+'\n');f.writeFileSync(p.join(d,'build-info.json'),JSON.stringify({branch:e.BRANCH,commit:e.COMMIT,file:n,sha256:sha,bytes:st.size,verified:'repository build-script verification passed; full regression not requested',layout:e.LEGACY_LAYOUT?'legacy-parent':'isolated',builtAt:new Date().toISOString()},null,2)+'\n')" || goto :fail
+node -e "const f=require('node:fs'),p=require('node:path'),c=require('node:crypto'),e=process.env;const d=e.RESULT_DIR,n=e.VSIX_NAME,file=p.join(d,n),st=f.lstatSync(file);if(!st.isFile()||st.isSymbolicLink()||!st.size)throw Error('Invalid VSIX output');const sha=c.createHash('sha256').update(f.readFileSync(file)).digest('hex');f.writeFileSync(p.join(d,'vsix.sha256'),sha+'  '+n+'\n');f.writeFileSync(p.join(d,'build-info.json'),JSON.stringify({repository:e.REPOSITORY,branch:e.BRANCH,commit:e.COMMIT,file:n,sha256:sha,bytes:st.size,verified:'repository build-script verification passed; full regression not requested',builtAt:new Date().toISOString()},null,2)+'\n')" || goto :fail
 echo.
 echo SUCCESS - repository build and verification completed.
 echo "%RESULT_DIR%\%VSIX_NAME%"
@@ -88,23 +86,10 @@ echo Install: code --install-extension "%RESULT_DIR%\%VSIX_NAME%" --force
 if /i not "%ATGV_NO_PAUSE%"=="1" pause
 exit /b 0
 
-:prepare_legacy
-set "STEP=Prepare legacy parent-directory output"
-for %%D in ("%SOURCE%\..") do set "ATGV_VSIX_OUTPUT_DIR=%%~fD"
-rem Preserve an older same-version package and ensure it cannot be mistaken for this run.
-node -e "const f=require('node:fs'),p=require('node:path'),e=process.env;const old=p.join(e.ATGV_VSIX_OUTPUT_DIR,e.VSIX_NAME);let st;try{st=f.lstatSync(old)}catch(err){if(err.code!=='ENOENT')throw err}if(st){if(!st.isFile()||st.isSymbolicLink())throw Error('Unsafe previous VSIX path');const backup=p.join(e.RESULT_DIR,'previous');f.mkdirSync(backup);f.renameSync(old,p.join(backup,e.VSIX_NAME));console.log('Previous VSIX preserved in '+backup)}" || exit /b 1
-echo Legacy repository: package output will be collected from "%ATGV_VSIX_OUTPUT_DIR%".
-exit /b 0
-
-:collect_legacy
-rem Only collect after the repository's build and verifier exit successfully.
-node -e "const f=require('node:fs'),p=require('node:path'),c=require('node:crypto'),e=process.env;const from=p.join(e.ATGV_VSIX_OUTPUT_DIR,e.VSIX_NAME),to=p.join(e.RESULT_DIR,e.VSIX_NAME),st=f.lstatSync(from);if(!st.isFile()||st.isSymbolicLink()||!st.size)throw Error('Missing or invalid newly built legacy VSIX');f.copyFileSync(from,to,f.constants.COPYFILE_EXCL);const hash=x=>c.createHash('sha256').update(f.readFileSync(x)).digest('hex');if(hash(from)!==hash(to))throw Error('VSIX copy integrity mismatch');" || exit /b 1
-exit /b 0
-
 :node_ready
 where node.exe >nul 2>&1 || exit /b 1
 where npm.cmd >nul 2>&1 || exit /b 1
-node -e "if(Number(process.versions.node.split('.')[0])<22)process.exit(1)"
+node -e "const [a,b]=process.versions.node.split('.').map(Number);if(a<22||(a===22&&b<13))process.exit(1)"
 exit /b %ERRORLEVEL%
 
 :python_ready
@@ -127,6 +112,5 @@ echo FAILED: %STEP%
 echo If dependencies were just installed, reopen Command Prompt and rerun.
 echo Local changes are never reset. No GitHub release was published.
 if defined RESULT_DIR echo Files in "%RESULT_DIR%" are NOT certified by this run.
-if defined LEGACY_LAYOUT if exist "%RESULT_DIR%\previous\%VSIX_NAME%" echo Previous package preserved in "%RESULT_DIR%\previous".
 if /i not "%ATGV_NO_PAUSE%"=="1" pause
 exit /b 1
