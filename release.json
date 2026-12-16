@@ -37161,6 +37161,27 @@
           "feat(ba): unify document and Epic grilling, FSD assessments and safe attachment recovery"
         ]
       }
+    },
+    {
+      "source_sha": "932067a6b4b207d5ea471d466536d5ef94e89b3b",
+      "tags": [
+        "v0.1.77-package-build.13"
+      ],
+      "status": "published",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.77-package-build.13",
+          "draft": false,
+          "prerelease": false,
+          "published_at": "2026-12-16T09:37:03Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.77-package-build.13"
+        }
+      ],
+      "commit_count": 0,
+      "commits": [],
+      "changes": [],
+      "changes_by_category": {}
     }
   ],
   "unreleased": {
