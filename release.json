@@ -38435,6 +38435,27 @@
           "Add development issue reports with screen and source context"
         ]
       }
+    },
+    {
+      "source_sha": "3515f51bab0efed3a9d32fcc246c1c26a6611768",
+      "tags": [
+        "v0.1.78-package-build.28"
+      ],
+      "status": "published",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.78-package-build.28",
+          "draft": false,
+          "prerelease": false,
+          "published_at": "2026-12-17T06:15:17Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.78-package-build.28"
+        }
+      ],
+      "commit_count": 0,
+      "commits": [],
+      "changes": [],
+      "changes_by_category": {}
     }
   ],
   "unreleased": {
