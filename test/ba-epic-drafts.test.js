@@ -20,7 +20,7 @@ test('Epic checkpoints persist before import and resume partial Grill answers wi
   let ui={runProgress:progress,guided:async s=>s.kind==='sources'?{action:'start',selectedIds:['TC-1']}:{action:'pause',answers:['Manager','']}};
   await run({record,store:service,ui,jira,ai});service=store(args);record=await service.read(record.id);
   assert.equal(record.stage,'answers');assert.deepEqual(record.answers,['Manager','']);assert.equal((await service.list())[0].canResume,true);
-  ui={runProgress:progress,guided:async s=>{if(s.kind==='governed-questions'){assert.deepEqual(s.answers,['Manager','']);return {action:'finish',answers:['Manager','Within one day']};}if(s.kind==='governed-readiness')return {action:'finish',confirmed:qs.map(q=>q.id),checks:governed.emptyChecks()};if(s.kind==='draft')return {action:'save',draft:s.draft};if(s.kind==='epic-destination')return undefined;return 'Done';}};
+  ui={runProgress:progress,guided:async s=>{if(s.kind==='governed-questions'){assert.deepEqual(s.answers,['Manager','']);return {action:'finish',acknowledged:true,answers:['Manager','Within one day']};}if(s.kind==='governed-readiness')return {action:'finish',confirmed:qs.map(q=>q.id),checks:governed.emptyChecks()};if(s.kind==='draft')return {action:'save',draft:s.draft};if(s.kind==='epic-destination')return undefined;return 'Done';}};
   await run({record,store:service,ui,jira,ai});record=await service.read(record.id);
   assert.equal(record.stage,'complete');assert.equal(imports,1);assert.equal(models,3);assert.equal((await service.list())[0].publicationComplete,false);
  }finally{await fs.rm(root,{recursive:true,force:true});}
@@ -32,5 +32,39 @@ test('failed import retains a resumable record and never creates Jira issues',as
   const record=await service.create('https://example.atlassian.net/browse/TC-1');
   await assert.rejects(run({record,store:service,ui:{runProgress:async(_t,_s,fn)=>fn({signal:new AbortController().signal,progress:{report(){}}})},jira:{importEpic:async()=>({incomplete:true,error:'HTTP 503'})}}),/Resume this saved draft/);
   assert.equal((await service.read(record.id)).stage,'import');
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});
+
+test('Continue Grilling advances five-question checkpoints; confirmed finish preserves unresolved role questions for Jira',async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-epic-batch-'));
+ try{
+  const service=store({root,projectId:'demo',site:'https://example.atlassian.net',projectKey:'TC',actor:'ba'});
+  let record=await service.create('https://example.atlassian.net/browse/TC-1');
+  const item={id:'TC-1',reference:'TC-1',sourceType:'jira',status:'ready',summary:'Approval',text:'Approval is required.',type:'Epic'};
+  const governed=require('../src/ba-grilling-decisions');
+  const raw={questions:Array.from({length:6},(_,i)=>({decisionKey:'q'+i,question:i===5?'What API endpoint is required?':'Business question '+i+'?',sourceIds:['TC-1'],severity:'Important',checks:['scope'],why:'Missing evidence',impact:'Readiness at risk',projectImpact:'Schedule may change',developmentImpact:'Implementation needs clarification',recommendation:'Confirm the decision',tradeoff:'Clarify first',roleId:i===5?'software-developer':'business-analyst'}))};
+  const qs=governed.questions(raw,[item]);
+  record=await service.save(record,{stage:'answers',items:[item],selectedIds:['TC-1'],questions:qs,answers:qs.map(()=> '')});
+  const progress=async(_t,_s,fn)=>fn({signal:new AbortController().signal,progress:{report(){}}});
+  const ai=async prompt=>prompt.startsWith('Verify user answers')?{decisions:qs.map((q,i)=>({id:q.id,status:i===0?'clear':'pending',followUp:i===0?'':'Clarify with owner'}))}:'## Draft';
+  let calls=0;
+  record=await run({record,store:service,ai,ui:{runProgress:progress,guided:async s=>{
+   assert.equal(s.kind,'governed-questions');
+   if(calls++===0){assert.equal(s.batchStart,0);return {action:'continue',answers:['Manager','','','','','']};}
+   assert.equal(s.batchStart,5);assert.equal(s.answers[0],'Manager');return {action:'pause',answers:s.answers};
+  }}});
+  record=await service.read(record.id);assert.equal(record.grillCursor,5);
+  await assert.rejects(run({record,store:service,ai,ui:{runProgress:progress,guided:async s=>({action:'finish',answers:s.answers})}}),/Confirm the Grill completion impact/);
+  record=await service.read(record.id);
+  record=await run({record,store:service,ai,ui:{runProgress:progress,guided:async s=>{
+   if(s.kind==='governed-questions')return {action:'finish',answers:s.answers,acknowledged:true};
+   if(s.kind==='governed-readiness')return {action:'finish',confirmed:[qs[0].id],checks:governed.emptyChecks()};
+   if(s.kind==='draft')return {action:'save',draft:s.draft};
+   return undefined;
+  }}});
+  assert.equal(record.stage,'complete');const handoff=governed.handoff(record.reviewEvidence.decisions);
+  assert.equal(handoff.length,5);assert.equal(handoff.find(q=>q.question.includes('API endpoint')).roleId,'software-developer');
+  const snapshot=governed.snapshot({draft:record.draft,assessments:[],review:record.reviewEvidence,sourceIds:['TC-1']});
+  assert.match(snapshot,/\[software-developer\] What API endpoint is required/);assert.match(snapshot,/Project impact: Schedule may change/);assert.match(snapshot,/Development impact: Implementation needs clarification/);
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });

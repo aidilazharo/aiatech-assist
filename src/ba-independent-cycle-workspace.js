@@ -522,7 +522,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      items.unshift({label:'Update Source Document',action:'replace-source'});
      if(grillPending){
       if(!s.grill)items.unshift({label:'Generate Grill Questions',action:'grill-generate'});
-      else items.unshift({label:'Save Grill Answers',action:'grill-save'},{label:'Complete Grill Review',action:'grill-complete'},{label:'Done',action:'grill-done'});
+      else items.unshift({label:'Save Grill Answers',action:'grill-save'},{label:'Continue Grilling',action:'grill-complete'},{label:'Finish Grilling',action:'grill-done'});
      }else{
      items.unshift({label:'Resume BR',action:'resume-preparation'});
      if(!discovery.assess(s.answers).canReview)items.unshift({label:'Retry source preparation',action:'map'});
@@ -633,7 +633,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
         catch(error){signal?.throwIfAborted();verify();return {failed:true,deferred:[{key:'questions',roleId:'project-manager',question:'Complete the remaining source gap assessment and route outstanding business and technical decisions; automatic final assessment was unavailable.'}]};}
        },'grill');
        const impact=grill.handoffImpact(s.grill,answers,assessmentResult.deferred,assessmentResult.failed);
-       if(!await confirm('Finish BA questions?', 'Done & Continue',{grillImpact:impact}))break;
+       if(choice.acknowledged!==true&&!await confirm('Finish BA questions?', 'Confirm Grilling',{grillImpact:impact}))break;
        await guard({force:true});
        row=await store.save(row.pageId,row.revision,'grill-done',{sourceChecksum:s.source.checksum,answers,deferred:assessmentResult.deferred,acknowledged:true},actor);
       }else if(choice.action==='grill-complete'){
@@ -979,8 +979,8 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
    }
    else if(step.kind==='questions'){const paused=value?.action==='pause',answers=paused?value.answers:value;if(!Array.isArray(answers)||answers.length!==step.questions.length||answers.some(x=>typeof x!=='string'||(!paused&&!x.trim())||x.length>12000))return;}
    else if(step.kind==='governed-questions'){
-    if(!value||!['verify','finish','pause','depth','revise'].includes(value.action)||!Array.isArray(value.answers)||value.answers.length!==step.questions.length||value.answers.some(x=>typeof x!=='string'||x.length>12000))return;
-    if(value.action==='depth'&&(!['shallow','standard','deep'].includes(value.level)||typeof value.reason!=='string'||!value.reason.trim()||value.reason.length>2000))return;
+    if(!value||!['continue','finish','pause'].includes(value.action)||!Array.isArray(value.answers)||value.answers.length!==step.questions.length||value.answers.some(x=>typeof x!=='string'||x.length>12000))return;
+    if(value.action==='finish'&&value.acknowledged!==true||value.action==='continue'&&step.grillExhausted===true)return;
    }
    else if(step.kind==='governed-readiness'){
     if(!value||!['continue','finish','pause'].includes(value.action)||!Array.isArray(value.confirmed)||!Array.isArray(value.checks))return;
@@ -1001,8 +1001,9 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
    if(Number.isInteger(index)&&action==='jira-publish'&&manualPublish===true&&data.workflow?.canPublish===true)return finish({index,manualPublish:true});
    if(Number.isInteger(index)&&['discovery-save','discovery-continue'].includes(action)&&data.workflow?.writable&&data.workflow.source&&!data.workflow.grillPending&&!data.workflow.review&&!data.workflow.requirementCount&&discovery.validAnswerSubmission(answers))return finish({index,answers,pause:action==='discovery-save'&&msg.value.pause===true});
    if(!Number.isInteger(index)||!['grill-save','grill-complete','grill-done'].includes(action)||!data.workflow?.writable||!data.workflow?.grillPending||!data.workflow.grill)return;
+   if(action==='grill-done'&&msg.value.acknowledged!==true)return;
    try{grill.answersFor(data.workflow.grill.questions,answers,action==='grill-complete');}catch{return;}
-   return finish({index,answers,pause:msg.value.pause===true&&action==='grill-save'});
+   return finish({index,answers,acknowledged:msg.value.acknowledged===true,pause:msg.value.pause===true&&action==='grill-save'});
   }
   if((mode==='pick'||mode==='transfer')&&(!Number.isInteger(msg.value)||msg.value<0||msg.value>=data.items.length))return;
   if(mode==='pick'&&Number.isInteger(msg.value)&&['grill-save','grill-complete','grill-done','jira-publish','discovery-save','discovery-continue'].includes(data.items[msg.value]?.action))return;
@@ -1049,7 +1050,7 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
    send({running:true,sectionKey,percent:null});
    try{return await work({signal:current.controller.signal,progress});}finally{send({running:false});if(operation===current)operation=null;}
   },
-  async pick(items,title,extra={}){const i=await ask('pick',title,{items:items.map(({label,description,detail,action,group,answer,key})=>({label,description,detail,action,group,answer,key})),...extra});return i==='refresh-transfer'?{action:'refresh-transfer'}:Number.isInteger(i)?items[i]:i&&Number.isInteger(i.index)?{...items[i.index],answers:i.answers,manualPublish:i.manualPublish===true,pause:i.pause===true}:undefined;},
+  async pick(items,title,extra={}){const i=await ask('pick',title,{items:items.map(({label,description,detail,action,group,answer,key})=>({label,description,detail,action,group,answer,key})),...extra});return i==='refresh-transfer'?{action:'refresh-transfer'}:Number.isInteger(i)?items[i]:i&&Number.isInteger(i.index)?{...items[i.index],answers:i.answers,manualPublish:i.manualPublish===true,acknowledged:i.acknowledged===true,pause:i.pause===true}:undefined;},
   async transfer(users,count){
    const items=users.map(user=>({label:user.name||user.displayName||'Business Analyst'}));
    const i=await ask('transfer','Transfer BR ownership',{items,count});

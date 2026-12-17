@@ -94,3 +94,21 @@ test('publication combines verified completion with approval and Grill count sta
  assert.ok(css.includes('width:156px;min-width:156px;max-width:156px'));
  assert.ok(css.includes('42px 156px!important'));
 });
+
+test('Grill controls require a separate impact preview before confirm and keep unanswered warnings red',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const start=ui.indexOf("}else if(step.kind==='governed-questions'){"),end=ui.indexOf("}else if(step.kind==='governed-readiness'){",start);
+ const section=ui.slice(start,end);
+ for(const label of ['Verify answers','Save review depth','Save and revise sources','Review depth'])assert.ok(!section.includes(label),label);
+ assert.match(section,/Continue Grilling/);assert.match(section,/Confirm Grilling/);assert.match(section,/i>=start\+5/);
+ const helperStart=ui.indexOf('function atgvGrillUnanswered('),helperEnd=ui.indexOf('function atgvGrillChoices(',helperStart);
+ const vm=require('node:vm'),element=()=>({style:{},children:[],append(...items){this.children.push(...items);},appendChild(item){this.children.push(item);},setAttribute(){},addEventListener(_name,fn){this.click=fn;}});
+ const helpers=vm.runInNewContext(ui.slice(helperStart,helperEnd)+';({atgvGrillUnanswered,atgvGrillFinishAction,atgvGrillImpactNotice,atgvSetGrillNotice})',{document:{createElement:element}});
+ const btn=element();let previews=0,confirms=0;helpers.atgvGrillFinishAction(btn,()=>previews++,()=>confirms++);
+ btn.click();assert.equal(previews,1);assert.equal(confirms,0);btn.click();assert.equal(confirms,1);
+ const row=element(),notice=helpers.atgvGrillImpactNotice(row,{projectImpact:'Schedule risk',developmentImpact:'Rework risk'});
+ assert.equal(notice.hidden,true);helpers.atgvSetGrillNotice(notice,true);assert.equal(notice.hidden,false);assert.match(notice.style.color,/errorForeground/);
+ assert.equal(notice.children[0].textContent,'Project impact: Schedule risk');assert.equal(notice.children[1].textContent,'Development impact: Rework risk');
+ for(const answer of ['','Pending','Skipped','TBD','Not yet decided'])assert.equal(helpers.atgvGrillUnanswered(answer),true);
+ assert.equal(helpers.atgvGrillUnanswered('Manager approves'),false);
+});
