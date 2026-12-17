@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2251,
+  "total_commit_count": 2261,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -38220,6 +38220,104 @@
       "commits": [],
       "changes": [],
       "changes_by_category": {}
+    },
+    {
+      "source_sha": "547a55d637ecb1eb9002d52eac937515c3445bc0",
+      "tags": [
+        "v0.1.78-package-build.22"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.78-package-build.22",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-cafdf56a7cd25b5ce13d"
+        }
+      ],
+      "commit_count": 10,
+      "commits": [
+        {
+          "sha": "a67938b6294a86add3df92cc16060bf41db6ccb4",
+          "date": "2026-12-17T10:54:14+08:00",
+          "subject": "fix(ba): compact Grill radio controls and additional information"
+        },
+        {
+          "sha": "d549fa4d66b7357494fb0517df2028cfb4264bed",
+          "date": "2026-12-17T10:54:20+08:00",
+          "subject": "feat(ba): prioritize five material Grill questions per generation"
+        },
+        {
+          "sha": "db17ff35cb180f3f6119a29b573354be7f47a059",
+          "date": "2026-12-17T10:55:48+08:00",
+          "subject": "feat(ba): retain previous Grill rounds in discovery evidence"
+        },
+        {
+          "sha": "34d127a2b58d2b7052585c39a34df1b6a146392f",
+          "date": "2026-12-17T10:55:55+08:00",
+          "subject": "feat(ba): persist progressive Grill round checkpoints"
+        },
+        {
+          "sha": "73e8b071888d1006f7dc81069a1c517141c67ae4",
+          "date": "2026-12-17T10:56:04+08:00",
+          "subject": "feat(ba): reassess each Grill round and continue only for remaining gaps"
+        },
+        {
+          "sha": "81fc4923b4ab69c4b8927daea0c70b1324ca5431",
+          "date": "2026-12-17T11:04:42+08:00",
+          "subject": "fix(ba): isolate compact Grill radio layout from global webview styles"
+        },
+        {
+          "sha": "b5534342ca78f67c332d7b3dce24f4128e0ce1a7",
+          "date": "2026-12-17T11:06:52+08:00",
+          "subject": "fix(ba): migrate existing oversized Grill rounds to five questions"
+        },
+        {
+          "sha": "7edbad1dd5221af84a668123d779a3e37e80a65f",
+          "date": "2026-12-17T11:07:00+08:00",
+          "subject": "fix(ba): enforce five-question rounds when resuming existing BRs"
+        },
+        {
+          "sha": "c95eefe609fcf277fc986100f2bbf56fce071d79",
+          "date": "2026-12-17T11:13:46+08:00",
+          "subject": "feat(dev): allow development-only dashboard webview refresh"
+        },
+        {
+          "sha": "547a55d637ecb1eb9002d52eac937515c3445bc0",
+          "date": "2026-12-17T11:13:58+08:00",
+          "subject": "feat(dev): add refresh button to extension development banner"
+        }
+      ],
+      "changes": [
+        "fix(ba): compact Grill radio controls and additional information",
+        "feat(ba): prioritize five material Grill questions per generation",
+        "feat(ba): retain previous Grill rounds in discovery evidence",
+        "feat(ba): persist progressive Grill round checkpoints",
+        "feat(ba): reassess each Grill round and continue only for remaining gaps",
+        "fix(ba): isolate compact Grill radio layout from global webview styles",
+        "fix(ba): migrate existing oversized Grill rounds to five questions",
+        "fix(ba): enforce five-question rounds when resuming existing BRs",
+        "feat(dev): allow development-only dashboard webview refresh",
+        "feat(dev): add refresh button to extension development banner"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "fix(ba): compact Grill radio controls and additional information",
+          "fix(ba): isolate compact Grill radio layout from global webview styles",
+          "fix(ba): migrate existing oversized Grill rounds to five questions",
+          "fix(ba): enforce five-question rounds when resuming existing BRs"
+        ],
+        "Features": [
+          "feat(ba): prioritize five material Grill questions per generation",
+          "feat(ba): retain previous Grill rounds in discovery evidence",
+          "feat(ba): persist progressive Grill round checkpoints",
+          "feat(ba): reassess each Grill round and continue only for remaining gaps",
+          "feat(dev): allow development-only dashboard webview refresh",
+          "feat(dev): add refresh button to extension development banner"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -38272,6 +38370,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.78-package-build.22",
+      "target": "547a55d637ecb1eb9002d52eac937515c3445bc0"
     }
   ],
   "unresolved_releases": [],

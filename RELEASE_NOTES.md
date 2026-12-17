@@ -5,11 +5,31 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2251**. Release groups: **857**.
+Tracked source commits: **2261**. Release groups: **858**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.78-package-build.22
+
+Status: **draft** · 10 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/547a55d637ecb1eb9002d52eac937515c3445bc0)
+
+### Fixes
+
+- fix(ba): compact Grill radio controls and additional information
+- fix(ba): isolate compact Grill radio layout from global webview styles
+- fix(ba): migrate existing oversized Grill rounds to five questions
+- fix(ba): enforce five-question rounds when resuming existing BRs
+
+### Features
+
+- feat(ba): prioritize five material Grill questions per generation
+- feat(ba): retain previous Grill rounds in discovery evidence
+- feat(ba): persist progressive Grill round checkpoints
+- feat(ba): reassess each Grill round and continue only for remaining gaps
+- feat(dev): allow development-only dashboard webview refresh
+- feat(dev): add refresh button to extension development banner
 
 ## v0.1.78-package-build.21
 
