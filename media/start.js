@@ -12802,6 +12802,7 @@ function atgvIndependentBRRender(message){
  const expandedGrillingSections=new Set(sameSession?Array.from(root.querySelectorAll('details[data-br-grilling-section][open]'),node=>node.dataset.brGrillingSection):[]);
  if(!['transfer','confirm'].includes(message.mode))root.replaceChildren();root.removeAttribute('aria-busy');let sent=false;
  function el(tag,text,parent=root,cls=''){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;parent.append(node);return node;}
+ function renderBROverallCircle(parent,value){const percent=Math.round(Math.max(0,Math.min(100,Number(value)||0)));parent.style.position='relative';parent.style.paddingRight='76px';parent.style.minHeight='64px';const ring=el('span',undefined,parent,'atgv-br-overall-percent');ring.setAttribute('role','progressbar');ring.setAttribute('aria-label','Overall Business Requirements progress');ring.setAttribute('aria-valuemin','0');ring.setAttribute('aria-valuemax','100');ring.setAttribute('aria-valuenow',String(percent));Object.assign(ring.style,{position:'absolute',right:'12px',top:'50%',transform:'translateY(-50%)',width:'48px',height:'48px',borderRadius:'50%',display:'grid',placeItems:'center',background:'conic-gradient(#218963 '+percent+'%, var(--vscode-editorWidget-border, #888) 0)'});const center=el('span',percent+'%',ring);Object.assign(center.style,{width:'40px',height:'40px',borderRadius:'50%',display:'grid',placeItems:'center',background:'var(--vscode-editor-background)',color:'var(--vscode-editor-foreground)',fontWeight:'600',fontSize:'12px'});}
  function sendAnswer(value){
   if(sent||atgvIndependentBRSession!==message)return;sent=true;closeIndependentBRTransferDialog();atgvIndependentBRDispatch=null;$('baNewRequirement').disabled=true;
   renderBAIndependentResume();
@@ -12903,7 +12904,7 @@ function atgvIndependentBRRender(message){
   if(fullBR){const overview=el('div',undefined,panel,'atgv-independent-question atgv-br-workflow-header');
   el('strong',fullBR?'Business Requirements workflow':step.epicDraft?.sourceType==='documents'?'Document attachment review':'Jira Epic attachment review',overview);
   el('p',fullBR?'Select source evidence to continue to Grilling, Discovery, AI Review and Jira work item preparation. Publication always requires manual approval.':'Existing attachment review — saved checkpoints are retained and publication is limited to approved attachments.',overview,'muted');
-  if(step.epicDraft){el('h3',step.epicDraft.title,overview);el('p',step.epicDraft.status+' · Saved checkpoint '+step.epicDraft.revision+' · Overall '+Math.max(0,Math.min(100,Number(step.epicDraft.progress)||0))+'%',overview,'muted');}}
+  if(step.epicDraft){el('h3',step.epicDraft.title,overview);el('p',step.epicDraft.status+' · Saved checkpoint '+step.epicDraft.revision,overview,'muted');}renderBROverallCircle(overview,step.epicDraft?.progress); }
   let publicationButton;
   for(const [key,label] of sections){
    const detail=el('details',undefined,panel,'ba-auto-artifact');detail.dataset.brGrillingSection=key;detail.open=key===activeSection||expandedGrillingSections.has(key);
@@ -13090,7 +13091,7 @@ function atgvIndependentBRRender(message){
    return body;
   }
   if(w.decisionRecovery){const note=el('p','Saved Business Requirements are available read-only. The generalized decision binding requires verification before any editing or Jira publication.',artifacts,'muted');note.setAttribute('role','alert');}
-  const header=el('div',undefined,artifacts,'atgv-independent-question atgv-br-workflow-header');el('strong','Full Business Requirements workflow',header);el('p',[w.id,w.status].filter(Boolean).join(' · '),header,'muted');el('span','Overall '+Math.max(0,Math.min(100,Number(w.progress)||0))+'%',header,'atgv-br-overall-percent');
+  const header=el('div',undefined,artifacts,'atgv-independent-question atgv-br-workflow-header');el('strong','Full Business Requirements workflow',header);el('p',[w.id,w.status].filter(Boolean).join(' · '),header,'muted');renderBROverallCircle(header,w.progress);
   const source=section('Business Documents','',w.source?'ready':'not-started',w.source?100:0);
   if(w.source){source.closest('details').open=true;el('p',w.source,source);}
   else el('p','No business documents uploaded.',source,'muted');
