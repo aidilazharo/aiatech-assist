@@ -10042,6 +10042,12 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         catch(error){await dashboard?.webview.postMessage({type:'localBackupAction',action:'restore',success:false,message:error.message});throw error;}
         break;
       }
+      case 'refreshDevelopmentWebview':{
+        if(!developerSourceEditor.isDevelopment(vscode,context)||!dashboard)break;
+        webviewCoreReady=false;webviewCssRetry=0;
+        dashboard.webview.html=html(dashboard.webview);
+        break;
+      }
       case 'webviewReady':{
          // Do not push project state before the final controller and core CSS load.
          if(!msg.coreStylesLoaded&&webviewCssRetry<1&&dashboard){
