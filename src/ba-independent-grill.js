@@ -2,7 +2,7 @@
 // Source-bound clarification evidence. Model output is never treated as a user answer.
 const {QUESTIONS,MAX_ANSWER_LENGTH}=require('./ba-discovery');
 const keys=new Set(QUESTIONS.map(([key])=>key));
-const MAX_QUESTIONS=25,MAX_ANSWER=12000;
+const MAX_QUESTIONS=500,MAX_ANSWER=12000;
 const suggestionsFor=q=>Array.isArray(q.suggestions)?[...new Set(q.suggestions.filter(x=>typeof x==='string'&&x.trim()&&x.length<=2000).map(x=>x.trim()))].slice(0,3):[];
 function normalizeQuestions(items){
  if(!Array.isArray(items)||items.length>MAX_QUESTIONS)throw Error('Invalid Grill questions.');
@@ -25,7 +25,7 @@ function parse(raw){
  }
  const items=Array.isArray(data)?data:data?.questions??data?.grillQuestions;
  if(!Array.isArray(items))throw Error('Invalid Grill questions: expected a questions array.');
- if(items.length>MAX_QUESTIONS)throw Error('Invalid Grill questions: maximum 25 questions.');
+ if(items.length>25)throw Error('Invalid Grill questions: maximum 25 questions.');
  const result=[],seen=new Map();
  for(const [index,item] of items.entries()){
   if(!item||typeof item!=='object'||Array.isArray(item))throw Error('Invalid Grill question '+(index+1)+': expected a category and question.');
@@ -70,8 +70,9 @@ function pending(state){return !!state.source&&!state.review&&!state.requirement
 function merge(answers,record){
  if(!record?.completed)return answers;
  const next={...answers};
- for(let i=0;i<record.questions.length;i++){
-  const {key,question}=record.questions[i],answer=record.answers[i];
+ const questions=[...(record.history||[]).map(x=>x.question),...record.questions],allAnswers=[...(record.history||[]).map(x=>x.answer),...record.answers];
+ for(let i=0;i<questions.length;i++){
+  const {key,question}=questions[i],answer=allAnswers[i];
   const evidence='BA clarification — '+question+'\nAnswer: '+answer;
   const prior=String(next[key]||'').trim();
   if(!prior.includes(evidence))next[key]=[prior,evidence].filter(Boolean).join('\n\n');
