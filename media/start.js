@@ -12997,7 +12997,7 @@ function atgvIndependentBRRender(message){
     const label=el('label',(i+1)+'. '+q.question,row);label.htmlFor='atgv-governed-answer-'+i;
     for(const [name,value] of [['Why',q.why],['Impact',q.impact],['Recommendation (not confirmed)',q.recommendation],['Trade-off',q.tradeoff]])el('p',name+': '+value,row);
     if(prior.get(q.id)?.followUp)el('p','Follow-up: '+prior.get(q.id).followUp,row);
-    const input=el('textarea',undefined,row);input.id=label.htmlFor;input.rows=3;input.maxLength=12000;input.value=step.answers?.[i]||'';input.style.width='100%';fields.push(input);
+    const input=el('textarea',undefined,row);input.id=label.htmlFor;input.rows=3;input.maxLength=12000;input.value=step.answers?.[i]||'';input.style.width='100%';fields.push(input);atgvGrillChoices(row,input,q);
    }
    const answers=()=>fields.map(f=>f.value),sync=()=>{counter.textContent=answers().filter(a=>a.trim()).length+' of '+fields.length+' questions answered';};body.addEventListener('input',sync);sync();
    primary('Verify answers',()=>({action:'verify',answers:answers()}),()=>true);
@@ -13118,7 +13118,7 @@ function atgvIndependentBRRender(message){
      if(categories.has(q.key))el('p',categories.get(q.key),row,'muted');
      const label=el('label',(index+1)+'. '+q.question,row);const id='atgv-grill-answer-'+index;label.htmlFor=id;
      if(done||!w.writable){el('p',record.answers[index]||'Not answered yet',row);continue;}
-     const input=el('textarea',undefined,row);input.id=id;input.rows=3;input.maxLength=12000;input.value=record.answers[index]||'';input.style.width='100%';fields.push(input);
+     const input=el('textarea',undefined,row);input.id=id;input.rows=3;input.maxLength=12000;input.value=record.answers[index]||'';input.style.width='100%';fields.push(input);atgvGrillChoices(row,input,q);
     }
     if(!done&&w.writable){
      const toolbar=el('div',undefined,panel,'atgv-independent-toolbar');
@@ -13458,3 +13458,19 @@ installAtgvStageOrbits();
   status(message,!!msg.error,{persistent:!!msg.error});
   setStartupInstallFeedback(message,msg.error?'error':'success');
  });
+
+function atgvGrillChoices(row,input,q){
+ const options=Array.isArray(q.suggestions)?q.suggestions.slice(0,3):[];
+ if(!options.length)return;
+ const saved=input.value;
+ const group=document.createElement('fieldset');group.style.border='0';group.style.padding='0';group.style.margin='8px 0';
+ const legend=document.createElement('legend');legend.textContent='Suggested answers';group.appendChild(legend);
+ row.insertBefore(group,input);
+ let selected='',extra=saved;
+ for(const option of options){if(saved===option||saved.startsWith(option+'\nAdditional information: ')){selected=option;extra=saved===option?'':saved.slice(option.length+'\nAdditional information: '.length);break;}}
+ const detail=document.createElement('textarea');detail.rows=3;detail.style.width='100%';detail.maxLength=9000;detail.placeholder='Additional information or custom answer';detail.setAttribute('aria-label','Additional information or custom answer');detail.value=extra;
+ input.hidden=true;input.style.display='none';row.appendChild(detail);
+ const sync=()=>{input.value=selected?(selected+(detail.value.trim()?'\nAdditional information: '+detail.value.trim():'')):detail.value;input.dispatchEvent(new Event('input',{bubbles:true}));};
+ for(const option of [...options,'']){const label=document.createElement('label');label.style.display='flex';label.style.gap='8px';label.style.margin='6px 0';const radio=document.createElement('input');radio.type='radio';radio.name=input.id+'-suggestion';radio.checked=selected===option;radio.addEventListener('change',()=>{selected=option;sync();});label.appendChild(radio);label.appendChild(document.createTextNode(option||'Custom answer'));group.appendChild(label);}
+ detail.addEventListener('input',sync);
+}
