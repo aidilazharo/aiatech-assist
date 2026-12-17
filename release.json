@@ -38888,6 +38888,27 @@
       "commits": [],
       "changes": [],
       "changes_by_category": {}
+    },
+    {
+      "source_sha": "fff5e7e847b2bd20167e83229c13649f36a84854",
+      "tags": [
+        "v0.1.78-package-build.46"
+      ],
+      "status": "published",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.78-package-build.46",
+          "draft": false,
+          "prerelease": false,
+          "published_at": "2026-12-17T15:51:12Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.78-package-build.46"
+        }
+      ],
+      "commit_count": 0,
+      "commits": [],
+      "changes": [],
+      "changes_by_category": {}
     }
   ],
   "unreleased": {
