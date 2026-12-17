@@ -40,7 +40,7 @@ test('issue-report icons sit beside the guide and send the relevant screen',()=>
   assert.ok(button?.includes('aria-label="Report an issue"'));assert.ok(button.includes('title="Report an Issue"'));
   assert.ok(markup.indexOf('id="'+id+'"')<markup.indexOf('id="'+guide+'"'));
  }
- const start=ui.indexOf("for(const id of ['reportIssue','gateReportIssue'])"),end=ui.indexOf('\n',start);assert.ok(start>=0&&end>start);
+ const start=ui.indexOf('function currentIssueReportScreen('),binding=ui.indexOf("for(const id of ['reportIssue','gateReportIssue'])",start),end=ui.indexOf('\n',binding);assert.ok(start>=0&&binding>start&&end>binding);
  const handlers={},sent=[];new Function('$','send','view',ui.slice(start,end))(id=>({addEventListener:(_event,fn)=>handlers[id]=fn}),(command,payload)=>sent.push({command,...payload}),'overview');
  handlers.reportIssue();handlers.gateReportIssue();
  assert.deepEqual(sent,[{command:'openIssueReport',screen:'overview'},{command:'openIssueReport',screen:'start'}]);

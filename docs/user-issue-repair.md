@@ -2,7 +2,8 @@
 
 The repository-managed `scripts/build-atgv-release.sh` polls GitHub Issues in both `aidilazharo/aiatech-assist` and `aiamalaysia/my-fow-technology-app-techassists-dev-sdlc`. The Ubuntu launcher automatically retrieves the script on its next run. No GitHub Pages API or other backend is used.
 
-- The extension opens a sanitized GitHub issue draft; users submit it in GitHub.
+- The extension submits a sanitized GitHub issue directly using the configured GitHub Issues credential. The **Development** issue type detects the current ATGV page or BR workflow section and lists allowlisted, repository-relative source files associated with that screen. The screen mapping identifies relevant implementation files, not a verified execution stack. The user description remains local; no project data or source contents are exported.
+- After a confirmed submission, select **Open Issue / Attach Screenshot** to open the matching GitHub issue. Review and redact the screenshot before manually pasting or uploading it into a GitHub comment. No screenshot is captured or uploaded automatically; files on a public repository are publicly accessible.
 - The script scans up to 500 open issues per repository and validates the exact ATGV-USER-REPORT-V1 metadata envelope, excluding free text, comments, and unknown fields.
 - Maintainers apply the `atgv-approved` label after triage. The script attempts to create this label if absent. Never approve confidential or untrusted reports without review.
 - Specific, approved extension reports are grouped by fingerprint, version and platform; one group is selected per execution. Unclassified and Library reports remain open for manual review.

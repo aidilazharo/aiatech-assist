@@ -5,8 +5,8 @@ const REPOSITORIES = Object.freeze([
     'aidilazharo/aiatech-assist',
     'aiamalaysia/my-fow-technology-app-techassists-dev-sdlc'
 ]);
-const CATEGORIES = new Set(['error', 'ui', 'process', 'performance', 'improvement']);
-const SCREENS = new Set(['overview', 'landing', 'start', 'settings', 'work', 'myWork', 'discovery', 'workspace', 'developer', 'architect', 'design', 'testing', 'catalog', 'library']);
+const CATEGORIES = new Set(['error', 'ui', 'process', 'performance', 'improvement', 'development']);
+const {SCREENS,context:screenContext}=require('./issue-report-context');
 const PLATFORMS = new Set(['win32', 'darwin', 'linux']);
 
 // Classify diagnostics without exporting user-authored text.
@@ -82,6 +82,10 @@ function payload(issue) {
         '',
         'Optional: add non-confidential reproduction steps. Do not include logs, credentials, employee details, business requirements or internal project information.'
     ].join('\n');
+    if(safe.category==='development'){
+        const page=screenContext(safe.screen);
+        return {title,body:body+'\n\n### Development context\n- Detected screen: '+page.label+' (`'+page.screen+'`)\n- Relevant ATGV source files (screen mapping, not a verified stack trace):\n'+page.files.map(file=>'- `'+file+'`').join('\n')+'\n\nA reviewed, non-confidential screenshot can be attached to this issue in GitHub.'};
+    }
     return {title,body};
 }
 

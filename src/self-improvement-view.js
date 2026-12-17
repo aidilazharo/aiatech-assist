@@ -4,17 +4,21 @@ const crypto=require('node:crypto');
 const {redact,normalizeReport}=require('./self-improvement');
 const reporter=require('./github-user-issue-reporter');
 const sessions=new WeakMap();
+const receipts=new WeakMap();
+const {context:screenContext}=require('./issue-report-context');
 
 // Render one compact and accessible issue form.
 function html(){
     return '<dialog id="issueReportModal" class="atgv-token-help-modal atgv-issue-report-modal" aria-labelledby="issueReportTitle" aria-describedby="issueReportPrivacy">'+
         '<h2 id="issueReportTitle">Report an Issue</h2><p id="issueReportContext" class="muted"></p>'+
         '<form id="issueReportForm"><label for="issueReportCategory">Issue type</label>'+
-        '<select id="issueReportCategory"><option value="error">Error or failure</option><option value="ui">UI or layout</option><option value="process">Process or workflow</option><option value="performance">Performance</option><option value="improvement">Improvement</option></select>'+
+        '<select id="issueReportCategory"><option value="error">Error or failure</option><option value="ui">UI or layout</option><option value="process">Process or workflow</option><option value="performance">Performance</option><option value="improvement">Improvement</option><option value="development">Development</option></select>'+
+        '<section id="issueReportDevelopment" hidden><p class="muted">Relevant ATGV source files (screen mapping)</p><ul id="issueReportSourceFiles"></ul></section>'+
         '<label for="issueReportDescription">What happened?</label><textarea id="issueReportDescription" required maxlength="3000" rows="4" placeholder="Describe the issue"></textarea>'+
-        '<p id="issueReportPrivacy" class="muted">Only standardized diagnostic metadata is sent to GitHub. Your description stays local. Public reports may show your GitHub username.</p>'+
+        '<p id="issueReportPrivacy" class="muted">Only standardized diagnostic metadata is sent to GitHub. Your description stays local. Development reports include the detected screen and ATGV source-file names. Public reports may show your GitHub username.</p>'+
+        '<p id="issueReportScreenshotHint" class="muted">After submitting, open the GitHub issue to attach a screenshot. Review and redact confidential content first.</p>'+
         '<p id="issueReportStatus" role="status" aria-live="polite"></p><div class="stack actions">'+
-        '<button id="issueReportCancel" type="button" class="secondary">Cancel</button><button id="submitGithub" type="submit">Submit Report</button></div></form></dialog>';
+        '<button id="issueReportAttach" type="button" class="secondary" hidden>Open Issue / Attach Screenshot</button><button id="issueReportCancel" type="button" class="secondary">Cancel</button><button id="submitGithub" type="submit">Submit Report</button></div></form></dialog>';
 }
 
 // Bind the report to its originating dashboard, preserving pending retries.
@@ -23,11 +27,11 @@ async function open(panel,{store,getToken,screen='',notification=null}={}){
     const current=sessions.get(panel);
     if(current?.busy)return;
     const observed=notification&&typeof notification.message==='string'?redact(notification.message,3000):'';
-    const context=redact(screen,100);
-    const same=current&&current.screen===context&&current.initial===observed;
-    const session=same?current:{id:crypto.randomUUID(),store,getToken,screen:context,initial:observed,observed,category:notification&&notification.error!==true?'process':'error',busy:false,draftId:'',uncertain:false};
-    sessions.set(panel,session);
-    await panel.webview.postMessage({type:'openIssueReportModal',id:session.id,screen:session.screen,observed:session.observed,category:session.category,uncertain:session.uncertain});
+    const context=screenContext(screen);
+    const same=current&&current.screen===context.screen&&current.initial===observed;
+    const session=same?current:{id:crypto.randomUUID(),store,getToken,screen:context.screen,initial:observed,observed,category:notification&&notification.error!==true?'process':'error',busy:false,draftId:'',uncertain:false};
+    sessions.set(panel,session);receipts.delete(panel);
+    await panel.webview.postMessage({type:'openIssueReportModal',id:session.id,screen:session.screen,screenLabel:context.label,sourceFiles:context.files,observed:session.observed,category:session.category,uncertain:session.uncertain});
 }
 
 // Persist the draft before network activity and verify the receipt before showing success.
@@ -53,6 +57,7 @@ async function submit(panel,message){
             await session.store.update(issue.id,{githubSubmission:{status:session.uncertain?'uncertain':'pending'}});
             throw error;
         }
+        receipts.set(panel,{id:session.id,url:receipt.url});
         await session.store.update(issue.id,{githubSubmission:{status:'submitted',...receipt}});
         sessions.delete(panel);
         await send('Report submitted successfully. Reference: #'+receipt.number+'.',{success:true});
@@ -62,4 +67,10 @@ async function submit(panel,message){
     }finally{session.busy=false;}
 }
 
-module.exports={html,open,submit};
+// Only a verified receipt from this panel's successful submission can be opened.
+function attachmentUrl(panel,id){
+    const receipt=panel&&receipts.get(panel);
+    return receipt&&receipt.id===id?receipt.url:'';
+}
+
+module.exports={html,open,submit,attachmentUrl};

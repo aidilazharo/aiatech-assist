@@ -2,8 +2,8 @@
 // Read ATGV GitHub issue status without requesting write permissions or exposing raw issue bodies.
 const crypto = require('node:crypto');
 const { REPOSITORIES } = require('./github-user-issue-reporter');
-const CATEGORIES = new Set(['error', 'ui', 'process', 'performance', 'improvement']);
-const SCREENS = new Set(['overview', 'landing', 'start', 'settings', 'work', 'myWork', 'discovery', 'workspace', 'developer', 'architect', 'design', 'testing', 'catalog', 'library', 'other']);
+const CATEGORIES = new Set(['error', 'ui', 'process', 'performance', 'improvement', 'development']);
+const {SCREENS}=require('./issue-report-context');
 const PLATFORMS = new Set(['win32', 'darwin', 'linux', 'other']);
 const CODES = new Set(['INVALID_AI_MANIFEST', 'CONNECTION_FAILURE', 'PORT_IN_USE', 'SQLITE_RUNTIME', 'ACCESS_FAILURE', 'USER_REPORTED']);
 const FIELDS = ['schema','source','target','category','screen','version','platform','errorCode','count','fingerprint'];

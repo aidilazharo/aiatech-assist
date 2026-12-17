@@ -12,7 +12,7 @@ const {npmCommand}=require('./platform-process');
 const exec=promisify(execFile);
 const MAX_ISSUES=500,MAX_SOURCE=1200000,MAX_RESPONSE=320000;
 const ID=/^[a-f0-9-]{36}$/;
-const CATEGORIES=new Set(['error','ui','process','performance','improvement']);
+const CATEGORIES=new Set(['error','ui','process','performance','improvement','development']);
 const TARGETS=new Set(['extension','library']);
 const TEXT=/\.(?:js|mjs|cjs|ts|tsx|jsx|json|html|css|md|ya?ml|py|cs|xml)$/i;
 const BLOCKED_DIRS=new Set(['.git','node_modules','dist','build','coverage','.atgv','.venv','venv','.cache']);

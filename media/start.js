@@ -297,29 +297,64 @@ let deliveryState={items:[]},deliveryInfo=null,deliveryDraftDirty=false,delivery
 let spaceSearchSequence=0,settingsSearchId=null,modelPickerChoice='',modelPickerCurrent='',modelPickerData=null,modelPickerSaving=false;
 let activeDoc=null,quill=null,docDirty=false,docMode='quill',docComplex=false,docSaving=false,docBackTo='work',documentOwner=null,documentOwnerScope='local',documentOwnerMe=null,documentOwnerCached=false,activeDiagram=null,diagramCanvas=null,diagramDirty=false,diagramSaving=false;
 const send=(command,extra={})=>vscode.postMessage({command,...extra});
-for(const id of ['reportIssue','gateReportIssue'])$(id)?.addEventListener('click',()=>send('openIssueReport',{screen:id==='gateReportIssue'?'start':typeof view==='string'?view:''}));
+// Resolve only fixed page/section identifiers; never send BR titles, text, IDs or DOM contents.
+function currentIssueReportScreen(page=view){
+ if(page==='work'){
+  return ({'solution-architect':'architect','ux-designer':'design','software-developer':'developer','developer':'developer','tester':'testing','software-tester':'testing','uat-tester':'testing'})[selectedRole]||'work';
+ }
+ if(page!=='discovery')return typeof page==='string'&&page?page:'other';
+ const sectionScreen=section=>({
+  sources:'br-sources',complexity:'br-complexity',grill:'br-grill',discovery:'br-discovery',
+  'ai-review':'br-ai-review',readiness:'br-readiness',draft:'br-draft','jira-items':'br-jira-items',
+  completed:'br-completed',publication:'br-publication'
+ })[section]||'discovery';
+ const session=atgvIndependentBRSession;
+ if(session&&!$('atgvIndependentBR')?.hidden){
+  if(atgvIndependentBRProgress?.running)return sectionScreen(brProgressSection(atgvIndependentBRProgress,session.mode==='guided'));
+  const kind=session.guidedStep?.kind;
+  if(kind)return sectionScreen(({sources:'sources',questions:'grill','governed-questions':'grill','governed-readiness':'readiness',draft:'draft','epic-destination':'publication','epic-evidence':'publication','epic-publish':'publication',result:'publication'})[kind]);
+  const workflow=session.workflow;
+  if(workflow?.grillPending||workflow?.grill&&!workflow.grill.completed)return 'br-grill';
+  const openSections=[...($('atgvIndependentBR')?.querySelectorAll('details[open][data-br-progress-section],details[open][data-br-grilling-section]')||[])];
+  if(openSections.length===1)return sectionScreen(openSections[0].dataset.brProgressSection||openSections[0].dataset.brGrillingSection);
+  if(workflow)return 'discovery';
+ }
+ const stage=baViewedStep||window.baLastGuideProgress?.find(step=>step.current)?.key;
+ return sectionScreen(({start:'sources',upload:'sources',mapping:'discovery',review:'ai-review',generate:'draft',save:'draft',approve:'draft',jiraPreview:'jira-items',jiraApprove:'jira-items',publish:'publication'})[stage]);
+}
+for(const id of ['reportIssue','gateReportIssue'])$(id)?.addEventListener('click',()=>send('openIssueReport',{screen:currentIssueReportScreen(id==='gateReportIssue'?'start':view)}));
 // Submit reports without leaving the current webview.
-let issueReportSession='',issueReportBusy=false,issueReportUncertain=false;
+let issueReportSession='',issueReportBusy=false,issueReportUncertain=false,issueReportCompleted=false;
+function renderIssueReportCategory(){
+ $('issueReportDevelopment').hidden=$('issueReportCategory').value!=='development';
+}
+$('issueReportCategory').addEventListener('change',renderIssueReportCategory);
+$('issueReportAttach').addEventListener('click',()=>{if(issueReportCompleted&&!issueReportBusy)send('openIssueReportAttachment',{id:issueReportSession});});
 function setIssueReportBusy(busy){
  issueReportBusy=busy;
  for(const id of ['issueReportCategory','issueReportDescription','issueReportCancel'])$(id).disabled=busy;
- $('submitGithub').disabled=busy||issueReportUncertain;
+ $('submitGithub').disabled=busy||issueReportUncertain||issueReportCompleted;
+ $('issueReportAttach').disabled=busy;
  $('submitGithub').textContent=busy?'Submitting…':'Submit Report';
 }
 $('issueReportCancel').addEventListener('click',()=>{if(!issueReportBusy)$('issueReportModal').close();});
 $('issueReportModal').addEventListener('cancel',event=>{if(issueReportBusy)event.preventDefault();});
 $('issueReportForm').addEventListener('submit',event=>{
- event.preventDefault();if(issueReportBusy||issueReportUncertain||!$('issueReportDescription').value.trim())return;
+ event.preventDefault();if(issueReportBusy||issueReportUncertain||issueReportCompleted||!$('issueReportDescription').value.trim())return;
  setIssueReportBusy(true);$('issueReportStatus').textContent='Submitting report…';$('issueReportStatus').dataset.error='false';
  send('submitIssueReport',{id:issueReportSession,category:$('issueReportCategory').value,observed:$('issueReportDescription').value});
 });
 window.addEventListener('message',event=>{
  const m=event.data||{};
+ if(m.type==='requestIssueReportContext'){send('openIssueReport',{screen:currentIssueReportScreen()});return;}
  if(m.type==='openIssueReportModal'){
   if(issueReportBusy)return;
-  issueReportSession=m.id;issueReportUncertain=!!m.uncertain;$('issueReportCancel').textContent='Cancel';
-  $('issueReportContext').textContent=m.screen?'Screen: '+m.screen:'';
-  $('issueReportCategory').value=m.category||'error';$('issueReportDescription').value=m.observed||'';
+  issueReportSession=m.id;issueReportUncertain=!!m.uncertain;issueReportCompleted=false;$('issueReportCancel').textContent='Cancel';
+  $('issueReportAttach').hidden=true;$('submitGithub').hidden=false;
+  $('issueReportContext').textContent='Detected screen: '+(m.screenLabel||m.screen||'Unknown');
+  const sourceList=$('issueReportSourceFiles');sourceList.replaceChildren();
+  for(const file of Array.isArray(m.sourceFiles)?m.sourceFiles:[]){const li=document.createElement('li');li.textContent=file;sourceList.append(li);}
+  $('issueReportCategory').value=m.category||'error';$('issueReportDescription').value=m.observed||'';renderIssueReportCategory();
   $('issueReportStatus').textContent=issueReportUncertain?'Previous submission unconfirmed. Contact support.':'';
   $('issueReportStatus').dataset.error=String(issueReportUncertain);
   setIssueReportBusy(false);
@@ -327,9 +362,9 @@ window.addEventListener('message',event=>{
   $('issueReportDescription').focus();
  }
  if(m.type==='issueReportResult'&&m.id===issueReportSession){
-  issueReportUncertain=!!m.uncertain;setIssueReportBusy(false);
+  issueReportUncertain=!!m.uncertain;issueReportCompleted=!!m.success;setIssueReportBusy(false);
   $('issueReportStatus').textContent=m.message||'';$('issueReportStatus').dataset.error=String(!!m.error);
-  if(m.success){$('submitGithub').disabled=true;$('issueReportDescription').disabled=true;$('issueReportCategory').disabled=true;$('issueReportCancel').textContent='Close';}
+  if(m.success){$('submitGithub').disabled=true;$('submitGithub').hidden=true;$('issueReportAttach').hidden=false;$('issueReportDescription').disabled=true;$('issueReportCategory').disabled=true;$('issueReportCancel').textContent='Close';$('issueReportAttach').focus();}
  }
 });
 
@@ -672,7 +707,7 @@ $('topNotificationReportIssue')?.addEventListener('click',()=>{
  const item=topNoticeCurrent;
  if(!item||item.success)return;
  send('openIssueReport',{
-  screen:typeof view==='string'?view:'',
+  screen:currentIssueReportScreen(),
   notification:{error:!!item.error,message:String(item.message||'').slice(0,3000)}
  });
 });
@@ -1297,7 +1332,7 @@ $('roleCredentialReportIssue').addEventListener('click',()=>{
  const access=roleConnectionAccessState;
  if(!access||access.ready||access.projectId!==activeId||access.roleId!==selectedRole)return;
  send('openIssueReport',{
-  screen:typeof view==='string'?view:'',
+  screen:currentIssueReportScreen(),
   notification:{error:true,message:String($('roleCredentialMessage').textContent||'').slice(0,3000)}
  });
 });

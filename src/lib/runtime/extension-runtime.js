@@ -1608,6 +1608,8 @@ async function openIssueReport(screen='',notification=null){
  if(!selfImprovementManager)throw Error('Issue reporting is not ready yet.');
  if(!dashboard){await uiInformation('Open ATGV Start to report an issue.');return;}
  dashboard.reveal(vscode.ViewColumn.One,false);
+ // The command palette has no screen argument; ask the existing webview for its active route.
+ if(!screen)return dashboard.webview.postMessage({type:'requestIssueReportContext'});
  return selfImprovementView.open(dashboard,{store:selfImprovementManager.store,screen,notification,
   getToken:()=>githubIssueAccessToken({interactive:false})});
 }
@@ -9644,6 +9646,11 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
       }
       case 'openIssueReport':await openIssueReport(String(msg.screen||''),msg.notification);break;
       case 'submitIssueReport':await selfImprovementView.submit(dashboard,msg);break;
+      case 'openIssueReportAttachment':{
+        const url=selfImprovementView.attachmentUrl(dashboard,msg.id);
+        if(url)await vscode.env.openExternal(vscode.Uri.parse(url));
+        break;
+      }
       case 'getIssueLogs':{
         const requestId=msg.requestId,panel=dashboard;
         if(!Number.isSafeInteger(requestId)||requestId<1)break;

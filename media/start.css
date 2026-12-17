@@ -3486,6 +3486,7 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 /* Compact issue reporting modal in the existing dashboard theme. */
 #issueReportModal{width:min(480px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;padding:20px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background));color:var(--vscode-foreground);border:1px solid var(--vscode-panel-border);border-radius:8px;}
 #issueReportModal::backdrop{background:rgba(0,0,0,.55);}
+#issueReportModal [hidden]{display:none!important;}#issueReportSourceFiles{margin:4px 0 8px;padding-left:20px;max-height:145px;overflow:auto;overflow-wrap:anywhere;font-size:12px;}#issueReportDevelopment{margin:10px 0;padding:8px 10px;}#issueReportDevelopment p{margin:0 0 4px;}
 #issueReportModal label{display:block;margin:12px 0 5px;font-weight:600;}#issueReportModal select,#issueReportModal textarea{width:100%;}#issueReportModal textarea{min-height:90px;resize:vertical;}#issueReportModal .actions{display:flex;justify-content:flex-end;gap:8px;}#issueReportStatus[data-error="true"]{color:var(--vscode-errorForeground);}
 
 /* Three stack milestones occupy the entire progress area; rotate the active ring. */
