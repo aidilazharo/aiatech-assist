@@ -38112,6 +38112,27 @@
           "Restore circular overall Business Requirements progress indicator"
         ]
       }
+    },
+    {
+      "source_sha": "9e56f75fc5e007b2d2a9124d0c5f691b16336dae",
+      "tags": [
+        "v0.1.78-package-build.18"
+      ],
+      "status": "published",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.78-package-build.18",
+          "draft": false,
+          "prerelease": false,
+          "published_at": "2026-12-17T01:30:03Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.78-package-build.18"
+        }
+      ],
+      "commit_count": 0,
+      "commits": [],
+      "changes": [],
+      "changes_by_category": {}
     }
   ],
   "unreleased": {
