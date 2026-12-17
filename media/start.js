@@ -13476,3 +13476,17 @@ function atgvGrillChoices(row,input,q){
  for(const option of [...options,'']){const label=document.createElement('label');label.style.display='flex';label.style.gap='5px';label.style.alignItems='center';label.style.fontSize='12px';label.style.lineHeight='1.3';label.style.margin='2px 0';const radio=document.createElement('input');radio.type='radio';radio.style.width='14px';radio.style.height='14px';radio.style.margin='0';radio.style.flex='0 0 14px';radio.name=input.id+'-suggestion';radio.checked=selected===option;radio.addEventListener('change',()=>{selected=option;sync();});label.style.cssText='display:grid!important;grid-template-columns:14px minmax(0,1fr)!important;align-items:start!important;justify-content:start!important;gap:7px!important;width:100%!important;min-width:0!important;margin:0!important;padding:3px 0!important;font-size:12px!important;font-weight:400!important;text-align:left!important;';radio.style.cssText='appearance:auto!important;-webkit-appearance:auto!important;display:block!important;width:14px!important;height:14px!important;min-width:14px!important;max-width:14px!important;min-height:14px!important;max-height:14px!important;margin:2px 0 0!important;padding:0!important;transform:none!important;position:static!important;box-sizing:border-box!important;';label.appendChild(radio);const text=document.createElement('span');text.textContent=option||'Custom answer';text.style.cssText='display:block!important;min-width:0!important;width:auto!important;text-align:left!important;font-weight:400!important;line-height:1.35!important;';label.appendChild(text);group.appendChild(label);}
  detail.addEventListener('input',sync);
 }
+
+ // Development banner is rendered only by the extension host.
+ function atgvInstallDevelopmentRefresh(){
+  const banner=document.getElementById('atgvExtensionDevelopmentBanner');
+  if(!banner||banner.hidden||document.getElementById('atgvDevelopmentRefresh'))return;
+  const button=document.createElement('button');
+  button.id='atgvDevelopmentRefresh';button.type='button';button.textContent='↻ Refresh';button.title='Refresh ATGV webview';button.setAttribute('aria-label','Refresh ATGV webview');
+  banner.style.position='relative';
+  button.style.cssText='position:absolute!important;right:8px!important;top:2px!important;height:20px!important;min-height:0!important;padding:0 8px!important;font-size:11px!important;line-height:18px!important;background:transparent!important;color:#000!important;border:1px solid #000!important;border-radius:3px!important;cursor:pointer!important;';
+  button.addEventListener('click',()=>{if(window.confirm('Refresh ATGV webview? Unsaved input may be lost.'))vscode.postMessage({command:'refreshDevelopmentWebview'});});
+  banner.appendChild(button);
+ }
+ atgvInstallDevelopmentRefresh();
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',atgvInstallDevelopmentRefresh,{once:true});
