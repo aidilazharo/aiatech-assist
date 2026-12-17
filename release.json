@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2268,
+  "total_commit_count": 2269,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -38528,6 +38528,39 @@
           "fix(ba): collapse ready sections and align publication approval with verified history"
         ]
       }
+    },
+    {
+      "source_sha": "799515a737cfae6312bad6821c7fc678e3e3257d",
+      "tags": [
+        "v0.1.78-package-build.30"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.78-package-build.30",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-200a5dd8cf6539d8c491"
+        }
+      ],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "799515a737cfae6312bad6821c7fc678e3e3257d",
+          "date": "2026-12-17T14:56:17+08:00",
+          "subject": "fix(ba): merge Jira completion and publication, widen status labels and simplify Grill header"
+        }
+      ],
+      "changes": [
+        "fix(ba): merge Jira completion and publication, widen status labels and simplify Grill header"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "fix(ba): merge Jira completion and publication, widen status labels and simplify Grill header"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -38580,6 +38613,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.78-package-build.30",
+      "target": "799515a737cfae6312bad6821c7fc678e3e3257d"
     }
   ],
   "unresolved_releases": [],
