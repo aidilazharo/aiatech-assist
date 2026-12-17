@@ -70,3 +70,13 @@ test('BR progress routes explicit phase keys and legacy Grill assessment message
  assert.ok(ui.includes("w.reviewConfirmed?'ready':'not-started',w.reviewConfirmed?100:0"));
  assert.ok(ui.includes("done?'completed':record?'awaiting-input':'not-started'"));
 });
+
+test('ready sections collapse and prepared completion history awaits publication without claiming Jira verification',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ assert.ok(ui.includes("if(['ready','completed'].includes(state)&&detail.dataset.status!==state)detail.open=false"));
+ assert.ok(!ui.includes("source.closest('details').open=true"));
+ assert.ok(!ui.includes("jira.closest('details').open=true"));
+ assert.ok(ui.includes("w.planPrepared||w.canPublish||w.journalExists||w.completedCount?'awaiting-publication':'not-started'"));
+ assert.ok(ui.includes("publish.classList.add('atgv-br-publish-button')"));
+ assert.ok(ui.includes("const idleNote=w.canPublish&&!w.publicationComplete"));
+});

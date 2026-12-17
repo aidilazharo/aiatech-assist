@@ -3770,3 +3770,7 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 .atgv-requirement-step-fields textarea{width:100%;resize:vertical;min-height:76px}
 .atgv-requirement-step-fields label{overflow-wrap:anywhere}
 .atgv-requirement-step-fields p{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Keep approval at the trailing edge; use the separate footer note for explanatory text. */
+#atgvIndependentBR .atgv-independent-footer-actions .atgv-br-publish-button{margin-inline-start:auto;white-space:nowrap;flex-shrink:0}
+#atgvIndependentBR .ba-auto-badge[data-state="awaiting-publication"]{color:var(--vscode-editorWarning-foreground,#d99a32);border-color:var(--vscode-editorWarning-foreground,#d99a32);font-size:clamp(10px,1vw,12px);line-height:1.2;white-space:normal;text-align:center}
