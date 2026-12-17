@@ -626,7 +626,19 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      case 'grill-save':
      case 'grill-complete':{
       if(!writable||!grillPending||!s.grill)throw Error('Grill review is not editable.');
+      if(choice.action==='grill-complete'){
+       const answers=grill.answersFor(s.grill.questions,choice.answers,true);
+       row=await store.save(row.pageId,row.revision,'grill-save',{sourceChecksum:s.source.checksum,answers},actor);
+       row=await busy('Assessing remaining Grill information',async({signal,verify,progress})=>{
+        const {doc}=await extractedSource(row,verify);verify();
+        const history=[...(s.grill.history||[]),...s.grill.questions.map((question,i)=>({question,answer:answers[i]}))];
+        const questions=await grill.generateQuestions({ai,doc:doc.text,answers:{discovery:s.answers,priorGrill:history},assessment:s.grill.assessment,signal,verify,onAttempt:n=>progress.report({message:'Checking remaining information ('+n+'/3)'})});
+        await guard({force:true});verify();
+        return store.save(row.pageId,row.revision,questions.length?'grill-next':'grill-complete',{sourceChecksum:s.source.checksum,answers,questions},actor);
+       },0);
+      }else{
       row=await store.save(row.pageId,row.revision,choice.action,{sourceChecksum:s.source.checksum,answers:choice.answers},actor);
+      }
       if(choice.action==='grill-save'&&choice.pause){ui.dispose();return;}
       break;
      }
