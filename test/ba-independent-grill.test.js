@@ -43,8 +43,8 @@ test('Saved incomplete Grill blocks discovery and decision generalization until 
 });
 
 test('Model response normalization accepts exact discovery labels and common JSON shapes',()=>{
- assert.deepEqual(g.parse('{"questions":[{"category":"In scope and out of scope","text":"Who can approve?"},{"key":"SCOPE","question":"Who can approve?"}]}'),[{key:'scope',question:'Who can approve?'}]);
- assert.deepEqual(g.parse([{discoveryKey:'business_rules',question:'Which rule applies?'}]),[{key:'businessRules',question:'Which rule applies?'}]);
+ assert.deepEqual(g.parse('{"questions":[{"category":"In scope and out of scope","text":"Who can approve?"},{"key":"SCOPE","question":"Who can approve?"}]}'),[{key:'scope',question:'Who can approve?',suggestions:[]}]);
+ assert.deepEqual(g.parse([{discoveryKey:'business_rules',question:'Which rule applies?'}]),[{key:'businessRules',question:'Which rule applies?',suggestions:[]}]);
  assert.throws(()=>g.parse('{"questions":[{"key":"unknown","question":"Which rule?"}]}'),/unknown discovery key/);
  assert.throws(()=>g.parse('{"questions":[{"key":"scope","question":"Who?"},{"key":"data","question":"Who?"}]}'),/conflicting categories/);
  assert.throws(()=>g.parse('{"questions":null}'),/expected a questions array/);
@@ -53,11 +53,33 @@ test('Model response normalization accepts exact discovery labels and common JSO
 test('Invalid AI JSON is repaired with bounded retry and model rotation',async()=>{
  const calls=[];
  const result=await g.generateQuestions({doc:'Example source',answers:{},ai:async(p,n,o)=>{calls.push({p,o});return calls.length===1?'{"questions":[{"key":"bad","question":"Who?"}]}':'{"questions":[{"key":"scope","question":"Who?"}]}';}});
- assert.deepEqual(result,[{key:'scope',question:'Who?'}]);assert.equal(calls.length,2);
+ assert.deepEqual(result,[{key:'scope',question:'Who?',suggestions:[]}]);assert.equal(calls.length,2);
  assert.equal(calls[1].o.modelOffset,1);assert.match(calls[1].p,/Previous response failed validation/);
 });
 test('Repeated malformed Grill response never creates an empty successful review',async()=>{
  let calls=0;
  await assert.rejects(g.generateQuestions({doc:'Source',answers:{},ai:async()=>{calls++;return '{}';}}),/after 3 attempts/);
  assert.equal(calls,3);
+});
+
+test('Grill separates BA decisions from technical controls and limits interactive rounds',async()=>{
+ const questions=[...Array.from({length:7},(_,i)=>({key:'scope',question:'Which business user group '+i+'?',roleId:'business-analyst'})),{key:'constraints',question:'What are the response time, recovery point and recovery time targets?',roleId:'business-analyst'},{key:'constraints',question:'Which audit retention control is required?',roleId:'security-engineer'}];
+ const result=await g.generateRound({doc:'Source',answers:{},ai:async()=>({questions})});
+ assert.equal(result.questions.length,5);
+ assert.equal(result.deferred.length,4);
+ assert.ok(result.deferred.some(q=>q.roleId==='solution-architect'));
+ assert.ok(result.deferred.some(q=>q.roleId==='security-engineer'));
+ const final=await g.generateRound({doc:'Source',answers:{},final:true,ai:async()=>({questions})});
+ assert.equal(final.questions.length,0);assert.equal(final.deferred.length,9);
+});
+test('Done needs explicit impact confirmation and preserves unanswered questions without marking them answered',()=>{
+ let s=change(blank('demo',actor),actor,'upload',{source:{checksum,name:'sample.pdf',attachment:'source-'+checksum+'.pdf'}});
+ const questions=[{key:'scope',question:'Which users?'},{key:'businessRules',question:'Who approves exceptions?'}];
+ const deferred=[{key:'constraints',question:'What is the backup schedule?',roleId:'operations-support'}];
+ s=change(s,actor,'grill-questions',{sourceChecksum:checksum,questions,deferred});
+ assert.throws(()=>change(s,actor,'grill-done',{sourceChecksum:checksum,answers:['Staff only','']}),/Confirm the impact/);
+ s=change(s,actor,'grill-done',{sourceChecksum:checksum,answers:['Staff only',''],acknowledged:true,deferred:[]});
+ assert.equal(g.pending(s),false);assert.equal(s.grill.stoppedEarly,true);assert.equal(s.grill.answers[1],'');
+ const open=g.deferredFor(s.grill);assert.equal(open.length,2);assert.ok(open.some(q=>q.roleId==='business-analyst'));assert.ok(open.some(q=>q.roleId==='operations-support'));
+ const merged=g.merge({},s.grill);assert.match(merged.scope,/Staff only/);assert.match(merged.questions,/not approved decisions/);assert.match(merged.questions,/Who approves exceptions/);assert.equal(merged.businessRules,undefined);
 });
