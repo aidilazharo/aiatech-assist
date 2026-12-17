@@ -13144,7 +13144,7 @@ function atgvIndependentBRRender(message){
     if(w.grillError){const note=el('p',w.grillError,panel,'muted');note.setAttribute('role','alert');}
     action('grill-generate',panel,true,w.grillError?'Retry Grill Questions':undefined);
    }else{
-    el('p',done?'Saved clarification evidence.':total?'Answer each question. Enter Not yet decided for unresolved business decisions.':'AI identified no material clarification questions. Confirm to continue.',panel,'muted');
+    el('p',done?'Saved clarification evidence.':total?'Answer business questions only. Select Done to stop the interview and hand off remaining questions to Jira.':'AI identified no material clarification questions. Confirm to continue.',panel,'muted');
     const fields=[];
     const categories=new Map((w.questions||[]).map(q=>[q.key,q.label]));
     const count=el('p',answered+' of '+total+' questions answered',panel,'muted');count.setAttribute('aria-live','polite');
@@ -13157,10 +13157,13 @@ function atgvIndependentBRRender(message){
     }
     if(!done&&w.writable){
      const toolbar=el('div',undefined,panel,'atgv-independent-toolbar');
-     const save=get('grill-save'),finish=get('grill-complete');
+     const save=get('grill-save'),finish=get('grill-complete'),stop=get('grill-done');
      if(save){const b=el('button','Save answers',toolbar,'secondary');b.type='button';b.addEventListener('click',()=>sendAnswer({index:save.index,answers:fields.map(x=>x.value)}));atgvIndependentBRPause=()=>sendAnswer({index:save.index,answers:fields.map(x=>x.value),pause:true});const pause=el('button','Save & Pause',toolbar,'secondary');pause.type='button';pause.addEventListener('click',()=>{atgvIndependentBRPause?.();navigate('ba-overview');});}
-     if(finish){const b=el('button','Complete Grill & Continue',toolbar);b.type='button';const sync=()=>{const n=fields.filter(x=>x.value.trim()).length;count.textContent=n+' of '+total+' questions answered';b.disabled=n!==total;};fields.forEach(x=>x.addEventListener('input',sync));sync();b.addEventListener('click',()=>sendAnswer({index:finish.index,answers:fields.map(x=>x.value)}));}
+     if(finish){const b=el('button','Process Answers & Continue',toolbar);b.type='button';const sync=()=>{const n=fields.filter(x=>x.value.trim()).length;count.textContent=n+' of '+total+' questions answered';b.disabled=n!==total;};fields.forEach(x=>x.addEventListener('input',sync));sync();b.addEventListener('click',()=>sendAnswer({index:finish.index,answers:fields.map(x=>x.value)}));}
+     if(stop){const b=el('button','Done',toolbar,'secondary');b.type='button';b.title='Stop answering questions and review the Jira handoff impact';b.addEventListener('click',()=>sendAnswer({index:stop.index,answers:fields.map(x=>x.value)}));}
     }
+    if(record.deferred?.length)el('p',record.deferred.length+' question(s) reserved for role-specific Jira follow-up.',panel,'muted');
+    if(record.stoppedEarly)el('p','BA interview ended early. Unresolved questions remain open for Jira handoff.',panel,'muted');
    }
   }else{const panel=section('Grill Questions and Decisions','','not-started',0);el('p','No Grill questions recorded for this BR.',panel,'muted');}
   const questions=Array.isArray(w.questions)?w.questions:entries.filter(i=>i.group==='question');

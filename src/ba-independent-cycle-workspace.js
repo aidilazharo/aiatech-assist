@@ -505,7 +505,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    }
    if(writable&&s.requirements.length&&!s.automaticGeneralization){row=await store.save(row.pageId,row.revision,'enable-automatic-generalization',{},actor);continue;}
    const grillPending=grill.pending(s);
-   if(writable&&grillPending&&s.grill?.questions.length>5){
+   if(writable&&grillPending&&grill.needsScope(s.grill)){
     row=await store.save(row.pageId,row.revision,'grill-limit-round',{sourceChecksum:s.source.checksum},actor);
     continue;
    }
@@ -528,7 +528,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      items.unshift({label:'Update Source Document',action:'replace-source'});
      if(grillPending){
       if(!s.grill)items.unshift({label:'Generate Grill Questions',action:'grill-generate'});
-      else items.unshift({label:'Save Grill Answers',action:'grill-save'},{label:'Complete Grill Review',action:'grill-complete'});
+      else items.unshift({label:'Save Grill Answers',action:'grill-save'},{label:'Complete Grill Review',action:'grill-complete'},{label:'Done',action:'grill-done'});
      }else{
      items.unshift({label:'Resume BR',action:'resume-preparation'});
      if(!s.review&&!s.requirements.length)items.unshift({label:'Save Discovery',action:'discovery-save'},{label:'Continue to AI Review',action:'discovery-continue'});
@@ -616,10 +616,10 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
        row=await busy('Generating Grill questions',async({signal,verify,progress})=>{
         const {doc}=await extractedSource(row,verify);verify();
         const assessment=await require('./ba-grilling-rubric').assessSource({source:{id:s.source.checksum,label:s.source.name,type:'Document',text:doc.text},ai,signal,verify});
-        const questions=await grill.generateQuestions({ai,doc:doc.text,answers:s.answers,assessment,signal,verify,
+        const round=await grill.generateRound({ai,doc:doc.text,answers:s.answers,assessment,signal,verify,
          onAttempt:n=>progress.report({message:n===1?'Identifying source-specific decisions and gaps':'Correcting Grill question format ('+n+'/3)'})});
         await guard({force:true});verify();
-        return store.save(row.pageId,row.revision,'grill-questions',{sourceChecksum:s.source.checksum,questions,assessment},actor);
+        return store.save(row.pageId,row.revision,'grill-questions',{sourceChecksum:s.source.checksum,...round,assessment},actor);
        },0);
       }catch(error){
        grillErrors.set(attemptKey,'Grill generation did not complete. The uploaded source is saved. Select Retry Grill Questions.');
@@ -628,17 +628,32 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       break;
      }
      case 'grill-save':
+     case 'grill-done':
      case 'grill-complete':{
       if(!writable||!grillPending||!s.grill)throw Error('Grill review is not editable.');
-      if(choice.action==='grill-complete'){
+      if(choice.action==='grill-done'){
+       const answers=grill.answersFor(s.grill.questions,choice.answers,false);
+       row=await store.save(row.pageId,row.revision,'grill-save',{sourceChecksum:s.source.checksum,answers},actor);
+       const outstanding=answers.filter(grill.isUnanswered).length,technical=(s.grill.deferred||[]).length;
+       const confirmed=await vscode.window.showWarningMessage('Finish BA questions now? '+outstanding+' unanswered question(s) in this round and '+technical+' already deferred question(s) will be handed off to Jira. A final non-interactive check will capture remaining gaps. Unresolved rules may affect estimates, acceptance, security and delivery; affected execution must stay blocked until the responsible role resolves them. Jira publication still requires your manual approval.',{modal:true},'Done & Continue');
+       if(confirmed!=='Done & Continue')break;
+       row=await busy('Preparing unanswered question handoff',async({signal,verify,progress})=>{
+        const history=[...(s.grill.history||[]),...s.grill.questions.map((question,i)=>({question,answer:answers[i]}))];
+        let deferred=[];
+        try{const {doc}=await extractedSource(row,verify);verify();const result=await grill.generateRound({ai,doc:doc.text,answers:{discovery:s.answers,priorGrill:history,deferred:s.grill.deferred||[]},assessment:s.grill.assessment,signal,verify,final:true,onAttempt:n=>progress.report({message:'Identifying remaining Jira questions ('+n+'/3)'})});deferred=result.deferred;}
+        catch(error){signal?.throwIfAborted();verify();deferred=[{key:'questions',roleId:'project-manager',question:'Complete the remaining source gap assessment and route outstanding business and technical decisions; automatic final assessment was unavailable.'}];}
+        await guard({force:true});verify();
+        return store.save(row.pageId,row.revision,'grill-done',{sourceChecksum:s.source.checksum,answers,deferred,acknowledged:true},actor);
+       },0);
+      }else if(choice.action==='grill-complete'){
        const answers=grill.answersFor(s.grill.questions,choice.answers,true);
        row=await store.save(row.pageId,row.revision,'grill-save',{sourceChecksum:s.source.checksum,answers},actor);
        row=await busy('Assessing remaining Grill information',async({signal,verify,progress})=>{
         const {doc}=await extractedSource(row,verify);verify();
         const history=[...(s.grill.history||[]),...s.grill.questions.map((question,i)=>({question,answer:answers[i]}))];
-        const questions=await grill.generateQuestions({ai,doc:doc.text,answers:{discovery:s.answers,priorGrill:history},assessment:s.grill.assessment,signal,verify,onAttempt:n=>progress.report({message:'Checking remaining information ('+n+'/3)'})});
+        const round=await grill.generateRound({ai,doc:doc.text,answers:{discovery:s.answers,priorGrill:history,deferred:s.grill.deferred||[]},assessment:s.grill.assessment,signal,verify,onAttempt:n=>progress.report({message:'Checking remaining information ('+n+'/3)'})});
         await guard({force:true});verify();
-        return store.save(row.pageId,row.revision,questions.length?'grill-next':'grill-complete',{sourceChecksum:s.source.checksum,answers,questions},actor);
+        return store.save(row.pageId,row.revision,round.questions.length?'grill-next':'grill-complete',{sourceChecksum:s.source.checksum,answers,...round},actor);
        },0);
       }else{
       row=await store.save(row.pageId,row.revision,choice.action,{sourceChecksum:s.source.checksum,answers:choice.answers},actor);
@@ -994,12 +1009,12 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
    const {index,answers,manualPublish}=msg.value,action=data.items[index]?.action;
    if(Number.isInteger(index)&&action==='jira-publish'&&manualPublish===true&&data.workflow?.canPublish===true)return finish({index,manualPublish:true});
    if(Number.isInteger(index)&&['discovery-save','discovery-continue'].includes(action)&&data.workflow?.writable&&data.workflow.source&&!data.workflow.grillPending&&!data.workflow.review&&!data.workflow.requirementCount&&discovery.validAnswerSubmission(answers))return finish({index,answers,pause:action==='discovery-save'&&msg.value.pause===true});
-   if(!Number.isInteger(index)||!['grill-save','grill-complete'].includes(action)||!data.workflow?.writable||!data.workflow?.grillPending||!data.workflow.grill)return;
+   if(!Number.isInteger(index)||!['grill-save','grill-complete','grill-done'].includes(action)||!data.workflow?.writable||!data.workflow?.grillPending||!data.workflow.grill)return;
    try{grill.answersFor(data.workflow.grill.questions,answers,action==='grill-complete');}catch{return;}
    return finish({index,answers,pause:msg.value.pause===true&&action==='grill-save'});
   }
   if((mode==='pick'||mode==='transfer')&&(!Number.isInteger(msg.value)||msg.value<0||msg.value>=data.items.length))return;
-  if(mode==='pick'&&Number.isInteger(msg.value)&&['grill-save','grill-complete','jira-publish','discovery-save','discovery-continue'].includes(data.items[msg.value]?.action))return;
+  if(mode==='pick'&&Number.isInteger(msg.value)&&['grill-save','grill-complete','grill-done','jira-publish','discovery-save','discovery-continue'].includes(data.items[msg.value]?.action))return;
   if(mode==='input'&&(typeof msg.value!=='string'||msg.value.length>data.maxLength))return;
   if((mode==='confirm'||mode==='view')&&msg.value!==true)return;
   finish(msg.value);

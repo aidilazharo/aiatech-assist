@@ -269,28 +269,31 @@ function change(s,actor,action,payload={}){
   case 'grill-questions':{
    if(!grill.pending(next)||next.grill||payload.sourceChecksum!==next.source.checksum)throw Error('Grill questions are stale or already saved.');
    const questions=grill.normalizeQuestions(payload.questions);
-   next.grill={sourceChecksum:next.source.checksum,questions,answers:questions.map(()=>''),completed:false,...(payload.assessment?{assessment:payload.assessment}:{})};break;
+   next.grill={sourceChecksum:next.source.checksum,questions,answers:questions.map(()=>''),completed:false,...(payload.deferred!==undefined?{deferred:grill.uniqueQuestions(payload.deferred)}:{}),...(payload.assessment?{assessment:payload.assessment}:{})};break;
   }
   case 'grill-limit-round':{
    if(!grill.pending(next)||!next.grill||payload.sourceChecksum!==next.source.checksum)throw Error('Grill review changed.');
    const prior=next.grill;
    const pairs=prior.questions.map((question,i)=>({question,answer:prior.answers[i]}));
-   const answered=pairs.filter(x=>x.answer.trim()),pending=pairs.filter(x=>!x.answer.trim());
-   const active=pending.slice(0,5);
-   next.grill={...prior,history:[...(prior.history||[]),...answered],questions:active.map(x=>x.question),answers:active.map(x=>x.answer),completed:false};break;
+   const answered=pairs.filter(x=>!grill.isUnanswered(x.answer)),pending=pairs.filter(x=>grill.isUnanswered(x.answer));
+   const {questions,deferred}=grill.splitRound(pending.map(x=>x.question));
+   next.grill={...prior,history:[...(prior.history||[]),...answered],questions,answers:questions.map(()=>''),deferred:grill.uniqueQuestions([...(prior.deferred||[]),...deferred]),completed:false};break;
   }
   case 'grill-next':{
    if(!grill.pending(next)||!next.grill||payload.sourceChecksum!==next.source.checksum)throw Error('Grill review changed.');
    const answers=grill.answersFor(next.grill.questions,payload.answers,true),questions=grill.normalizeQuestions(payload.questions);
    if(!questions.length||questions.length>5)throw Error('Invalid next Grill round.');
    const history=[...(next.grill.history||[]),...next.grill.questions.map((question,i)=>({question,answer:answers[i]}))];
-   next.grill={...next.grill,history,questions,answers:questions.map(()=>''),completed:false};break;
+   next.grill={...next.grill,history,questions,answers:questions.map(()=>''),...(payload.deferred!==undefined?{deferred:grill.uniqueQuestions([...(next.grill.deferred||[]),...payload.deferred])}:{}),completed:false};break;
   }
   case 'grill-save':
+  case 'grill-done':
   case 'grill-complete':{
    if(!grill.pending(next)||!next.grill||payload.sourceChecksum!==next.source.checksum)throw Error('Grill review changed. Reopen the BR.');
-   const completed=action==='grill-complete';
-   next.grill={...next.grill,answers:grill.answersFor(next.grill.questions,payload.answers,completed),completed};
+   const stoppedEarly=action==='grill-done',completed=action==='grill-complete'||stoppedEarly;
+   if(stoppedEarly&&payload.acknowledged!==true)throw Error('Confirm the impact of ending Grill early.');
+   next.grill={...next.grill,answers:grill.answersFor(next.grill.questions,payload.answers,completed&&!stoppedEarly),completed,...(stoppedEarly?{stoppedEarly:true}:{}),...(payload.deferred!==undefined?{deferred:grill.uniqueQuestions([...(next.grill.deferred||[]),...payload.deferred])}:{})};
+   if(completed&&(next.grill.deferred!==undefined||stoppedEarly))next.grill.deferred=grill.deferredFor(next.grill);
    if(completed&&assess(next.answers).canReview){next.answers=answersOf(grill.merge(next.answers,next.grill));delete next.decisionDraft;delete next.mappingCheckpoint;invalidate(next);}
    break;
   }
@@ -514,7 +517,7 @@ class CycleStore{
   await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
   const saved=await this.read(pageId);
   if(['archive-overview','archive-published-deleted'].includes(action)&&(saved.revision<=current.revision||saved.state.id!==current.state.id||saved.state.archivedBy!==actor||!saved.state.archivedAt))throw Error('Draft removal could not be verified. Refresh Business Requirements.');
-  if(['grill-questions','grill-save','grill-limit-round','grill-next','grill-complete','transfer','begin-transfer-acceptance','accept','reject','cancel'].includes(action)&&(saved.revision!==current.revision+1||JSON.stringify(saved.state)!==JSON.stringify(next)))throw Error('Ownership change could not be verified. Reopen the BR before retrying.');
+  if(['grill-questions','grill-save','grill-limit-round','grill-next','grill-complete','grill-done','transfer','begin-transfer-acceptance','accept','reject','cancel'].includes(action)&&(saved.revision!==current.revision+1||JSON.stringify(saved.state)!==JSON.stringify(next)))throw Error('Ownership change could not be verified. Reopen the BR before retrying.');
   if(action==='record-jira-preflight'&&(saved.revision<=current.revision||saved.state.publicationIntent?.fingerprint!==next.publicationIntent.fingerprint))throw Error('Saved Jira preparation could not be verified. Reopen the BR before retrying.');
   return saved;
  }
