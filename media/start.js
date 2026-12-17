@@ -13463,14 +13463,14 @@ function atgvGrillChoices(row,input,q){
  const options=Array.isArray(q.suggestions)?q.suggestions.slice(0,3):[];
  if(!options.length)return;
  const saved=input.value;
- const group=document.createElement('fieldset');group.style.border='0';group.style.padding='0';group.style.margin='8px 0';
+ const group=document.createElement('fieldset');group.style.border='0';group.style.padding='0';group.style.margin='3px 0';
  const legend=document.createElement('legend');legend.textContent='Suggested answers';group.appendChild(legend);
  row.insertBefore(group,input);
  let selected='',extra=saved;
  for(const option of options){if(saved===option||saved.startsWith(option+'\nAdditional information: ')){selected=option;extra=saved===option?'':saved.slice(option.length+'\nAdditional information: '.length);break;}}
- const detail=document.createElement('textarea');detail.rows=3;detail.style.width='100%';detail.maxLength=9000;detail.placeholder='Additional information or custom answer';detail.setAttribute('aria-label','Additional information or custom answer');detail.value=extra;
+ const detail=document.createElement('textarea');detail.rows=2;detail.style.minHeight='0';detail.style.padding='4px 6px';detail.style.boxSizing='border-box';detail.style.width='100%';detail.maxLength=9000;detail.placeholder='Additional information or custom answer';detail.setAttribute('aria-label','Additional information or custom answer');detail.value=extra;
  input.hidden=true;input.style.display='none';row.appendChild(detail);
  const sync=()=>{input.value=selected?(selected+(detail.value.trim()?'\nAdditional information: '+detail.value.trim():'')):detail.value;input.dispatchEvent(new Event('input',{bubbles:true}));};
- for(const option of [...options,'']){const label=document.createElement('label');label.style.display='flex';label.style.gap='8px';label.style.margin='6px 0';const radio=document.createElement('input');radio.type='radio';radio.name=input.id+'-suggestion';radio.checked=selected===option;radio.addEventListener('change',()=>{selected=option;sync();});label.appendChild(radio);label.appendChild(document.createTextNode(option||'Custom answer'));group.appendChild(label);}
+ for(const option of [...options,'']){const label=document.createElement('label');label.style.display='flex';label.style.gap='5px';label.style.alignItems='center';label.style.fontSize='12px';label.style.lineHeight='1.3';label.style.margin='2px 0';const radio=document.createElement('input');radio.type='radio';radio.style.width='14px';radio.style.height='14px';radio.style.margin='0';radio.style.flex='0 0 14px';radio.name=input.id+'-suggestion';radio.checked=selected===option;radio.addEventListener('change',()=>{selected=option;sync();});label.appendChild(radio);label.appendChild(document.createTextNode(option||'Custom answer'));group.appendChild(label);}
  detail.addEventListener('input',sync);
 }
