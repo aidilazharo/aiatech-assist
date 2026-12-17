@@ -38199,6 +38199,27 @@
           "feat(ba): select Grill suggestions and capture additional information"
         ]
       }
+    },
+    {
+      "source_sha": "6f619a9b7e1017e54b0cabb60b5b8181819aa8e8",
+      "tags": [
+        "v0.1.78-package-build.21"
+      ],
+      "status": "published",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.78-package-build.21",
+          "draft": false,
+          "prerelease": false,
+          "published_at": "2026-12-17T02:51:05Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.78-package-build.21"
+        }
+      ],
+      "commit_count": 0,
+      "commits": [],
+      "changes": [],
+      "changes_by_category": {}
     }
   ],
   "unreleased": {
