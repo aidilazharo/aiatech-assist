@@ -6,6 +6,7 @@ const cycleRecords=require('./ba-independent-cycle-store');
 const {recoverJsonPage}=require('./confluence-json-migration');
 const discovery=require('./ba-discovery');
 const grill=require('./ba-independent-grill');
+const detailedGrillImpact=require('./ba-grill-impact');
 const decisionResolution=require('./ba-discovery-decision-resolution');
 const brQueue=require('./ba-br-queue');
 const brText=require('./ba-br-md-pipeline');
@@ -466,7 +467,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   ui.setActivePage(row.pageId);
   if(personal&&!row.state.archivedAt){await remember(row.pageId);lastPage=row.pageId;}
   if(autoUpload&&personal&&!row.state.transfer&&!row.state.archivedAt&&!row.state.source)row=await upload(row);
-  let publicationPhase='Approved and Publish';
+  let publicationPhase='Approved and Publish',grillFinishPreview=null;
   const logPublication=(status,detail)=>logBA('ba-publication',publicationPhase,status,detail);
   const grillErrors=new Map(),autoGrillAttempts=new Set(),autoReviewAttempts=new Set(),autoGenerateAttempts=new Set(),autoDecisionAttempts=new Set(),autoMapAttempts=new Set(),autoPreviewAttempts=new Set(),autoConfirmAttempts=new Set(),publicationErrors=new Map(),decisionFeedback=new Map();
   while(!ui.closed&&!ui.stopRequested){
@@ -522,7 +523,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      items.unshift({label:'Update Source Document',action:'replace-source'});
      if(grillPending){
       if(!s.grill)items.unshift({label:'Generate Grill Questions',action:'grill-generate'});
-      else items.unshift({label:'Save Grill Answers',action:'grill-save'},{label:'Continue Grilling',action:'grill-complete'},{label:'Finish Grilling',action:'grill-done'});
+      else items.unshift({label:'Save Grill Answers',action:'grill-save'},{label:'Continue Grilling',action:'grill-complete'},{label:'Finish Grilling',action:'grill-impact'},...(grillFinishPreview?.revision===row.revision&&grillFinishPreview?.sourceChecksum===s.source.checksum?[{label:'Confirm Grilling',action:'grill-done'}]:[]));
      }else{
      items.unshift({label:'Resume BR',action:'resume-preparation'});
      if(!discovery.assess(s.answers).canReview)items.unshift({label:'Retry source preparation',action:'map'});
@@ -545,7 +546,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const questionEvidence=discovery.QUESTIONS.map(([key,label])=>({key,label,answer:own||s.transfer?.to===actor?s.answers[key]||'':''}));
    const stage=publicationComplete?4:!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;
    const ownerName=await ownerDisplayName(s.ownerId);
-   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:revisionPending&&s.requirements.length?'Revision — reconciliation required':status(s),revisionPending,writable,sourceWritable,mine:own,transferPending:!!s.transfer,transferAccepted:!!s.transfer?.acceptedAt,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,grillPending,grillError:own?grillErrors.get(row.pageId+':'+row.revision)||'':'',grill:own||s.transfer?.to===actor?s.grill||null:null,autoGrill:writable&&grillPending&&!s.grill&&!autoGrillAttempts.has(row.pageId+':'+row.revision),questions:questionEvidence,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan&&!s.transfer?jiraPreview.markdown(s,jiraPreview.prepare(publicationComplete?{...s,ownerId:s.publicationJournal.actor,transfer:null}:s,{validateArchived:!!s.archivedAt})):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(revisionPending?'Linked source revision: compare and reconcile existing Jira identities; duplicate publication is blocked.':publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',canPublish,completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
+   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:revisionPending&&s.requirements.length?'Revision — reconciliation required':status(s),revisionPending,writable,sourceWritable,mine:own,transferPending:!!s.transfer,transferAccepted:!!s.transfer?.acceptedAt,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,grillPending,grillError:own?grillErrors.get(row.pageId+':'+row.revision)||'':'',grillFinishPreview:writable&&grillPending&&grillFinishPreview?.revision===row.revision&&grillFinishPreview?.sourceChecksum===s.source.checksum?grillFinishPreview:null,grill:own||s.transfer?.to===actor?s.grill||null:null,autoGrill:writable&&grillPending&&!s.grill&&!autoGrillAttempts.has(row.pageId+':'+row.revision),questions:questionEvidence,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan&&!s.transfer?jiraPreview.markdown(s,jiraPreview.prepare(publicationComplete?{...s,ownerId:s.publicationJournal.actor,transfer:null}:s,{validateArchived:!!s.archivedAt})):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(revisionPending?'Linked source revision: compare and reconcile existing Jira identities; duplicate publication is blocked.':publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',canPublish,completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
    if(ui.stopRequested)return;
@@ -621,21 +622,40 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       break;
      }
      case 'grill-save':
+     case 'grill-impact':
      case 'grill-done':
      case 'grill-complete':{
       if(!writable||!grillPending||!s.grill)throw Error('Grill review is not editable.');
-      if(choice.action==='grill-done'){
+      if(choice.action==='grill-impact'){
+       grillFinishPreview=null;
        const answers=grill.answersFor(s.grill.questions,choice.answers,false);
        row=await store.save(row.pageId,row.revision,'grill-save',{sourceChecksum:s.source.checksum,answers},actor);
-       const assessmentResult=await busy('Assessing Grill completion impact',async({signal,verify,progress})=>{
-        const history=[...(s.grill.history||[]),...s.grill.questions.map((question,i)=>({question,answer:answers[i]}))];
-        try{const {doc}=await extractedSource(row,verify);verify();const result=await grill.generateRound({ai,doc:doc.text,answers:{discovery:s.answers,priorGrill:history,deferred:s.grill.deferred||[]},assessment:s.grill.assessment,signal,verify,final:true,onAttempt:n=>progress.report({message:'Identifying remaining Jira questions ('+n+'/3)'})});return {deferred:result.deferred,failed:false};}
-        catch(error){signal?.throwIfAborted();verify();return {failed:true,deferred:[{key:'questions',roleId:'project-manager',question:'Complete the remaining source gap assessment and route outstanding business and technical decisions; automatic final assessment was unavailable.'}]};}
-       },'grill');
-       const impact=grill.handoffImpact(s.grill,answers,assessmentResult.deferred,assessmentResult.failed);
-       if(choice.acknowledged!==true&&!await confirm('Finish BA questions?', 'Confirm Grilling',{grillImpact:impact}))break;
+       const reviewRevision=row.revision,key=row.pageId+':'+reviewRevision;
+       grillErrors.delete(key);
+       try{
+        grillFinishPreview=await busy('Assessing detailed Grill question impacts',async({signal,verify,progress})=>{
+         const {doc}=await extractedSource(row,verify);verify();
+         const history=[...(s.grill.history||[]),...s.grill.questions.map((question,i)=>({question,answer:answers[i]}))];
+         let additional=[],assessmentFailed=false;
+         try{const result=await grill.generateRound({ai,doc:doc.text,answers:{discovery:s.answers,priorGrill:history,deferred:s.grill.deferred||[]},assessment:s.grill.assessment,signal,verify,final:true,onAttempt:n=>progress.report({message:'Identifying remaining Jira questions ('+n+'/3)'})});additional=result.deferred;}
+         catch(error){signal?.throwIfAborted();verify();assessmentFailed=true;additional=[{key:'questions',roleId:'project-manager',question:'Complete the remaining source gap assessment and route outstanding business and technical decisions; automatic final assessment was unavailable.'}];}
+         const open=grill.deferredFor({...s.grill,completed:true,answers,deferred:grill.uniqueQuestions([...(s.grill.deferred||[]),...additional])}).map(q=>({...q,roleId:grill.questionRole(q)}));
+         const impacts=await detailedGrillImpact.assess({questions:open,sources:[{id:s.source.checksum,reference:s.source.name,text:doc.text}],answers:{discovery:s.answers,priorGrill:history},ai,signal,verify,onProgress:report=>progress.report(report)});
+         const byId=new Map(impacts.map(i=>[i.id,i]));
+         const deferred=open.map(q=>{const i=byId.get(detailedGrillImpact.idFor(q));return {...q,projectImpact:i.projectImpact,developmentImpact:i.developmentImpact};});
+         await guard({force:true});verify();
+         return {revision:reviewRevision,sourceChecksum:s.source.checksum,answers,impacts,deferred,assessmentFailed};
+        },'grill');
+       }catch(error){
+        grillErrors.set(key,'Detailed impacts could not be assessed. Your answers are saved. Retry Finish Grilling or continue answering.');
+        await logBA('ba-grill','detailed-impact','failed',String(error.message||error).slice(0,300));
+       }
+      }else if(choice.action==='grill-done'){
+       const answers=grill.answersFor(s.grill.questions,choice.answers,false);
+       if(choice.acknowledged!==true||!grillFinishPreview||grillFinishPreview.revision!==row.revision||grillFinishPreview.sourceChecksum!==s.source.checksum||JSON.stringify(answers)!==JSON.stringify(grillFinishPreview.answers))throw Error('Review the current detailed impacts before confirming Grilling.');
        await guard({force:true});
-       row=await store.save(row.pageId,row.revision,'grill-done',{sourceChecksum:s.source.checksum,answers,deferred:assessmentResult.deferred,acknowledged:true},actor);
+       row=await store.save(row.pageId,row.revision,'grill-done',{sourceChecksum:s.source.checksum,answers,deferred:grillFinishPreview.deferred,acknowledged:true},actor);
+       grillFinishPreview=null;
       }else if(choice.action==='grill-complete'){
        const answers=grill.answersFor(s.grill.questions,choice.answers,true);
        row=await store.save(row.pageId,row.revision,'grill-save',{sourceChecksum:s.source.checksum,answers},actor);
@@ -979,8 +999,8 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
    }
    else if(step.kind==='questions'){const paused=value?.action==='pause',answers=paused?value.answers:value;if(!Array.isArray(answers)||answers.length!==step.questions.length||answers.some(x=>typeof x!=='string'||(!paused&&!x.trim())||x.length>12000))return;}
    else if(step.kind==='governed-questions'){
-    if(!value||!['continue','finish','pause'].includes(value.action)||!Array.isArray(value.answers)||value.answers.length!==step.questions.length||value.answers.some(x=>typeof x!=='string'||x.length>12000))return;
-    if(value.action==='finish'&&value.acknowledged!==true||value.action==='continue'&&step.grillExhausted===true)return;
+    if(!value||!['continue','finish-preview','finish','pause'].includes(value.action)||!Array.isArray(value.answers)||value.answers.length!==step.questions.length||value.answers.some(x=>typeof x!=='string'||x.length>12000))return;
+    if(value.action==='finish'&&(value.acknowledged!==true||!step.finishPreview||JSON.stringify(value.answers)!==JSON.stringify(step.finishPreview.answers))||value.action==='continue'&&step.grillExhausted===true)return;
    }
    else if(step.kind==='governed-readiness'){
     if(!value||!['continue','finish','pause'].includes(value.action)||!Array.isArray(value.confirmed)||!Array.isArray(value.checks))return;
@@ -1000,13 +1020,13 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
    const {index,answers,manualPublish}=msg.value,action=data.items[index]?.action;
    if(Number.isInteger(index)&&action==='jira-publish'&&manualPublish===true&&data.workflow?.canPublish===true)return finish({index,manualPublish:true});
    if(Number.isInteger(index)&&['discovery-save','discovery-continue'].includes(action)&&data.workflow?.writable&&data.workflow.source&&!data.workflow.grillPending&&!data.workflow.review&&!data.workflow.requirementCount&&discovery.validAnswerSubmission(answers))return finish({index,answers,pause:action==='discovery-save'&&msg.value.pause===true});
-   if(!Number.isInteger(index)||!['grill-save','grill-complete','grill-done'].includes(action)||!data.workflow?.writable||!data.workflow?.grillPending||!data.workflow.grill)return;
-   if(action==='grill-done'&&msg.value.acknowledged!==true)return;
-   try{grill.answersFor(data.workflow.grill.questions,answers,action==='grill-complete');}catch{return;}
+   if(!Number.isInteger(index)||!['grill-save','grill-complete','grill-impact','grill-done'].includes(action)||!data.workflow?.writable||!data.workflow?.grillPending||!data.workflow.grill)return;
+   if(action==='grill-done'&&(msg.value.acknowledged!==true||!data.workflow.grillFinishPreview))return;
+   try{const normalized=grill.answersFor(data.workflow.grill.questions,answers,action==='grill-complete');if(action==='grill-done'&&JSON.stringify(normalized)!==JSON.stringify(data.workflow.grillFinishPreview.answers))return;}catch{return;}
    return finish({index,answers,acknowledged:msg.value.acknowledged===true,pause:msg.value.pause===true&&action==='grill-save'});
   }
   if((mode==='pick'||mode==='transfer')&&(!Number.isInteger(msg.value)||msg.value<0||msg.value>=data.items.length))return;
-  if(mode==='pick'&&Number.isInteger(msg.value)&&['grill-save','grill-complete','grill-done','jira-publish','discovery-save','discovery-continue'].includes(data.items[msg.value]?.action))return;
+  if(mode==='pick'&&Number.isInteger(msg.value)&&['grill-save','grill-complete','grill-impact','grill-done','jira-publish','discovery-save','discovery-continue'].includes(data.items[msg.value]?.action))return;
   if(mode==='input'&&(typeof msg.value!=='string'||msg.value.length>data.maxLength))return;
   if((mode==='confirm'||mode==='view')&&msg.value!==true)return;
   finish(msg.value);

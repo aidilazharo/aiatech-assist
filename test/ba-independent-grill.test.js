@@ -90,3 +90,12 @@ test('handoff impact reports distinct open questions by role and identifies fina
  assert.equal(report.answered,2);assert.equal(report.currentUnanswered,1);assert.equal(report.total,3);assert.equal(report.newlyIdentified,1);assert.equal(report.groups.length,3);assert.equal(report.assessmentFailed,false);
  assert.equal(g.handoffImpact(record,['Staff',''],[],true).assessmentFailed,true);
 });
+test('confirmed current detailed impact replaces the generic impact for the deferred Jira question',()=>{
+ let s=change(blank('demo',actor),actor,'upload',{source:{checksum,name:'sample.pdf',attachment:'source-'+checksum+'.pdf'}});
+ const deferred={key:'constraints',question:'What is the backup schedule?',roleId:'operations-support',projectImpact:'Generic schedule risk',developmentImpact:'Generic rework risk'};
+ s=change(s,actor,'grill-questions',{sourceChecksum:checksum,questions:[],deferred:[deferred]});
+ const detailed={...deferred,projectImpact:'Scope and dependencies: backup-policy approval prevents operations readiness sign-off.',developmentImpact:'Implementation and design: backup job configuration and recovery verification await the confirmed schedule.'};
+ s=change(s,actor,'grill-done',{sourceChecksum:checksum,answers:[],deferred:[detailed],acknowledged:true});
+ assert.equal(g.deferredFor(s.grill)[0].projectImpact,detailed.projectImpact);
+ assert.equal(g.deferredFor(s.grill)[0].developmentImpact,detailed.developmentImpact);
+});

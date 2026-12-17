@@ -3,6 +3,7 @@
 // Only explicitly approved attachment publication writes Jira; no child issue mutation.
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
 const core=require('./ba-new-requirement'),rubric=require('./ba-grilling-rubric'),governed=require('./ba-grilling-decisions'),structure=require('./ba-grilling-structure'),importer=require('./discovery-import');
+const grillImpact=require('./ba-grill-impact'),{isUnanswered}=require('./ba-independent-grill');
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const MAX=12*1024*1024;
 const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -192,10 +193,13 @@ async function run({record,store,ui,jira,ai,selectFiles,check=()=>{}}){
  }
  if(d.stage==='answers'&&d.reviewVersion){
   const selected=core.selectedSources(sourceType,d.items,d.selectedIds);
+  let finishPreview=null,impactError='';
   while(d.stage==='answers'){
-   const answer=await ask({kind:'governed-questions',title:'Grill UI',message:'Review material decisions. Continue Grilling processes answers; Finish Grilling lets you review the project and development impact before confirming. All open decisions remain pending for the Jira handoff.',questions:d.questions,answers:d.answers,verification:d.verification||[],batchStart:d.grillCursor||0,grillExhausted:d.grillExhausted===true});
+   const answer=await ask({kind:'governed-questions',title:'Grill UI',message:'Review material decisions. Finish Grilling assesses the specific consequences of each open question against the selected sources before confirmation. All open decisions remain pending for the Jira handoff.',questions:d.questions,answers:d.answers,verification:d.verification||[],batchStart:d.grillCursor||0,grillExhausted:d.grillExhausted===true,finishPreview,impactError});
    if(pause(answer)){if(answer?.answers)await save({answers:answer.answers,verification:JSON.stringify(answer.answers)===JSON.stringify(d.answers)?d.verification||[]:[],confirmed:JSON.stringify(answer.answers)===JSON.stringify(d.answers)?d.confirmed||[]:[]});return d;}
-   if(!['continue','finish'].includes(answer.action)||answer.action==='finish'&&answer.acknowledged!==true)throw Error('Confirm the Grill completion impact before finishing.');
+   if(!['continue','finish-preview','finish'].includes(answer.action)||!Array.isArray(answer.answers)||answer.answers.length!==d.questions.length||answer.answers.some(a=>typeof a!=='string'||a.length>12000))throw Error('Invalid Grill answer submission.');
+   if(answer.action==='finish'&&(answer.acknowledged!==true||!finishPreview||JSON.stringify(answer.answers)!==JSON.stringify(finishPreview.answers)))throw Error('Confirm the Grill completion impact before finishing.');
+   if(answer.action!=='finish'){finishPreview=null;impactError='';}
    const unchanged=JSON.stringify(answer.answers)===JSON.stringify(d.answers);
    await save({answers:answer.answers,verification:unchanged?d.verification||[]:[],confirmed:unchanged?d.confirmed||[]:[]});
    let verified=unchanged?d.verification||[]:[];
@@ -205,6 +209,19 @@ async function run({record,store,ui,jira,ai,selectFiles,check=()=>{}}){
     if(last&&answer.action==='continue')throw last;
    }
    await save({verification:verified});
+   if(answer.action==='finish-preview'){
+    const pending=d.questions.filter((q,i)=>isUnanswered(d.answers[i])||verified.find(v=>v.id===q.id)?.status!=='clear');
+    try{
+     const impacts=await work('Assessing detailed Grill question impacts',1,signal=>grillImpact.assess({questions:pending,sources:selected,answers:d.questions.map((q,i)=>({id:q.id,answer:d.answers[i]})),ai,signal,verify:check}));
+     const byId=new Map(impacts.map(i=>[i.id,i]));
+     await save({questions:d.questions.map(q=>byId.has(q.id)?{...q,projectImpact:byId.get(q.id).projectImpact,developmentImpact:byId.get(q.id).developmentImpact}:q)});
+     finishPreview={answers:[...d.answers],impacts};
+    }catch(error){
+     if(error?.name==='AbortError'||ui.closed)throw error;
+     check();impactError='Detailed question impacts could not be assessed. Your answers are saved. Retry Finish Grilling or continue answering.';
+    }
+    continue;
+   }
    if(answer.action==='continue'){
     const next=(d.grillCursor||0)+5;
     if(next<d.questions.length){await save({grillCursor:next,grillExhausted:false});continue;}
@@ -223,7 +240,7 @@ async function run({record,store,ui,jira,ai,selectFiles,check=()=>{}}){
    }
    const review=await ask({kind:'governed-readiness',title:'Verify decisions and readiness',questions:d.questions,answers:d.answers,verification:verified,confirmed:d.confirmed||[],checks:d.checks||governed.emptyChecks(),message:'Confirm only verified decisions and evidence. Critical decisions remain pending unless explicitly resolved.'});
    if(pause(review)){if(review?.checks)await save({checks:review.checks,confirmed:review.confirmed});return d;}
-   if(review.action==='continue'){await save({checks:review.checks,confirmed:review.confirmed,grillCursor:0,grillExhausted:false});continue;}
+   if(review.action==='continue'){finishPreview=null;await save({checks:review.checks,confirmed:review.confirmed,grillCursor:0,grillExhausted:false});continue;}
    if(review.action!=='finish')throw Error('Invalid finish action.');
    const result=governed.summary(governed.decisions(d.questions,d.answers,verified,review.confirmed),review.checks);
    await save({checks:review.checks,confirmed:review.confirmed,reviewEvidence:result});

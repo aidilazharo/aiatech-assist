@@ -20,7 +20,7 @@ test('Epic checkpoints persist before import and resume partial Grill answers wi
   let ui={runProgress:progress,guided:async s=>s.kind==='sources'?{action:'start',selectedIds:['TC-1']}:{action:'pause',answers:['Manager','']}};
   await run({record,store:service,ui,jira,ai});service=store(args);record=await service.read(record.id);
   assert.equal(record.stage,'answers');assert.deepEqual(record.answers,['Manager','']);assert.equal((await service.list())[0].canResume,true);
-  ui={runProgress:progress,guided:async s=>{if(s.kind==='governed-questions'){assert.deepEqual(s.answers,['Manager','']);return {action:'finish',acknowledged:true,answers:['Manager','Within one day']};}if(s.kind==='governed-readiness')return {action:'finish',confirmed:qs.map(q=>q.id),checks:governed.emptyChecks()};if(s.kind==='draft')return {action:'save',draft:s.draft};if(s.kind==='epic-destination')return undefined;return 'Done';}};
+  ui={runProgress:progress,guided:async s=>{if(s.kind==='governed-questions'){if(!s.finishPreview){assert.deepEqual(s.answers,['Manager','']);return {action:'finish-preview',answers:['Manager','Within one day']};}assert.deepEqual(s.finishPreview.impacts,[]);return {action:'finish',acknowledged:true,answers:s.answers};}if(s.kind==='governed-readiness')return {action:'finish',confirmed:qs.map(q=>q.id),checks:governed.emptyChecks()};if(s.kind==='draft')return {action:'save',draft:s.draft};if(s.kind==='epic-destination')return undefined;return 'Done';}};
   await run({record,store:service,ui,jira,ai});record=await service.read(record.id);
   assert.equal(record.stage,'complete');assert.equal(imports,1);assert.equal(models,3);assert.equal((await service.list())[0].publicationComplete,false);
  }finally{await fs.rm(root,{recursive:true,force:true});}
@@ -46,7 +46,11 @@ test('Continue Grilling advances five-question checkpoints; confirmed finish pre
   const qs=governed.questions(raw,[item]);
   record=await service.save(record,{stage:'answers',items:[item],selectedIds:['TC-1'],questions:qs,answers:qs.map(()=> '')});
   const progress=async(_t,_s,fn)=>fn({signal:new AbortController().signal,progress:{report(){}}});
-  const ai=async prompt=>prompt.startsWith('Verify user answers')?{decisions:qs.map((q,i)=>({id:q.id,status:i===0?'clear':'pending',followUp:i===0?'':'Clarify with owner'}))}:'## Draft';
+  const ai=async prompt=>{
+   if(prompt.startsWith('Verify user answers'))return {decisions:qs.map((q,i)=>({id:q.id,status:i===0?'clear':'pending',followUp:i===0?'':'Clarify with owner'}))};
+   if(prompt.startsWith('Assess the consequences'))return {impacts:qs.slice(1).map(q=>({id:q.id,scope:'The outstanding '+q.question+' prevents defining the approval workflow scope.',delivery:'The workflow owner must clarify '+q.question+' before approval milestone sign-off.',implementation:'The approval workflow design depends on the decision represented by '+q.question,validation:'Approval workflow acceptance tests cannot assert the expected result of '+q.question}))};
+   return '## Draft';
+  };
   let calls=0;
   record=await run({record,store:service,ai,ui:{runProgress:progress,guided:async s=>{
    assert.equal(s.kind,'governed-questions');
@@ -57,7 +61,13 @@ test('Continue Grilling advances five-question checkpoints; confirmed finish pre
   await assert.rejects(run({record,store:service,ai,ui:{runProgress:progress,guided:async s=>({action:'finish',answers:s.answers})}}),/Confirm the Grill completion impact/);
   record=await service.read(record.id);
   record=await run({record,store:service,ai,ui:{runProgress:progress,guided:async s=>{
-   if(s.kind==='governed-questions')return {action:'finish',answers:s.answers,acknowledged:true};
+   if(s.kind==='governed-questions'){
+    if(!s.finishPreview)return {action:'finish-preview',answers:s.answers};
+    assert.equal(s.finishPreview.impacts.length,5);
+    const impact=s.finishPreview.impacts.find(i=>i.question.includes('API endpoint'));assert.match(impact.implementation,/API endpoint/);
+    assert.match(impact.validation,/acceptance tests/);
+    return {action:'finish',answers:s.answers,acknowledged:true};
+   }
    if(s.kind==='governed-readiness')return {action:'finish',confirmed:[qs[0].id],checks:governed.emptyChecks()};
    if(s.kind==='draft')return {action:'save',draft:s.draft};
    return undefined;
@@ -65,6 +75,6 @@ test('Continue Grilling advances five-question checkpoints; confirmed finish pre
   assert.equal(record.stage,'complete');const handoff=governed.handoff(record.reviewEvidence.decisions);
   assert.equal(handoff.length,5);assert.equal(handoff.find(q=>q.question.includes('API endpoint')).roleId,'software-developer');
   const snapshot=governed.snapshot({draft:record.draft,assessments:[],review:record.reviewEvidence,sourceIds:['TC-1']});
-  assert.match(snapshot,/\[software-developer\] What API endpoint is required/);assert.match(snapshot,/Project impact: Schedule may change/);assert.match(snapshot,/Development impact: Implementation needs clarification/);
+  assert.match(snapshot,/\[software-developer\] What API endpoint is required/);assert.match(snapshot,/Project impact: Scope and dependencies:/);assert.match(snapshot,/Development impact: Implementation and design:/);assert.match(snapshot,/Testing and acceptance:/);assert.doesNotMatch(snapshot,/Project impact: Schedule may change/);
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
