@@ -12643,7 +12643,7 @@ function closeIndependentBRTransferDialog(){
 function syncIndependentBRTransferDialog(){
  const dialog=atgvIndependentBRTransferDialog;if(!dialog)return;
  const show=!atgvIndependentBRDetached&&view==='discovery'&&selectedRole==='business-analyst';
- if(show&&!dialog.open){dialog.showModal();(dialog.querySelector('select')||dialog.querySelector('button')).focus();}
+ if(show&&!dialog.open){dialog.showModal();(dialog.querySelector('[data-initial-focus]')||dialog.querySelector('select')||dialog.querySelector('button')).focus();}
  else if(!show&&dialog.open)dialog.close();
 }
 function renderIndependentBRTransferDialog(message,sendAnswer){
@@ -12671,14 +12671,43 @@ function renderIndependentBRTransferDialog(message,sendAnswer){
 function renderIndependentBRConfirmDialog(message,sendAnswer){
  const dialog=document.createElement('dialog');dialog.id='atgvIndependentBRTransferDialog';dialog.className='atgv-br-transfer-dialog';dialog.setAttribute('aria-labelledby','atgvBRTransferTitle');dialog.setAttribute('aria-describedby','atgvBRTransferDescription');
  const header=document.createElement('div');header.className='atgv-br-transfer-header';
- const title=document.createElement('h2');title.id='atgvBRTransferTitle';title.textContent='Confirm action';header.append(title);
+ const title=document.createElement('h2');title.id='atgvBRTransferTitle';title.textContent=message.grillImpact?'Finish BA questions?':'Confirm action';header.append(title);
  const close=document.createElement('button');close.type='button';close.className='secondary';close.textContent='×';close.setAttribute('aria-label','Close confirmation');header.append(close);
  const description=document.createElement('p');description.id='atgvBRTransferDescription';description.textContent=message.title;
  const footer=document.createElement('div');footer.className='atgv-br-transfer-actions';
  const cancel=document.createElement('button');cancel.type='button';cancel.className='secondary';cancel.textContent='Cancel';
  const confirm=document.createElement('button');confirm.type='button';confirm.textContent=message.label||'Confirm';footer.append(cancel,confirm);
  const dismiss=()=>sendAnswer(null);close.addEventListener('click',dismiss);cancel.addEventListener('click',dismiss);dialog.addEventListener('cancel',event=>{event.preventDefault();dismiss();});confirm.addEventListener('click',()=>sendAnswer(true));
- dialog.append(header,description,footer);document.body.append(dialog);atgvIndependentBRTransferDialog=dialog;syncIndependentBRTransferDialog();
+ if(message.grillImpact){
+  const impact=message.grillImpact;
+  Object.assign(dialog.style,{width:'min(860px, 92vw)',maxWidth:'92vw',maxHeight:'88vh',overflow:'hidden'});
+  const content=document.createElement('div');Object.assign(content.style,{maxHeight:'min(64vh, 680px)',overflowY:'auto',padding:'0 8px 8px 0',overflowWrap:'anywhere'});
+  const make=(tag,text,parent=content)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;parent.append(n);return n;};
+  description.textContent='Review the remaining decisions and their potential impact before ending the BA interview. Saved answers will be retained.';
+  const summary=make('div');Object.assign(summary.style,{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(125px,1fr))',gap:'8px',margin:'10px 0'});
+  for(const [label,value] of [['Answered',impact.answered],['Current unanswered',impact.currentUnanswered],['Previously deferred',impact.previouslyDeferred],['Newly identified',impact.newlyIdentified],['Unique open questions',impact.total]]){
+   const tile=make('div',undefined,summary);Object.assign(tile.style,{border:'1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border))',borderRadius:'6px',padding:'9px'});const number=make('strong',String(value),tile);number.style.fontSize='20px';make('div',label,tile);
+  }
+  if(impact.assessmentFailed){const warning=make('p','Final gap assessment could not finish. Known questions are preserved and a PM follow-up is included; additional gaps may still exist.');warning.setAttribute('role','alert');warning.style.color='var(--vscode-editorWarning-foreground)';}
+  if(impact.complexity){make('h3','Source complexity assessment');make('p',[impact.complexity.band,Number.isFinite(impact.complexity.index)?impact.complexity.index+'/100':''].filter(Boolean).join(' · '));if(impact.complexity.redFlags.length)make('p','Recorded red flags: '+impact.complexity.redFlags.join(', '));}
+  make('h3','Open questions by responsible role');
+  if(!impact.groups.length)make('p','No outstanding questions were identified by the assessment. This is not a guarantee that the source is complete.');
+  for(const group of impact.groups){
+   const detail=make('details');detail.open=true;Object.assign(detail.style,{border:'1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border))',borderRadius:'6px',padding:'8px',margin:'6px 0'});
+   make('summary',group.role+' · '+group.questions.length+' question(s)',detail).style.fontWeight='600';
+   const list=make('ol',undefined,detail);
+   for(const q of group.questions){const li=make('li',undefined,list);make('div',q.question,li);const meta=make('small',q.category+' · '+q.origin,li);meta.style.color='var(--vscode-descriptionForeground)';li.style.marginBottom='8px';}
+  }
+  make('h3','Potential impact by area');
+  const impacts=[['Business scope & policy','Unconfirmed rules, exceptions or approvals may change scope and require stakeholder decisions.'],['Architecture & integrations','Unresolved dependencies, service targets and interfaces may change design or feasibility.'],['Development & estimates','Incomplete decisions can change effort, sequencing, cost and cause rework.'],['UI/UX & accessibility','Unconfirmed journeys, roles and interaction rules may require design changes.'],['Security, privacy & compliance','Data classification, access, audit and retention controls need authorized confirmation.'],['QA & UAT','Incomplete rules or measurable targets may prevent acceptance and test sign-off.'],['Operations & release','Recovery, monitoring, support and deployment requirements may affect readiness.'],['Delivery & governance','Dependencies, ownership, risk acceptance and milestones may need revision.']];
+  const table=make('dl');for(const [name,body] of impacts){const term=make('dt',name,table);term.style.fontWeight='600';const desc=make('dd',body,table);Object.assign(desc.style,{margin:'2px 0 9px 0',color:'var(--vscode-descriptionForeground)'});}
+  make('h3','Jira handoff and next steps');
+  const next=make('ol');for(const text of ['Store all identified open questions in the cycle Epic description under Open Questions / Decisions.','Route each question to an existing role work item, or a clarification task under an available Story; the Epic is the fallback. Actual Jira keys and assignees are not yet verified.','Continue automatic source mapping, readiness and BR/Jira draft preparation.','Keep affected execution blocked until required decisions are authorized. No unresolved question becomes an approved requirement.','Review the Jira preview and manually click Approved and Publish. Nothing is published by this confirmation.'])make('li',text,next);
+  make('p','Cancel returns to Grill with saved answers. Done & Continue ends interactive questions and records the handoff.');
+  cancel.setAttribute('data-initial-focus','true');
+  dialog.append(header,description,content,footer);
+ }else dialog.append(header,description,footer);
+ document.body.append(dialog);atgvIndependentBRTransferDialog=dialog;syncIndependentBRTransferDialog();
 }
 function atgvIndependentBRSourceAction(workflow){return workflow?.source?'replace-source':'upload';}
 function atgvIndependentBRSectionsReady(workflow){return !!workflow;}
@@ -12730,7 +12759,7 @@ function atgvIndependentBRClose(sendClose=false){
 function brSectionStatus(state){return ({ready:'Ready',completed:'Completed','in-progress':'In Progress',blocked:'Needs Attention','awaiting-input':'Awaiting Input','awaiting-approval':'Awaiting Approval','not-started':'Not Started'})[state]||'Not Started';}
 function brProgressSection(progress,guided){
  const title=String(progress?.title||''),message=String(progress?.message||''),text=title+' '+message;
- if(/(?:Generating Grill|Deepen Grill|Verifying Grill)/i.test(text))return 'grill';
+ if(/(?:Generating Grill|Deepen Grill|Verifying Grill|Assessing Grill completion impact|Identifying remaining Jira questions)/i.test(text))return 'grill';
  if(/Scoring |Identify FSD|Reassess /i.test(text))return 'complexity';
  if(/Approved and Publish|Publishing reviewed snapshot|Validate destination Epic|Reconcile /i.test(text))return 'publication';
  if(/Jira permissions|Reserving shared BR|Jira plan|Jira preview|Order & Dependencies/i.test(text))return 'jira-items';

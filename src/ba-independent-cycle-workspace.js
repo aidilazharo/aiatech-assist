@@ -633,17 +633,15 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       if(choice.action==='grill-done'){
        const answers=grill.answersFor(s.grill.questions,choice.answers,false);
        row=await store.save(row.pageId,row.revision,'grill-save',{sourceChecksum:s.source.checksum,answers},actor);
-       const outstanding=answers.filter(grill.isUnanswered).length,technical=(s.grill.deferred||[]).length;
-       const confirmed=await vscode.window.showWarningMessage('Finish BA questions now? '+outstanding+' unanswered question(s) in this round and '+technical+' already deferred question(s) will be handed off to Jira. A final non-interactive check will capture remaining gaps. Unresolved rules may affect estimates, acceptance, security and delivery; affected execution must stay blocked until the responsible role resolves them. Jira publication still requires your manual approval.',{modal:true},'Done & Continue');
-       if(confirmed!=='Done & Continue')break;
-       row=await busy('Preparing unanswered question handoff',async({signal,verify,progress})=>{
+       const assessmentResult=await busy('Assessing Grill completion impact',async({signal,verify,progress})=>{
         const history=[...(s.grill.history||[]),...s.grill.questions.map((question,i)=>({question,answer:answers[i]}))];
-        let deferred=[];
-        try{const {doc}=await extractedSource(row,verify);verify();const result=await grill.generateRound({ai,doc:doc.text,answers:{discovery:s.answers,priorGrill:history,deferred:s.grill.deferred||[]},assessment:s.grill.assessment,signal,verify,final:true,onAttempt:n=>progress.report({message:'Identifying remaining Jira questions ('+n+'/3)'})});deferred=result.deferred;}
-        catch(error){signal?.throwIfAborted();verify();deferred=[{key:'questions',roleId:'project-manager',question:'Complete the remaining source gap assessment and route outstanding business and technical decisions; automatic final assessment was unavailable.'}];}
-        await guard({force:true});verify();
-        return store.save(row.pageId,row.revision,'grill-done',{sourceChecksum:s.source.checksum,answers,deferred,acknowledged:true},actor);
+        try{const {doc}=await extractedSource(row,verify);verify();const result=await grill.generateRound({ai,doc:doc.text,answers:{discovery:s.answers,priorGrill:history,deferred:s.grill.deferred||[]},assessment:s.grill.assessment,signal,verify,final:true,onAttempt:n=>progress.report({message:'Identifying remaining Jira questions ('+n+'/3)'})});return {deferred:result.deferred,failed:false};}
+        catch(error){signal?.throwIfAborted();verify();return {failed:true,deferred:[{key:'questions',roleId:'project-manager',question:'Complete the remaining source gap assessment and route outstanding business and technical decisions; automatic final assessment was unavailable.'}]};}
        },0);
+       const impact=grill.handoffImpact(s.grill,answers,assessmentResult.deferred,assessmentResult.failed);
+       if(!await confirm('Finish BA questions?', 'Done & Continue',{grillImpact:impact}))break;
+       await guard({force:true});
+       row=await store.save(row.pageId,row.revision,'grill-done',{sourceChecksum:s.source.checksum,answers,deferred:assessmentResult.deferred,acknowledged:true},actor);
       }else if(choice.action==='grill-complete'){
        const answers=grill.answersFor(s.grill.questions,choice.answers,true);
        row=await store.save(row.pageId,row.revision,'grill-save',{sourceChecksum:s.source.checksum,answers},actor);
@@ -1060,7 +1058,7 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
   async startGuided(title,epicDraft=null){if(closed||pending)throw Error('BR workspace is unavailable.');const ok=await panel.webview.postMessage({type:'atgvIndependentBRState',session,projectId,id:++sequence,mode:'guided',title,guidedStep:{kind:'loading',epicDraft}});if(ok===false){close(false);throw Error('BR workspace could not open.');}},
   guided(step){return ask('guided',step.title||'Business Requirements',{guidedStep:step});},
   input(title,value,maxLength){return ask('input',title,{value,maxLength});},
-  async confirm(title,label){return (await ask('confirm',title,{label}))===true;},
+  async confirm(title,label,extra={}){return (await ask('confirm',title,{label,...extra}))===true;},
   async view(content){await ask('view','BR details',{content:String(content)});},
   selectLegacy(){if(!closed)void Promise.resolve(panel.webview.postMessage({type:'atgvSelectLegacyBR',session,projectId})).catch(()=>{});},
   dispose(){close(true);}

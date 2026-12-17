@@ -83,3 +83,10 @@ test('Done needs explicit impact confirmation and preserves unanswered questions
  const open=g.deferredFor(s.grill);assert.equal(open.length,2);assert.ok(open.some(q=>q.roleId==='business-analyst'));assert.ok(open.some(q=>q.roleId==='operations-support'));
  const merged=g.merge({},s.grill);assert.match(merged.scope,/Staff only/);assert.match(merged.questions,/not approved decisions/);assert.match(merged.questions,/Who approves exceptions/);assert.equal(merged.businessRules,undefined);
 });
+
+test('handoff impact reports distinct open questions by role and identifies final assessment gaps',()=>{
+ const record={questions:[{key:'scope',question:'Which users?'},{key:'businessRules',question:'Who approves?'}],history:[{question:{key:'scope',question:'Which country?'},answer:'Malaysia'}],deferred:[{key:'constraints',question:'What is the RTO?',roleId:'solution-architect'}]};
+ const report=g.handoffImpact(record,['Staff',''],[{key:'constraints',question:'What is the RTO?',roleId:'solution-architect'},{key:'data',question:'Which encryption controls?',roleId:'security-engineer'}]);
+ assert.equal(report.answered,2);assert.equal(report.currentUnanswered,1);assert.equal(report.total,3);assert.equal(report.newlyIdentified,1);assert.equal(report.groups.length,3);assert.equal(report.assessmentFailed,false);
+ assert.equal(g.handoffImpact(record,['Staff',''],[],true).assessmentFailed,true);
+});
