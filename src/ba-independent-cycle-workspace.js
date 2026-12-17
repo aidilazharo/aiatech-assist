@@ -531,7 +531,6 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       else items.unshift({label:'Save Grill Answers',action:'grill-save'},{label:'Complete Grill Review',action:'grill-complete'},{label:'Done',action:'grill-done'});
      }else{
      items.unshift({label:'Resume BR',action:'resume-preparation'});
-     if(!s.review&&!s.requirements.length)items.unshift({label:'Save Discovery',action:'discovery-save'},{label:'Continue to AI Review',action:'discovery-continue'});
      if(!discovery.assess(s.answers).canReview)items.unshift({label:'Retry source preparation',action:'map'});
      if(discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!s.decisionDraft)items.unshift({label:'Resolve outstanding decisions with AI',action:'resolve-decisions'});
      if(!s.review&&discovery.assess(s.answers).canReview&&!autoReviewAttempts.has(row.pageId+':'+row.revision))items.unshift({label:'AI Review',action:'review'});
@@ -548,7 +547,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    }else if(own&&s.archivedAt&&!s.publishedDeletion)items.unshift({label:'Restore archived draft',action:'restore'});
    else if(s.transfer?.from===actor&&!s.transfer.acceptedAt)items.unshift({label:'Cancel transfer',action:'cancel'});
    else if(s.transfer?.to===actor){items.unshift({label:s.transfer.acceptedAt?'Resume ownership transfer':'Accept transfer',action:'accept'});if(!s.transfer.acceptedAt)items.unshift({label:'Reject transfer',action:'reject'});}
-   // All 12 question headings are always visible; preserve existing owner/transfer evidence visibility.
+   // Discovery is internal evidence; retain owner/transfer visibility for compatibility.
    const questionEvidence=discovery.QUESTIONS.map(([key,label])=>({key,label,answer:own||s.transfer?.to===actor?s.answers[key]||'':''}));
    const stage=publicationComplete?4:!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;
    const ownerName=await ownerDisplayName(s.ownerId);

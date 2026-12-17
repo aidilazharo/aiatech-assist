@@ -12734,11 +12734,11 @@ function brProgressSection(progress,guided){
  if(/Scoring |Identify FSD|Reassess /i.test(text))return 'complexity';
  if(/Approved and Publish|Publishing reviewed snapshot|Validate destination Epic|Reconcile /i.test(text))return 'publication';
  if(/Jira permissions|Reserving shared BR|Jira plan|Jira preview|Order & Dependencies/i.test(text))return 'jira-items';
- if(/Mapping source|Preparing source document/i.test(text))return 'discovery';
+ if(/Mapping source|Preparing source document/i.test(text))return 'ai-review';
  if(/Checking local draft readiness|Checking draft readiness|conditional draft rules/i.test(text))return 'ai-review';
  if(/Generating (?:individual BRs|Business Requirements|requirements)/i.test(text))return 'draft';
  if(/Uploading source|Saving selected BR sources|Processing |Loading Jira Epic|Refresh Jira Epic|Retry /i.test(title))return 'sources';
- return (guided?['sources','grill','draft','publication']:['discovery','ai-review','draft','publication','jira-items'])[progress?.section]||'sources';
+ return (guided?['sources','grill','draft','publication']:['ai-review','ai-review','draft','publication','jira-items'])[progress?.section]||'sources';
 }
 function paintIndependentBRProgress(){
  const root=$('atgvIndependentBR'),session=atgvIndependentBRSession;
@@ -12924,7 +12924,7 @@ function atgvIndependentBRRender(message){
   $('baAutoTitle').textContent=step.epicDraft?.sourceType==='documents'?'Business Requirements · Documents':'Business Requirements · Jira Epic';
   const fullBR=step.epicDraft?.fullBR===true;
   const sections=fullBR?[
-   ['sources','Business Documents / Jira Sources'],['complexity','Complexity Assessment'],['grill','Grill Questions and Decisions'],['discovery','Discovery — 12 Questions'],['ai-review','AI Review and Source Mapping'],['readiness','Readiness Assessment'],['draft','Generated Business Requirements'],['jira-items','Jira Work Items'],['completed','Completed Requirements'],['publication','Jira Publication']
+   ['sources','Business Documents / Jira Sources'],['complexity','Complexity Assessment'],['grill','Grill Questions and Decisions'],['ai-review','AI Review and Source Mapping'],['readiness','Readiness Assessment'],['draft','Generated Business Requirements'],['jira-items','Jira Work Items'],['completed','Completed Requirements'],['publication','Jira Publication']
   ]:[
    ['sources','Business Documents / Jira Sources'],
    ['complexity','Complexity Assessment'],
@@ -12938,7 +12938,7 @@ function atgvIndependentBRRender(message){
   const activeSection=activeByKind[step.kind]||activeByStage[evidence.stage||step.epicDraft?.stage]||'sources',bodies={};
   if(fullBR){const overview=el('div',undefined,panel,'atgv-independent-question atgv-br-workflow-header');
   el('strong',fullBR?'Business Requirements workflow':step.epicDraft?.sourceType==='documents'?'Document attachment review':'Jira Epic attachment review',overview);
-  el('p',fullBR?'Select source evidence to continue to Grilling, Discovery, AI Review and Jira work item preparation. Publication always requires manual approval.':'Existing attachment review — saved checkpoints are retained and publication is limited to approved attachments.',overview,'muted');
+  el('p',fullBR?'Select source evidence to continue to Grilling, AI Review and Jira work item preparation. Publication always requires manual approval.':'Existing attachment review — saved checkpoints are retained and publication is limited to approved attachments.',overview,'muted');
   if(step.epicDraft){el('h3',step.epicDraft.title,overview);el('p',step.epicDraft.status+' · Saved checkpoint '+step.epicDraft.revision,overview,'muted');}renderBROverallCircle(overview,step.epicDraft?.progress); }
   let publicationButton;
   for(const [key,label] of sections){
@@ -12966,7 +12966,7 @@ function atgvIndependentBRRender(message){
    bodies[key]=el('div',undefined,detail,'ba-auto-body');showBRSpec(key,detail,title,bodies[key]);
   }
   const body=bodies[activeSection];
-  if(fullBR)for(const key of ['discovery','ai-review','jira-items','completed'])el('p','Available after the selected source evidence is saved.',bodies[key],'muted');
+  if(fullBR)for(const key of ['ai-review','jira-items','completed'])el('p','Available after the selected source evidence is saved.',bodies[key],'muted');
   if(step.kind!=='sources'){
    for(const item of evidence.sources||[])el('p',item.label+' · '+item.status+(item.selected?' · Selected':' · Not selected'),bodies.sources);
    if(!evidence.sources?.length)el('p','No sources saved yet.',bodies.sources,'muted');
@@ -13166,29 +13166,11 @@ function atgvIndependentBRRender(message){
     if(record.stoppedEarly)el('p','BA interview ended early. Unresolved questions remain open for Jira handoff.',panel,'muted');
    }
   }else{const panel=section('Grill Questions and Decisions','','not-started',0);el('p','No Grill questions recorded for this BR.',panel,'muted');}
-  const questions=Array.isArray(w.questions)?w.questions:entries.filter(i=>i.group==='question');
-  const discovery=section('Discovery','12 questions',w.reviewConfirmed?'ready':w.source?'in-progress':'not-started',w.reviewConfirmed?100:Math.round(80*questions.filter(i=>String(i.answer||'').trim()).length/12)+(w.review?10:0));
-  const discoverySave=get('discovery-save'),discoveryContinue=get('discovery-continue'),discoveryFields=[];
-  for(const [index,item] of questions.entries()){
-   const row=el('div',undefined,discovery,'atgv-independent-question'),head=el('div',undefined,row,'atgv-independent-toolbar');el('strong',(index+1)+'. '+item.label,head);
-   if(!discoverySave){el('p',baAnswerSkipped(item.answer)?'Skipped — information not provided':item.answer||'Not answered yet',row,'muted');continue;}
-   const skip=el('button','Skip',head,'secondary');skip.type='button';skip.dataset.discoverySkip=item.key;
-   const area=el('textarea',undefined,row);area.rows=3;area.maxLength=100000;area.value=item.answer||'';area.style.width='100%';area.setAttribute('aria-label','Question '+(index+1)+': '+item.label);
-   const status=el('small','',row,'muted');let beforeSkip='';const update=()=>{const skipped=baAnswerSkipped(area.value);skip.textContent=skipped?'Undo skip':'Skip';skip.setAttribute('aria-label',(skipped?'Undo skip for question ':'Skip question ')+(index+1));status.textContent=skipped?'Skipped — information not provided':area.value.trim()?'Answered':'Unanswered';};
-   skip.addEventListener('click',()=>{if(baAnswerSkipped(area.value))area.value=beforeSkip;else{beforeSkip=area.value;area.value=BA_SKIPPED_ANSWER;}update();});area.addEventListener('input',update);update();discoveryFields.push({key:item.key,area});
-  }
-  if(discoverySave){
-   discovery.closest('details').open=true;
-   el('p','Skip any question you cannot answer. Skipped fields remain explicit evidence gaps; question 12 is not a no-open-decisions confirmation.',discovery,'muted');
-   const toolbar=el('div',undefined,discovery,'atgv-independent-toolbar'),read=()=>Object.fromEntries(discoveryFields.map(({key,area})=>[key,area.value]));
-   const submit=(label,item,pause=false)=>{const b=el('button',label,toolbar,item===discoveryContinue?'':'secondary');b.type='button';b.addEventListener('click',()=>{sendAnswer({index:item.index,answers:read(),pause});if(pause)navigate('ba-overview');});};
-   submit('Save Discovery',discoverySave);submit('Save & Pause',discoverySave,true);if(discoveryContinue)submit('Continue to AI Review',discoveryContinue);
-   atgvIndependentBRPause=()=>sendAnswer({index:discoverySave.index,answers:read(),pause:true});
-  }
   const review=section('AI Review and Source Mapping','',w.reviewConfirmed?'ready':w.review?'in-progress':'not-started',w.reviewConfirmed?100:w.review?50:0);
-  if(w.review){const preview=el('pre',w.review,review);preview.style.whiteSpace='pre-wrap';preview.style.overflowWrap='anywhere';}else el('p','AI review and source mapping will appear after discovery.',review,'muted');
+  if(w.review){const preview=el('pre',w.review,review);preview.style.whiteSpace='pre-wrap';preview.style.overflowWrap='anywhere';}else el('p','Source mapping and AI review run automatically after Grill.',review,'muted');
+  if(!w.grillPending&&w.writable&&!w.discoveryReadiness?.canReview&&!w.autoMap)action('map',review,true,'Retry source preparation');
   const readiness=section('Readiness Assessment','',w.reviewConfirmed?'ready':w.source?'in-progress':'not-started',w.reviewConfirmed?100:0);
-  el('p',w.reviewConfirmed?'Discovery review confirmed. Jira publication still requires manual approval.':w.discoveryReadiness?.canReview?'Discovery answers are ready for AI review.':'Complete source review and discovery before generating requirements.',readiness,'muted');
+  el('p',w.reviewConfirmed?'Source review confirmed. Jira publication still requires manual approval.':w.discoveryReadiness?.canReview?'Source evidence is ready for AI review.':'Source evidence will be mapped automatically before generating requirements.',readiness,'muted');
   const requirements=section('Generated Requirements','',w.requirementCount?'ready':'not-started',w.requirementCount?100:0);
   if(!w.requirements.length)el('p','No generated requirements yet.',requirements,'muted');
   w.requirements.forEach(r=>{const d=el('details',undefined,requirements);el('summary',r.title,d);el('p',r.objective,d);el('p',r.scope,d);el('p',r.acceptanceCriteria,d);});
@@ -13230,7 +13212,6 @@ function atgvIndependentBRRender(message){
   if(atgvIndependentBRStopping)return;
   if(w.grillPending){if(w.autoGrill&&get('grill-generate'))sendAnswer(get('grill-generate').index);return;}
  if(w.writable&&w.autoMap&&get('map'))sendAnswer(get('map').index);
-  else if(discoverySave)return; // Let the BA skip or edit any question before AI preparation.
   else if(w.writable&&w.autoResolve&&autoResolve)sendAnswer(autoResolve.index);
   else if(w.writable&&!w.review&&autoReview)sendAnswer(autoReview.index);
   else if(w.writable&&!w.reviewConfirmed&&get('confirm'))sendAnswer(get('confirm').index);

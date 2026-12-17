@@ -24,9 +24,9 @@ test('guided BR workspace uses six expandable sections without separate dialogs'
  assert.match(ui,/const body=bodies\[activeSection\]/);
 });
 
-test('full BR keeps discovery, Grill, review, readiness and Jira publication visible',()=>{
+test('full BR hides manual discovery and keeps Grill, review, readiness and Jira publication visible',()=>{
  const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
- for(const name of ['Complexity Assessment','Grill Questions and Decisions','Discovery','AI Review and Source Mapping','Readiness Assessment','Generated Requirements','Jira Work Items','Completed requirements'])assert.ok(ui.includes('section(\''+name+'\''),name);
+ for(const name of ['Complexity Assessment','Grill Questions and Decisions','AI Review and Source Mapping','Readiness Assessment','Generated Requirements','Jira Work Items','Completed requirements'])assert.ok(ui.includes('section(\''+name+'\''),name);
  assert.doesNotMatch(ui,/hostRequirementFullWorkflow/);
  assert.match(ui,/manualPublish:true/);
  assert.match(ui,/Document attachment review/);
@@ -47,4 +47,13 @@ test('guided and full BR stage headers display centered progress and professiona
  assert.match(ui,/detail\.dataset\.brProgressSection=key/);assert.match(ui,/el\('progress',undefined,heading,'atgv-independent-section-progress'\)/);
  assert.match(ui,/function brProgressSection/);assert.match(ui,/Awaiting Approval/);assert.match(ui,/Awaiting Input/);
  assert.match(ui,/if\(!root\.querySelector\('\[data-br-progress-section\]'\)\)/);
+});
+
+test('BR source mapping stays automatic without a manual Discovery section',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ assert.ok(!ui.includes("section('Discovery','12 questions'"));
+ assert.ok(!ui.includes("['discovery','Discovery — 12 Questions']"));
+ assert.ok(!ui.includes('else if(discoverySave)return'));
+ assert.ok(ui.includes("if(w.writable&&w.autoMap&&get('map'))sendAnswer(get('map').index)"));
+ assert.ok(ui.includes("if(/Mapping source|Preparing source document/i.test(text))return 'ai-review'"));
 });
