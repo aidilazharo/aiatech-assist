@@ -271,6 +271,13 @@ function change(s,actor,action,payload={}){
    const questions=grill.normalizeQuestions(payload.questions);
    next.grill={sourceChecksum:next.source.checksum,questions,answers:questions.map(()=>''),completed:false,...(payload.assessment?{assessment:payload.assessment}:{})};break;
   }
+  case 'grill-next':{
+   if(!grill.pending(next)||!next.grill||payload.sourceChecksum!==next.source.checksum)throw Error('Grill review changed.');
+   const answers=grill.answersFor(next.grill.questions,payload.answers,true),questions=grill.normalizeQuestions(payload.questions);
+   if(!questions.length||questions.length>5)throw Error('Invalid next Grill round.');
+   const history=[...(next.grill.history||[]),...next.grill.questions.map((question,i)=>({question,answer:answers[i]}))];
+   next.grill={...next.grill,history,questions,answers:questions.map(()=>''),completed:false};break;
+  }
   case 'grill-save':
   case 'grill-complete':{
    if(!grill.pending(next)||!next.grill||payload.sourceChecksum!==next.source.checksum)throw Error('Grill review changed. Reopen the BR.');
@@ -499,7 +506,7 @@ class CycleStore{
   await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
   const saved=await this.read(pageId);
   if(['archive-overview','archive-published-deleted'].includes(action)&&(saved.revision<=current.revision||saved.state.id!==current.state.id||saved.state.archivedBy!==actor||!saved.state.archivedAt))throw Error('Draft removal could not be verified. Refresh Business Requirements.');
-  if(['grill-questions','grill-save','grill-complete','transfer','begin-transfer-acceptance','accept','reject','cancel'].includes(action)&&(saved.revision!==current.revision+1||JSON.stringify(saved.state)!==JSON.stringify(next)))throw Error('Ownership change could not be verified. Reopen the BR before retrying.');
+  if(['grill-questions','grill-save','grill-next','grill-complete','transfer','begin-transfer-acceptance','accept','reject','cancel'].includes(action)&&(saved.revision!==current.revision+1||JSON.stringify(saved.state)!==JSON.stringify(next)))throw Error('Ownership change could not be verified. Reopen the BR before retrying.');
   if(action==='record-jira-preflight'&&(saved.revision<=current.revision||saved.state.publicationIntent?.fingerprint!==next.publicationIntent.fingerprint))throw Error('Saved Jira preparation could not be verified. Reopen the BR before retrying.');
   return saved;
  }
