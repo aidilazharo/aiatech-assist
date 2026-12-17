@@ -26,7 +26,7 @@ test('guided BR workspace uses six expandable sections without separate dialogs'
 
 test('full BR hides manual discovery and keeps Grill, review, readiness and Jira publication visible',()=>{
  const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
- for(const name of ['Complexity Assessment','Grill Questions and Decisions','AI Review and Source Mapping','Readiness Assessment','Generated Requirements','Jira Work Items','Completed requirements'])assert.ok(ui.includes('section(\''+name+'\''),name);
+ for(const name of ['Complexity Assessment','Grill Questions and Decisions','AI Review and Source Mapping','Readiness Assessment','Generated Requirements','Jira Work Items','Jira Publication'])assert.ok(ui.includes('section(\''+name+'\''),name);
  assert.doesNotMatch(ui,/hostRequirementFullWorkflow/);
  assert.match(ui,/manualPublish:true/);
  assert.match(ui,/Document attachment review/);
@@ -76,7 +76,21 @@ test('ready sections collapse and prepared completion history awaits publication
  assert.ok(ui.includes("if(['ready','completed'].includes(state)&&detail.dataset.status!==state)detail.open=false"));
  assert.ok(!ui.includes("source.closest('details').open=true"));
  assert.ok(!ui.includes("jira.closest('details').open=true"));
- assert.ok(ui.includes("w.planPrepared||w.canPublish||w.journalExists||w.completedCount?'awaiting-publication':'not-started'"));
+ assert.ok(ui.includes("w.canPublish||w.planPrepared||w.journalExists?'awaiting-approval':'not-started'"));
  assert.ok(ui.includes("publish.classList.add('atgv-br-publish-button')"));
  assert.ok(ui.includes("const idleNote=w.canPublish&&!w.publicationComplete"));
+});
+
+test('publication combines verified completion with approval and Grill count stays inside the panel',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const css=fs.readFileSync(path.join(__dirname,'../media/atgv-consistency.css'),'utf8');
+ assert.ok(!ui.includes("section('Completed requirements'"));
+ assert.ok(!ui.includes("['completed','Completed Requirements']"));
+ assert.equal((ui.match(/section\('Jira Publication'/g)||[]).length,1);
+ assert.ok(ui.includes("el('strong','Completed Requirements',publishBody)"));
+ assert.ok(ui.includes("requirements verified in Jira.',publishBody"));
+ assert.ok(ui.includes("section('Grill Questions and Decisions','',done?"));
+ assert.ok(ui.includes("answered+' of '+total+' questions answered'"));
+ assert.ok(css.includes('width:156px;min-width:156px;max-width:156px'));
+ assert.ok(css.includes('42px 156px!important'));
 });

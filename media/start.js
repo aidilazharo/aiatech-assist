@@ -12759,7 +12759,8 @@ function atgvIndependentBRClose(sendClose=false){
 function brSectionStatus(state){return ({ready:'Ready',completed:'Completed','in-progress':'In Progress',blocked:'Needs Attention','awaiting-input':'Awaiting Input','awaiting-approval':'Awaiting Approval','awaiting-publication':'Awaiting Publication','not-started':'Not Started'})[state]||'Not Started';}
 function brProgressSection(progress,guided){
  const title=String(progress?.title||''),message=String(progress?.message||''),text=title+' '+message;
- if(['sources','complexity','grill','ai-review','readiness','draft','jira-items','publication','completed'].includes(progress?.sectionKey))return progress.sectionKey;
+ if(progress?.sectionKey==='completed')return 'publication';
+ if(['sources','complexity','grill','ai-review','readiness','draft','jira-items','publication'].includes(progress?.sectionKey))return progress.sectionKey;
  // Legacy progress events still route by recognizable operation titles.
  if(/(?:Generating Grill|Deepen Grill|Verifying Grill|Assessing Grill completion impact|Assessing remaining Grill information|Checking remaining information|Identifying remaining Jira questions)/i.test(text))return 'grill';
  if(/Scoring |Identify FSD|Reassess /i.test(text))return 'complexity';
@@ -12959,7 +12960,7 @@ function atgvIndependentBRRender(message){
   $('baAutoTitle').textContent=step.epicDraft?.sourceType==='documents'?'Business Requirements · Documents':'Business Requirements · Jira Epic';
   const fullBR=step.epicDraft?.fullBR===true;
   const sections=fullBR?[
-   ['sources','Business Documents / Jira Sources'],['complexity','Complexity Assessment'],['grill','Grill Questions and Decisions'],['ai-review','AI Review and Source Mapping'],['readiness','Readiness Assessment'],['draft','Generated Business Requirements'],['jira-items','Jira Work Items'],['completed','Completed Requirements'],['publication','Jira Publication']
+   ['sources','Business Documents / Jira Sources'],['complexity','Complexity Assessment'],['grill','Grill Questions and Decisions'],['ai-review','AI Review and Source Mapping'],['readiness','Readiness Assessment'],['draft','Generated Business Requirements'],['jira-items','Jira Work Items'],['publication','Jira Publication']
   ]:[
    ['sources','Business Documents / Jira Sources'],
    ['complexity','Complexity Assessment'],
@@ -13002,7 +13003,7 @@ function atgvIndependentBRRender(message){
    bodies[key]=el('div',undefined,detail,'ba-auto-body');showBRSpec(key,detail,title,bodies[key]);
   }
   const body=bodies[activeSection];
-  if(fullBR)for(const key of ['ai-review','jira-items','completed'])el('p','Available after the selected source evidence is saved.',bodies[key],'muted');
+  if(fullBR)for(const key of ['ai-review','jira-items'])el('p','Available after the selected source evidence is saved.',bodies[key],'muted');
   if(step.kind!=='sources'){
    for(const item of evidence.sources||[])el('p',item.label+' · '+item.status+(item.selected?' · Selected':' · Not selected'),bodies.sources);
    if(!evidence.sources?.length)el('p','No sources saved yet.',bodies.sources,'muted');
@@ -13156,7 +13157,7 @@ function atgvIndependentBRRender(message){
    const badge=el('span',brSectionStatus(state),summary,'ba-auto-badge');badge.dataset.state=state;
    summary.title='Expand to view process details';
    const body=el('div',undefined,d,'ba-auto-body');
-   const specKey={'Business Documents':'sources','Complexity Assessment':'complexity','Grill Questions and Decisions':'grill','Discovery':'discovery','AI Review and Source Mapping':'ai-review','Readiness Assessment':'readiness','Generated Requirements':'draft','Jira Work Items':'jira-items','Completed requirements':'completed','Jira Publication':'publication'}[title];
+   const specKey={'Business Documents':'sources','Complexity Assessment':'complexity','Grill Questions and Decisions':'grill','Discovery':'discovery','AI Review and Source Mapping':'ai-review','Readiness Assessment':'readiness','Generated Requirements':'draft','Jira Work Items':'jira-items','Jira Publication':'publication'}[title];
    d.dataset.brProgressSection=specKey;d.dataset.savedState=state;d.dataset.savedPercent=String(percent);
    showBRSpec(specKey,d,name,body,true);
    return body;
@@ -13172,7 +13173,7 @@ function atgvIndependentBRRender(message){
   if(w.grillPending||w.grill){
    const record=w.grill,done=record?.completed===true,total=record?.questions?.length||0;
    const answered=(record?.answers||[]).filter(a=>String(a||'').trim()).length;
-   const panel=section('Grill Questions and Decisions',record?answered+'/'+total+' answered':'AI-guided review',done?'completed':record?'awaiting-input':'not-started',done?100:total?Math.floor(100*answered/total):0);
+   const panel=section('Grill Questions and Decisions','',done?'completed':record?'awaiting-input':'not-started',done?100:total?Math.floor(100*answered/total):0);
    panel.closest('details').open=!done;
    // Complexity evidence is displayed in its own expandable section.
    if(!record){
@@ -13214,12 +13215,14 @@ function atgvIndependentBRRender(message){
   if(w.jiraDraftPreview)el('pre',w.jiraDraftPreview,jira);else el('p','No Jira work items prepared yet.',jira,'muted');
   const jiraActions=el('div',undefined,jira,'atgv-independent-toolbar');action('jira-preflight-saved',jiraActions); // Recovery actions must remain accessible while sections are locked.
   if(w.jiraFieldMapping){el('h3','Jira field mapping',jira);el('pre',w.jiraFieldMapping,jira);}
+  // Publication and verified completion share a single source of truth and section.
   const historyPercent=w.requirementCount?Math.floor(100*(w.completedCount||0)/w.requirementCount):0;
-  const history=section('Completed requirements','',w.publicationComplete?'completed':w.publicationBlocked?'blocked':w.planPrepared||w.canPublish||w.journalExists||w.completedCount?'awaiting-publication':'not-started',historyPercent);
-  if(w.publicationBlocked)history.closest('details').querySelector('.ba-auto-badge').title=w.publicationBlocked;
-  for(const r of w.completedRequirements||[])el('p',r.id+' · '+r.title+' · '+r.key,history);
-  el('p',(w.completedCount||0)+' of '+(w.requirementCount||0)+' requirements verified in Jira.',history,'muted');
-  if(w.planPrepared&&!w.publicationComplete&&!w.publicationBlocked)el('p',w.journalExists?'Publication is incomplete; resume publication to verify remaining requirements.':'Requirements are prepared. Awaiting manual Jira publication approval.',history,'muted');
+  const publishBody=section('Jira Publication','',w.publicationComplete?'completed':w.publicationBlocked?'blocked':w.canPublish||w.planPrepared||w.journalExists?'awaiting-approval':'not-started',w.publicationComplete?100:historyPercent);
+  if(w.publicationBlocked)publishBody.closest('details').querySelector('.ba-auto-badge').title=w.publicationBlocked;
+  el('p',w.publicationComplete?'Publication verified.':w.publicationBlocked?w.publicationBlocked:w.journalExists?'Publication is incomplete; resume to verify the remaining requirements.':w.planPrepared?'Requirements prepared. Awaiting manual Jira publication approval.':'Publication requires explicit approval.',publishBody,'muted');
+  el('strong','Completed Requirements',publishBody);
+  el('p',(w.completedCount||0)+' of '+(w.requirementCount||0)+' requirements verified in Jira.',publishBody,'muted');
+  for(const r of w.completedRequirements||[])el('p',r.id+' · '+r.title+' · '+r.key,publishBody);
   independentBRProgressPanel(root);
   const footer=el('div',undefined,root,'ba-auto-footer atgv-independent-toolbar');
   const idleNote=w.canPublish&&!w.publicationComplete?(w.journalExists?'Review saved publication progress before retrying.':'Ready for your approval. Nothing will be published until you click Approved and Publish.') : '';
@@ -13228,7 +13231,6 @@ function atgvIndependentBRRender(message){
   if(w.transferAccepted)el('p','Ownership transfer accepted · synchronizing Jira',ownership,'muted');
   action('cancel',ownership);action('accept',ownership,true);action('reject',ownership);action('restore',ownership);
   const actions=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-actions');
-  const publishBody=section('Jira Publication','',w.publicationComplete?'completed':w.publicationBlocked?'blocked':w.journalExists||w.canPublish?'awaiting-approval':'not-started',w.publicationComplete?100:historyPercent);el('p',w.publicationComplete?'Publication verified.':'Publication requires explicit approval.',publishBody,'muted');
   action('journal-view',actions);action('legacy-recovery',actions);action('compare-br-revision',actions,true);
   if(w.revisionPending)el('p','Source revision: review existing BR/Jira identities before publication. Duplicate creation is blocked.',actions,'muted');
   // The final publication action is explicit and available only for the reviewed plan.
