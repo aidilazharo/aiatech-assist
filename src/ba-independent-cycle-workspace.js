@@ -505,6 +505,10 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    }
    if(writable&&s.requirements.length&&!s.automaticGeneralization){row=await store.save(row.pageId,row.revision,'enable-automatic-generalization',{},actor);continue;}
    const grillPending=grill.pending(s);
+   if(writable&&grillPending&&s.grill?.questions.length>5){
+    row=await store.save(row.pageId,row.revision,'grill-limit-round',{sourceChecksum:s.source.checksum},actor);
+    continue;
+   }
    const publicationComplete=publisher.complete(s),completed=publisher.completedRequirements(s);
    const sourceWritable=sourceReplacementAllowed(s,actor)||writable&&!s.source;
    const revisionPending=reconciliation.requiresReconciliation(s)&&!publicationComplete;
