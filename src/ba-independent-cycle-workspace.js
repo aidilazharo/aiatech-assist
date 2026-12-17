@@ -41,8 +41,9 @@ function transferNotices(rows,actor){
  });
 }
 function overviewRows(rows,actor){
- return rows.filter(r=>!r.state.archivedAt&&canViewCycle(r.state,actor)).map(r=>{
-  const s=r.state,own=s.ownerId===actor,transfer=!!s.transfer,canResume=!r.decisionRecovery&&own&&!transfer&&(!s.publicationJournal||Array.isArray(s.publicationJournal.items));
+ return rows.filter(r=>!r.state.archivedAt&&(r.identityRecovery?r.state.ownerId===actor:canViewCycle(r.state,actor))).map(r=>{
+  const s=r.state,own=s.ownerId===actor,transfer=!!s.transfer,canResume=!r.identityRecovery&&!r.decisionRecovery&&own&&!transfer&&(!s.publicationJournal||Array.isArray(s.publicationJournal.items));
+  if(r.identityRecovery){const deleteBlocked=overviewRemovalBlocker(s,actor);return {pageId:String(r.pageId),revision:r.revision,title:s.source?.name||s.title,id:s.id,ownerId:s.ownerId,mine:own,canResume:false,canDelete:!deleteBlocked,deleteBlocked,identityRecovery:true,status:'Requirement identity mismatch — removal available',progress:r.progress,publicationComplete:false,completedRequirements:[],transfer};}
   const deleteBlocked=r.decisionRecovery?'Decision draft requires recovery before changes.':overviewRemovalBlocker(s,actor);
   return {pageId:String(r.pageId),revision:r.revision,title:s.source?.name||s.title,id:s.id,ownerId:s.ownerId,mine:own,canResume,canDelete:!deleteBlocked,deleteBlocked,
    visibility:s.visibility==='hide'?'hide':'show',status:r.decisionRecovery?'Decision draft recovery required':reconciliation.requiresReconciliation(s)&&!publisher.complete(s)&&s.requirements.length?'Revision — reconciliation required':r.status,progress:r.progress,prepared:!!s.publicationIntent,publicationComplete:publisher.complete(s),completedRequirements:publisher.complete(s)?publisher.completedRequirements(s):[],transfer};
@@ -52,9 +53,16 @@ function overviewRows(rows,actor){
 async function removeOverviewRecord({store,actor,request,confirm,deletePublished,guard=async()=>{},busy=()=>false}){
  if(!request||!/^\d+$/.test(String(request.pageId||''))||!Number.isSafeInteger(request.revision)||request.revision<1||typeof request.id!=='string')throw Error('Refresh the BR overview before deleting a draft.');
  await guard();if(busy())throw Error('Close or finish the active BR workspace before deleting a draft.');
- const row=await store.read(String(request.pageId));
+ const row=await (typeof store.readForRemoval==='function'?store.readForRemoval(String(request.pageId)):store.read(String(request.pageId)));
  if(row.state.id!==request.id||row.revision!==request.revision)throw Error('This BR changed. Refresh the overview before deleting it.');
  const blocker=overviewRemovalBlocker(row.state,actor);if(blocker)throw Error(blocker);
+ if(row.identityRecovery){
+  if(!await confirm('Remove "'+(row.state.source?.name||row.state.title)+'" from Business Requirements? Its requirement history is inconsistent. The source, audit and any Jira issues will be retained; no Jira issue will be deleted.','Delete'))return {cancelled:true};
+  await guard();if(busy())throw Error('Close or finish the active BR workspace before deleting a draft.');
+  const saved=await store.archiveIdentityMismatch(row.pageId,row.revision,actor,row.state.id);
+  if(saved.state.id!==row.state.id||saved.revision<=row.revision||!saved.state.identityMismatchArchive||saved.state.archivedBy!==actor)throw Error('Identity mismatch archive could not be verified.');
+  return {archived:true,recoveryArchived:true,pageId:row.pageId};
+ }
  if(row.state.publicationJournal){
   if(typeof deletePublished!=='function')throw Error('Verified published BR deletion service required.');
   const journal=structuredClone(row.state.publicationJournal);
@@ -134,7 +142,10 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    if(!scope)return page;
    validatePage=p=>cycleRecords.decode(p,scope,String(space.id),{allowStaleDecision:true});
   }
-  return recoverJsonPage({page,spaceId:String(space.id),pageId:String(id),title,readPage,updatePage,validatePage,check:guard});
+  // Do not rewrite inconsistent records during JSON migration. The store's
+  // strict reader rejects them; its removal-only reader can verify the envelope.
+  try{return await recoverJsonPage({page,spaceId:String(space.id),pageId:String(id),title,readPage,updatePage,validatePage,check:guard});}
+  catch(error){if(error.code==='ATGV_REQUIREMENT_IDENTITY_MISMATCH')return page;throw error;}
  };
  const storeOptions={spaceId:String(space.id),identity:guard,listPages,
   createPage:updatePage,readPage:readManagedPage,
@@ -187,10 +198,10 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  if(deleteRecord){const result=await removeOverviewRecord({store,actor,request:deleteRecord,confirm:confirmDelete,deletePublished,guard,busy:()=>{const session=activeDashboardSessions.get(dashboardPanel);return !!session&&(!session.activePageId||session.activePageId===String(deleteRecord.pageId));}});if(result.archived&&lastPage===result.pageId)await remember('');return result;}
  // On overview refresh, clear abandoned owned empty records, never the currently open upload.
  if(overviewOnly){
-  const {rows,errors}=await store.list({viewOnly:true});await guard();
+  const {rows,errors}=await store.list({viewOnly:true,recoveryOverview:true});await guard();
   const retained=[];
   for(const row of rows){
-   if(!activeDashboardSessions.has(dashboardPanel)&&row.mine&&row.progress===0&&!row.state.archivedAt){
+   if(!row.identityRecovery&&!activeDashboardSessions.has(dashboardPanel)&&row.mine&&row.progress===0&&!row.state.archivedAt){
     try{
      const archived=await store.archiveEmpty(row,actor,{minAgeMs:120000});
      if(archived){if(lastPage===row.pageId)await remember('');continue;}
@@ -199,7 +210,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    retained.push(row);
   }
   await guard();
-  return {rows:overviewRows(retained,actor),hiddenKeys:retained.filter(r=>r.state.visibility==='hide').flatMap(r=>(r.state.publicationJournal?.items||[]).filter(i=>i.status==='confirmed'&&i.key).map(i=>i.key)),incomplete:errors.length>0};
+  return {rows:overviewRows(retained,actor),hiddenKeys:retained.filter(r=>r.state.visibility==='hide').flatMap(r=>(r.state.publicationJournal?.items||[]).filter(i=>i.status==='confirmed'&&i.key).map(i=>i.key)),incomplete:errors.length>0,unreadablePageIds:errors.map(e=>e.pageId)};
  }
  ui=createBRWebview(dashboardPanel,projectId);
  const pick=ui.pick,confirm=ui.confirm,view=ui.view;

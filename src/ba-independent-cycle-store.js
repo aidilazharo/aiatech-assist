@@ -79,7 +79,7 @@ function emptyDraft(s,actor){
   !s.jiraPlan&&!s.jiraPlanApproval&&!s.publicationIntent&&!s.publicationJournal;
 }
 function staleDecision(s){return s.decisionDraft!==undefined&&(!s.source||!assess(s.answers).needsDecision||!decisionResolution.matchesBinding(s.answers,s.decisionDraft?.binding));}
-function validate(s,projectId,id,{allowStaleDecision=false}={}){
+function validate(s,projectId,id,{allowStaleDecision=false,allowIdentityMismatch=false}={}){
  if(!s||s.schema!==1||s.projectId!==projectId||s.id!==id||!PROJECT.test(projectId)||!ID.test(id)||
   typeof s.ownerId!=='string'||!s.ownerId||typeof s.createdBy!=='string'||!s.createdBy||
   typeof s.title!=='string'||s.title.length>220||!Array.isArray(s.requirements)||!Array.isArray(s.history))
@@ -104,11 +104,13 @@ function validate(s,projectId,id,{allowStaleDecision=false}={}){
   const ids=s.requirements.map(r=>r.id);
   if(new Set(ids).size!==ids.length||ids.some(id=>!Number.isSafeInteger(requirementNumber(s,id))))throw Error('Invalid cycle-scoped requirement identity.');
  }
+ const recovery=s.identityMismatchArchive;
+ if(recovery!==undefined&&(!s.archivedAt||s.archivedBy!==s.ownerId||recovery?.reason!=='requirement-history-mismatch'||recovery.actor!==s.archivedBy||recovery.at!==s.archivedAt||s.publishedDeletion))throw Error('Invalid identity mismatch archive audit.');
  if(s.requirementIdentities!==undefined){
   const ledger=s.requirementIdentities;
   if(!Array.isArray(ledger)||ledger.length>2000||new Set(ledger.map(x=>x?.id)).size!==ledger.length||ledger.some(x=>!x||!SHA.test(x.hash)||!Number.isSafeInteger(requirementNumber(s,x.id))))throw Error('Invalid requirement identity history.');
   const index=new Map(ledger.map(x=>[x.id,x.hash]));
-  if(s.requirements.some(r=>index.get(r.id)!==requirementHash(r)))throw Error('Current requirement identity does not match the history.');
+  if(s.requirements.some(r=>index.get(r.id)!==requirementHash(r))&&!allowIdentityMismatch&&!recovery){const error=Error('Current requirement identity does not match the history.');error.code='ATGV_REQUIREMENT_IDENTITY_MISMATCH';throw error;}
  }
  // Completed publication evidence is historical. Keep the original publisher's
  // immutable binding even when the current document owner changes.
@@ -128,14 +130,14 @@ function body(state){
  if(Buffer.byteLength(raw)>MAX_STATE)throw Error('Independent BR state exceeds the safe size limit. Split the source before retrying; no state was overwritten.');
  return '<h1>'+esc(state.title)+'</h1><p>Cycle: '+esc(state.id)+'</p><p>Owner account: '+esc(state.ownerId)+'</p><p>Status: '+esc(status(state))+'</p><p>Source: '+esc(state.source?.name||'Not uploaded')+'</p><p>'+(publicationComplete(state)?'Jira publication verified.':'Jira publication not yet verified.')+' Manage this record using ATGV; do not edit the state marker.</p>'+encodeJsonBlock('ATGV-BR-STATE-V1:',raw,MAX_STATE);
 }
-function decode(page,projectId,spaceId,{allowStaleDecision=false}={}){
+function decode(page,projectId,spaceId,{allowStaleDecision=false,allowIdentityMismatch=false}={}){
  const title=String(page?.title||''),id=title.slice(prefix(projectId).length);
  if(!PAGE.test(String(page?.id||''))||String(page.spaceId)!==String(spaceId)||page.status!=='current'||title!==titleFor(projectId,id)||!ID.test(id))
   throw Error('Unverified independent BR page identity.');
  const html=String(page.body?.storage?.value||'');
  const raw=readJsonBlock(html,'ATGV-BR-STATE-V1:',MAX_STATE,{missing:'Missing or invalid independent BR state marker.'});
  if(Buffer.byteLength(raw)>MAX_STATE)throw Error('Independent BR state exceeds the safe size limit.');
- const state=validate(JSON.parse(raw),projectId,id,{allowStaleDecision});
+ const state=validate(JSON.parse(raw),projectId,id,{allowStaleDecision,allowIdentityMismatch});
  const revision=Number(page.version?.number);
  if(!Number.isSafeInteger(revision)||revision<1)throw Error('Unverified independent BR page revision.');
  return {pageId:String(page.id),revision,state,...(allowStaleDecision&&staleDecision(state)?{decisionRecovery:true}:{})};
@@ -242,6 +244,7 @@ function change(s,actor,action,payload={}){
   next.transfer=null;event(next,actor,action+'-transfer',{from:transfer.from,to:transfer.to});return next;
  }
  if(action==='restore'){
+  if(next.identityMismatchArchive)throw Error('Identity mismatch archive cannot be restored; start a new BR instead.');
   if(next.publishedDeletion)throw Error('Published Jira items were deleted; start a new BR instead.');
   if(next.ownerId!==actor||!next.archivedAt||next.transfer)throw Error('Only the owner can restore this archived draft.');
   delete next.archivedAt;delete next.archivedBy;event(next,actor,'restore');return next;
@@ -394,6 +397,34 @@ class CycleStore{
   if(!PAGE.test(String(pageId)))throw Error('Invalid BR page ID.');
   return decode(await this.readPage(String(pageId)),this.projectId,this.spaceId,{allowStaleDecision:true});
  }
+ // This narrow fallback is only for overview removal; normal edits still use read().
+ async readForRemoval(pageId){
+  if(!PAGE.test(String(pageId)))throw Error('Invalid BR page ID.');
+  const page=await this.readPage(String(pageId));
+  if(String(page?.id)!==String(pageId))throw Error('Unverified BR page identity.');
+  try{return decode(page,this.projectId,this.spaceId);}
+  catch(error){
+   if(error.code!=='ATGV_REQUIREMENT_IDENTITY_MISMATCH')throw error;
+   return {...decode(page,this.projectId,this.spaceId,{allowIdentityMismatch:true}),identityRecovery:true};
+  }
+ }
+ async archiveIdentityMismatch(pageId,revision,expectedActor,expectedId){
+  const actor=await this.actor();
+  if(!expectedActor||actor!==expectedActor)throw Error('Verified BR owner required for removal.');
+  const row=await this.readForRemoval(pageId);
+  if(!row.identityRecovery||row.revision!==revision||row.state.id!==expectedId)throw Error('BR changed. Refresh before removing it.');
+  const blocker=overviewRemovalBlocker(row.state,actor);if(blocker)throw Error(blocker);
+  const next=structuredClone(row.state);
+  next.archivedAt=now();next.archivedBy=actor;
+  next.identityMismatchArchive={reason:'requirement-history-mismatch',actor,at:next.archivedAt};
+  event(next,actor,'archive-identity-mismatch',{jiraRetained:!!next.publicationJournal});
+  validate(next,this.projectId,next.id);
+  if(await this.actor()!==actor)throw Error('Verified account changed before archiving the BR.');
+  await this.updatePage({pageId:row.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:row.revision});
+  const saved=await this.readForRemoval(row.pageId);
+  if(saved.identityRecovery||saved.revision!==row.revision+1||JSON.stringify(saved.state)!==JSON.stringify(next))throw Error('Identity mismatch archive could not be verified.');
+  return saved;
+ }
  async recoverDecisionDraft(pageId,revision,expectedActor){
   const actor=await this.actor();
   if(actor!==expectedActor)throw Error('Verified BR owner required for decision recovery.');
@@ -410,13 +441,18 @@ class CycleStore{
   if(saved.revision!==row.revision+1||JSON.stringify(saved.state)!==JSON.stringify(next))throw Error('Decision recovery could not be verified.');
   return saved;
  }
- async list({viewOnly=false}={}){
+ async list({viewOnly=false,recoveryOverview=false}={}){
   const actor=await this.actor(),pages=await this.listPages(this.spaceId),rows=[],errors=[];
   const candidates=pages.filter(p=>String(p.title||'').startsWith(prefix(this.projectId)));
   for(let offset=0;offset<candidates.length;offset+=4){
    await Promise.all(candidates.slice(offset,offset+4).map(async p=>{
     try{const row=await (viewOnly?this.readForView(p.id):this.read(p.id));rows.push({...row,status:status(row.state),progress:progress(row.state),mine:row.state.ownerId===actor});}
-    catch(e){errors.push({pageId:String(p.id),message:String(e.message||e).slice(0,240)});}
+    catch(e){
+     if(recoveryOverview&&e.code==='ATGV_REQUIREMENT_IDENTITY_MISMATCH'){
+      try{const row=await this.readForRemoval(p.id);rows.push({...row,status:status(row.state),progress:progress(row.state),mine:row.state.ownerId===actor});return;}catch(recoveryError){e=recoveryError;}
+     }
+     errors.push({pageId:String(p.id),message:String(e.message||e).slice(0,240)});
+    }
    }));
   }
   rows.sort((a,b)=>Number(b.mine)-Number(a.mine)||b.state.updatedAt.localeCompare(a.state.updatedAt));

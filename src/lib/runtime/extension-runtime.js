@@ -16050,7 +16050,13 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          if(openingOffline){await post({error:cached?'Offline; showing saved SQLite records.':'No verified saved BR overview. Reconnect to synchronize.'});break;}
          const result=await openIndependentBACycles(projectId,{overviewOnly:true});
          if(!current())break;
-         if(result.incomplete&&cached){await post({error:'Some remote BR records could not be read; saved overview retained.'});break;}
+         if(result.incomplete&&cached){
+          // Retain only unreadable cached rows, never disable verified live rows
+          // or resurrect a successfully archived page from an old snapshot.
+          const unreadable=new Set(result.unreadablePageIds||[]),live=new Set(result.rows.map(row=>String(row.pageId)));
+          const retained=cached.value.rows.filter(row=>unreadable.has(String(row.pageId))&&!live.has(String(row.pageId))).map(row=>({...row,canDelete:false,canResume:false,unverified:true,deleteBlocked:'Remote identity not verified. Refresh before deleting.'}));
+          await post({...result,rows:[...result.rows,...retained],hiddenKeys:[...new Set([...(result.hiddenKeys||[]),...(cached.value.hiddenKeys||[])])]});break;
+         }
          if(!result.incomplete)try{
           projectReadCache.save(registry,projectId,{scope,binding,now:started,value:{...result,visibilityVerified:true}});
          }catch(error){report('BR overview SQLite save unavailable: '+error.message);}

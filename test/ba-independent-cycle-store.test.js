@@ -384,3 +384,28 @@ test('historical key ordering validates only identical decision evidence',()=>{
  assert.equal(g.matchesBinding(reordered,g.binding(current)),true);
  assert.equal(g.matchesBinding({...reordered,scope:'Changed'},g.binding(current)),false);
 });
+
+// Recovery removal must not rehash requirements or enable normal writes.
+test('identity mismatch is removable only through the verified owner archive path',async()=>{
+ const {store,pages}=fixture(),a=store('a'),b=store('b');
+ let x=await a.create();const other=await a.create();
+ x=await a.attach(x.pageId,x.revision,'requirements.pdf',bytes);
+ x=await a.save(x.pageId,x.revision,'discovery',{answers});
+ x=await a.save(x.pageId,x.revision,'review',{text:'Reviewed source-backed requirements.'});
+ x=await a.save(x.pageId,x.revision,'complete-ai-review');
+ x=await a.save(x.pageId,x.revision,'generate',{requirements:[requirement]});
+ const damaged=clone(x.state);damaged.requirementIdentities[0].hash='0'.repeat(64);
+ pages.get(x.pageId).body.storage.value=require('../src/ba-independent-cycle-store').body(damaged);
+ await assert.rejects(a.read(x.pageId),/Current requirement identity/);
+ await assert.rejects(a.save(x.pageId,x.revision,'archive-overview',{},'a'),/Current requirement identity/);
+ const list=await a.list({viewOnly:true,recoveryOverview:true});
+ const recovery=list.rows.find(r=>r.pageId===x.pageId);assert.equal(recovery.identityRecovery,true);assert.equal(list.errors.length,0);
+ await assert.rejects(b.archiveIdentityMismatch(x.pageId,x.revision,'b',x.state.id),/Read-only/);
+ await assert.rejects(a.archiveIdentityMismatch(x.pageId,x.revision+1,'a',x.state.id),/changed/);
+ await assert.rejects(a.archiveIdentityMismatch(x.pageId,x.revision,'a',other.state.id),/changed/);
+ const saved=await a.archiveIdentityMismatch(x.pageId,x.revision,'a',x.state.id);
+ assert.equal(saved.state.identityMismatchArchive.actor,'a');assert.deepEqual(saved.state.requirementIdentities,damaged.requirementIdentities);
+ assert.deepEqual(saved.state.requirements,damaged.requirements);assert.deepEqual(await a.original(saved),bytes);
+ assert.deepEqual((await a.read(other.pageId)).state,other.state);
+ await assert.rejects(a.save(x.pageId,saved.revision,'restore',{},'a'),/cannot be restored/);
+});
