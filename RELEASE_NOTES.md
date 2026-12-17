@@ -5,11 +5,30 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2262**. Release groups: **864**.
+Tracked source commits: **2268**. Release groups: **865**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.78-package-build.29
+
+Status: **draft** · 6 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/ca7027f50fd43657aca9425f9fb4b0391fd0f285)
+
+### Features
+
+- feat(ba): separate role-specific Grill questions and hand off open decisions to Jira
+- feat(ba): show detailed role-based Grill impact in ATGV confirmation modal
+
+### Build, testing and maintenance
+
+- test(ba): cover role routing and confirmed early Grill completion
+
+### Fixes
+
+- fix(ba): hide manual Discovery questions and continue automatic source mapping
+- fix(ba): bind BR progress to explicit active workflow sections
+- fix(ba): collapse ready sections and align publication approval with verified history
 
 ## v0.1.78-package-build.28
 
