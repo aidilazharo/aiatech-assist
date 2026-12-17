@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2261,
+  "total_commit_count": 2262,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -38402,6 +38402,39 @@
       "commits": [],
       "changes": [],
       "changes_by_category": {}
+    },
+    {
+      "source_sha": "8c047398b876a49535632a7ffe9eb034fd7b604f",
+      "tags": [
+        "v0.1.78-package-build.27"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.78-package-build.27",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-d8b2e009e7db01294122"
+        }
+      ],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "8c047398b876a49535632a7ffe9eb034fd7b604f",
+          "date": "2026-12-17T13:17:31+08:00",
+          "subject": "Add development issue reports with screen and source context"
+        }
+      ],
+      "changes": [
+        "Add development issue reports with screen and source context"
+      ],
+      "changes_by_category": {
+        "Features": [
+          "Add development issue reports with screen and source context"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -38454,6 +38487,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.78-package-build.27",
+      "target": "8c047398b876a49535632a7ffe9eb034fd7b604f"
     }
   ],
   "unresolved_releases": [],
