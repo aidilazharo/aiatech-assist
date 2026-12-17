@@ -25,3 +25,9 @@ test('Confluence record marker and byte limits fail closed',()=>{
  assert.throws(()=>readJsonBlock(html,marker,5));
  assert.throws(()=>encodeJsonBlock(marker,raw,5));
 });
+
+test('Confluence serialization of nonbreaking spaces preserves exact stored JSON',()=>{
+ const raw=JSON.stringify({scope:'Schoolday\u00a0Club',literal:'&nbsp;'});
+ const html=encodeJsonBlock(marker,raw,4096);
+ assert.equal(readJsonBlock(html.replace('\u00a0','&nbsp;'),marker,4096),raw);
+});

@@ -4,6 +4,8 @@ const {encodeJsonBlock,readJsonBlock}=require('./confluence-json-record');
 // the legacy project-wide BR register from this module.
 const crypto=require('node:crypto');
 const path=require('node:path');
+const {isDeepStrictEqual}=require('node:util');
+const {setTimeout:wait}=require('node:timers/promises');
 const {verifyIdentity}=require('./ba-independent-intake');
 const {QUESTIONS,MAX_ANSWER_LENGTH,assess}=require('./ba-discovery');
 const decisionResolution=require('./ba-discovery-decision-resolution');
@@ -19,6 +21,7 @@ const SHA=/^[a-f0-9]{64}$/;
 const MAX_STATE=900000;
 const digest=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 const now=()=>new Date().toISOString();
+const samePersistedState=(actual,expected)=>isDeepStrictEqual(actual,JSON.parse(JSON.stringify(expected)));
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const prefix=project=>'ATGV · BR Cycle · '+project+' · ';
 const titleFor=(project,id)=>prefix(project)+id;
@@ -409,7 +412,18 @@ class CycleStore{
  }
  async read(pageId){
   if(!PAGE.test(String(pageId)))throw Error('Invalid BR page ID.');
-  return decode(await this.readPage(String(pageId)),this.projectId,this.spaceId);
+  const page=await this.readPage(String(pageId));
+  if(String(page?.id)!==String(pageId))throw Error('Unverified BR page identity.');
+  return decode(page,this.projectId,this.spaceId);
+ }
+ // A Confluence GET immediately after a PUT can return the older revision.
+ // Retry reads only, never the write, and never accept a different revision.
+ async readAfterSave(pageId,expectedRevision){
+  for(const delay of [0,100,250,500]){
+   if(delay)await wait(delay);
+   const row=await this.read(pageId);
+   if(row.revision>=expectedRevision||delay===500)return row;
+  }
  }
  async readForView(pageId){
   if(!PAGE.test(String(pageId)))throw Error('Invalid BR page ID.');
@@ -501,8 +515,8 @@ class CycleStore{
   validate(next,this.projectId,current.state.id);
   if(await this.actor()!==actor)throw Error('Verified account changed before BR synchronization.');
   await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
-  const saved=await this.read(current.pageId);
-  if(saved.revision!==current.revision+1||JSON.stringify(saved.state)!==JSON.stringify(next))throw Error('Local BR synchronization could not be verified. Checkpoint retained.');
+  const saved=await this.readAfterSave(current.pageId,current.revision+1);
+  if(saved.revision!==current.revision+1||!samePersistedState(saved.state,next))throw Error('Local BR synchronization could not be verified. Checkpoint retained.');
   return saved;
  }
  async save(pageId,revision,action,payload={},expectedActor=''){
@@ -515,9 +529,10 @@ class CycleStore{
   validate(next,this.projectId,current.state.id);
   if(await this.actor()!==actor)throw Error('Verified account changed before saving the BR.');
   await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
-  const saved=await this.read(pageId);
+  const saved=await this.readAfterSave(pageId,current.revision+1);
   if(['archive-overview','archive-published-deleted'].includes(action)&&(saved.revision<=current.revision||saved.state.id!==current.state.id||saved.state.archivedBy!==actor||!saved.state.archivedAt))throw Error('Draft removal could not be verified. Refresh Business Requirements.');
-  if(['grill-questions','grill-save','grill-limit-round','grill-next','grill-complete','grill-done','transfer','begin-transfer-acceptance','accept','reject','cancel'].includes(action)&&(saved.revision!==current.revision+1||JSON.stringify(saved.state)!==JSON.stringify(next)))throw Error('Ownership change could not be verified. Reopen the BR before retrying.');
+  const grillSave=action.startsWith('grill-');
+  if((grillSave||['transfer','begin-transfer-acceptance','accept','reject','cancel'].includes(action))&&(saved.revision!==current.revision+1||!samePersistedState(saved.state,next)))throw Error((grillSave?'Grill checkpoint':'Ownership change')+' could not be verified. Reopen the BR before retrying.');
   if(action==='record-jira-preflight'&&(saved.revision<=current.revision||saved.state.publicationIntent?.fingerprint!==next.publicationIntent.fingerprint))throw Error('Saved Jira preparation could not be verified. Reopen the BR before retrying.');
   return saved;
  }

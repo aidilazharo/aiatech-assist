@@ -1,9 +1,9 @@
 'use strict';
 // Runtime Confluence records are plain JSON only. Migration is a separate administration operation.
 const escapeHtml=text=>text.replace(/[&<>]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[ch]));
-const unescapeHtml=text=>text.replace(/&(#x[0-9a-f]+|#[0-9]+|amp|lt|gt|quot|apos);/gi,(_m,entity)=>{
+const unescapeHtml=text=>text.replace(/&(#x[0-9a-f]+|#[0-9]+|amp|lt|gt|quot|apos|nbsp);/gi,(_m,entity)=>{
  if(entity[0]==='#')return String.fromCodePoint(entity[1].toLowerCase()==='x'?parseInt(entity.slice(2),16):Number(entity.slice(1)));
- return ({amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"})[entity.toLowerCase()];
+ return ({amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:'\u00a0'})[entity.toLowerCase()];
 });
 const escapeRegex=text=>text.replace(/[.*+?^$\{\}()|[\]\\]/g,'\\$&');
 const jsonMarker=marker=>marker.replace(/:$/,'')+'_JSON:';

@@ -2582,7 +2582,7 @@ async function handleBACycleTransfer(msg){
  }finally{baCycleTransferBusy=false;}
 }
 // Shared generation and source edits must not mutate another BA's work.
-function baCycleAccess(register,snapshot){
+function baCycleAccess(register,snapshot,sharedOwner){
  const sourceDoc=register.sourceDocuments?.[0];
  const rows=snapshot?.documents||[];
  const cycleRecord=rows.find(row=>row.documentId==='ba-cycle-'+(sourceDoc?.sourceId||sourceDoc?.digest||''));
@@ -2594,7 +2594,8 @@ function baCycleAccess(register,snapshot){
   (ownerId&&ownerId===snapshot?.me?snapshot.meName:'')||(!record&&ownerId===register.cycleOwnerId?sourceDoc?.uploadedBy:'')||ownerId;
  const owner={sourceDigest:sourceDoc?.digest||'',ownerId,ownerName:String(ownerName||'').slice(0,180),
   uploadedBy:String(sourceDoc?.uploadedBy||'').slice(0,180),verified:!!ownerId&&!!snapshot?.me&&!snapshot.cached&&snapshot.scope==='jira-confluence'};
- const access=(writable,reason)=>({writable,reason,owner});
+ const verifiedOwner=sharedOwner?.ownerId&&sourceDoc?.digest&&sharedOwner.sourceDigest===sourceDoc.digest&&!owner.ownerId?sharedOwner:owner;
+ const access=(writable,reason)=>({writable,reason,owner:verifiedOwner});
  if(!snapshot?.me||snapshot.cached||snapshot.scope==='local')return access(false,'Connect to Jira and Confluence to verify BR ownership.');
  const owners=new Map((snapshot.documents||[]).map(record=>[record.documentId,record]));
  const source=register.sourceDocuments?.[0],cycle=owners.get('ba-cycle-'+(source?.sourceId||source?.digest||''));
@@ -15101,9 +15102,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const ownership=await listOwnership().catch(()=>null);
         const refreshed=await refreshBARegister(projectId,ownership),register=refreshed.register;
         const session=baPreparationSessions.get(projectId);
-        const access=baCycleAccess(register,ownership);
-        if(refreshed.sync?.sharedOwner?.sourceDigest===register.sourceDocuments?.[0]?.digest&&refreshed.sync.sharedOwner.ownerId&&!access.owner.ownerId)
-         access.owner=refreshed.sync.sharedOwner;
+        const access=baCycleAccess(register,ownership,refreshed.sync?.sharedOwner);
         if(activeProject?.id!==projectId)break;
         if(!access.writable){
          await postBAPreparation(projectId,{phase:baPublicationComplete(register)?'published':'draft',stage:baPublicationComplete(register)?'publish':brPreparationStage(register),preview:null,sourceNotes:[],error:'',readOnly:true,readOnlyReason:access.reason,documentOwner:access.owner,title:brPreparationTitle(register)});break;

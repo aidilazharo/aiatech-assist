@@ -169,21 +169,8 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  // Read-only role discovery uses the same shared journal namespace as publication.
  // No BA role, draft ownership, attachment read, UI session or write is required.
  if(publishedRootsOnly){
-  const {rows,errors}=await store.list();await guard();
-  const roots=[],hidden=[];
-  for(const {state} of rows){
-   const journal=state.publicationJournal;
-   if(state.publishedDeletion||!journal||journal.projectId!==String(remoteProject.id)||journal.projectKey!==jiraKey)continue;
-   if(state.visibility==='hide')for(const item of journal.items||[])if(item.key&&item.status==='confirmed')hidden.push({key:item.key,ownerId:state.ownerId});
-   const completedIds=new Set(publisher.completedRequirements(state).map(r=>r.id));
-   for(const assignment of journal.assignments){
-    if(!completedIds.has(assignment.brId))continue;
-    const root=journal.items.find(item=>item.path===assignment.root&&item.parent===null);
-    if(root?.status==='confirmed')roots.push({id:assignment.brId,key:root.key,marker:root.marker,sourceDocument:state.source?.name?{name:state.source.name,digests:state.source.checksum?[state.source.checksum]:[],uploaders:[],uploaderUnknown:true}:null,members:journal.items.filter(item=>item.status==='confirmed'&&item.key&&item.marker&&item.path.startsWith(assignment.root+'/')).map(item=>({key:item.key,marker:item.marker,rootKey:root.key,rootMarker:root.marker}))});
-   }
-  }
-  const unique=roots.filter(root=>roots.filter(r=>r.id===root.id||r.key===root.key||r.marker===root.marker).length===1);
-  return {roots:unique,hidden,incomplete:errors.length>0||unique.length!==roots.length,warnings:[...(errors.length?['Some independent BR journal pages could not be read.']:[]),...(unique.length!==roots.length?['Conflicting independent BR publication identities excluded.']:[])]};
+  const {rows,errors}=await store.list({viewOnly:true,recoveryOverview:true});await guard();
+  return publishedInventory(rows,errors,String(remoteProject.id),jiraKey);
  }
 
  if(visibilityRecord){
@@ -225,7 +212,11 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    await require('./project-source-artifacts').mirrorCycle(path.dirname(registry.fileFor(projectId)),row,actor,{
     canView:canViewCycle,loadOriginal:async current=>{await guard();return store.original(current);}
    });
-  }catch(error){await logBA('project-artifacts','mirror-cycle','failed','Local artifact mirror deferred; canonical BR remains intact.');}
+  }catch(error){
+   const code=String(error?.code||'');
+   const reason=['EACCES','EPERM','EBUSY','ENOENT','ENOSPC','ENAMETOOLONG'].includes(code)?' ('+code+')':'';
+   await logBA('project-artifacts','mirror-cycle','failed','Local artifact mirror deferred'+reason+'; canonical BR remains intact.');
+  }
  };
  const busy=(title,work,section,{background=false}={})=>ui.runProgress(title,section,async({signal,progress})=>{
   const verify=()=>{signal.throwIfAborted();if(ui.closed&&!background)throw Error('BR webview closed.');check();};
@@ -1074,4 +1065,31 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
  };
  activeDashboardSessions.set(panel,ui);return ui;
 }
-module.exports={transferNotices,openWorkspace,createBRWebview,personalLanding,closeDashboardWorkspace,overviewRows,removeOverviewRecord,canViewCycle};
+// Derive a read-only Jira visibility inventory from independently validated BR rows.
+function publishedInventory(rows,readErrors,remoteProjectId,jiraKey){
+ const errors=[...readErrors];
+  const roots=[],hidden=[];
+  let quarantined=0;
+  for(const {state,identityRecovery,decisionRecovery} of rows){
+   const journal=state.publicationJournal;
+   if(identityRecovery||decisionRecovery){
+    // An independently validated draft without any publication evidence
+    // cannot contribute a published root. Potentially published pages must
+    // still block visibility rather than letting hidden Jira work leak.
+    if(journal||state.publicationIntent)errors.push({message:'A potentially published BR requires recovery.'});
+    else quarantined++;
+    continue;
+   }
+   if(state.publishedDeletion||!journal||journal.projectId!==String(remoteProjectId)||journal.projectKey!==jiraKey)continue;
+   if(state.visibility==='hide')for(const item of journal.items||[])if(item.key&&item.status==='confirmed')hidden.push({key:item.key,ownerId:state.ownerId});
+   const completedIds=new Set(publisher.completedRequirements(state).map(r=>r.id));
+   for(const assignment of journal.assignments){
+    if(!completedIds.has(assignment.brId))continue;
+    const root=journal.items.find(item=>item.path===assignment.root&&item.parent===null);
+    if(root?.status==='confirmed')roots.push({id:assignment.brId,key:root.key,marker:root.marker,sourceDocument:state.source?.name?{name:state.source.name,digests:state.source.checksum?[state.source.checksum]:[],uploaders:[],uploaderUnknown:true}:null,members:journal.items.filter(item=>item.status==='confirmed'&&item.key&&item.marker&&item.path.startsWith(assignment.root+'/')).map(item=>({key:item.key,marker:item.marker,rootKey:root.key,rootMarker:root.marker}))});
+   }
+  }
+  const unique=roots.filter(root=>roots.filter(r=>r.id===root.id||r.key===root.key||r.marker===root.marker).length===1);
+  return {roots:unique,hidden,incomplete:errors.length>0||unique.length!==roots.length,warnings:[...(errors.length?['Some independent BR journal pages could not be read.']:[]),...(quarantined?['Unpublished drafts needing recovery were excluded.']:[]),...(unique.length!==roots.length?['Conflicting independent BR publication identities excluded.']:[])]};
+}
+module.exports={publishedInventory,transferNotices,openWorkspace,createBRWebview,personalLanding,closeDashboardWorkspace,overviewRows,removeOverviewRecord,canViewCycle};

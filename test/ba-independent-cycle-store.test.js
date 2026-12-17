@@ -409,3 +409,38 @@ test('identity mismatch is removable only through the verified owner archive pat
  assert.deepEqual((await a.read(other.pageId)).state,other.state);
  await assert.rejects(a.save(x.pageId,saved.revision,'restore',{},'a'),/cannot be restored/);
 });
+
+test('Grill verifies a delayed Confluence read-back without repeating the write',async()=>{
+ const {store,io}=fixture(),owner=store('owner');
+ let row=await owner.create();
+ row=await owner.attach(row.pageId,row.revision,'requirements.pdf',bytes);
+ let stale,writes=0;
+ const lagged=new CycleStore({...io,projectId:'demo',spaceId:'1',identity:async()=>({me:'owner',scope:'jira-confluence'}),
+  async updatePage(args){writes++;stale=await io.readPage(args.pageId);return io.updatePage(args);},
+  async readPage(id){if(stale){const page=stale;stale=null;return page;}return io.readPage(id);}
+ });
+ const saved=await lagged.save(row.pageId,row.revision,'grill-questions',{sourceChecksum:row.state.source.checksum,questions:[{key:'scope',question:'Who can approve?'}]},'owner');
+ assert.equal(writes,1);
+ assert.equal(saved.revision,row.revision+1);
+ assert.equal(saved.state.grill.questions[0].question,'Who can approve?');
+});
+
+test('Grill tolerates JSON key ordering but refuses changed saved content',async()=>{
+ const {store,pages,io}=fixture(),owner=store('owner');
+ let row=await owner.create();
+ row=await owner.attach(row.pageId,row.revision,'requirements.pdf',bytes);
+ const body=require('../src/ba-independent-cycle-store').body;
+ let altered=false;
+ const provider=new CycleStore({...io,projectId:'demo',spaceId:'1',identity:async()=>({me:'owner',scope:'jira-confluence'}),
+  async updatePage(args){
+   await io.updatePage(args);
+   const actual=(await owner.read(args.pageId)).state;
+   if(altered)actual.grill.answers[0]='Different stored answer';
+   pages.get(args.pageId).body.storage.value=body(Object.fromEntries(Object.entries(actual).reverse()));
+  }
+ });
+ const checksum=row.state.source.checksum;
+ row=await provider.save(row.pageId,row.revision,'grill-questions',{sourceChecksum:checksum,questions:[{key:'scope',question:'Who can approve?'}]},'owner');
+ altered=true;
+ await assert.rejects(provider.save(row.pageId,row.revision,'grill-save',{sourceChecksum:checksum,answers:['Owner approves']},'owner'),/Grill checkpoint could not be verified/);
+});

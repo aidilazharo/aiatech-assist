@@ -740,8 +740,8 @@ async function syncGitCatalogCheckout(workspace, remoteUrl, repository, token=''
     if(!policy.allowed(repository,ref))throw Error('Unapproved Library branch.');
     await migrateLegacyLibraryCheckout(workspace);
     const root = path.join(workspace, '.atgv');
-    const dirStat = await fs.lstat(root);
-    if (!dirStat.isDirectory() || dirStat.isSymbolicLink()) throw Error('Initialize the ATGV workspace before pulling the catalog.');
+    const dirStat = await fs.lstat(root).catch(error => error.code === 'ENOENT' ? null : Promise.reject(error));
+    if (!dirStat?.isDirectory() || dirStat.isSymbolicLink()) throw Error('Initialize the ATGV workspace before pulling the catalog.');
     const target = gitCatalogFolder(workspace);
     return withCatalogGitCredentials(token, async env => {
         const git = (cwd, args) => runCatalogGit(cwd, args, env, token);

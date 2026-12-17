@@ -149,3 +149,10 @@ test('supports catalog.yaml with simple roles and technology-stack identifiers',
  const parsed=catalog.inspectManifest(content,new Set(['roles/business-analyst/SKILL.md','roles/developer/SKILL.md','tech-stacks/react-node/stack.yaml','tech-stacks/react-node/scaffold/package.json']),'yaml');
  assert.deepEqual(parsed.roles,['business-analyst','developer']);assert.deepEqual(parsed.techStacks,['react-node']);
 });
+
+test('Library pull on an uninitialized workspace gives the setup action without creating files',async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-library-uninitialized-'));
+ t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ await assert.rejects(catalog.syncGitCatalogCheckout(root,'https://github.com/aia/atgv-sdlc-catalog','aia/atgv-sdlc-catalog'),/Initialize the ATGV workspace/);
+ assert.deepEqual(await fs.readdir(root),[]);
+});

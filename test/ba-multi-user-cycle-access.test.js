@@ -73,3 +73,14 @@ test('My Work new BR action can resolve current state when local register is abs
  assert.match(create,/latest\.revision!==current\.revision/);
  assert.match(create,/!latestAccess\.writable&&\(restartIncomplete\|\|!baPublicationComplete\(latest\)\)/);
 });
+
+test('missing shared owner and empty source are safe during preparation refresh',()=>{
+ const register={sourceDocuments:[],brs:[]};
+ assert.equal(access(register,snapshot('ba'),undefined).writable,true);
+ assert.equal(access(register,null,null).writable,false);
+ assert.equal(access(register,snapshot('ba'),{ownerId:'other'}).owner.ownerId,'');
+ const shared={ownerId:'other',sourceDigest:'source-digest'};
+ const result=access({sourceDocuments:[{digest:'source-digest'}]},snapshot('ba'),shared);
+ assert.equal(result.owner.ownerId,'other');
+ assert.equal(result.writable,false);
+});

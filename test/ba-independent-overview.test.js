@@ -82,7 +82,7 @@ test('batch delete always returns a terminal progress state and saved drafts use
  assert.match(host,/\['deleteBREverywhere','deleteJiraOnlyBRGroup','deleteJiraOnlyBROwned'\]\.includes\(msg.command\)[\s\S]*?type:'brDeletionProgress',projectId,phase:'failed'/);
  assert.match(host,/if\(!groupFinished\)\{await groupProgress\('cancelled'/);
  assert.match(host,/stage:'ba-group-deletion'/);
- assert.match(host,/const opensSession=!overviewOnly&&!publishedRootsOnly&&!deleteRecord/);
+ assert.match(host,/const opensSession=!overviewOnly&&!publishedRootsOnly&&!transferNoticesOnly&&!deleteRecord&&!visibilityRecord/);
  assert.match(workspace,/session.activePageId===String\(deleteRecord.pageId\)/);
  assert.match(workspace,/ui.setActivePage\(row.pageId\)/);
  assert.match(js,/button.dataset.brRecordId===currentDraft/);
@@ -140,4 +140,21 @@ test('shared visibility is shown by default, owner may change published set only
  assert.match(read('media/start.js'),/button\.append\(sourceActionIcon\(resumeDraft\?'resume':'view'\)\)/);
  assert.match(read('media/start.js'),/button\.setAttribute\('aria-label',button\.title\+' — '\+name\)/);
  assert.match(read('src/jira-completion-order.js'),/Business Requirement is hidden by its owner/);
+});
+
+test('published BR inventory quarantines an unpublished recovery draft but fails closed on publication evidence',()=>{
+ const {publishedInventory}=require('../src/ba-independent-cycle-workspace');
+ const key='TC-42',root='draft/R-001';
+ const published={ownerId:'me',visibility:'hide',requirements:[],publicationJournal:{
+  projectId:'7',projectKey:'TC',assignments:[{root,brId:'BR-042'}],items:[{path:root,parent:null,key,marker:'verified-marker',status:'confirmed'}]
+ }};
+ const damaged={identityRecovery:true,state:{}};
+ const inventory=publishedInventory([damaged,{state:published}],[],'7','TC');
+ assert.equal(inventory.incomplete,false);
+ assert.deepEqual(inventory.roots.map(r=>r.key),[key]);
+ assert.deepEqual(inventory.hidden,[{key,ownerId:'me'}]);
+ assert.match(inventory.warnings.join(' '),/Unpublished drafts/);
+ assert.equal(publishedInventory([{...damaged,state:{publicationIntent:{}}}],[],'7','TC').incomplete,true);
+ assert.equal(publishedInventory([{...damaged,state:published}],[],'7','TC').incomplete,true);
+ assert.equal(publishedInventory([], [{message:'Unreadable page'}], '7','TC').incomplete,true);
 });

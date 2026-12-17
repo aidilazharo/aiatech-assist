@@ -2,7 +2,7 @@
 // Local artifact files retain provenance and stay separate from canonical approvals.
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
 const artifacts=require('./project-artifacts');
-const {withLock}=require('./file-lock');
+const {withLock,replaceFileWithRetry}=require('./file-lock');
 const {extract}=require('./project-source-visuals');
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
 const stat=p=>fs.lstat(p).catch(e=>e.code==='ENOENT'?null:Promise.reject(e));
@@ -20,10 +20,14 @@ async function directory(root,parts){
 // Replace a derived file atomically without following symlinks or hard links.
 async function write(dir,name,bytes){
  if(!validPart(name))throw Error('Invalid artifact filename.');
- const file=path.join(dir,name),old=await stat(file);
- if(old&&(!old.isFile()||old.isSymbolicLink()||old.nlink!==1))throw Error('Unsafe artifact file.');
+ const file=path.join(dir,name);
+ const check=async()=>{
+  const folder=await fs.lstat(dir),old=await stat(file);
+  if(!folder.isDirectory()||folder.isSymbolicLink()||old&&(!old.isFile()||old.isSymbolicLink()||old.nlink!==1))throw Error('Unsafe artifact file.');
+ };
+ await check();
  const temp=file+'.'+crypto.randomUUID()+'.tmp';
- try{await fs.writeFile(temp,bytes,{flag:'wx',mode:0o600});await fs.rename(temp,file);}
+ try{await fs.writeFile(temp,bytes,{flag:'wx',mode:0o600});await replaceFileWithRetry(temp,file,{check});}
  finally{await fs.rm(temp,{force:true}).catch(()=>{});}
 }
 const json=(dir,name,value)=>write(dir,name,Buffer.from(JSON.stringify(value,null,2)+'\n'));
