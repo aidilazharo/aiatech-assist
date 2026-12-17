@@ -307,7 +307,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     verify();if(!operation)await guard();verify();
     return commit('discovery',{answers:grill.merge(answers,row.state.grill)});
   };
-  return operation?work(operation):busy('Preparing source document',work,0);
+  return operation?work(operation):busy('Preparing source document',work,'ai-review');
  }
  // Automatic preparation must not depend on an extra whole-document model call.
  // Discovery and generation already use the source-scoped, durable AI queue.
@@ -325,7 +325,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    ].join('\n');
    verify();return commit('review',{text});
   };
-  return operation?work(operation):busy('Checking draft readiness',work,1);
+  return operation?work(operation):busy('Checking draft readiness',work,'readiness');
  }
  async function resolveDecisions(row,operation=null){
   const work=async({verify,progress,commit=(action,payload)=>store.save(row.pageId,row.revision,action,payload,actor)})=>{
@@ -340,7 +340,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const saved=await commit('generalize-decisions',{answers,decisionDraft});
    return {row:saved,feedback:['Unspecified rules remain configurable; block affected execution until authorized configuration exists.']};
   };
-  return operation?work(operation):busy('Preparing conditional draft rules',work,1);
+  return operation?work(operation):busy('Preparing conditional draft rules',work,'ai-review');
  }
  async function generate(row,operation=null){
   const work=async({signal,verify,progress,commit=(action,payload)=>store.save(row.pageId,row.revision,action,payload,actor)})=>{
@@ -373,7 +373,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    if(!operation)await guard();verify();
    return commit('generate',{requirements});
   };
-  return operation?work(operation):busy('Generating requirements',work,2);
+  return operation?work(operation):busy('Generating requirements',work,'draft');
  }
  async function prepareLocal(baseRow){
   if(grill.pending(baseRow.state))throw Error('Complete the Grill review before automatic BR preparation.');
@@ -381,6 +381,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    await guard({force:true});verify();
    const base=await store.read(baseRow.pageId);verify();
    if(base.revision!==baseRow.revision||base.state.ownerId!==actor||base.state.transfer||base.state.archivedAt||base.state.publicationJournal||!base.state.source)throw Error('BR changed or is not writable. Reopen the current record.');
+   progress.report({sectionKey:'jira-items',message:'Checking Jira project structure'});
    await inspectJiraStructure(base,verify,progress);
    const checkpoint=await brQueue.preparationCheckpoint({root:queueRoot,scope:queueScope(base),identity:{...queueIdentity(base),pageId:base.pageId,revision:base.revision,baseHash:brQueue.hash(base.state)}});
    const actions=checkpoint.actions;
@@ -394,26 +395,28 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     localSQLite.put(queueRoot,queueScope(base),'local-state-'+base.state.source.checksum,state);
     verify();return local;
    }};
-   const phase=async(name,work)=>{
+   const phase=async(sectionKey,name,work)=>{
     verify();const started=Date.now();
-    progress.report({message:name});
+    progress.report({sectionKey,message:name});
     await logBA('ba-preparation',name,'started','Local preparation stage started.');
     try{const result=await work();verify();await logBA('ba-preparation',name,'complete','Local preparation stage checkpointed.',Date.now()-started);return result;}
     catch(error){await logBA('ba-preparation',name,signal.aborted?'cancelled':'failed','Local preparation stage interrupted; completed checkpoints retained.',Date.now()-started);throw error;}
    };
-   if(!discovery.assess(local.state.answers).canReview)await phase('Mapping source BR sections',()=>map(local,operation));
-   if(discovery.assess(local.state.answers).needsDecision&&!local.state.decisionDraft)await phase('Preparing conditional draft rules',()=>resolveDecisions(local,operation));
-   if(!local.state.review)await phase('Checking local draft readiness',()=>review(local,operation));
+   if(!discovery.assess(local.state.answers).canReview)await phase('ai-review','Mapping source BR sections',()=>map(local,operation));
+   if(discovery.assess(local.state.answers).needsDecision&&!local.state.decisionDraft)await phase('ai-review','Preparing conditional draft rules',()=>resolveDecisions(local,operation));
+   if(!local.state.review)await phase('readiness','Checking local draft readiness',()=>review(local,operation));
    if(!local.state.review?.confirmed)await operation.commit('complete-ai-review',{});
-   if(!local.state.requirements.length)await phase('Generating individual BRs',()=>generate(local,operation));
+   if(local.state.review?.confirmed)progress.report({sectionKey:'readiness',message:'Local readiness checkpoint saved',completedSections:['ai-review','readiness'],percent:100});
+   if(!local.state.requirements.length)await phase('draft','Generating individual BRs',()=>generate(local,operation));
    if(!local.state.automaticGeneralization)await operation.commit('enable-automatic-generalization',{});
+   progress.report({sectionKey:'jira-items',message:'Preparing Jira work item preview',completedSections:['draft']});
    const plan=jiraPreview.prepare(local.state);
    localSQLite.savePlan(queueRoot,queueScope(local),local,plan);
    if(!plan.assessment.eligible)progress.report({message:'Local requirements ready; Jira plan has validation findings.'});
    else progress.report({message:'Local preparation complete. Synchronizing to Confluence…',percent:100});
    verify();await guard({force:true});verify();
    return store.syncPreparation(base.pageId,base.revision,{actions,sourceChecksum:base.state.source.checksum},actor);
-  },2);
+  },'jira-items');
  }
  async function mapAndReview(row){return prepareLocal(row);}
  async function upload(row,{replace=false,publishedRevision=false,selectedFile=null,deferMapping=true}={}){
@@ -619,7 +622,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
          onAttempt:n=>progress.report({message:n===1?'Identifying source-specific decisions and gaps':'Correcting Grill question format ('+n+'/3)'})});
         await guard({force:true});verify();
         return store.save(row.pageId,row.revision,'grill-questions',{sourceChecksum:s.source.checksum,...round,assessment},actor);
-       },0);
+       },'grill');
       }catch(error){
        grillErrors.set(attemptKey,'Grill generation did not complete. The uploaded source is saved. Select Retry Grill Questions.');
        await logBA('ba-grill','generate','failed',String(error.message||error).slice(0,300));
@@ -637,7 +640,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
         const history=[...(s.grill.history||[]),...s.grill.questions.map((question,i)=>({question,answer:answers[i]}))];
         try{const {doc}=await extractedSource(row,verify);verify();const result=await grill.generateRound({ai,doc:doc.text,answers:{discovery:s.answers,priorGrill:history,deferred:s.grill.deferred||[]},assessment:s.grill.assessment,signal,verify,final:true,onAttempt:n=>progress.report({message:'Identifying remaining Jira questions ('+n+'/3)'})});return {deferred:result.deferred,failed:false};}
         catch(error){signal?.throwIfAborted();verify();return {failed:true,deferred:[{key:'questions',roleId:'project-manager',question:'Complete the remaining source gap assessment and route outstanding business and technical decisions; automatic final assessment was unavailable.'}]};}
-       },0);
+       },'grill');
        const impact=grill.handoffImpact(s.grill,answers,assessmentResult.deferred,assessmentResult.failed);
        if(!await confirm('Finish BA questions?', 'Done & Continue',{grillImpact:impact}))break;
        await guard({force:true});
@@ -651,7 +654,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
         const round=await grill.generateRound({ai,doc:doc.text,answers:{discovery:s.answers,priorGrill:history,deferred:s.grill.deferred||[]},assessment:s.grill.assessment,signal,verify,onAttempt:n=>progress.report({message:'Checking remaining information ('+n+'/3)'})});
         await guard({force:true});verify();
         return store.save(row.pageId,row.revision,round.questions.length?'grill-next':'grill-complete',{sourceChecksum:s.source.checksum,answers,...round},actor);
-       },0);
+       },'grill');
       }else{
       row=await store.save(row.pageId,row.revision,choice.action,{sourceChecksum:s.source.checksum,answers:choice.answers},actor);
       }
@@ -1045,8 +1048,14 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
    if(closed||operation)throw Error('BR workspace is closed or busy.');
    const current={id:++operationSequence,controller:new AbortController(),background};operation=current;
    const send=(update)=>{if(closed||operation!==current)return;void Promise.resolve(panel.webview.postMessage({type:'atgvIndependentBRProgress',session,projectId,operationId:current.id,title,section,...update})).catch(()=>{});};
-   const progress={report({message='',percent=null,brQueue=null}={}){send({running:true,message:String(message||title).replace(/[\r\n]+/g,' ').slice(0,180),percent:typeof percent==='number'&&Number.isFinite(percent)?Math.max(0,Math.min(100,percent)):null,...(brQueue?{brQueue}:{})});}};
-   send({running:true,percent:null});
+   const validSections=new Set(['sources','complexity','grill','ai-review','readiness','draft','jira-items','publication','completed']);
+   let sectionKey=validSections.has(section)?section:null;const completedSections=new Set();
+   const progress={report({message='',percent=null,brQueue=null,sectionKey:nextSection,completedSections:finished=[]}={}){
+    if(validSections.has(nextSection))sectionKey=nextSection;
+    for(const key of finished)if(validSections.has(key))completedSections.add(key);
+    send({running:true,sectionKey,completedSections:[...completedSections],message:String(message||title).replace(/[\r\n]+/g,' ').slice(0,180),percent:typeof percent==='number'&&Number.isFinite(percent)?Math.max(0,Math.min(100,percent)):null,...(brQueue?{brQueue}:{})});
+   }};
+   send({running:true,sectionKey,percent:null});
    try{return await work({signal:current.controller.signal,progress});}finally{send({running:false});if(operation===current)operation=null;}
   },
   async pick(items,title,extra={}){const i=await ask('pick',title,{items:items.map(({label,description,detail,action,group,answer,key})=>({label,description,detail,action,group,answer,key})),...extra});return i==='refresh-transfer'?{action:'refresh-transfer'}:Number.isInteger(i)?items[i]:i&&Number.isInteger(i.index)?{...items[i.index],answers:i.answers,manualPublish:i.manualPublish===true,pause:i.pause===true}:undefined;},

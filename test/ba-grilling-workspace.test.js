@@ -57,3 +57,16 @@ test('BR source mapping stays automatic without a manual Discovery section',()=>
  assert.ok(ui.includes("if(w.writable&&w.autoMap&&get('map'))sendAnswer(get('map').index)"));
  assert.ok(ui.includes("if(/Mapping source|Preparing source document/i.test(text))return 'ai-review'"));
 });
+
+test('BR progress routes explicit phase keys and legacy Grill assessment messages correctly',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const start=ui.indexOf('function brProgressSection('),end=ui.indexOf('function paintIndependentBRProgress(',start);
+ const vm=require('node:vm');const route=vm.runInNewContext(ui.slice(start,end)+';brProgressSection');
+ assert.equal(route({title:'Assessing remaining Grill information',message:'Checking remaining information (1/3)',section:0},false),'grill');
+ assert.equal(route({title:'Preparing BR locally, then synchronizing',message:'2/4 BRs ready',sectionKey:'ai-review'},false),'ai-review');
+ assert.equal(route({title:'Preparing BR locally, then synchronizing',message:'2/4 BRs ready',sectionKey:'draft'},false),'draft');
+ assert.equal(route({title:'Checking saved discovery locally',sectionKey:'readiness'},false),'readiness');
+ assert.equal(route({title:'Checking live Jira permissions',sectionKey:'jira-items'},false),'jira-items');
+ assert.ok(ui.includes("w.reviewConfirmed?'ready':'not-started',w.reviewConfirmed?100:0"));
+ assert.ok(ui.includes("done?'completed':record?'awaiting-input':'not-started'"));
+});

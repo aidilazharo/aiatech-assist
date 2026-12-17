@@ -12759,12 +12759,15 @@ function atgvIndependentBRClose(sendClose=false){
 function brSectionStatus(state){return ({ready:'Ready',completed:'Completed','in-progress':'In Progress',blocked:'Needs Attention','awaiting-input':'Awaiting Input','awaiting-approval':'Awaiting Approval','not-started':'Not Started'})[state]||'Not Started';}
 function brProgressSection(progress,guided){
  const title=String(progress?.title||''),message=String(progress?.message||''),text=title+' '+message;
- if(/(?:Generating Grill|Deepen Grill|Verifying Grill|Assessing Grill completion impact|Identifying remaining Jira questions)/i.test(text))return 'grill';
+ if(['sources','complexity','grill','ai-review','readiness','draft','jira-items','publication','completed'].includes(progress?.sectionKey))return progress.sectionKey;
+ // Legacy progress events still route by recognizable operation titles.
+ if(/(?:Generating Grill|Deepen Grill|Verifying Grill|Assessing Grill completion impact|Assessing remaining Grill information|Checking remaining information|Identifying remaining Jira questions)/i.test(text))return 'grill';
  if(/Scoring |Identify FSD|Reassess /i.test(text))return 'complexity';
  if(/Approved and Publish|Publishing reviewed snapshot|Validate destination Epic|Reconcile /i.test(text))return 'publication';
  if(/Jira permissions|Reserving shared BR|Jira plan|Jira preview|Order & Dependencies/i.test(text))return 'jira-items';
  if(/Mapping source|Preparing source document/i.test(text))return 'ai-review';
- if(/Checking local draft readiness|Checking draft readiness|conditional draft rules/i.test(text))return 'ai-review';
+ if(/Checking local draft readiness|Checking draft readiness|Checking saved discovery locally/i.test(text))return 'readiness';
+ if(/conditional draft rules/i.test(text))return 'ai-review';
  if(/Generating (?:individual BRs|Business Requirements|requirements)/i.test(text))return 'draft';
  if(/Uploading source|Saving selected BR sources|Processing |Loading Jira Epic|Refresh Jira Epic|Retry /i.test(title))return 'sources';
  return (guided?['sources','grill','draft','publication']:['ai-review','ai-review','draft','publication','jira-items'])[progress?.section]||'sources';
@@ -12826,8 +12829,9 @@ function paintIndependentBRProgress(){
   // A guided scoring or grilling operation starts only after host-side source selection is saved.
   const sourceReady=session.mode==='guided'&&['complexity','grill','draft','publication'].includes(activeKey)&&key==='sources';
   const scoreDone=session.mode==='guided'&&!session.guidedStep?.epicDraft?.fullBR&&['grill','draft','publication'].includes(activeKey)&&key==='complexity';
-  const state=active?'in-progress':sourceReady?'ready':scoreDone?'completed':savedState;
-  const value=sourceReady||scoreDone?100:savedPercent;
+  const checkpointed=running&&Array.isArray(progress.completedSections)&&progress.completedSections.includes(key);
+  const state=active?'in-progress':checkpointed?'ready':sourceReady?'ready':scoreDone?'completed':savedState==='in-progress'?'not-started':savedState;
+  const value=checkpointed||sourceReady||scoreDone?100:savedPercent;
   detail.dataset.status=state;badge.dataset.state=state;badge.textContent=brSectionStatus(state);
   if(active){summary.setAttribute('aria-current','step');if(Number.isFinite(progress.percent)){bar.value=progress.percent;percent.textContent=Math.round(progress.percent)+'%';}else{bar.removeAttribute('value');percent.textContent='…';}}
   else{bar.value=value;percent.textContent=value+'%';if(!activeKey&&detail.dataset.savedCurrent==='true')summary.setAttribute('aria-current','step');else summary.removeAttribute('aria-current');}
@@ -13160,12 +13164,12 @@ function atgvIndependentBRRender(message){
   if(w.source){source.closest('details').open=true;el('p',w.source,source);}
   else el('p','No business documents uploaded.',source,'muted');
   const sourceActions=el('div',undefined,source,'atgv-independent-toolbar');action('upload',sourceActions,true);action('replace-source',sourceActions);
-  const assessment=section('Complexity Assessment','',w.grill?.assessment?'ready':w.grillPending?'in-progress':'not-started',w.grill?.assessment?100:0);
+  const assessment=section('Complexity Assessment','',w.grill?.assessment?'ready':'not-started',w.grill?.assessment?100:0);
   if(w.grill?.assessment)showAssessments([w.grill.assessment],assessment);else el('p','Assessment is recorded when Grill questions are generated.',assessment,'muted');
   if(w.grillPending||w.grill){
    const record=w.grill,done=record?.completed===true,total=record?.questions?.length||0;
    const answered=(record?.answers||[]).filter(a=>String(a||'').trim()).length;
-   const panel=section('Grill Questions and Decisions',record?answered+'/'+total+' answered':'AI-guided review',done?'completed':'in-progress',done?100:total?Math.floor(100*answered/total):0);
+   const panel=section('Grill Questions and Decisions',record?answered+'/'+total+' answered':'AI-guided review',done?'completed':record?'awaiting-input':'not-started',done?100:total?Math.floor(100*answered/total):0);
    panel.closest('details').open=!done;
    // Complexity evidence is displayed in its own expandable section.
    if(!record){
@@ -13195,10 +13199,10 @@ function atgvIndependentBRRender(message){
     if(record.stoppedEarly)el('p','BA interview ended early. Unresolved questions remain open for Jira handoff.',panel,'muted');
    }
   }else{const panel=section('Grill Questions and Decisions','','not-started',0);el('p','No Grill questions recorded for this BR.',panel,'muted');}
-  const review=section('AI Review and Source Mapping','',w.reviewConfirmed?'ready':w.review?'in-progress':'not-started',w.reviewConfirmed?100:w.review?50:0);
+  const review=section('AI Review and Source Mapping','',w.reviewConfirmed?'ready':w.review?'awaiting-input':'not-started',w.reviewConfirmed?100:w.review?50:0);
   if(w.review){const preview=el('pre',w.review,review);preview.style.whiteSpace='pre-wrap';preview.style.overflowWrap='anywhere';}else el('p','Source mapping and AI review run automatically after Grill.',review,'muted');
   if(!w.grillPending&&w.writable&&!w.discoveryReadiness?.canReview&&!w.autoMap)action('map',review,true,'Retry source preparation');
-  const readiness=section('Readiness Assessment','',w.reviewConfirmed?'ready':w.source?'in-progress':'not-started',w.reviewConfirmed?100:0);
+  const readiness=section('Readiness Assessment','',w.reviewConfirmed?'ready':'not-started',w.reviewConfirmed?100:0);
   el('p',w.reviewConfirmed?'Source review confirmed. Jira publication still requires manual approval.':w.discoveryReadiness?.canReview?'Source evidence is ready for AI review.':'Source evidence will be mapped automatically before generating requirements.',readiness,'muted');
   const requirements=section('Generated Requirements','',w.requirementCount?'ready':'not-started',w.requirementCount?100:0);
   if(!w.requirements.length)el('p','No generated requirements yet.',requirements,'muted');
@@ -13208,7 +13212,7 @@ function atgvIndependentBRRender(message){
   const jiraActions=el('div',undefined,jira,'atgv-independent-toolbar');action('jira-preflight-saved',jiraActions); // Recovery actions must remain accessible while sections are locked.
   if(w.jiraFieldMapping){el('h3','Jira field mapping',jira);el('pre',w.jiraFieldMapping,jira);}
   const historyPercent=w.requirementCount?Math.floor(100*(w.completedCount||0)/w.requirementCount):0;
-  const history=section('Completed requirements','',w.publicationComplete?'completed':w.publicationBlocked?'blocked':w.journalExists||w.completedCount?'in-progress':'not-started',historyPercent);
+  const history=section('Completed requirements','',w.publicationComplete?'completed':w.publicationBlocked?'blocked':w.journalExists||w.completedCount?'awaiting-approval':'not-started',historyPercent);
   if(w.publicationBlocked)history.closest('details').querySelector('.ba-auto-badge').title=w.publicationBlocked;
   for(const r of w.completedRequirements||[])el('p',r.id+' · '+r.title+' · '+r.key,history);
   if(!w.completedCount)el('p','No verified published requirements for this BR.',history,'muted');
@@ -13220,7 +13224,7 @@ function atgvIndependentBRRender(message){
   if(w.transferAccepted)el('p','Ownership transfer accepted · synchronizing Jira',ownership,'muted');
   action('cancel',ownership);action('accept',ownership,true);action('reject',ownership);action('restore',ownership);
   const actions=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-actions');
-  const publishBody=section('Jira Publication','',w.publicationComplete?'completed':w.publicationBlocked?'blocked':w.journalExists?'in-progress':w.canPublish?'awaiting-approval':'not-started',w.publicationComplete?100:historyPercent);el('p',w.publicationComplete?'Publication verified.':'Publication requires explicit approval.',publishBody,'muted');
+  const publishBody=section('Jira Publication','',w.publicationComplete?'completed':w.publicationBlocked?'blocked':w.journalExists||w.canPublish?'awaiting-approval':'not-started',w.publicationComplete?100:historyPercent);el('p',w.publicationComplete?'Publication verified.':'Publication requires explicit approval.',publishBody,'muted');
   action('journal-view',actions);action('legacy-recovery',actions);action('compare-br-revision',actions,true);
   if(w.revisionPending)el('p','Source revision: review existing BR/Jira identities before publication. Duplicate creation is blocked.',actions,'muted');
   // The final publication action is explicit and available only for the reviewed plan.
