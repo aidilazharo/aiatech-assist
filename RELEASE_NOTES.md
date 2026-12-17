@@ -5,11 +5,23 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2246**. Release groups: **852**.
+Tracked source commits: **2248**. Release groups: **853**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.78-package-build.17
+
+Status: **draft** · 2 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/43d84fea9902e615366c91bcc7aca232e3978cec)
+
+### Fixes
+
+- Fix BR removal for requirement identity mismatch with owner-verified archive
+
+### Updates
+
+- Restore circular overall Business Requirements progress indicator
 
 ## v0.1.78-package-build.16
 

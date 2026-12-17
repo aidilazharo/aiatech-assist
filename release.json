@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2246,
+  "total_commit_count": 2248,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -38070,6 +38070,48 @@
       "commits": [],
       "changes": [],
       "changes_by_category": {}
+    },
+    {
+      "source_sha": "43d84fea9902e615366c91bcc7aca232e3978cec",
+      "tags": [
+        "v0.1.78-package-build.17"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.78-package-build.17",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-20b1d5e7b3746e1185e6"
+        }
+      ],
+      "commit_count": 2,
+      "commits": [
+        {
+          "sha": "6571590f93540a61fda599f7391c3dd06d054e1f",
+          "date": "2026-12-17T08:43:07+08:00",
+          "subject": "Fix BR removal for requirement identity mismatch with owner-verified archive"
+        },
+        {
+          "sha": "43d84fea9902e615366c91bcc7aca232e3978cec",
+          "date": "2026-12-17T08:47:03+08:00",
+          "subject": "Restore circular overall Business Requirements progress indicator"
+        }
+      ],
+      "changes": [
+        "Fix BR removal for requirement identity mismatch with owner-verified archive",
+        "Restore circular overall Business Requirements progress indicator"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "Fix BR removal for requirement identity mismatch with owner-verified archive"
+        ],
+        "Updates": [
+          "Restore circular overall Business Requirements progress indicator"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -38122,6 +38164,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.78-package-build.17",
+      "target": "43d84fea9902e615366c91bcc7aca232e3978cec"
     }
   ],
   "unresolved_releases": [],
