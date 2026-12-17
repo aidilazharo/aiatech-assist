@@ -5,11 +5,19 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2269**. Release groups: **870**.
+Tracked source commits: **2270**. Release groups: **871**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.78-package-build.35
+
+Status: **draft** · 1 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/0065fa7bebbd9ef673fe14e55bb00a06ff406bff)
+
+### Fixes
+
+- Fix ATGV BR ownership refresh and verified checkpoint recovery
 
 ## v0.1.78-package-build.34
 

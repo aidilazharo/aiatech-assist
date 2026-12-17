@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2269,
+  "total_commit_count": 2270,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -38645,6 +38645,39 @@
       "commits": [],
       "changes": [],
       "changes_by_category": {}
+    },
+    {
+      "source_sha": "0065fa7bebbd9ef673fe14e55bb00a06ff406bff",
+      "tags": [
+        "v0.1.78-package-build.35"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.78-package-build.35",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-e0bfcc1b7875c29c9912"
+        }
+      ],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "0065fa7bebbd9ef673fe14e55bb00a06ff406bff",
+          "date": "2026-12-17T17:32:25+08:00",
+          "subject": "Fix ATGV BR ownership refresh and verified checkpoint recovery"
+        }
+      ],
+      "changes": [
+        "Fix ATGV BR ownership refresh and verified checkpoint recovery"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "Fix ATGV BR ownership refresh and verified checkpoint recovery"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -38697,6 +38730,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.78-package-build.35",
+      "target": "0065fa7bebbd9ef673fe14e55bb00a06ff406bff"
     }
   ],
   "unresolved_releases": [],
