@@ -5,11 +5,20 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2248**. Release groups: **855**.
+Tracked source commits: **2251**. Release groups: **856**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.78-package-build.20
+
+Status: **draft** · 3 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/57150b3f95f60ec2a0c9407de54a9b9ca5dc30db)
+
+### Features
+
+- feat(ba): generate and retain Grill answer suggestions
+- feat(ba): select Grill suggestions and capture additional information
 
 ## v0.1.78-package-build.19
 
