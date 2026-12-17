@@ -5,11 +5,20 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2271**. Release groups: **893**.
+Tracked source commits: **2273**. Release groups: **894**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.79-package-build.12
+
+Status: **draft** · 2 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/85bd9bd6e4ea1ad3203cb387540e346f52fe38db)
+
+### Features
+
+- feat(ba): streamline grilling and preserve unresolved Jira handoffs
+- feat(ba): assess source-specific project and development impacts before grilling confirmation
 
 ## v0.1.79-package-build.11
 
