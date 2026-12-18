@@ -13242,7 +13242,7 @@ function atgvIndependentBRRender(message){
   for(const r of w.completedRequirements||[])el('p',r.id+' · '+r.title+' · '+r.key,publishBody);
   independentBRProgressPanel(root);
   const footer=el('div',undefined,root,'ba-auto-footer atgv-independent-toolbar');
-  const idleNote=w.canPublish&&!w.publicationComplete?(w.journalExists?'Review saved publication progress before retrying.':'Ready for your approval. Nothing will be published until you click Approved and Publish.') : '';
+  const idleNote=w.canPublish&&!w.publicationComplete?(w.journalExists?'Review saved publication progress before retrying.':w.syncOnPublish?'Ready for your approval. ATGV will sync the saved draft before publishing to Jira.':'Ready for your approval. Nothing will be published until you click Approved and Publish.') : '';
   const footerNote=el('p',idleNote,footer,'muted atgv-independent-lock-note');footerNote.dataset.idleText=idleNote;footerNote.hidden=!idleNote;footerNote.setAttribute('role','status');footerNote.setAttribute('aria-live','polite');
   const ownership=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-ownership');
   if(w.transferAccepted)el('p','Ownership transfer accepted · synchronizing Jira',ownership,'muted');
@@ -13256,7 +13256,7 @@ function atgvIndependentBRRender(message){
    const publishAction=get('jira-publish');
    const publish=el('button',w.revisionPending?'Reconciliation Required':'Approved and Publish',actions);
    publish.type='button';publish.classList.add('atgv-br-publish-button');publish.disabled=!publishAction||w.canPublish!==true||w.grillPending||w.revisionPending;
-   publish.title=publish.disabled?(w.publicationBlocked||'Complete preparation before approval.'):'Review the prepared requirements and click to approve and publish to Jira.';
+   publish.title=publish.disabled?(w.publicationBlocked||w.draftSync||'Complete preparation before approval.'):'Review the prepared requirements and click to approve and publish to Jira.';
    publishControl={button:publish,blocked:publish.disabled,title:publish.title};
    if(!publish.disabled){
     publish.addEventListener('click',()=>{if(!jiraEditsPending)sendAnswer({index:publishAction.index,manualPublish:true});});
