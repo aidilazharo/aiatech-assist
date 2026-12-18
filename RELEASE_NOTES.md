@@ -13,7 +13,7 @@ No additional source commits.
 
 ## v0.1.79-package-build.30
 
-Status: **draft** · 3 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/37da6e348adbd5c708547ff2e93854d18a157006)
+Status: **published** · 3 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/37da6e348adbd5c708547ff2e93854d18a157006)
 
 ### Fixes
 
