@@ -31,6 +31,17 @@ function create({root,scope,actor,store,verify}){
   !remote.state.transfer&&!remote.state.archivedAt&&!remote.state.publicationJournal&&
   remote.state.id===pending.state.id&&remote.state.projectId===pending.state.projectId&&
   remote.state.source?.checksum===pending.state.source?.checksum;
+ // A stale legacy marker may be replaced only by an already valid SQLite
+ // draft anchored to this exact shared state. A newer conflicting remote
+ // record, a changed source/owner or prior publication evidence is not a base.
+ function recoverableBase(remote,pending){
+  if(!remote.decisionRecovery||remote.identityRecovery||!pending||pending.clean||
+     remote.state.jiraPlanApproval||remote.state.publicationIntent||
+     remote.revision<pending.base.revision)return false;
+  const {decisionRecovery,...envelope}=remote;
+  if(!compatibleIdentity(envelope,pending)||!covered(remote,digest(remote.state),pending.base))return false;
+  try{assertDraftSyncCompatible(remote.state,pending.state,actor);return true;}catch{return false;}
+ }
  function latestChoice(remote,pending){
   if(!compatibleIdentity(remote,pending))return null;
   const localTime=Date.parse(pending.state.updatedAt),sharedTime=Date.parse(remote.state.updatedAt);
@@ -73,10 +84,11 @@ function create({root,scope,actor,store,verify}){
   const pending=entry(remote);
   if(!pending)return remote;
   // Never source remote ownership, lifecycle or publication authorization from SQLite.
-  if(!compatibleIdentity(remote,pending))return remote;
+  const recoverable=recoverableBase(remote,pending);
+  if(!compatibleIdentity(remote,pending)&&!recoverable)return remote;
   if(pending.clean)return remote.revision<pending.base.revision?{...remote,state:pending.state,revision:pending.base.revision}:remote;
   const hash=digest(remote.state);
-  return {...remote,state:pending.state,revision:pending.localRevision,syncPending:true,
+  return {...remote,decisionRecovery:recoverable?false:remote.decisionRecovery,state:pending.state,revision:pending.localRevision,syncPending:true,
    syncConflict:divergent(remote,hash,pending)&&!latestChoice(remote,pending)};
  }
  function stage(row,next){
@@ -176,10 +188,13 @@ function create({root,scope,actor,store,verify}){
  // then save the selected draft and Jira approval in a single CAS.
  async function approveForPublication(row,binding){
   await verify();
-  const remote=await store.read(row.pageId);
-  const pending=get(row),shown=digest(row.state);
+  const remote=await store.read(row.pageId).catch(error=>{
+   if(error?.code!=='ATGV_STALE_DECISION_DRAFT')throw error;
+   return store.readForView(row.pageId);
+  });
+  const pending=get(row),shown=digest(row.state),recoverable=recoverableBase(remote,pending);
   if(remote.state.ownerId!==actor||remote.state.transfer||remote.state.archivedAt||
-     remote.decisionRecovery||remote.identityRecovery||remote.state.id!==row.state.id||
+     (remote.decisionRecovery&&!recoverable)||remote.identityRecovery||remote.state.id!==row.state.id||
      remote.state.projectId!==row.state.projectId||remote.state.source?.checksum!==row.state.source?.checksum||
      remote.state.jiraPlan?.binding!==binding&&remote.state.publicationJournal)throw approvalChanged();
   if(digest(remote.state)===shown&&(!pending||digest(pending.state)===shown)){
@@ -201,7 +216,7 @@ function create({root,scope,actor,store,verify}){
   }
   if(!pending||!row.syncPending||pending.localRevision!==row.revision||digest(pending.state)!==shown||
      remote.revision<pending.base.revision||remote.state.jiraPlanApproval||remote.state.publicationIntent||
-     !compatibleIdentity(remote,pending))throw approvalChanged();
+     (!compatibleIdentity(remote,pending)&&!recoverable))throw approvalChanged();
   if(divergent(remote,digest(remote.state),pending)&&latestChoice(remote,pending)!=='local')throw approvalChanged();
   const assertSelection=()=>{
    const latest=get(row);

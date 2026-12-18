@@ -34,6 +34,7 @@ async function fixture(fn){
   await fn({store,client,stage,row:await store.read('1'),root,count:()=>count,offline:()=>{ready=false;},online:()=>{ready=true;},loseResponse:()=>{failAfterWrite=true;},rejectWrite:()=>{failBeforeWrite=true;},blockWrite:p=>{block=p;},
   bumpRevision:()=>{page.version.number++;},storage:()=>page.body.storage.value,
   changePageStorage:value=>{page.body.storage.value+=value;page.version.number++;},
+  forceState:value=>{page.body.storage.value=body(value);page.version.number++;},
   staleReads:()=>{const snapshot=structuredClone(page);return ()=>{staleRead=snapshot;};},freshReads:()=>{staleRead=null;}
  });
  }finally{await fs.rm(dir,{recursive:true,force:true});}
@@ -305,8 +306,9 @@ test('a verified reopen removes an obsolete recovery copy without mutating Confl
  assert.equal(f.count(),0);
 }));
 
-function stageJiraPreview(f,client){
- let row=f.stage(client,f.row,'grill-complete',{sourceChecksum:checksum,answers:['Only owners']});
+function stageJiraPreview(f,client,base=f.row){
+ if(base.decisionRecovery)base=f.stage(client,base,'discovery',{answers:base.state.answers});
+ let row=base.state.grill.completed?base:f.stage(client,base,'grill-complete',{sourceChecksum:checksum,answers:['Only owners']});
  row=f.stage(client,row,'discovery',{answers:Object.fromEntries(QUESTIONS.map(([key])=>[key,key==='questions'?'NONE':'Source-backed '+key]))});
  row=f.stage(client,row,'review',{text:'Verified source context.'});
  row=f.stage(client,row,'complete-ai-review',{});
@@ -347,4 +349,27 @@ test('Confluence outage preserves SQLite preview and does not bypass the shared 
  await assert.rejects(a.approveForPublication(shown,shown.state.jiraPlan.binding),/provider down/);
  assert.equal(f.count(),0);
  assert.equal(a.get(shown).state.jiraPlan.binding,shown.state.jiraPlan.binding);
+}));
+
+test('Jira publish can recover a verified legacy base from the intact SQLite preview',()=>fixture(async f=>{
+ f.forceState({...change(f.row.state,actor,'grill-complete',{sourceChecksum:checksum,answers:['Only owners']}),decisionDraft:{binding:'f'.repeat(64)}});
+ await assert.rejects(f.store.read('1'),{code:'ATGV_STALE_DECISION_DRAFT'});
+ const stale=await f.store.readForView('1'),a=f.client();
+ // Local preparation started from this verified revision and replaced the
+ // obsolete decision checkpoint before producing the reviewed plan.
+ const shown=stageJiraPreview(f,a,stale);
+ assert.equal(a.view(stale).decisionRecovery,false);
+ const saved=await a.approveForPublication(a.view(stale),shown.state.jiraPlan.binding);
+ assert.equal(saved.state.jiraPlanApproval.binding,shown.state.jiraPlan.binding);
+ assert.equal(saved.state.decisionDraft,undefined);
+ assert.equal(a.get(stale),null);
+ assert.equal(f.count(),1);
+}));
+test('a different stale shared state is never silently overwritten to publish',()=>fixture(async f=>{
+ f.forceState({...change(f.row.state,actor,'grill-complete',{sourceChecksum:checksum,answers:['Only owners']}),decisionDraft:{binding:'f'.repeat(64)}});
+ const stale=await f.store.readForView('1'),a=f.client(),shown=stageJiraPreview(f,a,stale);
+ f.forceState({...stale.state,title:'Different shared draft'});
+ await assert.rejects(a.approveForPublication(shown,shown.state.jiraPlan.binding),/review the latest/i);
+ assert.equal(f.count(),0);
+ assert.ok(a.get(stale));
 }));
