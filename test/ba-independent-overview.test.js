@@ -125,7 +125,8 @@ test('shared visibility is shown by default, owner may change published set only
  const state={ownerId:'me',createdBy:'me',history:[],requirements:[],publicationJournal:{items:[{status:'confirmed'}],assignments:[]}};
  assert.equal(canViewCycle(state,'me'),true);
  assert.equal(canViewCycle(state,'other'),true);
- assert.equal(overviewRows([{pageId:'1',revision:1,state}], 'other')[0].visibility,'show');
+ assert.equal(overviewRows([{pageId:'1',revision:1,state}], 'me')[0].visibility,'show');
+ assert.deepEqual(overviewRows([{pageId:'1',revision:1,state}], 'other'),[]);
  assert.throws(()=>change(state,'other','set-visibility',{visibility:'show'}),/owner/);
  const shown=change(state,'me','set-visibility',{visibility:'show'});
  assert.equal(canViewCycle(shown,'other'),true);

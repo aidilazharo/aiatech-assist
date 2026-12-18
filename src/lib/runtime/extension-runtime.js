@@ -9463,6 +9463,8 @@ async function runBACompletionOrder({projectId,requestId,automatic=false,publish
 }
 
 const baIndependentWorkspaceRequests=new Set();
+const myBRs=require('../../ba-my-br-overview');
+let displayedMyBRs=null;
 const foregroundBAProcessing=new Set();
 const baForegroundBusy=projectId=>foregroundBAProcessing.has(projectId)||baPreparationRun?.projectId===projectId||baPublicationRun?.projectId===projectId;
 async function openIndependentBACycles(projectId,{createImmediately=false,openUpload=false,sourceBundle=null,overviewOnly=false,publishedRootsOnly=false,transferNoticesOnly=false,openPageId='',deleteRecord=null,visibilityRecord=null}={}){
@@ -16048,14 +16050,26 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const projectId=String(msg.projectId||''),requestId=msg.requestId,epoch=activationEpoch,started=Date.now();
         if(projectId!==activeProject?.id||msg.roleId!=='business-analyst')break;
         const current=()=>activeProject?.id===projectId&&activationEpoch===epoch;
-        let epicRows=[];
-         const post=async value=>{if(current())await dashboard?.webview.postMessage({type:'baIndependentOverviewResult',projectId,requestId,...value,...(Array.isArray(value.rows)?{rows:[...value.rows,...epicRows]}:{})});};
+        let epicRows=[],binding;
+        const root=require('node:path').dirname(registry.fileFor(projectId));
+        const post=async value=>{
+         if(!current()||displayedMyBRs?.projectId!==projectId||displayedMyBRs.epoch!==epoch||displayedMyBRs.requestId!==requestId)return;
+         if(Array.isArray(value.rows)){
+          const rows=myBRs.rowsForDisplay([...value.rows,...epicRows],{cached:value.cached===true,removed:myBRs.removed(root,binding)});
+          displayedMyBRs={projectId,epoch,requestId,binding,rows};
+          const representedKeys=value.rows.filter(row=>row.mine===true&&row.publicationComplete===true).flatMap(row=>(row.completedRequirements||[]).map(br=>br.key).filter(Boolean));
+          value={...value,rows,representedKeys};
+         }
+         await dashboard?.webview.postMessage({type:'baIndependentOverviewResult',projectId,requestId,...value});
+        };
+        displayedMyBRs={projectId,epoch,requestId,rows:[]};
         try{
          requireOpened();
          if(!(await getRoleSettings(registry,projectId)).enabled.includes('business-analyst'))throw Error('Business Analyst is disabled for this project.');
          const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
          if(!openingOffline)try{epicRows=await (await epicDraftAccess(projectId,()=>{if(!current())throw Error('Project changed.');})).store.list();}catch(error){report('Epic draft overview unavailable: '+String(error.message||error).slice(0,250));}
-          const binding=projectReadCache.binding(config,validProjectKey(config.get('jira.projectKey')),token),scope='ba-independent-overview';
+         binding=projectReadCache.binding(config,validProjectKey(config.get('jira.projectKey')),token);
+         const scope='ba-independent-overview';
          let cached=null;
          try{cached=projectReadCache.read(registry,projectId,{scope,binding});}catch(error){report('BR overview SQLite read unavailable: '+error.message);}
          if(cached?.value?.visibilityVerified&&Array.isArray(cached.value.rows))await post({...cached.value,cached:true,syncing:!openingOffline,cacheAge:cached.age});
@@ -16089,11 +16103,34 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         break;
       }
       case 'baIndependentDeleteRecord':{
-        const projectId=String(msg.projectId||''),requestId=msg.requestId;
+        const projectId=String(msg.projectId||''),requestId=msg.requestId,epoch=activationEpoch;
         try{
          requireOpened();
          if(projectId!==activeProject?.id||msg.roleId!=='business-analyst')throw Error('Select the intended Business Analyst project.');
-         const result=await openIndependentBACycles(projectId,{deleteRecord:{pageId:String(msg.pageId||''),id:String(msg.id||''),revision:msg.revision}});
+         const request={pageId:String(msg.pageId||''),id:String(msg.id||''),revision:msg.revision};
+         const verify=async()=>{
+          const project=activeProject,snapshot=displayedMyBRs;
+          if(project?.id!==projectId||activationEpoch!==epoch||snapshot?.projectId!==projectId||snapshot.epoch!==epoch||!snapshot.binding)throw Error('Refresh My BRs before removing this record.');
+          if(!(await getRoleSettings(registry,projectId)).enabled.includes('business-analyst'))throw Error('Business Analyst is disabled for this project.');
+          const config=effectiveConfig(project),token=await getAtlassianToken(project);
+          if(activeProject?.id!==projectId||activationEpoch!==epoch||displayedMyBRs!==snapshot||snapshot.binding!==projectReadCache.binding(config,validProjectKey(config.get('jira.projectKey')),token))throw Error('Project or account changed. Refresh My BRs.');
+          return {snapshot,row:myBRs.exactRow(snapshot.rows,request)};
+         };
+         const {row}=await verify();
+         let result;
+         if(row.localOnly){
+          const ensureIdle=()=>{if(baIndependentWorkspaceRequests.has(projectId)||baNewRequests.has(projectId)||remoteBRDeletionBusy)throw Error('Close the active BR workspace or finish deletion before removing this record.');};
+          ensureIdle();
+          const answer=await vscode.window.showWarningMessage('Remove "'+row.title+'" from My BRs on this device?',{modal:true,detail:'The source, draft, and any Jira and Confluence records are retained.'},'Remove from My BRs');
+          if(answer!=='Remove from My BRs')result={cancelled:true};
+          else{
+           const current=await verify();ensureIdle();
+           if(!current.row.localOnly)throw Error('This BR is now available. Review its current Delete action.');
+           myBRs.removeLocally(require('node:path').dirname(registry.fileFor(projectId)),current.snapshot.binding,current.row);
+           displayedMyBRs={...current.snapshot,rows:current.snapshot.rows.filter(item=>item!==current.row)};
+           result={removedLocally:true};
+          }
+         }else result=await openIndependentBACycles(projectId,{deleteRecord:request});
          await dashboard?.webview.postMessage({type:'baIndependentDeleteResult',projectId,requestId,...result});
         }catch(error){await dashboard?.webview.postMessage({type:'baIndependentDeleteResult',projectId,requestId,error:String(error.message||error).slice(0,400)});}
         break;

@@ -42,7 +42,7 @@ function transferNotices(rows,actor){
  });
 }
 function overviewRows(rows,actor){
- return rows.filter(r=>!r.state.archivedAt&&(r.identityRecovery?r.state.ownerId===actor:canViewCycle(r.state,actor))).map(r=>{
+ return rows.filter(r=>!r.state.archivedAt&&(!!actor&&r.state.ownerId===actor&&(r.identityRecovery||canViewCycle(r.state,actor)))).map(r=>{
   const s=r.state,own=s.ownerId===actor,transfer=!!s.transfer,canResume=!r.identityRecovery&&!r.decisionRecovery&&own&&!transfer&&(!s.publicationJournal||Array.isArray(s.publicationJournal.items));
   if(r.identityRecovery){const deleteBlocked=overviewRemovalBlocker(s,actor);return {pageId:String(r.pageId),revision:r.revision,title:s.source?.name||s.title,id:s.id,ownerId:s.ownerId,mine:own,canResume:false,canDelete:!deleteBlocked,deleteBlocked,identityRecovery:true,status:'Requirement identity mismatch — removal available',progress:r.progress,publicationComplete:false,completedRequirements:[],transfer};}
   const deleteBlocked=r.decisionRecovery?'Decision draft requires recovery before changes.':overviewRemovalBlocker(s,actor);
@@ -208,7 +208,9 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    retained.push(row);
   }
   await guard();
-  return {rows:overviewRows(retained,actor),hiddenKeys:retained.filter(r=>r.state.visibility==='hide').flatMap(r=>(r.state.publicationJournal?.items||[]).filter(i=>i.status==='confirmed'&&i.key).map(i=>i.key)),incomplete:errors.length>0,unreadablePageIds:errors.map(e=>e.pageId)};
+  const pending=new Set(retained.filter(row=>row.mine&&drafts.get(row)).map(row=>String(row.pageId)));
+  const rowsForOwner=overviewRows(retained,actor).map(row=>pending.has(row.pageId)?{...row,canDelete:false,deleteBlocked:'Local edits have not synced.'}:row);
+  return {rows:rowsForOwner,hiddenKeys:retained.filter(r=>r.state.visibility==='hide').flatMap(r=>(r.state.publicationJournal?.items||[]).filter(i=>i.status==='confirmed'&&i.key).map(i=>i.key)),incomplete:errors.length>0,unreadablePageIds:errors.map(e=>e.pageId)};
  }
  ui=createBRWebview(dashboardPanel,projectId);
  const pick=ui.pick,confirm=ui.confirm,view=ui.view;

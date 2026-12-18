@@ -39,7 +39,7 @@ test('refresh retains same-scope rows, uses an atomic complete replacement and l
  assert.match(ui,/Saved SQLite records retained/);
  assert.match(ui,/jiraInventoryScope==='shared'/);
  assert.match(ui,/jiraInventoryScope==='ba'/);
- assert.match(ui,/remove.dataset.canDelete=String\(!m.cached&&item.canDelete===true\)/);
+ assert.match(ui,/remove.dataset.canDelete=String\(item.mine===true&&item.canDelete===true&&\(!m.cached\|\|item.localOnly===true\)\)/);
  assert.match(ui,/busy:pmKanbanPending\|\|jiraInventoryRunning\|\|jiraInventoryCached/);
  assert.match(ui,/Saved records retained:/);
 });
