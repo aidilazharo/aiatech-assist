@@ -31,3 +31,14 @@ test('Confluence serialization of nonbreaking spaces preserves exact stored JSON
  const html=encodeJsonBlock(marker,raw,4096);
  assert.equal(readJsonBlock(html.replace('\u00a0','&nbsp;'),marker,4096),raw);
 });
+
+test('refreshing the managed JSON keeps all surrounding Confluence storage byte-for-byte',()=>{
+ const {readJsonBlock,replaceJsonBlock}=require('../src/confluence-json-record');
+ const marker='MANAGED:',before='<p>Keep &amp; retain</p><pre data-local-id="note"> MANAGED_JSON:\n';
+ const after='</pre><p>Outside &lt;details&gt;</p>';
+ const original=before+'{"value":"old"}'+after;
+ const next=replaceJsonBlock(original,marker,'{"value":"<new>&"}',500);
+ assert.equal(next,before+'{"value":"&lt;new&gt;&amp;"}'+after);
+ assert.equal(readJsonBlock(next,marker,500),'{"value":"<new>&"}');
+ assert.throws(()=>replaceJsonBlock(original+original,marker,'{}',500),/Missing or invalid/);
+});

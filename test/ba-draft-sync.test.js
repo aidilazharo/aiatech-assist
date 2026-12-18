@@ -32,7 +32,7 @@ async function fixture(fn){
   const client=(who=actor,key=scope)=>sync.create({root,actor:who,scope:()=>key,store,verify:async()=>{}});
   const stage=(client,row,action,payload)=>client.stage(row,change(row.state,actor,action,payload));
   await fn({store,client,stage,row:await store.read('1'),root,count:()=>count,offline:()=>{ready=false;},online:()=>{ready=true;},loseResponse:()=>{failAfterWrite=true;},rejectWrite:()=>{failBeforeWrite=true;},blockWrite:p=>{block=p;},
-  bumpRevision:()=>{page.version.number++;},
+  bumpRevision:()=>{page.version.number++;},storage:()=>page.body.storage.value,
   changePageStorage:value=>{page.body.storage.value+=value;page.version.number++;},
   staleReads:()=>{const snapshot=structuredClone(page);return ()=>{staleRead=snapshot;};},freshReads:()=>{staleRead=null;}
  });
@@ -135,17 +135,23 @@ test('a stale Confluence read cannot roll the outbox base backward',()=>fixture(
  assert.equal((await f.store.read('1')).state.grill.answers[0],'Reviewed');
  assert.equal(f.count(),1);
 }));
-test('a human edit outside the Confluence record marker cannot be overwritten as metadata',()=>fixture(async f=>{
+test('selecting a newer local draft leaves unrelated Confluence content intact',()=>fixture(async f=>{
  const a=f.client();
- const saved=f.stage(a,f.row,'grill-save',{sourceChecksum:checksum,answers:['Keep locally']});
- f.changePageStorage('<p>Confluence-only reviewer note</p>');
+ const localDraft={...change(f.row.state,actor,'grill-save',{sourceChecksum:checksum,answers:['Keep locally']}),updatedAt:new Date(Date.parse(f.row.state.updatedAt)+1000).toISOString()};
+ const saved=a.stage(f.row,localDraft);
+ const note='<p data-note="review">Confluence-only reviewer note</p>';
+ f.changePageStorage(note);
  const remote=await f.store.read('1');
- assert.equal(a.view(remote).syncConflict,true);
- await assert.rejects(a.flushApproved(saved),{code:'ATGV_BR_SYNC_CONFLICT'});
- assert.equal(f.count(),0);
- assert.equal(a.get(saved).state.grill.answers[0],'Keep locally');
+ assert.equal(a.view(remote).syncConflict,false);
+ const approved=await a.flushApproved(saved);
+ assert.equal(f.count(),1);
+ assert.equal(approved.state.grill.answers[0],'Keep locally');
+ assert.ok(f.storage().endsWith(note));
+ // A subsequent verified publication-side save also preserves the page content.
+ await f.store.save('1',approved.revision,'grill-save',{sourceChecksum:checksum,answers:['Updated']});
+ assert.ok(f.storage().endsWith(note));
 }));
-test('latest shared draft is selected when the workspace opens and the local copy is retained',()=>fixture(async f=>{
+test('latest shared draft replaces the older local draft when the workspace opens',()=>fixture(async f=>{
  const a=f.client();
  const sourceChecksum=checksum,action='grill-save';
  const localDraft={...change(f.row.state,actor,action,{sourceChecksum,answers:['Private answer']}),updatedAt:'2026-12-18T06:00:00.000Z'};
@@ -158,8 +164,9 @@ test('latest shared draft is selected when the workspace opens and the local cop
  assert.equal(a.view(remote).state.grill.answers[0],'Remote answer');
  assert.equal(f.count(),1);
  const entry=local.get(f.root,[...scope,f.row.pageId],'draft-confluence-outbox-v1');
- assert.equal(entry.previousConflict.state.grill.answers[0],'Private answer');
- assert.equal(entry.previousConflict.chosen,'shared');
+ assert.equal(entry.previousConflict,undefined);
+ assert.equal(entry.state.grill.answers[0],'Remote answer');
+ assert.equal(JSON.stringify(entry).includes('Private answer'),false);
  await assert.rejects(a.flushApproved(saved),/review the latest/i);
 }));
 test('generated requirements and the exact editable Jira plan are persisted before remote sync',()=>fixture(async f=>{
@@ -249,7 +256,7 @@ test('background sync leaves SQLite readable and approval reuses the same in-fli
  assert.equal((await f.store.read('1')).state.grill.answers[0],'Retained');
 }));
 
-test('the newer local draft is reconciled automatically, retaining the competing shared version',()=>fixture(async f=>{
+test('the newer local draft is reconciled without creating a competing backup',()=>fixture(async f=>{
  const a=f.client();
  const action='grill-save',sourceChecksum=checksum;
  const saved=a.stage(f.row,{...change(f.row.state,actor,action,{sourceChecksum,answers:['Latest local']}),updatedAt:'2026-12-18T06:02:00.000Z'});
@@ -260,7 +267,8 @@ test('the newer local draft is reconciled automatically, retaining the competing
  assert.equal(f.count(),2);
  assert.equal(verified.state.grill.answers[0],'Latest local');
  const entry=local.get(f.root,[...scope,f.row.pageId],'draft-confluence-outbox-v1');
- assert.equal(entry.previousConflict.state.grill.answers[0],'Shared competing content');
+ assert.equal(entry.previousConflict,undefined);
+ assert.equal(JSON.stringify(entry).includes('Shared competing content'),false);
  assert.ok(!verified.state.jiraPlanApproval&&!verified.state.publicationJournal);
 }));
 test('equal timestamps keep the shared version and invalidate an approval from the old local view',()=>fixture(async f=>{
@@ -274,14 +282,25 @@ test('equal timestamps keep the shared version and invalidate an approval from t
  assert.equal((await f.store.read('1')).state.grill.answers[0],'Shared draft');
  assert.equal(a.get(saved),null);
 }));
-test('the latest draft never overwrites direct Confluence edits or crosses ownership boundaries',()=>fixture(async f=>{
+test('latest draft selection never crosses ownership boundaries',()=>fixture(async f=>{
  const a=f.client();
  const saved=f.stage(a,f.row,'grill-save',{sourceChecksum:checksum,answers:['Local draft']});
- f.changePageStorage('<p>Human review note</p>');
- await assert.rejects(a.flushApproved(saved),{code:'ATGV_BR_SYNC_CONFLICT'});
- assert.match(await a.compare(saved),/Both drafts are retained/);
  const outside=f.client('other',scope);
  await assert.rejects(outside.flush(saved),{code:'ATGV_BR_SYNC_CONFLICT'});
  assert.equal(f.count(),0);
  assert.equal(a.get(saved).state.grill.answers[0],'Local draft');
+}));
+test('a verified reopen removes an obsolete recovery copy without mutating Confluence',()=>fixture(async f=>{
+ const a=f.client(),key=[...scope,f.row.pageId];
+ const saved=f.stage(a,f.row,'grill-save',{sourceChecksum:checksum,answers:['Current draft']});
+ const pending=a.get(saved);
+ local.updateCheckpoint(f.root,key,'draft-confluence-outbox-v1',()=>({...pending,previousConflict:{state:{answer:'Old version'}}}));
+ const other=f.client('other',scope);
+ other.adoptNewerShared(f.row);
+ assert.ok(local.get(f.root,key,'draft-confluence-outbox-v1').previousConflict);
+ a.adoptNewerShared(f.row);
+ const after=local.get(f.root,key,'draft-confluence-outbox-v1');
+ assert.equal(after.previousConflict,undefined);
+ assert.equal(after.state.grill.answers[0],'Current draft');
+ assert.equal(f.count(),0);
 }));

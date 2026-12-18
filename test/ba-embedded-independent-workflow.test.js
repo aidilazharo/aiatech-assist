@@ -210,7 +210,7 @@ test('draft sync stays passive in the footer while manual Jira approval remains 
  const vm=require('node:vm');
  const start=ui.indexOf('  if(w.draftSync){'),end=ui.indexOf('  const autoReview=',start);
  assert.ok(start>=0&&end>start);
- assert.match(host,/if\(syncConflict&&own\)items\.push\(\{label:'View Draft Details',action:'compare-draft-versions'\}\)/);
+ assert.doesNotMatch(host,/compare-draft-versions|View Draft Details/);
  assert.doesNotMatch(host,/'sync-draft'|Sync to Confluence/);
  assert.match(host,/drafts\.flushApproved\(row\)/);
  function render(conflict){
@@ -232,8 +232,8 @@ test('draft sync stays passive in the footer while manual Jira approval remains 
  waiting.buttons[0].click();
  assert.equal(waiting.answers[0].manualPublish,true);
  const conflict=render(true);
- assert.deepEqual(conflict.buttons.map(b=>b.label),['View Draft Details','Approved and Publish']);
- assert.equal(conflict.buttons[1].disabled,true);
+ assert.deepEqual(conflict.buttons.map(b=>b.label),['Approved and Publish']);
+ assert.equal(conflict.buttons[0].disabled,true);
 });
 
 test('completed Grill renders saved answers from every round as plain read-only text',()=>{

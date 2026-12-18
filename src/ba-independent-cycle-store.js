@@ -1,5 +1,5 @@
 'use strict';
-const {encodeJsonBlock,readJsonBlock}=require('./confluence-json-record');
+const {encodeJsonBlock,readJsonBlock,replaceJsonBlock}=require('./confluence-json-record');
 // Each independent cycle is a separate versioned Confluence page. Never write
 // the legacy project-wide BR register from this module.
 const crypto=require('node:crypto');
@@ -148,7 +148,15 @@ function decode(page,projectId,spaceId,{allowStaleDecision=false,allowIdentityMi
  const state=validate(JSON.parse(raw),projectId,id,{allowStaleDecision,allowIdentityMismatch});
  const revision=Number(page.version?.number);
  if(!Number.isSafeInteger(revision)||revision<1)throw Error('Unverified independent BR page revision.');
- return {pageId:String(page.id),revision,state,storageHash:digest(html),managedStorage:html===body(state),...(allowStaleDecision&&staleDecision(state)?{decisionRecovery:true}:{})};
+ const row={pageId:String(page.id),revision,state,storageHash:digest(html),managedStorage:html===body(state),...(allowStaleDecision&&staleDecision(state)?{decisionRecovery:true}:{})};
+ // Keep provider storage out of view models; writes may patch only the managed marker.
+ return Object.defineProperty(row,'storageHtml',{value:html});
+}
+function updatedBody(row,next){
+ const generated=body(next);
+ if(row.managedStorage)return generated;
+ if(typeof row.storageHtml!=='string')throw Error('The verified Confluence page body is unavailable.');
+ return replaceJsonBlock(row.storageHtml,'ATGV-BR-STATE-V1:',JSON.stringify(next),MAX_STATE);
 }
 // Overview removal is deliberately reversible and never touches Jira or attachments.
 function overviewRemovalBlocker(state,actor){
@@ -478,7 +486,7 @@ class CycleStore{
   try{return decode(page,this.projectId,this.spaceId);}
   catch(error){
    if(error.code!=='ATGV_REQUIREMENT_IDENTITY_MISMATCH')throw error;
-   return {...decode(page,this.projectId,this.spaceId,{allowIdentityMismatch:true}),identityRecovery:true};
+   return Object.assign(decode(page,this.projectId,this.spaceId,{allowIdentityMismatch:true}),{identityRecovery:true});
   }
  }
  async archiveIdentityMismatch(pageId,revision,expectedActor,expectedId){
@@ -493,7 +501,7 @@ class CycleStore{
   event(next,actor,'archive-identity-mismatch',{jiraRetained:!!next.publicationJournal});
   validate(next,this.projectId,next.id);
   if(await this.actor()!==actor)throw Error('Verified account changed before archiving the BR.');
-  await this.updatePage({pageId:row.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:row.revision});
+  await this.updatePage({pageId:row.pageId,title:titleFor(this.projectId,next.id),bodyHtml:updatedBody(row,next),version:row.revision});
   const saved=await this.readForRemoval(row.pageId);
   if(saved.identityRecovery||saved.revision!==row.revision+1||JSON.stringify(saved.state)!==JSON.stringify(next))throw Error('Identity mismatch archive could not be verified.');
   return saved;
@@ -533,7 +541,7 @@ class CycleStore{
   event(next,actor,'recover-stale-decision-draft');
   validate(next,this.projectId,s.id);
   if(await this.actor()!==actor)throw Error('Verified account changed before recovery.');
-  await this.updatePage({pageId:row.pageId,title:titleFor(this.projectId,s.id),bodyHtml:body(next),version:row.revision});
+  await this.updatePage({pageId:row.pageId,title:titleFor(this.projectId,s.id),bodyHtml:updatedBody(row,next),version:row.revision});
   const saved=await this.readAfterSave(row.pageId,row.revision+1,id=>this.readForView(id));
   if(saved.decisionRecovery||saved.revision!==row.revision+1||!samePersistedState(saved.state,next))throw Error('Decision recovery could not be verified.');
   return saved;
@@ -575,7 +583,7 @@ class CycleStore{
    throw Error('Shared BR changed or the local draft is not eligible for synchronization.');
   assertDraftSyncCompatible(current.state,next,actor);
   if(await this.actor()!==actor)throw Error('Verified account changed before BR synchronization.');
-  await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
+  await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:updatedBody(current,next),version:current.revision});
   return this.readAfterSave(current.pageId,current.revision+1);
  }
  async syncPreparation(pageId,revision,{actions,sourceChecksum,preparePlan=true}={},expectedActor=''){
@@ -590,7 +598,7 @@ class CycleStore{
   }
   validate(next,this.projectId,current.state.id);
   if(await this.actor()!==actor)throw Error('Verified account changed before BR synchronization.');
-  await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
+  await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:updatedBody(current,next),version:current.revision});
   const saved=await this.readAfterSave(current.pageId,current.revision+1);
   if(saved.revision!==current.revision+1||!samePersistedState(saved.state,next))throw Error('Local BR synchronization could not be verified. Checkpoint retained.');
   return saved;
@@ -604,7 +612,7 @@ class CycleStore{
   const next=change(current.state,actor,action,payload);
   validate(next,this.projectId,current.state.id);
   if(await this.actor()!==actor)throw Error('Verified account changed before saving the BR.');
-  await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
+  await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:updatedBody(current,next),version:current.revision});
   const saved=await this.readAfterSave(pageId,current.revision+1);
   if(['archive-overview','archive-published-deleted'].includes(action)&&(saved.revision<=current.revision||saved.state.id!==current.state.id||saved.state.archivedBy!==actor||!saved.state.archivedAt))throw Error('Draft removal could not be verified. Refresh Business Requirements.');
   const grillSave=action.startsWith('grill-');
@@ -650,7 +658,7 @@ class CycleStore{
  async persistPublicationJournal(current,next,actor){
   validate(next,this.projectId,current.state.id);
   if(await this.actor()!==actor)throw Error('Verified account changed before saving publication journal.');
-  await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
+  await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:updatedBody(current,next),version:current.revision});
   const saved=await this.read(current.pageId);
   if(await this.actor()!==actor||saved.revision<=current.revision||saved.state.ownerId!==actor||
    JSON.stringify(saved.state.publicationJournal)!==JSON.stringify(next.publicationJournal))
@@ -689,7 +697,7 @@ class CycleStore{
   event(state,actor,'migrate-local-namespace',{from:legacy.projectId,to:this.projectId});
   validate(state,this.projectId,state.id);
   if(await this.actor()!==actor)throw Error('Account changed before migration.');
-  await this.updatePage({pageId:row.pageId,title:targetTitle,bodyHtml:body(state),version:row.revision});
+  await this.updatePage({pageId:row.pageId,title:targetTitle,bodyHtml:updatedBody(row,state),version:row.revision});
   const migrated=await this.read(row.pageId);
   if(migrated.state.ownerId!==actor||migrated.state.id!==row.state.id||migrated.revision<=row.revision)throw Error('Migration could not be verified; reopen the shared list before retrying.');
   return migrated;

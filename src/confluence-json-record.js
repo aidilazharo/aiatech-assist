@@ -11,11 +11,11 @@ function encodeJsonBlock(marker,raw,maxBytes){
  if(typeof raw!=='string'||Buffer.byteLength(raw,'utf8')>maxBytes)throw Error('Confluence JSON record exceeds the safe page size.');
  return '<pre>'+jsonMarker(marker)+'\n'+escapeHtml(raw)+'</pre>';
 }
-function readJsonBlock(body,marker,maxBytes,options={}){
+function locateJsonBlock(body,marker,maxBytes,options={}){
  const html=String(body||'');
  const missing=options.missing||'Missing or invalid Confluence JSON record marker.';
  const invalid=options.invalid||'Invalid Confluence JSON record.';
- const newPattern=new RegExp('<pre(?:\\s[^>]*)?>\\s*'+escapeRegex(jsonMarker(marker))+'\\s*([\\s\\S]*?)<\\/pre\\s*>','gi');
+ const newPattern=new RegExp('<pre(?:\\s[^>]*)?>\\s*'+escapeRegex(jsonMarker(marker))+'\\s*([\\s\\S]*?)<\\/pre\\s*>','dgi');
  const matches=[...html.matchAll(newPattern)];
  if(matches.length!==1){
   if(matches.length===0&&(html.includes(marker)||(marker==='ATGV_APPROVED_JIRA_TEMPLATE_V1:'&&html.includes('data-atgv-approved-jira-template="1"')))){
@@ -29,6 +29,14 @@ function readJsonBlock(body,marker,maxBytes,options={}){
  const raw=unescapeHtml(encoded);
  if(Buffer.byteLength(raw,'utf8')>maxBytes)throw Error(invalid);
  try{JSON.parse(raw);}catch{throw Error(invalid);}
- return raw;
+ return {raw,range:matches[0].indices[1]};
 }
-module.exports={encodeJsonBlock,readJsonBlock};
+function readJsonBlock(body,marker,maxBytes,options){
+ return locateJsonBlock(body,marker,maxBytes,options).raw;
+}
+function replaceJsonBlock(html,marker,raw,maxBytes){
+ const {range:[start,end]}=locateJsonBlock(html,marker,maxBytes);
+ if(typeof raw!=='string'||Buffer.byteLength(raw,'utf8')>maxBytes)throw Error('Confluence JSON record exceeds the safe page size.');
+ return html.slice(0,start)+escapeHtml(raw)+html.slice(end);
+}
+module.exports={encodeJsonBlock,readJsonBlock,replaceJsonBlock};

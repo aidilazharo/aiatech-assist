@@ -242,7 +242,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  // cycle mirror; the remote cycle remains authoritative and owner-checked.
  const queueIdentity=row=>({project:sharedId,cycle:row.state.id,source:row.state.source.checksum,actor});
  const syncErrors=new Map(),scheduledSync=new Map();
- const syncConflictMessage='ATGV could not safely apply the latest draft. Both copies are retained. Review the draft details before publishing to Jira.';
+ const syncConflictMessage='ATGV could not verify the latest draft. Jira publishing is paused to protect the saved requirements.';
  function syncDraft(row){
   return drafts.flush(row).then(()=>{
    syncErrors.delete(row.pageId);
@@ -554,7 +554,6 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const syncConflict=unsynced&&(row.syncConflict||syncErrors.get(row.pageId)===syncConflictMessage);
    const canPublish=own&&!syncConflict&&!cachedOnly&&!grillPending&&!s.archivedAt&&!s.transfer&&!publicationComplete&&!revisionPending&&!!s.jiraPlan;
    const items=[{label:'Select BR',action:'back'},{label:'New Business Requirements',action:'new'}];
-   if(syncConflict&&own)items.push({label:'View Draft Details',action:'compare-draft-versions'});
    if(s.transfer)items.push({label:'Refresh ownership',action:'refresh-transfer'});
    const deleteBlocked=unsynced?'Deletion is available after the saved draft syncs automatically.':overviewRemovalBlocker(s,actor);
    if(!deleteBlocked)items.push({label:'Delete',action:'delete-overview'});
@@ -611,18 +610,11 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     return;
    }
    try{
-    const localActions=['grill-generate','grill-save','grill-impact','grill-done','grill-complete','map','discovery-save','discovery-continue','resume-preparation','resolve-decisions','review','generate','jira-preview','jira-preview-save','compare-draft-versions'];
+    const localActions=['grill-generate','grill-save','grill-impact','grill-done','grill-complete','map','discovery-save','discovery-continue','resume-preparation','resolve-decisions','review','generate','jira-preview','jira-preview-save'];
     if(unsynced&&!localActions.includes(choice.action)&&!['new','view','view-review','jira-publish'].includes(choice.action))throw Error('ATGV needs to finish syncing your saved draft before this action.');
     if(localActions.includes(choice.action)||choice.action==='jira-publish')check();else await guard();
     if(ui.stopRequested)return;
     switch(choice.action){
-     case 'compare-draft-versions':{
-      if(!syncConflict||!own)break;
-      const comparison=await drafts.compare(row);
-      if(comparison)await view(comparison);
-      else await notify('Your saved draft is up to date.');
-      break;
-     }
      case 'new':{
       if(own&&cycleProgress(s)===0)await store.archiveEmpty(row,actor);
       row=await createBlankRecord();ui.setActivePage(row.pageId);personal=true;await remember(row.pageId);lastPage=row.pageId;break;
