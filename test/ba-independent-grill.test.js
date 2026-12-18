@@ -108,3 +108,12 @@ test('Continue validation rejects blank and placeholder answers without treating
  assert.throws(()=>grill.requireBatchAnswers(qs,['Manager','','Unknown']),/Answer all questions in this batch/);
  assert.doesNotThrow(()=>grill.requireBatchAnswers(qs,['Manager','','Employees only']));
 });
+
+test('initial workspace checkpoint keeps oversized input out of the active BA round',()=>{
+ let s=change(blank('demo',actor),actor,'upload',{source:{checksum,name:'sample.pdf',attachment:'source-'+checksum+'.pdf'}});
+ const offered=Array.from({length:8},(_,i)=>({key:'scope',question:i===1?'Which API endpoint should be implemented?':'Business question '+i+'?'}));
+ s=change(s,actor,'grill-questions',{sourceChecksum:checksum,questions:offered});
+ assert.deepEqual(s.grill.questions.map(q=>q.question),[0,2,3,4,5].map(i=>offered[i].question));
+ assert.deepEqual(s.grill.deferred.map(q=>q.question),[1,6,7].map(i=>offered[i].question));
+ assert.throws(()=>change(s,actor,'grill-next',{sourceChecksum:checksum,answers:['a','b','c','d','e'],questions:[offered[1]]}),/Invalid next Grill round/);
+});

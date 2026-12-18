@@ -82,3 +82,34 @@ test('BA-only batches require all five answers; finish assesses only unanswered 
   assert.match(handoff.find(q=>q.question===qs[6].question).projectImpact,/approval workflow scope/);
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
+
+test('legacy saved Grill uses at most five questions and resumes within its current batch',async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-epic-legacy-batches-'));
+ try{
+  const service=store({root,projectId:'demo',site:'https://example.atlassian.net',projectKey:'TC',actor:'ba'});
+  let record=await service.create('https://example.atlassian.net/browse/TC-1');
+  const questions=Array.from({length:12},(_,i)=>({question:'Business question '+(i+1)+'?',reference:'TC-1'}));
+  record=await service.save(record,{stage:'answers',reviewVersion:0,questions,answers:questions.map(()=> '')});
+  const sizes=[];
+  const invoke=guided=>run({record,store:service,ui:{guided},ai:async()=>{throw Error('Unexpected generation');}});
+  await invoke(async s=>{
+   sizes.push(s.questions.length);
+   assert.equal(s.confirm,'Continue Grilling');
+   if(sizes.length===2)return {action:'pause',answers:['Saved second round','','','','']};
+   return ['One','Two','Three','Four','Five'];
+  });
+  record=await service.read(record.id);assert.equal(record.grillCursor,5);
+  assert.equal(record.answers[0],'One');assert.equal(record.answers[5],'Saved second round');
+  await assert.rejects(invoke(async()=>['Saved second round','Two','TBD','Four','Five']),/Answer all questions in this batch/);
+  record=await service.read(record.id);
+  await invoke(async s=>{
+   sizes.push(s.questions.length);
+   if(s.questions.length===5){assert.equal(s.answers[0],'Saved second round');return ['Six','Seven','Eight','Nine','Ten'];}
+   assert.equal(s.confirm,'Complete Grill & Continue');
+   assert.deepEqual(s.questions,questions.slice(10));
+   return undefined;
+  });
+  record=await service.read(record.id);assert.equal(record.grillCursor,10);
+  assert.deepEqual(sizes,[5,5,5,2]);assert.equal(record.answers[9],'Ten');
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});

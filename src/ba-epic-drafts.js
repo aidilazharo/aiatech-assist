@@ -3,7 +3,7 @@
 // Only explicitly approved attachment publication writes Jira; no child issue mutation.
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
 const core=require('./ba-new-requirement'),rubric=require('./ba-grilling-rubric'),governed=require('./ba-grilling-decisions'),structure=require('./ba-grilling-structure'),importer=require('./discovery-import');
-const grillImpact=require('./ba-grill-impact'),{questionRole,batchIndices,unansweredBatch,requireBatchAnswers}=require('./ba-independent-grill');
+const grillImpact=require('./ba-grill-impact'),{questionRole,batchIndices,unansweredBatch,requireBatchAnswers,GRILL_BATCH_SIZE,answersFor,isUnanswered}=require('./ba-independent-grill');
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const MAX=12*1024*1024;
 const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -271,10 +271,19 @@ async function run({record,store,ui,jira,ai,selectFiles,check=()=>{}}){
   }
  }
  if(d.stage==='answers'){
-  const answer=await ask({kind:'questions',title:'Grill UI',message:'Answer the questions using the selected sources.',questions:d.questions,answers:d.answers,confirm:'Complete Grill & Continue'});
-  if(pause(answer)){if(answer?.answers)await save({answers:answer.answers});return d;}
-  if(!Array.isArray(answer)||answer.length!==d.questions.length||answer.some(x=>typeof x!=='string'||!x.trim()||x.length>12000))throw Error('Invalid Grill answers.');
-  await save({stage:'draft',answers:answer});
+  // Older saved requirements may contain an unpaged question set.
+  do {
+   const start=d.grillCursor||0,questions=d.questions.slice(start,start+GRILL_BATCH_SIZE),end=start+questions.length;
+   const last=end===d.questions.length;
+   const answer=await ask({kind:'questions',title:'Grill UI',message:'Answer the questions using the selected sources.',questions,answers:d.answers.slice(start,end),confirm:last?'Complete Grill & Continue':'Continue Grilling'});
+   const partial=pause(answer),values=partial?answer?.answers:answer;
+   if(values===undefined&&partial)return d;
+   const clean=answersFor(questions,values);
+   if(!partial&&clean.some(isUnanswered))throw Error('Answer all questions in this batch before continuing.');
+   const answers=[...d.answers.slice(0,start),...clean,...d.answers.slice(end)];
+   await save(partial?{answers}:{answers,grillCursor:end,...(last?{stage:'draft'}:{})});
+   if(partial)return d;
+  }while(d.stage==='answers');
  }
  if(d.stage==='draft'){
   const selected=core.selectedSources(sourceType,d.items,d.selectedIds),answers=d.questions.map((q,i)=>({...q,answer:d.answers[i]}));

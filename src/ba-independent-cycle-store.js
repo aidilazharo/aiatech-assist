@@ -271,8 +271,8 @@ function change(s,actor,action,payload={}){
    next.answers=answersOf();delete next.grill;delete next.decisionDraft;delete next.mappingCheckpoint;invalidate(next);break;
   case 'grill-questions':{
    if(!grill.pending(next)||next.grill||payload.sourceChecksum!==next.source.checksum)throw Error('Grill questions are stale or already saved.');
-   const questions=grill.normalizeQuestions(payload.questions);
-   next.grill={sourceChecksum:next.source.checksum,questions,answers:questions.map(()=>''),completed:false,...(payload.deferred!==undefined?{deferred:grill.uniqueQuestions(payload.deferred)}:{}),...(payload.assessment?{assessment:payload.assessment}:{})};break;
+   const {questions,deferred}=grill.splitRound(grill.normalizeQuestions(payload.questions));
+   next.grill={sourceChecksum:next.source.checksum,questions,answers:questions.map(()=>''),completed:false,...(payload.deferred!==undefined||deferred.length?{deferred:grill.uniqueQuestions([...(payload.deferred||[]),...deferred])}:{}),...(payload.assessment?{assessment:payload.assessment}:{})};break;
   }
   case 'grill-limit-round':{
    if(!grill.pending(next)||!next.grill||payload.sourceChecksum!==next.source.checksum)throw Error('Grill review changed.');
@@ -287,7 +287,7 @@ function change(s,actor,action,payload={}){
    const answers=grill.answersFor(next.grill.questions,payload.answers,false);
    grill.requireBatchAnswers(next.grill.questions,answers);
    const questions=grill.normalizeQuestions(payload.questions);
-   if(!questions.length||questions.length>5)throw Error('Invalid next Grill round.');
+   if(!questions.length||grill.needsScope({questions}))throw Error('Invalid next Grill round.');
    const history=[...(next.grill.history||[]),...next.grill.questions.map((question,i)=>({question,answer:answers[i]}))];
    next.grill={...next.grill,history,questions,answers:questions.map(()=>''),...(payload.deferred!==undefined?{deferred:grill.uniqueQuestions([...(next.grill.deferred||[]),...payload.deferred])}:{}),completed:false};break;
   }

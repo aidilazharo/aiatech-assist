@@ -447,6 +447,7 @@ function renderRequirementStep(req){
 function hostDialogNext(){
  if(hostModalCurrent||!hostModalQueue.length)return;
  hostModalCurrent=hostModalQueue.shift();const req=hostModalCurrent;
+ $('hostDialogConfirm').classList.toggle('secondary',req.dialogType==='requirement-step'&&req.requirementStep?.confirm==='Continue Grilling');
  $('hostDialogTitle').textContent=req.dialogType==='requirement-step'?(req.requirementStep?.title||'New Requirement'):req.dialogType==='requirement-review'?(req.reviewSource==='documents'?'New Requirement · Documents':'New Requirement · Jira Epic'):req.dialogType==='requirement-source'?'New Requirement':req.dialogType==='confirm'?'Confirm action':req.dialogType==='select'?'Choose an option':req.dialogType==='radio'?'Select Repository Folder':'Enter information';
  $('hostDialogMessage').textContent=req.message;
  $('hostDialogViewDetails').classList.toggle('hidden',!req.hasDetails);
@@ -13044,7 +13045,7 @@ function atgvIndependentBRRender(message){
   if(step.kind==='loading'){atgvIndependentBRDispatch=null;independentBRProgressPanel(root);renderBAIndependentResume();return;}
   atgvIndependentBRPause=()=>sendAnswer(null);
   const bar=el('div',undefined,body,'atgv-independent-toolbar');
-  const primary=(label,read,valid)=>{const b=el('button',label,bar);b.type='button';const sync=()=>{b.disabled=!valid();};body.addEventListener('input',sync);body.addEventListener('change',sync);b.addEventListener('click',()=>{if(valid())sendAnswer(read());});sync();return b;};
+  const primary=(label,read,valid,style)=>{const b=el('button',label,bar,style);b.type='button';const sync=()=>{b.disabled=!valid();};body.addEventListener('input',sync);body.addEventListener('change',sync);b.addEventListener('click',()=>{if(valid())sendAnswer(read());});sync();return b;};
   if(step.kind==='sources'){
    const fields=[],rows=[];for(const item of step.items||[]){const row=el('div',undefined,body,'atgv-independent-question'),label=el('label',undefined,row);label.style.display='flex';label.style.alignItems='center';label.style.gap='8px';label.style.flex='1';label.style.minWidth='0';row.style.display='flex';row.style.alignItems='center';row.style.gap='8px';row.style.flexWrap='wrap';const input=el('input',undefined,label);input.type='checkbox';input.style.width='auto';input.style.flex='0 0 auto';input.value=item.id;input.disabled=item.status!=='ready';input.checked=!input.disabled&&item.selected===true;el('span',item.label,label);if(item.type)el('small',' · '+item.type,label);if(item.error)el('p',item.error,row,'muted');fields.push(input);rows.push({row,item});}
    const selected=()=>fields.filter(x=>x.checked&&!x.disabled).map(x=>x.value);
@@ -13075,8 +13076,8 @@ function atgvIndependentBRRender(message){
    }
    const answers=()=>step.questions.map((_,i)=>fields.get(i)?.value??step.answers?.[i]??'');
    const batchAnswers=()=>indices.map(i=>fields.get(i).value);
-   primary('Continue Grilling',()=>({action:'continue',answers:answers()}),()=>!step.grillExhausted&&batchAnswers().every(a=>!atgvGrillUnanswered(a)));
-   const finish=el('button','Finish Grilling',bar);finish.type='button';
+   primary('Continue Grilling',()=>({action:'continue',answers:answers()}),()=>!step.grillExhausted&&batchAnswers().every(a=>!atgvGrillUnanswered(a)),'secondary');
+   const finish=el('button','Finish Grilling',bar,'secondary');finish.type='button';
    const ready=()=>atgvGrillPreviewMatches(step.finishPreview,answers());
    const sync=()=>{
     const preview=ready();
@@ -13113,14 +13114,14 @@ function atgvIndependentBRRender(message){
     const raw=total?Math.floor(100*earned/total):0,critical=open.some(q=>q.severity==='Critical'),displayed=critical?Math.min(raw,69):raw;
     score.textContent='Readiness '+displayed+'/100 (raw '+raw+') · '+(displayed>=85&&statuses.scope==='Met'&&statuses.acceptanceCriteria==='Met'&&!critical?'Finish Grilling recommended':'Continue grilling recommended')+(critical?' · Low confidence: critical decision pending':'');
    };body.addEventListener('input',update);body.addEventListener('change',update);update();
-   primary('Continue Grilling',()=>read('continue'),()=>true);
+   primary('Continue Grilling',()=>read('continue'),()=>true,'secondary');
    primary('Confirm Readiness & Continue',()=>read('finish'),()=>true);
    atgvIndependentBRPause=()=>sendAnswer(read('pause'));
   }else if(step.kind==='questions'){
    const fields=[],counter=el('p','',body,'muted');counter.setAttribute('aria-live','polite');
    for(const [i,q] of (step.questions||[]).entries()){const row=el('div',undefined,body,'atgv-independent-question');el('p',q.reference,row,'muted');const label=el('label',(i+1)+'. '+q.question,row);const input=el('textarea',undefined,row);input.id='atgv-guided-answer-'+i;label.htmlFor=input.id;input.value=step.answers?.[i]||'';input.rows=3;input.maxLength=12000;input.style.width='100%';fields.push(input);}
-   const valid=()=>{const count=fields.filter(x=>x.value.trim()).length;counter.textContent=count+' of '+fields.length+' questions answered';return count===fields.length;};
-   primary(step.confirm||'Complete Grill & Continue',()=>fields.map(x=>x.value),valid);
+   const valid=()=>{const count=fields.filter(x=>!atgvGrillUnanswered(x.value)).length;counter.textContent=count+' of '+fields.length+' questions answered';return count===fields.length;};
+   primary(step.confirm||'Complete Grill & Continue',()=>fields.map(x=>x.value),valid,step.confirm==='Continue Grilling'?'secondary':undefined);
    atgvIndependentBRPause=()=>sendAnswer({action:'pause',answers:fields.map(x=>x.value)});
   }else if(step.kind==='epic-evidence'){
    const fields=[];for(const item of step.items||[]){const label=el('label',undefined,body,'atgv-independent-question'),input=el('input',undefined,label);input.type='checkbox';input.value=item.id;el('span',item.label,label);fields.push(input);}
@@ -13206,7 +13207,7 @@ function atgvIndependentBRRender(message){
      const toolbar=el('div',undefined,panel,'atgv-independent-toolbar');
      const save=get('grill-save'),finish=get('grill-complete'),assess=get('grill-impact'),stop=get('grill-done');
      if(save){const b=el('button','Save answers',toolbar,'secondary');b.type='button';b.addEventListener('click',()=>sendAnswer({index:save.index,answers:fields.map(x=>x.value)}));atgvIndependentBRPause=()=>sendAnswer({index:save.index,answers:fields.map(x=>x.value),pause:true});const pause=el('button','Save & Pause',toolbar,'secondary');pause.type='button';pause.addEventListener('click',()=>{atgvIndependentBRPause?.();navigate('ba-overview');});}
-     if(finish){const b=el('button','Continue Grilling',toolbar);b.type='button';const sync=()=>{const n=fields.filter(x=>!atgvGrillUnanswered(x.value)).length;count.textContent=n+' of '+total+' questions answered';b.disabled=fields.some(x=>atgvGrillUnanswered(x.value));};fields.forEach(x=>x.addEventListener('input',sync));sync();b.addEventListener('click',()=>sendAnswer({index:finish.index,answers:fields.map(x=>x.value)}));}
+     if(finish){const b=el('button','Continue Grilling',toolbar,'secondary');b.type='button';const sync=()=>{const n=fields.filter(x=>!atgvGrillUnanswered(x.value)).length;count.textContent=n+' of '+total+' questions answered';b.disabled=fields.some(x=>atgvGrillUnanswered(x.value));};fields.forEach(x=>x.addEventListener('input',sync));sync();b.addEventListener('click',()=>sendAnswer({index:finish.index,answers:fields.map(x=>x.value)}));}
      if(assess){const b=el('button','Finish Grilling',toolbar,'secondary');b.type='button';b.title='Assess the specific project and development impact of each unanswered question in this batch';const answers=()=>fields.map(x=>x.value);const ready=()=>!!stop&&atgvGrillPreviewMatches(finishPreview,answers().map(a=>a.trim()));const sync=()=>{const preview=ready();impacts.forEach(({notice,key},i)=>atgvSetGrillNotice(notice,preview&&atgvGrillUnanswered(fields[i].value)&&assessed.has(key)));b.textContent=preview?'Confirm Grilling':'Finish Grilling';};fields.forEach(x=>x.addEventListener('input',sync));atgvGrillFinishAction(b,ready,()=>sendAnswer({index:assess.index,answers:answers()}),()=>sendAnswer({index:stop.index,answers:answers(),acknowledged:true}));sync();}
     }
     if(record.deferred?.length)el('p',record.deferred.length+' question(s) reserved for role-specific Jira follow-up.',panel,'muted');

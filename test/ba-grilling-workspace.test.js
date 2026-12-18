@@ -115,3 +115,10 @@ test('Grill controls require a separate impact preview before confirm and keep u
  for(const answer of ['','Pending','Skipped','TBD','Not yet decided'])assert.equal(helpers.atgvGrillUnanswered(answer),true);
  assert.equal(helpers.atgvGrillUnanswered('Manager approves'),false);
 });
+
+test('Continue Grilling shares the secondary button style in each ATGV workspace',()=>{
+ const ui=require('node:fs').readFileSync(require('node:path').join(__dirname,'../media/start.js'),'utf8');
+ const lines=ui.split('\n').filter(line=>/primary\('Continue Grilling'|el\('button','Continue Grilling'|step.confirm==='Continue Grilling'|requirementStep\?\.confirm==='Continue Grilling'/.test(line));
+ assert.equal(lines.length,5);
+ for(const line of lines)assert.match(line,/'secondary'/);
+});
