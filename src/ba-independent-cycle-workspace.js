@@ -516,7 +516,8 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       row=await store.recoverDecisionDraft(row.pageId,row.revision,actor);
       if(!row.decisionRecovery){
        if(row.state.jiraPlan)saveLocalPlan(row);
-       await notify('Decision draft verified. Your saved answers, requirements and Jira edits were kept. Nothing was published.');
+       await notify(row.state.jiraPlan?'Decision draft verified. Your saved answers, requirements and Jira edits were kept. Nothing was published.':
+        'Draft reopened. Your answers and any saved review text were kept. Verify readiness before generating requirements.');
        continue;
       }
      }catch(error){await notify('Decision recovery could not be saved. Showing retained BR read-only.',true);}

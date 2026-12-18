@@ -527,3 +527,28 @@ test('a changed answer or prior Jira approval prevents stale decision repair',as
  assert.equal((await a.recoverDecisionDraft(x.pageId,x.revision,'a')).decisionRecovery,true);
  assert.equal(page.version.number,x.revision);
 });
+
+test('stale decision recovery reopens a 60% draft without accepting its old review confirmation',async()=>{
+ const {store,pages}=fixture(),a=store('a');
+ const {body}=require('../src/ba-independent-cycle-store');
+ const g=require('../src/ba-discovery-decision-resolution');
+ let x=await a.create();x=await a.attach(x.pageId,x.revision,'requirements.sources.txt',bytes);
+ const unresolved={...answers,questions:'Who approves?'};
+ x=await a.save(x.pageId,x.revision,'discovery',{answers:unresolved});
+ x=await a.save(x.pageId,x.revision,'generalize-decisions',{answers:unresolved,decisionDraft:{binding:g.binding(unresolved)}});
+ x=await a.save(x.pageId,x.revision,'review',{text:'Keep this saved review.'});
+ x=await a.save(x.pageId,x.revision,'complete-ai-review');
+ assert.equal(progress(x.state),60);
+ pages.get(x.pageId).body.storage.value=body({...x.state,decisionDraft:{binding:'f'.repeat(64)}});
+ const result=await a.recoverDecisionDraft(x.pageId,x.revision,'a');
+ assert.equal(result.decisionRecovery,undefined);
+ assert.equal(result.state.decisionDraft,undefined);
+ assert.deepEqual(result.state.answers,x.state.answers);
+ assert.equal(result.state.review.text,x.state.review.text);
+ assert.equal(result.state.review.confirmed,false);
+ assert.equal(result.state.review.confirmedAt,undefined);
+ assert.equal(result.state.review.confirmationSource,undefined);
+ await assert.rejects(a.save(result.pageId,result.revision,'complete-ai-review'),/generalized decisions/);
+ assert.equal(result.state.jiraPlan,undefined);
+ assert.deepEqual(await a.original(result),bytes);
+});

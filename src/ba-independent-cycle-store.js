@@ -492,7 +492,7 @@ class CycleStore{
   if(row.revision!==revision||s.ownerId!==actor||s.transfer||s.archivedAt)throw Error('BR changed or is not writable.');
   if(!row.decisionRecovery||!s.source||s.jiraPlanApproval||s.publicationIntent||s.publicationJournal)return row;
   const next=structuredClone(s);
-  if(s.review||s.requirements.length||s.jiraPlan){
+  if(s.requirements.length||s.jiraPlan){
    // A prepared plan hashes the original source, answers, review, requirements,
    // editable work items and the configurable-draft warning. Recover only if it
    // independently proves the saved inputs are unchanged. Never rebind blindly.
@@ -507,7 +507,16 @@ class CycleStore{
    const verified=jiraPreview.prepare(next);
    if(!verified.assessment.eligible||!isDeepStrictEqual(prior.items,verified.items))return row;
    next.jiraPlan={...s.jiraPlan,binding:verified.binding};
-  }else delete next.decisionDraft;
+  }else{
+   delete next.decisionDraft;
+   // A review-stage draft has no generated or published work to rebind.
+   // Keep its content, but re-run readiness before using its old confirmation.
+   if(next.review){
+    next.review.confirmed=false;
+    delete next.review.confirmedAt;
+    delete next.review.confirmationSource;
+   }
+  }
   event(next,actor,'recover-stale-decision-draft');
   validate(next,this.projectId,s.id);
   if(await this.actor()!==actor)throw Error('Verified account changed before recovery.');
