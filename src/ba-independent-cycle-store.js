@@ -284,7 +284,9 @@ function change(s,actor,action,payload={}){
   }
   case 'grill-next':{
    if(!grill.pending(next)||!next.grill||payload.sourceChecksum!==next.source.checksum)throw Error('Grill review changed.');
-   const answers=grill.answersFor(next.grill.questions,payload.answers,true),questions=grill.normalizeQuestions(payload.questions);
+   const answers=grill.answersFor(next.grill.questions,payload.answers,false);
+   grill.requireBatchAnswers(next.grill.questions,answers);
+   const questions=grill.normalizeQuestions(payload.questions);
    if(!questions.length||questions.length>5)throw Error('Invalid next Grill round.');
    const history=[...(next.grill.history||[]),...next.grill.questions.map((question,i)=>({question,answer:answers[i]}))];
    next.grill={...next.grill,history,questions,answers:questions.map(()=>''),...(payload.deferred!==undefined?{deferred:grill.uniqueQuestions([...(next.grill.deferred||[]),...payload.deferred])}:{}),completed:false};break;
@@ -295,7 +297,9 @@ function change(s,actor,action,payload={}){
    if(!grill.pending(next)||!next.grill||payload.sourceChecksum!==next.source.checksum)throw Error('Grill review changed. Reopen the BR.');
    const stoppedEarly=action==='grill-done',completed=action==='grill-complete'||stoppedEarly;
    if(stoppedEarly&&payload.acknowledged!==true)throw Error('Confirm the impact of ending Grill early.');
-   next.grill={...next.grill,answers:grill.answersFor(next.grill.questions,payload.answers,completed&&!stoppedEarly),completed,...(stoppedEarly?{stoppedEarly:true}:{}),...(payload.deferred!==undefined?{deferred:grill.uniqueQuestions(stoppedEarly?[...payload.deferred,...(next.grill.deferred||[])]:[...(next.grill.deferred||[]),...payload.deferred])}:{})};
+   const answers=grill.answersFor(next.grill.questions,payload.answers,false);
+   if(completed&&!stoppedEarly)grill.requireBatchAnswers(next.grill.questions,answers);
+   next.grill={...next.grill,answers,completed,...(stoppedEarly?{stoppedEarly:true}:{}),...(payload.deferred!==undefined?{deferred:grill.uniqueQuestions(stoppedEarly?[...payload.deferred,...(next.grill.deferred||[])]:[...(next.grill.deferred||[]),...payload.deferred])}:{})};
    if(completed&&(next.grill.deferred!==undefined||stoppedEarly))next.grill.deferred=grill.deferredFor(next.grill);
    if(completed&&assess(next.answers).canReview){next.answers=answersOf(grill.merge(next.answers,next.grill));delete next.decisionDraft;delete next.mappingCheckpoint;invalidate(next);}
    break;

@@ -99,3 +99,12 @@ test('confirmed current detailed impact replaces the generic impact for the defe
  assert.equal(g.deferredFor(s.grill)[0].projectImpact,detailed.projectImpact);
  assert.equal(g.deferredFor(s.grill)[0].developmentImpact,detailed.developmentImpact);
 });
+
+test('Continue validation rejects blank and placeholder answers without treating technical questions as BA questions',()=>{
+ const grill=require('../src/ba-independent-grill');
+ const qs=[{question:'Who approves the request?'},{question:'Which database schema applies?',roleId:'business-analyst'},{question:'Which people are eligible?'}];
+ assert.deepEqual(grill.batchIndices(qs),[0,2]);
+ assert.deepEqual(grill.unansweredBatch(qs,['Manager','','TBD.']),[qs[2]]);
+ assert.throws(()=>grill.requireBatchAnswers(qs,['Manager','','Unknown']),/Answer all questions in this batch/);
+ assert.doesNotThrow(()=>grill.requireBatchAnswers(qs,['Manager','','Employees only']));
+});

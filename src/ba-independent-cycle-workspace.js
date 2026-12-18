@@ -640,9 +640,9 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
          try{const result=await grill.generateRound({ai,doc:doc.text,answers:{discovery:s.answers,priorGrill:history,deferred:s.grill.deferred||[]},assessment:s.grill.assessment,signal,verify,final:true,onAttempt:n=>progress.report({message:'Identifying remaining Jira questions ('+n+'/3)'})});additional=result.deferred;}
          catch(error){signal?.throwIfAborted();verify();assessmentFailed=true;additional=[{key:'questions',roleId:'project-manager',question:'Complete the remaining source gap assessment and route outstanding business and technical decisions; automatic final assessment was unavailable.'}];}
          const open=grill.deferredFor({...s.grill,completed:true,answers,deferred:grill.uniqueQuestions([...(s.grill.deferred||[]),...additional])}).map(q=>({...q,roleId:grill.questionRole(q)}));
-         const impacts=await detailedGrillImpact.assess({questions:open,sources:[{id:s.source.checksum,reference:s.source.name,text:doc.text}],answers:{discovery:s.answers,priorGrill:history},ai,signal,verify,onProgress:report=>progress.report(report)});
+         const impacts=await detailedGrillImpact.assess({questions:grill.unansweredBatch(s.grill.questions,answers),sources:[{id:s.source.checksum,reference:s.source.name,text:doc.text}],answers:{discovery:s.answers,priorGrill:history},ai,signal,verify,onProgress:report=>progress.report(report)});
          const byId=new Map(impacts.map(i=>[i.id,i]));
-         const deferred=open.map(q=>{const i=byId.get(detailedGrillImpact.idFor(q));return {...q,projectImpact:i.projectImpact,developmentImpact:i.developmentImpact};});
+         const deferred=open.map(q=>{const i=byId.get(detailedGrillImpact.idFor(q));return i?{...q,projectImpact:i.projectImpact,developmentImpact:i.developmentImpact}:q;});
          await guard({force:true});verify();
          return {revision:reviewRevision,sourceChecksum:s.source.checksum,answers,impacts,deferred,assessmentFailed};
         },'grill');
@@ -657,7 +657,8 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
        row=await store.save(row.pageId,row.revision,'grill-done',{sourceChecksum:s.source.checksum,answers,deferred:grillFinishPreview.deferred,acknowledged:true},actor);
        grillFinishPreview=null;
       }else if(choice.action==='grill-complete'){
-       const answers=grill.answersFor(s.grill.questions,choice.answers,true);
+       const answers=grill.answersFor(s.grill.questions,choice.answers,false);
+       grill.requireBatchAnswers(s.grill.questions,answers);
        row=await store.save(row.pageId,row.revision,'grill-save',{sourceChecksum:s.source.checksum,answers},actor);
        row=await busy('Assessing remaining Grill information',async({signal,verify,progress})=>{
         const {doc}=await extractedSource(row,verify);verify();
@@ -1000,7 +1001,7 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
    else if(step.kind==='questions'){const paused=value?.action==='pause',answers=paused?value.answers:value;if(!Array.isArray(answers)||answers.length!==step.questions.length||answers.some(x=>typeof x!=='string'||(!paused&&!x.trim())||x.length>12000))return;}
    else if(step.kind==='governed-questions'){
     if(!value||!['continue','finish-preview','finish','pause'].includes(value.action)||!Array.isArray(value.answers)||value.answers.length!==step.questions.length||value.answers.some(x=>typeof x!=='string'||x.length>12000))return;
-    if(value.action==='finish'&&(value.acknowledged!==true||!step.finishPreview||JSON.stringify(value.answers)!==JSON.stringify(step.finishPreview.answers))||value.action==='continue'&&step.grillExhausted===true)return;
+    if(value.action==='finish'&&(value.acknowledged!==true||!step.finishPreview||JSON.stringify(value.answers)!==JSON.stringify(step.finishPreview.answers))||value.action==='continue'&&(step.grillExhausted===true||grill.unansweredBatch(step.questions,value.answers,step.batchIndices??grill.batchIndices(step.questions,step.batchStart)).length))return;
    }
    else if(step.kind==='governed-readiness'){
     if(!value||!['continue','finish','pause'].includes(value.action)||!Array.isArray(value.confirmed)||!Array.isArray(value.checks))return;

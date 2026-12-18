@@ -3,7 +3,7 @@
 // Only explicitly approved attachment publication writes Jira; no child issue mutation.
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
 const core=require('./ba-new-requirement'),rubric=require('./ba-grilling-rubric'),governed=require('./ba-grilling-decisions'),structure=require('./ba-grilling-structure'),importer=require('./discovery-import');
-const grillImpact=require('./ba-grill-impact'),{isUnanswered}=require('./ba-independent-grill');
+const grillImpact=require('./ba-grill-impact'),{questionRole,batchIndices,unansweredBatch,requireBatchAnswers}=require('./ba-independent-grill');
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const MAX=12*1024*1024;
 const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -195,9 +195,16 @@ async function run({record,store,ui,jira,ai,selectFiles,check=()=>{}}){
   const selected=core.selectedSources(sourceType,d.items,d.selectedIds);
   let finishPreview=null,impactError='';
   while(d.stage==='answers'){
-   const answer=await ask({kind:'governed-questions',title:'Grill UI',message:'Review material decisions. Finish Grilling assesses the specific consequences of each open question against the selected sources before confirmation. All open decisions remain pending for the Jira handoff.',questions:d.questions,answers:d.answers,verification:d.verification||[],batchStart:d.grillCursor||0,grillExhausted:d.grillExhausted===true,finishPreview,impactError});
-   if(pause(answer)){if(answer?.answers)await save({answers:answer.answers,verification:JSON.stringify(answer.answers)===JSON.stringify(d.answers)?d.verification||[]:[],confirmed:JSON.stringify(answer.answers)===JSON.stringify(d.answers)?d.confirmed||[]:[]});return d;}
+   const indices=batchIndices(d.questions,d.grillCursor||0);
+   const answer=await ask({kind:'governed-questions',title:'Grill UI',message:'Review material decisions. Finish Grilling assesses the specific consequences of each open question against the selected sources before confirmation. All open decisions remain pending for the Jira handoff.',questions:d.questions,answers:d.answers,verification:d.verification||[],batchStart:d.grillCursor||0,batchIndices:indices,grillExhausted:d.grillExhausted===true,finishPreview,impactError});
+   const answersInBatch=values=>d.answers.map((old,i)=>indices.includes(i)?values[i]:old);
+   if(pause(answer)){if(Array.isArray(answer?.answers)&&answer.answers.length===d.questions.length&&answer.answers.every(a=>typeof a==='string'&&a.length<=12000)){
+    const answers=answersInBatch(answer.answers),unchanged=JSON.stringify(answers)===JSON.stringify(d.answers);
+    await save({answers,verification:unchanged?d.verification||[]:[],confirmed:unchanged?d.confirmed||[]:[]});
+   }return d;}
    if(!['continue','finish-preview','finish'].includes(answer.action)||!Array.isArray(answer.answers)||answer.answers.length!==d.questions.length||answer.answers.some(a=>typeof a!=='string'||a.length>12000))throw Error('Invalid Grill answer submission.');
+   if(answer.action==='continue'){if(d.grillExhausted)throw Error('Grilling is exhausted. Finish to continue.');requireBatchAnswers(d.questions,answer.answers,indices);}
+   answer.answers=answersInBatch(answer.answers);
    if(answer.action==='finish'&&(answer.acknowledged!==true||!finishPreview||JSON.stringify(answer.answers)!==JSON.stringify(finishPreview.answers)))throw Error('Confirm the Grill completion impact before finishing.');
    if(answer.action!=='finish'){finishPreview=null;impactError='';}
    const unchanged=JSON.stringify(answer.answers)===JSON.stringify(d.answers);
@@ -210,7 +217,7 @@ async function run({record,store,ui,jira,ai,selectFiles,check=()=>{}}){
    }
    await save({verification:verified});
    if(answer.action==='finish-preview'){
-    const pending=d.questions.filter((q,i)=>isUnanswered(d.answers[i])||verified.find(v=>v.id===q.id)?.status!=='clear');
+    const pending=unansweredBatch(d.questions,d.answers,indices);
     try{
      const impacts=await work('Assessing detailed Grill question impacts',1,signal=>grillImpact.assess({questions:pending,sources:selected,answers:d.questions.map((q,i)=>({id:q.id,answer:d.answers[i]})),ai,signal,verify:check}));
      const byId=new Map(impacts.map(i=>[i.id,i]));
@@ -223,22 +230,24 @@ async function run({record,store,ui,jira,ai,selectFiles,check=()=>{}}){
     continue;
    }
    if(answer.action==='continue'){
-    const next=(d.grillCursor||0)+5;
-    if(next<d.questions.length){await save({grillCursor:next,grillExhausted:false});continue;}
+    const next=(indices.at(-1)??d.questions.length-1)+1;
+    if(batchIndices(d.questions,next).length){await save({grillCursor:next,grillExhausted:false});continue;}
     // Generate additional material gaps only after evaluating the existing answers.
     // Keep all known questions, replies and pending decisions in the same checkpoint.
     if(d.questions.length<25&&d.answers.some(a=>a.trim())){
      let extra,last;
      for(let i=0;i<3;i++){
       const raw=await work('Identifying remaining Grill questions',1,signal=>ai(governed.questionPrompt(selected,d.assessments||[],null)+'\nReview prior answers and verification. Ask only NEW material questions, at most five; return an empty questions array if no new gaps remain. Existing decisions: '+JSON.stringify(d.questions.map((q,j)=>({...q,answer:d.answers[j],verification:verified.find(v=>v.id===q.id)})))+(i?'\nCorrect previous invalid response.':''),40000,{signal,json:true,modelOffset:i}));
-      try{const ids=new Set(d.questions.map(q=>q.id)),texts=new Set(d.questions.map(q=>q.question.trim().toLowerCase().replace(/\s+/g,' ')));extra=governed.questions(raw,selected).filter(q=>!ids.has(q.id)&&!texts.has(q.question.trim().toLowerCase().replace(/\s+/g,' '))).slice(0,Math.min(5,25-d.questions.length));last=null;break;}catch(e){last=e;}
+      try{const ids=new Set(d.questions.map(q=>q.id)),texts=new Set(d.questions.map(q=>q.question.trim().toLowerCase().replace(/\s+/g,' ')));extra=governed.questions(raw,selected).filter(q=>!ids.has(q.id)&&!texts.has(q.question.trim().toLowerCase().replace(/\s+/g,' '))).slice(0,25-d.questions.length);last=null;break;}catch(e){last=e;}
      }
      if(last)throw last;
-     if(extra?.length){const start=d.questions.length;await save({questions:[...d.questions,...extra],answers:[...d.answers,...extra.map(()=> '')],verification:[],grillCursor:start,grillExhausted:false});continue;}
+     if(extra?.length){const start=d.questions.length;await save({questions:[...d.questions,...extra],answers:[...d.answers,...extra.map(()=> '')],verification:[],grillCursor:start,grillExhausted:!batchIndices(extra).length});continue;}
     }
     await save({grillExhausted:true});continue;
    }
-   const review=await ask({kind:'governed-readiness',title:'Verify decisions and readiness',questions:d.questions,answers:d.answers,verification:verified,confirmed:d.confirmed||[],checks:d.checks||governed.emptyChecks(),message:'Confirm only verified decisions and evidence. Critical decisions remain pending unless explicitly resolved.'});
+   const baIndices=d.questions.flatMap((q,i)=>questionRole(q)==='business-analyst'?[i]:[]);
+   const review=await ask({kind:'governed-readiness',title:'Verify decisions and readiness',questions:baIndices.map(i=>d.questions[i]),answers:baIndices.map(i=>d.answers[i]),verification:verified,confirmed:(d.confirmed||[]).filter(id=>baIndices.some(i=>d.questions[i].id===id)),checks:d.checks||governed.emptyChecks(),message:'Confirm only verified decisions and evidence. Critical decisions remain pending unless explicitly resolved.'});
+   if(review?.confirmed?.some(id=>!baIndices.some(i=>d.questions[i].id===id)))throw Error('Only BA decisions can be confirmed in Grilling.');
    if(pause(review)){if(review?.checks)await save({checks:review.checks,confirmed:review.confirmed});return d;}
    if(review.action==='continue'){finishPreview=null;await save({checks:review.checks,confirmed:review.confirmed,grillCursor:0,grillExhausted:false});continue;}
    if(review.action!=='finish')throw Error('Invalid finish action.');

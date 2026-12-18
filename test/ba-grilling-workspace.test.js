@@ -100,7 +100,7 @@ test('Grill controls require a separate impact preview before confirm and keep u
  const start=ui.indexOf("}else if(step.kind==='governed-questions'){"),end=ui.indexOf("}else if(step.kind==='governed-readiness'){",start);
  const section=ui.slice(start,end);
  for(const label of ['Verify answers','Save review depth','Save and revise sources','Review depth'])assert.ok(!section.includes(label),label);
- assert.match(section,/Continue Grilling/);assert.match(section,/Confirm Grilling/);assert.match(section,/i>=start\+5/);
+ assert.match(section,/Continue Grilling/);assert.match(section,/Confirm Grilling/);assert.match(section,/for\(const i of indices\)/);assert.match(section,/batchAnswers\(\)\.every\(a=>!atgvGrillUnanswered\(a\)\)/);
  const helperStart=ui.indexOf('function atgvGrillUnanswered('),helperEnd=ui.indexOf('function atgvGrillChoices(',helperStart);
  const vm=require('node:vm'),element=()=>({style:{},children:[],append(...items){this.children.push(...items);},appendChild(item){this.children.push(item);},setAttribute(){},addEventListener(_name,fn){this.click=fn;}});
  const helpers=vm.runInNewContext(ui.slice(helperStart,helperEnd)+';({atgvGrillUnanswered,atgvGrillFinishAction,atgvGrillImpactNotice,atgvSetGrillNotice,atgvGrillPreviewMatches})',{document:{createElement:element}});
@@ -109,8 +109,8 @@ test('Grill controls require a separate impact preview before confirm and keep u
  answers=['New answer'];btn.click();assert.equal(previews,2);assert.equal(confirms,1);
  const row=element(),notice=helpers.atgvGrillImpactNotice(row,{scope:'Navigation menu scope not determined.',delivery:'MVP1a menu sign-off remains pending.',implementation:'Route registration and disabled control behavior cannot be finalized.',validation:'QA cannot verify hidden versus disabled menus.'});
  assert.equal(notice.hidden,true);helpers.atgvSetGrillNotice(notice,true);assert.equal(notice.hidden,false);assert.match(notice.style.color,/errorForeground/);
- assert.equal(notice.children[0].textContent,'Project impact');assert.equal(notice.children[1].textContent,'Scope and dependencies: Navigation menu scope not determined.');
- assert.equal(notice.children[3].textContent,'Development impact');assert.equal(notice.children[5].textContent,'Testing and acceptance: QA cannot verify hidden versus disabled menus.');
+ assert.equal(notice.children.length,2);assert.equal(notice.children[0].textContent,'Project and development impact');
+ assert.match(notice.children[1].textContent,/Navigation menu scope not determined.*sign-off.*Route registration.*QA cannot verify/);
  assert.equal(helpers.atgvGrillImpactNotice(row,undefined).children.length,0);
  for(const answer of ['','Pending','Skipped','TBD','Not yet decided'])assert.equal(helpers.atgvGrillUnanswered(answer),true);
  assert.equal(helpers.atgvGrillUnanswered('Manager approves'),false);

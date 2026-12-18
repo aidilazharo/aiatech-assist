@@ -35,46 +35,50 @@ test('failed import retains a resumable record and never creates Jira issues',as
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
 
-test('Continue Grilling advances five-question checkpoints; confirmed finish preserves unresolved role questions for Jira',async()=>{
+test('BA-only batches require all five answers; finish assesses only unanswered current BA questions',async()=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-epic-batch-'));
  try{
   const service=store({root,projectId:'demo',site:'https://example.atlassian.net',projectKey:'TC',actor:'ba'});
   let record=await service.create('https://example.atlassian.net/browse/TC-1');
   const item={id:'TC-1',reference:'TC-1',sourceType:'jira',status:'ready',summary:'Approval',text:'Approval is required.',type:'Epic'};
   const governed=require('../src/ba-grilling-decisions');
-  const raw={questions:Array.from({length:6},(_,i)=>({decisionKey:'q'+i,question:i===5?'What API endpoint is required?':'Business question '+i+'?',sourceIds:['TC-1'],severity:'Important',checks:['scope'],why:'Missing evidence',impact:'Readiness at risk',projectImpact:'Schedule may change',developmentImpact:'Implementation needs clarification',recommendation:'Confirm the decision',tradeoff:'Clarify first',roleId:i===5?'software-developer':'business-analyst'}))};
+  const raw={questions:Array.from({length:7},(_,i)=>({decisionKey:'q'+i,question:i===2?'What API endpoint is required?':'Business question '+i+'?',sourceIds:['TC-1'],severity:'Important',checks:['scope'],why:'Missing evidence',impact:'Readiness at risk',recommendation:'Confirm the decision',tradeoff:'Clarify first',roleId:'business-analyst'}))};
   const qs=governed.questions(raw,[item]);
   record=await service.save(record,{stage:'answers',items:[item],selectedIds:['TC-1'],questions:qs,answers:qs.map(()=> '')});
   const progress=async(_t,_s,fn)=>fn({signal:new AbortController().signal,progress:{report(){}}});
   const ai=async prompt=>{
-   if(prompt.startsWith('Verify user answers'))return {decisions:qs.map((q,i)=>({id:q.id,status:i===0?'clear':'pending',followUp:i===0?'':'Clarify with owner'}))};
-   if(prompt.startsWith('Assess the consequences'))return {impacts:qs.slice(1).map(q=>({id:q.id,scope:'The outstanding '+q.question+' prevents defining the approval workflow scope.',delivery:'The workflow owner must clarify '+q.question+' before approval milestone sign-off.',implementation:'The approval workflow design depends on the decision represented by '+q.question,validation:'Approval workflow acceptance tests cannot assert the expected result of '+q.question}))};
+   if(prompt.startsWith('Verify user answers'))return {decisions:qs.map((q,i)=>({id:q.id,status:i>=1&&i<=5&&i!==2?'clear':'pending',followUp:'Clarify with owner'}))};
+   if(prompt.startsWith('Assess the consequences')){
+    const questions=JSON.parse(prompt.split('\nQuestions: ')[1].split('\nRelevant existing answers')[0]);
+    assert.deepEqual(questions.map(q=>q.id),[qs[6].id]);
+    return {impacts:questions.map(q=>({id:q.id,scope:'The outstanding '+q.question+' prevents defining the approval workflow scope.',delivery:'The workflow owner must clarify the business decision before approval milestone sign-off.',implementation:'The approval workflow design depends on the particular pending business decision.',validation:'Approval workflow acceptance tests cannot assert the expected result of the decision.'}))};
+   }
    return '## Draft';
   };
-  let calls=0;
-  record=await run({record,store:service,ai,ui:{runProgress:progress,guided:async s=>{
-   assert.equal(s.kind,'governed-questions');
-   if(calls++===0){assert.equal(s.batchStart,0);return {action:'continue',answers:['Manager','','','','','']};}
-   assert.equal(s.batchStart,5);assert.equal(s.answers[0],'Manager');return {action:'pause',answers:s.answers};
+  await assert.rejects(run({record,store:service,ai,ui:{runProgress:progress,guided:async s=>{
+   assert.deepEqual(s.batchIndices,[0,1,3,4,5]);
+   return {action:'continue',answers:['Manager','TBD','', 'Staff','Payroll','Within a day','']};
+  }}}),/Answer all questions in this batch/);
+  record=await service.read(record.id);let calls=0;
+  await run({record,store:service,ai,ui:{runProgress:progress,guided:async s=>{
+   if(calls++===0)return {action:'continue',answers:['Manager','Owners','Unwanted technical answer','Staff','Payroll','Within a day','']};
+   assert.deepEqual(s.batchIndices,[6]);assert.equal(s.answers[0],'Manager');assert.equal(s.answers[2],'');return {action:'pause',answers:s.answers};
   }}});
-  record=await service.read(record.id);assert.equal(record.grillCursor,5);
+  record=await service.read(record.id);assert.equal(record.grillCursor,6);
   await assert.rejects(run({record,store:service,ai,ui:{runProgress:progress,guided:async s=>({action:'finish',answers:s.answers})}}),/Confirm the Grill completion impact/);
   record=await service.read(record.id);
   record=await run({record,store:service,ai,ui:{runProgress:progress,guided:async s=>{
    if(s.kind==='governed-questions'){
     if(!s.finishPreview)return {action:'finish-preview',answers:s.answers};
-    assert.equal(s.finishPreview.impacts.length,5);
-    const impact=s.finishPreview.impacts.find(i=>i.question.includes('API endpoint'));assert.match(impact.implementation,/API endpoint/);
-    assert.match(impact.validation,/acceptance tests/);
+    assert.deepEqual(s.finishPreview.impacts.map(i=>i.id),[qs[6].id]);
     return {action:'finish',answers:s.answers,acknowledged:true};
    }
-   if(s.kind==='governed-readiness')return {action:'finish',confirmed:[qs[0].id],checks:governed.emptyChecks()};
+   if(s.kind==='governed-readiness'){assert.equal(s.questions.some(q=>q.id===qs[2].id),false);return {action:'finish',confirmed:[],checks:governed.emptyChecks()};}
    if(s.kind==='draft')return {action:'save',draft:s.draft};
    return undefined;
   }}});
   assert.equal(record.stage,'complete');const handoff=governed.handoff(record.reviewEvidence.decisions);
-  assert.equal(handoff.length,5);assert.equal(handoff.find(q=>q.question.includes('API endpoint')).roleId,'software-developer');
-  const snapshot=governed.snapshot({draft:record.draft,assessments:[],review:record.reviewEvidence,sourceIds:['TC-1']});
-  assert.match(snapshot,/\[software-developer\] What API endpoint is required/);assert.match(snapshot,/Project impact: Scope and dependencies:/);assert.match(snapshot,/Development impact: Implementation and design:/);assert.match(snapshot,/Testing and acceptance:/);assert.doesNotMatch(snapshot,/Project impact: Schedule may change/);
+  assert.equal(handoff.find(q=>q.question.includes('API endpoint')).roleId,'software-developer');
+  assert.match(handoff.find(q=>q.question===qs[6].question).projectImpact,/approval workflow scope/);
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
