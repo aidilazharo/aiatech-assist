@@ -120,6 +120,10 @@ function validate(s,projectId,id,{allowStaleDecision=false,allowIdentityMismatch
  const publicationOwner=publicationComplete(s)?s.publicationJournal.actor:s.ownerId;
  if(s.transfer?.acceptedAt!==undefined&&(!publicationComplete(s)||typeof s.transfer.acceptedAt!=='string'||!Number.isFinite(Date.parse(s.transfer.acceptedAt))))throw Error('Invalid accepted transfer state.');
  if(s.jiraPlan!==undefined&&(!s.requirements.length||!SHA.test(s.jiraPlan?.binding)||!Number.isSafeInteger(s.jiraPlan.itemCount)||s.jiraPlan.itemCount<1||typeof s.jiraPlan.preparedBy!=='string'||s.jiraPlan.preparedBy!==publicationOwner||typeof s.jiraPlan.at!=='string'))throw Error('Invalid independent Jira preview record.');
+ if(s.jiraPreviewEdits!==undefined){
+  if(!s.requirements.length)throw Error('Jira work item edits require generated requirements.');
+  jiraPreview.normalizeEdits(s.jiraPreviewEdits);
+ }
  if(s.jiraPlanApproval!==undefined&&(!s.jiraPlan||s.jiraPlanApproval?.binding!==s.jiraPlan.binding||s.jiraPlanApproval.actor!==publicationOwner||typeof s.jiraPlanApproval.at!=='string'||s.jiraPlanApproval.warningsAccepted!==true))throw Error('Invalid independent Jira plan approval.');
  if(s.publicationIntent!==undefined)publicationIntent.validate(publicationComplete(s)?{...s,ownerId:publicationOwner,transfer:null}:s,s.publicationIntent);
  if(s.publicationJournal!==undefined)writeJournal.validate(s.publicationIntent,s.publicationJournal);
@@ -198,7 +202,7 @@ function assignRequirements(s,proposal){
  });
 }
 function clearJiraPlan(s){delete s.jiraPlan;delete s.jiraPlanApproval;delete s.publicationIntent;}
-function invalidate(s){identityLedger(s);s.review=null;s.requirements=[];clearJiraPlan(s);}
+function invalidate(s){identityLedger(s);s.review=null;s.requirements=[];delete s.jiraPreviewEdits;clearJiraPlan(s);}
 function change(s,actor,action,payload={}){
  const next=structuredClone(s);
  if(action==='set-visibility'){
@@ -357,6 +361,21 @@ function change(s,actor,action,payload={}){
    if(payload.binding!==preview.binding)throw Error('Jira preview changed before saving.');
    clearJiraPlan(next);
    next.jiraPlan={binding:preview.binding,itemCount:preview.items.length,preparedBy:actor,at:now()};
+   break;
+  }
+  case 'save-jira-preview-edits':{
+   const before=jiraPreview.prepare(next);
+   if(!next.jiraPlan||next.jiraPlan.binding!==before.binding||payload.binding!==before.binding)throw Error('Jira preview changed. Reopen it before saving edits.');
+   const edits=jiraPreview.normalizeEdits(payload.edits);
+   if(!edits.length)throw Error('No Jira work item edits to save.');
+   const byPath=new Map((next.jiraPreviewEdits||[]).map(edit=>[edit.path,edit]));
+   for(const edit of edits)byPath.set(edit.path,edit);
+   next.jiraPreviewEdits=jiraPreview.normalizeEdits([...byPath.values()]);
+   const updated=jiraPreview.prepare(next);
+   if(!updated.assessment.eligible)throw Error('Jira work item edits contain blockers: '+updated.assessment.errors.map(x=>x.problem).slice(0,5).join('; '));
+   if(updated.binding===before.binding)break;
+   clearJiraPlan(next);
+   next.jiraPlan={binding:updated.binding,itemCount:updated.items.length,preparedBy:actor,at:now()};
    break;
   }
   case 'approve-jira-plan':{

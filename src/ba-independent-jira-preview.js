@@ -14,6 +14,22 @@ function grillHandoff(state){
  const record=state.grill;
  return record?.completed&&(record.deferred!==undefined||record.stoppedEarly)?grill.deferredFor(record):[];
 }
+const editableFields=['summary','description','acceptanceCriteria','definitionOfDone'];
+function normalizeEdits(edits){
+ if(!Array.isArray(edits)||edits.length>500)throw Error('Invalid Jira work item edits.');
+ const paths=new Set(),clean=[];let size=0;
+ for(const edit of edits){
+  if(!edit||typeof edit.path!=='string'||!edit.path||edit.path.length>512||paths.has(edit.path)||
+    Object.keys(edit).some(k=>k!=='path'&&!editableFields.includes(k))||
+    editableFields.some(k=>typeof edit[k]!=='string'))throw Error('Invalid Jira work item edit.');
+  paths.add(edit.path);
+  const fields=details.normalizeDetails(Object.fromEntries(editableFields.map(k=>[k,edit[k]])));
+  const entry={path:edit.path,...fields};size+=Buffer.byteLength(JSON.stringify(entry));
+  if(size>240000)throw Error('Jira work item edits exceed the safe size limit.');
+  clean.push(entry);
+ }
+ return clean;
+}
 // Read-only reconstruction is also needed when validating preserved archived evidence.
 function prepare(state,{validateArchived=false}={}){
  if(!state.source||!state.review?.confirmed||!state.requirements?.length)throw Error('Automatic discovery, AI review and requirement generation must complete first.');
@@ -30,24 +46,45 @@ function prepare(state,{validateArchived=false}={}){
   return {...item,action:'create',jiraDetails,marker:'atgv-'+hash([state.projectId,item.path]).slice(0,24)};
  });
  // Only new/migrated Grill records affect the preview; historical approved bindings stay unchanged.
- const open=grillHandoff(state);
+ const open=grillHandoff(state),lockedDescriptions=new Map();
+ const appendHandoff=(item,text)=>{lockedDescriptions.set(item.path,text);item.description+=text;};
  if(open.length){
   const groups=new Map();for(const q of open){const role=grill.questionRole(q);if(!groups.has(role))groups.set(role,[]);groups.get(role).push(q);}
   const epic=items.find(i=>i.kind==='Epic');
   // Source-wide gaps have no verified story mapping. Put the full decision register on the cycle's first Epic and route each group to one role work item, without inventing a specific story relationship.
   const section='Open questions / decisions (ATGV Grill handoff — unresolved, not acceptance criteria)';
   const format=qs=>qs.map(q=>'- ['+grill.questionRole(q)+'] '+q.question).join('\n');
-  epic.description+='\n\n'+section+'\nScope: entire BR cycle '+state.id+'; confirm the affected stories before implementation.\n'+format(open);
+  appendHandoff(epic,'\n\n'+section+'\nScope: entire BR cycle '+state.id+'; confirm the affected stories before implementation.\n'+format(open));
   for(const [role,qs] of groups){
    const target=items.find(i=>i.roleId===role&&i.kind==='Role')||items.find(i=>i.roleId===role&&i.kind==='Task');
-   if(target){target.description+='\n\n'+section+'\n'+format(qs)+'\nRecord the confirmed answer and evidence before affected work is completed.';continue;}
+   if(target){appendHandoff(target,'\n\n'+section+'\n'+format(qs)+'\nRecord the confirmed answer and evidence before affected work is completed.');continue;}
    const story=items.find(i=>i.kind==='Story'&&i.issueLevel==='standard');
    if(!story)continue; // Epic remains the canonical fallback when no valid subtask parent exists.
    const path=story.path+'/GRILL-'+role.toUpperCase();
    const item={path,parent:story.path,storyPath:story.path,kind:'Task',title:'Resolve open questions — '+(roleRouting.roleChoices().find(r=>r.id===role)?.name||role),description:section+'\nCycle-wide handoff; confirm affected stories.\n'+format(qs),roleId:role,roleLabel:roleRouting.roleLabel(role),action:'create',marker:'atgv-'+hash([state.projectId,path]).slice(0,24),jiraDetails:{acceptanceCriteria:'All listed questions have an authorized answer or an explicit documented decision to defer; affected work remains blocked until required decisions are resolved.',definitionOfDone:'[ ] Record answer, decision owner and evidence for each question.\n[ ] Identify affected stories and communicate the decision.'}};
+   lockedDescriptions.set(item.path,item.description);
    items.push(item);
   }
  }
+ const edits=new Map(normalizeEdits(state.jiraPreviewEdits||[]).map(edit=>[edit.path,edit]));
+ const editorItems=items.map(item=>{
+  const locked=lockedDescriptions.get(item.path)||'',maxDescription=Math.max(0,32000-(locked.trim()?locked.trim().length+2:0));
+  const prefix=item.kind==='Epic'?item.path+': ':'';
+  const original={path:item.path,summary:item.title.slice(prefix.length),description:locked?item.description.slice(0,-locked.length):item.description,
+   acceptanceCriteria:item.jiraDetails.acceptanceCriteria,definitionOfDone:item.jiraDetails.definitionOfDone};
+  const edit=edits.get(item.path);
+  if(edit){
+   if((original.acceptanceCriteria&&!edit.acceptanceCriteria)||(original.definitionOfDone&&!edit.definitionOfDone)||
+      (!locked&&!edit.description))throw Error('Keep the required description and checks for this Jira work item.');
+   if(edit.description.length>maxDescription)throw Error('Jira description and its required handoff exceed 32,000 characters. Shorten the editable description.');
+   item.title=prefix+edit.summary;
+   item.description=[edit.description,locked.trim()].filter(Boolean).join('\n\n');
+   item.jiraDetails={...item.jiraDetails,acceptanceCriteria:edit.acceptanceCriteria,definitionOfDone:edit.definitionOfDone};
+   edits.delete(item.path);
+  }
+  return {...(edit||original),kind:item.kind,parent:item.parent,roleId:item.roleId,prefix,locked:locked.trim(),maxSummary:254-prefix.length,maxDescription};
+ });
+ if(edits.size)throw Error('A Jira work item changed. Reopen the current preview before editing.');
  const assessment=quality.assess(items,{});
  if(open.length)assessment.warnings.push({path:state.id,problem:open.length+' unresolved Grill questions will be published in the Jira Epic decision register and role work items where available. Resolve before affected implementation or acceptance.'});
  if(state.decisionDraft)assessment.warnings.push({path:state.id,problem:'Configurable draft requirements: unresolved policies are not approved facts. Affected business execution must remain blocked until authorized configuration is available.'});
@@ -63,7 +100,7 @@ function prepare(state,{validateArchived=false}={}){
  if(!items.length||items.filter(x=>x.kind==='Epic').length!==roots.size)assessment.errors.push({path:state.id,problem:'Missing requirement root'});
  assessment.counts.conflict=assessment.errors.length;assessment.eligible=!assessment.errors.length;
  const binding=hash({schema:1,projectId:state.projectId,cycleId:state.id,ownerId:state.ownerId,source:state.source,answers:state.answers,review:state.review,requirements:state.requirements,items,warnings:assessment.warnings});
- return {binding,items,assessment};
+ return {binding,items,assessment,editorItems};
 }
 function markdown(state,plan){
  const out=['# Jira work item preview (not published)','',state.title,'','Cycle: '+state.id,'','Plan SHA-256: '+plan.binding,'','Logical hierarchy only. Actual Jira issue types, required fields, permissions and numeric BR identifiers have not been validated. No Jira writes are performed.','',
@@ -71,4 +108,4 @@ function markdown(state,plan){
  for(const i of plan.items)out.push('### '+i.kind+' · '+i.title,'','Path: '+i.path,'','Parent: '+(i.parent||'None'),'','Role: '+(i.roleId||'Not assigned'),'','Traceability marker: '+i.marker,'',i.description,'',...(i.jiraDetails.acceptanceCriteria?['Acceptance criteria: '+i.jiraDetails.acceptanceCriteria,'']:[]),...(i.jiraDetails.definitionOfDone?['Definition of done: '+i.jiraDetails.definitionOfDone,'']:[]));
  return out.join('\n');
 }
-module.exports={prepare,markdown,grillHandoff};
+module.exports={prepare,markdown,grillHandoff,normalizeEdits};

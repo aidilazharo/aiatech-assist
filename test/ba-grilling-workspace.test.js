@@ -134,3 +134,24 @@ test('Jira handoff renders pending approval distinctly from verified publication
  assert.match(published.children[1].textContent,/Published.* BR-1/);
  assert.equal(pending.children[2].children[0].textContent,'Who approves?');
 });
+
+test('each Jira item renders editable sections and collects only saved changed items',()=>{
+ const ui=require('node:fs').readFileSync(require('node:path').join(__dirname,'../media/start.js'),'utf8');
+ const start=ui.indexOf('function atgvRenderEditableJiraPreview('),end=ui.indexOf('function atgvRenderBAJiraHandoff(',start);
+ const element=()=>({children:[],events:{},style:{},append(...items){this.children.push(...items);},setAttribute(){},addEventListener(name,fn){this.events[name]=fn;}});
+ const render=require('node:vm').runInNewContext(ui.slice(start,end)+';atgvRenderEditableJiraPreview');
+ const el=(tag,text,parent)=>{const e=Object.assign(element(),{tag,text});parent.append(e);return e;};
+ const first={path:'r',kind:'Epic',summary:'First',description:'Initial',acceptanceCriteria:'Evidence',definitionOfDone:'Check',maxSummary:205,locked:'Outstanding BA questions'};
+ const second={...first,kind:'Story',path:'r/child',summary:'Second',locked:''};
+ const parent=element(),sent=[],dirty=[];
+ render(parent,{editable:true,items:[first,second]},el,x=>sent.push(x),x=>dirty.push(x));
+ const sections=parent.children.filter(x=>x.tag==='details');assert.equal(sections.length,2);
+ const fields=sections[0].children[1].children.filter(x=>x.tag==='label');
+ assert.deepEqual(fields.map(x=>x.children[0].text),['Summary','Description','Acceptance criteria','Definition of done']);
+ const save=parent.children.find(x=>x.tag==='button');assert.equal(save.disabled,true);
+ fields[1].children[1].value='New description';parent.events.input();
+ assert.equal(dirty.at(-1),true);assert.equal(save.disabled,false);assert.deepEqual(sent,[]);
+ save.events.click();assert.equal(JSON.stringify(sent[0]),JSON.stringify([{path:'r',summary:'First',description:'New description',acceptanceCriteria:'Evidence',definitionOfDone:'Check'}]));
+ const readonly=element();render(readonly,{editable:false,items:[first]},el,null,()=>{});
+ assert.equal(readonly.children.some(x=>x.tag==='button'),false);
+});

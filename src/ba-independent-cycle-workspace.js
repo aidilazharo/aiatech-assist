@@ -544,10 +544,13 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    else if(s.transfer?.to===actor){items.unshift({label:s.transfer.acceptedAt?'Resume ownership transfer':'Accept transfer',action:'accept'});if(!s.transfer.acceptedAt)items.unshift({label:'Reject transfer',action:'reject'});}
    // Discovery is internal evidence; retain owner/transfer visibility for compatibility.
    const questionEvidence=discovery.QUESTIONS.map(([key,label])=>({key,label,answer:own||s.transfer?.to===actor?s.answers[key]||'':''}));
+   const jiraDraft=own&&s.jiraPlan&&!s.transfer?jiraPreview.prepare(publicationComplete?{...s,ownerId:s.publicationJournal.actor,transfer:null}:s,{validateArchived:!!s.archivedAt}):null;
+   const canEditJira=writable&&!revisionPending&&jiraDraft?.binding===s.jiraPlan?.binding&&!!jiraDraft;
+   if(canEditJira)items.push({label:'Save Jira work item edits',action:'jira-preview-save'});
    const stage=publicationComplete?4:!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;
    const ownerName=await ownerDisplayName(s.ownerId);
    const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:revisionPending&&s.requirements.length?'Revision — reconciliation required':status(s),revisionPending,writable,sourceWritable,mine:own,transferPending:!!s.transfer,transferAccepted:!!s.transfer?.acceptedAt,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,grillPending,grillError:own?grillErrors.get(row.pageId+':'+row.revision)||'':'',grillFinishPreview:writable&&grillPending&&grillFinishPreview?.revision===row.revision&&grillFinishPreview?.sourceChecksum===s.source.checksum?grillFinishPreview:null,grill:own||s.transfer?.to===actor?s.grill||null:null,
-    jiraBAQuestions:own||s.transfer?.to===actor?jiraPreview.grillHandoff(s).filter(q=>grill.questionRole(q)==='business-analyst'):[],autoGrill:writable&&grillPending&&!s.grill&&!autoGrillAttempts.has(row.pageId+':'+row.revision),questions:questionEvidence,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraDraftPreview:own&&s.jiraPlan&&!s.transfer?jiraPreview.markdown(s,jiraPreview.prepare(publicationComplete?{...s,ownerId:s.publicationJournal.actor,transfer:null}:s,{validateArchived:!!s.archivedAt})):'',autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(revisionPending?'Linked source revision: compare and reconcile existing Jira identities; duplicate publication is blocked.':publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',canPublish,completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
+    jiraBAQuestions:own||s.transfer?.to===actor?jiraPreview.grillHandoff(s).filter(q=>grill.questionRole(q)==='business-analyst'):[],autoGrill:writable&&grillPending&&!s.grill&&!autoGrillAttempts.has(row.pageId+':'+row.revision),questions:questionEvidence,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraPreview:jiraDraft?{binding:jiraDraft.binding,items:jiraDraft.editorItems,errors:jiraDraft.assessment.errors,warnings:jiraDraft.assessment.warnings,editable:canEditJira}:null,autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(revisionPending?'Linked source revision: compare and reconcile existing Jira identities; duplicate publication is blocked.':publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',canPublish,completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
    if(ui.stopRequested)return;
@@ -715,6 +718,13 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       if(plan.assessment.eligible&&s.jiraPlan?.binding!==plan.binding)
        row=await store.save(row.pageId,row.revision,'prepare-jira',{binding:plan.binding},actor);
       else if(!plan.assessment.eligible)await notify('Jira preview has '+plan.assessment.errors.length+' blocker(s). No approval or publication performed.',true);
+      break;
+     }
+     case 'jira-preview-save':{
+      if(!canEditJira)break;
+      await guard({force:true});
+      row=await store.save(row.pageId,row.revision,'save-jira-preview-edits',{binding:choice.binding,edits:choice.edits},actor);
+      await notify('Jira work item edits saved. Nothing was published.');
       break;
      }
      case 'jira-publish':{
@@ -1020,6 +1030,11 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
   }
   if(mode==='pick'&&msg.value&&typeof msg.value==='object'&&!Array.isArray(msg.value)){
    const {index,answers,manualPublish}=msg.value,action=data.items[index]?.action;
+   if(Number.isInteger(index)&&action==='jira-preview-save'&&data.workflow?.jiraPreview?.editable){
+    const {binding,edits}=msg.value;
+    if(binding!==data.workflow.jiraPreview.binding)return;
+    return finish({index,binding,edits});
+   }
    if(Number.isInteger(index)&&action==='jira-publish'&&manualPublish===true&&data.workflow?.canPublish===true)return finish({index,manualPublish:true});
    if(Number.isInteger(index)&&['discovery-save','discovery-continue'].includes(action)&&data.workflow?.writable&&data.workflow.source&&!data.workflow.grillPending&&!data.workflow.review&&!data.workflow.requirementCount&&discovery.validAnswerSubmission(answers))return finish({index,answers,pause:action==='discovery-save'&&msg.value.pause===true});
    if(!Number.isInteger(index)||!['grill-save','grill-complete','grill-impact','grill-done'].includes(action)||!data.workflow?.writable||!data.workflow?.grillPending||!data.workflow.grill)return;
@@ -1028,7 +1043,7 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
    return finish({index,answers,acknowledged:msg.value.acknowledged===true,pause:msg.value.pause===true&&action==='grill-save'});
   }
   if((mode==='pick'||mode==='transfer')&&(!Number.isInteger(msg.value)||msg.value<0||msg.value>=data.items.length))return;
-  if(mode==='pick'&&Number.isInteger(msg.value)&&['grill-save','grill-complete','grill-impact','grill-done','jira-publish','discovery-save','discovery-continue'].includes(data.items[msg.value]?.action))return;
+  if(mode==='pick'&&Number.isInteger(msg.value)&&['grill-save','grill-complete','grill-impact','grill-done','jira-publish','jira-preview-save','discovery-save','discovery-continue'].includes(data.items[msg.value]?.action))return;
   if(mode==='input'&&(typeof msg.value!=='string'||msg.value.length>data.maxLength))return;
   if((mode==='confirm'||mode==='view')&&msg.value!==true)return;
   finish(msg.value);

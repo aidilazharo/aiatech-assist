@@ -137,3 +137,16 @@ test('unanswered BA questions reach the related Jira Epic payload without duplic
  assert.doesNotMatch(description,/Who can submit a request/i);
  assert.deepEqual(s.grill.answers,['Staff','TBD','']); // preserve the original evidence
 });
+
+test('editing an Epic description preserves its mandatory unanswered BA register',()=>{
+ const preview=require('../src/ba-independent-jira-preview');
+ const id='BR-DRAFT-test',path=id+'/R-001';
+ const requirements=[{id:path,title:'Requests',objective:'Handle requests',scope:'Incoming requests',acceptanceCriteria:'Requests are tracked',features:[]}];
+ const state={projectId:'demo',id,ownerId:'owner',source:{checksum},answers:{},review:{confirmed:true},requirements,grill:{completed:true,stoppedEarly:true,questions:[{key:'scope',question:'Who can approve?' }],answers:['']}};
+ const first=preview.prepare(state);
+ assert.match(first.editorItems[0].locked,/Who can approve/);
+ assert.doesNotMatch(first.editorItems[0].description,/Who can approve/);
+ const plan=preview.prepare({...state,jiraPreviewEdits:[{path,summary:'Requests',description:'Reviewed description',acceptanceCriteria:'Requests are tracked',definitionOfDone:''}]});
+ assert.match(plan.items[0].description,/^Reviewed description/);
+ assert.match(plan.items[0].description,/\[business-analyst\] Who can approve/);
+});

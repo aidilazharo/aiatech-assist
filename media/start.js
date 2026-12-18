@@ -7845,7 +7845,7 @@ function renderJiraIssueDetails(entry,readOnly=false,{automatic=false}={}){
   const originalText={};
   if(fieldPlan&&!readOnly){
    const saved=entry.staleJiraDetails||entry.jiraDetails||{};
-   for(const [field,label,max] of [['summary','Summary',254],['description','Description',32000]]){
+   for(const [field,label,max] of [['summary','Summary',254],['description','Description',item.maxDescription??32000]]){
     const wrap=document.createElement('label');wrap.textContent=label;
     const input=document.createElement(field==='summary'?'input':'textarea');
     input.maxLength=max;
@@ -12871,6 +12871,7 @@ function atgvIndependentBRRender(message){
  // navigation focus; Resume returns to the existing pending interaction.
  if(!atgvIndependentBRDetached&&view!=='discovery')setView('discovery');
  closeIndependentBRTransferDialog();
+ const wasJiraPreviewOpen=sameSession&&root.querySelector('details[data-br-progress-section="jira-items"]')?.open;
  const expandedGrillingSections=new Set(sameSession?Array.from(root.querySelectorAll('details[data-br-grilling-section][open]'),node=>node.dataset.brGrillingSection):[]);
  if(!['transfer','confirm'].includes(message.mode))root.replaceChildren();root.removeAttribute('aria-busy');let sent=false;
  function el(tag,text,parent=root,cls=''){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;parent.append(node);return node;}
@@ -13233,7 +13234,14 @@ function atgvIndependentBRRender(message){
   w.requirements.forEach(r=>{const d=el('details',undefined,requirements);el('summary',r.title,d);el('p',r.objective,d);el('p',r.scope,d);el('p',r.acceptanceCriteria,d);});
   const jira=section('Jira Work Items','',w.planPrepared?'ready':'not-started',w.planPrepared?100:0);
   if(jiraBAQuestions.length)atgvRenderBAJiraHandoff(jira,jiraBAQuestions,w.publicationComplete===true);
-  if(w.jiraDraftPreview)el('pre',w.jiraDraftPreview,jira);else el('p','No Jira work items prepared yet.',jira,'muted');
+  if(wasJiraPreviewOpen)jira.closest('details').open=wasJiraPreviewOpen;
+  let jiraEditsPending=false,publishControl;
+  const saveJiraEdit=get('jira-preview-save');
+  if(w.jiraPreview)atgvRenderEditableJiraPreview(jira,w.jiraPreview,el,saveJiraEdit?edits=>sendAnswer({index:saveJiraEdit.index,binding:w.jiraPreview.binding,edits}):null,dirty=>{
+   jiraEditsPending=dirty;
+   if(publishControl){publishControl.button.disabled=publishControl.blocked||dirty;publishControl.button.title=dirty?'Save Jira work item edits before publishing.':publishControl.title;}
+  });
+  else el('p','No Jira work items prepared yet.',jira,'muted');
   const jiraActions=el('div',undefined,jira,'atgv-independent-toolbar');action('jira-preflight-saved',jiraActions); // Recovery actions must remain accessible while sections are locked.
   if(w.jiraFieldMapping){el('h3','Jira field mapping',jira);el('pre',w.jiraFieldMapping,jira);}
   // Publication and verified completion share a single source of truth and section.
@@ -13260,8 +13268,9 @@ function atgvIndependentBRRender(message){
    const publish=el('button',w.revisionPending?'Reconciliation Required':'Approved and Publish',actions);
    publish.type='button';publish.classList.add('atgv-br-publish-button');publish.disabled=!publishAction||w.canPublish!==true||w.grillPending||w.revisionPending;
    publish.title=publish.disabled?(w.publicationBlocked||'Complete preparation before approval.'):'Review the prepared requirements and click to approve and publish to Jira.';
+   publishControl={button:publish,blocked:publish.disabled,title:publish.title};
    if(!publish.disabled){
-    publish.addEventListener('click',()=>sendAnswer({index:publishAction.index,manualPublish:true}));
+    publish.addEventListener('click',()=>{if(!jiraEditsPending)sendAnswer({index:publishAction.index,manualPublish:true});});
    }
   }
   const autoReview=get('review');
@@ -13537,6 +13546,48 @@ installAtgvStageOrbits();
  });
 
 function atgvGrillQuestionKey(q){return String(q.question||'').trim().toLowerCase().replace(/\s+/g,' ');}
+function atgvRenderEditableJiraPreview(parent,preview,el,save,onDirty){
+ const editable=preview.editable===true&&typeof save==='function';
+ el('p',editable?'Open each item to review or edit its sections. Save changes before Approved and Publish.':'Saved Jira work item preview (read only).',parent,'muted');
+ for(const issue of preview.errors||[])el('p','Blocker: '+issue.problem,parent);
+ for(const issue of preview.warnings||[])el('p','Review: '+issue.problem,parent,'muted');
+ const tracked=[],titles=new Map(preview.items.map(item=>[item.path,item.summary]));
+ for(const item of preview.items){
+  const panel=el('details',undefined,parent,'ba-auto-artifact');
+  el('summary',item.kind+' · '+item.summary,panel);
+  const body=el('div',undefined,panel,'ba-auto-body');
+  if(item.parent||item.roleId)el('p',[item.parent?'Parent: '+(titles.get(item.parent)||item.parent):'',item.roleId?'Role: '+item.roleId:''].filter(Boolean).join(' · '),body,'muted');
+  if(item.prefix)el('p','ATGV adds the verified BR number to this Epic summary at publication.',body,'muted');
+  const controls={};
+  for(const [key,label,max] of [['summary','Summary',item.maxSummary],['description','Description',item.maxDescription??32000],['acceptanceCriteria','Acceptance criteria',5000],['definitionOfDone','Definition of done',5000]]){
+   const value=item[key]||'';
+   if(!editable){el('h4',label,body);el('p',value||'Not specified',body).style.whiteSpace='pre-wrap';continue;}
+   const field=el('label',undefined,body,'atgv-independent-question');el('strong',label,field);
+   const input=el(key==='summary'?'input':'textarea',undefined,field);
+   input.value=value;input.maxLength=Math.max(0,max);
+   if(key==='summary')input.type='text';else input.rows=4;
+   input.required=key==='summary'||(key==='description'&&!item.locked)||(['acceptanceCriteria','definitionOfDone'].includes(key)&&!!value);
+   input.setAttribute('aria-label',label+' for '+item.summary);
+   controls[key]=input;
+  }
+  if(item.locked){el('h4','Grill questions for Jira follow-up (read only)',body);el('p',item.locked,body).style.whiteSpace='pre-wrap';}
+  if(editable)tracked.push({item,controls});
+ }
+ if(!editable)return;
+ const status=el('p','',parent,'muted');status.setAttribute('aria-live','polite');
+ const button=el('button','Save Jira work item edits',parent,'secondary');button.type='button';
+ const collect=()=>tracked.map(({item,controls})=>({path:item.path,...Object.fromEntries(Object.entries(controls).map(([k,input])=>[k,input.value.trim()]))}))
+  .filter((edit,i)=>Object.keys(edit).some(k=>k!=='path'&&edit[k]!==String(tracked[i].item[k]||'').trim()));
+ const sync=()=>{
+  const changes=collect(),invalid=tracked.some(({controls})=>Object.values(controls).some(x=>x.required&&!x.value.trim()));
+  button.disabled=!changes.length||invalid;
+  status.textContent=changes.length?(invalid?'Complete the required fields before saving.':'Unsaved Jira work item edits. Save before publishing.'):'All Jira work item edits saved.';
+  onDirty(!!changes.length);
+ };
+ parent.addEventListener('input',sync);
+ button.addEventListener('click',()=>{if(!button.disabled)save(collect());});
+ sync();
+}
 function atgvRenderBAJiraHandoff(parent,questions,published,key){
  const heading=document.createElement('h3');heading.textContent='Unanswered BA questions';parent.append(heading);
  const status=document.createElement('p');status.className='muted';
