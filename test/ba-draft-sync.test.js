@@ -19,18 +19,23 @@ async function fixture(fn){
   let state=change(blank(projectId,actor),actor,'upload',{source});
   state=change(state,actor,'grill-questions',{sourceChecksum:checksum,questions});
   const page={id:'1',spaceId:'2',title:titleFor(projectId,state.id),status:'current',version:{number:9},body:{storage:{value:body(state)}}};
-  let count=0,ready=true,failAfterWrite=false,block=null;
+  let count=0,ready=true,failAfterWrite=false,failBeforeWrite=false,block=null,staleRead=null;
   const store=new CycleStore({projectId,spaceId:'2',identity:async()=>({scope:'jira-confluence',me:actor}),
-   readPage:async()=>{if(!ready)throw Error('provider down');return structuredClone(page);},
+   readPage:async()=>{if(!ready)throw Error('provider down');return structuredClone(staleRead||page);},
    updatePage:async({version,bodyHtml})=>{
     if(block)await block;
+    if(failBeforeWrite){failBeforeWrite=false;throw Error('write unavailable');}
     assert.equal(version,page.version.number);
     count++;page.version.number++;page.body.storage.value=bodyHtml;
     if(failAfterWrite){failAfterWrite=false;throw Error('response lost');}
    }});
   const client=(who=actor,key=scope)=>sync.create({root,actor:who,scope:()=>key,store,verify:async()=>{}});
   const stage=(client,row,action,payload)=>client.stage(row,change(row.state,actor,action,payload));
-  await fn({store,client,stage,row:await store.read('1'),root,count:()=>count,offline:()=>{ready=false;},online:()=>{ready=true;},loseResponse:()=>{failAfterWrite=true;},blockWrite:p=>{block=p;}});
+  await fn({store,client,stage,row:await store.read('1'),root,count:()=>count,offline:()=>{ready=false;},online:()=>{ready=true;},loseResponse:()=>{failAfterWrite=true;},rejectWrite:()=>{failBeforeWrite=true;},blockWrite:p=>{block=p;},
+  bumpRevision:()=>{page.version.number++;},
+  changePageStorage:value=>{page.body.storage.value+=value;page.version.number++;},
+  staleReads:()=>{const snapshot=structuredClone(page);return ()=>{staleRead=snapshot;};},freshReads:()=>{staleRead=null;}
+ });
  }finally{await fs.rm(dir,{recursive:true,force:true});}
 }
 test('Grill saves and resumes from private SQLite while Confluence is unavailable',()=>fixture(async f=>{
@@ -58,6 +63,88 @@ test('lost Confluence response is read back and not written twice',()=>fixture(a
  const next=f.stage(a,saved,'grill-save',{sourceChecksum:checksum,answers:['Refined answer']});
  await a.flush(next);assert.equal((await f.store.read('1')).state.grill.answers[0],'Refined answer');
 }));
+test('approval automatically reconciles a revision-only Confluence change',()=>fixture(async f=>{
+ const a=f.client();
+ const saved=f.stage(a,f.row,'grill-save',{sourceChecksum:checksum,answers:['Reviewed answer']});
+ f.bumpRevision();f.bumpRevision();
+ const remote=await f.store.read('1');
+ assert.equal(a.view(remote).syncConflict,false);
+ const approved=await a.flushApproved(a.view(remote));
+ assert.equal(approved.revision,f.row.revision+3);
+ assert.equal(approved.state.grill.answers[0],'Reviewed answer');
+ assert.equal(f.count(),1);
+ assert.equal(a.get(saved),null);
+ assert.ok(!approved.state.jiraPlanApproval&&!approved.state.publicationJournal);
+}));
+test('a pre-upgrade outbox can reconcile exact generated page storage',()=>fixture(async f=>{
+ const a=f.client();
+ const {storageHash,...oldRow}=f.row;
+ const saved=f.stage(a,oldRow,'grill-save',{sourceChecksum:checksum,answers:['Legacy draft']});
+ f.bumpRevision();
+ assert.equal(a.view(await f.store.read('1')).syncConflict,false);
+ assert.equal((await a.flushApproved(saved)).state.grill.answers[0],'Legacy draft');
+ assert.equal(f.count(),1);
+}));
+test('a verified identical draft already saved at another revision needs no extra write',()=>fixture(async f=>{
+ const a=f.client();
+ const saved=f.stage(a,f.row,'grill-save',{sourceChecksum:checksum,answers:['Already present']});
+ await f.store.syncDraftState('1',f.row.revision,f.row.state,saved.state,actor);
+ f.bumpRevision();
+ const remote=await f.store.read('1');
+ assert.equal(a.view(remote).syncConflict,false);
+ assert.equal((await a.flushApproved(saved)).revision,remote.revision);
+ assert.equal(f.count(),1);
+ assert.equal(a.get(saved),null);
+}));
+test('reconciling a lost response at a later revision keeps newer local edits',()=>fixture(async f=>{
+ const a=f.client();
+ const first=f.stage(a,f.row,'grill-save',{sourceChecksum:checksum,answers:['Sent first']});
+ f.loseResponse();
+ await assert.rejects(a.flush(first),/response lost/);
+ f.bumpRevision();
+ const latest=f.stage(a,first,'grill-save',{sourceChecksum:checksum,answers:['Newer local answer']});
+ assert.equal(a.view(await f.store.read('1')).syncConflict,false);
+ assert.equal((await a.flushApproved(latest)).state.grill.answers[0],'Newer local answer');
+ assert.equal(f.count(),2);
+ assert.equal(a.get(latest),null);
+}));
+test('an uncommitted write is refreshed to the latest local draft after a version bump',()=>fixture(async f=>{
+ const a=f.client();
+ const first=f.stage(a,f.row,'grill-save',{sourceChecksum:checksum,answers:['Old local answer']});
+ f.rejectWrite();
+ await assert.rejects(a.flush(first),/write unavailable/);
+ assert.ok(a.get(first).flight);
+ const newest=f.stage(a,first,'grill-save',{sourceChecksum:checksum,answers:['Latest draft']});
+ f.bumpRevision();
+ assert.equal((await a.flushApproved(newest)).state.grill.answers[0],'Latest draft');
+ assert.equal(f.count(),1);
+ assert.equal(a.get(newest),null);
+}));
+test('a stale Confluence read cannot roll the outbox base backward',()=>fixture(async f=>{
+ const a=f.client();
+ const useStale=f.staleReads();
+ f.bumpRevision();
+ const expectedRevision=f.row.revision+1;
+ const saved=f.stage(a,await f.store.read('1'),'grill-save',{sourceChecksum:checksum,answers:['Reviewed']});
+ useStale();
+ await assert.rejects(a.flush(saved),/older draft revision/);
+ assert.equal(a.get(saved).base.revision,expectedRevision);
+ assert.equal(f.count(),0);
+ f.freshReads();
+ await a.flush(saved);
+ assert.equal((await f.store.read('1')).state.grill.answers[0],'Reviewed');
+ assert.equal(f.count(),1);
+}));
+test('a human edit outside the Confluence record marker cannot be overwritten as metadata',()=>fixture(async f=>{
+ const a=f.client();
+ const saved=f.stage(a,f.row,'grill-save',{sourceChecksum:checksum,answers:['Keep locally']});
+ f.changePageStorage('<p>Confluence-only reviewer note</p>');
+ const remote=await f.store.read('1');
+ assert.equal(a.view(remote).syncConflict,true);
+ await assert.rejects(a.flushApproved(saved),{code:'ATGV_BR_SYNC_CONFLICT'});
+ assert.equal(f.count(),0);
+ assert.equal(a.get(saved).state.grill.answers[0],'Keep locally');
+}));
 test('a concurrent Confluence edit is never overwritten and both drafts are retained',()=>fixture(async f=>{
  const a=f.client();
  const localRow=f.stage(a,f.row,'grill-save',{sourceChecksum:checksum,answers:['Private answer']});
@@ -67,6 +154,11 @@ test('a concurrent Confluence edit is never overwritten and both drafts are reta
  assert.equal((await f.store.read('1')).state.grill.answers[0],'Remote answer');
  assert.equal(a.view(remote).state.grill.answers[0],'Private answer');
  assert.equal(a.view(remote).syncConflict,true);
+ const comparison=await a.compare(localRow);
+ assert.match(comparison,/Grill questions and answers/);
+ assert.match(comparison,/Private answer/);
+ assert.match(comparison,/Remote answer/);
+ assert.equal(f.count(),1);
  assert.throws(()=>f.stage(a,f.row,'grill-save',{sourceChecksum:checksum,answers:['Stale window']}),/Local draft changed/);
 }));
 test('generated requirements and the exact editable Jira plan are persisted before remote sync',()=>fixture(async f=>{
@@ -89,8 +181,8 @@ test('generated requirements and the exact editable Jira plan are persisted befo
  assert.equal(f.count(),0);
  await assert.rejects(a.flushApproved(row),/local edits are safe/);
  assert.equal(f.count(),0);
- f.online();
- const remote=await a.flushApproved(row);
+ f.online();f.bumpRevision();
+ const remote=await a.flushApproved(a.view(await f.store.read('1')));
  assert.equal(f.count(),1);
  assert.equal(remote.state.jiraPlan.binding,finalPlan.binding);
  assert.equal(remote.state.requirements[0].title,'Person names');

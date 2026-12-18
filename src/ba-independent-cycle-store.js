@@ -148,7 +148,7 @@ function decode(page,projectId,spaceId,{allowStaleDecision=false,allowIdentityMi
  const state=validate(JSON.parse(raw),projectId,id,{allowStaleDecision,allowIdentityMismatch});
  const revision=Number(page.version?.number);
  if(!Number.isSafeInteger(revision)||revision<1)throw Error('Unverified independent BR page revision.');
- return {pageId:String(page.id),revision,state,...(allowStaleDecision&&staleDecision(state)?{decisionRecovery:true}:{})};
+ return {pageId:String(page.id),revision,state,storageHash:digest(html),managedStorage:html===body(state),...(allowStaleDecision&&staleDecision(state)?{decisionRecovery:true}:{})};
 }
 // Overview removal is deliberately reversible and never touches Jira or attachments.
 function overviewRemovalBlocker(state,actor){

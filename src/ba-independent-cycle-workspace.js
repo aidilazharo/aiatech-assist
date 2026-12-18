@@ -242,7 +242,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  // cycle mirror; the remote cycle remains authoritative and owner-checked.
  const queueIdentity=row=>({project:sharedId,cycle:row.state.id,source:row.state.source.checksum,actor});
  const syncErrors=new Map(),scheduledSync=new Map();
- const syncConflictMessage='Confluence changed. Your local edits are safe, but publication is blocked until the conflict is resolved.';
+ const syncConflictMessage='The Confluence draft changed. Your local edits are safe. Compare Draft Versions to see what needs review before publishing to Jira.';
  function syncDraft(row){
   return drafts.flush(row).then(()=>{
    syncErrors.delete(row.pageId);
@@ -493,7 +493,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   try{while(!ui.closed&&!ui.stopRequested){
    ui.setActivePage(row.pageId);check();
    let cachedOnly=false;
-   if(remoteView.pageId!==row.pageId||(!row.syncPending&&!drafts.get(remoteView))){
+   if(remoteView.pageId!==row.pageId||!drafts.get(remoteView)){
     try{await guard();remoteView=await store.readForView(row.pageId);await guard();}
     catch(error){
      // Keep working from the last verified owned record, never a different
@@ -555,7 +555,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const syncConflict=unsynced&&(row.syncConflict||syncErrors.get(row.pageId)===syncConflictMessage);
    const canPublish=own&&!syncConflict&&!cachedOnly&&!grillPending&&!s.archivedAt&&!s.transfer&&!publicationComplete&&!revisionPending&&!!s.jiraPlan;
    const items=[{label:'Select BR',action:'back'},{label:'New Business Requirements',action:'new'}];
-   if(unsynced&&own)items.push({label:'Sync to Confluence',action:'sync-draft'});
+   if(unsynced&&own)items.push({label:syncConflict?'Compare Draft Versions':'Sync to Confluence',action:'sync-draft'});
    if(s.transfer)items.push({label:'Refresh ownership',action:'refresh-transfer'});
    const deleteBlocked=unsynced?'Sync the local draft before deleting it.':overviewRemovalBlocker(s,actor);
    if(!deleteBlocked)items.push({label:'Delete',action:'delete-overview'});
@@ -596,7 +596,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    if(canEditJira)items.push({label:'Save Jira work item edits',action:'jira-preview-save'});
    const stage=publicationComplete?4:!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;
    const ownerName=unsynced||cachedOnly?(ownerNames.get(s.ownerId)||'You'):await ownerDisplayName(s.ownerId);
-   const choice=await pick(items,s.title,{workflow:{stage,syncOnPublish:unsynced&&canPublish,draftSync:unsynced&&own?(syncErrors.get(row.pageId)||'Saved on this device. ATGV will sync automatically.'):cachedOnly?'Working locally. Jira publication requires a verified connection.':'',progress:cycleProgress(s),status:revisionPending&&s.requirements.length?'Revision — reconciliation required':status(s),revisionPending,writable,sourceWritable,mine:own,transferPending:!!s.transfer,transferAccepted:!!s.transfer?.acceptedAt,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,grillPending,grillError:own?grillErrors.get(row.pageId+':'+s.updatedAt)||'':'',grillFinishPreview:writable&&grillPending&&grillFinishPreview?.sourceChecksum===s.source.checksum?grillFinishPreview:null,grill:own||s.transfer?.to===actor?s.grill||null:null,
+   const choice=await pick(items,s.title,{workflow:{stage,syncOnPublish:unsynced&&canPublish,draftSync:unsynced&&own?(syncConflict?syncConflictMessage:syncErrors.get(row.pageId)||'Saved on this device. ATGV will sync automatically.'):cachedOnly?'Working locally. Jira publication requires a verified connection.':'',progress:cycleProgress(s),status:revisionPending&&s.requirements.length?'Revision — reconciliation required':status(s),revisionPending,writable,sourceWritable,mine:own,transferPending:!!s.transfer,transferAccepted:!!s.transfer?.acceptedAt,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,grillPending,grillError:own?grillErrors.get(row.pageId+':'+s.updatedAt)||'':'',grillFinishPreview:writable&&grillPending&&grillFinishPreview?.sourceChecksum===s.source.checksum?grillFinishPreview:null,grill:own||s.transfer?.to===actor?s.grill||null:null,
     jiraBAQuestions:own||s.transfer?.to===actor?jiraPreview.grillHandoff(s).filter(q=>grill.questionRole(q)==='business-analyst'):[],autoGrill:writable&&grillPending&&!s.grill&&!autoGrillAttempts.has(row.pageId+':'+row.revision),questions:questionEvidence,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraPreview:jiraDraft?{binding:jiraDraft.binding,items:jiraDraft.editorItems,errors:jiraDraft.assessment.errors,warnings:jiraDraft.assessment.warnings,editable:canEditJira}:null,autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(revisionPending?'Linked source revision: compare and reconcile existing Jira identities; duplicate publication is blocked.':publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',canPublish,completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
@@ -623,7 +623,10 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
        return draftSync.waitForFeedback(()=>syncDraft(row),{signal});
       },'publication');
       if(outcome.status==='synced')await notify('Draft synchronized to Confluence.');
-      else await notify(outcome.message||'Your draft is saved locally. Confluence sync is still running in the background.',outcome.status==='conflict'||outcome.status==='retry');
+      else if(outcome.status==='conflict'){
+       const comparison=await drafts.compare(row);
+       if(comparison)await view(comparison);
+      }else await notify(outcome.message||'Your draft is saved locally. Confluence sync is still running in the background.',outcome.status==='retry');
       break;
      }
      case 'new':{
