@@ -32,3 +32,19 @@ test('reviewed snapshot plan attaches only exact snapshot after permission and c
  await assert.rejects(core.publishEvidence({...opts,confirmedId:'wrong'}),/Explicit confirmation/);assert.equal(writes,0);
  assert.equal((await core.publishEvidence({...opts,confirmedId:plan.confirmationId})).complete,true);assert.equal(writes,1);
 });
+
+test('guided review moves only unanswered BA questions to its Jira Publication list and retains them in the attachment',()=>{
+ const qs=g.questions({questions:[
+  q,{...q,decisionKey:'ba-next',question:'Who approves a submission?'},{...q,decisionKey:'technical',question:'Which API endpoint is required?'}
+ ]},selected);
+ const decisions=g.decisions(qs,['TBD','Finance',''],[],[]);
+ const reviewEvidence=g.summary(decisions,g.emptyChecks());
+ const {workspaceEvidence}=require('../src/ba-epic-drafts');
+ const base={reviewVersion:1,questions:qs,answers:['TBD','Finance',''],reviewEvidence};
+ assert.deepEqual(workspaceEvidence({...base,stage:'answers'}).jiraBAQuestions,[]);
+ const evidence=workspaceEvidence({...base,stage:'review'});
+ assert.deepEqual(evidence.jiraBAQuestions.map(x=>x.question),['Which trigger?']);
+ const snapshot=g.snapshot({draft:'Reviewed draft',assessments:[],review:reviewEvidence,sourceIds:['APP-11','APP-12']});
+ assert.match(snapshot,/\[business-analyst\] Which trigger\?/);
+ assert.match(snapshot,/\[software-developer\] Which API endpoint is required\?/);
+});

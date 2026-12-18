@@ -13014,15 +13014,20 @@ function atgvIndependentBRRender(message){
   for(const gap of step.rollupGaps||[])el('p','FSD roll-up gap: '+gap.gap+' points · '+gap.policy+' · '+gap.message,bodies.complexity,'muted');
   if(evidence.assessmentRevisions)el('p','Previous assessment sets saved: '+evidence.assessmentRevisions,bodies.complexity,'muted');
   if(evidence.sourceRevisions)el('p','Previous source revisions saved: '+evidence.sourceRevisions,bodies.sources,'muted');
+  const jiraBAQuestions=evidence.jiraBAQuestions||[];
+  if(jiraBAQuestions.length)atgvRenderBAJiraHandoff(bodies.publication,jiraBAQuestions,evidence.publication?.complete===true,evidence.publication?.key);
   if(!['questions','governed-questions'].includes(step.kind)){
    if(evidence.depth)el('p','Review depth: '+evidence.depth.level+' · '+evidence.depth.reason,bodies.grill);
-   for(const d of evidence.decisions||[]){
+   const handoff=new Set(jiraBAQuestions.map(q=>atgvGrillQuestionKey(q)));
+   const decisions=(evidence.decisions||[]).filter(d=>!atgvGrillUnanswered(d.answer)||!handoff.has(atgvGrillQuestionKey(d)));
+   for(const d of decisions){
     const row=el('div',undefined,bodies.grill,'atgv-independent-question');
     el('strong',[d.severity,d.status,d.reference].filter(Boolean).join(' · '),row);
     el('p',d.question,row);el('p','Answer: '+(d.answer||'Unanswered'),row);
     for(const [label,value] of [['Why',d.why],['Impact',d.impact],['Recommendation (not confirmed)',d.recommendation],['Trade-off',d.tradeoff],['Follow-up',d.followUp]])if(value)el('p',label+': '+value,row);
    }
-   if(!evidence.decisions?.length)el('p','No questions recorded yet.',bodies.grill,'muted');
+   if(jiraBAQuestions.length)el('p','Unanswered BA questions are listed under Jira Publication.',bodies.grill,'muted');
+   if(!decisions.length&&!jiraBAQuestions.length)el('p','No questions recorded yet.',bodies.grill,'muted');
   }
   if(step.kind!=='governed-readiness'){
    const r=evidence.readiness;
@@ -13179,9 +13184,11 @@ function atgvIndependentBRRender(message){
   const sourceActions=el('div',undefined,source,'atgv-independent-toolbar');action('upload',sourceActions,true);action('replace-source',sourceActions);
   const assessment=section('Complexity Assessment','',w.grill?.assessment?'ready':'not-started',w.grill?.assessment?100:0);
   if(w.grill?.assessment)showAssessments([w.grill.assessment],assessment);else el('p','Assessment is recorded when Grill questions are generated.',assessment,'muted');
+  const jiraBAQuestions=w.jiraBAQuestions||[];
   if(w.grillPending||w.grill){
+   const handedOff=new Set(jiraBAQuestions.map(q=>atgvGrillQuestionKey(q)));
    const record=w.grill,done=record?.completed===true,total=record?.questions?.length||0;
-   const answered=(record?.answers||[]).filter(a=>String(a||'').trim()).length;
+   const answered=(record?.answers||[]).filter(a=>!atgvGrillUnanswered(a)).length;
    const panel=section('Grill Questions and Decisions','',done?'completed':record?'awaiting-input':'not-started',done?100:total?Math.floor(100*answered/total):0);
    panel.closest('details').open=!done;
    // Complexity evidence is displayed in its own expandable section.
@@ -13191,13 +13198,14 @@ function atgvIndependentBRRender(message){
     action('grill-generate',panel,true,w.grillError?'Retry Grill Questions':undefined);
    }else{
     el('p',done?'Saved clarification evidence.':total?'Answer business questions only. Finish Grilling to review the impact of unresolved questions and hand them off to Jira.':'AI identified no material clarification questions. Confirm to continue.',panel,'muted');
-    const fields=[],impacts=[];const finishPreview=w.grillFinishPreview,questionKey=q=>String(q.question||'').trim().toLowerCase().replace(/\s+/g,' '),assessed=new Map((finishPreview?.impacts||[]).map(i=>[questionKey(i),i]));
+    const fields=[],impacts=[];const finishPreview=w.grillFinishPreview,assessed=new Map((finishPreview?.impacts||[]).map(i=>[atgvGrillQuestionKey(i),i]));
     if(w.grillError){const note=el('p',w.grillError,panel,'muted');note.setAttribute('role','alert');}
     const categories=new Map((w.questions||[]).map(q=>[q.key,q.label]));
-    const count=el('p',answered+' of '+total+' questions answered',panel,'muted');count.setAttribute('aria-live','polite');
+    const count=el('p',done?answered+' answered in the final round':answered+' of '+total+' questions answered',panel,'muted');count.setAttribute('aria-live','polite');
     for(const [index,q] of record.questions.entries()){
+     if(done&&atgvGrillUnanswered(record.answers[index])&&handedOff.has(atgvGrillQuestionKey(q)))continue;
      const row=el('div',undefined,panel,'atgv-independent-question');
-     if(!done&&w.writable)impacts.push({notice:atgvGrillImpactNotice(row,assessed.get(questionKey(q))),key:questionKey(q)});
+     if(!done&&w.writable)impacts.push({notice:atgvGrillImpactNotice(row,assessed.get(atgvGrillQuestionKey(q))),key:atgvGrillQuestionKey(q)});
      if(categories.has(q.key))el('p',categories.get(q.key),row,'muted');
      const label=el('label',(index+1)+'. '+q.question,row);const id='atgv-grill-answer-'+index;label.htmlFor=id;
      if(done||!w.writable){el('p',record.answers[index]||'Not answered yet',row);continue;}
@@ -13210,8 +13218,9 @@ function atgvIndependentBRRender(message){
      if(finish){const b=el('button','Continue Grilling',toolbar,'secondary');b.type='button';const sync=()=>{const n=fields.filter(x=>!atgvGrillUnanswered(x.value)).length;count.textContent=n+' of '+total+' questions answered';b.disabled=fields.some(x=>atgvGrillUnanswered(x.value));};fields.forEach(x=>x.addEventListener('input',sync));sync();b.addEventListener('click',()=>sendAnswer({index:finish.index,answers:fields.map(x=>x.value)}));}
      if(assess){const b=el('button','Finish Grilling',toolbar,'secondary');b.type='button';b.title='Assess the specific project and development impact of each unanswered question in this batch';const answers=()=>fields.map(x=>x.value);const ready=()=>!!stop&&atgvGrillPreviewMatches(finishPreview,answers().map(a=>a.trim()));const sync=()=>{const preview=ready();impacts.forEach(({notice,key},i)=>atgvSetGrillNotice(notice,preview&&atgvGrillUnanswered(fields[i].value)&&assessed.has(key)));b.textContent=preview?'Confirm Grilling':'Finish Grilling';};fields.forEach(x=>x.addEventListener('input',sync));atgvGrillFinishAction(b,ready,()=>sendAnswer({index:assess.index,answers:answers()}),()=>sendAnswer({index:stop.index,answers:answers(),acknowledged:true}));sync();}
     }
-    if(record.deferred?.length)el('p',record.deferred.length+' question(s) reserved for role-specific Jira follow-up.',panel,'muted');
-    if(record.stoppedEarly)el('p','BA interview ended early. Unresolved questions remain open for Jira handoff.',panel,'muted');
+    if(jiraBAQuestions.length)el('p','Unanswered BA questions are listed under Jira Work Items.',panel,'muted');
+    const other=(record.deferred||[]).filter(q=>!handedOff.has(atgvGrillQuestionKey(q))).length;
+    if(other)el('p',other+' other question(s) reserved for role-specific Jira follow-up.',panel,'muted');
    }
   }else{const panel=section('Grill Questions and Decisions','','not-started',0);el('p','No Grill questions recorded for this BR.',panel,'muted');}
   const review=section('AI Review and Source Mapping','',w.reviewConfirmed?'ready':w.review?'awaiting-input':'not-started',w.reviewConfirmed?100:w.review?50:0);
@@ -13223,6 +13232,7 @@ function atgvIndependentBRRender(message){
   if(!w.requirements.length)el('p','No generated requirements yet.',requirements,'muted');
   w.requirements.forEach(r=>{const d=el('details',undefined,requirements);el('summary',r.title,d);el('p',r.objective,d);el('p',r.scope,d);el('p',r.acceptanceCriteria,d);});
   const jira=section('Jira Work Items','',w.planPrepared?'ready':'not-started',w.planPrepared?100:0);
+  if(jiraBAQuestions.length)atgvRenderBAJiraHandoff(jira,jiraBAQuestions,w.publicationComplete===true);
   if(w.jiraDraftPreview)el('pre',w.jiraDraftPreview,jira);else el('p','No Jira work items prepared yet.',jira,'muted');
   const jiraActions=el('div',undefined,jira,'atgv-independent-toolbar');action('jira-preflight-saved',jiraActions); // Recovery actions must remain accessible while sections are locked.
   if(w.jiraFieldMapping){el('h3','Jira field mapping',jira);el('pre',w.jiraFieldMapping,jira);}
@@ -13526,6 +13536,16 @@ installAtgvStageOrbits();
   setStartupInstallFeedback(message,msg.error?'error':'success');
  });
 
+function atgvGrillQuestionKey(q){return String(q.question||'').trim().toLowerCase().replace(/\s+/g,' ');}
+function atgvRenderBAJiraHandoff(parent,questions,published,key){
+ const heading=document.createElement('h3');heading.textContent='Unanswered BA questions';parent.append(heading);
+ const status=document.createElement('p');status.className='muted';
+ status.textContent=published?'Published to the related Jira Epic'+(key?' '+key:'')+'.':'Queued for the related Jira Epic. Nothing is sent before Approved and Publish.';
+ parent.append(status);
+ const list=document.createElement('ul');
+ for(const question of questions){const item=document.createElement('li');item.textContent=question.question;list.append(item);}
+ parent.append(list);
+}
 function atgvGrillUnanswered(value){return !String(value||'').trim()||/^(?:not yet decided|not decided|pending|unknown|defer(?:red)?|not answered|skip(?:ped)?|tbd|to be determined|not sure)[.! ]*$/i.test(String(value).trim());}
 function atgvSetGrillNotice(notice,visible){notice.hidden=!visible;notice.style.display=visible?'':'none';}
 function atgvGrillPreviewMatches(preview,answers){return !!preview&&Array.isArray(preview.answers)&&JSON.stringify(preview.answers)===JSON.stringify(answers);}

@@ -300,7 +300,13 @@ function change(s,actor,action,payload={}){
    const answers=grill.answersFor(next.grill.questions,payload.answers,false);
    if(completed&&!stoppedEarly)grill.requireBatchAnswers(next.grill.questions,answers);
    next.grill={...next.grill,answers,completed,...(stoppedEarly?{stoppedEarly:true}:{}),...(payload.deferred!==undefined?{deferred:grill.uniqueQuestions(stoppedEarly?[...payload.deferred,...(next.grill.deferred||[])]:[...(next.grill.deferred||[]),...payload.deferred])}:{})};
-   if(completed&&(next.grill.deferred!==undefined||stoppedEarly))next.grill.deferred=grill.deferredFor(next.grill);
+   if(completed&&(next.grill.deferred!==undefined||stoppedEarly)){
+    const questionKey=q=>q.question.trim().toLowerCase().replace(/\s+/g,' ');
+    // A new final assessment may repeat a question the BA already answered.
+    const answeredBA=new Set([...(next.grill.history||[]),...next.grill.questions.map((question,i)=>({question,answer:answers[i]}))]
+     .filter(x=>grill.questionRole(x.question)==='business-analyst'&&!grill.isUnanswered(x.answer)).map(x=>questionKey(x.question)));
+    next.grill.deferred=grill.deferredFor(next.grill).filter(q=>grill.questionRole(q)!=='business-analyst'||!answeredBA.has(questionKey(q)));
+   }
    if(completed&&assess(next.answers).canReview){next.answers=answersOf(grill.merge(next.answers,next.grill));delete next.decisionDraft;delete next.mappingCheckpoint;invalidate(next);}
    break;
   }

@@ -9,6 +9,11 @@ const details=require('./jira-preview-details');
 const grill=require('./ba-independent-grill');
 const roleRouting=require('./jira-role-routing');
 const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+// Preserve existing publication bindings: only hand off from completed, supported records.
+function grillHandoff(state){
+ const record=state.grill;
+ return record?.completed&&(record.deferred!==undefined||record.stoppedEarly)?grill.deferredFor(record):[];
+}
 // Read-only reconstruction is also needed when validating preserved archived evidence.
 function prepare(state,{validateArchived=false}={}){
  if(!state.source||!state.review?.confirmed||!state.requirements?.length)throw Error('Automatic discovery, AI review and requirement generation must complete first.');
@@ -25,7 +30,7 @@ function prepare(state,{validateArchived=false}={}){
   return {...item,action:'create',jiraDetails,marker:'atgv-'+hash([state.projectId,item.path]).slice(0,24)};
  });
  // Only new/migrated Grill records affect the preview; historical approved bindings stay unchanged.
- const open=state.grill?.completed&&(state.grill.deferred!==undefined||state.grill.stoppedEarly)?grill.deferredFor(state.grill):[];
+ const open=grillHandoff(state);
  if(open.length){
   const groups=new Map();for(const q of open){const role=grill.questionRole(q);if(!groups.has(role))groups.set(role,[]);groups.get(role).push(q);}
   const epic=items.find(i=>i.kind==='Epic');
@@ -66,4 +71,4 @@ function markdown(state,plan){
  for(const i of plan.items)out.push('### '+i.kind+' · '+i.title,'','Path: '+i.path,'','Parent: '+(i.parent||'None'),'','Role: '+(i.roleId||'Not assigned'),'','Traceability marker: '+i.marker,'',i.description,'',...(i.jiraDetails.acceptanceCriteria?['Acceptance criteria: '+i.jiraDetails.acceptanceCriteria,'']:[]),...(i.jiraDetails.definitionOfDone?['Definition of done: '+i.jiraDetails.definitionOfDone,'']:[]));
  return out.join('\n');
 }
-module.exports={prepare,markdown};
+module.exports={prepare,markdown,grillHandoff};

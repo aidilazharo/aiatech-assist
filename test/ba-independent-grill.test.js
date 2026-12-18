@@ -117,3 +117,23 @@ test('initial workspace checkpoint keeps oversized input out of the active BA ro
  assert.deepEqual(s.grill.deferred.map(q=>q.question),[1,6,7].map(i=>offered[i].question));
  assert.throws(()=>change(s,actor,'grill-next',{sourceChecksum:checksum,answers:['a','b','c','d','e'],questions:[offered[1]]}),/Invalid next Grill round/);
 });
+
+test('unanswered BA questions reach the related Jira Epic payload without duplicating an answered question',()=>{
+ const current=[{key:'scope',question:'Who can submit a request?'},{key:'scope',question:'Which business priority should apply?'},{key:'scope',question:'Who approves the request?'}];
+ const technical={key:'scope',question:'Which API endpoint is required?'};
+ const base=change(blank('demo',actor),actor,'upload',{source:{checksum,name:'sample.pdf',attachment:'source-'+checksum+'.pdf'}});
+ const inProgress=change(base,actor,'grill-questions',{sourceChecksum:checksum,questions:current,deferred:[technical]});
+ const preview=require('../src/ba-independent-jira-preview');
+ assert.deepEqual(preview.grillHandoff(inProgress),[]);
+ const s=change(inProgress,actor,'grill-done',{sourceChecksum:checksum,answers:['Staff','TBD',''],acknowledged:true,deferred:[{...current[0],question:'WHO CAN SUBMIT A REQUEST?'}]});
+ const root={id:s.id+'/R-001',title:'Request approvals',objective:'Route requests',scope:'Submission and approval',acceptanceCriteria:'Approved requests appear in the queue',features:[]};
+ const prepared={...s,review:{confirmed:true},requirements:[root]};
+ const plan=preview.prepare(prepared),epic=plan.items.find(x=>x.kind==='Epic');
+ const {publishDescription}=require('../src/jira-preview-details');
+ const description=publishDescription(epic,epic.jiraDetails,new Set());
+ assert.match(description,/\[business-analyst\] Which business priority should apply\?/);
+ assert.match(description,/\[business-analyst\] Who approves the request\?/);
+ assert.match(description,/\[software-developer\] Which API endpoint is required\?/);
+ assert.doesNotMatch(description,/Who can submit a request/i);
+ assert.deepEqual(s.grill.answers,['Staff','TBD','']); // preserve the original evidence
+});

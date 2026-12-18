@@ -122,3 +122,15 @@ test('Continue Grilling shares the secondary button style in each ATGV workspace
  assert.equal(lines.length,5);
  for(const line of lines)assert.match(line,/'secondary'/);
 });
+
+test('Jira handoff renders pending approval distinctly from verified publication',()=>{
+ const ui=require('node:fs').readFileSync(require('node:path').join(__dirname,'../media/start.js'),'utf8');
+ const start=ui.indexOf('function atgvRenderBAJiraHandoff('),end=ui.indexOf('function atgvGrillUnanswered(',start);
+ const element=()=>({children:[],append(...items){this.children.push(...items);}});
+ const render=require('node:vm').runInNewContext(ui.slice(start,end)+';atgvRenderBAJiraHandoff',{document:{createElement:element}});
+ const pending=element(),published=element(),questions=[{question:'Who approves?'}];
+ render(pending,questions,false);render(published,questions,true,'BR-1');
+ assert.match(pending.children[1].textContent,/Nothing is sent before Approved and Publish/);
+ assert.match(published.children[1].textContent,/Published.* BR-1/);
+ assert.equal(pending.children[2].children[0].textContent,'Who approves?');
+});

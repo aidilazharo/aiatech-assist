@@ -111,7 +111,8 @@ function workspaceEvidence(d){
  const review=d.reviewEvidence;
  if(review&&['draft','review','complete'].includes(d.stage)){decisions=review.decisions;readiness=review.readiness;}
  const pub=d.publication;
- return {stage:d.stage,revision:d.revision,sources,decisions,readiness,depth:d.depth||null,assessmentRevisions:(d.assessmentHistory||[]).length,sourceRevisions:(d.revisionHistory||[]).length,draft:typeof d.draft==='string'&&['review','complete'].includes(d.stage)?d.draft:'',publication:pub?{key:pub.epic?.key,complete:pub.complete===true,files:Object.values(pub.journal?.files||{}).map(f=>({name:f.name,status:f.status,attachmentId:f.attachmentId||''}))}:null};
+ const jiraBAQuestions=review&&['draft','review','complete'].includes(d.stage)?governed.handoff(review.decisions.filter(x=>isUnanswered(x.answer))).filter(q=>q.roleId==='business-analyst'):[];
+ return {jiraBAQuestions,stage:d.stage,revision:d.revision,sources,decisions,readiness,depth:d.depth||null,assessmentRevisions:(d.assessmentHistory||[]).length,sourceRevisions:(d.revisionHistory||[]).length,draft:typeof d.draft==='string'&&['review','complete'].includes(d.stage)?d.draft:'',publication:pub?{key:pub.epic?.key,complete:pub.complete===true,files:Object.values(pub.journal?.files||{}).map(f=>({name:f.name,status:f.status,attachmentId:f.attachmentId||''}))}:null};
 }
 function parseQuestions(raw,selected){
  const ids=new Set(selected.map(s=>s.id));
