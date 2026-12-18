@@ -39503,25 +39503,46 @@
           "Recover provably unchanged prepared BA decision drafts"
         ]
       }
+    },
+    {
+      "source_sha": "49276284405d881c62ab95a9010b0378179b4b4f",
+      "tags": [
+        "v0.1.79-package-build.21"
+      ],
+      "status": "published",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.21",
+          "draft": false,
+          "prerelease": false,
+          "published_at": "2026-12-18T03:50:11Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.79-package-build.21"
+        }
+      ],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "7fc062ac135582778f5fea9886f77ab2de2e6b95",
+          "date": "2026-12-18T11:14:05+08:00",
+          "subject": "Reopen stale BA decision drafts at the review stage"
+        }
+      ],
+      "changes": [
+        "Reopen stale BA decision drafts at the review stage"
+      ],
+      "changes_by_category": {
+        "Updates": [
+          "Reopen stale BA decision drafts at the review stage"
+        ]
+      }
     }
   ],
   "unreleased": {
-    "commit_count": 1,
-    "commits": [
-      {
-        "sha": "7fc062ac135582778f5fea9886f77ab2de2e6b95",
-        "date": "2026-12-18T11:14:05+08:00",
-        "subject": "Reopen stale BA decision drafts at the review stage"
-      }
-    ],
-    "changes": [
-      "Reopen stale BA decision drafts at the review stage"
-    ],
-    "changes_by_category": {
-      "Updates": [
-        "Reopen stale BA decision drafts at the review stage"
-      ]
-    }
+    "commit_count": 0,
+    "commits": [],
+    "changes": [],
+    "changes_by_category": {}
   },
   "draft_releases": [
     {
