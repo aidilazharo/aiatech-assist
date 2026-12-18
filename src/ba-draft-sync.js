@@ -19,7 +19,7 @@ const matches=(row,point)=>row.revision===point?.revision&&covered(row,digest(ro
 const alreadySaved=(_row,hash,pending)=>hash===digest(pending.state);
 const pendingKey='draft-confluence-outbox-v1';
 const conflict=()=>Object.assign(Error('Confluence changed since this draft was opened. Local edits are retained; nothing was overwritten.'),{code:'ATGV_BR_SYNC_CONFLICT'});
-const approvalChanged=()=>Error('The saved draft changed. Review the latest Jira work items and approve again.');
+const approvalChanged=reason=>Object.assign(Error('The saved draft changed. Review the latest Jira work items and approve again.'),reason?{publicationReason:reason}:{});
 const point=(revision,state,storageHash)=>({revision,hash:digest(state),storageHash});
 function create({root,scope,actor,store,verify}){
  const active=new Map();
@@ -31,15 +31,17 @@ function create({root,scope,actor,store,verify}){
   !remote.state.transfer&&!remote.state.archivedAt&&!remote.state.publicationJournal&&
   remote.state.id===pending.state.id&&remote.state.projectId===pending.state.projectId&&
   remote.state.source?.checksum===pending.state.source?.checksum;
- // A stale legacy marker may be replaced only by an already valid SQLite
- // draft anchored to this exact shared state. A newer conflicting remote
- // record, a changed source/owner or prior publication evidence is not a base.
+ // Prefer a verified, newer SQLite draft over a stale shared draft with the
+ // same immutable identity. Never override newer/equal unanchored shared
+ // data, changed lifecycle fields, or prior publication evidence.
  function recoverableBase(remote,pending){
   if(!remote.decisionRecovery||remote.identityRecovery||!pending||pending.clean||
      remote.state.jiraPlanApproval||remote.state.publicationIntent||
      remote.revision<pending.base.revision)return false;
   const {decisionRecovery,...envelope}=remote;
-  if(!compatibleIdentity(envelope,pending)||!covered(remote,digest(remote.state),pending.base))return false;
+  if(!compatibleIdentity(envelope,pending))return false;
+  const hash=digest(remote.state);
+  if(!covered(remote,hash,pending.base)&&!covered(remote,hash,pending.flight)&&latestChoice(envelope,pending)!=='local')return false;
   try{assertDraftSyncCompatible(remote.state,pending.state,actor);return true;}catch{return false;}
  }
  function latestChoice(remote,pending){
@@ -194,9 +196,10 @@ function create({root,scope,actor,store,verify}){
   });
   const pending=get(row),shown=digest(row.state),recoverable=recoverableBase(remote,pending);
   if(remote.state.ownerId!==actor||remote.state.transfer||remote.state.archivedAt||
-     (remote.decisionRecovery&&!recoverable)||remote.identityRecovery||remote.state.id!==row.state.id||
+     remote.identityRecovery||remote.state.id!==row.state.id||
      remote.state.projectId!==row.state.projectId||remote.state.source?.checksum!==row.state.source?.checksum||
-     remote.state.jiraPlan?.binding!==binding&&remote.state.publicationJournal)throw approvalChanged();
+     remote.state.jiraPlan?.binding!==binding&&remote.state.publicationJournal)throw approvalChanged('shared-lifecycle-or-identity');
+  if(remote.decisionRecovery&&!recoverable)throw approvalChanged('stale-shared-decision');
   if(digest(remote.state)===shown&&(!pending||digest(pending.state)===shown)){
    if(pending)markAccepted(remote,pending);
    if(get(row))throw approvalChanged();
@@ -214,13 +217,24 @@ function create({root,scope,actor,store,verify}){
    if(get(row))throw approvalChanged();
    return remote;
   }
-  if(!pending||!row.syncPending||pending.localRevision!==row.revision||digest(pending.state)!==shown||
-     remote.revision<pending.base.revision||remote.state.jiraPlanApproval||remote.state.publicationIntent||
-     (!compatibleIdentity(remote,pending)&&!recoverable))throw approvalChanged();
-  if(divergent(remote,digest(remote.state),pending)&&latestChoice(remote,pending)!=='local')throw approvalChanged();
+  // A background save can advance the audit metadata without changing what
+  // appears in the Jira preview. Compare the prepared binding, not timestamps.
+  const samePlan=state=>{
+   if(state.jiraPlan?.binding!==binding||!binding)return false;
+   const plan=require('./ba-independent-jira-preview').prepare(state);
+   return plan.assessment.eligible&&plan.binding===binding;
+  };
+  if(!pending&&!remote.decisionRecovery&&!remote.state.publicationJournal&&samePlan(remote.state)&&samePlan(row.state))
+   return remote;
+  if(!pending||!row.syncPending||pending.localRevision!==row.revision||digest(pending.state)!==shown)
+   throw approvalChanged('sqlite-preview-changed');
+  if(remote.revision<pending.base.revision||remote.state.jiraPlanApproval||remote.state.publicationIntent||
+     (!compatibleIdentity(remote,pending)&&!recoverable))throw approvalChanged('shared-checkpoint-protected');
+  if(!recoverable&&divergent(remote,digest(remote.state),pending)&&latestChoice(remote,pending)!=='local')
+   throw approvalChanged('latest-shared-preview-changed');
   const assertSelection=()=>{
    const latest=get(row);
-   if(latest?.localRevision!==pending.localRevision||digest(latest.state)!==shown)throw approvalChanged();
+   if(latest?.localRevision!==pending.localRevision||digest(latest.state)!==shown)throw approvalChanged('sqlite-preview-changed-during-publish');
   };
   const saved=await store.commitJiraApproval(remote,pending.state,binding,actor,assertSelection);
   markAccepted(saved,pending);

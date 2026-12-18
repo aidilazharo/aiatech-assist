@@ -373,3 +373,21 @@ test('a different stale shared state is never silently overwritten to publish',(
  assert.equal(f.count(),0);
  assert.ok(a.get(stale));
 }));
+test('an older shared stale decision checkpoint does not keep a newer verified SQLite preview from Jira',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a),binding=shown.state.jiraPlan.binding;
+ const stale=change(f.row.state,actor,'grill-complete',{sourceChecksum:checksum,answers:['Only owners']});
+ f.forceState({...stale,updatedAt:'2020-01-01T00:00:00.000Z',decisionDraft:{binding:'f'.repeat(64)}});
+ const saved=await a.approveForPublication(shown,binding);
+ assert.equal(saved.state.jiraPlanApproval.binding,binding);
+ assert.equal(saved.state.decisionDraft,undefined);
+ assert.equal(f.count(),1);
+}));
+test('an audited background update does not invalidate an identical Jira preview after sync',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a);
+ await a.flush(shown);
+ const saved=await f.store.read('1');
+ f.forceState({...saved.state,updatedAt:'2026-12-18T07:26:36.000Z'});
+ const verified=await a.approveForPublication(shown,shown.state.jiraPlan.binding);
+ assert.equal(verified.state.jiraPlan.binding,shown.state.jiraPlan.binding);
+ assert.equal(f.count(),1);
+}));

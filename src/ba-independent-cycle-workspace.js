@@ -911,7 +911,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     await logBA('ba-transfer',choice.action,'failed',String(error.message||error).slice(0,800));
     await dashboardPanel.webview.postMessage({type:'baIndependentTransferChanged',projectId});
    }if(choice.action==='jira-publish'){
-    const reason=publicationPhase+': '+String(error.message||error);
+    const reason=publicationPhase+': '+String(error.message||error)+(error.publicationReason?' ['+error.publicationReason+']':'');
     publicationErrors.set(row.pageId,reason.slice(0,500));
     row=await store.read(row.pageId).catch(()=>row);
     await logPublication('failed',reason.slice(0,1500));
