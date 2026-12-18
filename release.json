@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2311,
+  "total_commit_count": 2313,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -39931,6 +39931,46 @@
           "fix(ba): recover stale BR drafts without replacing Jira evidence"
         ]
       }
+    },
+    {
+      "source_sha": "9e833b04900d67a9c87f63ef20456d58a107e8c5",
+      "tags": [
+        "v0.1.79-package-build.32"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.32",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-b2f29a9de91dca183bb4"
+        }
+      ],
+      "commit_count": 2,
+      "commits": [
+        {
+          "sha": "6915d6cd90c042d4dc38b9d928c26af14ea358b3",
+          "date": "2026-12-18T17:15:28+08:00",
+          "subject": "fix(ba): reconcile unchanged Jira approval snapshots and resume verified preflight"
+        },
+        {
+          "sha": "9e833b04900d67a9c87f63ef20456d58a107e8c5",
+          "date": "2026-12-18T17:31:09+08:00",
+          "subject": "fix(ba): restore exact approved discovery answers from SQLite"
+        }
+      ],
+      "changes": [
+        "fix(ba): reconcile unchanged Jira approval snapshots and resume verified preflight",
+        "fix(ba): restore exact approved discovery answers from SQLite"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "fix(ba): reconcile unchanged Jira approval snapshots and resume verified preflight",
+          "fix(ba): restore exact approved discovery answers from SQLite"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -39987,6 +40027,10 @@
     {
       "tag": "v0.1.79-package-build.29",
       "target": "c21fea4345140f4f39e1f5a5834a24bca1b365cb"
+    },
+    {
+      "tag": "v0.1.79-package-build.32",
+      "target": "9e833b04900d67a9c87f63ef20456d58a107e8c5"
     }
   ],
   "unresolved_releases": [],
