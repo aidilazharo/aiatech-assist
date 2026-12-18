@@ -1,7 +1,7 @@
 'use strict';
 // Host-side independent BR workspace with journaled Jira publication.
 const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
-const {CycleStore,applyPreparation,status,progress:cycleProgress,sharedProjectId,overviewRemovalBlocker,sourceReplacementAllowed}=require('./ba-independent-cycle-store');
+const {CycleStore,status,progress:cycleProgress,sharedProjectId,overviewRemovalBlocker,sourceReplacementAllowed}=require('./ba-independent-cycle-store');
 const cycleRecords=require('./ba-independent-cycle-store');
 const {recoverJsonPage}=require('./confluence-json-migration');
 const discovery=require('./ba-discovery');
@@ -174,6 +174,16 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   return publishedInventory(rows,errors,String(remoteProject.id),jiraKey);
  }
 
+ const queueRoot=path.dirname(registry.fileFor(projectId));
+ const queueScope=row=>['private',crypto.createHash('sha256').update(String(actor)).digest('hex'),'business-requirements',row.state.id];
+ const verifySync=async()=>{check();if(verifyIdentity(await identity({force:true}))!==actor)throw Error('Account changed during draft synchronization.');check();};
+ const syncStore=new CycleStore({...storeOptions,projectId:sharedId,identity:async()=>{check();const verified=await identity({force:true});if(verifyIdentity(verified)!==actor)throw Error('Account changed during draft synchronization.');check();return verified;}});
+ const draftSync=require('./ba-draft-sync');
+ const drafts=draftSync.create({root:queueRoot,scope:row=>[sharedId,...queueScope(row)],actor,store:syncStore,verify:verifySync});
+ if(deleteRecord){
+  const target=await store.readForView(String(deleteRecord.pageId)).catch(()=>null);
+  if(target&&drafts.get(target))throw Error('Sync the local BR draft before deleting it. Local edits were retained.');
+ }
  if(visibilityRecord){
   const req=visibilityRecord;await guard();
   if(!/^\d+$/.test(String(req.pageId||''))||!Number.isSafeInteger(req.revision)||!['hide','show'].includes(req.visibility))throw Error('Refresh the BR overview before changing visibility.');
@@ -189,7 +199,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   const {rows,errors}=await store.list({viewOnly:true,recoveryOverview:true});await guard();
   const retained=[];
   for(const row of rows){
-   if(!row.identityRecovery&&!activeDashboardSessions.has(dashboardPanel)&&row.mine&&row.progress===0&&!row.state.archivedAt){
+   if(!row.identityRecovery&&!activeDashboardSessions.has(dashboardPanel)&&row.mine&&!drafts.get(row)&&row.progress===0&&!row.state.archivedAt){
     try{
      const archived=await store.archiveEmpty(row,actor,{minAgeMs:120000});
      if(archived){if(lastPage===row.pageId)await remember('');continue;}
@@ -228,23 +238,30 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  },{background});
  // Keep generated drafts in the same private artifact namespace as the verified
  // cycle mirror; the remote cycle remains authoritative and owner-checked.
- const queueRoot=path.dirname(registry.fileFor(projectId));
- const queueScope=row=>['private',crypto.createHash('sha256').update(String(actor)).digest('hex'),'business-requirements',row.state.id];
  const queueIdentity=row=>({project:sharedId,cycle:row.state.id,source:row.state.source.checksum,actor});
- const saveLocalPlan=row=>localSQLite.savePlan(queueRoot,queueScope(row),row,jiraPreview.prepare(row.state));
- async function inspectJiraStructure(row,verify,progress){
-  progress.report({message:'Checking Jira issue types, hierarchy and required fields before BR processing'});
-  await guard();verify();
-  const types=await remoteActions.jiraIssueTypes(config,token),fields=[];
-  for(const type of types){
-   verify();const metadata=await remoteActions.jiraIssueFieldMetadata(config,token,{issueTypeId:type.id});
-   fields.push({issueTypeId:String(type.id),name:type.name,subtask:!!type.subtask,hierarchyLevel:type.hierarchyLevel??null,fields:metadata});
-  }
-  verify();
-  if(!types.length)throw Error('No Jira issue types available for the selected project.');
-  const snapshot={site:jiraSite,projectId:String(remoteProject.id),projectKey:jiraKey,source:row.state.source.checksum,checkedAt:new Date().toISOString(),types:fields};
-  localSQLite.put(queueRoot,queueScope(row),'jira-schema-'+row.state.source.checksum,snapshot);
-  return snapshot;
+ const syncErrors=new Map(),scheduledSync=new Map();
+ function syncDraft(row){
+  return drafts.flush(row).then(()=>syncErrors.delete(row.pageId),async error=>{
+   const message=error.code==='ATGV_BR_SYNC_CONFLICT'?'Confluence changed. Local draft retained; sync and publication are blocked.':'Saved on this device. Confluence sync will retry.';
+   if(syncErrors.get(row.pageId)!==message)await logBA('ba-draft-sync','confluence','failed',message);
+   syncErrors.set(row.pageId,message);
+  });
+ }
+ function scheduleDraft(row){
+  if(scheduledSync.has(row.pageId))return;
+  const timer=setTimeout(()=>{scheduledSync.delete(row.pageId);void syncDraft(row);},350);
+  timer.unref?.();scheduledSync.set(row.pageId,timer);
+ }
+ function saveDraft(row,action,payload={}){
+  const state=cycleRecords.change(row.state,actor,action,payload);
+  if(['prepare-jira','save-jira-preview-edits'].includes(action))saveLocalPlan({...row,state});
+  const saved=drafts.stage(row,state);
+  scheduleDraft(saved);
+  return saved;
+ }
+ function saveLocalPlan(row){
+  const plan=jiraPreview.prepare(row.state);
+  if(!localSQLite.savePlan(queueRoot,queueScope(row),row,plan))throw Error('SQLite is unavailable. Jira publication is blocked.');
  }
  function queueProgress(progress,state){
   const current=state.items.find(item=>item.status==='running');
@@ -256,8 +273,8 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   verify();
   const key=JSON.stringify([row.state.id,row.state.source.checksum]);
   if(sourceCache.has(key))return sourceCache.get(key);
-  await guard();verify();
-  const bytes=localSQLite.source(queueRoot,queueScope(row),row.state.source.checksum)||await store.original(row);verify();
+  verify();
+  const bytes=localSQLite.source(queueRoot,queueScope(row),row.state.source.checksum)||await (async()=>{await guard();verify();return store.original(row);})();verify();
   localSQLite.saveSource(queueRoot,queueScope(row),row.state.source.checksum,row.state.source.name,bytes);
   const folder=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-br-scoped-'));
   try{
@@ -271,7 +288,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   }finally{await fs.rm(folder,{recursive:true,force:true}).catch(()=>{});}
  }
  async function map(row,operation=null){
-  const work=async({signal,verify,progress,commit=(action,payload)=>store.save(row.pageId,row.revision,action,payload,actor)})=>{
+  const work=async({signal,verify,progress,commit=(action,payload)=>saveDraft(row,action,payload)})=>{
    const {doc,units}=await extractedSource(row,verify);
     const checkpoint=row.state.mappingCheckpoint;
     // Retain the existing partition when resuming a checkpoint from an older build.
@@ -296,7 +313,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     // Confluence round trip per source section. Read legacy checkpoints above.
     const answers=brText.mergeForDiscovery(parts,sections.map((text,i)=>({filename:'Source section '+(i+1),characters:text.length})));
     for(const [key] of discovery.QUESTIONS){if(String(row.state.answers[key]||'').trim())answers[key]=row.state.answers[key];if(!String(answers[key]||'').trim())answers[key]=key==='questions'?'Additional business decisions are not specified in the verified source.':'Not specified in the verified source; use conditional draft requirements without inventing policy.';}
-    verify();if(!operation)await guard();verify();
+    verify();
     return commit('discovery',{answers:grill.merge(answers,row.state.grill)});
   };
   return operation?work(operation):busy('Preparing source document',work,'ai-review');
@@ -304,7 +321,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  // Automatic preparation must not depend on an extra whole-document model call.
  // Discovery and generation already use the source-scoped, durable AI queue.
  async function review(row,operation=null){
-  const work=async({verify,progress,commit=(action,payload)=>store.save(row.pageId,row.revision,action,payload,actor)})=>{
+  const work=async({verify,progress,commit=(action,payload)=>saveDraft(row,action,payload)})=>{
    verify();
    if(!row.state.source||!discovery.assess(row.state.answers).canReview)throw Error('Verified source and complete discovery are required.');
    if(!decisionResolution.canDraft(row.state))throw Error('Unresolved decisions require a draft binding.');
@@ -320,7 +337,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   return operation?work(operation):busy('Checking draft readiness',work,'readiness');
  }
  async function resolveDecisions(row,operation=null){
-  const work=async({verify,progress,commit=(action,payload)=>store.save(row.pageId,row.revision,action,payload,actor)})=>{
+  const work=async({verify,progress,commit=(action,payload)=>saveDraft(row,action,payload)})=>{
    verify();
    const answers=row.state.answers;
    if(!discovery.assess(answers).needsDecision)return {row,feedback:[]};
@@ -335,7 +352,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   return operation?work(operation):busy('Preparing conditional draft rules',work,'ai-review');
  }
  async function generate(row,operation=null){
-  const work=async({signal,verify,progress,commit=(action,payload)=>store.save(row.pageId,row.revision,action,payload,actor)})=>{
+  const work=async({signal,verify,progress,commit=(action,payload)=>saveDraft(row,action,payload)})=>{
    const {units}=await extractedSource(row,verify);
    const groups=new Map();
    for(const unit of units){if(!groups.has(unit.brIndex))groups.set(unit.brIndex,[]);groups.get(unit.brIndex).push(unit);}
@@ -370,22 +387,10 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  async function prepareLocal(baseRow){
   if(grill.pending(baseRow.state))throw Error('Complete the Grill review before automatic BR preparation.');
   return busy('Preparing BR locally, then synchronizing',async({signal,verify,progress})=>{
-   await guard({force:true});verify();
-   const base=await store.read(baseRow.pageId);verify();
-   if(base.revision!==baseRow.revision||base.state.ownerId!==actor||base.state.transfer||base.state.archivedAt||base.state.publicationJournal||!base.state.source)throw Error('BR changed or is not writable. Reopen the current record.');
-   progress.report({sectionKey:'jira-items',message:'Checking Jira project structure'});
-   await inspectJiraStructure(base,verify,progress);
-   const checkpoint=await brQueue.preparationCheckpoint({root:queueRoot,scope:queueScope(base),identity:{...queueIdentity(base),pageId:base.pageId,revision:base.revision,baseHash:brQueue.hash(base.state)}});
-   const actions=checkpoint.actions;
-   let local={...base,state:applyPreparation(base.state,actor,actions)};
+   verify();
+   let local=baseRow;
    const operation={signal,verify,progress,commit:async(action,payload)=>{
-    verify();
-    const next=[...actions,{action,payload}];
-    const state=applyPreparation(base.state,actor,next);
-    await checkpoint.save(next);actions.push({action,payload});
-    local={...base,state};
-    localSQLite.put(queueRoot,queueScope(base),'local-state-'+base.state.source.checksum,state);
-    verify();return local;
+    verify();local=saveDraft(local,action,payload);return local;
    }};
    const phase=async(sectionKey,name,work)=>{
     verify();const started=Date.now();
@@ -403,11 +408,13 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    if(!local.state.automaticGeneralization)await operation.commit('enable-automatic-generalization',{});
    progress.report({sectionKey:'jira-items',message:'Preparing Jira work item preview',completedSections:['draft']});
    const plan=jiraPreview.prepare(local.state);
-   localSQLite.savePlan(queueRoot,queueScope(local),local,plan);
+   if(!localSQLite.savePlan(queueRoot,queueScope(local),local,plan))throw Error('Jira work items were not saved to SQLite.');
    if(!plan.assessment.eligible)progress.report({message:'Local requirements ready; Jira plan has validation findings.'});
-   else progress.report({message:'Local preparation complete. Synchronizing to Confluence…',percent:100});
-   verify();await guard({force:true});verify();
-   return store.syncPreparation(base.pageId,base.revision,{actions,sourceChecksum:base.state.source.checksum},actor);
+   else{
+    if(local.state.jiraPlan?.binding!==plan.binding)local=saveDraft(local,'prepare-jira',{binding:plan.binding});
+    progress.report({message:'Saved in SQLite. Confluence synchronization is separate.',percent:100});
+   }
+   verify();return local;
   },'jira-items');
  }
  async function mapAndReview(row){return prepareLocal(row);}
@@ -467,12 +474,34 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   ui.setActivePage(row.pageId);
   if(personal&&!row.state.archivedAt){await remember(row.pageId);lastPage=row.pageId;}
   if(autoUpload&&personal&&!row.state.transfer&&!row.state.archivedAt&&!row.state.source)row=await upload(row);
-  let publicationPhase='Approved and Publish',grillFinishPreview=null;
+  let publicationPhase='Approved and Publish';
+  const impactScope=current=>[sharedId,...queueScope(current),current.pageId];
+  const impactKey='grill-finish-preview-v1';
   const logPublication=(status,detail)=>logBA('ba-publication',publicationPhase,status,detail);
   const grillErrors=new Map(),autoGrillAttempts=new Set(),autoReviewAttempts=new Set(),autoGenerateAttempts=new Set(),autoDecisionAttempts=new Set(),autoMapAttempts=new Set(),autoPreviewAttempts=new Set(),autoConfirmAttempts=new Set(),publicationErrors=new Map(),decisionFeedback=new Map();
-  while(!ui.closed&&!ui.stopRequested){
-   ui.setActivePage(row.pageId);await guard();row=await store.readForView(row.pageId);await guard();
+  let remoteView=row;
+  const retry=setInterval(()=>{if(drafts.get(remoteView))void syncDraft(remoteView);},15000);retry.unref?.();
+  try{while(!ui.closed&&!ui.stopRequested){
+   ui.setActivePage(row.pageId);check();
+   let cachedOnly=false;
+   if(remoteView.pageId!==row.pageId||(!row.syncPending&&!drafts.get(remoteView))){
+    try{await guard();remoteView=await store.readForView(row.pageId);await guard();}
+    catch(error){
+     // Keep working from the last verified owned record, never a different
+     // cycle or an identity failure. Remote mutations still require live auth.
+     check();
+     if(remoteView.pageId!==row.pageId||remoteView.state.ownerId!==actor||
+        remoteView.state.transfer||remoteView.state.archivedAt||remoteView.state.publicationJournal||
+        !remoteView.state.source||!/network|fetch failed|timed? ?out|timeout|offline|EAI_AGAIN|ENOTFOUND|ECONN|EHOST|ENET|\b(?:429|50[0234])\b/i.test(String(error.message||error)))throw error;
+     cachedOnly=true;
+    }
+   }
+   row=drafts.view(remoteView);
+   const unsynced=!!drafts.get(remoteView);
+   if(unsynced&&!syncErrors.has(row.pageId))scheduleDraft(row);
    const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer&&!s.archivedAt&&!s.publicationJournal;
+   const savedImpact=writable&&s.grill&&!s.grill.completed?localSQLite.get(queueRoot,impactScope(row),impactKey):null;
+   const grillFinishPreview=savedImpact&&savedImpact.binding===draftSync.digest(s)?savedImpact:null;
    if(!canViewCycle(s,actor))return;
    if(row.decisionRecovery){
     if(own&&!s.transfer&&!s.archivedAt&&s.source&&!s.review&&!s.requirements.length&&!s.jiraPlan&&!s.jiraPlanApproval&&!s.publicationIntent&&!s.publicationJournal){
@@ -487,7 +516,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     }});
     return;
    }
-   await mirrorArtifacts(row);
+   if(!unsynced&&!cachedOnly)await mirrorArtifacts(row);
    if((!own||s.archivedAt)&&lastPage===row.pageId){await remember('');lastPage='';}
    if((personal||personalOnly)&&!own&&s.transfer?.to!==actor&&s.transfer?.from!==actor)return;
    if(own&&!s.archivedAt&&lastPage!==row.pageId){await remember(row.pageId);lastPage=row.pageId;}
@@ -495,22 +524,23 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const reviewKey=row.pageId+':'+row.revision;
    if(writable&&s.review&&!s.review.confirmed&&decisionResolution.canDraft(s)&&!autoConfirmAttempts.has(reviewKey)){
     autoConfirmAttempts.add(reviewKey);
-    try{row=await store.save(row.pageId,row.revision,'complete-ai-review',{},actor);continue;}
+    try{row=saveDraft(row,'complete-ai-review');continue;}
     catch(error){await notify('Automatic AI review finalization failed: '+String(error.message||error),true);}
    }
-   if(writable&&s.requirements.length&&!s.automaticGeneralization){row=await store.save(row.pageId,row.revision,'enable-automatic-generalization',{},actor);continue;}
+   if(writable&&s.requirements.length&&!s.automaticGeneralization){row=saveDraft(row,'enable-automatic-generalization');continue;}
    const grillPending=grill.pending(s);
    if(writable&&grillPending&&grill.needsScope(s.grill)){
-    row=await store.save(row.pageId,row.revision,'grill-limit-round',{sourceChecksum:s.source.checksum},actor);
+    row=saveDraft(row,'grill-limit-round',{sourceChecksum:s.source.checksum});
     continue;
    }
    const publicationComplete=publisher.complete(s),completed=publisher.completedRequirements(s);
-   const sourceWritable=sourceReplacementAllowed(s,actor)||writable&&!s.source;
+   const sourceWritable=!unsynced&&(sourceReplacementAllowed(s,actor)||writable&&!s.source);
    const revisionPending=reconciliation.requiresReconciliation(s)&&!publicationComplete;
-   const canPublish=own&&!grillPending&&!s.archivedAt&&!s.transfer&&!publicationComplete&&!revisionPending&&!!s.jiraPlan;
+   const canPublish=own&&!unsynced&&!cachedOnly&&!grillPending&&!s.archivedAt&&!s.transfer&&!publicationComplete&&!revisionPending&&!!s.jiraPlan;
    const items=[{label:'Select BR',action:'back'},{label:'New Business Requirements',action:'new'}];
+   if(unsynced&&own)items.push({label:'Sync to Confluence',action:'sync-draft'});
    if(s.transfer)items.push({label:'Refresh ownership',action:'refresh-transfer'});
-   const deleteBlocked=overviewRemovalBlocker(s,actor);
+   const deleteBlocked=unsynced?'Sync the local draft before deleting it.':overviewRemovalBlocker(s,actor);
    if(!deleteBlocked)items.push({label:'Delete',action:'delete-overview'});
    if(canPublish)items.unshift({label:'Approved and Publish',action:'jira-publish'});
    if(own&&reconciliation.requiresReconciliation(s)&&s.requirements.length)items.unshift({label:'Compare BR Revision',action:'compare-br-revision'});
@@ -523,7 +553,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      items.unshift({label:'Update Source Document',action:'replace-source'});
      if(grillPending){
       if(!s.grill)items.unshift({label:'Generate Grill Questions',action:'grill-generate'});
-      else items.unshift({label:'Save Grill Answers',action:'grill-save'},{label:'Continue Grilling',action:'grill-complete'},{label:'Finish Grilling',action:'grill-impact'},...(grillFinishPreview?.revision===row.revision&&grillFinishPreview?.sourceChecksum===s.source.checksum?[{label:'Confirm Grilling',action:'grill-done'}]:[]));
+      else items.unshift({label:'Save Grill Answers',action:'grill-save'},{label:'Continue Grilling',action:'grill-complete'},{label:'Finish Grilling',action:'grill-impact'},...(grillFinishPreview?.sourceChecksum===s.source.checksum?[{label:'Confirm Grilling',action:'grill-done'}]:[]));
      }else{
      items.unshift({label:'Resume BR',action:'resume-preparation'});
      if(!discovery.assess(s.answers).canReview)items.unshift({label:'Retry source preparation',action:'map'});
@@ -533,8 +563,8 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      if(s.requirements.length){
       if(!s.jiraPlan)items.unshift({label:'Prepare Jira work item preview',action:'jira-preview'});
 
-      if(!revisionPending&&s.jiraPlanApproval)items.unshift({label:'Check live Jira publication readiness',action:'jira-preflight'});
-      if(!revisionPending&&s.publicationIntent)items.unshift({label:'View saved Jira preparation evidence',action:'jira-preflight-saved'},{label:'Check shared BR numbering registry',action:'number-ledger-check'},{label:'Reserve shared BR numbers (no publication)',action:'number-ledger-reserve'});
+      if(!unsynced&&!revisionPending&&s.jiraPlanApproval)items.unshift({label:'Check live Jira publication readiness',action:'jira-preflight'});
+      if(!unsynced&&!revisionPending&&s.publicationIntent)items.unshift({label:'View saved Jira preparation evidence',action:'jira-preflight-saved'},{label:'Check shared BR numbering registry',action:'number-ledger-check'},{label:'Reserve shared BR numbers (no publication)',action:'number-ledger-reserve'});
      }
     }
     } // Grill must be completed before any automatic preparation actions are offered.
@@ -548,8 +578,8 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const canEditJira=writable&&!revisionPending&&jiraDraft?.binding===s.jiraPlan?.binding&&!!jiraDraft;
    if(canEditJira)items.push({label:'Save Jira work item edits',action:'jira-preview-save'});
    const stage=publicationComplete?4:!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;
-   const ownerName=await ownerDisplayName(s.ownerId);
-   const choice=await pick(items,s.title,{workflow:{stage,progress:cycleProgress(s),status:revisionPending&&s.requirements.length?'Revision — reconciliation required':status(s),revisionPending,writable,sourceWritable,mine:own,transferPending:!!s.transfer,transferAccepted:!!s.transfer?.acceptedAt,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,grillPending,grillError:own?grillErrors.get(row.pageId+':'+row.revision)||'':'',grillFinishPreview:writable&&grillPending&&grillFinishPreview?.revision===row.revision&&grillFinishPreview?.sourceChecksum===s.source.checksum?grillFinishPreview:null,grill:own||s.transfer?.to===actor?s.grill||null:null,
+   const ownerName=unsynced||cachedOnly?(ownerNames.get(s.ownerId)||'You'):await ownerDisplayName(s.ownerId);
+   const choice=await pick(items,s.title,{workflow:{stage,draftSync:unsynced&&own?(syncErrors.get(row.pageId)||'Saved on this device. Confluence sync pending.'):cachedOnly?'Working locally. Jira publication requires a verified connection.':'',progress:cycleProgress(s),status:revisionPending&&s.requirements.length?'Revision — reconciliation required':status(s),revisionPending,writable,sourceWritable,mine:own,transferPending:!!s.transfer,transferAccepted:!!s.transfer?.acceptedAt,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,grillPending,grillError:own?grillErrors.get(row.pageId+':'+s.updatedAt)||'':'',grillFinishPreview:writable&&grillPending&&grillFinishPreview?.sourceChecksum===s.source.checksum?grillFinishPreview:null,grill:own||s.transfer?.to===actor?s.grill||null:null,
     jiraBAQuestions:own||s.transfer?.to===actor?jiraPreview.grillHandoff(s).filter(q=>grill.questionRole(q)==='business-analyst'):[],autoGrill:writable&&grillPending&&!s.grill&&!autoGrillAttempts.has(row.pageId+':'+row.revision),questions:questionEvidence,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraPreview:jiraDraft?{binding:jiraDraft.binding,items:jiraDraft.editorItems,errors:jiraDraft.assessment.errors,warnings:jiraDraft.assessment.warnings,editable:canEditJira}:null,autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(revisionPending?'Linked source revision: compare and reconcile existing Jira identities; duplicate publication is blocked.':publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',canPublish,completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
@@ -565,9 +595,16 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     return;
    }
    try{
-    await guard();
+    const localActions=['grill-generate','grill-save','grill-impact','grill-done','grill-complete','map','discovery-save','discovery-continue','resume-preparation','resolve-decisions','review','generate','jira-preview','jira-preview-save','sync-draft'];
+    if(unsynced&&!localActions.includes(choice.action)&&!['new','view','view-review'].includes(choice.action))throw Error('Sync the local draft to Confluence first.');
+    if(localActions.includes(choice.action))check();else await guard();
     if(ui.stopRequested)return;
     switch(choice.action){
+     case 'sync-draft':{
+      await syncDraft(row);
+      if(!drafts.get(row))await notify('Draft synchronized to Confluence.');
+      break;
+     }
      case 'new':{
       if(own&&cycleProgress(s)===0)await store.archiveEmpty(row,actor);
       row=await createBlankRecord();ui.setActivePage(row.pageId);personal=true;await remember(row.pageId);lastPage=row.pageId;break;
@@ -609,18 +646,18 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      case 'grill-generate':{
       if(!writable||!grillPending||s.grill)break;
       const attemptKey=row.pageId+':'+row.revision;
-      autoGrillAttempts.add(attemptKey);grillErrors.delete(attemptKey);
+      autoGrillAttempts.add(attemptKey);grillErrors.delete(row.pageId+':'+s.updatedAt);
       try{
        row=await busy('Generating Grill questions',async({signal,verify,progress})=>{
         const {doc}=await extractedSource(row,verify);verify();
         const assessment=await require('./ba-grilling-rubric').assessSource({source:{id:s.source.checksum,label:s.source.name,type:'Document',text:doc.text},ai,signal,verify});
         const round=await grill.generateRound({ai,doc:doc.text,answers:s.answers,assessment,signal,verify,
          onAttempt:n=>progress.report({message:n===1?'Identifying source-specific decisions and gaps':'Correcting Grill question format ('+n+'/3)'})});
-        await guard({force:true});verify();
-        return store.save(row.pageId,row.revision,'grill-questions',{sourceChecksum:s.source.checksum,...round,assessment,completeWhenEmpty:true},actor);
+        verify();
+        return saveDraft(row,'grill-questions',{sourceChecksum:s.source.checksum,...round,assessment,completeWhenEmpty:true});
        },'grill');
       }catch(error){
-       grillErrors.set(attemptKey,'Grill generation did not complete. The uploaded source is saved. Select Retry Grill Questions.');
+       grillErrors.set(row.pageId+':'+s.updatedAt,'Grill generation did not complete. The uploaded source is saved. Select Retry Grill Questions.');
        await logBA('ba-grill','generate','failed',String(error.message||error).slice(0,300));
       }
       break;
@@ -631,13 +668,12 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      case 'grill-complete':{
       if(!writable||!grillPending||!s.grill)throw Error('Grill review is not editable.');
       if(choice.action==='grill-impact'){
-       grillFinishPreview=null;
        const answers=grill.answersFor(s.grill.questions,choice.answers,false);
-       row=await store.save(row.pageId,row.revision,'grill-save',{sourceChecksum:s.source.checksum,answers},actor);
-       const reviewRevision=row.revision,key=row.pageId+':'+reviewRevision;
+       row=saveDraft(row,'grill-save',{sourceChecksum:s.source.checksum,answers});
+       const binding=draftSync.digest(row.state),key=row.pageId+':'+row.state.updatedAt;
        grillErrors.delete(key);
        try{
-        grillFinishPreview=await busy('Assessing detailed Grill question impacts',async({signal,verify,progress})=>{
+        const impactPreview=await busy('Assessing detailed Grill question impacts',async({signal,verify,progress})=>{
          const {doc}=await extractedSource(row,verify);verify();
          const evidence=grill.roundEvidence(s.answers,s.grill,answers);
          let additional=[],assessmentFailed=false;
@@ -647,32 +683,31 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
          const impacts=await detailedGrillImpact.assess({questions:grill.unansweredBatch(s.grill.questions,answers),sources:[{id:s.source.checksum,reference:s.source.name,text:doc.text}],answers:evidence,ai,signal,verify,onProgress:report=>progress.report(report)});
          const byId=new Map(impacts.map(i=>[i.id,i]));
          const deferred=open.map(q=>{const i=byId.get(detailedGrillImpact.idFor(q));return i?{...q,projectImpact:i.projectImpact,developmentImpact:i.developmentImpact}:q;});
-         await guard({force:true});verify();
-         return {revision:reviewRevision,sourceChecksum:s.source.checksum,answers,impacts,deferred,assessmentFailed};
+         verify();
+         return {binding,sourceChecksum:s.source.checksum,answers,impacts,deferred,assessmentFailed};
         },'grill');
+        if(!localSQLite.put(queueRoot,impactScope(row),impactKey,impactPreview))throw Error('The Grill assessment could not be persisted to SQLite.');
        }catch(error){
         grillErrors.set(key,'Detailed impacts could not be assessed. Your answers are saved. Retry Finish Grilling or continue answering.');
         await logBA('ba-grill','detailed-impact','failed',String(error.message||error).slice(0,300));
        }
       }else if(choice.action==='grill-done'){
        const answers=grill.answersFor(s.grill.questions,choice.answers,false);
-       if(choice.acknowledged!==true||!grillFinishPreview||grillFinishPreview.revision!==row.revision||grillFinishPreview.sourceChecksum!==s.source.checksum||JSON.stringify(answers)!==JSON.stringify(grillFinishPreview.answers))throw Error('Review the current detailed impacts before confirming Grilling.');
-       await guard({force:true});
-       row=await store.save(row.pageId,row.revision,'grill-done',{sourceChecksum:s.source.checksum,answers,deferred:grillFinishPreview.deferred,acknowledged:true},actor);
-       grillFinishPreview=null;
+       if(choice.acknowledged!==true||!grillFinishPreview||grillFinishPreview.sourceChecksum!==s.source.checksum||JSON.stringify(answers)!==JSON.stringify(grillFinishPreview.answers))throw Error('Review the current detailed impacts before confirming Grilling.');
+       row=saveDraft(row,'grill-done',{sourceChecksum:s.source.checksum,answers,deferred:grillFinishPreview.deferred,acknowledged:true});
       }else if(choice.action==='grill-complete'){
        const answers=grill.answersFor(s.grill.questions,choice.answers,false);
        grill.requireBatchAnswers(s.grill.questions,answers);
-       row=await store.save(row.pageId,row.revision,'grill-save',{sourceChecksum:s.source.checksum,answers},actor);
+       row=saveDraft(row,'grill-save',{sourceChecksum:s.source.checksum,answers});
        row=await busy('Assessing remaining Grill information',async({signal,verify,progress})=>{
         const {doc}=await extractedSource(row,verify);verify();
         const evidence=grill.roundEvidence(s.answers,s.grill,answers);
         const round=await grill.generateRound({ai,doc:doc.text,answers:evidence,assessment:s.grill.assessment,signal,verify,onAttempt:n=>progress.report({message:'Checking remaining information ('+n+'/3)'})});
-        await guard({force:true});verify();
-        return store.save(row.pageId,row.revision,round.questions.length?'grill-next':'grill-complete',{sourceChecksum:s.source.checksum,answers,...round},actor);
+        verify();
+        return saveDraft(row,round.questions.length?'grill-next':'grill-complete',{sourceChecksum:s.source.checksum,answers,...round});
        },'grill');
       }else{
-      row=await store.save(row.pageId,row.revision,choice.action,{sourceChecksum:s.source.checksum,answers:choice.answers},actor);
+      row=saveDraft(row,choice.action,{sourceChecksum:s.source.checksum,answers:choice.answers});
       }
       if(choice.action==='grill-save'&&choice.pause){ui.dispose();return;}
       break;
@@ -686,7 +721,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       if(!writable||grillPending||!s.source||s.review||s.requirements.length)throw Error('Discovery is no longer editable.');
       if(!discovery.validAnswerSubmission(choice.answers))throw Error('Invalid discovery answers.');
       const changed=discovery.QUESTIONS.some(([key])=>String(s.answers[key]||'').trim()!==choice.answers[key].trim());
-      if(changed)row=await store.save(row.pageId,row.revision,'discovery',{answers:choice.answers},actor);
+      if(changed)row=saveDraft(row,'discovery',{answers:choice.answers});
       if(choice.pause){ui.dispose();return;}
       if(choice.action==='discovery-continue')row=await prepareLocal(row);
       break;
@@ -716,14 +751,13 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       autoPreviewAttempts.add(row.pageId+':'+row.revision);
       const plan=jiraPreview.prepare(s);
       if(plan.assessment.eligible&&s.jiraPlan?.binding!==plan.binding)
-       row=await store.save(row.pageId,row.revision,'prepare-jira',{binding:plan.binding},actor);
+       row=saveDraft(row,'prepare-jira',{binding:plan.binding});
       else if(!plan.assessment.eligible)await notify('Jira preview has '+plan.assessment.errors.length+' blocker(s). No approval or publication performed.',true);
       break;
      }
      case 'jira-preview-save':{
       if(!canEditJira)break;
-      await guard({force:true});
-      row=await store.save(row.pageId,row.revision,'save-jira-preview-edits',{binding:choice.binding,edits:choice.edits},actor);
+      row=saveDraft(row,'save-jira-preview-edits',{binding:choice.binding,edits:choice.edits});
       await notify('Jira work item edits saved. Nothing was published.');
       break;
      }
@@ -866,7 +900,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     row=await store.read(row.pageId).catch(()=>row);
     await logPublication('failed',reason.slice(0,1500));
    }await notify(String(error.message||error),true);}
-  }
+  }}finally{clearInterval(retry);}
  }
  if(sourceBundle){
   await guard({force:true});

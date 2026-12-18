@@ -39,6 +39,19 @@ function put(root,scope,name,value){
   return true;
  });
 }
+// Run a read/modify/write under one SQLite lock across extension windows.
+function updateCheckpoint(root,scope,name,change){
+ return scoped(root,scope,(db,key)=>{
+  db.exec('BEGIN IMMEDIATE');
+  try{
+   const prior=db.prepare('SELECT payload FROM ba_checkpoints WHERE scope=? AND name=?').get(key,name);
+   const next=change(prior?JSON.parse(prior.payload):null);
+   if(next==null)db.prepare('DELETE FROM ba_checkpoints WHERE scope=? AND name=?').run(key,name);
+   else db.prepare('INSERT INTO ba_checkpoints VALUES(?,?,?,?) ON CONFLICT(scope,name) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at').run(key,name,JSON.stringify(next),new Date().toISOString());
+   db.exec('COMMIT');return next;
+  }catch(error){db.exec('ROLLBACK');throw error;}
+ });
+}
 function saveSource(root,scope,digest,name,bytes){
  if(crypto.createHash('sha256').update(bytes).digest('hex')!==digest)throw Error('Source SQLite checksum mismatch.');
  return scoped(root,scope,(db,key)=>{
@@ -83,4 +96,4 @@ function savePlan(root,scope,row,plan){
 function queue(root,scope,binding){
  return scoped(root,scope,(db,key)=>db.prepare('SELECT local_id,node_path,parent_local_id,kind,status,jira_key,observed_key,attempt_id FROM ba_publication_queue WHERE scope=? AND binding=? ORDER BY position').all(key,binding));
 }
-module.exports={get,put,saveSource,source,savePlan,queue,uuid};
+module.exports={get,put,updateCheckpoint,saveSource,source,savePlan,queue,uuid};

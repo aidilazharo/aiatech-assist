@@ -100,7 +100,7 @@ test('generalized decisions allow draft preparation without a separate policy pr
 
 test('normal BR preparation does not prompt for intermediate human approval',()=>{
  const root=path.join(__dirname,'..'),ui=fs.readFileSync(path.join(root,'media/start.js'),'utf8'),host=fs.readFileSync(path.join(root,'src/ba-independent-cycle-workspace.js'),'utf8'),store=fs.readFileSync(path.join(root,'src/ba-independent-cycle-store.js'),'utf8');
- assert.match(host,/store\.save\(row\.pageId,row\.revision,'complete-ai-review',\{\},actor\);continue;/);
+ assert.match(host,/saveDraft\(row,'complete-ai-review'\);continue;/);
  assert.doesNotMatch(host,/label:'(?:Confirm AI Review|Finalize AI draft review)'/);
  assert.match(store,/confirmationSource='automated-draft-review'/);
  assert.match(ui,/w\.autoPreview&&get\('jira-preview'\)/);

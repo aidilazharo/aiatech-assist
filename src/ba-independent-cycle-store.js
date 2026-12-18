@@ -132,6 +132,7 @@ function validate(s,projectId,id,{allowStaleDecision=false,allowIdentityMismatch
  if(s.migratedFrom!==undefined&&(!PROJECT.test(s.migratedFrom)||s.migratedFrom===projectId))throw Error('Invalid migration source scope.');
  return s;
 }
+function validateDraft(state){return validate(state,state.projectId,state.id);}
 function body(state){
  const raw=JSON.stringify(state);
  if(Buffer.byteLength(raw)>MAX_STATE)throw Error('Independent BR state exceeds the safe size limit. Split the source before retrying; no state was overwritten.');
@@ -527,6 +528,27 @@ class CycleStore{
   if((await this.attachments(row.pageId)).length)return null;
   return this.save(row.pageId,row.revision,'auto-archive-empty',{},actor);
  }
+ async syncDraftState(pageId,revision,base,next,expectedActor){
+  const actor=await this.actor();
+  if(!expectedActor||actor!==expectedActor)throw Error('Verified BR owner required for synchronization.');
+  const current=await this.read(pageId);
+  assertWritable(current.state,actor);
+  assertWritable(next,actor);
+  if(current.revision!==revision||!samePersistedState(current.state,base)||
+     current.state.id!==next.id||current.state.createdBy!==next.createdBy||
+     current.state.source?.checksum!==next.source?.checksum||next.jiraPlanApproval||next.publicationIntent)
+   throw Error('Shared BR changed or the local draft is not eligible for synchronization.');
+  // SQLite can stage draft content only, never lifecycle, visibility, owner,
+  // source metadata, numbering reservations or shared publication evidence.
+  const draftFields=new Set(['answers','grill','decisionDraft','mappingCheckpoint','review','requirements','requirementIdentities',
+   'automaticGeneralization','jiraRoleCoverageVersion','jiraPlan','jiraPreviewEdits','jiraPlanApproval','publicationIntent','updatedAt','history']);
+  const sharedFields=state=>Object.fromEntries(Object.entries(state).filter(([key])=>!draftFields.has(key)));
+  if(!samePersistedState(sharedFields(current.state),sharedFields(next)))throw Error('The local draft cannot change shared identity, source, or lifecycle fields.');
+  validate(next,this.projectId,current.state.id);
+  if(await this.actor()!==actor)throw Error('Verified account changed before BR synchronization.');
+  await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
+  return this.readAfterSave(current.pageId,current.revision+1);
+ }
  async syncPreparation(pageId,revision,{actions,sourceChecksum,preparePlan=true}={},expectedActor=''){
   const actor=await this.actor();
   if(!expectedActor||actor!==expectedActor)throw Error('Verified BR owner required for synchronization.');
@@ -674,4 +696,4 @@ class CycleStore{
   return bytes;
  }
 }
-module.exports={CycleStore,applyPreparation,blank,body,decode,change,status,progress,assertWritable,sourceReplacementAllowed,overviewRemovalBlocker,answersOf,titleFor,prefix,sharedProjectId};
+module.exports={CycleStore,validateDraft,applyPreparation,blank,body,decode,change,status,progress,assertWritable,sourceReplacementAllowed,overviewRemovalBlocker,answersOf,titleFor,prefix,sharedProjectId};
