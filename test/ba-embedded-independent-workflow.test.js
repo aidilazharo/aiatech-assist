@@ -235,3 +235,29 @@ test('draft sync stays passive in the footer while manual Jira approval remains 
  assert.deepEqual(conflict.buttons.map(b=>b.label),['Compare Draft Versions','Approved and Publish']);
  assert.equal(conflict.buttons[1].disabled,true);
 });
+
+test('completed Grill renders saved answers from every round as plain read-only text',()=>{
+ const src=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const vm=require('node:vm');
+ const start=src.indexOf('  if(w.grillPending||w.grill){'),end=src.indexOf("  const review=section('AI Review and Source Mapping'",start);
+ const helperStart=src.indexOf('function atgvRenderGrillAnswers('),helperEnd=src.indexOf('function atgvGrillUnanswered(',helperStart);
+ assert.ok(start>=0&&end>start&&helperStart>=0&&helperEnd>helperStart);
+ const el=(tag,label,parent)=>{const node={tag,label,children:[],style:{},closest:()=>node,setAttribute(){}};
+  parent?.children.push(node);return node;};
+ const root=el('root');
+ const earlier=Array.from({length:6},(_,i)=>({question:'Saved question '+(i+1),answer:'Saved answer '+(i+1)}));
+ earlier[5].answer='Detail\n<keep as text>';
+ const ATGVGrillText=require('../media/atgv-grill-text');
+ const w={grill:{completed:true,stoppedEarly:true,questions:[{question:'Outstanding decision?'}],answers:['']},grillAnswered:earlier};
+ vm.runInNewContext(src.slice(helperStart,helperEnd)+src.slice(start,end),{
+  w,el,ATGVGrillText,jiraBAQuestions:[{question:'Outstanding decision?'}],
+  section:name=>el('section',name,root),atgvGrillQuestionKey:q=>q.question,atgvGrillUnanswered:value=>!value
+ });
+ const flatten=node=>[node,...node.children.flatMap(flatten)];
+ const nodes=flatten(root);
+ assert.ok(nodes.some(n=>n.label==='Answered Questions (6)'));
+ assert.ok(nodes.some(n=>n.label==='Saved question 1'));
+ assert.ok(nodes.some(n=>n.label==='Detail\n<keep as text>'&&n.style.whiteSpace==='pre-wrap'));
+ assert.ok(nodes.some(n=>n.label==='Unanswered BA questions are listed under Jira Work Items.'));
+ assert.equal(nodes.some(n=>n.tag==='textarea'||n.label==='Outstanding decision?'||n.label?.includes('final round')),false);
+});

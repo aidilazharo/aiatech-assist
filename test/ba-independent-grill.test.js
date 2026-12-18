@@ -211,3 +211,23 @@ test('an initial assessment with no material BA questions goes straight to the n
  assert.equal(s.grill.questions.length,0);
  assert.deepEqual(g.deferredFor(s.grill),[]);
 });
+
+test('saved BA answers survive multiple rounds and early completion without showing skipped decisions',()=>{
+ const question=i=>({key:'scope',question:'Which customer segment is in scope for service '+i+'?',roleId:'business-analyst'});
+ let s=change(blank('demo',actor),actor,'upload',{source:{checksum,name:'sample.pdf',attachment:'source-'+checksum+'.pdf'}});
+ const first=Array.from({length:5},(_,i)=>question(i+1)),second=[question(6),question(7)];
+ const initial=first.map((_,i)=>'Customer segment '+(i+1));
+ s=change(s,actor,'grill-questions',{sourceChecksum:checksum,questions:first});
+ s=change(s,actor,'grill-next',{sourceChecksum:checksum,answers:initial,questions:second});
+ assert.deepEqual(g.answeredQuestions(s.grill).map(x=>x.answer),initial);
+ s=change(s,actor,'grill-done',{sourceChecksum:checksum,answers:['Customer segment 6','Not yet decided'],acknowledged:true});
+ assert.deepEqual(g.answeredQuestions(s.grill).map(x=>x.answer),[...initial,'Customer segment 6']);
+ assert.deepEqual(g.deferredFor(s.grill).map(q=>q.question),[question(7).question]);
+ assert.deepEqual(g.answeredQuestions({...s.grill,answers:['','']}),g.answeredQuestions({...s.grill,completed:false}));
+ assert.deepEqual(g.answeredQuestions(undefined),[]);
+});
+test('the answer history excludes non-BA, pending and duplicate entries',()=>{
+ const a={key:'scope',question:'Which customers are in scope?'},b={key:'scope',question:'Which retailers are in scope?'};
+ const input={completed:true,history:[{question:a,answer:'A'},{question:b,answer:'B'},{question:{...a,question:'Which database engine?'},answer:'Postgres'},{question:{...a,question:'Which channels?'},answer:'TBD'}],questions:[a,b],answers:['Updated A','']};
+ assert.deepEqual(g.answeredQuestions(input),[{question:a.question,answer:'Updated A'},{question:b.question,answer:'B'}]);
+});
