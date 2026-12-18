@@ -139,10 +139,21 @@ function validate(s,projectId,id,{allowStaleDecision=false,allowIdentityMismatch
  return s;
 }
 function validateDraft(state){return validate(state,state.projectId,state.id);}
-function body(state){
- const raw=JSON.stringify(state);
+// Keep text that HTML editors may normalize or treat as entities inside
+// JSON escapes. The record remains plain JSON and older pages still decode.
+function storageJson(state){
+ return JSON.stringify(state).replace(/ {2,}|[&<>\u00a0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f\u3000\ufeff]/gu,
+  text=>Array.from(text,ch=>'\\u'+ch.charCodeAt(0).toString(16).padStart(4,'0')).join(''));
+}
+function body(state,{legacy=false}={}){
+ const raw=legacy?JSON.stringify(state):storageJson(state);
  if(Buffer.byteLength(raw)>MAX_STATE)throw Error('Independent BR state exceeds the safe size limit. Split the source before retrying; no state was overwritten.');
  return '<h1>'+esc(state.title)+'</h1><p>Cycle: '+esc(state.id)+'</p><p>Owner account: '+esc(state.ownerId)+'</p><p>Status: '+esc(status(state))+'</p><p>Source: '+esc(state.source?.name||'Not uploaded')+'</p><p>'+(publicationComplete(state)?'Jira publication verified.':'Jira publication not yet verified.')+' Manage this record using ATGV; do not edit the state marker.</p>'+encodeJsonBlock('ATGV-BR-STATE-V1:',raw,MAX_STATE);
+}
+function managedStorage(html,state){
+ // Escaping can expand a near-limit historical record. Do not let the
+ // current write limit hide a readable shared draft.
+ try{return html===body(state,{legacy:true})||html===body(state);}catch{return false;}
 }
 function decode(page,projectId,spaceId,{allowStaleDecision=false,allowIdentityMismatch=false}={}){
  const title=String(page?.title||''),id=title.slice(prefix(projectId).length);
@@ -154,7 +165,7 @@ function decode(page,projectId,spaceId,{allowStaleDecision=false,allowIdentityMi
  const state=validate(JSON.parse(raw),projectId,id,{allowStaleDecision,allowIdentityMismatch});
  const revision=Number(page.version?.number);
  if(!Number.isSafeInteger(revision)||revision<1)throw Error('Unverified independent BR page revision.');
- const row={pageId:String(page.id),revision,state,storageHash:digest(html),managedStorage:html===body(state),...(allowStaleDecision&&staleDecision(state)?{decisionRecovery:true}:{})};
+ const row={pageId:String(page.id),revision,state,storageHash:digest(html),managedStorage:managedStorage(html,state),...(allowStaleDecision&&staleDecision(state)?{decisionRecovery:true}:{})};
  // Keep provider storage out of view models; writes may patch only the managed marker.
  return Object.defineProperty(row,'storageHtml',{value:html});
 }
@@ -162,7 +173,7 @@ function updatedBody(row,next){
  const generated=body(next);
  if(row.managedStorage)return generated;
  if(typeof row.storageHtml!=='string')throw Error('The verified Confluence page body is unavailable.');
- return replaceJsonBlock(row.storageHtml,'ATGV-BR-STATE-V1:',JSON.stringify(next),MAX_STATE);
+ return replaceJsonBlock(row.storageHtml,'ATGV-BR-STATE-V1:',storageJson(next),MAX_STATE);
 }
 // Overview removal is deliberately reversible and never touches Jira or attachments.
 function overviewRemovalBlocker(state,actor){
@@ -229,6 +240,28 @@ function repairApprovedRequirements(current,local,actor){
   throw Error('The recovered requirements do not match the approved Jira plan.');
  return repaired;
 }
+// The shared approval binds the authored discovery answers even if a provider
+// read no longer reproduces them. Restore only those exact approved answers;
+// never substitute a new plan, requirement ledger or publication evidence.
+function repairApprovedAnswers(current,local,binding,actor){
+ assertWritable(current,actor);
+ if(current.publicationIntent||!staleDecision(current)||current.jiraPlanApproval?.actor!==actor||
+    current.jiraPlanApproval?.binding!==binding||current.jiraPlan?.binding!==binding||local.jiraPlan?.binding!==binding||
+    local.ownerId!==actor||local.id!==current.id||local.projectId!==current.projectId||
+    !Array.isArray(current.requirementIdentities)||!samePersistedState(current.requirementIdentities,local.requirementIdentities))
+  throw Error('No approval-only checkpoint matches the saved discovery answers.');
+ validateDraft(local);
+ const exactPlan=state=>{
+  const plan=jiraPreview.prepare(state);
+  return plan.assessment.eligible&&plan.binding===binding&&plan.items.length===state.jiraPlan.itemCount;
+ };
+ if(!exactPlan(local)||exactPlan(current))throw Error('The saved discovery answers do not prove the shared Jira approval.');
+ const repaired={...current,answers:structuredClone(local.answers)};
+ validateDraft(repaired);
+ if(!exactPlan(repaired))throw Error('The recovered discovery answers do not reproduce the approved Jira plan.');
+ return repaired;
+}
+
 function event(s,actor,action,extra={}){
  s.updatedAt=now();
  s.history=[...s.history,{at:s.updatedAt,actor,action,...extra}].slice(-100);
@@ -672,6 +705,23 @@ class CycleStore{
   if(saved.revision!==current.revision+1||!samePersistedState(saved.state,next))throw Error('Shared Jira publication lock could not be verified. No Jira items were created by this attempt.');
   return saved;
  }
+ async repairApprovedDiscoveryAnswers(current,local,binding,expectedActor,assertSelection){
+  const actor=await this.actor();
+  if(!expectedActor||actor!==expectedActor||typeof assertSelection!=='function')
+   throw Error('Verified publication host required.');
+  const live=await this.readForDraftRecovery(current.pageId);
+  if(live.identityRecovery||!live.decisionRecovery||live.revision!==current.revision||live.storageHash!==current.storageHash)
+   throw Error('Shared discovery answers changed before repair. Reopen the current BR.');
+  const next=repairApprovedAnswers(live.state,local,binding,actor);
+  event(next,actor,'recover-approved-discovery-answers');
+  if(await this.actor()!==actor)throw Error('Verified account changed before discovery answer repair.');
+  assertSelection();
+  await this.updatePage({pageId:live.pageId,title:titleFor(this.projectId,next.id),bodyHtml:updatedBody(live,next),version:live.revision});
+  const saved=await this.readAfterSave(live.pageId,live.revision+1,id=>this.readForDraftRecovery(id));
+  if(saved.identityRecovery||saved.decisionRecovery||saved.revision!==live.revision+1||!samePersistedState(saved.state,next))
+   throw Error('Approved discovery answers could not be verified after saving. No Jira items were sent.');
+  return saved;
+ }
  async repairApprovedRequirementHistory(current,local,binding,expectedActor,assertSelection){
   const actor=await this.actor();
   if(!expectedActor||actor!==expectedActor||typeof assertSelection!=='function')
@@ -837,4 +887,4 @@ class CycleStore{
   return bytes;
  }
 }
-module.exports={CycleStore,validateDraft,applyPreparation,blank,body,decode,change,status,progress,assertWritable,assertDraftSyncCompatible,assertRequirementRecovery,repairApprovedRequirements,sourceReplacementAllowed,overviewRemovalBlocker,answersOf,titleFor,prefix,sharedProjectId};
+module.exports={CycleStore,validateDraft,applyPreparation,blank,body,decode,change,status,progress,assertWritable,assertDraftSyncCompatible,assertRequirementRecovery,repairApprovedRequirements,repairApprovedAnswers,sourceReplacementAllowed,overviewRemovalBlocker,answersOf,titleFor,prefix,sharedProjectId};

@@ -2,7 +2,7 @@
 const {createHash,randomUUID}=require('node:crypto');
 const {isDeepStrictEqual}=require('node:util');
 const sqlite=require('./ba-local-sqlite');
-const {assertWritable,assertDraftSyncCompatible,assertRequirementRecovery,repairApprovedRequirements,validateDraft,body}=require('./ba-independent-cycle-store');
+const {assertWritable,assertDraftSyncCompatible,assertRequirementRecovery,repairApprovedRequirements,repairApprovedAnswers,validateDraft,body}=require('./ba-independent-cycle-store');
 
 const json=value=>JSON.parse(JSON.stringify(value));
 const digest=state=>createHash('sha256').update(JSON.stringify(json(state),(_key,value)=>
@@ -101,6 +101,13 @@ function create({root,scope,actor,store,verify}){
   !remote.state.transfer&&!remote.state.archivedAt&&!remote.state.publicationJournal&&
   remote.state.id===pending.state.id&&remote.state.projectId===pending.state.projectId&&
   remote.state.source?.checksum===pending.state.source?.checksum;
+ const approvedAnswerRepair=(remote,pending,binding=remote.state.jiraPlanApproval?.binding)=>{
+  if(!remote.decisionRecovery||remote.identityRecovery||!pending||pending.clean||remote.revision<pending.base.revision)return null;
+  try{
+   const repaired=repairApprovedAnswers(remote.state,pending.state,binding,actor);
+   return sameBusiness(repaired,pending.state,binding)?repaired:null;
+  }catch{return null;}
+ };
  const withoutRequirementContent=(state,options)=>publicationDraftContent({...state,requirements:state.requirements.map(({id})=>({id}))},options);
  const withoutDecisionBinding=state=>{
   if(!state.decisionDraft)return state;
@@ -124,7 +131,7 @@ function create({root,scope,actor,store,verify}){
   if(!pending||pending.clean)return 'no-pending-local-draft';
   if(remote.state.publicationJournal)return 'publication-journal-exists';
   if(remote.state.jiraPlanApproval||remote.state.publicationIntent)
-   return approvedRepairPossible(remote,pending)?'':'approved-plan-does-not-match-local-history';
+   return approvedRepairPossible(remote,pending)||approvedAnswerRepair(remote,pending)?'':'approved-plan-does-not-match-local-history';
   if(remote.revision<pending.base.revision)return 'shared-revision-is-older';
   const {decisionRecovery,identityRecovery,...envelope}=remote;
   if(!compatibleIdentity(envelope,pending))return 'owner-source-or-lifecycle-changed';
@@ -188,7 +195,7 @@ function create({root,scope,actor,store,verify}){
   if(!compatibleIdentity(remote,pending)&&!recoverable)return remote;
   if(pending.clean)return remote.revision<pending.base.revision?{...remote,state:pending.state,revision:pending.base.revision}:remote;
   const hash=digest(remote.state);
-  const approvedMatch=!!remote.state.jiraPlanApproval&&sameBusiness(remote.state,pending.state,remote.state.jiraPlanApproval.binding);
+  const approvedMatch=!!remote.state.jiraPlanApproval&&(sameBusiness(remote.state,pending.state,remote.state.jiraPlanApproval.binding)||!!approvedAnswerRepair(remote,pending));
   return {...remote,decisionRecovery:recoverable?false:remote.decisionRecovery,identityRecovery:recoverable?false:remote.identityRecovery,state:pending.state,revision:pending.localRevision,syncPending:true,
    syncConflict:!approvedMatch&&divergent(remote,hash,pending)&&!latestChoice(remote,pending)};
  }
@@ -332,7 +339,24 @@ function create({root,scope,actor,store,verify}){
    trace.remote=remote=await store.recoverDecisionDraft(row.pageId,remote.revision,actor,{expectedBinding:binding});
    await verify();
   }
-  const pending=get(row),blocker=recoveryBlocker(remote,pending),recoverable=!blocker;
+  const pending=get(row);
+  // Approval may have landed even when the response/read altered the shared
+  // discovery text. The immutable shared approval, not timestamps or the
+  // local draft alone, must prove every restored answer.
+  const repaired=approvedAnswerRepair(remote,pending,binding);
+  if(repaired&&selected(pending.state)&&sameBusiness(repaired,row.state,binding)){
+   const assertSelection=()=>{
+    const latest=get(row);
+    if(!latest||!selected(latest.state)||!sameBusiness(repaired,latest.state,binding))
+     throw fail('answer-repair-selection-changed','A newer local edit arrived before the approved answers could be restored.',undefined,latest);
+   };
+   assertSelection();
+   trace.remote=remote=await store.repairApprovedDiscoveryAnswers(remote,pending.state,binding,actor,assertSelection);
+   if(!markAccepted(remote,pending,binding))
+    throw fail('answer-repair-newer-edit','Approved answers were restored, but a newer local edit was retained. Review the latest preview.');
+   return remote;
+  }
+  const blocker=repaired?'approved-preview-does-not-match-local-answers':recoveryBlocker(remote,pending),recoverable=!blocker;
   if(remote.identityRecovery&&!recoverable)
    throw Object.assign(fail('requirement-history-mismatch','Requirement history cannot be verified against the saved draft. Your work was kept; no Jira items were sent.'),{publicationRecoveryReason:blocker});
   if(remote.decisionRecovery&&!recoverable)

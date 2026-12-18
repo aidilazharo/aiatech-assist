@@ -582,6 +582,77 @@ function approvalAndPreflight(shown){
  const report={binding:plan.binding,actor,projectId:'101',projectKey:'DEMO',checkedAt:new Date().toISOString(),checksPassed:true,publicationEnabled:false,errors:[],rows:plan.items.map(i=>({path:i.path,marker:i.marker,parent:i.parent,kind:i.kind,issueTypeId:'1',issueType:'Epic',subtask:false,schema:{},fields:[],blocking:[],existing:[]}))};
  return change(approved,actor,'record-jira-preflight',{report});
 }
+function approvedWithAlteredSharedAnswers(shown){
+ const binding=shown.state.jiraPlan.binding;
+ const remote=change(shown.state,actor,'approve-jira-plan',{binding,warningsAccepted:true});
+ remote.answers.scope+=' (shared storage differs)';
+ remote.answers.businessRules+=' (shared storage differs)';
+ return remote;
+}
+test('a stale approved shared answer checkpoint restores the exact SQLite snapshot without reapproval',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a,f.row,true),binding=shown.state.jiraPlan.binding;
+ const remote=approvedWithAlteredSharedAnswers(shown);
+ f.forceState(remote);
+ const stale=await f.store.readForDraftRecovery('1');
+ assert.equal(stale.decisionRecovery,true);
+ assert.equal(stale.identityRecovery,undefined);
+ assert.equal(stale.state.jiraPlanApproval.binding,binding);
+ assert.notEqual(jira.prepare(stale.state).binding,binding);
+ const reopened=f.client().view(stale);
+ assert.equal(reopened.decisionRecovery,false);
+ assert.equal(reopened.syncConflict,false);
+ assert.deepEqual(reopened.state.answers,shown.state.answers);
+ const saved=await f.client().approveForPublication(reopened,binding,destination);
+ assert.deepEqual(saved.state.answers,shown.state.answers);
+ assert.deepEqual(saved.state.decisionDraft,shown.state.decisionDraft);
+ assert.deepEqual(saved.state.jiraPlanApproval,remote.jiraPlanApproval);
+ assert.deepEqual(saved.state.requirementIdentities,remote.requirementIdentities);
+ assert.deepEqual(saved.state.source,remote.source);
+ assert.deepEqual(saved.state.grill,remote.grill);
+ assert.deepEqual(jira.prepare(saved.state).items,jira.prepare(shown.state).items);
+ assert.equal(saved.state.publicationJournal,undefined);
+ assert.equal(saved.state.publicationIntent,undefined);
+ assert.equal(a.get(shown),null);
+ const retry=await f.client().approveForPublication(shown,binding,destination);
+ assert.equal(retry.revision,saved.revision);
+ assert.equal(f.count(),1);
+}));
+
+test('safe plain JSON preserves spacing and entities in a shared BR checkpoint',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a,f.row,true);
+ const value='Names  and\u00a0roles &lt;owner&gt; <only>';
+ const answers={...shown.state.answers,scope:value};
+ const decisionDraft={binding:require('../src/ba-discovery-decision-resolution').binding(answers)};
+ const state={...shown.state,answers,decisionDraft};
+ state.jiraPlan={...state.jiraPlan,binding:jira.prepare(state).binding};
+ f.forceState(state);
+ const raw=f.storage();
+ // Simulate a storage editor normalizing raw spaces and HTML entities.
+ // None of the answer bytes depend on its HTML whitespace/entity handling.
+ const edited=raw.replace(/ {2,}|&nbsp;| /g,' ').replace(/&amp;lt;/g,'&lt;');
+ assert.equal(edited,raw);
+ assert.ok(raw.includes('\\u0020\\u0020'));
+ assert.ok(raw.includes('\\u00a0'));
+ assert.ok(raw.includes('\\u0026lt;'));
+ const reopened=await f.store.read('1');
+ assert.equal(reopened.state.answers.scope,value);
+ assert.equal(jira.prepare(reopened.state).binding,state.jiraPlan.binding);
+}));
+
+test('approved answers cannot be restored over a different Grill record or from a changed preview',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a,f.row,true),binding=shown.state.jiraPlan.binding;
+ const remote=approvedWithAlteredSharedAnswers(shown);
+ f.forceState({...remote,grill:{...remote.grill,answers:['Different recorded answer']}});
+ await assert.rejects(a.approveForPublication(shown,binding,destination),{code:approvalCode('STALE_SHARED_DECISION')});
+ assert.equal(f.count(),0);
+ assert.ok(a.get(shown));
+ const changed={...shown,state:{...shown.state,answers:{...shown.state.answers,businessRules:'Unapproved policy'}}};
+ f.forceState(remote);
+ await assert.rejects(a.approveForPublication(changed,binding,destination),{code:approvalCode('DISPLAYED_BINDING_CHANGED')});
+ assert.ok(a.get(shown));
+ assert.equal(f.count(),0);
+}));
+
 test('recover damaged requirement content and obsolete decisions while retaining verified preflight',()=>fixture(async f=>{
  const a=f.client(),shown=stageJiraPreview(f,a,f.row,true),remote=approvalAndPreflight(shown);
  remote.requirements[0].objective='Damaged shared requirement';
