@@ -511,9 +511,15 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const grillFinishPreview=savedImpact&&savedImpact.binding===draftSync.digest(s)?savedImpact:null;
    if(!canViewCycle(s,actor))return;
    if(row.decisionRecovery){
-    if(own&&!s.transfer&&!s.archivedAt&&s.source&&!s.review&&!s.requirements.length&&!s.jiraPlan&&!s.jiraPlanApproval&&!s.publicationIntent&&!s.publicationJournal){
-     try{row=await store.recoverDecisionDraft(row.pageId,row.revision,actor);await notify('Stale decision draft cleared; original discovery answers retained.');continue;}
-     catch(error){await notify('Decision recovery could not be saved. Showing retained BR read-only.',true);}
+    if(own&&!unsynced&&!cachedOnly&&!s.transfer&&!s.archivedAt&&s.source&&!s.jiraPlanApproval&&!s.publicationIntent&&!s.publicationJournal){
+     try{
+      row=await store.recoverDecisionDraft(row.pageId,row.revision,actor);
+      if(!row.decisionRecovery){
+       if(row.state.jiraPlan)saveLocalPlan(row);
+       await notify('Decision draft verified. Your saved answers, requirements and Jira edits were kept. Nothing was published.');
+       continue;
+      }
+     }catch(error){await notify('Decision recovery could not be saved. Showing retained BR read-only.',true);}
     }
     const showEvidence=own||s.transfer?.to===actor,done=publisher.complete(s),completed=publisher.completedRequirements(s);
     await pick([{label:'Select BR',action:'back'}],s.title,{workflow:{

@@ -480,3 +480,50 @@ test('Jira preview edits are durable, owner-only and force fresh approval of exa
  x=await a.save(x.pageId,x.revision,'discovery',{answers:{...answers,scope:'New scope'}});
  assert.equal(x.state.jiraPreviewEdits,undefined);
 });
+
+async function preparedDecisionDraft(a,open=true){
+ const decision=require('../src/ba-discovery-decision-resolution'),jira=require('../src/ba-independent-jira-preview');
+ let x=await a.create();
+ x=await a.attach(x.pageId,x.revision,'requirements.pdf',bytes);
+ const evidence={...answers,questions:'Who approves?'};
+ x=await a.save(x.pageId,x.revision,'discovery',{answers:evidence});
+ if(open)x=await a.save(x.pageId,x.revision,'generalize-decisions',{answers:evidence,decisionDraft:{binding:decision.binding(evidence)}});
+ else x=await a.save(x.pageId,x.revision,'discovery',{answers});
+ x=await a.save(x.pageId,x.revision,'review',{text:'Verified saved requirements.'});
+ x=await a.save(x.pageId,x.revision,'complete-ai-review');
+ x=await a.save(x.pageId,x.revision,'generate',{requirements:[requirement]});
+ const plan=jira.prepare(x.state);
+ x=await a.save(x.pageId,x.revision,'prepare-jira',{binding:plan.binding});
+ const fields=plan.editorItems[0];
+ return a.save(x.pageId,x.revision,'save-jira-preview-edits',{binding:plan.binding,edits:[{path:fields.path,summary:'Edited title',description:fields.description,acceptanceCriteria:fields.acceptanceCriteria,definitionOfDone:fields.definitionOfDone}]});
+}
+test('recover stale decision for a prepared BR only when its exact plan proves the current evidence',async()=>{
+ const {store,pages}=fixture(),a=store('a'),b=store('b');
+ const {body}=require('../src/ba-independent-cycle-store');
+ const x=await preparedDecisionDraft(a);
+ const page=pages.get(x.pageId);
+ page.body.storage.value=body({...x.state,decisionDraft:{binding:'f'.repeat(64)}});
+ assert.equal((await a.readForView(x.pageId)).decisionRecovery,true);
+ await assert.rejects(b.recoverDecisionDraft(x.pageId,x.revision,'b'),/not writable/);
+ const recovery=await a.recoverDecisionDraft(x.pageId,x.revision,'a');
+ assert.equal(recovery.revision,x.revision+1);
+ for(const field of ['source','answers','review','requirements','jiraPreviewEdits','jiraPlan','decisionDraft']){
+  assert.deepEqual(recovery.state[field],x.state[field]);
+ }
+ assert.equal(recovery.state.jiraPlanApproval,undefined);
+ assert.equal(recovery.state.publicationJournal,undefined);
+});
+test('a changed answer or prior Jira approval prevents stale decision repair',async()=>{
+ const {store,pages}=fixture(),a=store('a');
+ const {body}=require('../src/ba-independent-cycle-store');
+ let x=await preparedDecisionDraft(a);
+ let page=pages.get(x.pageId);
+ page.body.storage.value=body({...x.state,answers:{...x.state.answers,scope:'Changed scope'}});
+ assert.equal((await a.recoverDecisionDraft(x.pageId,x.revision,'a')).decisionRecovery,true);
+ assert.equal(page.version.number,x.revision);
+ page.body.storage.value=body(x.state);
+ x=await a.save(x.pageId,x.revision,'approve-jira-plan',{binding:x.state.jiraPlan.binding,warningsAccepted:true});
+ page.body.storage.value=body({...x.state,decisionDraft:{binding:'f'.repeat(64)}});
+ assert.equal((await a.recoverDecisionDraft(x.pageId,x.revision,'a')).decisionRecovery,true);
+ assert.equal(page.version.number,x.revision);
+});
