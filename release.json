@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2301,
+  "total_commit_count": 2304,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -39751,6 +39751,55 @@
           "Resolve BA draft conflicts before Jira approval and contain workspace layout"
         ]
       }
+    },
+    {
+      "source_sha": "b2cd81ca0d516635512d07f0d720db96d43a424b",
+      "tags": [
+        "v0.1.79-package-build.28"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.28",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-d1c0f275d2d50f940e14"
+        }
+      ],
+      "commit_count": 3,
+      "commits": [
+        {
+          "sha": "d72106486bf9e85f32dc46d1d732caa9f8a7144a",
+          "date": "2026-12-18T15:07:58+08:00",
+          "subject": "Use one publish action for saved Jira drafts"
+        },
+        {
+          "sha": "6ff3d3035ebbc6e076cb130c2817a4870b256a43",
+          "date": "2026-12-18T15:20:32+08:00",
+          "subject": "Recover unchanged legacy decision base during Jira publication"
+        },
+        {
+          "sha": "b2cd81ca0d516635512d07f0d720db96d43a424b",
+          "date": "2026-12-18T15:30:45+08:00",
+          "subject": "Reconcile unchanged Jira previews before publication"
+        }
+      ],
+      "changes": [
+        "Use one publish action for saved Jira drafts",
+        "Recover unchanged legacy decision base during Jira publication",
+        "Reconcile unchanged Jira previews before publication"
+      ],
+      "changes_by_category": {
+        "Updates": [
+          "Use one publish action for saved Jira drafts",
+          "Reconcile unchanged Jira previews before publication"
+        ],
+        "Fixes": [
+          "Recover unchanged legacy decision base during Jira publication"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -39803,6 +39852,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.79-package-build.28",
+      "target": "b2cd81ca0d516635512d07f0d720db96d43a424b"
     }
   ],
   "unresolved_releases": [],
