@@ -41,20 +41,28 @@ function create({root,scope,actor,store,verify}){
  // Prefer a verified, newer SQLite draft over a stale shared draft with the
  // same immutable identity. Never override newer/equal unanchored shared
  // data, changed lifecycle fields, or prior publication evidence.
- function recoverableBase(remote,pending){
-  if((!remote.decisionRecovery&&!remote.identityRecovery)||!pending||pending.clean||
-     remote.state.jiraPlanApproval||remote.state.publicationIntent||
-     remote.revision<pending.base.revision)return false;
+ function recoveryBlocker(remote,pending){
+  if(!remote.decisionRecovery&&!remote.identityRecovery)return 'not-needed';
+  if(!pending||pending.clean)return 'no-pending-local-draft';
+  if(remote.state.jiraPlanApproval||remote.state.publicationIntent||remote.state.publicationJournal)return 'publication-evidence-exists';
+  if(remote.revision<pending.base.revision)return 'shared-revision-is-older';
   const {decisionRecovery,identityRecovery,...envelope}=remote;
-  if(!compatibleIdentity(envelope,pending))return false;
-  const hash=digest(remote.state);
-  if(!covered(remote,hash,pending.base)&&!covered(remote,hash,pending.flight)&&latestChoice(envelope,pending)!=='local')return false;
+  if(!compatibleIdentity(envelope,pending))return 'owner-source-or-lifecycle-changed';
   try{
    if(identityRecovery)assertRequirementRecovery(remote.state,pending.state,actor);
    else assertDraftSyncCompatible(remote.state,pending.state,actor);
-   return true;
-  }catch{return false;}
+  }catch(error){return error.historyReason||'local-draft-not-compatible';}
+  const hash=digest(remote.state);
+  // A shared audit update can make a damaged record look newer. If the
+  // immutable ledger, ordered IDs and every other authored field match, the
+  // validated SQLite rows are the exact content proved by the shared hashes.
+  const withoutRequirementContent=state=>publicationDraftContent({...state,requirements:state.requirements.map(({id})=>({id}))});
+  if(identityRecovery&&!decisionRecovery&&withoutRequirementContent(remote.state)===withoutRequirementContent(pending.state))return '';
+  if(!covered(remote,hash,pending.base)&&!covered(remote,hash,pending.flight)&&latestChoice(envelope,pending)!=='local')
+   return 'local-draft-not-newer-or-anchored';
+  return '';
  }
+ const recoverableBase=(remote,pending)=>!recoveryBlocker(remote,pending);
  function latestChoice(remote,pending){
   if(!compatibleIdentity(remote,pending))return null;
   const localTime=Date.parse(pending.state.updatedAt),sharedTime=Date.parse(remote.state.updatedAt);
@@ -205,13 +213,13 @@ function create({root,scope,actor,store,verify}){
    if(!['ATGV_STALE_DECISION_DRAFT','ATGV_REQUIREMENT_IDENTITY_MISMATCH'].includes(error?.code))throw error;
    return store.readForDraftRecovery(row.pageId);
   });
-  const pending=get(row),shown=publicationDraftContent(row.state),recoverable=recoverableBase(remote,pending);
+  const pending=get(row),shown=publicationDraftContent(row.state),blocker=recoveryBlocker(remote,pending),recoverable=!blocker;
   const identicalDraft=state=>publicationDraftContent(state)===shown;
   if(remote.state.ownerId!==actor||remote.state.transfer||remote.state.archivedAt||
      remote.state.id!==row.state.id||
      remote.state.projectId!==row.state.projectId||remote.state.source?.checksum!==row.state.source?.checksum||
      remote.state.jiraPlan?.binding!==binding&&remote.state.publicationJournal)throw approvalChanged('shared-lifecycle-or-identity');
-  if(remote.identityRecovery&&!recoverable)throw Object.assign(Error('Requirement history cannot be verified against the saved draft. Your work was kept; no Jira items were sent.'),{publicationReason:'requirement-history-mismatch'});
+  if(remote.identityRecovery&&!recoverable)throw Object.assign(Error('Requirement history cannot be verified against the saved draft. Your work was kept; no Jira items were sent.'),{publicationReason:'requirement-history-mismatch',publicationRecoveryReason:blocker});
   if(remote.decisionRecovery&&!recoverable)throw approvalChanged('stale-shared-decision');
   if(!remote.decisionRecovery&&!remote.identityRecovery&&identicalDraft(remote.state)&&(!pending||identicalDraft(pending.state))){
    if(pending)markAccepted(remote,pending);

@@ -113,7 +113,7 @@ function validate(s,projectId,id,{allowStaleDecision=false,allowIdentityMismatch
   const ledger=s.requirementIdentities;
   if(!Array.isArray(ledger)||ledger.length>2000||new Set(ledger.map(x=>x?.id)).size!==ledger.length||ledger.some(x=>!x||!SHA.test(x.hash)||!Number.isSafeInteger(requirementNumber(s,x.id))))throw Error('Invalid requirement identity history.');
   const index=new Map(ledger.map(x=>[x.id,x.hash]));
-  if(s.requirements.some(r=>index.get(r.id)!==requirementHash(r))&&!allowIdentityMismatch&&!recovery){const error=Error('Current requirement identity does not match the history.');error.code='ATGV_REQUIREMENT_IDENTITY_MISMATCH';throw error;}
+  if(!allowIdentityMismatch&&!recovery&&s.requirements.some(r=>!matchesRequirementHash(r,index.get(r.id)))){const error=Error('Current requirement identity does not match the history.');error.code='ATGV_REQUIREMENT_IDENTITY_MISMATCH';throw error;}
  }
  // Completed publication evidence is historical. Keep the original publisher's
  // immutable binding even when the current document owner changes.
@@ -198,11 +198,11 @@ function assertRequirementRecovery(current,next,actor){
  assertDraftSyncCompatible(current,next,actor);
  if(current.jiraPlanApproval||current.publicationIntent||current.publicationJournal||
     !Array.isArray(current.requirementIdentities)||!Array.isArray(next.requirementIdentities))
-  throw Error('Requirement history recovery cannot replace shared publication evidence.');
+  throw Object.assign(Error('Requirement history recovery cannot replace shared publication evidence.'),{historyReason:'protected-or-missing-ledger'});
  const saved=new Map(next.requirementIdentities.map(item=>[item.id,item.hash]));
  if(current.requirementIdentities.some(item=>saved.get(item.id)!==item.hash)||
     current.requirements.some(item=>!saved.has(item.id)))
-  throw Error('Requirement history cannot be reconciled without changing existing IDs.');
+  throw Object.assign(Error('Requirement history cannot be reconciled without changing existing IDs.'),{historyReason:'existing-id-binding-differs'});
 }
 function event(s,actor,action,extra={}){
  s.updatedAt=now();
@@ -217,6 +217,16 @@ function requirementNumber(s,id){
  const n=Number(id.slice(prefix.length));return n>0&&String(n).padStart(3,'0')===id.slice(prefix.length)?n:NaN;
 }
 function requirementHash(row){const {id,...content}=row;return digest(JSON.stringify(content));}
+function matchesRequirementHash(row,expected){
+ if(!expected)return false;
+ if(requirementHash(row)===expected)return true;
+ // Older history hashes used the proposal's field order. Only accept a
+ // reordered object when every value and array order is exactly unchanged.
+ // Never normalize away edits, extra fields, or replace a stored hash.
+ const {id,...content}=row;
+ const [ordered]=validateProposal([content]);
+ return isDeepStrictEqual(content,ordered)&&requirementHash(ordered)===expected;
+}
 function identityLedger(s){
  return s.requirementIdentities||(s.requirementIdentities=s.requirements.map(r=>({id:r.id,hash:requirementHash(r)})));
 }
@@ -620,7 +630,10 @@ class CycleStore{
   else assertDraftSyncCompatible(current.state,draft,actor);
   require('./ba-independent-reconciliation').assertCreateAllowed(draft);
   if(grill.pending(draft))throw Error('Finish the BA questions before publishing.');
-  const next=change(draft,actor,'approve-jira-plan',{binding,warningsAccepted:true});
+  const approvalDraft=current.identityRecovery?{...draft,history:[...current.state.history,
+   ...draft.history.filter(event=>!current.state.history.some(previous=>isDeepStrictEqual(previous,event)))]
+   .sort((left,right)=>String(left?.at||'').localeCompare(String(right?.at||''))).slice(-100)}:draft;
+  const next=change(approvalDraft,actor,'approve-jira-plan',{binding,warningsAccepted:true});
   validate(next,this.projectId,current.state.id);
   const bodyHtml=updatedBody(current,next);
   if(await this.actor()!==actor)throw Error('Verified account changed before Jira approval.');

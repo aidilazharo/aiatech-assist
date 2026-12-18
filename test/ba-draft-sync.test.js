@@ -450,3 +450,54 @@ test('Jira publish cannot replace a conflicting permanent requirement ID from sh
  assert.equal(f.count(),0);
  assert.ok(a.get(shown));
 }));
+test('reordered shared requirement fields with the same content keep their original ID binding',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a);
+ const remote=structuredClone(shown.state);
+ remote.requirements[0]=Object.fromEntries(Object.entries(remote.requirements[0]).reverse());
+ f.forceState(remote);
+ const verified=await f.store.read('1');
+ assert.deepEqual(verified.state.requirementIdentities,shown.state.requirementIdentities);
+ assert.deepEqual(verified.state.requirements,shown.state.requirements);
+ remote.requirements[0].extra='Not part of the original proposal';
+ f.forceState(remote);
+ await assert.rejects(f.store.read('1'),{code:'ATGV_REQUIREMENT_IDENTITY_MISMATCH'});
+}));
+test('unrecoverable shared identity reports why without exposing draft contents',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a);
+ const remote=structuredClone(shown.state);
+ remote.requirementIdentities[0].hash='e'.repeat(64);
+ f.forceState(remote);
+ await assert.rejects(a.approveForPublication(shown,shown.state.jiraPlan.binding),
+  {publicationReason:'requirement-history-mismatch',publicationRecoveryReason:'existing-id-binding-differs'});
+ await assert.rejects(f.client(actor,[...scope,'another-device']).approveForPublication(shown,shown.state.jiraPlan.binding),
+  {publicationReason:'requirement-history-mismatch',publicationRecoveryReason:'no-pending-local-draft'});
+ assert.equal(f.count(),0);
+}));
+test('a newer shared audit does not block recovery of the exact ledger-proven requirement content',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a),binding=shown.state.jiraPlan.binding;
+ const remote=structuredClone(shown.state);
+ remote.updatedAt='2099-01-01T00:00:00.000Z';
+ remote.requirements[0].objective='Damaged shared objective';
+ const sharedAudit={at:remote.updatedAt,actor,action:'shared-audit'};
+ remote.history.push(sharedAudit);
+ f.forceState(remote);
+ const verified=await f.store.readForDraftRecovery('1');
+ assert.equal(a.canRecover(verified),true);
+ const saved=await a.approveForPublication(a.view(verified),binding);
+ assert.deepEqual(saved.state.requirements,shown.state.requirements);
+ assert.deepEqual(saved.state.requirementIdentities,shown.state.requirementIdentities);
+ assert.ok(saved.state.history.some(event=>event.action===sharedAudit.action));
+ assert.equal(f.count(),1);
+}));
+test('a newer damaged shared draft with different authored edits is not overwritten',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a);
+ const remote=structuredClone(shown.state);
+ remote.updatedAt='2099-01-01T00:00:00.000Z';
+ remote.requirements[0].objective='Damaged shared objective';
+ remote.review.text='Newer shared review edited separately';
+ f.forceState(remote);
+ await assert.rejects(a.approveForPublication(shown,shown.state.jiraPlan.binding),
+  {publicationReason:'requirement-history-mismatch',publicationRecoveryReason:'local-draft-not-newer-or-anchored'});
+ assert.equal(f.count(),0);
+ assert.ok(a.get(shown));
+}));
