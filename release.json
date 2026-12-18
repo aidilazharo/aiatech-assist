@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2282,
+  "total_commit_count": 2290,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -39419,6 +39419,90 @@
           "Rename the BA workspace and render Grill entity text correctly"
         ]
       }
+    },
+    {
+      "source_sha": "7ddd1924a22ebc65060bcea5e00c52c142a6367f",
+      "tags": [
+        "v0.1.79-package-build.20"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.20",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-04790c40131b2c8f64a9"
+        }
+      ],
+      "commit_count": 8,
+      "commits": [
+        {
+          "sha": "79c6aef0bab1b1c906c2cec0246f0ea0a606fdf4",
+          "date": "2026-12-18T10:46:28+08:00",
+          "subject": "Make manual Confluence sync optional for Jira publication"
+        },
+        {
+          "sha": "32da825b08d5f565623649938270ba88ab0313f5",
+          "date": "2026-12-18T10:51:13+08:00",
+          "subject": "Restore ATGV controls while Confluence sync runs"
+        },
+        {
+          "sha": "2dd13e52759d78ce45bb65a9da23d684994b3f55",
+          "date": "2026-12-18T11:05:44+08:00",
+          "subject": "Recover provably unchanged prepared BA decision drafts"
+        },
+        {
+          "sha": "7a9218ca7bba1fa7cae81246f76cd59c8361c87a",
+          "date": "2026-12-18T03:05:52Z",
+          "subject": "Merge 2dd13e52759d78ce45bb65a9da23d684994b3f55 into 25cc978db1b356d9ced63699314fb1ec83f338b5"
+        },
+        {
+          "sha": "fa19e52c19524e318ca2d08604450fc5ad028840",
+          "date": "2026-12-04T11:18:14+08:00",
+          "subject": "Open Developer source folders through a collapsible Source Code menu"
+        },
+        {
+          "sha": "3372e1b7bc650219bba819ea1f915238ea01b79e",
+          "date": "2026-12-04T12:30:35+08:00",
+          "subject": "Continue Initial Development after recoverable source analysis failures"
+        },
+        {
+          "sha": "d67ba7f23e70ae06c71d7608b29e9adf6c763015",
+          "date": "2026-12-04T12:31:01+08:00",
+          "subject": "Bound deferred scan retries and prioritize failed source context"
+        },
+        {
+          "sha": "7ddd1924a22ebc65060bcea5e00c52c142a6367f",
+          "date": "2026-12-18T11:11:23+08:00",
+          "subject": "Integrate remaining ATGV Developer changes directly into main"
+        }
+      ],
+      "changes": [
+        "Make manual Confluence sync optional for Jira publication",
+        "Restore ATGV controls while Confluence sync runs",
+        "Recover provably unchanged prepared BA decision drafts",
+        "Merge 2dd13e52759d78ce45bb65a9da23d684994b3f55 into 25cc978db1b356d9ced63699314fb1ec83f338b5",
+        "Open Developer source folders through a collapsible Source Code menu",
+        "Continue Initial Development after recoverable source analysis failures",
+        "Bound deferred scan retries and prioritize failed source context",
+        "Integrate remaining ATGV Developer changes directly into main"
+      ],
+      "changes_by_category": {
+        "Updates": [
+          "Make manual Confluence sync optional for Jira publication",
+          "Restore ATGV controls while Confluence sync runs",
+          "Merge 2dd13e52759d78ce45bb65a9da23d684994b3f55 into 25cc978db1b356d9ced63699314fb1ec83f338b5",
+          "Open Developer source folders through a collapsible Source Code menu",
+          "Continue Initial Development after recoverable source analysis failures",
+          "Bound deferred scan retries and prioritize failed source context",
+          "Integrate remaining ATGV Developer changes directly into main"
+        ],
+        "Fixes": [
+          "Recover provably unchanged prepared BA decision drafts"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -39471,6 +39555,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.79-package-build.20",
+      "target": "7ddd1924a22ebc65060bcea5e00c52c142a6367f"
     }
   ],
   "unresolved_releases": [],

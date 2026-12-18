@@ -5,11 +5,29 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2282**. Release groups: **901**.
+Tracked source commits: **2290**. Release groups: **902**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.79-package-build.20
+
+Status: **draft** · 8 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/7ddd1924a22ebc65060bcea5e00c52c142a6367f)
+
+### Updates
+
+- Make manual Confluence sync optional for Jira publication
+- Restore ATGV controls while Confluence sync runs
+- Merge 2dd13e52759d78ce45bb65a9da23d684994b3f55 into 25cc978db1b356d9ced63699314fb1ec83f338b5
+- Open Developer source folders through a collapsible Source Code menu
+- Continue Initial Development after recoverable source analysis failures
+- Bound deferred scan retries and prioritize failed source context
+- Integrate remaining ATGV Developer changes directly into main
+
+### Fixes
+
+- Recover provably unchanged prepared BA decision drafts
 
 ## v0.1.79-package-build.19
 
