@@ -9,7 +9,9 @@ test('workspace evidence preserves selected sources, pending decisions, readines
  const d={sourceType:'jira',stage:'complete',revision:7,reviewVersion:1,items:[{id:'APP-11',summary:'Selected',status:'ready',text:'Selected text'},{id:'APP-13',summary:'Unchecked',status:'ready',text:'UNCHECKED_PRIVATE_MARKER'}],selectedIds:['APP-11'],questions:q,answers:['Not yet decided'],checks,reviewEvidence,draft:'Reviewed requirement',publication:{epic:{key:'EPIC-100'},complete:true,journal:{files:{snapshot:{name:'review.md',status:'attached',attachmentId:'1'}}}}};
  const e=workspaceEvidence(d);
  assert.equal(e.sources.filter(s=>s.selected).length,1);
- assert.equal(e.decisions[0].status,'Pending');
+ assert.deepEqual(e.decisions,[]);
+ assert.deepEqual(e.jiraBAQuestions.map(q=>q.question),['Who approves?']);
+ assert.equal(reviewEvidence.decisions[0].status,'Pending');
  assert.equal(e.readiness.recommendFinish,false);
  assert.equal(e.draft,'Reviewed requirement');
  assert.equal(e.publication.key,'EPIC-100');

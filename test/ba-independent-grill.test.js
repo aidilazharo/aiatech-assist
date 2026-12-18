@@ -150,3 +150,21 @@ test('editing an Epic description preserves its mandatory unanswered BA register
  assert.match(plan.items[0].description,/^Reviewed description/);
  assert.match(plan.items[0].description,/\[business-analyst\] Who can approve/);
 });
+
+test('the current BA round picks the top five material questions even if AI returns them out of order',async()=>{
+ const candidate=(question,severity,roleId='business-analyst')=>({key:'scope',question,severity,roleId});
+ const minor=candidate('What wording is preferred?','Minor');
+ const api=candidate('Which API endpoint should we use?','Critical');
+ const important=[0,1,2,3].map(i=>candidate('Who handles business exception '+i+'?','Important'));
+ const critical=['Who may authorize the request?','Which customer segment is included?','When is a request considered accepted?'].map(q=>candidate(q,'Critical'));
+ const model=[minor,...important,api,...critical];
+ const round=await g.generateRound({ai:async()=>({questions:model}),doc:'Request approval workflow',answers:{}});
+ assert.deepEqual(round.questions.map(q=>q.question),[...critical,...important.slice(0,2)].map(q=>q.question));
+ assert.deepEqual(round.deferred.map(q=>q.question),[minor,...important.slice(2),api].map(q=>q.question));
+ assert.equal(round.deferred.at(-1).roleId,'software-developer');
+ let s=change(blank('demo',actor),actor,'upload',{source:{checksum,name:'sample.pdf',attachment:'source-'+checksum+'.pdf'}});
+ s=change(s,actor,'grill-questions',{sourceChecksum:checksum,questions:model});
+ assert.equal(s.grill.questions.length,5);
+ assert.deepEqual(s.grill.questions.map(q=>q.severity),['Critical','Critical','Critical','Important','Important']);
+ assert.deepEqual(g.batchIndices([minor,api,critical[0]]),[2]);
+});

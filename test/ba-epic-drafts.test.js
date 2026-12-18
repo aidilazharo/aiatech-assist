@@ -113,3 +113,16 @@ test('legacy saved Grill uses at most five questions and resumes within its curr
   assert.deepEqual(sizes,[5,5,5,2]);assert.equal(record.answers[9],'Ten');
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
+
+test('guided Grill summary shows no more than five answered BA decisions without removing evidence',()=>{
+ const {workspaceEvidence}=require('../src/ba-epic-drafts');
+ const technical={question:'What is the deployment schedule?',severity:'Critical',answer:'Weekly'};
+ const answered=Array.from({length:7},(_,i)=>({question:'Which business rule '+i+' applies?',severity:i<2?'Important':'Critical',answer:'Approved rule '+i}));
+ const unanswered={question:'Who owns the exception?',severity:'Critical',answer:'TBD',status:'Pending'};
+ const decisions=[technical,...answered,unanswered];
+ const evidence=workspaceEvidence({stage:'draft',reviewEvidence:{decisions}});
+ assert.equal(evidence.answeredDecisionCount,7);
+ assert.deepEqual(evidence.decisions.map(q=>q.question),answered.slice(2).map(q=>q.question));
+ assert.deepEqual(evidence.jiraBAQuestions.map(q=>q.question),[unanswered.question]);
+ assert.equal(decisions.length,9);
+});

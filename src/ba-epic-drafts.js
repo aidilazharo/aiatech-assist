@@ -3,7 +3,7 @@
 // Only explicitly approved attachment publication writes Jira; no child issue mutation.
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
 const core=require('./ba-new-requirement'),rubric=require('./ba-grilling-rubric'),governed=require('./ba-grilling-decisions'),structure=require('./ba-grilling-structure'),importer=require('./discovery-import');
-const grillImpact=require('./ba-grill-impact'),{questionRole,batchIndices,unansweredBatch,requireBatchAnswers,GRILL_BATCH_SIZE,answersFor,isUnanswered}=require('./ba-independent-grill');
+const grillImpact=require('./ba-grill-impact'),{questionRole,batchIndices,unansweredBatch,requireBatchAnswers,GRILL_BATCH_SIZE,answersFor,isUnanswered,rankQuestions,severityFor}=require('./ba-independent-grill');
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const MAX=12*1024*1024;
 const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -107,21 +107,22 @@ function workspaceEvidence(d){
  if(d.reviewVersion&&questions.length===answers.length&&questions.every(q=>typeof q.id==='string'&&Array.isArray(q.checks))){
   decisions=governed.decisions(questions,answers,d.verification||[],d.confirmed||[]);
   if(d.checks)readiness=governed.summary(decisions,d.checks).readiness;
- }else decisions=questions.map((q,i)=>({question:q.question,reference:q.reference,answer:answers[i]||'',status:'Unverified'}));
+ }else decisions=questions.map((q,i)=>({...q,answer:answers[i]||'',status:'Unverified'}));
  const review=d.reviewEvidence;
  if(review&&['draft','review','complete'].includes(d.stage)){decisions=review.decisions;readiness=review.readiness;}
  const pub=d.publication;
  const jiraBAQuestions=review&&['draft','review','complete'].includes(d.stage)?governed.handoff(review.decisions.filter(x=>isUnanswered(x.answer))).filter(q=>q.roleId==='business-analyst'):[];
- return {jiraBAQuestions,stage:d.stage,revision:d.revision,sources,decisions,readiness,depth:d.depth||null,assessmentRevisions:(d.assessmentHistory||[]).length,sourceRevisions:(d.revisionHistory||[]).length,draft:typeof d.draft==='string'&&['review','complete'].includes(d.stage)?d.draft:'',publication:pub?{key:pub.epic?.key,complete:pub.complete===true,files:Object.values(pub.journal?.files||{}).map(f=>({name:f.name,status:f.status,attachmentId:f.attachmentId||''}))}:null};
+ const answeredBA=rankQuestions(decisions.filter(q=>questionRole(q)==='business-analyst'&&!isUnanswered(q.answer)));
+ return {jiraBAQuestions,stage:d.stage,revision:d.revision,sources,decisions:answeredBA.slice(0,GRILL_BATCH_SIZE),answeredDecisionCount:answeredBA.length,readiness,depth:d.depth||null,assessmentRevisions:(d.assessmentHistory||[]).length,sourceRevisions:(d.revisionHistory||[]).length,draft:typeof d.draft==='string'&&['review','complete'].includes(d.stage)?d.draft:'',publication:pub?{key:pub.epic?.key,complete:pub.complete===true,files:Object.values(pub.journal?.files||{}).map(f=>({name:f.name,status:f.status,attachmentId:f.attachmentId||''}))}:null};
 }
 function parseQuestions(raw,selected){
  const ids=new Set(selected.map(s=>s.id));
  const parsed=JSON.parse(String(raw||'').trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,''));
  if(!Array.isArray(parsed.questions)||parsed.questions.length>25)throw Error('Invalid Grill questions.');
- return parsed.questions.map(q=>{
+ return rankQuestions(parsed.questions.map(q=>{
   if(!ids.has(q?.sourceId)||typeof q.question!=='string'||!q.question.trim()||q.question.length>2000)throw Error('Invalid Grill question source.');
-  return {sourceId:q.sourceId,reference:q.sourceId,question:q.question.trim()};
- });
+  return {sourceId:q.sourceId,reference:q.sourceId,question:q.question.trim(),...severityFor(q),roleId:questionRole(q)};
+ }));
 }
 async function run({record,store,ui,jira,ai,selectFiles,check=()=>{}}){
  let d=record;const sourceType=d.sourceType||'jira';
@@ -188,7 +189,7 @@ async function run({record,store,ui,jira,ai,selectFiles,check=()=>{}}){
    }
   }
   let questions,last;
-  for(let i=0;i<3;i++){const raw=await work('Generating Grill questions',1,signal=>ai(d.reviewVersion?governed.questionPrompt(selected,assessments,d.depth)+(i?'\nCorrect previous invalid response.':''):req.prompt+'\nUse the individual complexity assessments to deepen review of material integrations, handoffs, exceptions and failure paths: '+JSON.stringify(assessments)+'\nReturn JSON only: {"questions":[{"sourceId":"selected ID","question":"question"}]}. At most 25 questions.'+(i?'\nCorrect previous invalid JSON or source references.':''),40000,{signal,modelOffset:i}));try{questions=d.reviewVersion?governed.questions(raw,selected):parseQuestions(raw,selected);break;}catch(e){last=e;}}
+  for(let i=0;i<3;i++){const raw=await work('Generating Grill questions',1,signal=>ai(d.reviewVersion?governed.questionPrompt(selected,assessments,d.depth)+(i?'\nCorrect previous invalid response.':''):req.prompt+'\nUse the individual complexity assessments to deepen review of material integrations, handoffs, exceptions and failure paths: '+JSON.stringify(assessments)+'\nReturn JSON only: {"questions":[{"sourceId":"selected ID","question":"question","roleId":"business-analyst","severity":"Critical"}]}. Use the responsible role. Rank Critical (core business decisions), Important (material gaps), then Minor (wording). At most 25 questions.'+(i?'\nCorrect previous invalid JSON or source references.':''),40000,{signal,modelOffset:i}));try{questions=d.reviewVersion?governed.questions(raw,selected):parseQuestions(raw,selected);break;}catch(e){last=e;}}
   if(!questions)throw last||Error('Invalid Grill questions.');
   await save({stage:'answers',questions,answers:questions.map(()=> '')});
  }
@@ -274,14 +275,15 @@ async function run({record,store,ui,jira,ai,selectFiles,check=()=>{}}){
  if(d.stage==='answers'){
   // Older saved requirements may contain an unpaged question set.
   do {
-   const start=d.grillCursor||0,questions=d.questions.slice(start,start+GRILL_BATCH_SIZE),end=start+questions.length;
-   const last=end===d.questions.length;
-   const answer=await ask({kind:'questions',title:'Grill UI',message:'Answer the questions using the selected sources.',questions,answers:d.answers.slice(start,end),confirm:last?'Complete Grill & Continue':'Continue Grilling'});
+   const indices=batchIndices(d.questions,d.grillCursor||0),questions=indices.map(i=>d.questions[i]);
+   if(!questions.length){await save({stage:'draft',grillCursor:d.questions.length});break;}
+   const end=indices.at(-1)+1,last=!batchIndices(d.questions,end).length;
+   const answer=await ask({kind:'questions',title:'Grill UI',message:'Answer the questions using the selected sources.',questions,answers:indices.map(i=>d.answers[i]),confirm:last?'Complete Grill & Continue':'Continue Grilling'});
    const partial=pause(answer),values=partial?answer?.answers:answer;
    if(values===undefined&&partial)return d;
    const clean=answersFor(questions,values);
    if(!partial&&clean.some(isUnanswered))throw Error('Answer all questions in this batch before continuing.');
-   const answers=[...d.answers.slice(0,start),...clean,...d.answers.slice(end)];
+   const answers=[...d.answers];indices.forEach((i,j)=>{answers[i]=clean[j];});
    await save(partial?{answers}:{answers,grillCursor:end,...(last?{stage:'draft'}:{})});
    if(partial)return d;
   }while(d.stage==='answers');

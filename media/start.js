@@ -13007,14 +13007,14 @@ function atgvIndependentBRRender(message){
   if(jiraBAQuestions.length)atgvRenderBAJiraHandoff(bodies.publication,jiraBAQuestions,evidence.publication?.complete===true,evidence.publication?.key);
   if(!['questions','governed-questions'].includes(step.kind)){
    if(evidence.depth)el('p','Review depth: '+evidence.depth.level+' · '+evidence.depth.reason,bodies.grill);
-   const handoff=new Set(jiraBAQuestions.map(q=>atgvGrillQuestionKey(q)));
-   const decisions=(evidence.decisions||[]).filter(d=>!atgvGrillUnanswered(d.answer)||!handoff.has(atgvGrillQuestionKey(d)));
+   const decisions=(evidence.decisions||[]).slice(0,5);
    for(const d of decisions){
     const row=el('div',undefined,bodies.grill,'atgv-independent-question');
     el('strong',[d.severity,d.status,d.reference].filter(Boolean).join(' · '),row);
     el('p',d.question,row);el('p','Answer: '+(d.answer||'Unanswered'),row);
     for(const [label,value] of [['Why',d.why],['Impact',d.impact],['Recommendation (not confirmed)',d.recommendation],['Trade-off',d.tradeoff],['Follow-up',d.followUp]])if(value)el('p',label+': '+value,row);
    }
+   if(evidence.answeredDecisionCount>decisions.length)el('p','Showing the five highest-priority answered BA questions. All answers are retained as evidence.',bodies.grill,'muted');
    if(jiraBAQuestions.length)el('p','Unanswered BA questions are listed under Jira Publication.',bodies.grill,'muted');
    if(!decisions.length&&!jiraBAQuestions.length)el('p','No questions recorded yet.',bodies.grill,'muted');
   }
@@ -13056,7 +13056,7 @@ function atgvIndependentBRRender(message){
    atgvIndependentBRPause=()=>sendAnswer({action:'pause',selectedIds:selected()});
   }else if(step.kind==='governed-questions'){
    const fields=new Map(),rows=[],counter=el('p','',body,'muted');counter.setAttribute('aria-live','polite');
-   const indices=step.batchIndices||[];const assessed=new Map((step.finishPreview?.impacts||[]).map(i=>[i.id,i]));
+   const indices=(step.batchIndices||[]).slice(0,5);const assessed=new Map((step.finishPreview?.impacts||[]).map(i=>[i.id,i]));
    if(step.impactError){const note=el('p',step.impactError,body,'muted');note.setAttribute('role','alert');}
    const prior=new Map((step.verification||[]).map(v=>[v.id,v]));
    for(const i of indices){
@@ -13186,13 +13186,13 @@ function atgvIndependentBRRender(message){
     if(w.grillError){const note=el('p',w.grillError,panel,'muted');note.setAttribute('role','alert');}
     action('grill-generate',panel,true,w.grillError?'Retry Grill Questions':undefined);
    }else{
-    el('p',done?'Saved clarification evidence.':total?'Answer business questions only. Finish Grilling to review the impact of unresolved questions and hand them off to Jira.':'AI identified no material clarification questions. Confirm to continue.',panel,'muted');
+    el('p',done?'Saved clarification evidence.':total?'Answer up to five highest-priority BA questions in this round. Finish Grilling to review the impact of unresolved questions and hand them off to Jira.':'AI identified no material clarification questions. Confirm to continue.',panel,'muted');
     const fields=[],impacts=[];const finishPreview=w.grillFinishPreview,assessed=new Map((finishPreview?.impacts||[]).map(i=>[atgvGrillQuestionKey(i),i]));
     if(w.grillError){const note=el('p',w.grillError,panel,'muted');note.setAttribute('role','alert');}
     const categories=new Map((w.questions||[]).map(q=>[q.key,q.label]));
     const count=el('p',done?answered+' answered in the final round':answered+' of '+total+' questions answered',panel,'muted');count.setAttribute('aria-live','polite');
-    for(const [index,q] of record.questions.entries()){
-     if(done&&atgvGrillUnanswered(record.answers[index])&&handedOff.has(atgvGrillQuestionKey(q)))continue;
+    const shown=[...record.questions.entries()].filter(([i,q])=>!done||!atgvGrillUnanswered(record.answers[i])||!handedOff.has(atgvGrillQuestionKey(q))).slice(0,5);
+    for(const [index,q] of shown){
      const row=el('div',undefined,panel,'atgv-independent-question');
      if(!done&&w.writable)impacts.push({notice:atgvGrillImpactNotice(row,assessed.get(atgvGrillQuestionKey(q))),key:atgvGrillQuestionKey(q)});
      if(categories.has(q.key))el('p',categories.get(q.key),row,'muted');
