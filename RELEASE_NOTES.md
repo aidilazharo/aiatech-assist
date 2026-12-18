@@ -5,11 +5,20 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2273**. Release groups: **898**.
+Tracked source commits: **2275**. Release groups: **899**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.79-package-build.17
+
+Status: **draft** · 2 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/85bca1d90b72d8be7fbe7202b425c5fe69702309)
+
+### Fixes
+
+- fix(ba): enforce BA-only grilling batches and combine unanswered impacts
+- fix(ba): limit every grilling round and use neutral continue buttons
 
 ## v0.1.79-package-build.16
 

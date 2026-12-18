@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2273,
+  "total_commit_count": 2275,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -39276,6 +39276,46 @@
       "commits": [],
       "changes": [],
       "changes_by_category": {}
+    },
+    {
+      "source_sha": "85bca1d90b72d8be7fbe7202b425c5fe69702309",
+      "tags": [
+        "v0.1.79-package-build.17"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.17",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-02aec4f22082283e4255"
+        }
+      ],
+      "commit_count": 2,
+      "commits": [
+        {
+          "sha": "5cfe12e195854f0fd903828cf4da82328268f8dd",
+          "date": "2026-12-18T09:24:20+08:00",
+          "subject": "fix(ba): enforce BA-only grilling batches and combine unanswered impacts"
+        },
+        {
+          "sha": "85bca1d90b72d8be7fbe7202b425c5fe69702309",
+          "date": "2026-12-18T09:43:47+08:00",
+          "subject": "fix(ba): limit every grilling round and use neutral continue buttons"
+        }
+      ],
+      "changes": [
+        "fix(ba): enforce BA-only grilling batches and combine unanswered impacts",
+        "fix(ba): limit every grilling round and use neutral continue buttons"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "fix(ba): enforce BA-only grilling batches and combine unanswered impacts",
+          "fix(ba): limit every grilling round and use neutral continue buttons"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -39328,6 +39368,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.79-package-build.17",
+      "target": "85bca1d90b72d8be7fbe7202b425c5fe69702309"
     }
   ],
   "unresolved_releases": [],
