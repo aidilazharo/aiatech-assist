@@ -63,3 +63,25 @@ test('source folder opens the entire real checkout without opening a text docume
  const file=path.join(root,'entry.js');await fsp.writeFile(file,'');
  await assert.rejects(source.openFolder(vscode,file),/Unsafe/);
 });
+
+test('managed source clone falls back to a noninteractive GitHub.com project credential only',()=>{
+ const host=read('src/lib/runtime/extension-runtime.js');
+ const open=host.slice(host.indexOf('async function openDeveloperSourceEditor('),host.indexOf('let developerChatGitBusy='));
+ assert.match(open,/effectiveConfig\(selected\.project\)\.get\('github.apiUrl'\)==='https:\/\/api\.github\.com'\?await getGithubToken\(selected\.project,false\):''/);
+ assert.match(open,/repo:selected\.expectedRepo,token,clone:true/);
+});
+test('Git failure hints never include provider output or credentials',()=>{
+ const {gitFailure}=require('../src/developer-my-work-git');
+ const sample='https://secret-token@github.com/owner/example';
+ for(const [stderr,re] of [
+  ['fatal: could not resolve host '+sample,/DNS/],
+  ['fatal: 403 SSO for '+sample,/organization SSO/],
+  ['fatal: remote branch release not found in '+sample,/branch is unavailable/],
+  ['fatal: destination path '+sample+' already exists and is not an empty directory',/Existing files were preserved/],
+  [sample,/Review the repository/]
+ ]){
+  const message=gitFailure('clone',{code:128,stderr}).message;
+  assert.match(message,re);assert.ok(!message.includes(sample));
+ }
+ assert.match(gitFailure('clone',{code:'ETIMEDOUT',stderr:sample}).message,/timed out/);
+});

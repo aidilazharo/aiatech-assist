@@ -32,9 +32,21 @@ async function selectProjectFolder(projectRoot,kind,preferred=[]){
  return selected;
 }
 function branchName(value){const name=String(value||'').trim();if(!/^(?:feat|fix|refactor|docs|test|chore|perf|build|ci|style)\/[a-z0-9][a-z0-9-]{1,75}$/.test(name))throw Error('Use a branch such as fix/runtime-startup or feat/customer-search.');return name;}
+function gitFailure(operation,error){
+ const action=/^[a-z][a-z-]{0,30}$/.test(String(operation))?operation:'operation';
+ const detail=String(error?.stderr||'');
+ const code=typeof error?.code==='number'?String(error.code):/^[A-Z0-9_]{1,30}$/.test(String(error?.code))?String(error.code):'error';
+ let hint='Review the repository and Git credentials.';
+ if(error?.killed||code==='ETIMEDOUT')hint='Git operation timed out. Check connectivity and retry.';
+ else if(/could not resolve host|failed to connect|connection timed out|network is unreachable|ssl certificate/i.test(detail))hint='Check network, proxy, DNS or certificate trust.';
+ else if(/repository not found|authentication failed|could not read username|permission denied|403|401|saml|sso/i.test(detail))hint='Check repository read access and organization SSO for the configured GitHub credential.';
+ else if(/remote branch .* not found|couldn.t find remote ref/i.test(detail))hint='The configured source branch is unavailable.';
+ else if(/already exists and is not an empty directory/i.test(detail))hint='The destination is not empty. Existing files were preserved.';
+ return Error('Git '+action+' failed ('+code+'). '+hint);
+}
 async function git(root,args,token=''){
  try{const {stdout}=await exec('git',['-C',root,...args],{timeout:60000,maxBuffer:4*1024*1024,windowsHide:true,env:{...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'Never',...(token?naming.patEnvironment(token):{})}});return String(stdout||'').trim();}
- catch(error){throw Error('Git '+args[0]+' failed. Review the repository and Git credentials ('+String(error.code||'error')+').');}
+ catch(error){throw gitFailure(args[0],error);}
 }
 async function verifiedRoot(root,expected){
  const local=await gitRepo.repository(root),remote=naming.githubUrl(local.remote,{origin:true});
@@ -193,4 +205,4 @@ async function syncLogs({config,token,project,content,source,request,spaceProvid
   catch(err){if(!/HTTP (409|412)/.test(String(err.message))||attempt===2)throw err;}
  }
 }
-module.exports={target,projectFolders,selectProjectFolder,branchName,verifiedRoot,managedSource,fixedSource,pull,stage,safeStaged,act,summarize,syncLogs};
+module.exports={target,gitFailure,projectFolders,selectProjectFolder,branchName,verifiedRoot,managedSource,fixedSource,pull,stage,safeStaged,act,summarize,syncLogs};

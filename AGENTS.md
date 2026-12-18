@@ -6,10 +6,10 @@ The source repository's `.memory/` folder contains **approved development guidan
 2. Do not bundle `.memory/` in the VSIX or source release ZIP; packaging verification enforces this.
 3. Maintain `.atgv/src/extension` and `.atgv/src/library` as verified Git source checkouts, and collect sanitized errors in `.atgv/src/error-logs`. Never replace user-owned work.
 4. During the trusted VS Code local-noon maintenance window, verify GitHub PAT read and actual write access by creating and deleting a temporary branch. Disable automatic repair for read-only credentials and preserve all logs.
-5. Before fixing a new error, check GitHub for evidence-backed duplicates, read source `.memory` decisions, generate a bounded patch, increment the release version, run tests, push a branch and create a PR; automatically squash-merge only after every required GitHub check succeeds and branch protections permit.
+5. Before fixing a new error, check GitHub for evidence-backed duplicates, read source `.memory` decisions, prepare a bounded patch, and run the relevant tests. Push ATGV changes directly to `main` without opening a PR. Use a non-force update against the verified current head. If required checks or branch protections block the push, report the blocker rather than bypassing it.
 6. Respect user approval, security, existing ATGV folders, and the release checks. Do not record credentials.
 7. Increment the release version by one base-100 step for each new release within 0.0.0–99.99.99, overwrite the one root `RELEASE.md`, and keep README limited to version and author metadata.
-8. After verified PR merge, use the main-branch CI release workflow to publish a VSIX and checksum. On failure, keep the PR unmerged and surface the blocker; never bypass branch protection.
+8. After verifying the `main` update, follow the existing dedicated-server release workflow for the VSIX and checksum. A source push is not a release. Report build failures and do not manually advance the version for a source-only change.
 
 9. Use the trusted role skill for all 18 SDLC roles. If an explicit artifact request belongs to another role, propose a user-clickable role switch rather than producing it under the wrong role; never switch or assign roles automatically. Informational cross-role coordination remains allowed. Keep the persistent What to do next button available, including offline.
 

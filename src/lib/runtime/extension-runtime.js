@@ -1692,7 +1692,8 @@ async function openDeveloperSourceEditor(msg){
    let selected=await developerChatRepository(projectId,target);check();
    if(!selected.local&&selected.cloneReady&&selected.expectedRepo){
     if(openingOffline)throw Error('Connect GitHub before cloning the missing '+target+' source.');
-    const token=await githubIssueAccessToken({interactive:false})||(target==='library'?await catalogToken(catalogConfig(),{interactive:false}):'');
+    const token=await githubIssueAccessToken({interactive:false})||(target==='library'?await catalogToken(catalogConfig(),{interactive:false}):'')||
+     (effectiveConfig(selected.project).get('github.apiUrl')==='https://api.github.com'?await getGithubToken(selected.project,false):'');
     check();
     await developerMyWorkGit.pull({root:selected.root,repo:selected.expectedRepo,token,clone:true,confirm:async()=>{check();return true;}});
     selected=await developerChatRepository(projectId,target);check();
