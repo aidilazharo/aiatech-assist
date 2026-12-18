@@ -177,3 +177,29 @@ test('Jira preview editor sends the validated binding and edited fields to the s
  assert.equal(selected.binding,'preview-v1');assert.deepEqual(selected.edits,edits);
  ui.dispose();
 });
+
+test('independent workspace shows workflow progress without exposing source queue diagnostics',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const start=ui.indexOf('function paintIndependentBRProgress()'),end=ui.indexOf('function independentBRProgressPanel(',start);
+ assert.ok(start>=0&&end>start);
+ const vm=require('node:vm');
+ const meter={removeAttribute(){}},label={},spinner={},footer={dataset:{}};
+ const appended=[];
+ const selectors={'.atgv-independent-overall-progress':meter,'.atgv-independent-progress-label':label,
+  '.atgv-independent-spinner':spinner,'.atgv-independent-lock-note':footer};
+ const root={querySelector:s=>selectors[s],querySelectorAll:()=>[],append:n=>appended.push(n)};
+ const context={
+  $:id=>id==='atgvIndependentBR'?root:null,atgvIndependentBRSession:{mode:'guided'},
+  atgvIndependentBRDispatch:null,atgvIndependentBRLastWorkflow:null,brProgressSection:()=> 'sources',
+  atgvIndependentBRProgress:{running:true,title:'Preparing source document',message:'Preparing BR',percent:29,
+   brQueue:{completed:['section-1','section-3'],total:7,benchmarkMs:15000,
+    items:[{label:'Source BR section 2',status:'deferred',attempts:1,budgetMs:15000}]}},
+  document:{createElement:tag=>({tag,setAttribute(){},append(){},replaceChildren(){}})}
+ };
+ vm.runInNewContext(ui.slice(start,end)+'\npaintIndependentBRProgress()',context);
+ assert.deepEqual(appended,[]);
+ assert.equal(meter.value,29);
+ assert.equal(label.textContent,'Preparing source document · Preparing BR');
+ assert.equal(footer.textContent,'Preparing source document · Preparing BR · 29%');
+ assert.equal(spinner.hidden,false);
+});
