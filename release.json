@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2304,
+  "total_commit_count": 2307,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -39800,6 +39800,55 @@
           "Recover unchanged legacy decision base during Jira publication"
         ]
       }
+    },
+    {
+      "source_sha": "c21fea4345140f4f39e1f5a5834a24bca1b365cb",
+      "tags": [
+        "v0.1.79-package-build.29"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.29",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-bfc3f3e9ca2ed3177f72"
+        }
+      ],
+      "commit_count": 3,
+      "commits": [
+        {
+          "sha": "92153bfe91cdca1ad8f0d10983d157c9c3f217c1",
+          "date": "2026-12-18T15:48:46+08:00",
+          "subject": "Keep Jira publication stable during concurrent draft saves"
+        },
+        {
+          "sha": "cc8d33d4c75d16b81346f07be0b25215b93d0684",
+          "date": "2026-12-18T15:54:43+08:00",
+          "subject": "Recover intact saved requirement history before Jira publication"
+        },
+        {
+          "sha": "c21fea4345140f4f39e1f5a5834a24bca1b365cb",
+          "date": "2026-12-18T16:00:01+08:00",
+          "subject": "Hide routine ATGV draft sync notice"
+        }
+      ],
+      "changes": [
+        "Keep Jira publication stable during concurrent draft saves",
+        "Recover intact saved requirement history before Jira publication",
+        "Hide routine ATGV draft sync notice"
+      ],
+      "changes_by_category": {
+        "Updates": [
+          "Keep Jira publication stable during concurrent draft saves",
+          "Hide routine ATGV draft sync notice"
+        ],
+        "Fixes": [
+          "Recover intact saved requirement history before Jira publication"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -39852,6 +39901,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.79-package-build.29",
+      "target": "c21fea4345140f4f39e1f5a5834a24bca1b365cb"
     }
   ],
   "unresolved_releases": [],
