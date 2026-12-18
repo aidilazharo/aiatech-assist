@@ -41,10 +41,14 @@ function transferNotices(rows,actor){
   return [{key:String(pageId)+':'+pending.at+':pending',pageId:String(pageId),title:s.source?.name||s.title,pending:true}];
  });
 }
-function overviewRows(rows,actor){
+function overviewRows(rows,actor,canRecover=()=>false){
  return rows.filter(r=>!r.state.archivedAt&&(!!actor&&r.state.ownerId===actor&&(r.identityRecovery||canViewCycle(r.state,actor)))).map(r=>{
   const s=r.state,own=s.ownerId===actor,transfer=!!s.transfer,canResume=!r.identityRecovery&&!r.decisionRecovery&&own&&!transfer&&(!s.publicationJournal||Array.isArray(s.publicationJournal.items));
-  if(r.identityRecovery){const deleteBlocked=overviewRemovalBlocker(s,actor);return {pageId:String(r.pageId),revision:r.revision,title:s.source?.name||s.title,id:s.id,ownerId:s.ownerId,mine:own,canResume:false,canDelete:!deleteBlocked,deleteBlocked,identityRecovery:true,status:'Requirement identity mismatch — removal available',progress:r.progress,publicationComplete:false,completedRequirements:[],transfer};}
+  if(r.identityRecovery){
+   const recoverable=own&&!transfer&&canViewCycle(s,actor)&&canRecover(r);
+   const deleteBlocked=r.decisionRecovery?'Decision draft requires recovery before changes.':overviewRemovalBlocker(s,actor);
+   return {pageId:String(r.pageId),revision:r.revision,title:s.source?.name||s.title,id:s.id,ownerId:s.ownerId,mine:own,canResume:recoverable,canDelete:!deleteBlocked,deleteBlocked,identityRecovery:true,status:recoverable?'Saved draft can be resumed':'Requirement history needs recovery',progress:r.progress,publicationComplete:false,completedRequirements:[],transfer};
+  }
   const deleteBlocked=r.decisionRecovery?'Decision draft requires recovery before changes.':overviewRemovalBlocker(s,actor);
   return {pageId:String(r.pageId),revision:r.revision,title:s.source?.name||s.title,id:s.id,ownerId:s.ownerId,mine:own,canResume,canDelete:!deleteBlocked,deleteBlocked,
    visibility:s.visibility==='hide'?'hide':'show',status:r.decisionRecovery?'Decision draft recovery required':reconciliation.requiresReconciliation(s)&&!publisher.complete(s)&&s.requirements.length?'Revision — reconciliation required':r.status,progress:r.progress,prepared:!!s.publicationIntent,publicationComplete:publisher.complete(s),completedRequirements:publisher.complete(s)?publisher.completedRequirements(s):[],transfer};
@@ -219,7 +223,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   }
   await guard();
   const pending=new Set(retained.filter(row=>row.mine&&drafts.get(row)).map(row=>String(row.pageId)));
-  const rowsForOwner=overviewRows(retained,actor).map(row=>pending.has(row.pageId)?{...row,canDelete:false,deleteBlocked:'Local edits have not synced.'}:row);
+  const rowsForOwner=overviewRows(retained,actor,drafts.canRecover).map(row=>pending.has(row.pageId)?{...row,canDelete:false,deleteBlocked:'Local edits have not synced.'}:row);
   return {rows:rowsForOwner,hiddenKeys:retained.filter(r=>r.state.visibility==='hide').flatMap(r=>(r.state.publicationJournal?.items||[]).filter(i=>i.status==='confirmed'&&i.key).map(i=>i.key)),incomplete:errors.length>0,unreadablePageIds:errors.map(e=>e.pageId)};
  }
  ui=createBRWebview(dashboardPanel,projectId);
@@ -984,7 +988,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   if(firstVisit){
    firstVisit=false;
    try{
-    const {rows,errors}=await store.list({viewOnly:true});await guard();
+    const {rows,errors}=await store.list({viewOnly:true,recoveryOverview:true});await guard();
      const landing=personalLanding(rows.filter(row=>canViewCycle(row.state,actor)),actor,errors);
     if(lastPage&&!errors.length&&!landing.active.some(row=>row.pageId===lastPage)){await remember('');lastPage='';}
     // Selection is project-wide; never automatically open a specific draft here.
@@ -1037,9 +1041,10 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    }
    continue;
   }
-  const {rows,errors}=await store.list({viewOnly:true});
+  const {rows,errors}=await store.list({viewOnly:true,recoveryOverview:true});
+  await guard();
   if(errors.length)await notify(errors.length+' BR record(s) need review; valid BRs remain available.',true);
-  const visible=rows.filter(r=>canViewCycle(r.state,actor)).filter(r=>choice.action==='archived'?r.mine&&!!r.state.archivedAt:!r.state.archivedAt&&(choice.action==='mine'?r.mine:choice.action==='transfers'?r.state.transfer&&(r.state.transfer.to===actor||r.state.transfer.from===actor):true));
+  const visible=rows.filter(r=>canViewCycle(r.state,actor)&&(!r.identityRecovery||r.mine&&drafts.canRecover(r))).filter(r=>choice.action==='archived'?r.mine&&!!r.state.archivedAt:!r.state.archivedAt&&(choice.action==='mine'?r.mine:choice.action==='transfers'?r.state.transfer&&(r.state.transfer.to===actor||r.state.transfer.from===actor):true));
   const selected=await pick(visible.map(r=>({label:r.state.title,description:(r.mine?'Mine':'Read-only')+' · '+r.progress+'% · '+r.status,detail:r.state.id+' · '+r.state.ownerId,row:r})),visible.length?'Select Business Requirement':'No matching Business Requirements');
   if(selected)await workspace(selected.row,false,choice.action==='mine'&&!selected.row.state.archivedAt);
  }

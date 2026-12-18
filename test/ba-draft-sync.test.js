@@ -21,6 +21,7 @@ async function fixture(fn){
   const page={id:'1',spaceId:'2',title:titleFor(projectId,state.id),status:'current',version:{number:9},body:{storage:{value:body(state)}}};
   let count=0,ready=true,failAfterWrite=false,failBeforeWrite=false,block=null,staleRead=null;
   const store=new CycleStore({projectId,spaceId:'2',identity:async()=>({scope:'jira-confluence',me:actor}),
+   listPages:async()=>[structuredClone(page)],
    readPage:async()=>{if(!ready)throw Error('provider down');return structuredClone(staleRead||page);},
    updatePage:async({version,bodyHtml})=>{
     if(block)await block;
@@ -545,5 +546,18 @@ test('approved requirement repair refuses an existing journal before touching an
  const {repairApprovedRequirements}=require('../src/ba-independent-cycle-store');
  assert.throws(()=>repairApprovedRequirements(remote,shown.state,actor),/Publication journal exists/);
  assert.deepEqual(remote,before);
+ assert.equal(f.count(),0);
+}));
+test('My BRs listing retains owned drafts with both stale decisions and mismatched requirement history',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a);
+ const remote=structuredClone(shown.state);
+ remote.decisionDraft={binding:'f'.repeat(64)};
+ remote.requirementIdentities[0].hash='e'.repeat(64);
+ f.forceState(remote);
+ const result=await f.store.list({viewOnly:true,recoveryOverview:true});
+ assert.equal(result.errors.length,0);
+ assert.equal(result.rows[0].identityRecovery,true);
+ assert.equal(result.rows[0].decisionRecovery,true);
+ assert.equal(a.canRecover(result.rows[0]),false);
  assert.equal(f.count(),0);
 }));

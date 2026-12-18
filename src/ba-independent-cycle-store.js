@@ -605,7 +605,7 @@ class CycleStore{
     try{const row=await (viewOnly?this.readForView(p.id):this.read(p.id));rows.push({...row,status:status(row.state),progress:progress(row.state),mine:row.state.ownerId===actor});}
     catch(e){
      if(recoveryOverview&&e.code==='ATGV_REQUIREMENT_IDENTITY_MISMATCH'){
-      try{const row=await this.readForRemoval(p.id);rows.push({...row,status:status(row.state),progress:progress(row.state),mine:row.state.ownerId===actor});return;}catch(recoveryError){e=recoveryError;}
+      try{const row=await this.readForDraftRecovery(p.id);rows.push({...row,status:status(row.state),progress:progress(row.state),mine:row.state.ownerId===actor});return;}catch(recoveryError){e=recoveryError;}
      }
      errors.push({pageId:String(p.id),message:String(e.message||e).slice(0,240)});
     }

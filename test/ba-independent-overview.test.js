@@ -159,3 +159,13 @@ test('published BR inventory quarantines an unpublished recovery draft but fails
  assert.equal(publishedInventory([{...damaged,state:published}],[],'7','TC').incomplete,true);
  assert.equal(publishedInventory([], [{message:'Unreadable page'}], '7','TC').incomplete,true);
 });
+test('My BRs shows owned damaged drafts and only enables Resume after local recovery is verified',()=>{
+ const mine={...row(1),identityRecovery:true};
+ const foreign={...row(2,'other'),identityRecovery:true};
+ const archived={...row(3,'me',{archivedAt:'date'}),identityRecovery:true};
+ const stale={...row(4),identityRecovery:true,decisionRecovery:true};
+ const shown=overviewRows([mine,foreign,archived,stale],'me',r=>r===mine);
+ assert.deepEqual(shown.map(r=>[r.pageId,r.canResume]),[['1',true],['4',false]]);
+ assert.equal(shown[1].canDelete,false);
+ assert.equal(overviewRows([mine],'me')[0].canResume,false);
+});
