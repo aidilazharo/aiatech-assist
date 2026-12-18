@@ -159,24 +159,4 @@ function create({root,scope,actor,store,verify}){
  }
  return {get,view,stage,compare,flush,flushApproved};
 }
-// Bound the manual UI wait without dropping the in-flight write or starting
-// another one. The outbox still reconciles the exact revision in the background.
-async function waitForFeedback(work,{timeoutMs=8000,signal}={}){
- let timer;
- let abort;
- try{
-  signal?.throwIfAborted();
-  const limit=new Promise((resolve,reject)=>{
-   timer=setTimeout(()=>resolve({status:'pending'}),timeoutMs);
-   if(signal){
-    abort=()=>reject(signal.reason);
-    signal.addEventListener('abort',abort,{once:true});
-   }
-  });
-  return await Promise.race([limit,work()]);
- }finally{
-  clearTimeout(timer);
-  if(abort)signal.removeEventListener('abort',abort);
- }
-}
-module.exports={create,digest,waitForFeedback};
+module.exports={create,digest};

@@ -182,7 +182,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  const drafts=draftSync.create({root:queueRoot,scope:row=>[sharedId,...queueScope(row)],actor,store:syncStore,verify:verifySync});
  if(deleteRecord){
   const target=await store.readForView(String(deleteRecord.pageId)).catch(()=>null);
-  if(target&&drafts.get(target))throw Error('Sync the local BR draft before deleting it. Local edits were retained.');
+  if(target&&drafts.get(target))throw Error('This BR can be deleted after its local draft syncs automatically. Local edits were retained.');
  }
  if(visibilityRecord){
   const req=visibilityRecord;await guard();
@@ -246,14 +246,12 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  function syncDraft(row){
   return drafts.flush(row).then(()=>{
    syncErrors.delete(row.pageId);
-   return {status:drafts.get(row)?'pending':'synced'};
   },error=>{
    const status=error?.code==='ATGV_BR_SYNC_CONFLICT'?'conflict':'retry';
    const message=status==='conflict'?syncConflictMessage:'Confluence sync could not be verified. Your local edits are safe; ATGV will retry.';
    const changed=syncErrors.get(row.pageId)!==message;
    syncErrors.set(row.pageId,message);
    if(changed)void logBA('ba-draft-sync','confluence','failed',message);
-   return {status,message};
   });
  }
  function scheduleDraft(row){
@@ -555,9 +553,9 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const syncConflict=unsynced&&(row.syncConflict||syncErrors.get(row.pageId)===syncConflictMessage);
    const canPublish=own&&!syncConflict&&!cachedOnly&&!grillPending&&!s.archivedAt&&!s.transfer&&!publicationComplete&&!revisionPending&&!!s.jiraPlan;
    const items=[{label:'Select BR',action:'back'},{label:'New Business Requirements',action:'new'}];
-   if(unsynced&&own)items.push({label:syncConflict?'Compare Draft Versions':'Sync to Confluence',action:'sync-draft'});
+   if(syncConflict&&own)items.push({label:'Compare Draft Versions',action:'compare-draft-versions'});
    if(s.transfer)items.push({label:'Refresh ownership',action:'refresh-transfer'});
-   const deleteBlocked=unsynced?'Sync the local draft before deleting it.':overviewRemovalBlocker(s,actor);
+   const deleteBlocked=unsynced?'Deletion is available after the saved draft syncs automatically.':overviewRemovalBlocker(s,actor);
    if(!deleteBlocked)items.push({label:'Delete',action:'delete-overview'});
    if(canPublish)items.unshift({label:'Approved and Publish',action:'jira-publish'});
    if(own&&reconciliation.requiresReconciliation(s)&&s.requirements.length)items.unshift({label:'Compare BR Revision',action:'compare-br-revision'});
@@ -612,21 +610,16 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     return;
    }
    try{
-    const localActions=['grill-generate','grill-save','grill-impact','grill-done','grill-complete','map','discovery-save','discovery-continue','resume-preparation','resolve-decisions','review','generate','jira-preview','jira-preview-save','sync-draft'];
-    if(unsynced&&!localActions.includes(choice.action)&&!['new','view','view-review','jira-publish'].includes(choice.action))throw Error('Sync the local draft to Confluence first.');
+    const localActions=['grill-generate','grill-save','grill-impact','grill-done','grill-complete','map','discovery-save','discovery-continue','resume-preparation','resolve-decisions','review','generate','jira-preview','jira-preview-save','compare-draft-versions'];
+    if(unsynced&&!localActions.includes(choice.action)&&!['new','view','view-review','jira-publish'].includes(choice.action))throw Error('ATGV needs to finish syncing your saved draft before this action.');
     if(localActions.includes(choice.action)||choice.action==='jira-publish')check();else await guard();
     if(ui.stopRequested)return;
     switch(choice.action){
-     case 'sync-draft':{
-      const outcome=await busy('Sync to Confluence',async({signal,progress})=>{
-       progress.report({message:'Verifying your saved draft in Confluence'});
-       return draftSync.waitForFeedback(()=>syncDraft(row),{signal});
-      },'publication');
-      if(outcome.status==='synced')await notify('Draft synchronized to Confluence.');
-      else if(outcome.status==='conflict'){
-       const comparison=await drafts.compare(row);
-       if(comparison)await view(comparison);
-      }else await notify(outcome.message||'Your draft is saved locally. Confluence sync is still running in the background.',outcome.status==='retry');
+     case 'compare-draft-versions':{
+      if(!syncConflict||!own)break;
+      const comparison=await drafts.compare(row);
+      if(comparison)await view(comparison);
+      else await notify('Your saved draft is up to date.');
       break;
      }
      case 'new':{

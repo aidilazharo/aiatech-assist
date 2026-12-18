@@ -203,3 +203,35 @@ test('independent workspace shows workflow progress without exposing source queu
  assert.equal(footer.textContent,'Preparing source document · Preparing BR · 29%');
  assert.equal(spinner.hidden,false);
 });
+
+test('draft sync stays passive in the footer while manual Jira approval remains available',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../media/start.js'),'utf8');
+ const host=fs.readFileSync(path.join(__dirname,'../src/ba-independent-cycle-workspace.js'),'utf8');
+ const vm=require('node:vm');
+ const start=ui.indexOf('  if(w.draftSync){'),end=ui.indexOf('  const autoReview=',start);
+ assert.ok(start>=0&&end>start);
+ assert.match(host,/if\(syncConflict&&own\)items\.push\(\{label:'Compare Draft Versions',action:'compare-draft-versions'\}\)/);
+ assert.doesNotMatch(host,/'sync-draft'|Sync to Confluence/);
+ assert.match(host,/drafts\.flushApproved\(row\)/);
+ function render(conflict){
+  const buttons=[],notes=[],answers=[];
+  const options={'sync-draft':{label:'Sync to Confluence'},...(conflict?{'compare-draft-versions':{label:'Compare Draft Versions'}}:{'jira-publish':{index:1}})};
+  vm.runInNewContext(ui.slice(start,end),{
+   actions:{},w:{draftSync:conflict?'Compare versions':'Syncing automatically',canPublish:!conflict,grillPending:false,revisionPending:false},publishControl:null,jiraEditsPending:false,
+   el:(tag,label)=>{const node={label,classList:{add(){}},setAttribute(){},addEventListener(_event,fn){this.click=fn;}};
+    (tag==='button'?buttons:notes).push(node);return node;},
+   action:name=>{if(options[name])buttons.push(options[name]);},get:name=>options[name],sendAnswer:choice=>answers.push(choice)
+  });
+  return {buttons,notes,answers};
+ }
+ const waiting=render(false);
+ assert.deepEqual(waiting.notes.map(n=>n.label),['Syncing automatically']);
+ assert.deepEqual(waiting.buttons.map(b=>b.label),['Approved and Publish']);
+ assert.equal(waiting.buttons[0].disabled,false);
+ assert.equal(waiting.answers.length,0);
+ waiting.buttons[0].click();
+ assert.equal(waiting.answers[0].manualPublish,true);
+ const conflict=render(true);
+ assert.deepEqual(conflict.buttons.map(b=>b.label),['Compare Draft Versions','Approved and Publish']);
+ assert.equal(conflict.buttons[1].disabled,true);
+});

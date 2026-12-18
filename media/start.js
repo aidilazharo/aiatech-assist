@@ -13237,7 +13237,8 @@ function atgvIndependentBRRender(message){
   if(w.transferAccepted)el('p','Ownership transfer accepted · synchronizing Jira',ownership,'muted');
   action('cancel',ownership);action('accept',ownership,true);action('reject',ownership);action('restore',ownership);
   const actions=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-actions');
-  if(w.draftSync){const syncNote=el('p',w.draftSync,actions,'muted');syncNote.setAttribute('role','status');action('sync-draft',actions);}
+  if(w.draftSync){const syncNote=el('p',w.draftSync,actions,'muted');syncNote.setAttribute('role','status');}
+  action('compare-draft-versions',actions);
   action('journal-view',actions);action('legacy-recovery',actions);action('compare-br-revision',actions,true);
   if(w.revisionPending)el('p','Source revision: review existing BR/Jira identities before publication. Duplicate creation is blocked.',actions,'muted');
   // The final publication action is explicit and available only for the reviewed plan.

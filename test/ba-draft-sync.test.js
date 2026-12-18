@@ -230,23 +230,20 @@ test('a newer local or conflicting remote draft cannot be approved from a stale 
  assert.equal(client.view(await f.store.read('1')).state.grill.answers[0],'Unreviewed');
 }));
 
-test('slow manual sync returns control and preserves the in-flight draft without a duplicate write',()=>fixture(async f=>{
+test('background sync leaves SQLite readable and approval reuses the same in-flight write',()=>fixture(async f=>{
  const a=f.client();
  let release;
  f.blockWrite(new Promise(resolve=>{release=resolve;}));
  const row=f.stage(a,f.row,'grill-save',{sourceChecksum:checksum,answers:['Retained']});
  const slow=a.flush(row);
+ const approved=a.flushApproved(row);
  try{
-  assert.deepEqual(await sync.waitForFeedback(()=>slow,{timeoutMs:10}),{status:'pending'});
   assert.equal(a.view(f.row).state.grill.answers[0],'Retained');
   assert.equal(a.flush(row),slow);
+  assert.equal(f.count(),0);
  }finally{release();}
  await slow;
+ assert.equal((await approved).state.grill.answers[0],'Retained');
  assert.equal(f.count(),1);
  assert.equal((await f.store.read('1')).state.grill.answers[0],'Retained');
 }));
-test('manual sync reports completion and respects cancellation without starting stopped work',async()=>{
- assert.deepEqual(await sync.waitForFeedback(async()=>({status:'synced'})),{status:'synced'});
- const controller=new AbortController();controller.abort();
- await assert.rejects(sync.waitForFeedback(()=>assert.fail('Unexpected sync call'),{signal:controller.signal}),{name:'AbortError'});
-});
