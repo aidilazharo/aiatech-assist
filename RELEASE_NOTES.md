@@ -5,11 +5,26 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2275**. Release groups: **899**.
+Tracked source commits: **2280**. Release groups: **900**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.79-package-build.18
+
+Status: **draft** · 5 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/36eddcd0b9b9a46a0c862e189f4a6f8dfd986c2d)
+
+### Fixes
+
+- fix(ba): move unanswered grilling questions into Jira handoff views
+- fix(ba): retire legacy Discovery webview route
+- fix(ba): rank and cap material Grill questions
+- fix(ba): advance Grill rounds from reviewed answers
+
+### Features
+
+- feat(ba): edit Jira work items individually before publication
 
 ## v0.1.79-package-build.17
 

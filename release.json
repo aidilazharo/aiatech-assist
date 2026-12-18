@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2275,
+  "total_commit_count": 2280,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -39316,6 +39316,69 @@
           "fix(ba): limit every grilling round and use neutral continue buttons"
         ]
       }
+    },
+    {
+      "source_sha": "36eddcd0b9b9a46a0c862e189f4a6f8dfd986c2d",
+      "tags": [
+        "v0.1.79-package-build.18"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.18",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-bfabe49e13ff88ad04a5"
+        }
+      ],
+      "commit_count": 5,
+      "commits": [
+        {
+          "sha": "74d7c9d27f622c37c39f33c9d5a31a88341e6898",
+          "date": "2026-12-18T09:48:44+08:00",
+          "subject": "fix(ba): move unanswered grilling questions into Jira handoff views"
+        },
+        {
+          "sha": "c01c137728311000f3d7d57279093949f3557a03",
+          "date": "2026-12-18T09:52:03+08:00",
+          "subject": "feat(ba): edit Jira work items individually before publication"
+        },
+        {
+          "sha": "857f2f334f9b475b03dbafe7e7af6d98ced0160e",
+          "date": "2026-12-18T09:57:49+08:00",
+          "subject": "fix(ba): retire legacy Discovery webview route"
+        },
+        {
+          "sha": "c074da0d14695ce793e0d8bfda007f91272e5b4c",
+          "date": "2026-12-18T10:00:52+08:00",
+          "subject": "fix(ba): rank and cap material Grill questions"
+        },
+        {
+          "sha": "36eddcd0b9b9a46a0c862e189f4a6f8dfd986c2d",
+          "date": "2026-12-18T10:06:04+08:00",
+          "subject": "fix(ba): advance Grill rounds from reviewed answers"
+        }
+      ],
+      "changes": [
+        "fix(ba): move unanswered grilling questions into Jira handoff views",
+        "feat(ba): edit Jira work items individually before publication",
+        "fix(ba): retire legacy Discovery webview route",
+        "fix(ba): rank and cap material Grill questions",
+        "fix(ba): advance Grill rounds from reviewed answers"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "fix(ba): move unanswered grilling questions into Jira handoff views",
+          "fix(ba): retire legacy Discovery webview route",
+          "fix(ba): rank and cap material Grill questions",
+          "fix(ba): advance Grill rounds from reviewed answers"
+        ],
+        "Features": [
+          "feat(ba): edit Jira work items individually before publication"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -39368,6 +39431,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.79-package-build.18",
+      "target": "36eddcd0b9b9a46a0c862e189f4a6f8dfd986c2d"
     }
   ],
   "unresolved_releases": [],
