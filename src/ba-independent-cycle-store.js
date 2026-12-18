@@ -204,6 +204,23 @@ function assertRequirementRecovery(current,next,actor){
     current.requirements.some(item=>!saved.has(item.id)))
   throw Object.assign(Error('Requirement history cannot be reconciled without changing existing IDs.'),{historyReason:'existing-id-binding-differs'});
 }
+// An earlier approval or read-only preflight is not a Jira write. Repair
+// only the authored rows proven by the existing ledger and approved plan.
+function repairApprovedRequirements(current,local,actor){
+ assertWritable(current,actor); // A journal may represent an uncertain Jira write.
+ if(!current.jiraPlanApproval||current.id!==local.id||current.projectId!==local.projectId||
+    current.ownerId!==local.ownerId||current.source?.checksum!==local.source?.checksum||
+    !Array.isArray(current.requirementIdentities)||
+    !samePersistedState(current.requirementIdentities,local.requirementIdentities)||
+    !samePersistedState(current.requirements.map(r=>r.id),local.requirements.map(r=>r.id)))
+  throw Error('The local draft does not match the approved requirement history.');
+ const repaired={...current,requirements:structuredClone(local.requirements)};
+ validateDraft(repaired);
+ const plan=jiraPreview.prepare(repaired);
+ if(!plan.assessment.eligible||plan.binding!==current.jiraPlanApproval.binding)
+  throw Error('The recovered requirements do not match the approved Jira plan.');
+ return repaired;
+}
 function event(s,actor,action,extra={}){
  s.updatedAt=now();
  s.history=[...s.history,{at:s.updatedAt,actor,action,...extra}].slice(-100);
@@ -643,6 +660,24 @@ class CycleStore{
   if(saved.revision!==current.revision+1||!samePersistedState(saved.state,next))throw Error('Shared Jira publication lock could not be verified. No Jira items were created by this attempt.');
   return saved;
  }
+ async repairApprovedRequirementHistory(current,local,binding,expectedActor,assertSelection){
+  const actor=await this.actor();
+  if(!expectedActor||actor!==expectedActor||typeof assertSelection!=='function')
+   throw Error('Verified publication host required.');
+  const live=await this.readForDraftRecovery(current.pageId);
+  if(!live.identityRecovery||live.decisionRecovery||live.revision!==current.revision||
+     live.storageHash!==current.storageHash||live.state.jiraPlanApproval?.binding!==binding)
+   throw Error('Shared Jira approval changed; reopen the current draft.');
+  const next=repairApprovedRequirements(live.state,local,actor);
+  event(next,actor,'recover-approved-requirement-history');
+  if(await this.actor()!==actor)throw Error('Verified account changed before history repair.');
+  assertSelection();
+  await this.updatePage({pageId:live.pageId,title:titleFor(this.projectId,next.id),bodyHtml:updatedBody(live,next),version:live.revision});
+  const saved=await this.readAfterSave(live.pageId,live.revision+1,id=>this.readForDraftRecovery(id));
+  if(saved.identityRecovery||saved.decisionRecovery||saved.revision!==live.revision+1||!samePersistedState(saved.state,next))
+   throw Error('Approved requirement history repair could not be verified. No Jira items were sent.');
+  return saved;
+ }
  async syncPreparation(pageId,revision,{actions,sourceChecksum,preparePlan=true}={},expectedActor=''){
   const actor=await this.actor();
   if(!expectedActor||actor!==expectedActor)throw Error('Verified BR owner required for synchronization.');
@@ -790,4 +825,4 @@ class CycleStore{
   return bytes;
  }
 }
-module.exports={CycleStore,validateDraft,applyPreparation,blank,body,decode,change,status,progress,assertWritable,assertDraftSyncCompatible,assertRequirementRecovery,sourceReplacementAllowed,overviewRemovalBlocker,answersOf,titleFor,prefix,sharedProjectId};
+module.exports={CycleStore,validateDraft,applyPreparation,blank,body,decode,change,status,progress,assertWritable,assertDraftSyncCompatible,assertRequirementRecovery,repairApprovedRequirements,sourceReplacementAllowed,overviewRemovalBlocker,answersOf,titleFor,prefix,sharedProjectId};

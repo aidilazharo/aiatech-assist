@@ -501,3 +501,49 @@ test('a newer damaged shared draft with different authored edits is not overwrit
  assert.equal(f.count(),0);
  assert.ok(a.get(shown));
 }));
+function damagedApprovedState(shown){
+ const binding=shown.state.jiraPlan.binding;
+ const remote=change(structuredClone(shown.state),actor,'approve-jira-plan',{binding,warningsAccepted:true});
+ remote.requirements[0].objective='Damaged copy of an already approved requirement';
+ return {remote,binding};
+}
+test('approved Jira retry repairs only requirements proven by the existing ledger and retains the original approval',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a),{remote,binding}=damagedApprovedState(shown);
+ f.forceState(remote);
+ const recovery=await f.store.readForDraftRecovery('1');
+ assert.equal(a.canRecover(recovery),true);
+ const saved=await a.approveForPublication(a.view(recovery),binding);
+ assert.deepEqual(saved.state.jiraPlanApproval,remote.jiraPlanApproval);
+ assert.deepEqual(saved.state.requirementIdentities,remote.requirementIdentities);
+ assert.deepEqual(saved.state.requirements,shown.state.requirements);
+ assert.deepEqual(saved.state.history.slice(0,-1),remote.history);
+ assert.equal(saved.state.history.at(-1).action,'recover-approved-requirement-history');
+ assert.equal(a.get(shown),null);
+ assert.equal(f.count(),1);
+}));
+test('approved history repair does not overwrite a mismatch in other authored fields',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a),{remote,binding}=damagedApprovedState(shown);
+ remote.review.text='A different draft';
+ f.forceState(remote);
+ await assert.rejects(a.approveForPublication(shown,binding),{publicationRecoveryReason:'approved-plan-does-not-match-local-history'});
+ assert.ok(a.get(shown));
+ assert.equal(f.count(),0);
+}));
+test('lost response during approved history repair reconciles the same approved plan without rewriting it',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a),{remote,binding}=damagedApprovedState(shown);
+ f.forceState(remote);f.loseResponse();
+ await assert.rejects(a.approveForPublication(shown,binding),/response lost/);
+ const saved=await a.approveForPublication(shown,binding);
+ assert.deepEqual(saved.state.jiraPlanApproval,remote.jiraPlanApproval);
+ assert.equal(a.get(shown),null);
+ assert.equal(f.count(),1);
+}));
+test('approved requirement repair refuses an existing journal before touching any shared evidence',()=>fixture(async f=>{
+ const shown=stageJiraPreview(f,f.client()),{remote}=damagedApprovedState(shown);
+ remote.publicationJournal={items:[{status:'in-flight'}]};
+ const before=structuredClone(remote);
+ const {repairApprovedRequirements}=require('../src/ba-independent-cycle-store');
+ assert.throws(()=>repairApprovedRequirements(remote,shown.state,actor),/Publication journal exists/);
+ assert.deepEqual(remote,before);
+ assert.equal(f.count(),0);
+}));

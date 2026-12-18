@@ -2,7 +2,7 @@
 const {createHash,randomUUID}=require('node:crypto');
 const {isDeepStrictEqual}=require('node:util');
 const sqlite=require('./ba-local-sqlite');
-const {assertWritable,assertDraftSyncCompatible,assertRequirementRecovery,validateDraft,body}=require('./ba-independent-cycle-store');
+const {assertWritable,assertDraftSyncCompatible,assertRequirementRecovery,repairApprovedRequirements,validateDraft,body}=require('./ba-independent-cycle-store');
 
 const json=value=>JSON.parse(JSON.stringify(value));
 const digest=state=>createHash('sha256').update(JSON.stringify(json(state),(_key,value)=>
@@ -38,13 +38,24 @@ function create({root,scope,actor,store,verify}){
   !remote.state.transfer&&!remote.state.archivedAt&&!remote.state.publicationJournal&&
   remote.state.id===pending.state.id&&remote.state.projectId===pending.state.projectId&&
   remote.state.source?.checksum===pending.state.source?.checksum;
+ const withoutRequirementContent=(state,options)=>publicationDraftContent({...state,requirements:state.requirements.map(({id})=>({id}))},options);
+ const approvedRepairPossible=(remote,pending)=>{
+  if(!remote.identityRecovery||remote.decisionRecovery||!pending||pending.clean||
+     remote.state.publicationJournal||!remote.state.jiraPlanApproval||
+     remote.revision<pending.base.revision||
+     withoutRequirementContent(remote.state,{ignoreApproval:true})!==withoutRequirementContent(pending.state,{ignoreApproval:true}))
+   return false;
+  try{repairApprovedRequirements(remote.state,pending.state,actor);return true;}catch{return false;}
+ };
  // Prefer a verified, newer SQLite draft over a stale shared draft with the
  // same immutable identity. Never override newer/equal unanchored shared
  // data, changed lifecycle fields, or prior publication evidence.
  function recoveryBlocker(remote,pending){
   if(!remote.decisionRecovery&&!remote.identityRecovery)return 'not-needed';
   if(!pending||pending.clean)return 'no-pending-local-draft';
-  if(remote.state.jiraPlanApproval||remote.state.publicationIntent||remote.state.publicationJournal)return 'publication-evidence-exists';
+  if(remote.state.publicationJournal)return 'publication-journal-exists';
+  if(remote.state.jiraPlanApproval||remote.state.publicationIntent)
+   return approvedRepairPossible(remote,pending)?'':'approved-plan-does-not-match-local-history';
   if(remote.revision<pending.base.revision)return 'shared-revision-is-older';
   const {decisionRecovery,identityRecovery,...envelope}=remote;
   if(!compatibleIdentity(envelope,pending))return 'owner-source-or-lifecycle-changed';
@@ -56,7 +67,6 @@ function create({root,scope,actor,store,verify}){
   // A shared audit update can make a damaged record look newer. If the
   // immutable ledger, ordered IDs and every other authored field match, the
   // validated SQLite rows are the exact content proved by the shared hashes.
-  const withoutRequirementContent=state=>publicationDraftContent({...state,requirements:state.requirements.map(({id})=>({id}))});
   if(identityRecovery&&!decisionRecovery&&withoutRequirementContent(remote.state)===withoutRequirementContent(pending.state))return '';
   if(!covered(remote,hash,pending.base)&&!covered(remote,hash,pending.flight)&&latestChoice(envelope,pending)!=='local')
    return 'local-draft-not-newer-or-anchored';
@@ -221,6 +231,18 @@ function create({root,scope,actor,store,verify}){
      remote.state.jiraPlan?.binding!==binding&&remote.state.publicationJournal)throw approvalChanged('shared-lifecycle-or-identity');
   if(remote.identityRecovery&&!recoverable)throw Object.assign(Error('Requirement history cannot be verified against the saved draft. Your work was kept; no Jira items were sent.'),{publicationReason:'requirement-history-mismatch',publicationRecoveryReason:blocker});
   if(remote.decisionRecovery&&!recoverable)throw approvalChanged('stale-shared-decision');
+  if(approvedRepairPossible(remote,pending)){
+   const assertSelection=()=>{
+    const latest=get(row);
+    if(!row.syncPending||!latest||!identicalDraft(latest.state))
+     throw approvalChanged('sqlite-preview-changed-during-publish');
+   };
+   assertSelection();
+   const saved=await store.repairApprovedRequirementHistory(remote,pending.state,binding,actor,assertSelection);
+   markAccepted(saved,pending);
+   if(get(row))throw approvalChanged('sqlite-preview-changed-during-publish');
+   return saved;
+  }
   if(!remote.decisionRecovery&&!remote.identityRecovery&&identicalDraft(remote.state)&&(!pending||identicalDraft(pending.state))){
    if(pending)markAccepted(remote,pending);
    if(get(row))throw approvalChanged('sqlite-preview-changed-during-publish');
