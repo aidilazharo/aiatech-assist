@@ -180,6 +180,16 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  const syncStore=new CycleStore({...storeOptions,projectId:sharedId,identity:async()=>{check();const verified=await identity({force:true});if(verifyIdentity(verified)!==actor)throw Error('Account changed during draft synchronization.');check();return verified;}});
  const draftSync=require('./ba-draft-sync');
  const drafts=draftSync.create({root:queueRoot,scope:row=>[sharedId,...queueScope(row)],actor,store:syncStore,verify:verifySync});
+ const readActiveDraft=async pageId=>{
+  try{return await store.readForView(pageId);}
+  catch(error){
+   if(error?.code!=='ATGV_REQUIREMENT_IDENTITY_MISMATCH')throw error;
+   const candidate=await store.readForDraftRecovery(pageId);
+   if(!drafts.canRecover(candidate))throw error;
+   return candidate;
+  }
+ };
+
  if(deleteRecord){
   const target=await store.readForView(String(deleteRecord.pageId)).catch(()=>null);
   if(target&&drafts.get(target))throw Error('This BR can be deleted after its local draft syncs automatically. Local edits were retained.');
@@ -472,7 +482,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   return row;
  }
  async function workspace(row,autoUpload=false,personalOnly=false){
-  await guard();row=await store.readForView(row.pageId);await guard();
+  await guard();row=await readActiveDraft(row.pageId);await guard();
   if(!canViewCycle(row.state,actor))throw Error('This unpublished Business Requirement is private to its creator.');
   let personal=row.state.ownerId===actor;
   if(personalOnly&&(!personal||row.state.archivedAt)){
@@ -494,7 +504,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    ui.setActivePage(row.pageId);check();
    let cachedOnly=false;
    if(remoteView.pageId!==row.pageId||!drafts.get(remoteView)){
-    try{await guard();remoteView=await store.readForView(row.pageId);await guard();drafts.adoptNewerShared(remoteView);}
+    try{await guard();remoteView=await readActiveDraft(row.pageId);await guard();drafts.adoptNewerShared(remoteView);}
     catch(error){
      // Keep working from the last verified owned record, never a different
      // cycle or an identity failure. Remote mutations still require live auth.
@@ -506,6 +516,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     }
    }
    row=drafts.view(remoteView);
+   if(row.identityRecovery)throw Error("Requirement history cannot be verified against the saved draft. Your work was kept; no Jira items were sent.");
    const unsynced=!!drafts.get(remoteView);
    if(unsynced&&!syncErrors.has(row.pageId))scheduleDraft(row);
    const s=row.state,own=s.ownerId===actor,writable=own&&!s.transfer&&!s.archivedAt&&!s.publicationJournal;
@@ -942,7 +953,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  }
  if(openPageId){
   if(!/^\d+$/.test(String(openPageId)))throw Error('Invalid Business Requirement page.');
-  await guard();const row=await store.readForView(String(openPageId));await guard();
+  await guard();const row=await readActiveDraft(String(openPageId));await guard();
   if(row.state.archivedAt)throw Error('This Business Requirement is archived. Refresh the overview.');
   await workspace(row);
   return;
@@ -988,7 +999,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   if(choice.action==='new'){await workspace(await createBlankRecord(),false,true);continue;}
   if(choice.action==='resume'){
    try{
-    await guard();const row=await store.readForView(lastPage);await guard();
+    await guard();const row=await readActiveDraft(lastPage);await guard();
     if(row.state.ownerId!==actor||row.state.archivedAt)throw Error('The selected BR is no longer your active draft.');
     await workspace(row,false,true);
    }catch(error){await remember('');lastPage='';await notify('Last selected BR could not be resumed. Select your own draft from the worklist: '+String(error.message||error),true);}

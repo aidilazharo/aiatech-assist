@@ -192,6 +192,18 @@ function assertDraftSyncCompatible(current,next,actor){
  if(!samePersistedState(sharedFields(current),sharedFields(next)))throw Error('The local draft cannot change shared identity, source, or lifecycle fields.');
  validate(next,current.projectId,current.id);
 }
+// Restore only a validated local draft which preserves every existing
+// requirement-ID binding. Do not rebuild history or adopt a different hash.
+function assertRequirementRecovery(current,next,actor){
+ assertDraftSyncCompatible(current,next,actor);
+ if(current.jiraPlanApproval||current.publicationIntent||current.publicationJournal||
+    !Array.isArray(current.requirementIdentities)||!Array.isArray(next.requirementIdentities))
+  throw Error('Requirement history recovery cannot replace shared publication evidence.');
+ const saved=new Map(next.requirementIdentities.map(item=>[item.id,item.hash]));
+ if(current.requirementIdentities.some(item=>saved.get(item.id)!==item.hash)||
+    current.requirements.some(item=>!saved.has(item.id)))
+  throw Error('Requirement history cannot be reconciled without changing existing IDs.');
+}
 function event(s,actor,action,extra={}){
  s.updatedAt=now();
  s.history=[...s.history,{at:s.updatedAt,actor,action,...extra}].slice(-100);
@@ -478,6 +490,18 @@ class CycleStore{
   if(String(page?.id||'')!==String(pageId))throw Error('Unverified BR page identity.');
   return decode(page,this.projectId,this.spaceId,{allowStaleDecision:true});
  }
+ // Read the envelope of a legacy draft for a strictly validated SQLite
+ // restore. General edits, inventory and Jira journal writes stay strict.
+ async readForDraftRecovery(pageId){
+  if(!PAGE.test(String(pageId)))throw Error('Invalid BR page ID.');
+  const page=await this.readPage(String(pageId));
+  if(String(page?.id||'')!==String(pageId))throw Error('Unverified BR page identity.');
+  try{return decode(page,this.projectId,this.spaceId,{allowStaleDecision:true});}
+  catch(error){
+   if(error.code!=='ATGV_REQUIREMENT_IDENTITY_MISMATCH')throw error;
+   return Object.assign(decode(page,this.projectId,this.spaceId,{allowStaleDecision:true,allowIdentityMismatch:true}),{identityRecovery:true});
+  }
+ }
  // This narrow fallback is only for overview removal; normal edits still use read().
  async readForRemoval(pageId){
   if(!PAGE.test(String(pageId)))throw Error('Invalid BR page ID.');
@@ -592,7 +616,8 @@ class CycleStore{
  async commitJiraApproval(current,draft,binding,expectedActor,assertSelection){
   const actor=await this.actor();
   if(!expectedActor||actor!==expectedActor||typeof assertSelection!=='function')throw Error('Verified publication host required.');
-  assertDraftSyncCompatible(current.state,draft,actor);
+  if(current.identityRecovery)assertRequirementRecovery(current.state,draft,actor);
+  else assertDraftSyncCompatible(current.state,draft,actor);
   require('./ba-independent-reconciliation').assertCreateAllowed(draft);
   if(grill.pending(draft))throw Error('Finish the BA questions before publishing.');
   const next=change(draft,actor,'approve-jira-plan',{binding,warningsAccepted:true});
@@ -752,4 +777,4 @@ class CycleStore{
   return bytes;
  }
 }
-module.exports={CycleStore,validateDraft,applyPreparation,blank,body,decode,change,status,progress,assertWritable,assertDraftSyncCompatible,sourceReplacementAllowed,overviewRemovalBlocker,answersOf,titleFor,prefix,sharedProjectId};
+module.exports={CycleStore,validateDraft,applyPreparation,blank,body,decode,change,status,progress,assertWritable,assertDraftSyncCompatible,assertRequirementRecovery,sourceReplacementAllowed,overviewRemovalBlocker,answersOf,titleFor,prefix,sharedProjectId};

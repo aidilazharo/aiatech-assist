@@ -422,3 +422,31 @@ test('a shared audit-only change can complete an equivalent pending SQLite save 
  assert.equal(a.get(shown),null);
  assert.equal(f.count(),0);
 }));
+test('Jira publish repairs a mismatched shared requirement using intact SQLite history',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a), binding=shown.state.jiraPlan.binding;
+ const remote=structuredClone(shown.state);
+ remote.updatedAt='2020-01-01T00:00:00.000Z';
+ remote.requirements[0].objective='A damaged shared requirement';
+ f.forceState(remote);
+ await assert.rejects(f.store.read('1'),{code:'ATGV_REQUIREMENT_IDENTITY_MISMATCH'});
+ const verified=await f.store.readForDraftRecovery('1');
+ assert.equal(verified.identityRecovery,true);
+ assert.equal(a.canRecover(verified),true);
+ const saved=await a.approveForPublication(a.view(verified),binding);
+ assert.equal(saved.state.jiraPlanApproval.binding,binding);
+ assert.deepEqual(saved.state.requirementIdentities,shown.state.requirementIdentities);
+ assert.deepEqual(saved.state.requirements,shown.state.requirements);
+ assert.equal(a.get(shown),null);
+}));
+test('Jira publish cannot replace a conflicting permanent requirement ID from shared history',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a);
+ const remote=structuredClone(shown.state);
+ remote.updatedAt='2020-01-01T00:00:00.000Z';
+ remote.requirementIdentities[0].hash='e'.repeat(64);
+ f.forceState(remote);
+ const verified=await f.store.readForDraftRecovery('1');
+ assert.equal(a.canRecover(verified),false);
+ await assert.rejects(a.approveForPublication(shown,shown.state.jiraPlan.binding),{publicationReason:'requirement-history-mismatch'});
+ assert.equal(f.count(),0);
+ assert.ok(a.get(shown));
+}));

@@ -2,7 +2,7 @@
 const {createHash,randomUUID}=require('node:crypto');
 const {isDeepStrictEqual}=require('node:util');
 const sqlite=require('./ba-local-sqlite');
-const {assertWritable,assertDraftSyncCompatible,validateDraft,body}=require('./ba-independent-cycle-store');
+const {assertWritable,assertDraftSyncCompatible,assertRequirementRecovery,validateDraft,body}=require('./ba-independent-cycle-store');
 
 const json=value=>JSON.parse(JSON.stringify(value));
 const digest=state=>createHash('sha256').update(JSON.stringify(json(state),(_key,value)=>
@@ -42,14 +42,18 @@ function create({root,scope,actor,store,verify}){
  // same immutable identity. Never override newer/equal unanchored shared
  // data, changed lifecycle fields, or prior publication evidence.
  function recoverableBase(remote,pending){
-  if(!remote.decisionRecovery||remote.identityRecovery||!pending||pending.clean||
+  if((!remote.decisionRecovery&&!remote.identityRecovery)||!pending||pending.clean||
      remote.state.jiraPlanApproval||remote.state.publicationIntent||
      remote.revision<pending.base.revision)return false;
-  const {decisionRecovery,...envelope}=remote;
+  const {decisionRecovery,identityRecovery,...envelope}=remote;
   if(!compatibleIdentity(envelope,pending))return false;
   const hash=digest(remote.state);
   if(!covered(remote,hash,pending.base)&&!covered(remote,hash,pending.flight)&&latestChoice(envelope,pending)!=='local')return false;
-  try{assertDraftSyncCompatible(remote.state,pending.state,actor);return true;}catch{return false;}
+  try{
+   if(identityRecovery)assertRequirementRecovery(remote.state,pending.state,actor);
+   else assertDraftSyncCompatible(remote.state,pending.state,actor);
+   return true;
+  }catch{return false;}
  }
  function latestChoice(remote,pending){
   if(!compatibleIdentity(remote,pending))return null;
@@ -97,7 +101,7 @@ function create({root,scope,actor,store,verify}){
   if(!compatibleIdentity(remote,pending)&&!recoverable)return remote;
   if(pending.clean)return remote.revision<pending.base.revision?{...remote,state:pending.state,revision:pending.base.revision}:remote;
   const hash=digest(remote.state);
-  return {...remote,decisionRecovery:recoverable?false:remote.decisionRecovery,state:pending.state,revision:pending.localRevision,syncPending:true,
+  return {...remote,decisionRecovery:recoverable?false:remote.decisionRecovery,identityRecovery:recoverable?false:remote.identityRecovery,state:pending.state,revision:pending.localRevision,syncPending:true,
    syncConflict:divergent(remote,hash,pending)&&!latestChoice(remote,pending)};
  }
  function stage(row,next){
@@ -198,17 +202,18 @@ function create({root,scope,actor,store,verify}){
  async function approveForPublication(row,binding){
   await verify();
   const remote=await store.read(row.pageId).catch(error=>{
-   if(error?.code!=='ATGV_STALE_DECISION_DRAFT')throw error;
-   return store.readForView(row.pageId);
+   if(!['ATGV_STALE_DECISION_DRAFT','ATGV_REQUIREMENT_IDENTITY_MISMATCH'].includes(error?.code))throw error;
+   return store.readForDraftRecovery(row.pageId);
   });
   const pending=get(row),shown=publicationDraftContent(row.state),recoverable=recoverableBase(remote,pending);
   const identicalDraft=state=>publicationDraftContent(state)===shown;
   if(remote.state.ownerId!==actor||remote.state.transfer||remote.state.archivedAt||
-     remote.identityRecovery||remote.state.id!==row.state.id||
+     remote.state.id!==row.state.id||
      remote.state.projectId!==row.state.projectId||remote.state.source?.checksum!==row.state.source?.checksum||
      remote.state.jiraPlan?.binding!==binding&&remote.state.publicationJournal)throw approvalChanged('shared-lifecycle-or-identity');
+  if(remote.identityRecovery&&!recoverable)throw Object.assign(Error('Requirement history cannot be verified against the saved draft. Your work was kept; no Jira items were sent.'),{publicationReason:'requirement-history-mismatch'});
   if(remote.decisionRecovery&&!recoverable)throw approvalChanged('stale-shared-decision');
-  if(!remote.decisionRecovery&&identicalDraft(remote.state)&&(!pending||identicalDraft(pending.state))){
+  if(!remote.decisionRecovery&&!remote.identityRecovery&&identicalDraft(remote.state)&&(!pending||identicalDraft(pending.state))){
    if(pending)markAccepted(remote,pending);
    if(get(row))throw approvalChanged('sqlite-preview-changed-during-publish');
    return remote;
@@ -229,7 +234,7 @@ function create({root,scope,actor,store,verify}){
    const plan=require('./ba-independent-jira-preview').prepare(state);
    return plan.assessment.eligible&&plan.binding===binding;
   };
-  if(!pending&&!remote.decisionRecovery&&!remote.state.publicationJournal&&samePlan(remote.state)&&samePlan(row.state))
+  if(!pending&&!remote.decisionRecovery&&!remote.identityRecovery&&!remote.state.publicationJournal&&samePlan(remote.state)&&samePlan(row.state))
    return remote;
   if(!pending||!row.syncPending||!identicalDraft(pending.state))
    throw approvalChanged('sqlite-preview-changed');
@@ -253,6 +258,7 @@ function create({root,scope,actor,store,verify}){
    return {...kept,base:point(saved.revision,saved.state,saved.storageHash),flight:null,clean:true,state:saved.state};
   });
  }
- return {get,view,stage,adoptNewerShared,flush,flushApproved,approveForPublication};
+ const canRecover=row=>recoverableBase(row,get(row));
+ return {get,view,stage,adoptNewerShared,flush,flushApproved,approveForPublication,canRecover};
 }
 module.exports={create,digest};
