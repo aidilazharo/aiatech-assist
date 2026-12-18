@@ -5,11 +5,20 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2280**. Release groups: **900**.
+Tracked source commits: **2282**. Release groups: **901**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.79-package-build.19
+
+Status: **draft** · 2 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/b6ff80a269e2ca76540848a758aa99bb887b765f)
+
+### Updates
+
+- Save BA drafts in SQLite before Confluence sync and Jira publication
+- Rename the BA workspace and render Grill entity text correctly
 
 ## v0.1.79-package-build.18
 
