@@ -515,7 +515,7 @@ test('recover stale decision for a prepared BR only when its exact plan proves t
  assert.equal(recovery.state.jiraPlanApproval,undefined);
  assert.equal(recovery.state.publicationJournal,undefined);
 });
-test('a changed answer or prior Jira approval prevents stale decision repair',async()=>{
+test('changed answers block stale repair, but unchanged approved evidence survives it',async()=>{
  const {store,pages}=fixture(),a=store('a');
  const {body}=require('../src/ba-independent-cycle-store');
  let x=await preparedDecisionDraft(a);
@@ -525,9 +525,21 @@ test('a changed answer or prior Jira approval prevents stale decision repair',as
  assert.equal(page.version.number,x.revision);
  page.body.storage.value=body(x.state);
  x=await a.save(x.pageId,x.revision,'approve-jira-plan',{binding:x.state.jiraPlan.binding,warningsAccepted:true});
+ const plan=require('../src/ba-independent-jira-preview').prepare(x.state);
+ const report={binding:plan.binding,actor:'a',projectId:'101',projectKey:'DEMO',checkedAt:new Date().toISOString(),checksPassed:true,publicationEnabled:false,errors:[],rows:plan.items.map(i=>({path:i.path,marker:i.marker,parent:i.parent,kind:i.kind,issueTypeId:'1',issueType:'Epic',subtask:false,schema:{},fields:[],blocking:[],existing:[]}))};
+ x=await a.save(x.pageId,x.revision,'record-jira-preflight',{report});
+ const verifyReservations=async({roots})=>roots.map(root=>({root,brId:'BR-021'}));
+ x=await a.startPublicationJournal(x.pageId,x.revision,{expectedActor:'a',verifyReservations});
+ x=await a.advancePublicationJournal(x.pageId,x.revision,{expectedActor:'a',action:'begin',path:plan.items[0].path,attemptId:'recovery-attempt-01'});
  page.body.storage.value=body({...x.state,decisionDraft:{binding:'f'.repeat(64)}});
- assert.equal((await a.recoverDecisionDraft(x.pageId,x.revision,'a')).decisionRecovery,true);
+ assert.equal((await a.recoverDecisionDraft(x.pageId,x.revision,'a',{expectedBinding:'e'.repeat(64)})).decisionRecovery,true);
  assert.equal(page.version.number,x.revision);
+ const recovered=await a.recoverDecisionDraft(x.pageId,x.revision,'a',{expectedBinding:plan.binding});
+ assert.equal(recovered.revision,x.revision+1);
+ assert.equal(recovered.decisionRecovery,undefined);
+ for(const field of ['decisionDraft','answers','requirements','requirementIdentities','jiraPlan','jiraPlanApproval','publicationIntent','publicationJournal'])
+  assert.deepEqual(recovered.state[field],x.state[field]);
+ assert.equal(recovered.state.publicationJournal.items[0].status,'in-flight');
 });
 
 test('stale decision recovery reopens a 60% draft without accepting its old review confirmation',async()=>{
@@ -578,4 +590,21 @@ test('pre-upgrade Jira handoff reconstructs the exact prepared payload without r
  await assert.rejects(a.save(row.pageId,row.revision,'approve-jira-plan',{binding:drafted.binding,warningsAccepted:true}),/stale/);
  const approved=await a.save(row.pageId,row.revision,'approve-jira-plan',{binding:historical.binding,warningsAccepted:true});
  assert.equal(approved.state.jiraPlanApproval.binding,historical.binding);
+});
+
+test('new Jira plan hashes ignore JSON key order and historical approved hashes remain verifiable',async()=>{
+ const preview=require('../src/ba-independent-jira-preview');
+ const crypto=require('node:crypto');
+ const {store}=fixture(),a=store('a'),row=await preparedDecisionDraft(a);
+ const state=row.state,plan=preview.prepare(state);
+ const reverse=(value)=>Array.isArray(value)?value.map(reverse):value&&typeof value==='object'?
+  Object.fromEntries(Object.entries(value).reverse().map(([key,item])=>[key,reverse(item)])):value;
+ assert.equal(preview.prepare(reverse(state)).binding,plan.binding);
+ assert.notEqual(preview.prepare({...state,answers:{...state.answers,scope:'Materially changed'}}).binding,plan.binding);
+ const legacy=crypto.createHash('sha256').update(JSON.stringify({
+  schema:1,projectId:state.projectId,cycleId:state.id,ownerId:state.ownerId,source:state.source,answers:state.answers,
+  review:state.review,requirements:state.requirements,items:plan.items,warnings:plan.assessment.warnings
+ })).digest('hex');
+ assert.notEqual(legacy,plan.binding);
+ assert.equal(preview.prepare({...state,jiraPlan:{...state.jiraPlan,binding:legacy}}).binding,legacy);
 });

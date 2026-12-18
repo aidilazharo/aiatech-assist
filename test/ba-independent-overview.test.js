@@ -169,3 +169,12 @@ test('My BRs shows owned damaged drafts and only enables Resume after local reco
  assert.equal(shown[1].canDelete,false);
  assert.equal(overviewRows([mine],'me')[0].canResume,false);
 });
+
+test('an owned stale decision draft opens recovery but cannot be deleted from the overview',()=>{
+ const own={...row(1),decisionRecovery:true},foreign={...row(2,'other'),decisionRecovery:true};
+ const [current,...rest]=overviewRows([own,foreign],'me');
+ assert.equal(current.canResume,true);
+ assert.equal(current.canDelete,false);
+ assert.equal(current.decisionRecovery,true);
+ assert.deepEqual(rest,[]);
+});

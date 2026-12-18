@@ -12,23 +12,33 @@ function planOf(state,actor,{validateArchived=false}={}){
   state.jiraPlanApproval.actor!==actor)throw Error('A current approved Jira plan owned by this BA is required.');
  return plan;
 }
+// Privately inspect saved evidence when the authored requirements fail their
+// ledger check. This proves the envelope, not its match to the repaired plan.
+function validateEnvelope(state,intent){
+ if(!intent||intent.schema!==1||intent.status!=='prepared-only'||intent.actor!==state.ownerId||
+  !state.jiraPlan||state.jiraPlanApproval?.binding!==state.jiraPlan.binding||
+  intent.binding!==state.jiraPlan.binding||!numeric(intent.projectId)||!/^[A-Z][A-Z0-9_]{1,20}$/.test(intent.projectKey)||
+  typeof intent.checkedAt!=='string'||!Number.isFinite(Date.parse(intent.checkedAt))||
+  !Array.isArray(intent.items)||intent.items.length!==state.jiraPlan.itemCount||!sha(intent.fingerprint)||
+  intent.items.some(row=>!row||typeof row.path!=='string'||!row.path||!/^atgv-[a-f0-9]{24}$/.test(row.marker)||
+   (row.parent!==null&&typeof row.parent!=='string')||typeof row.kind!=='string'||
+   !numeric(row.issueTypeId)||typeof row.issueType!=='string'||!row.issueType||row.issueType.length>120||
+   typeof row.subtask!=='boolean'||!sha(row.fieldSchemaHash)))
+  throw Error('Invalid or stale independent publication preparation.');
+ const {fingerprint,...data}=intent;
+ if(hash(data)!==fingerprint)throw Error('Publication preparation fingerprint mismatch.');
+ return intent;
+}
 function validate(state,intent){
  // Validation of saved evidence is not permission to prepare or publish new work.
  const plan=planOf(state,state.ownerId,{validateArchived:true});
- if(!intent||intent.schema!==1||intent.status!=='prepared-only'||intent.actor!==state.ownerId||
-  intent.binding!==plan.binding||!numeric(intent.projectId)||!/^[A-Z][A-Z0-9_]{1,20}$/.test(intent.projectKey)||
-  typeof intent.checkedAt!=='string'||!Number.isFinite(Date.parse(intent.checkedAt))||
-  !Array.isArray(intent.items)||intent.items.length!==plan.items.length||!sha(intent.fingerprint))
-  throw Error('Invalid or stale independent publication preparation.');
+ validateEnvelope(state,intent);
+ if(intent.items.length!==plan.items.length)throw Error('Publication preparation does not match the ordered Jira plan.');
  for(let i=0;i<plan.items.length;i++){
   const item=plan.items[i],row=intent.items[i];
-  if(!row||row.path!==item.path||row.marker!==item.marker||row.parent!==item.parent||
-   row.kind!==item.kind||!numeric(row.issueTypeId)||typeof row.issueType!=='string'||!row.issueType||
-   row.issueType.length>120||typeof row.subtask!=='boolean'||!sha(row.fieldSchemaHash))
+  if(row.path!==item.path||row.marker!==item.marker||row.parent!==item.parent||row.kind!==item.kind)
    throw Error('Publication preparation does not match the ordered Jira plan.');
  }
- const {fingerprint,...data}=intent;
- if(hash(data)!==fingerprint)throw Error('Publication preparation fingerprint mismatch.');
  return intent;
 }
 function prepare(state,report,actor,now=Date.now()){
@@ -59,4 +69,4 @@ function markdown(intent){
   ...intent.items.flatMap(r=>['- '+r.kind+' · '+r.path+' · '+r.issueType+' ('+r.issueTypeId+')',...(r.fieldMapping||[]).map(f=>'  - '+f.name+' ('+f.id+'): '+f.status)]),
   '', 'Acceptance criteria and Definition of Done use the mapped fields when available; otherwise available content remains in the issue description. Publication is tracked separately in the durable journal.'].join('\n');
 }
-module.exports={prepare,validate,markdown};
+module.exports={prepare,validate,validateEnvelope,markdown};

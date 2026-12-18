@@ -43,14 +43,14 @@ function transferNotices(rows,actor){
 }
 function overviewRows(rows,actor,canRecover=()=>false){
  return rows.filter(r=>!r.state.archivedAt&&(!!actor&&r.state.ownerId===actor&&(r.identityRecovery||canViewCycle(r.state,actor)))).map(r=>{
-  const s=r.state,own=s.ownerId===actor,transfer=!!s.transfer,canResume=!r.identityRecovery&&!r.decisionRecovery&&own&&!transfer&&(!s.publicationJournal||Array.isArray(s.publicationJournal.items));
+  const s=r.state,own=s.ownerId===actor,transfer=!!s.transfer,canResume=!r.identityRecovery&&own&&!transfer&&(!s.publicationJournal||Array.isArray(s.publicationJournal.items));
   if(r.identityRecovery){
    const recoverable=own&&!transfer&&canViewCycle(s,actor)&&canRecover(r);
    const deleteBlocked=r.decisionRecovery?'Decision draft requires recovery before changes.':overviewRemovalBlocker(s,actor);
    return {pageId:String(r.pageId),revision:r.revision,title:s.source?.name||s.title,id:s.id,ownerId:s.ownerId,mine:own,canResume:recoverable,canDelete:!deleteBlocked,deleteBlocked,identityRecovery:true,status:recoverable?'Saved draft can be resumed':'Requirement history needs recovery',progress:r.progress,publicationComplete:false,completedRequirements:[],transfer};
   }
   const deleteBlocked=r.decisionRecovery?'Decision draft requires recovery before changes.':overviewRemovalBlocker(s,actor);
-  return {pageId:String(r.pageId),revision:r.revision,title:s.source?.name||s.title,id:s.id,ownerId:s.ownerId,mine:own,canResume,canDelete:!deleteBlocked,deleteBlocked,
+  return {pageId:String(r.pageId),revision:r.revision,title:s.source?.name||s.title,id:s.id,ownerId:s.ownerId,mine:own,canResume,decisionRecovery:!!r.decisionRecovery,canDelete:!deleteBlocked,deleteBlocked,
    visibility:s.visibility==='hide'?'hide':'show',status:r.decisionRecovery?'Decision draft recovery required':reconciliation.requiresReconciliation(s)&&!publisher.complete(s)&&s.requirements.length?'Revision — reconciliation required':r.status,progress:r.progress,prepared:!!s.publicationIntent,publicationComplete:publisher.complete(s),completedRequirements:publisher.complete(s)?publisher.completedRequirements(s):[],transfer};
  });
 }
@@ -500,6 +500,13 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   const impactScope=current=>[sharedId,...queueScope(current),current.pageId];
   const impactKey='grill-finish-preview-v1';
   const logPublication=(status,detail)=>logBA('ba-publication',publicationPhase,status,detail);
+  const publicationDetails=new Map(),publicationDiffs=new Map();
+  const showPublicationDiagnostics=async details=>{
+   if(!details)return;
+   const detail=JSON.stringify(details,null,2);
+   if(await vscode.window.showInformationMessage('Jira publication diagnostics',{modal:true,detail},'Copy Diagnostics')==='Copy Diagnostics')
+    await vscode.env.clipboard.writeText(detail);
+  };
   const grillErrors=new Map(),autoGrillAttempts=new Set(),autoReviewAttempts=new Set(),autoGenerateAttempts=new Set(),autoDecisionAttempts=new Set(),autoMapAttempts=new Set(),autoPreviewAttempts=new Set(),autoConfirmAttempts=new Set(),publicationErrors=new Map(),decisionFeedback=new Map();
   let remoteView=row;
   drafts.adoptNewerShared(remoteView);
@@ -528,7 +535,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const grillFinishPreview=savedImpact&&savedImpact.binding===draftSync.digest(s)?savedImpact:null;
    if(!canViewCycle(s,actor))return;
    if(row.decisionRecovery){
-    if(own&&!unsynced&&!cachedOnly&&!s.transfer&&!s.archivedAt&&s.source&&!s.jiraPlanApproval&&!s.publicationIntent&&!s.publicationJournal){
+    if(own&&!unsynced&&!cachedOnly&&!s.transfer&&!s.archivedAt&&s.source){
      try{
       row=await store.recoverDecisionDraft(row.pageId,row.revision,actor);
       if(!row.decisionRecovery){
@@ -540,11 +547,19 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      }catch(error){await notify('Decision recovery could not be saved. Showing retained BR read-only.',true);}
     }
     const showEvidence=own||s.transfer?.to===actor,done=publisher.complete(s),completed=publisher.completedRequirements(s);
-    await pick([{label:'Select BR',action:'back'}],s.title,{workflow:{
+    const recoveryActions=[{label:'Select BR',action:'back'}];
+    if(own)recoveryActions.push({label:'Publication diagnostics',action:'publication-diagnostics'});
+    const choice=await pick(recoveryActions,s.title,{workflow:{
      stage:done?4:s.jiraPlan?3:s.requirements.length?2:1,progress:cycleProgress(s),status:'Decision draft recovery required',decisionRecovery:true,writable:false,sourceWritable:false,mine:own,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName:await ownerDisplayName(s.ownerId),
      grill:showEvidence?s.grill||null:null,grillAnswered:showEvidence?grill.answeredQuestions(s.grill):[],jiraBAQuestions:showEvidence?jiraPreview.grillHandoff(s).filter(q=>grill.questionRole(q)==='business-analyst'):[],reviewConfirmed:!!s.review?.confirmed,questions:discovery.QUESTIONS.map(([key,label])=>({key,label,answer:showEvidence?s.answers[key]||'':''})),review:showEvidence?s.review?.text||'':'',
      requirements:showEvidence?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[],requirementCount:s.requirements.length,planPrepared:!!s.jiraPlan,publicationComplete:done,completedRequirements:own?completed:[],completedCount:completed.length,publicationBlocked:'Stale generalized decision draft; existing data retained. Publication and editing are blocked until the binding is verified.'
     }});
+    if(own&&choice?.action==='publication-diagnostics'){
+     await showPublicationDiagnostics({cycle:s.id,project:s.projectId,stage:'Verify saved decision',sharedRevision:row.revision,
+      decisionBinding:'stale',approved:!!s.jiraPlanApproval,intent:!!s.publicationIntent,journal:!!s.publicationJournal,
+      next:'Keep this BR. Verify the saved Jira preview and history before retrying.'});
+     continue;
+    }
     return;
    }
    if(!unsynced&&!cachedOnly)await mirrorArtifacts(row);
@@ -574,6 +589,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const deleteBlocked=unsynced?'Deletion is available after the saved draft syncs automatically.':overviewRemovalBlocker(s,actor);
    if(!deleteBlocked)items.push({label:'Delete',action:'delete-overview'});
    if(canPublish)items.unshift({label:'Approved and Publish',action:'jira-publish'});
+   if(own&&publicationDetails.has(row.pageId))items.push({label:'Publication diagnostics',action:'publication-diagnostics'});
    if(own&&reconciliation.requiresReconciliation(s)&&s.requirements.length)items.unshift({label:'Compare BR Revision',action:'compare-br-revision'});
    if(own&&publicationComplete&&!s.archivedAt&&!s.transfer)items.unshift({label:'Transfer ownership',action:'transfer'});
    if(publicationComplete&&sourceWritable)items.unshift({label:'Update Source Document',action:'replace-source'});
@@ -611,7 +627,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const stage=publicationComplete?4:!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;
    const ownerName=unsynced||cachedOnly?(ownerNames.get(s.ownerId)||'You'):await ownerDisplayName(s.ownerId);
    const choice=await pick(items,s.title,{workflow:{stage,draftSync:unsynced&&own?(syncConflict?syncConflictMessage:syncErrors.get(row.pageId)||''):cachedOnly?'Working locally. Jira publication requires a verified connection.':'',progress:cycleProgress(s),status:revisionPending&&s.requirements.length?'Revision — reconciliation required':status(s),revisionPending,writable,sourceWritable,mine:own,transferPending:!!s.transfer,transferAccepted:!!s.transfer?.acceptedAt,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,grillPending,grillError:own?grillErrors.get(row.pageId+':'+s.updatedAt)||'':'',grillFinishPreview:writable&&grillPending&&grillFinishPreview?.sourceChecksum===s.source.checksum?grillFinishPreview:null,grill:own||s.transfer?.to===actor?s.grill||null:null,
-    grillAnswered:own||s.transfer?.to===actor?grill.answeredQuestions(s.grill):[],jiraBAQuestions:own||s.transfer?.to===actor?jiraPreview.grillHandoff(s).filter(q=>grill.questionRole(q)==='business-analyst'):[],autoGrill:writable&&grillPending&&!s.grill&&!autoGrillAttempts.has(row.pageId+':'+row.revision),questions:questionEvidence,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraPreview:jiraDraft?{binding:jiraDraft.binding,items:jiraDraft.editorItems,errors:jiraDraft.assessment.errors,warnings:jiraDraft.assessment.warnings,editable:canEditJira}:null,autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(syncConflict?syncConflictMessage:revisionPending?'Linked source revision: compare and reconcile existing Jira identities; duplicate publication is blocked.':publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',canPublish,completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
+    grillAnswered:own||s.transfer?.to===actor?grill.answeredQuestions(s.grill):[],jiraBAQuestions:own||s.transfer?.to===actor?jiraPreview.grillHandoff(s).filter(q=>grill.questionRole(q)==='business-analyst'):[],autoGrill:writable&&grillPending&&!s.grill&&!autoGrillAttempts.has(row.pageId+':'+row.revision),questions:questionEvidence,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraPreview:jiraDraft?{binding:jiraDraft.binding,items:jiraDraft.editorItems,errors:jiraDraft.assessment.errors,warnings:jiraDraft.assessment.warnings,editable:canEditJira}:null,autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,publicationDiff:own?publicationDiffs.get(row.pageId):undefined,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(syncConflict?syncConflictMessage:revisionPending?'Linked source revision: compare and reconcile existing Jira identities; duplicate publication is blocked.':publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',canPublish,completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
    if(ui.stopRequested)return;
@@ -789,13 +805,16 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      }
      case 'jira-publish':{
       if(!canPublish||choice.manualPublish!==true)break;
+      if(publishingPages.has(row.pageId))break;
       const approvedBinding=s.jiraPlan.binding;
       publicationErrors.delete(row.pageId);
+      publicationDetails.delete(row.pageId);
+      publicationDiffs.delete(row.pageId);
       publicationPhase='Approved and Publish';
-      await logPublication('started','User approved publication.');
       const publishingPage=row.pageId;
       publishingPages.add(publishingPage);
       row=await busy('Approved and Publish',async({verify,progress})=>{
+       await logPublication('started','User approved publication.');
        const shown=row;
        const readCurrentApproval=async()=>{
         verify();
@@ -856,6 +875,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       if(row.revision!==prior){publicationErrors.delete(row.pageId);}
       break;
      }
+     case 'publication-diagnostics':if(own)await showPublicationDiagnostics(publicationDetails.get(row.pageId));break;
      case 'journal-view':await view(['# Publication recovery journal','',...s.publicationJournal.items.map(i=>i.path+' · '+i.status+(i.key?' · '+i.key:i.observedKey?' · response '+i.observedKey:'')),'','Publication is complete only when every journal item is independently verified.'].join('\n'));break;
      case 'number-ledger-reserve':{
       reconciliation.assertCreateAllowed(s);
@@ -931,7 +951,32 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    }if(choice.action==='jira-publish'){
     const reason=publicationPhase+': '+String(error.message||error)+(error.publicationReason?' ['+error.publicationReason+']':'')+(error.publicationRecoveryReason?' [draft-recovery: '+error.publicationRecoveryReason+']':'');
     publicationErrors.set(row.pageId,reason.slice(0,500));
-    row=await store.read(row.pageId).catch(()=>row);
+    const shown=row;
+    const observed=await store.readForDraftRecovery(row.pageId).catch(()=>null);
+    const shared=observed?.state.ownerId===actor?observed:null;
+    if(shared)row=shared;
+    if(shared&&!shared.identityRecovery&&!shared.decisionRecovery&&!shared.state.transfer&&!shared.state.archivedAt){
+     const latest=drafts.view(shared);
+     try{
+      const before=jiraPreview.prepare(shown.state),after=jiraPreview.prepare(latest.state);
+      if(before.binding!==after.binding){
+       const changes=jiraPreview.changes(before,after);
+       publicationDiffs.set(shown.pageId,{items:changes.slice(0,100),omitted:Math.max(0,changes.length-100)});
+      }
+     }catch{} // Unverified draft/preview input is never presented as a comparison.
+    }
+    publicationDetails.set(shown.pageId,{
+     cycle:shown.state.id,project:shown.state.projectId,stage:publicationPhase,
+     localRevision:shown.revision,sharedRevision:shared?.revision??null,
+     expectedPlan:shown.state.jiraPlan?.binding,actualPlan:shared?.state.jiraPlan?.binding,
+     decisionBinding:shared?(shared.decisionRecovery?'stale':'verified'):'unavailable',
+     requirementHistory:shared?(shared.identityRecovery?'mismatch':'verified'):'unavailable',
+     intent:!!(shared||shown).state.publicationIntent,journal:!!(shared||shown).state.publicationJournal,
+     reason:error.publicationReason||'publication-stage-failed',recovery:error.publicationRecoveryReason,
+     next:error.publicationRecoveryReason==='publication-journal-exists'?'Verify existing Jira items before any retry; do not recreate the BR.':
+      error.publicationReason==='sqlite-preview-changed'||error.publicationReason==='latest-shared-preview-changed'?'Open the latest saved preview and review changed work items.':
+      'Keep the current BR and use these diagnostics to investigate the failed stage.'
+    });
     await logPublication('failed',reason.slice(0,1500));
    }await notify(String(error.message||error),true);}
   }}finally{clearInterval(retry);}

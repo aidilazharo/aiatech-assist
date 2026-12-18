@@ -13227,6 +13227,15 @@ function atgvIndependentBRRender(message){
   const publishBody=section('Jira Publication','',w.publicationComplete?'completed':w.publicationBlocked?'blocked':w.canPublish||w.planPrepared||w.journalExists?'awaiting-approval':'not-started',w.publicationComplete?100:historyPercent);
   if(w.publicationBlocked)publishBody.closest('details').querySelector('.ba-auto-badge').title=w.publicationBlocked;
   el('p',w.publicationComplete?'Publication verified.':w.publicationBlocked?w.publicationBlocked:w.journalExists?'Publication is incomplete; resume to verify the remaining requirements.':w.planPrepared?'Requirements prepared. Awaiting manual Jira publication approval.':'Publication requires explicit approval.',publishBody,'muted');
+  action('publication-diagnostics',publishBody);
+  if(w.publicationDiff){
+   const comparison=el('details',undefined,publishBody);
+   el('summary','What changed since your last approval attempt',comparison);
+   for(const item of w.publicationDiff.items||[])el('p',item.path+' · '+item.change,comparison);
+   if(w.publicationDiff.omitted)el('p',w.publicationDiff.omitted+' additional changed work items. Open the latest preview to review them.',comparison);
+   if(!w.publicationDiff.items?.length)el('p','The saved approval context changed without a visible work-item field change.',comparison);
+  }
+
   el('strong','Completed Requirements',publishBody);
   el('p',(w.completedCount||0)+' of '+(w.requirementCount||0)+' requirements verified in Jira.',publishBody,'muted');
   for(const r of w.completedRequirements||[])el('p',r.id+' · '+r.title+' · '+r.key,publishBody);
@@ -13423,7 +13432,7 @@ function renderBAIndependentOverview(m){
   progress.append(meter,brElement('span','ba-overview-percent',percent+'%'));
   const resumeDraft=item.canResume&&!completed;
   const button=brElement('button',resumeDraft?'secondary ba-overview-resume':'secondary ba-overview-view');button.type='button';button.dataset.brOverviewOpen='true';button.dataset.recoveryOnly=String(!!item.unverified||!!item.identityRecovery&&!item.canResume);button.dataset.noActionIcon='true';
-  button.append(sourceActionIcon(resumeDraft?'resume':'view'));button.title=resumeDraft?'Resume draft':'View BR';button.setAttribute('aria-label',button.title+' — '+name);
+  button.append(sourceActionIcon(resumeDraft?'resume':'view'));button.title=resumeDraft?(item.decisionRecovery?'Recover draft':'Resume draft'):'View BR';button.setAttribute('aria-label',button.title+' — '+name);
   button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();if(button.disabled||view!=='baOverview'||activeId!==m.projectId)return;send('baIndependentOpenRecord',{projectId:m.projectId,roleId:'business-analyst',pageId:item.pageId});});
   const remove=brElement('button','secondary ba-overview-delete');remove.type='button';remove.dataset.brOverviewDelete='true';remove.dataset.brRecordId=item.id;remove.dataset.canDelete=String(item.mine===true&&item.canDelete===true&&(!m.cached||item.localOnly===true));remove.dataset.noActionIcon='true';
   remove.title=item.localOnly?'Remove from My BRs on this device':item.canDelete?(item.identityRecovery?'Delete affected BR (retain Jira and source)':'Delete'):item.deleteBlocked||'This BR cannot be deleted.';remove.setAttribute('aria-label',remove.title+' — '+name);remove.append(sourceActionIcon('delete'));

@@ -109,11 +109,13 @@ function validate(s,projectId,id,{allowStaleDecision=false,allowIdentityMismatch
  }
  const recovery=s.identityMismatchArchive;
  if(recovery!==undefined&&(!s.archivedAt||s.archivedBy!==s.ownerId||recovery?.reason!=='requirement-history-mismatch'||recovery.actor!==s.archivedBy||recovery.at!==s.archivedAt||s.publishedDeletion))throw Error('Invalid identity mismatch archive audit.');
+ let identityMismatch=false;
  if(s.requirementIdentities!==undefined){
   const ledger=s.requirementIdentities;
   if(!Array.isArray(ledger)||ledger.length>2000||new Set(ledger.map(x=>x?.id)).size!==ledger.length||ledger.some(x=>!x||!SHA.test(x.hash)||!Number.isSafeInteger(requirementNumber(s,x.id))))throw Error('Invalid requirement identity history.');
   const index=new Map(ledger.map(x=>[x.id,x.hash]));
-  if(!allowIdentityMismatch&&!recovery&&s.requirements.some(r=>!matchesRequirementHash(r,index.get(r.id)))){const error=Error('Current requirement identity does not match the history.');error.code='ATGV_REQUIREMENT_IDENTITY_MISMATCH';throw error;}
+  identityMismatch=!recovery&&s.requirements.some(r=>!matchesRequirementHash(r,index.get(r.id)));
+  if(!allowIdentityMismatch&&identityMismatch){const error=Error('Current requirement identity does not match the history.');error.code='ATGV_REQUIREMENT_IDENTITY_MISMATCH';throw error;}
  }
  // Completed publication evidence is historical. Keep the original publisher's
  // immutable binding even when the current document owner changes.
@@ -125,7 +127,11 @@ function validate(s,projectId,id,{allowStaleDecision=false,allowIdentityMismatch
   jiraPreview.normalizeEdits(s.jiraPreviewEdits);
  }
  if(s.jiraPlanApproval!==undefined&&(!s.jiraPlan||s.jiraPlanApproval?.binding!==s.jiraPlan.binding||s.jiraPlanApproval.actor!==publicationOwner||typeof s.jiraPlanApproval.at!=='string'||s.jiraPlanApproval.warningsAccepted!==true))throw Error('Invalid independent Jira plan approval.');
- if(s.publicationIntent!==undefined)publicationIntent.validate(publicationComplete(s)?{...s,ownerId:publicationOwner,transfer:null}:s,s.publicationIntent);
+ if(s.publicationIntent!==undefined){
+  const intentState=publicationComplete(s)?{...s,ownerId:publicationOwner,transfer:null}:s;
+  if(allowIdentityMismatch&&identityMismatch)publicationIntent.validateEnvelope(intentState,s.publicationIntent);
+  else publicationIntent.validate(intentState,s.publicationIntent);
+ }
  if(s.publicationJournal!==undefined)writeJournal.validate(s.publicationIntent,s.publicationJournal);
  if(s.publishedDeletion!==undefined&&(!s.archivedAt||!s.publicationJournal||s.publishedDeletion.fingerprint!==s.publicationJournal.fingerprint||s.publishedDeletion.actor!==s.archivedBy||s.publishedDeletion.at!==s.archivedAt))throw Error('Invalid published BR deletion audit.');
  if(s.archivedAt!==undefined&&(typeof s.archivedAt!=='string'||!s.archivedAt||typeof s.archivedBy!=='string'||!s.archivedBy||s.transfer))throw Error('Invalid archived draft state.');
@@ -215,6 +221,8 @@ function repairApprovedRequirements(current,local,actor){
     !samePersistedState(current.requirements.map(r=>r.id),local.requirements.map(r=>r.id)))
   throw Error('The local draft does not match the approved requirement history.');
  const repaired={...current,requirements:structuredClone(local.requirements)};
+ if(staleDecision(current)&&current.decisionDraft!==undefined)
+  repaired.decisionDraft={...current.decisionDraft,binding:decisionResolution.binding(current.answers)};
  validateDraft(repaired);
  const plan=jiraPreview.prepare(repaired);
  if(!plan.assessment.eligible||plan.binding!==current.jiraPlanApproval.binding)
@@ -557,12 +565,13 @@ class CycleStore{
   if(saved.identityRecovery||saved.revision!==row.revision+1||JSON.stringify(saved.state)!==JSON.stringify(next))throw Error('Identity mismatch archive could not be verified.');
   return saved;
  }
- async recoverDecisionDraft(pageId,revision,expectedActor){
+ async recoverDecisionDraft(pageId,revision,expectedActor,{expectedBinding}={}){
   const actor=await this.actor();
   if(actor!==expectedActor)throw Error('Verified BR owner required for decision recovery.');
   const row=await this.readForView(pageId),s=row.state;
   if(row.revision!==revision||s.ownerId!==actor||s.transfer||s.archivedAt)throw Error('BR changed or is not writable.');
-  if(!row.decisionRecovery||!s.source||s.jiraPlanApproval||s.publicationIntent||s.publicationJournal)return row;
+  if(!row.decisionRecovery||!s.source||expectedBinding!==undefined&&s.jiraPlan?.binding!==expectedBinding)return row;
+  const protectedBinding=!!(s.jiraPlanApproval||s.publicationIntent||s.publicationJournal)||expectedBinding!==undefined;
   const next=structuredClone(s);
   if(s.requirements.length||s.jiraPlan){
    // A prepared plan hashes the original source, answers, review, requirements,
@@ -574,13 +583,15 @@ class CycleStore{
    if(!prior.assessment.eligible||prior.binding!==s.jiraPlan.binding||prior.items.length!==s.jiraPlan.itemCount)return row;
    const assessment=assess(s.answers);
    if(assessment.canApprove)delete next.decisionDraft;
-   else if(assessment.canReview&&assessment.needsDecision)next.decisionDraft={binding:decisionResolution.binding(s.answers)};
+   else if(assessment.canReview&&assessment.needsDecision)next.decisionDraft={...s.decisionDraft,binding:decisionResolution.binding(s.answers)};
    else return row;
    const verified=jiraPreview.prepare(next);
-   if(!verified.assessment.eligible||!isDeepStrictEqual(prior.items,verified.items))return row;
+   if(!verified.assessment.eligible||!isDeepStrictEqual(prior.items,verified.items)||
+       protectedBinding&&verified.binding!==s.jiraPlan.binding)return row;
    next.jiraPlan={...s.jiraPlan,binding:verified.binding};
   }else{
    delete next.decisionDraft;
+   if(protectedBinding)return row;
    // A review-stage draft has no generated or published work to rebind.
    // Keep its content, but re-run readiness before using its old confirmation.
    if(next.review){
@@ -665,7 +676,7 @@ class CycleStore{
   if(!expectedActor||actor!==expectedActor||typeof assertSelection!=='function')
    throw Error('Verified publication host required.');
   const live=await this.readForDraftRecovery(current.pageId);
-  if(!live.identityRecovery||live.decisionRecovery||live.revision!==current.revision||
+  if(!live.identityRecovery||live.revision!==current.revision||
      live.storageHash!==current.storageHash||live.state.jiraPlanApproval?.binding!==binding)
    throw Error('Shared Jira approval changed; reopen the current draft.');
   const next=repairApprovedRequirements(live.state,local,actor);

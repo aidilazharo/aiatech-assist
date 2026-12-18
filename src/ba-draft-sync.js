@@ -39,11 +39,17 @@ function create({root,scope,actor,store,verify}){
   remote.state.id===pending.state.id&&remote.state.projectId===pending.state.projectId&&
   remote.state.source?.checksum===pending.state.source?.checksum;
  const withoutRequirementContent=(state,options)=>publicationDraftContent({...state,requirements:state.requirements.map(({id})=>({id}))},options);
+ const withoutDecisionBinding=state=>{
+  if(!state.decisionDraft)return state;
+  const {binding,...metadata}=state.decisionDraft;
+  return {...state,decisionDraft:metadata};
+ };
  const approvedRepairPossible=(remote,pending)=>{
-  if(!remote.identityRecovery||remote.decisionRecovery||!pending||pending.clean||
+  if(!remote.identityRecovery||!pending||pending.clean||
      remote.state.publicationJournal||!remote.state.jiraPlanApproval||
      remote.revision<pending.base.revision||
-     withoutRequirementContent(remote.state,{ignoreApproval:true})!==withoutRequirementContent(pending.state,{ignoreApproval:true}))
+     withoutRequirementContent(remote.decisionRecovery?withoutDecisionBinding(remote.state):remote.state,{ignoreApproval:true})!==
+     withoutRequirementContent(remote.decisionRecovery?withoutDecisionBinding(pending.state):pending.state,{ignoreApproval:true}))
    return false;
   try{repairApprovedRequirements(remote.state,pending.state,actor);return true;}catch{return false;}
  };
@@ -219,18 +225,27 @@ function create({root,scope,actor,store,verify}){
  // then save the selected draft and Jira approval in a single CAS.
  async function approveForPublication(row,binding){
   await verify();
-  const remote=await store.read(row.pageId).catch(error=>{
+  let remote=await store.read(row.pageId).catch(error=>{
    if(!['ATGV_STALE_DECISION_DRAFT','ATGV_REQUIREMENT_IDENTITY_MISMATCH'].includes(error?.code))throw error;
    return store.readForDraftRecovery(row.pageId);
   });
-  const pending=get(row),shown=publicationDraftContent(row.state),blocker=recoveryBlocker(remote,pending),recoverable=!blocker;
+  const shown=publicationDraftContent(row.state);
   const identicalDraft=state=>publicationDraftContent(state)===shown;
   if(remote.state.ownerId!==actor||remote.state.transfer||remote.state.archivedAt||
      remote.state.id!==row.state.id||
      remote.state.projectId!==row.state.projectId||remote.state.source?.checksum!==row.state.source?.checksum||
      remote.state.jiraPlan?.binding!==binding&&remote.state.publicationJournal)throw approvalChanged('shared-lifecycle-or-identity');
+  // An obsolete decision hash alone can be repaired even after Jira approval.
+  // Require the exact preview from this click; do not regenerate or reapprove.
+  if(remote.decisionRecovery&&!remote.identityRecovery&&binding&&row.state.jiraPlan?.binding===binding&&
+     remote.state.jiraPlan?.binding===binding){
+   await verify();
+   remote=await store.recoverDecisionDraft(row.pageId,remote.revision,actor,{expectedBinding:binding});
+   await verify();
+  }
+  const pending=get(row),blocker=recoveryBlocker(remote,pending),recoverable=!blocker;
   if(remote.identityRecovery&&!recoverable)throw Object.assign(Error('Requirement history cannot be verified against the saved draft. Your work was kept; no Jira items were sent.'),{publicationReason:'requirement-history-mismatch',publicationRecoveryReason:blocker});
-  if(remote.decisionRecovery&&!recoverable)throw approvalChanged('stale-shared-decision');
+  if(remote.decisionRecovery&&!recoverable)throw Object.assign(approvalChanged('stale-shared-decision'),{publicationRecoveryReason:blocker});
   if(approvedRepairPossible(remote,pending)){
    const assertSelection=()=>{
     const latest=get(row);

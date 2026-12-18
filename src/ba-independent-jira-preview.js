@@ -101,8 +101,30 @@ function prepare(state,{validateArchived=false}={}){
  }
  if(!items.length||items.filter(x=>x.kind==='Epic').length!==roots.size)assessment.errors.push({path:state.id,problem:'Missing requirement root'});
  assessment.counts.conflict=assessment.errors.length;assessment.eligible=!assessment.errors.length;
- const binding=hash({schema:1,projectId:state.projectId,cycleId:state.id,ownerId:state.ownerId,source:state.source,answers:state.answers,review:state.review,requirements:state.requirements,items,warnings:assessment.warnings});
+ const evidence={schema:1,projectId:state.projectId,cycleId:state.id,ownerId:state.ownerId,source:state.source,answers:state.answers,review:state.review,requirements:state.requirements,items,warnings:assessment.warnings};
+ // Old approved plans retain their byte-for-byte verified hashes. New plans
+ // do not depend on JSON property ordering; array order stays meaningful.
+ const legacyBinding=state.jiraPlan&&hash(evidence);
+ const binding=legacyBinding&&state.jiraPlan.binding===legacyBinding?legacyBinding:
+  crypto.createHash('sha256').update(JSON.stringify(evidence,(_key,value)=>
+   value&&typeof value==='object'&&!Array.isArray(value)
+    ?Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])):value)).digest('hex');
  return {binding,items,assessment,editorItems,grillHandoffScope:legacy?undefined:'ba-only'};
+}
+// Compare only the preview the BA already saw and the verified latest preview.
+function changes(before,after){
+ const latest=new Map(after.items.map(item=>[item.path,item])),result=[];
+ for(const old of before.items){
+  const current=latest.get(old.path);
+  if(!current){result.push({path:old.path,change:'Removed'});continue;}
+  latest.delete(old.path);
+  const fields=['title','description','parent','kind','roleId','roleLabel'].filter(key=>old[key]!==current[key]);
+  for(const [key,label] of [['acceptanceCriteria','Acceptance criteria'],['definitionOfDone','Definition of Done']])
+   if(old.jiraDetails?.[key]!==current.jiraDetails?.[key])fields.push(label);
+  if(fields.length)result.push({path:old.path,change:'Changed: '+fields.map(key=>key==='title'?'summary':key).join(', ')});
+ }
+ for(const item of latest.values())result.push({path:item.path,change:'Added'});
+ return result;
 }
 function markdown(state,plan){
  const out=['# Jira work item preview (not published)','',state.title,'','Cycle: '+state.id,'','Plan SHA-256: '+plan.binding,'','Logical hierarchy only. Actual Jira issue types, required fields, permissions and numeric BR identifiers have not been validated. No Jira writes are performed.','',
@@ -110,4 +132,4 @@ function markdown(state,plan){
  for(const i of plan.items)out.push('### '+i.kind+' · '+i.title,'','Path: '+i.path,'','Parent: '+(i.parent||'None'),'','Role: '+(i.roleId||'Not assigned'),'','Traceability marker: '+i.marker,'',i.description,'',...(i.jiraDetails.acceptanceCriteria?['Acceptance criteria: '+i.jiraDetails.acceptanceCriteria,'']:[]),...(i.jiraDetails.definitionOfDone?['Definition of done: '+i.jiraDetails.definitionOfDone,'']:[]));
  return out.join('\n');
 }
-module.exports={prepare,markdown,grillHandoff,normalizeEdits};
+module.exports={prepare,changes,markdown,grillHandoff,normalizeEdits};

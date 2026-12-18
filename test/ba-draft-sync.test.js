@@ -307,10 +307,12 @@ test('a verified reopen removes an obsolete recovery copy without mutating Confl
  assert.equal(f.count(),0);
 }));
 
-function stageJiraPreview(f,client,base=f.row){
+function stageJiraPreview(f,client,base=f.row,openDecision=false){
  if(base.decisionRecovery)base=f.stage(client,base,'discovery',{answers:base.state.answers});
  let row=base.state.grill.completed?base:f.stage(client,base,'grill-complete',{sourceChecksum:checksum,answers:['Only owners']});
- row=f.stage(client,row,'discovery',{answers:Object.fromEntries(QUESTIONS.map(([key])=>[key,key==='questions'?'NONE':'Source-backed '+key]))});
+ const answers=Object.fromEntries(QUESTIONS.map(([key])=>[key,key==='questions'?(openDecision?'Who approves?':'NONE'):'Source-backed '+key]));
+ row=f.stage(client,row,'discovery',{answers});
+ if(openDecision)row=f.stage(client,row,'generalize-decisions',{answers,decisionDraft:{binding:require('../src/ba-discovery-decision-resolution').binding(answers)}});
  row=f.stage(client,row,'review',{text:'Verified source context.'});
  row=f.stage(client,row,'complete-ai-review',{});
  row=f.stage(client,row,'generate',{requirements:[{title:'Person names',objective:'Maintain names',scope:'Create and edit names',acceptanceCriteria:'Saved names are visible',features:[]}]});
@@ -559,5 +561,52 @@ test('My BRs listing retains owned drafts with both stale decisions and mismatch
  assert.equal(result.rows[0].identityRecovery,true);
  assert.equal(result.rows[0].decisionRecovery,true);
  assert.equal(a.canRecover(result.rows[0]),false);
+ assert.equal(f.count(),0);
+}));
+
+test('manual publish repairs an obsolete decision binding without another approval or Jira attempt',()=>fixture(async f=>{
+ const client=f.client(),draft=stageJiraPreview(f,client,f.row,true),binding=draft.state.jiraPlan.binding;
+ const approved=await client.approveForPublication(draft,binding);
+ f.forceState({...approved.state,decisionDraft:{binding:'f'.repeat(64)}});
+ const recovered=await f.client().approveForPublication(approved,binding);
+ assert.equal(recovered.state.decisionDraft.binding,approved.state.decisionDraft.binding);
+ assert.deepEqual(recovered.state.jiraPlanApproval,approved.state.jiraPlanApproval);
+ assert.deepEqual(recovered.state.requirementIdentities,approved.state.requirementIdentities);
+ assert.equal(f.count(),2);
+ assert.equal(jira.prepare(recovered.state).binding,binding);
+}));
+
+function approvalAndPreflight(shown){
+ const plan=jira.prepare(shown.state);
+ const approved=change(shown.state,actor,'approve-jira-plan',{binding:plan.binding,warningsAccepted:true});
+ const report={binding:plan.binding,actor,projectId:'101',projectKey:'DEMO',checkedAt:new Date().toISOString(),checksPassed:true,publicationEnabled:false,errors:[],rows:plan.items.map(i=>({path:i.path,marker:i.marker,parent:i.parent,kind:i.kind,issueTypeId:'1',issueType:'Epic',subtask:false,schema:{},fields:[],blocking:[],existing:[]}))};
+ return change(approved,actor,'record-jira-preflight',{report});
+}
+test('recover damaged requirement content and obsolete decisions while retaining verified preflight',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a,f.row,true),remote=approvalAndPreflight(shown);
+ remote.requirements[0].objective='Damaged shared requirement';
+ remote.decisionDraft.binding='f'.repeat(64);
+ f.forceState(remote);
+ const recovery=await f.store.readForDraftRecovery('1');
+ assert.equal(recovery.identityRecovery,true);
+ assert.equal(recovery.decisionRecovery,true);
+ assert.equal(a.canRecover(recovery),true);
+ const saved=await a.approveForPublication(a.view(recovery),shown.state.jiraPlan.binding);
+ assert.equal(saved.decisionRecovery,undefined);
+ assert.equal(saved.identityRecovery,undefined);
+ assert.deepEqual(saved.state.publicationIntent,remote.publicationIntent);
+ assert.deepEqual(saved.state.jiraPlanApproval,remote.jiraPlanApproval);
+ assert.deepEqual(saved.state.requirements,shown.state.requirements);
+ assert.deepEqual(saved.state.requirementIdentities,remote.requirementIdentities);
+ assert.equal(a.get(shown),null);
+ assert.equal(f.count(),1);
+}));
+test('the recovery envelope rejects tampered preflight and leaves SQLite untouched',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a),remote=approvalAndPreflight(shown);
+ remote.requirements[0].objective='Damaged shared requirement';
+ remote.publicationIntent.projectId='202';
+ f.forceState(remote);
+ await assert.rejects(a.approveForPublication(shown,shown.state.jiraPlan.binding),/fingerprint mismatch/);
+ assert.ok(a.get(shown));
  assert.equal(f.count(),0);
 }));
