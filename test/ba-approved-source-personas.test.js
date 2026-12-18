@@ -26,6 +26,6 @@ test('independent upload uses active library persona and new role policy is vers
  const host=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
  const store=fs.readFileSync(path.join(__dirname,'../src/ba-independent-cycle-store.js'),'utf8');
  assert.match(host,/sdlcCatalog\.rolePersona\(workspace,roleId\)/);
- assert.match(host,/baPersona=await roleSkillPrompt\('business-analyst'\)/);
+ assert.match(host,/baPersona=await roleSkillPrompt\('business-analyst',\{includeArtifactHub:false\}\)/);
  assert.match(store,/next\.jiraRoleCoverageVersion=3/);
 });

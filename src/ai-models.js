@@ -4,6 +4,7 @@ const { validateUrl } = require('./utils');
 const { requestJson } = require('./clients');
 const { executeCodex } = require('./ai-provider-runtime');
 const {memoryForPrompt}=require('./decision-memory');
+const baScope=require('./ba-document-scope');
 const {scheduler,classify}=require('./ai-model-scheduler');
 function modelLabel(model) { return String(model?.name || model?.id || model?.model || 'AI model'); }
 function modelVendor(model) { return String(model?.vendor || model?.provider || 'VS Code'); }
@@ -157,12 +158,13 @@ async function sendAiTextOnce(options={}){
   finally{lease.release(failure);}
  }
 }
-async function sendAiTextDirect({ vscodeApi, target, prompt, system = '', maxChars = 60000, json = false, outputSchema, request = requestJson, signal, onAiProgress, timeoutMs = target?.kind === 'ollama' ? 600000 : 25000 } = {}) {
+async function sendAiTextDirect({ vscodeApi, target, prompt, system = '', maxChars = 60000, json = false, outputSchema, request = requestJson, signal, onAiProgress, baDocument=false, timeoutMs = target?.kind === 'ollama' ? 600000 : 25000 } = {}) {
     if (!target)
         throw Error('An AI model must be selected first.');
     if (signal?.aborted)
         throw Object.assign(new Error('AI request stopped.'), { name: 'AbortError' });
-    const decisions=target.kind==='ollama'&&target.localDevelopment?'':memoryForPrompt(prompt);
+    if(baDocument){prompt=baScope.prompt(prompt,system);system='';}
+    const decisions=baDocument||target.kind==='ollama'&&target.localDevelopment?'':memoryForPrompt(prompt);
     if(decisions)prompt=String(prompt)+'\n\n'+decisions;
     if(outputSchema)prompt=String(prompt)+'\n\nFINAL RESPONSE SCHEMA (output one JSON object only; no markdown): '+JSON.stringify(outputSchema.schema);
     let text = '';
@@ -190,11 +192,11 @@ async function sendAiTextDirect({ vscodeApi, target, prompt, system = '', maxCha
         const messages = [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: prompt }];
         if (target.kind === 'copilot-sdk') {
             const copilot = require('./copilot-repair-sdk');
-            text = await copilot.analyze(path.dirname(target.runtimeRoot), {cwd: target.projectDirectory || target.runtimeRoot, prompt: system ? `${system}\n\nUSER REQUEST:\n${prompt}` : prompt, signal, model: target.modelId});
+            text = await baScope.withWorkspace(baDocument,target.projectDirectory||target.runtimeRoot,cwd=>copilot.analyze(path.dirname(target.runtimeRoot),{cwd,prompt:system?`${system}\n\nUSER REQUEST:\n${prompt}`:prompt,signal,model:target.modelId}));
             if (text.length > maxChars) throw Error('AI response exceeds the allowed size.');
         }
         else if (target.kind === 'codex') {
-            text = await executeCodex({ runtimeRoot: target.runtimeRoot, cwd: target.projectDirectory, prompt, system, signal, maxChars, transport: target.transport, model: target.modelId, outputSchema });
+            text = await baScope.withWorkspace(baDocument,target.projectDirectory,cwd=>executeCodex({runtimeRoot:target.runtimeRoot,cwd,prompt,system,signal,maxChars,transport:target.transport,model:target.modelId,outputSchema}));
         }
         else if (target.kind === 'openai') {
             const data={model:target.modelId,input:messages};
@@ -275,7 +277,7 @@ async function previewTargets(options){
 }
 async function sendAiText(options={}){
  const draft=require('./developer-preview-mode');
- const mode=options.json&&!options.outputSchema?draft.manifestMode(options.prompt):'';
+ const mode=!options.baDocument&&options.json&&!options.outputSchema?draft.manifestMode(options.prompt):'';
  if(!mode)return sendAiTextOnce(options);
  const recovery=require('./developer-model-recovery');
  const guard=require('./developer-tdd').guardManifest;
