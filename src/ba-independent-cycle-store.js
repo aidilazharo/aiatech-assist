@@ -586,6 +586,25 @@ class CycleStore{
   await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:updatedBody(current,next),version:current.revision});
   return this.readAfterSave(current.pageId,current.revision+1);
  }
+ // Commit the displayed draft and the Jira approval as one conditional write.
+ // This is not the optional draft sync. The shared journal still uses this
+ // record to serialize publishers and ownership changes across devices.
+ async commitJiraApproval(current,draft,binding,expectedActor,assertSelection){
+  const actor=await this.actor();
+  if(!expectedActor||actor!==expectedActor||typeof assertSelection!=='function')throw Error('Verified publication host required.');
+  assertDraftSyncCompatible(current.state,draft,actor);
+  require('./ba-independent-reconciliation').assertCreateAllowed(draft);
+  if(grill.pending(draft))throw Error('Finish the BA questions before publishing.');
+  const next=change(draft,actor,'approve-jira-plan',{binding,warningsAccepted:true});
+  validate(next,this.projectId,current.state.id);
+  const bodyHtml=updatedBody(current,next);
+  if(await this.actor()!==actor)throw Error('Verified account changed before Jira approval.');
+  assertSelection();
+  await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml,version:current.revision});
+  const saved=await this.readAfterSave(current.pageId,current.revision+1);
+  if(saved.revision!==current.revision+1||!samePersistedState(saved.state,next))throw Error('Shared Jira publication lock could not be verified. No Jira items were created by this attempt.');
+  return saved;
+ }
  async syncPreparation(pageId,revision,{actions,sourceChecksum,preparePlan=true}={},expectedActor=''){
   const actor=await this.actor();
   if(!expectedActor||actor!==expectedActor)throw Error('Verified BR owner required for synchronization.');

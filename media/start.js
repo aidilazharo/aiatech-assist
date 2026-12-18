@@ -13232,7 +13232,7 @@ function atgvIndependentBRRender(message){
   for(const r of w.completedRequirements||[])el('p',r.id+' · '+r.title+' · '+r.key,publishBody);
   independentBRProgressPanel(root);
   const footer=el('div',undefined,root,'ba-auto-footer atgv-independent-toolbar');
-  const idleNote=w.canPublish&&!w.publicationComplete?(w.journalExists?'Review saved publication progress before retrying.':w.syncOnPublish?'Ready for your approval. ATGV will sync the saved draft before publishing to Jira.':'Ready for your approval. Nothing will be published until you click Approved and Publish.') : '';
+  const idleNote=w.canPublish&&!w.publicationComplete?(w.journalExists?'Review saved publication progress before retrying.':'Ready to publish the saved Jira work items.') : '';
   const footerNote=el('p',idleNote,footer,'muted atgv-independent-lock-note');footerNote.dataset.idleText=idleNote;footerNote.hidden=!idleNote;footerNote.setAttribute('role','status');footerNote.setAttribute('aria-live','polite');
   const ownership=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-ownership');
   if(w.transferAccepted)el('p','Ownership transfer accepted · synchronizing Jira',ownership,'muted');

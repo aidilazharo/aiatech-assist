@@ -171,6 +171,54 @@ function create({root,scope,actor,store,verify}){
   }
   if(get(row))throw approvalChanged();
  }
- return {get,view,stage,adoptNewerShared,flush,flushApproved};
+ // Do not drain the optional Confluence draft outbox before Jira. Compare
+ // the exact displayed snapshot against SQLite and the shared lifecycle,
+ // then save the selected draft and Jira approval in a single CAS.
+ async function approveForPublication(row,binding){
+  await verify();
+  const remote=await store.read(row.pageId);
+  const pending=get(row),shown=digest(row.state);
+  if(remote.state.ownerId!==actor||remote.state.transfer||remote.state.archivedAt||
+     remote.decisionRecovery||remote.identityRecovery||remote.state.id!==row.state.id||
+     remote.state.projectId!==row.state.projectId||remote.state.source?.checksum!==row.state.source?.checksum||
+     remote.state.jiraPlan?.binding!==binding&&remote.state.publicationJournal)throw approvalChanged();
+  if(digest(remote.state)===shown&&(!pending||digest(pending.state)===shown)){
+   if(pending)markAccepted(remote,pending);
+   if(get(row))throw approvalChanged();
+   return remote;
+  }
+  // Reconcile a previous atomic approval whose response was lost. The
+  // approval transition changes only approval, intent and its audit event.
+  const comparable=s=>{
+   const {jiraPlanApproval,publicationIntent,updatedAt,history,...payload}=s;
+   return digest(payload);
+  };
+  if(pending&&remote.state.jiraPlanApproval?.actor===actor&&remote.state.jiraPlanApproval.binding===binding&&
+     !remote.state.publicationJournal&&digest(pending.state)===shown&&comparable(remote.state)===comparable(row.state)){
+   markAccepted(remote,pending);
+   if(get(row))throw approvalChanged();
+   return remote;
+  }
+  if(!pending||!row.syncPending||pending.localRevision!==row.revision||digest(pending.state)!==shown||
+     remote.revision<pending.base.revision||remote.state.jiraPlanApproval||remote.state.publicationIntent||
+     !compatibleIdentity(remote,pending))throw approvalChanged();
+  if(divergent(remote,digest(remote.state),pending)&&latestChoice(remote,pending)!=='local')throw approvalChanged();
+  const assertSelection=()=>{
+   const latest=get(row);
+   if(latest?.localRevision!==pending.localRevision||digest(latest.state)!==shown)throw approvalChanged();
+  };
+  const saved=await store.commitJiraApproval(remote,pending.state,binding,actor,assertSelection);
+  markAccepted(saved,pending);
+  if(get(row))throw approvalChanged();
+  return saved;
+ }
+ function markAccepted(saved,pending){
+  update(saved,current=>{
+   if(!current||current.clean||current.localRevision!==pending.localRevision)return current;
+   const {previousConflict,...kept}=current;
+   return {...kept,base:point(saved.revision,saved.state,saved.storageHash),flight:null,clean:true,state:saved.state};
+  });
+ }
+ return {get,view,stage,adoptNewerShared,flush,flushApproved,approveForPublication};
 }
 module.exports={create,digest};

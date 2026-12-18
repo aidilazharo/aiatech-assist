@@ -212,7 +212,7 @@ test('draft sync stays passive in the footer while manual Jira approval remains 
  assert.ok(start>=0&&end>start);
  assert.doesNotMatch(host,/compare-draft-versions|View Draft Details/);
  assert.doesNotMatch(host,/'sync-draft'|Sync to Confluence/);
- assert.match(host,/drafts\.flushApproved\(row\)/);
+ assert.match(host,/drafts\.approveForPublication\(shown,approvedBinding\)/);
  function render(conflict){
   const buttons=[],notes=[],answers=[];
   const options={'sync-draft':{label:'Sync to Confluence'},...(conflict?{'compare-draft-versions':{label:'View Draft Details'}}:{'jira-publish':{index:1}})};

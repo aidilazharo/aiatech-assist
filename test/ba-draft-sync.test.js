@@ -304,3 +304,47 @@ test('a verified reopen removes an obsolete recovery copy without mutating Confl
  assert.equal(after.state.grill.answers[0],'Current draft');
  assert.equal(f.count(),0);
 }));
+
+function stageJiraPreview(f,client){
+ let row=f.stage(client,f.row,'grill-complete',{sourceChecksum:checksum,answers:['Only owners']});
+ row=f.stage(client,row,'discovery',{answers:Object.fromEntries(QUESTIONS.map(([key])=>[key,key==='questions'?'NONE':'Source-backed '+key]))});
+ row=f.stage(client,row,'review',{text:'Verified source context.'});
+ row=f.stage(client,row,'complete-ai-review',{});
+ row=f.stage(client,row,'generate',{requirements:[{title:'Person names',objective:'Maintain names',scope:'Create and edit names',acceptanceCriteria:'Saved names are visible',features:[]}]});
+ const plan=jira.prepare(row.state);
+ row=f.stage(client,row,'prepare-jira',{binding:plan.binding});
+ return f.stage(client,row,'save-jira-preview-edits',{binding:plan.binding,edits:[{path:plan.editorItems[0].path,summary:'Refined name management',description:'Keep the approved owner scope',acceptanceCriteria:'Names are visible',definitionOfDone:'Evidence recorded'}]});
+}
+test('manual Jira publish commits SQLite preview and approval together, without a separate Confluence draft write',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a),binding=shown.state.jiraPlan.binding;
+ const note='<p>Reviewer note</p>';
+ f.changePageStorage(note);
+ const saved=await a.approveForPublication(shown,binding);
+ assert.equal(f.count(),1);
+ assert.ok(f.storage().endsWith(note));
+ assert.equal(saved.state.jiraPlanApproval.binding,binding);
+ assert.equal(jira.prepare(saved.state).editorItems[0].summary,'Refined name management');
+ assert.equal(a.get(shown),null);
+}));
+test('a lost approval response can be reconciled without a second write',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a),binding=shown.state.jiraPlan.binding;
+ f.loseResponse();
+ await assert.rejects(a.approveForPublication(shown,binding),/response lost/);
+ assert.ok(a.get(shown));
+ assert.equal((await f.client().approveForPublication(shown,binding)).state.jiraPlanApproval.binding,binding);
+ assert.equal(a.get(shown),null);
+ assert.equal(f.count(),1);
+}));
+test('a newer local work item edit invalidates approval from another window',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a),binding=shown.state.jiraPlan.binding;
+ f.stage(f.client(),shown,'save-jira-preview-edits',{binding,edits:[{path:jira.prepare(shown.state).editorItems[0].path,summary:'A newer edit',description:'Keep the approved owner scope',acceptanceCriteria:'Names are visible',definitionOfDone:'Evidence recorded'}]});
+ await assert.rejects(a.approveForPublication(shown,binding),/review the latest/i);
+ assert.equal(f.count(),0);
+}));
+test('Confluence outage preserves SQLite preview and does not bypass the shared Jira write lock',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a);
+ f.offline();
+ await assert.rejects(a.approveForPublication(shown,shown.state.jiraPlan.binding),/provider down/);
+ assert.equal(f.count(),0);
+ assert.equal(a.get(shown).state.jiraPlan.binding,shown.state.jiraPlan.binding);
+}));
