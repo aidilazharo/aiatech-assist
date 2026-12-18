@@ -119,7 +119,7 @@ function validate(s,projectId,id,{allowStaleDecision=false,allowIdentityMismatch
  // immutable binding even when the current document owner changes.
  const publicationOwner=publicationComplete(s)?s.publicationJournal.actor:s.ownerId;
  if(s.transfer?.acceptedAt!==undefined&&(!publicationComplete(s)||typeof s.transfer.acceptedAt!=='string'||!Number.isFinite(Date.parse(s.transfer.acceptedAt))))throw Error('Invalid accepted transfer state.');
- if(s.jiraPlan!==undefined&&(!s.requirements.length||!SHA.test(s.jiraPlan?.binding)||!Number.isSafeInteger(s.jiraPlan.itemCount)||s.jiraPlan.itemCount<1||typeof s.jiraPlan.preparedBy!=='string'||s.jiraPlan.preparedBy!==publicationOwner||typeof s.jiraPlan.at!=='string'))throw Error('Invalid independent Jira preview record.');
+ if(s.jiraPlan!==undefined&&(!s.requirements.length||!SHA.test(s.jiraPlan?.binding)||!Number.isSafeInteger(s.jiraPlan.itemCount)||s.jiraPlan.itemCount<1||typeof s.jiraPlan.preparedBy!=='string'||s.jiraPlan.preparedBy!==publicationOwner||typeof s.jiraPlan.at!=='string'||(s.jiraPlan.grillHandoffScope!==undefined&&s.jiraPlan.grillHandoffScope!=='ba-only')))throw Error('Invalid independent Jira preview record.');
  if(s.jiraPreviewEdits!==undefined){
   if(!s.requirements.length)throw Error('Jira work item edits require generated requirements.');
   jiraPreview.normalizeEdits(s.jiraPreviewEdits);
@@ -277,7 +277,7 @@ function change(s,actor,action,payload={}){
   case 'grill-questions':{
    if(!grill.pending(next)||next.grill||payload.sourceChecksum!==next.source.checksum)throw Error('Grill questions are stale or already saved.');
    const {questions,deferred}=grill.splitRound(grill.normalizeQuestions(payload.questions));
-   next.grill={sourceChecksum:next.source.checksum,questions,answers:questions.map(()=>''),completed:payload.completeWhenEmpty===true&&!questions.length,...(payload.deferred!==undefined||deferred.length?{deferred:grill.uniqueQuestions([...(payload.deferred||[]),...deferred])}:{}),...(payload.assessment?{assessment:payload.assessment}:{})};break;
+   next.grill={sourceChecksum:next.source.checksum,questions,answers:questions.map(()=>''),completed:payload.completeWhenEmpty===true&&!questions.length,...(payload.deferred!==undefined||deferred.length?{deferred:grill.onlyBA(grill.uniqueQuestions([...(payload.deferred||[]),...deferred]))}:{}),...(payload.assessment?{assessment:payload.assessment}:{})};break;
   }
   case 'grill-limit-round':{
    if(!grill.pending(next)||!next.grill||payload.sourceChecksum!==next.source.checksum)throw Error('Grill review changed.');
@@ -285,7 +285,7 @@ function change(s,actor,action,payload={}){
    const pairs=prior.questions.map((question,i)=>({question,answer:prior.answers[i]}));
    const answered=pairs.filter(x=>!grill.isUnanswered(x.answer)),pending=pairs.filter(x=>grill.isUnanswered(x.answer));
    const {questions,deferred}=grill.splitRound(pending.map(x=>x.question));
-   next.grill={...prior,history:[...(prior.history||[]),...answered],questions,answers:questions.map(()=>''),deferred:grill.uniqueQuestions([...(prior.deferred||[]),...deferred]),completed:false};break;
+   next.grill={...prior,history:[...(prior.history||[]),...answered],questions,answers:questions.map(()=>''),deferred:grill.onlyBA(grill.uniqueQuestions([...(prior.deferred||[]),...deferred])),completed:false};break;
   }
   case 'grill-next':{
    if(!grill.pending(next)||!next.grill||payload.sourceChecksum!==next.source.checksum)throw Error('Grill review changed.');
@@ -295,7 +295,7 @@ function change(s,actor,action,payload={}){
    if(!questions.length||grill.needsScope({questions}))throw Error('Invalid next Grill round.');
    const history=[...(next.grill.history||[]),...next.grill.questions.map((question,i)=>({question,answer:answers[i]}))];
    const inNextRound=new Set(questions.map(grill.questionKey));
-   const deferred=grill.uniqueQuestions([...(next.grill.deferred||[]),...(payload.deferred||[])]).filter(q=>!inNextRound.has(grill.questionKey(q)));
+   const deferred=grill.uniqueQuestions([...(next.grill.deferred||[]),...(payload.deferred||[])]).filter(q=>grill.isInterviewQuestion(q)&&!inNextRound.has(grill.questionKey(q)));
    next.grill={...next.grill,history,questions,answers:questions.map(()=>''),...(next.grill.deferred!==undefined||payload.deferred!==undefined?{deferred}:{}),completed:false};break;
   }
   case 'grill-save':
@@ -357,7 +357,7 @@ function change(s,actor,action,payload={}){
    if(!preview.assessment.eligible)throw Error('Jira preview contains blockers: '+preview.assessment.errors.map(x=>x.problem).slice(0,5).join('; '));
    if(payload.binding!==preview.binding)throw Error('Jira preview changed before saving.');
    clearJiraPlan(next);
-   next.jiraPlan={binding:preview.binding,itemCount:preview.items.length,preparedBy:actor,at:now()};
+   next.jiraPlan={binding:preview.binding,itemCount:preview.items.length,...(preview.grillHandoffScope?{grillHandoffScope:preview.grillHandoffScope}:{}),preparedBy:actor,at:now()};
    break;
   }
   case 'save-jira-preview-edits':{
@@ -372,7 +372,7 @@ function change(s,actor,action,payload={}){
    if(!updated.assessment.eligible)throw Error('Jira work item edits contain blockers: '+updated.assessment.errors.map(x=>x.problem).slice(0,5).join('; '));
    if(updated.binding===before.binding)break;
    clearJiraPlan(next);
-   next.jiraPlan={binding:updated.binding,itemCount:updated.items.length,preparedBy:actor,at:now()};
+   next.jiraPlan={binding:updated.binding,itemCount:updated.items.length,...(updated.grillHandoffScope?{grillHandoffScope:updated.grillHandoffScope}:{}),preparedBy:actor,at:now()};
    break;
   }
   case 'approve-jira-plan':{

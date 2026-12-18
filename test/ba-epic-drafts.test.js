@@ -14,12 +14,13 @@ test('Epic checkpoints persist before import and resume partial Grill answers wi
   const governed=require('../src/ba-grilling-decisions');
   const question=(decisionKey,question)=>({decisionKey,question,sourceIds:['TC-1'],severity:'Critical',checks:['actorsAndRules'],why:'Missing rule',impact:'QA cannot verify',recommendation:'Confirm the rule',tradeoff:'Clarification takes time'});
   const raw={questions:[question('approver','Who approves?'),question('timing','When?')]};
+  const mixed={questions:[...raw.questions,question('endpoint','Which API endpoint should we use?'),{...question('ops','Who reviews the release checklist?'),roleId:'operations-support'}]};
   const qs=governed.questions(raw,[{id:'TC-1'}]);
-  const ai=async()=>{models++;return models===1?JSON.stringify(raw):models===2?JSON.stringify({decisions:qs.map(q=>({id:q.id,status:'clear'}))}):'## Requirements\nApproval workflow';};
+  const ai=async()=>{models++;return models===1?JSON.stringify(mixed):models===2?JSON.stringify({decisions:qs.map(q=>({id:q.id,status:'clear'}))}):'## Requirements\nApproval workflow';};
   const progress=async(_title,_section,fn)=>fn({signal:new AbortController().signal,progress:{report(){}}});
   let ui={runProgress:progress,guided:async s=>s.kind==='sources'?{action:'start',selectedIds:['TC-1']}:{action:'pause',answers:['Manager','']}};
   await run({record,store:service,ui,jira,ai});service=store(args);record=await service.read(record.id);
-  assert.equal(record.stage,'answers');assert.deepEqual(record.answers,['Manager','']);assert.equal((await service.list())[0].canResume,true);
+  assert.equal(record.stage,'answers');assert.deepEqual(record.questions.map(q=>q.question),['Who approves?','When?']);assert.deepEqual(record.answers,['Manager','']);assert.equal((await service.list())[0].canResume,true);
   ui={runProgress:progress,guided:async s=>{if(s.kind==='governed-questions'){if(!s.finishPreview){assert.deepEqual(s.answers,['Manager','']);return {action:'finish-preview',answers:['Manager','Within one day']};}assert.deepEqual(s.finishPreview.impacts,[]);return {action:'finish',acknowledged:true,answers:s.answers};}if(s.kind==='governed-readiness')return {action:'finish',confirmed:qs.map(q=>q.id),checks:governed.emptyChecks()};if(s.kind==='draft')return {action:'save',draft:s.draft};if(s.kind==='epic-destination')return undefined;return 'Done';}};
   await run({record,store:service,ui,jira,ai});record=await service.read(record.id);
   assert.equal(record.stage,'complete');assert.equal(imports,1);assert.equal(models,3);assert.equal((await service.list())[0].publicationComplete,false);
@@ -47,7 +48,7 @@ test('BA-only batches require all five answers; finish assesses only unanswered 
   record=await service.save(record,{stage:'answers',items:[item],selectedIds:['TC-1'],questions:qs,answers:qs.map(()=> '')});
   const progress=async(_t,_s,fn)=>fn({signal:new AbortController().signal,progress:{report(){}}});
   const ai=async prompt=>{
-   if(prompt.startsWith('Verify user answers'))return {decisions:qs.map((q,i)=>({id:q.id,status:i>=1&&i<=5&&i!==2?'clear':'pending',followUp:'Clarify with owner'}))};
+   if(prompt.startsWith('Verify user answers'))return {decisions:qs.flatMap((q,i)=>i===2?[]:[{id:q.id,status:i>=1&&i<=5?'clear':'pending',followUp:'Clarify with owner'}])};
    if(prompt.startsWith('Assess the consequences')){
     const questions=JSON.parse(prompt.split('\nQuestions: ')[1].split('\nRelevant existing answers')[0]);
     assert.deepEqual(questions.map(q=>q.id),[qs[6].id]);
@@ -78,7 +79,8 @@ test('BA-only batches require all five answers; finish assesses only unanswered 
    return undefined;
   }}});
   assert.equal(record.stage,'complete');const handoff=governed.handoff(record.reviewEvidence.decisions);
-  assert.equal(handoff.find(q=>q.question.includes('API endpoint')).roleId,'software-developer');
+  assert.equal(handoff.some(q=>q.question.includes('API endpoint')),false);
+  assert.doesNotMatch(governed.snapshot({draft:record.draft,review:record.reviewEvidence}),/API endpoint/);
   assert.match(handoff.find(q=>q.question===qs[6].question).projectImpact,/approval workflow scope/);
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });

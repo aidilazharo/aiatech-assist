@@ -62,15 +62,14 @@ test('Repeated malformed Grill response never creates an empty successful review
  assert.equal(calls,3);
 });
 
-test('Grill separates BA decisions from technical controls and limits interactive rounds',async()=>{
+test('Grill generates and hands off only material BA questions',async()=>{
  const questions=[...Array.from({length:7},(_,i)=>({key:'scope',question:'Which business user group '+i+'?',roleId:'business-analyst'})),{key:'constraints',question:'What are the response time, recovery point and recovery time targets?',roleId:'business-analyst'},{key:'constraints',question:'Which audit retention control is required?',roleId:'security-engineer'}];
- const result=await g.generateRound({doc:'Source',answers:{},ai:async()=>({questions})});
+ const result=await g.generateRound({doc:'Source',answers:{},ai:async prompt=>{assert.match(prompt,/Do not generate questions for any other role/);return {questions};}});
  assert.equal(result.questions.length,5);
- assert.equal(result.deferred.length,4);
- assert.ok(result.deferred.some(q=>q.roleId==='solution-architect'));
- assert.ok(result.deferred.some(q=>q.roleId==='security-engineer'));
+ assert.equal(result.deferred.length,2);
+ assert.ok(result.deferred.every(q=>q.roleId==='business-analyst'));
  const final=await g.generateRound({doc:'Source',answers:{},final:true,ai:async()=>({questions})});
- assert.equal(final.questions.length,0);assert.equal(final.deferred.length,9);
+ assert.equal(final.questions.length,0);assert.equal(final.deferred.length,7);
 });
 test('Done needs explicit impact confirmation and preserves unanswered questions without marking them answered',()=>{
  let s=change(blank('demo',actor),actor,'upload',{source:{checksum,name:'sample.pdf',attachment:'source-'+checksum+'.pdf'}});
@@ -80,21 +79,21 @@ test('Done needs explicit impact confirmation and preserves unanswered questions
  assert.throws(()=>change(s,actor,'grill-done',{sourceChecksum:checksum,answers:['Staff only','']}),/Confirm the impact/);
  s=change(s,actor,'grill-done',{sourceChecksum:checksum,answers:['Staff only',''],acknowledged:true,deferred:[]});
  assert.equal(g.pending(s),false);assert.equal(s.grill.stoppedEarly,true);assert.equal(s.grill.answers[1],'');
- const open=g.deferredFor(s.grill);assert.equal(open.length,2);assert.ok(open.some(q=>q.roleId==='business-analyst'));assert.ok(open.some(q=>q.roleId==='operations-support'));
+ const open=g.deferredFor(s.grill);assert.equal(open.length,1);assert.equal(open[0].roleId,'business-analyst');
  const merged=g.merge({},s.grill);assert.match(merged.scope,/Staff only/);assert.match(merged.questions,/not approved decisions/);assert.match(merged.questions,/Who approves exceptions/);assert.equal(merged.businessRules,undefined);
 });
 
-test('handoff impact reports distinct open questions by role and identifies final assessment gaps',()=>{
+test('handoff impact reports BA gaps only, even when historical records include other roles',()=>{
  const record={questions:[{key:'scope',question:'Which users?'},{key:'businessRules',question:'Who approves?'}],history:[{question:{key:'scope',question:'Which country?'},answer:'Malaysia'}],deferred:[{key:'constraints',question:'What is the RTO?',roleId:'solution-architect'}]};
- const report=g.handoffImpact(record,['Staff',''],[{key:'constraints',question:'What is the RTO?',roleId:'solution-architect'},{key:'data',question:'Which encryption controls?',roleId:'security-engineer'}]);
- assert.equal(report.answered,2);assert.equal(report.currentUnanswered,1);assert.equal(report.total,3);assert.equal(report.newlyIdentified,1);assert.equal(report.groups.length,3);assert.equal(report.assessmentFailed,false);
+ const report=g.handoffImpact(record,['Staff',''],[{key:'constraints',question:'What is the RTO?',roleId:'solution-architect'},{key:'data',question:'Which encryption controls?',roleId:'security-engineer'},{key:'scope',question:'Who signs off the exception?'}]);
+ assert.equal(report.answered,2);assert.equal(report.currentUnanswered,1);assert.equal(report.total,2);assert.equal(report.newlyIdentified,1);assert.equal(report.groups.length,1);assert.equal(report.groups[0].roleId,'business-analyst');assert.equal(report.assessmentFailed,false);
  assert.equal(g.handoffImpact(record,['Staff',''],[],true).assessmentFailed,true);
 });
 test('confirmed current detailed impact replaces the generic impact for the deferred Jira question',()=>{
  let s=change(blank('demo',actor),actor,'upload',{source:{checksum,name:'sample.pdf',attachment:'source-'+checksum+'.pdf'}});
- const deferred={key:'constraints',question:'What is the backup schedule?',roleId:'operations-support',projectImpact:'Generic schedule risk',developmentImpact:'Generic rework risk'};
+ const deferred={key:'businessRules',question:'Who approves policy exceptions?',roleId:'business-analyst',projectImpact:'Generic schedule risk',developmentImpact:'Generic rework risk'};
  s=change(s,actor,'grill-questions',{sourceChecksum:checksum,questions:[],deferred:[deferred]});
- const detailed={...deferred,projectImpact:'Scope and dependencies: backup-policy approval prevents operations readiness sign-off.',developmentImpact:'Implementation and design: backup job configuration and recovery verification await the confirmed schedule.'};
+ const detailed={...deferred,projectImpact:'Scope and dependencies: business owner approval prevents requirements sign-off.',developmentImpact:'Implementation and design: the approval workflow and its expected outcome depend on the authorized approver.'};
  s=change(s,actor,'grill-done',{sourceChecksum:checksum,answers:[],deferred:[detailed],acknowledged:true});
  assert.equal(g.deferredFor(s.grill)[0].projectImpact,detailed.projectImpact);
  assert.equal(g.deferredFor(s.grill)[0].developmentImpact,detailed.developmentImpact);
@@ -114,7 +113,7 @@ test('initial workspace checkpoint keeps oversized input out of the active BA ro
  const offered=Array.from({length:8},(_,i)=>({key:'scope',question:i===1?'Which API endpoint should be implemented?':'Business question '+i+'?'}));
  s=change(s,actor,'grill-questions',{sourceChecksum:checksum,questions:offered});
  assert.deepEqual(s.grill.questions.map(q=>q.question),[0,2,3,4,5].map(i=>offered[i].question));
- assert.deepEqual(s.grill.deferred.map(q=>q.question),[1,6,7].map(i=>offered[i].question));
+ assert.deepEqual(s.grill.deferred.map(q=>q.question),[6,7].map(i=>offered[i].question));
  assert.throws(()=>change(s,actor,'grill-next',{sourceChecksum:checksum,answers:['a','b','c','d','e'],questions:[offered[1]]}),/Invalid next Grill round/);
 });
 
@@ -133,7 +132,14 @@ test('unanswered BA questions reach the related Jira Epic payload without duplic
  const description=publishDescription(epic,epic.jiraDetails,new Set());
  assert.match(description,/\[business-analyst\] Which business priority should apply\?/);
  assert.match(description,/\[business-analyst\] Who approves the request\?/);
- assert.match(description,/\[software-developer\] Which API endpoint is required\?/);
+ assert.doesNotMatch(description,/Which API endpoint is required/);
+ assert.ok(!plan.items.some(item=>item.path.endsWith('GRILL-SOFTWARE-DEVELOPER')));
+ // A legacy prepared plan still rebuilds its exact saved payload; a newly
+ // prepared plan must never include the historical technical question.
+ const history={...prepared,grill:{...prepared.grill,deferred:[...prepared.grill.deferred,technical]}};
+ assert.doesNotMatch(preview.prepare(history).items[0].description,/Which API endpoint/);
+ assert.match(preview.prepare({...history,jiraPlan:{}}).items[0].description,/Which API endpoint/);
+ assert.doesNotMatch(preview.prepare({...history,jiraPlan:{grillHandoffScope:'ba-only'}}).items[0].description,/Which API endpoint/);
  assert.doesNotMatch(description,/Who can submit a request/i);
  assert.deepEqual(s.grill.answers,['Staff','TBD','']); // preserve the original evidence
 });
@@ -160,8 +166,8 @@ test('the current BA round picks the top five material questions even if AI retu
  const model=[minor,...important,api,...critical];
  const round=await g.generateRound({ai:async()=>({questions:model}),doc:'Request approval workflow',answers:{}});
  assert.deepEqual(round.questions.map(q=>q.question),[...critical,...important.slice(0,2)].map(q=>q.question));
- assert.deepEqual(round.deferred.map(q=>q.question),[minor,...important.slice(2),api].map(q=>q.question));
- assert.equal(round.deferred.at(-1).roleId,'software-developer');
+ assert.deepEqual(round.deferred.map(q=>q.question),important.slice(2).map(q=>q.question));
+ assert.ok(round.deferred.every(q=>q.roleId==='business-analyst'));
  let s=change(blank('demo',actor),actor,'upload',{source:{checksum,name:'sample.pdf',attachment:'source-'+checksum+'.pdf'}});
  s=change(s,actor,'grill-questions',{sourceChecksum:checksum,questions:model});
  assert.equal(s.grill.questions.length,5);
@@ -194,7 +200,7 @@ test('a complete round is studied, needed deferred BA decisions can return, and 
  assert.deepEqual(last.questions,[]);
  s=change(s,actor,'grill-complete',{sourceChecksum:checksum,answers:finalAnswers,...last});
  assert.equal(g.pending(s),false);
- assert.deepEqual(g.deferredFor(s.grill).map(q=>q.question),[technical.question]);
+ assert.deepEqual(g.deferredFor(s.grill),[]);
 });
 
 test('an initial assessment with no material BA questions goes straight to the next stage',()=>{
@@ -203,5 +209,5 @@ test('an initial assessment with no material BA questions goes straight to the n
  assert.equal(s.grill.completed,true);
  assert.equal(g.pending(s),false);
  assert.equal(s.grill.questions.length,0);
- assert.equal(g.deferredFor(s.grill)[0].roleId,'software-developer');
+ assert.deepEqual(g.deferredFor(s.grill),[]);
 });

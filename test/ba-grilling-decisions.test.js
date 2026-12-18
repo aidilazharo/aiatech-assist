@@ -46,5 +46,5 @@ test('guided review moves only unanswered BA questions to its Jira Publication l
  assert.deepEqual(evidence.jiraBAQuestions.map(x=>x.question),['Which trigger?']);
  const snapshot=g.snapshot({draft:'Reviewed draft',assessments:[],review:reviewEvidence,sourceIds:['APP-11','APP-12']});
  assert.match(snapshot,/\[business-analyst\] Which trigger\?/);
- assert.match(snapshot,/\[software-developer\] Which API endpoint is required\?/);
+ assert.doesNotMatch(snapshot,/Which API endpoint is required/);
 });

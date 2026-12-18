@@ -10,9 +10,9 @@ const grill=require('./ba-independent-grill');
 const roleRouting=require('./jira-role-routing');
 const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 // Preserve existing publication bindings: only hand off from completed, supported records.
-function grillHandoff(state){
+function grillHandoff(state,{legacy=false}={}){
  const record=state.grill;
- return record?.completed&&(record.deferred!==undefined||record.stoppedEarly)?grill.deferredFor(record):[];
+ return record?.completed&&(record.deferred!==undefined||record.stoppedEarly)?grill.deferredFor(record,{legacy}):[];
 }
 const editableFields=['summary','description','acceptanceCriteria','definitionOfDone'];
 function normalizeEdits(edits){
@@ -46,7 +46,9 @@ function prepare(state,{validateArchived=false}={}){
   return {...item,action:'create',jiraDetails,marker:'atgv-'+hash([state.projectId,item.path]).slice(0,24)};
  });
  // Only new/migrated Grill records affect the preview; historical approved bindings stay unchanged.
- const open=grillHandoff(state),lockedDescriptions=new Map();
+ // Existing saved plans must reconstruct the exact Jira payload they were bound to.
+ const legacy=!!state.jiraPlan&&!state.jiraPlan.grillHandoffScope;
+ const open=grillHandoff(state,{legacy}),lockedDescriptions=new Map();
  const appendHandoff=(item,text)=>{lockedDescriptions.set(item.path,text);item.description+=text;};
  if(open.length){
   const groups=new Map();for(const q of open){const role=grill.questionRole(q);if(!groups.has(role))groups.set(role,[]);groups.get(role).push(q);}
@@ -100,7 +102,7 @@ function prepare(state,{validateArchived=false}={}){
  if(!items.length||items.filter(x=>x.kind==='Epic').length!==roots.size)assessment.errors.push({path:state.id,problem:'Missing requirement root'});
  assessment.counts.conflict=assessment.errors.length;assessment.eligible=!assessment.errors.length;
  const binding=hash({schema:1,projectId:state.projectId,cycleId:state.id,ownerId:state.ownerId,source:state.source,answers:state.answers,review:state.review,requirements:state.requirements,items,warnings:assessment.warnings});
- return {binding,items,assessment,editorItems};
+ return {binding,items,assessment,editorItems,grillHandoffScope:legacy?undefined:'ba-only'};
 }
 function markdown(state,plan){
  const out=['# Jira work item preview (not published)','',state.title,'','Cycle: '+state.id,'','Plan SHA-256: '+plan.binding,'','Logical hierarchy only. Actual Jira issue types, required fields, permissions and numeric BR identifiers have not been validated. No Jira writes are performed.','',

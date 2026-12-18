@@ -456,6 +456,7 @@ test('Jira preview edits are durable, owner-only and force fresh approval of exa
  x=await a.save(x.pageId,x.revision,'generate',{requirements:[requirement]});
  const first=preview.prepare(x.state);
  x=await a.save(x.pageId,x.revision,'prepare-jira',{binding:first.binding});
+ assert.equal(x.state.jiraPlan.grillHandoffScope,'ba-only');
  x=await a.save(x.pageId,x.revision,'approve-jira-plan',{binding:first.binding,warningsAccepted:true});
  const edit={path:first.editorItems[0].path,summary:'Updated work item',description:'Reviewed description',acceptanceCriteria:'A verified outcome',definitionOfDone:'Evidence attached'};
  const change={binding:first.binding,edits:[edit]};
@@ -468,6 +469,7 @@ test('Jira preview edits are durable, owner-only and force fresh approval of exa
  const revised=preview.prepare(x.state);
  assert.notEqual(revised.binding,first.binding);
  assert.equal(revised.binding,x.state.jiraPlan.binding);
+ assert.equal(x.state.jiraPlan.grillHandoffScope,'ba-only');
  assert.equal(x.state.jiraPlanApproval,undefined);assert.equal(x.state.publicationIntent,undefined);assert.equal(x.state.publicationJournal,undefined);
  assert.equal(revised.items[0].title,edit.path+': '+edit.summary);
  assert.equal(revised.items[0].marker,first.items[0].marker);
@@ -551,4 +553,29 @@ test('stale decision recovery reopens a 60% draft without accepting its old revi
  await assert.rejects(a.save(result.pageId,result.revision,'complete-ai-review'),/generalized decisions/);
  assert.equal(result.state.jiraPlan,undefined);
  assert.deepEqual(await a.original(result),bytes);
+});
+
+test('pre-upgrade Jira handoff reconstructs the exact prepared payload without rewriting it',async()=>{
+ const preview=require('../src/ba-independent-jira-preview'),{body}=require('../src/ba-independent-cycle-store');
+ const {store,pages}=fixture(),a=store('a');
+ let row=await a.create();
+ row=await a.attach(row.pageId,row.revision,'source.pdf',bytes);
+ row=await a.save(row.pageId,row.revision,'discovery',{answers});
+ row=await a.save(row.pageId,row.revision,'review',{text:'Reviewed'});
+ row=await a.save(row.pageId,row.revision,'confirm-review');
+ row=await a.save(row.pageId,row.revision,'generate',{requirements:[requirement]});
+ const old={...row.state,grill:{sourceChecksum:row.state.source.checksum,completed:true,questions:[],answers:[],deferred:[{key:'scope',question:'Which API endpoint is required?',roleId:'software-developer'},{key:'scope',question:'Which font family is required?',roleId:'business-analyst'}]}};
+ const drafted=preview.prepare(old);
+ const historical=preview.prepare({...old,jiraPlan:{}});
+ assert.notEqual(historical.binding,drafted.binding);
+ assert.match(historical.items[0].description,/Which API endpoint/);
+ assert.match(historical.items[0].description,/\[business-analyst\] Which font family/);
+ assert.doesNotMatch(drafted.items[0].description,/Which API endpoint|Which font family/);
+ old.jiraPlan={binding:historical.binding,preparedBy:'a',itemCount:historical.items.length,at:new Date().toISOString()};
+ pages.get(row.pageId).body.storage.value=body(old);
+ const reloaded=await a.read(row.pageId);
+ assert.deepEqual(preview.prepare(reloaded.state),historical);
+ await assert.rejects(a.save(row.pageId,row.revision,'approve-jira-plan',{binding:drafted.binding,warningsAccepted:true}),/stale/);
+ const approved=await a.save(row.pageId,row.revision,'approve-jira-plan',{binding:historical.binding,warningsAccepted:true});
+ assert.equal(approved.state.jiraPlanApproval.binding,historical.binding);
 });
