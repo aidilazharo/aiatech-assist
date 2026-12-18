@@ -242,10 +242,16 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  const syncErrors=new Map(),scheduledSync=new Map();
  const syncConflictMessage='Confluence changed. Your local edits are safe, but publication is blocked until the conflict is resolved.';
  function syncDraft(row){
-  return drafts.flush(row).then(()=>syncErrors.delete(row.pageId),async error=>{
-   const message=error.code==='ATGV_BR_SYNC_CONFLICT'?syncConflictMessage:'Saved on this device. ATGV will sync automatically.';
-   if(syncErrors.get(row.pageId)!==message)await logBA('ba-draft-sync','confluence','failed',message);
+  return drafts.flush(row).then(()=>{
+   syncErrors.delete(row.pageId);
+   return {status:drafts.get(row)?'pending':'synced'};
+  },error=>{
+   const status=error?.code==='ATGV_BR_SYNC_CONFLICT'?'conflict':'retry';
+   const message=status==='conflict'?syncConflictMessage:'Confluence sync could not be verified. Your local edits are safe; ATGV will retry.';
+   const changed=syncErrors.get(row.pageId)!==message;
    syncErrors.set(row.pageId,message);
+   if(changed)void logBA('ba-draft-sync','confluence','failed',message);
+   return {status,message};
   });
  }
  function scheduleDraft(row){
@@ -598,13 +604,17 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    }
    try{
     const localActions=['grill-generate','grill-save','grill-impact','grill-done','grill-complete','map','discovery-save','discovery-continue','resume-preparation','resolve-decisions','review','generate','jira-preview','jira-preview-save','sync-draft'];
-    if(unsynced&&!localActions.includes(choice.action)&&!['new','view','view-review'].includes(choice.action))throw Error('Sync the local draft to Confluence first.');
-    if(localActions.includes(choice.action))check();else await guard();
+    if(unsynced&&!localActions.includes(choice.action)&&!['new','view','view-review','jira-publish'].includes(choice.action))throw Error('Sync the local draft to Confluence first.');
+    if(localActions.includes(choice.action)||choice.action==='jira-publish')check();else await guard();
     if(ui.stopRequested)return;
     switch(choice.action){
      case 'sync-draft':{
-      await syncDraft(row);
-      if(!drafts.get(row))await notify('Draft synchronized to Confluence.');
+      const outcome=await busy('Sync to Confluence',async({signal,progress})=>{
+       progress.report({message:'Verifying your saved draft in Confluence'});
+       return draftSync.waitForFeedback(()=>syncDraft(row),{signal});
+      },'publication');
+      if(outcome.status==='synced')await notify('Draft synchronized to Confluence.');
+      else await notify(outcome.message||'Your draft is saved locally. Confluence sync is still running in the background.',outcome.status==='conflict'||outcome.status==='retry');
       break;
      }
      case 'new':{
