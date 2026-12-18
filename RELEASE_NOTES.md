@@ -5,13 +5,25 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2298**. Release groups: **908**.
+Tracked source commits: **2301**. Release groups: **909**.
 
 ## Unreleased
+
+No additional source commits.
+
+## v0.1.79-package-build.27
+
+Status: **draft** · 4 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/a9bcb406757c3bebcc6ca6038e2b03fe59bf6a00)
 
 ### Updates
 
 - Show saved BA Grill answers from every round
+- Select the latest safe BA draft without a manual version picker
+- Keep one current BA draft and remove version controls
+
+### Fixes
+
+- Resolve BA draft conflicts before Jira approval and contain workspace layout
 
 ## v0.1.79-package-build.26
 

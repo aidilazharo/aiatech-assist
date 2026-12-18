@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2298,
+  "total_commit_count": 2301,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -39695,25 +39695,69 @@
           "Recover harmless Confluence revisions before manual Jira publication"
         ]
       }
+    },
+    {
+      "source_sha": "a9bcb406757c3bebcc6ca6038e2b03fe59bf6a00",
+      "tags": [
+        "v0.1.79-package-build.27"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.27",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-9b14e6418f414a7d6388"
+        }
+      ],
+      "commit_count": 4,
+      "commits": [
+        {
+          "sha": "6c1ab258a05e0b5c773df0c334b58a5778ea728d",
+          "date": "2026-12-18T14:37:00+08:00",
+          "subject": "Show saved BA Grill answers from every round"
+        },
+        {
+          "sha": "03aafeb752d7381c7ced84dd82d8148a6eb2ac76",
+          "date": "2026-12-18T14:50:21+08:00",
+          "subject": "Resolve BA draft conflicts before Jira approval and contain workspace layout"
+        },
+        {
+          "sha": "2005f564dc431d7385a2a49d47276a5093c39731",
+          "date": "2026-12-18T14:54:47+08:00",
+          "subject": "Select the latest safe BA draft without a manual version picker"
+        },
+        {
+          "sha": "a9bcb406757c3bebcc6ca6038e2b03fe59bf6a00",
+          "date": "2026-12-18T14:59:48+08:00",
+          "subject": "Keep one current BA draft and remove version controls"
+        }
+      ],
+      "changes": [
+        "Show saved BA Grill answers from every round",
+        "Resolve BA draft conflicts before Jira approval and contain workspace layout",
+        "Select the latest safe BA draft without a manual version picker",
+        "Keep one current BA draft and remove version controls"
+      ],
+      "changes_by_category": {
+        "Updates": [
+          "Show saved BA Grill answers from every round",
+          "Select the latest safe BA draft without a manual version picker",
+          "Keep one current BA draft and remove version controls"
+        ],
+        "Fixes": [
+          "Resolve BA draft conflicts before Jira approval and contain workspace layout"
+        ]
+      }
     }
   ],
   "unreleased": {
-    "commit_count": 1,
-    "commits": [
-      {
-        "sha": "6c1ab258a05e0b5c773df0c334b58a5778ea728d",
-        "date": "2026-12-18T14:37:00+08:00",
-        "subject": "Show saved BA Grill answers from every round"
-      }
-    ],
-    "changes": [
-      "Show saved BA Grill answers from every round"
-    ],
-    "changes_by_category": {
-      "Updates": [
-        "Show saved BA Grill answers from every round"
-      ]
-    }
+    "commit_count": 0,
+    "commits": [],
+    "changes": [],
+    "changes_by_category": {}
   },
   "draft_releases": [
     {
@@ -39759,6 +39803,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.79-package-build.27",
+      "target": "a9bcb406757c3bebcc6ca6038e2b03fe59bf6a00"
     }
   ],
   "unresolved_releases": [],
