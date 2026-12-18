@@ -8,12 +8,11 @@ const html=fs.readFileSync(path.join(root,'test/generated/extension-source.txt')
 const js=fs.readFileSync(path.join(root,'media/start.js'),'utf8');
 const css=fs.readFileSync(path.join(root,'media/start.css'),'utf8');
 
-test('unfinished requirement actions are shown in the overview and Resume opens the workflow',()=>{
+test('legacy drafts stay visible without a Resume action into the retired workflow',()=>{
  assert.match(js,/if\(!panel\|\|view!=='baOverview'\)return/);
- assert.match(js,/baResumeIncomplete'\)\.classList\.toggle\('hidden',!unfinished\)/);
- assert.match(js,/baResumeIncomplete'\)\.addEventListener\('click',\(\)=>\{[^}]+navigate\('discovery'\)/);
- assert.doesNotMatch(js,/baRestartIncomplete/);
- assert.doesNotMatch(html,/id="baRestartIncomplete"|id="baOverviewNew"/);
+ assert.match(js,/baDeleteIncomplete'\)\.classList\.toggle\('hidden',!unfinished\)/);
+ assert.doesNotMatch(js,/baResumeIncomplete|baRestartIncomplete/);
+ assert.doesNotMatch(html,/id="baResumeIncomplete"|id="baRestartIncomplete"|id="baOverviewNew"/);
 });
 
 test('finished AI Review uses Next Step Generate Requirements rather than Re-run, and navigates safely',()=>{

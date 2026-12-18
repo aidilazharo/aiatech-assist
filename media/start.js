@@ -109,7 +109,7 @@ window.addEventListener('message',event=>{
  }
  if(msg.type==='atgvWorkflowRecovery'&&activeId&&msg.projectId===activeId){
   $('atgvJobsRecovery').textContent=String(msg.message||'Resume available from the original role screen.').slice(0,500);
-  if(msg.command==='processDiscoverySources')navigate('discovery');
+  if(msg.command==='processDiscoverySources'&&view!=='discovery')navigate('ba-overview');
  }
 });
 let restoreLibraryAfterVendorSync=document.querySelector('meta[name="atgv-resume-library"]')?.content==='yes';
@@ -624,9 +624,7 @@ function topNoticeRoute(message,error=false,override=null){
  if(override)return override;
  const value=String(message||'').toLowerCase();
  if(/ownership|transfer|confluence/.test(value))return {label:'View Ownership',action:()=>navigate('operations')};
- if(/has not changed|uploaded|upload document|word|pdf/.test(value))return {label:'Uploaded Documents',action:()=>openBAWorkflowStep('upload')};
- if(/send document to ai|send to ai|select.*document|12.question mapping/.test(value))return {label:'Send to AI',action:()=>{if(openBAWorkflowStep('upload')&&!$('sourceProcessSubmit').disabled)$('sourceProcessSubmit').click();}};
- if(/jira/.test(value))return {label:'Jira Preview',action:()=>openBAWorkflowStep('jiraPreview')};
+ if(/has not changed|uploaded|upload document|word|pdf|send document to ai|send to ai|select.*document|12.question mapping|jira/.test(value))return {label:'Open Business Requirements',action:()=>navigate('ba-overview')};
  return error?{label:'Dismiss',action:closeTopNotification}:null;
 }
 // The real top bar permanently owns the single waveform canvas, including loading.
@@ -848,7 +846,7 @@ function workspaceBreadcrumbAction(action){
  if(action==='my-work'){navigate('sdlc-roles');return;}
  if(action==='role-workspace'){navigate('role-workspace');return;}
  if(action==='br-home'){
-  if(view!=='discovery'){navigate('discovery');return;}
+  if(view!=='discovery'){navigate('ba-overview');return;}
   // Modals may contain unsaved edits: never discard them to navigate.
   if(brEditing&&!closeBREditor())return;
   if(baRequirementModalTarget)closeBARequirementModal();
@@ -871,7 +869,13 @@ function renderWorkspaceBreadcrumbs(){
  }
 }
 
+function canOpenBRRecord(){
+  return workspaceOpened&&selectedRole==='business-analyst'&&!!activeId&&
+    atgvIndependentBRSession?.projectId===activeId;
+}
 function setView(next){
+  // The editor can only show an opened BR. Never reveal the old project register.
+  if(next==='discovery'&&!canOpenBRRecord())next='baOverview';
   // Hide every workspace page, not just a fixed list. A newly added page must
   // never remain visible behind another menu or expose the wrong workflow.
   const pages=[...document.querySelectorAll('#contentPane > main')];
@@ -1516,9 +1520,10 @@ function syncSdlcWorkspaceShell(next){
 function navigate(destination){
   if(gateBusy&&!workspaceOpened)return;
   const projectId=arguments[1]||'';
+  // Old links are aliases to the worklist, never to an empty Discovery editor.
+  if(destination==='discovery')destination='ba-overview';
+  if(destination==='br-record'&&!canOpenBRRecord())destination='ba-overview';
   if(roleSettingsDirty&&view==='project'&&destination!=='settings'&&destination!=='project-settings'&&destination!=='tech'){status('Save project role settings before leaving Project Settings.',true);return;}
-  if(view==='discovery'&&discoveryDirty){status('Save your discovery answers before leaving this screen.',true);return;}
-  if(view==='discovery'&&destination!=='discovery'&&window.ATGVBusinessRequirements?.dirty()){status('Save your Business Requirements edits before leaving this screen.',true);return;}
   if(roleTimelineDirty&&destination!==selectedRole&&destination!=='sdlc-roles'){if($('sidebarRole'))$('sidebarRole').value=selectedRole;status('Save this role timeline before leaving.',true);return;}
   if(view==='documentEditor'&&docDirty){$('docEditorStatus').textContent='Save your document before leaving this screen.';status('Save your document before switching screens.',true);return;}
   if(view==='planning'&&designDirty&&destination!=='planning'){status('Save your design draft before leaving this screen.',true);return;}
@@ -1541,7 +1546,7 @@ function navigate(destination){
   // The four primary delivery roles open their dedicated workspace directly.
   // The explicit My Work navigation still opens the selected role's AI chat.
   if(isRole&&activeId){usedRoleIds.add(destination);send('markRoleUsed',{roleId:destination});}
-  selectedNav=destination==='role-workspace'||destination==='ba-overview'||destination==='discovery'||
+  selectedNav=destination==='role-workspace'||destination==='ba-overview'||destination==='br-record'||
     isRole||destination==='sdlc-roles'?'sdlc-roles':
     SDLC_WORKSPACE_VIEWS.has(destination)?'flow':
     destination==='project-settings'||destination==='tech'?'settings':destination;
@@ -1574,12 +1579,11 @@ function navigate(destination){
   if(destination==='documents'){setView('documents');renderDocumentGroups();return;}
   if(destination==='knowledge'){setView('knowledge');send('refreshConnectedSources');return;}
   if(destination==='planning'){setView('planning');send('loadPlanning');renderDesignCards();return;}
-  if(destination==='ba-overview'||destination==='discovery'){
-    baBreadcrumbAtRequirements=destination==='discovery';
+  if(destination==='ba-overview'||destination==='br-record'){
+    baBreadcrumbAtRequirements=destination==='br-record';
     selectedRole='business-analyst';renderSidebarRole();
-    setView(destination==='discovery'?'discovery':'baOverview');renderRoleWork();send('baOwnersRefresh');
+    setView(destination==='br-record'?'discovery':'baOverview');renderRoleWork();send('baOwnersRefresh');
     if(view==='baOverview'){renderBAUncompleted();ensureBAJiraInventory(true);}
-    else{renderDiscovery();refreshAIChangeResolution();}
     return;
   }
   if(destination==='flow'){setView('flow');renderFlow();return;}
@@ -2989,8 +2993,8 @@ function renderDelivery(){
   const action=deliveryElement('button',undefined,'secondary');action.type='button';
   if(baSourceTask){
    action.textContent='Open Business Requirements';action.disabled=!activeId;
-   action.title='Continue the nine-step Business Requirements workflow. Generated drafts are not separate delivery assignments.';
-   action.addEventListener('click',()=>navigate('discovery'));
+   action.title='Open the Business Requirements list and select a record.';
+   action.addEventListener('click',()=>navigate('ba-overview'));
   }else if(!isOwner&&!reviewable){
    const operation=ownerDoc?.ownerId?'request-transfer':'claim';
    action.textContent=operation==='claim'?'Start Work':'Request Transfer';
@@ -6215,7 +6219,6 @@ function renderRoleWork(){
   const root=$('taskList');root.replaceChildren();
   if(!activeId){const note=document.createElement('p');note.className='muted';note.textContent='Select a project to create documents and record completion. The items below describe the recommended workflow.';root.append(note);}
   if(role.id==='business-analyst'){
-    const ready=discoveryData?.readiness||{filled:0,total:12,canReview:false};
     const card=document.createElement('div');card.className='discovery-entry-card';
     const info=document.createElement('div');info.className='discovery-entry-copy';
     const eyebrow=document.createElement('span');eyebrow.className='discovery-entry-label';eyebrow.textContent='BUSINESS REQUIREMENT';
@@ -6223,9 +6226,8 @@ function renderRoleWork(){
     const note=document.createElement('p');note.className='muted';note.textContent=baPublishedCurrent()?'Jira is up to date.':'Continue the next required Business Requirements step.';
     info.append(eyebrow,heading,note);
     const side=document.createElement('div');side.className='discovery-entry-side';
-    const badge=document.createElement('span');badge.className='pill'+(ready.canReview?' ready':'');badge.textContent=`${ready.filled||0} / ${ready.total||12} answered`;
-    const open=document.createElement('button');open.type='button';open.textContent='Open Business Requirement';open.disabled=!activeId;open.addEventListener('click',()=>navigate('discovery'));
-    side.append(badge,open);card.append(info,side);root.append(card);
+    const open=document.createElement('button');open.type='button';open.textContent='Open Business Requirement';open.disabled=!activeId;open.addEventListener('click',()=>navigate('ba-overview'));
+    side.append(open);card.append(info,side);root.append(card);
   }
   const visibleTasks=role.id==='business-analyst'?role.tasks.filter(task=>!['discovery','requirements','stories'].includes(task.id)):role.tasks;
   for(const task of visibleTasks){
@@ -6266,7 +6268,7 @@ function renderUnifiedDocumentRepository(){
   action.addEventListener('click',()=>{
    if(doc.kind==='br'){send('previewApprovedBR',{brId:doc.id.split(':').at(-1)});return;}
    if(doc.kind==='design'){navigate('planning');return;}
-   if(doc.kind==='alias'){navigate('discovery');return;}
+   if(doc.kind==='alias'){navigate('ba-overview');return;}
    send('openTaskDocument',{roleId:doc.roleId,taskId:doc.taskId});
   });
   const actions=document.createElement('span');actions.className='stack';actions.append(action);
@@ -6324,7 +6326,7 @@ function renderDocumentGroups(){
       const section=document.createElement('section');section.className='doc-role';const heading=document.createElement('h2');heading.textContent='Business Analyst';section.append(heading);
       const row=document.createElement('div');row.className='doc-row';const name=document.createElement('span');name.textContent='Business Requirement workspace';
       const active=activeBusinessRequirements(),approved=active.filter(br=>br.status==='approved').length;const label=document.createElement('span');label.className='doc-badge'+(active.length?' ready':'');label.textContent=active.length?`${active.length} Business Requirements · ${approved} approved`:'12 questions + Business Requirements documents';
-      const btn=document.createElement('button');btn.className='secondary';btn.textContent='Open Business Requirement';btn.disabled=!activeId;btn.addEventListener('click',()=>navigate('discovery'));row.append(name,label,btn);section.append(row);root.append(section);continue;
+      const btn=document.createElement('button');btn.className='secondary';btn.textContent='Open Business Requirement';btn.disabled=!activeId;btn.addEventListener('click',()=>navigate('ba-overview'));row.append(name,label,btn);section.append(row);root.append(section);continue;
     }
     const section=document.createElement('section');section.className='doc-role';
     const heading=document.createElement('h2');heading.textContent=role.label;
@@ -8708,23 +8710,16 @@ function renderBAUncompleted(){
  const busy=!!baBusyTask||discoveryImportBusy||brEditorSaving||progress?.running;
  panel.classList.toggle('hidden',!unfinished);
  $('baIncompleteTitle').textContent=!unfinished?'':active.length>1?`${active.length} Business Requirements in progress`:first?`${first.id} · ${first.title}`:'Business Requirement in progress';
- $('baIncompleteMeta').textContent=unfinished?(progress?.label||'Prepare Source'):'';
+ $('baIncompleteMeta').textContent=unfinished?'Saved in the previous workflow. This draft has not been converted. Use New Business Requirements to start from the original source.':'';
  $('baIncompleteMeta').hidden=!unfinished;
  $('baIncompleteSource').textContent=sources.join(', ');
  $('baIncompleteSource').hidden=!unfinished||!sources.length;
  panel.querySelector('.ba-incomplete-kicker').hidden=!unfinished;
- $('baResumeIncomplete').classList.toggle('hidden',!unfinished);
- $('baResumeIncomplete').textContent='Resume';
- $('baResumeIncomplete').disabled=!activeId||!brState;
  $('baDeleteIncomplete').classList.toggle('hidden',!unfinished);
  const deleting=busy||discoveryAutosaving||brDeletionBusy||selectedRole!=='business-analyst';
  $('baDeleteIncomplete').disabled=deleting||(!sources.length&&!active.length&&!brState?.restartPending);
  $('baDeleteIncomplete').title=deleting?'Finish or discard active editing before deletion.':'Delete the current in-progress BR and its scoped artifacts everywhere after verification.';
 }
-$('baResumeIncomplete').addEventListener('click',()=>{
- if($('baResumeIncomplete').disabled)return;
- navigate('discovery');
-});
 $('baDeleteIncomplete').addEventListener('click',()=>{
  if($('baDeleteIncomplete').disabled||!brState||!activeId)return;
  requestBRDeletion({target:'in-progress',revision:brState.revision});
@@ -8960,19 +8955,10 @@ function renderDiscoverySummary(){
   window.ATGVBusinessRequirements?.render();
   if(typeof renderWorkspaceBreadcrumbs==='function')renderWorkspaceBreadcrumbs();
 }
-function openBAWorkflowStep(key){
-  navigate('discovery');
-  if(view!=='discovery')return false; // Respect unsaved changes and workspace guards.
-  if(window.ATGVBusinessRequirements?.active())return window.ATGVBusinessRequirements.openStage(key);
-  const definition=ATGVBAProgress.definitions.find(([name])=>name===key);
-  const node=definition&&$(definition[1]);
-  if(!node||node.disabled){
-    status('This Business Requirements step is not available yet. Complete the current milestone first.',true);
-    return false;
-  }
-  node.click();
-  requestAnimationFrame(()=>node.scrollIntoView({block:'nearest',inline:'nearest'}));
-  return true;
+function openBAWorkflowStep(){
+  // Old workflow events must not move an already-open BR editor.
+  if(view!=='discovery')navigate('ba-overview');
+  return false;
 }
 for(const definition of ATGVBAProgress.definitions){
  const node=$(definition[1]);
@@ -10153,8 +10139,7 @@ window.addEventListener('message',event=>{
     reviewApplyRetry=null;reviewApplyRetryAvailable=false;reviewStageState=null;reviewStopReason='';
     if(typeof closeBREditor==='function')closeBREditor();
     renderDiscovery();renderDiscoveryReview();
-    status(m.freshStart?'New Business Requirements cycle ready. Upload source documents to begin.':`New Business Requirements cycle ready. ${m.archivedCount||0} earlier source document(s) moved to history. Approved Business Requirements and Jira links are preserved.`);
-    {navigate('discovery');requestAnimationFrame(()=>document.querySelector('.source-documents-panel')?.scrollIntoView({block:'nearest',behavior:'smooth'}));}
+    status('Legacy draft checkpoint updated. Open Business Requirements from the worklist.');
   }
   if(m.type==='confluenceSourceVault'){
     if(m.error)status('Confluence source sync pending: '+String(m.error).slice(0,300),true,{persistent:true});
@@ -12744,7 +12729,7 @@ function atgvIndependentBRHeaderAction(action){
  if(Number.isInteger(index)&&index>=0&&atgvIndependentBRDispatch)atgvIndependentBRDispatch(index);
  return true;
 }
-function atgvIndependentBRClose(sendClose=false){
+function atgvIndependentBRClose(sendClose=false,{replacing=false}={}){
  const session=atgvIndependentBRSession;if(!session)return;
  baIndependentClosingProject=session.projectId;
  closeIndependentBRTransferDialog();
@@ -12752,8 +12737,11 @@ function atgvIndependentBRClose(sendClose=false){
  if(sendClose)vscode.postMessage({type:'atgvIndependentBRAnswer',session:session.session,projectId:session.projectId,close:true});
  const page=$('discoveryView'),root=$('atgvIndependentBR');
  page?.removeAttribute('data-independent-br');page?.removeAttribute('data-independent-mode');if(root){root.replaceChildren();root.hidden=true;}
+ // A guided intake can immediately hand off to another BR session. Do not
+ // interpose the legacy view, even when no replacement session arrives.
  atgvBRSpecVisible=false;syncBRSpecToggle(false);
  atgvIndependentBRHeader(null);
+ if(!replacing&&view==='discovery'){setView(workspaceOpened&&selectedRole==='business-analyst'?'baOverview':'myWork');return;}
  window.dispatchEvent(new Event('atgv:viewchange'));
 }
 // Progress is scoped to the current host session, never a different BR or project.
@@ -12858,7 +12846,7 @@ function atgvIndependentBRRender(message){
  if(message.projectId!==activeId||(!sameSession&&selectedRole!=='business-analyst')||!workspaceOpened){
   vscode.postMessage({type:'atgvIndependentBRAnswer',session:message.session,projectId:message.projectId,close:true});return;
  }
- if(atgvIndependentBRSession&&!sameSession)atgvIndependentBRClose(true);
+ if(atgvIndependentBRSession&&!sameSession)atgvIndependentBRClose(true,{replacing:true});
  if(!sameSession)atgvBRSpecVisible=false;
  // Keep saved snapshots and subsequent automatic actions in the same session,
  // even while the user is viewing another screen in the verified project.
@@ -13300,7 +13288,6 @@ window.addEventListener('message',event=>{
  else if(m.type==='atgvIndependentBRProgress'&&atgvIndependentBRSession?.session===m.session&&atgvIndependentBRSession.projectId===m.projectId&&m.projectId===activeId&&Number.isSafeInteger(m.operationId)&&(!atgvIndependentBRProgress||m.operationId>=atgvIndependentBRProgress.operationId)){
   const cancelRequested=atgvIndependentBRProgress?.operationId===m.operationId&&atgvIndependentBRProgress.cancelRequested;atgvIndependentBRProgress={...m,cancelRequested};paintIndependentBRProgress();renderBAIndependentResume();
  }
- else if(m.type==='atgvSelectLegacyBR'&&atgvIndependentBRSession?.session===m.session){atgvIndependentBRClose();window.dispatchEvent(new Event('atgv:select-legacy-br'));}
  else if(m.type==='atgvIndependentBRClosed'&&atgvIndependentBRSession?.session===m.session)atgvIndependentBRClose();
 });
 window.addEventListener('atgv:viewchange',()=>{
@@ -13396,12 +13383,12 @@ $('baIndependentResumeDelete')?.addEventListener('click',()=>{
 });
 $('baIndependentResumeView')?.addEventListener('click',()=>{
  if($('baIndependentResumeView').disabled||view!=='baOverview'||selectedRole!=='business-analyst'||atgvIndependentBRSession?.projectId!==activeId||atgvIndependentBRLastWorkflow?.createdByMe!==true)return;
- navigate('discovery');
+ navigate('br-record');
 });
 $('baIndependentResumeButton').addEventListener('click',()=>{
  if(!atgvIndependentBRSession||atgvIndependentBRSession.projectId!==activeId||brDeletionBusy||baIndependentDeletePending||atgvIndependentBRStopping)return;
  if(!atgvIndependentBRDispatch){atgvIndependentBRStopping=true;vscode.postMessage({type:'atgvIndependentBRStop',session:atgvIndependentBRSession.session,projectId:activeId});renderBAIndependentResume();return;}
- navigate('discovery');
+ navigate('br-record');
  if(atgvIndependentBRSession?.mode!=='guided')atgvIndependentBRHeaderAction('resume-preparation');
 });
 function refreshBAIndependentOverview(){

@@ -22,3 +22,15 @@ test('Resume is rendered separately from the asynchronous saved records list',()
  assert.match(html,/id="baDownloadUnifiedLog"/);assert.match(html,/id="baOverviewDownloadUnifiedLog"/);
  assert.match(s,/unifiedLogIds=\[[^\n]*'baDownloadUnifiedLog','baOverviewDownloadUnifiedLog'/);assert.match(s,/send\('startupExportUnifiedLog'\)/);
 });
+
+test('only selected records can enter the workspace; old project links return to the worklist',()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../src/ba-independent-cycle-workspace.js'),'utf8');
+ const legacy=fs.readFileSync(path.join(__dirname,'../media/ba-automatic-ui.js'),'utf8');
+ assert.match(s,/if\(destination==='discovery'\)destination='ba-overview'/);
+ assert.match(s,/if\(destination==='br-record'&&!canOpenBRRecord\(\)\)destination='ba-overview'/);
+ assert.match(s,/!replacing&&view==='discovery'\)\{setView\(workspaceOpened&&selectedRole==='business-analyst'\?'baOverview':'myWork'/);
+ assert.doesNotMatch(s+legacy+host,/atgvSelectLegacyBR|atgv:select-legacy-br|shared-legacy/);
+ assert.match(host,/store\.migrateFrom\(legacyStore,row\.pageId,row\.revision/);
+ assert.match(s,/navigate\('br-record'\);\n if\(atgvIndependentBRSession\?\.mode!=='guided'\)/);
+ assert.match(s,/send\('baIndependentOpenRecord',\{projectId:m\.projectId,roleId:'business-analyst',pageId:item\.pageId/);
+});

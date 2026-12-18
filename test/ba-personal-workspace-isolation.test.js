@@ -11,10 +11,11 @@ test('foreign and unverified legacy BRs never open automatically',()=>{
  assert.equal(visibility({...state,accountId:'a',foreign:false,verified:false}),false);
  assert.equal(visibility({...state,sourcePresent:false,foreign:false}),true);
 });
-test('explicit shared review and personal transfer preserve legitimate access',()=>{
- assert.equal(visibility({...state,explicit:true}),true);
+test('retired shared-review override cannot expose a foreign draft',()=>{
+ assert.equal(visibility({...state,explicit:true}),false);
  assert.equal(visibility({...state,explicit:true,verified:false}),false);
  assert.equal(visibility({...state,transferParty:true}),true);
+ assert.equal(visibility({...state,transferParty:true,verified:false}),false);
 });
 test('independent resume rechecks ownership and does not remember foreign drafts',()=>{
  assert.match(workspace,/row\.state\.ownerId!==actor\|\|row\.state\.archivedAt/);

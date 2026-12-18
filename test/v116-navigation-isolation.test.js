@@ -44,7 +44,7 @@ test('every sidebar menu routes to a dedicated workspace page',()=>{
 });
 
 test('setView hides every non-selected page including SDLC Readiness, and keeps unknown routes safe',()=>{
-  const functionCode=start.slice(start.indexOf('function setView(next){'),start.indexOf('\nfunction cell(',start.indexOf('function setView(next){')));
+  const functionCode=start.slice(start.indexOf('function canOpenBRRecord(){'),start.indexOf('\nfunction cell(',start.indexOf('function setView(next){')));
   assert.match(functionCode,/#contentPane > main/);
   const pages=allViews.filter(name=>name!=='discovery').map(name=>({id:viewId(name),hidden:name!=='flow',classList:{toggle(flag,value){if(flag==='hidden')this.owner.hidden=value}}}));
   const discovery={id:'discoveryView',hidden:true,classList:{toggle(flag,value){if(flag==='hidden')this.owner.hidden=value}}};
@@ -52,10 +52,11 @@ test('setView hides every non-selected page including SDLC Readiness, and keeps 
   for(const page of pages)page.classList.owner=page;
   const byId=new Map([...pages,discovery].map(page=>[page.id,page]));
   const pane={scrollTop:47};let events=0,errors=0;
-  const context={document:{querySelectorAll(selector){assert.equal(selector,'#contentPane > main');return pages;},getElementById:id=>byId.get(id)},console:{error(){errors++}},Event:class{constructor(type){this.type=type}},window:{dispatchEvent(e){assert.equal(e.type,'atgv:viewchange');events++}},$:(id)=>id==='contentPane'?pane:byId.get(id),baResumeCardReady:false,baViewedStep:null,brState:null,baHasRecoverableBR:()=>false};
+  const context={document:{querySelectorAll(selector){assert.equal(selector,'#contentPane > main');return pages;},getElementById:id=>byId.get(id)},console:{error(){errors++}},Event:class{constructor(type){this.type=type}},window:{dispatchEvent(e){assert.equal(e.type,'atgv:viewchange');events++}},$:(id)=>id==='contentPane'?pane:byId.get(id),baResumeCardReady:false,baViewedStep:null,brState:null,baHasRecoverableBR:()=>false,workspaceOpened:true,activeId:'p',selectedRole:'business-analyst',atgvIndependentBRSession:null};
   vm.createContext(context);
   vm.runInContext('let view="flow";\n'+functionCode+'\nthis.switchView=setView;this.getView=()=>view;',context);
   for(const current of allViews){
+    if(current==='discovery')context.atgvIndependentBRSession={projectId:'p'};
     context.switchView(current);
     const visible=pages.filter(p=>!p.hidden).map(p=>p.id);
     assert.deepEqual(visible,current==='project'?['settingsView','projectView']:[current==='discovery'?'workView':viewId(current)],'only intended settings sections or single workflow at '+current);
@@ -69,4 +70,16 @@ test('setView hides every non-selected page including SDLC Readiness, and keeps 
   assert.equal(errors,1);
   assert.equal(context.getView(),allViews.at(-1));
   assert.equal(pages.filter(p=>!p.hidden).length,1);
+  for(const invalid of [
+    {atgvIndependentBRSession:null},
+    {atgvIndependentBRSession:{projectId:'different-project'}},
+    {atgvIndependentBRSession:{projectId:'p'},selectedRole:'solution-architect'},
+    {atgvIndependentBRSession:{projectId:'p'},workspaceOpened:false}
+  ]){
+    Object.assign(context,{selectedRole:'business-analyst',workspaceOpened:true},invalid);
+    context.switchView('discovery');
+    assert.equal(context.getView(),'baOverview');
+    assert.equal(discovery.hidden,true);
+    assert.equal(byId.get('workView').hidden,false);
+  }
 });

@@ -455,9 +455,9 @@ function html(webview,{resumeLibrary=false}={}){
     <section class="ba-auto-progress" aria-label="Business Requirements workflow">
       <ol class="ba-auto-steps" id="baAutoSteps" aria-busy="false">
         <li data-ba-auto-stage="source"><span>1</span><div><strong>Prepare Source</strong><small>Source and ISO BRD</small></div></li>
-        <li data-ba-auto-stage="requirements"><span>2</span><div><strong>Develop Requirements</strong><small>Discovery and individual BRs</small></div></li>
+        <li data-ba-auto-stage="requirements"><span>2</span><div><strong>Develop Requirements</strong><small>BA questions and requirements</small></div></li>
         <li data-ba-auto-stage="jira"><span>3</span><div><strong>Prepare Jira Preview</strong><small>Hierarchy and fields</small></div></li>
-        <li data-ba-auto-stage="publish"><span>4</span><div><strong>Approved and Publish</strong><small>Automatic Jira publication</small></div></li>
+        <li data-ba-auto-stage="publish"><span>4</span><div><strong>Approved and Publish</strong><small>BA approval before Jira publication</small></div></li>
       </ol>
     </section>
     <div id="baAutoSourceEntry" class="ba-auto-source-entry" aria-label="Upload and prepare source documents"></div>
@@ -641,13 +641,12 @@ function html(webview,{resumeLibrary=false}={}){
     <section id="baRequirementsOverview" class="hidden" aria-label="Business Requirements overview">
     <section id="baUncompletedPanel" class="ba-incomplete-panel hidden" aria-label="Uncompleted Business Requirement" aria-live="polite">
       <div class="ba-incomplete-copy">
-        <span class="ba-incomplete-kicker">BUSINESS REQUIREMENT IN PROGRESS</span>
+        <span class="ba-incomplete-kicker">LEGACY DRAFT RETAINED</span>
         <h2 id="baIncompleteTitle">Uncompleted Business Requirement</h2>
-        <p id="baIncompleteMeta" class="muted">Resume your last saved step.</p>
+        <p id="baIncompleteMeta" class="muted"></p>
         <p id="baIncompleteSource" class="muted"></p>
       </div>
       <div class="ba-incomplete-actions" role="group" aria-label="Uncompleted requirement actions">
-        <button id="baResumeIncomplete" type="button">Resume</button>
         <button id="baDeleteIncomplete" class="danger" type="button" data-br-delete-action>Delete</button>
       </div>
     </section>

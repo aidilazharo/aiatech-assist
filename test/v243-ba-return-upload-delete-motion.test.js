@@ -17,7 +17,7 @@ function recoverable(state){
 test('in-progress visibility derives from saved state in the separate BA overview',()=>{
  assert.match(ui,/if\(!panel\|\|view!=='baOverview'\)return/);
  assert.match(ui,/const unfinished=baHasRecoverableBR\(brState\)&&\(!baPublishedCurrent\(\)/);
- assert.match(ui,/baResumeIncomplete'\)\.classList\.toggle\('hidden',!unfinished\)/);
+ assert.match(ui,/baDeleteIncomplete'\)\.classList\.toggle\('hidden',!unfinished\)/);
  assert.match(ui,/if\(m\.type==='discoveryRestarted'\)\{baPreflightInfo=null;mappingFailurePhase='';baResumeCardReady=false/);
 });
 test('new uploaded source reveals Step 2 and its documents area after upload completes',()=>{
@@ -34,7 +34,7 @@ test('in-progress deletion removes the card after authoritative register update'
  assert.equal(!!recoverable({sourceDocuments:[],brs:[],restartPending:false}),false);
  assert.equal(!!recoverable({sourceDocuments:[],brs:[{status:'retired'}],restartPending:false}),false);
  assert.match(ui,/if\(!baHasRecoverableBR\(brState\)\)\{\s*baResumeCardReady=false/);
- assert.match(ui,/baResumeIncomplete'\)\.classList\.toggle\('hidden',!unfinished\)/);
+ assert.match(ui,/baDeleteIncomplete'\)\.classList\.toggle\('hidden',!unfinished\)/);
  assert.match(workflow,/Deleting the final in-progress source discards the empty cycle/);
 });
 test('circular progress animation differentiates selected, completed and reduced-motion states',()=>{

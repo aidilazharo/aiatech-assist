@@ -15,11 +15,6 @@
  const empty=document.createElement('section');empty.className='ba-personal-empty';
  const emptyMessage=document.createElement('p');emptyMessage.setAttribute('role','status');
  empty.append(emptyMessage);root.append(empty);
- let explicitLegacy='',personalAccount='';
- window.addEventListener('atgv:select-legacy-br',()=>{
-  if(!baOwnerState?.me||baOwnerState.cached||baOwnerState.offline||baOwnerState.scope!=='jira-confluence')return;
-  explicitLegacy=JSON.stringify([activeId,baOwnerState.me,source()?.digest||'']);render();
- });
  const skill=get('workSkill');
  // The five workflow panels stay visible and collapsed until opened by the user.
  get('baAutoSourceEntry').append(sourcePanel);
@@ -70,9 +65,9 @@
  const requirements=()=>brState?.brs?.filter(br=>!br.archivedFromRestart&&!['retired','retire-proposed'].includes(br.status))||[];
  const source=()=>brState?.sourceDocuments?.[0];
  const foreignOwners=()=>baForeignBROwners();
- function personalLegacyVisible({verified,sourcePresent,ownerId,accountId,transferParty,foreign,explicit}){
+ function personalLegacyVisible({verified,sourcePresent,ownerId,accountId,transferParty,foreign}){
   if(!verified)return false;
-  if(explicit||transferParty)return true;
+  if(transferParty)return true;
   return !foreign&&(!sourcePresent||!!ownerId&&ownerId===accountId);
  }
  function personalVisibility(){
@@ -80,12 +75,10 @@
   const doc=source(),digest=doc?.digest||'',current=state?.projectId===activeId?state:null;
   const owner=current?.documentOwner;
   const pending=baCurrentCycleTransfer()?.pending;
-  const key=JSON.stringify([activeId,account,digest]),accountKey=JSON.stringify([activeId,account]);
-  if(personalAccount!==accountKey){personalAccount=accountKey;explicitLegacy='';}
   const visible=personalLegacyVisible({verified,sourcePresent:!!doc,
    ownerId:owner?.verified&&owner.sourceDigest===digest?owner.ownerId:'',
    accountId:account,transferParty:!!pending&&(pending.from===account||pending.to===account),
-   foreign:foreignOwners().length>0,explicit:explicitLegacy===key});
+   foreign:foreignOwners().length>0});
   root.dataset.baPersonalBlocked=String(!visible);
   empty.hidden=visible||verified;
   emptyMessage.textContent=verified?'':'Verifying your account…';
@@ -935,7 +928,7 @@
  });
 
  window.addEventListener('atgv:viewchange',()=>{
-  if(!active()){requestedProject='';explicitLegacy='';root.dataset.baPersonalBlocked='true';if(!dirty())resetWorkflowPanels();}
+  if(!active()){requestedProject='';root.dataset.baPersonalBlocked='true';if(!dirty())resetWorkflowPanels();}
   render();
  });
  window.addEventListener('message',({data:m})=>{

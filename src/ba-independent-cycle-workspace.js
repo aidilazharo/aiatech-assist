@@ -930,10 +930,9 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     }
    }catch(error){await guard();await notify('Could not load personal BRs: '+String(error.message||error),true);}
   }
-  const choice=await pick([{label:'All Business Requirements',action:'all'},{label:'My BRs',action:'mine'},{label:'New Business Requirements',action:'new'},{label:'Transfers',action:'transfers'},{label:'Archived drafts',action:'archived'},{label:'Existing project BR',action:'shared-legacy'},{label:'Older drafts',action:'legacy'},{label:'Shared numbering registry setup (project administrator)',action:'ledger-setup'},...(lastPage?[{label:'Resume last selected BR',action:'resume'}]:[])],'Business Requirements');
+  const choice=await pick([{label:'All Business Requirements',action:'all'},{label:'My BRs',action:'mine'},{label:'New Business Requirements',action:'new'},{label:'Transfers',action:'transfers'},{label:'Archived drafts',action:'archived'},{label:'Older drafts',action:'legacy'},{label:'Shared numbering registry setup (project administrator)',action:'ledger-setup'},...(lastPage?[{label:'Resume last selected BR',action:'resume'}]:[])],'Business Requirements');
   if(!choice)return;
   if(choice.action==='new'){await workspace(await createBlankRecord(),false,true);continue;}
-  if(choice.action==='shared-legacy'){ui.selectLegacy();return;}
   if(choice.action==='resume'){
    try{
     await guard();const row=await store.readForView(lastPage);await guard();
@@ -1098,7 +1097,6 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
   input(title,value,maxLength){return ask('input',title,{value,maxLength});},
   async confirm(title,label,extra={}){return (await ask('confirm',title,{label,...extra}))===true;},
   async view(content){await ask('view','BR details',{content:String(content)});},
-  selectLegacy(){if(!closed)void Promise.resolve(panel.webview.postMessage({type:'atgvSelectLegacyBR',session,projectId})).catch(()=>{});},
   dispose(){close(true);}
  };
  activeDashboardSessions.set(panel,ui);return ui;
