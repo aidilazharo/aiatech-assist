@@ -5,11 +5,21 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2291**. Release groups: **903**.
+Tracked source commits: **2294**. Release groups: **904**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.79-package-build.22
+
+Status: **draft** · 3 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/008c45a34973451cae4160c5c4337fbd6abbb9f5)
+
+### Updates
+
+- Show only owned BRs and support removing unavailable records from My BRs
+- Limit generated Grill questions and new Jira handoffs to BA decisions
+- Keep BA document processing within the Business Analyst role
 
 ## v0.1.79-package-build.21
 

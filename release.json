@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2291,
+  "total_commit_count": 2294,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -39536,6 +39536,53 @@
           "Reopen stale BA decision drafts at the review stage"
         ]
       }
+    },
+    {
+      "source_sha": "008c45a34973451cae4160c5c4337fbd6abbb9f5",
+      "tags": [
+        "v0.1.79-package-build.22"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.22",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-05983f34f24ab3131dc6"
+        }
+      ],
+      "commit_count": 3,
+      "commits": [
+        {
+          "sha": "15fec9ae9e6f5f852e4b6f3af83274c7f6a7ca6e",
+          "date": "2026-12-18T12:19:12+08:00",
+          "subject": "Show only owned BRs and support removing unavailable records from My BRs"
+        },
+        {
+          "sha": "b71517ab04b21a1774204917923edd632a5172f1",
+          "date": "2026-12-18T12:21:19+08:00",
+          "subject": "Limit generated Grill questions and new Jira handoffs to BA decisions"
+        },
+        {
+          "sha": "008c45a34973451cae4160c5c4337fbd6abbb9f5",
+          "date": "2026-12-18T12:29:13+08:00",
+          "subject": "Keep BA document processing within the Business Analyst role"
+        }
+      ],
+      "changes": [
+        "Show only owned BRs and support removing unavailable records from My BRs",
+        "Limit generated Grill questions and new Jira handoffs to BA decisions",
+        "Keep BA document processing within the Business Analyst role"
+      ],
+      "changes_by_category": {
+        "Updates": [
+          "Show only owned BRs and support removing unavailable records from My BRs",
+          "Limit generated Grill questions and new Jira handoffs to BA decisions",
+          "Keep BA document processing within the Business Analyst role"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -39588,6 +39635,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.79-package-build.22",
+      "target": "008c45a34973451cae4160c5c4337fbd6abbb9f5"
     }
   ],
   "unresolved_releases": [],
