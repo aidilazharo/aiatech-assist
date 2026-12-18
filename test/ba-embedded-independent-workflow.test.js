@@ -210,12 +210,12 @@ test('draft sync stays passive in the footer while manual Jira approval remains 
  const vm=require('node:vm');
  const start=ui.indexOf('  if(w.draftSync){'),end=ui.indexOf('  const autoReview=',start);
  assert.ok(start>=0&&end>start);
- assert.match(host,/if\(syncConflict&&own\)items\.push\(\{label:'Compare Draft Versions',action:'compare-draft-versions'\}\)/);
+ assert.match(host,/if\(syncConflict&&own\)items\.push\(\{label:'View Draft Details',action:'compare-draft-versions'\}\)/);
  assert.doesNotMatch(host,/'sync-draft'|Sync to Confluence/);
  assert.match(host,/drafts\.flushApproved\(row\)/);
  function render(conflict){
   const buttons=[],notes=[],answers=[];
-  const options={'sync-draft':{label:'Sync to Confluence'},...(conflict?{'compare-draft-versions':{label:'Compare Draft Versions'}}:{'jira-publish':{index:1}})};
+  const options={'sync-draft':{label:'Sync to Confluence'},...(conflict?{'compare-draft-versions':{label:'View Draft Details'}}:{'jira-publish':{index:1}})};
   vm.runInNewContext(ui.slice(start,end),{
    actions:{},w:{draftSync:conflict?'Compare versions':'Syncing automatically',canPublish:!conflict,grillPending:false,revisionPending:false},publishControl:null,jiraEditsPending:false,
    el:(tag,label)=>{const node={label,classList:{add(){}},setAttribute(){},addEventListener(_event,fn){this.click=fn;}};
@@ -232,7 +232,7 @@ test('draft sync stays passive in the footer while manual Jira approval remains 
  waiting.buttons[0].click();
  assert.equal(waiting.answers[0].manualPublish,true);
  const conflict=render(true);
- assert.deepEqual(conflict.buttons.map(b=>b.label),['Compare Draft Versions','Approved and Publish']);
+ assert.deepEqual(conflict.buttons.map(b=>b.label),['View Draft Details','Approved and Publish']);
  assert.equal(conflict.buttons[1].disabled,true);
 });
 

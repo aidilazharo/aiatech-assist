@@ -27,17 +27,51 @@ function create({root,scope,actor,store,verify}){
  const entry=row=>sqlite.get(root,namespace(row),pendingKey);
  const get=row=>{const value=entry(row);return value?.clean?null:value;};
  const update=(row,fn)=>sqlite.updateCheckpoint(root,namespace(row),pendingKey,fn);
+ const compatibleIdentity=(remote,pending)=>!remote.decisionRecovery&&!remote.identityRecovery&&remote.state.ownerId===actor&&pending.state.ownerId===actor&&
+  !remote.state.transfer&&!remote.state.archivedAt&&!remote.state.publicationJournal&&
+  remote.state.id===pending.state.id&&remote.state.projectId===pending.state.projectId&&
+  remote.state.source?.checksum===pending.state.source?.checksum;
+ function latestChoice(remote,pending){
+  if(!compatibleIdentity(remote,pending)||!remote.managedStorage)return null;
+  const localTime=Date.parse(pending.state.updatedAt),sharedTime=Date.parse(remote.state.updatedAt);
+  if(!Number.isFinite(localTime)||!Number.isFinite(sharedTime))return null;
+  // Equal timestamps cannot establish a newer local draft. Keep the already
+  // durable shared version and retain the other copy for recovery.
+  if(sharedTime>=localTime)return 'shared';
+  if(remote.state.jiraPlanApproval||remote.state.publicationIntent)return null;
+  try{assertDraftSyncCompatible(remote.state,pending.state,actor);}catch{return null;}
+  return 'local';
+ }
+ function recordLatest(row,remote,reviewed,chosen){
+  const base=point(remote.revision,remote.state,remote.storageHash);
+  const result=update(row,current=>{
+   if(!current||current.clean||current.localRevision!==reviewed.localRevision||
+      !samePoint(current.base,reviewed.base)||!samePoint(current.flight,reviewed.flight))return current;
+   return {...current,base,flight:null,clean:chosen==='shared',
+    localRevision:chosen==='shared'?'local-'+randomUUID():current.localRevision,
+    state:chosen==='local'?current.state:remote.state,
+    previousConflict:{revision:remote.revision,chosen,state:chosen==='local'?remote.state:current.state}};
+  });
+  if(!result)throw Error('SQLite could not retain the prior draft. Neither draft was changed.');
+ }
+ function divergent(remote,hash,pending){
+  return remote.revision>=pending.base.revision&&!covered(remote,hash,pending.base)&&
+   !covered(remote,hash,pending.flight)&&!alreadySaved(remote,hash,pending);
+ }
+ function adoptNewerShared(remote){
+  const pending=get(remote);
+  if(!pending||active.has(remote.pageId)||!divergent(remote,digest(remote.state),pending))return;
+  if(latestChoice(remote,pending)==='shared')recordLatest(remote,remote,pending,'shared');
+ }
  function view(remote){
   const pending=entry(remote);
   if(!pending)return remote;
   // Never source remote ownership, lifecycle or publication authorization from SQLite.
-  if(remote.state.ownerId!==actor||remote.state.transfer||remote.state.archivedAt||remote.state.publicationJournal||
-     remote.state.source?.checksum!==pending.state.source?.checksum)return remote;
+  if(!compatibleIdentity(remote,pending))return remote;
   if(pending.clean)return remote.revision<pending.base.revision?{...remote,state:pending.state,revision:pending.base.revision}:remote;
   const hash=digest(remote.state);
   return {...remote,state:pending.state,revision:pending.localRevision,syncPending:true,
-   syncConflict:remote.revision>=pending.base.revision&&!covered(remote,hash,pending.base)&&
-    !covered(remote,hash,pending.flight)&&!alreadySaved(remote,hash,pending)};
+   syncConflict:divergent(remote,hash,pending)&&!latestChoice(remote,pending)};
  }
  function stage(row,next){
   assertWritable(row.state,actor);
@@ -63,8 +97,7 @@ function create({root,scope,actor,store,verify}){
    if(!queued)return;
    await verify();
    let remote=await store.read(row.pageId);
-   if(remote.state.ownerId!==actor||remote.state.transfer||remote.state.archivedAt||remote.state.publicationJournal||
-      remote.state.source?.checksum!==queued.state.source?.checksum)throw conflict();
+   if(!compatibleIdentity(remote,queued))throw conflict();
    const {revision}=remote,hash=digest(remote.state),liveBase={revision,hash,storageHash:remote.storageHash};
    if(revision<queued.base.revision)throw Error('Confluence returned an older draft revision. SQLite retains the draft for retry.');
    if(covered(remote,hash,queued.flight)){
@@ -83,7 +116,12 @@ function create({root,scope,actor,store,verify}){
     });
     continue;
    }
-   if(!covered(remote,hash,queued.base))throw conflict();
+   if(!covered(remote,hash,queued.base)){
+    const chosen=latestChoice(remote,queued);
+    if(!chosen)throw conflict();
+    recordLatest(row,remote,queued,chosen);
+    continue;
+   }
    queued=update(row,current=>{
     if(!current||current.clean||!samePoint(current.base,queued.base)||!covered(remote,hash,current.base))return current;
     // A version-only Confluence change does not require a merge. Point the
@@ -101,7 +139,7 @@ function create({root,scope,actor,store,verify}){
    });
   }
  }
- async function inspectConflict(row){
+ async function compare(row){
   await verify();
   const remote=await store.read(row.pageId);
   await verify();
@@ -128,39 +166,9 @@ function create({root,scope,actor,store,verify}){
    const saved=select(pending.state)??null,shared=select(remote.state)??null;
    return digest(saved)===digest(shared)?[]:[label+'\n\nSaved on this device:\n'+display(saved)+'\n\nConfluence version '+remote.revision+':\n'+display(shared)];
   });
-  const note='Both drafts are unchanged. Nothing has been published to Jira. Compare the saved versions before choosing which draft to use.';
+  const note='ATGV could not safely select the latest draft. Both drafts are retained. Nothing has been published to Jira.';
   const content=[note,...(changes.length?changes:['No visible BA content differs. The Confluence page or workflow record changed outside these sections. ATGV did not overwrite it.'])].join('\n\n');
-  let useLocal=remote.managedStorage&&!remote.state.jiraPlanApproval&&!remote.state.publicationIntent;
-  if(useLocal){try{assertDraftSyncCompatible(remote.state,pending.state,actor);}catch{useLocal=false;}}
-  return {content,useLocal,pageId:remote.pageId,localRevision:pending.localRevision,base:point(remote.revision,remote.state,remote.storageHash)};
- }
- async function compare(row){return (await inspectConflict(row))?.content??null;}
- async function resolveConflict(row,reviewed,chosen){
-  if(!reviewed||!['local','shared'].includes(chosen)||reviewed.pageId!==String(row.pageId)||active.has(row.pageId))
-   throw Error('The draft changed or sync is still running. Compare Draft Versions again.');
-  await verify();
-  const remote=await store.read(row.pageId);
-  await verify();
-  const base=point(remote.revision,remote.state,remote.storageHash);
-  if(!samePoint(base,reviewed.base))throw Error('Confluence changed after you compared the drafts. Compare Draft Versions again.');
-  const result=update(row,current=>{
-   if(!current||current.clean||current.localRevision!==reviewed.localRevision)
-    throw Error('The local draft changed after you compared the drafts. Compare Draft Versions again.');
-   assertWritable(remote.state,actor);
-   assertWritable(current.state,actor);
-   if(remote.state.id!==current.state.id||remote.state.projectId!==current.state.projectId||
-      remote.state.source?.checksum!==current.state.source?.checksum)throw conflict();
-   if(chosen==='local'){
-    if(!reviewed.useLocal||!remote.managedStorage||remote.state.jiraPlanApproval||remote.state.publicationIntent)
-     throw Error('The shared page contains changes ATGV cannot safely replace. Both drafts were kept.');
-    assertDraftSyncCompatible(remote.state,current.state,actor);
-   }
-   return {base,flight:null,localRevision:'local-'+randomUUID(),clean:chosen==='shared',
-    state:chosen==='local'?current.state:remote.state,
-    previousConflict:{revision:remote.revision,chosen,state:chosen==='local'?remote.state:current.state}};
-  });
-  if(!result)throw Error('SQLite could not retain a recovery copy. Neither draft was changed.');
-  return result.clean?remote:{...remote,state:result.state,revision:result.localRevision,syncPending:true};
+  return content;
  }
  function flush(row){
   if(active.has(row.pageId))return active.get(row.pageId);
@@ -188,6 +196,6 @@ function create({root,scope,actor,store,verify}){
   }
   if(get(row))throw approvalChanged();
  }
- return {get,view,stage,compare,inspectConflict,resolveConflict,flush,flushApproved};
+ return {get,view,stage,compare,adoptNewerShared,flush,flushApproved};
 }
 module.exports={create,digest};

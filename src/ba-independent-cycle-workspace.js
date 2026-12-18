@@ -242,7 +242,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  // cycle mirror; the remote cycle remains authoritative and owner-checked.
  const queueIdentity=row=>({project:sharedId,cycle:row.state.id,source:row.state.source.checksum,actor});
  const syncErrors=new Map(),scheduledSync=new Map();
- const syncConflictMessage='The drafts differ. Choose a version in Compare Draft Versions before publishing to Jira.';
+ const syncConflictMessage='ATGV could not safely apply the latest draft. Both copies are retained. Review the draft details before publishing to Jira.';
  function syncDraft(row){
   return drafts.flush(row).then(()=>{
    syncErrors.delete(row.pageId);
@@ -487,12 +487,13 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   const logPublication=(status,detail)=>logBA('ba-publication',publicationPhase,status,detail);
   const grillErrors=new Map(),autoGrillAttempts=new Set(),autoReviewAttempts=new Set(),autoGenerateAttempts=new Set(),autoDecisionAttempts=new Set(),autoMapAttempts=new Set(),autoPreviewAttempts=new Set(),autoConfirmAttempts=new Set(),publicationErrors=new Map(),decisionFeedback=new Map();
   let remoteView=row;
+  drafts.adoptNewerShared(remoteView);
   const retry=setInterval(()=>{if(drafts.get(remoteView))void syncDraft(remoteView);},15000);retry.unref?.();
   try{while(!ui.closed&&!ui.stopRequested){
    ui.setActivePage(row.pageId);check();
    let cachedOnly=false;
    if(remoteView.pageId!==row.pageId||!drafts.get(remoteView)){
-    try{await guard();remoteView=await store.readForView(row.pageId);await guard();}
+    try{await guard();remoteView=await store.readForView(row.pageId);await guard();drafts.adoptNewerShared(remoteView);}
     catch(error){
      // Keep working from the last verified owned record, never a different
      // cycle or an identity failure. Remote mutations still require live auth.
@@ -553,7 +554,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const syncConflict=unsynced&&(row.syncConflict||syncErrors.get(row.pageId)===syncConflictMessage);
    const canPublish=own&&!syncConflict&&!cachedOnly&&!grillPending&&!s.archivedAt&&!s.transfer&&!publicationComplete&&!revisionPending&&!!s.jiraPlan;
    const items=[{label:'Select BR',action:'back'},{label:'New Business Requirements',action:'new'}];
-   if(syncConflict&&own)items.push({label:'Compare Draft Versions',action:'compare-draft-versions'});
+   if(syncConflict&&own)items.push({label:'View Draft Details',action:'compare-draft-versions'});
    if(s.transfer)items.push({label:'Refresh ownership',action:'refresh-transfer'});
    const deleteBlocked=unsynced?'Deletion is available after the saved draft syncs automatically.':overviewRemovalBlocker(s,actor);
    if(!deleteBlocked)items.push({label:'Delete',action:'delete-overview'});
@@ -617,20 +618,9 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     switch(choice.action){
      case 'compare-draft-versions':{
       if(!syncConflict||!own)break;
-      const reviewed=await drafts.inspectConflict(row);
-      if(!reviewed){await notify('Your saved draft is up to date.');break;}
-      const choices=[{label:'Keep Both for Now',action:'keep'}];
-      if(reviewed.useLocal)choices.push({label:'Use This Device’s Draft',action:'local',description:'Keep the local requirements and Jira preview. A copy of the Confluence draft is retained on this device.'});
-      choices.push({label:'Use Confluence Draft',action:'shared',description:'Continue from the reviewed Confluence version. Your local draft is retained on this device.'});
-      const selected=await pick(choices,'Compare Draft Versions',{draftComparison:reviewed.content});
-      if(!selected||selected.action==='keep')break;
-      if(!await confirm(selected.action==='local'?'Use this device’s draft for this BR? It will sync to Confluence. Nothing will be published to Jira.':'Use the reviewed Confluence draft for this BR? Nothing will be published to Jira.',selected.label))break;
-      check();
-      row=await drafts.resolveConflict(row,reviewed,selected.action);
-      syncErrors.delete(row.pageId);
-      if(row.syncPending)scheduleDraft(row);
-      if(row.state.jiraPlan)saveLocalPlan(row);
-      await notify('Draft selected. Review the Jira Work Items, then click Approved and Publish.');
+      const comparison=await drafts.compare(row);
+      if(comparison)await view(comparison);
+      else await notify('Your saved draft is up to date.');
       break;
      }
      case 'new':{

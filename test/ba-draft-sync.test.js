@@ -145,21 +145,22 @@ test('a human edit outside the Confluence record marker cannot be overwritten as
  assert.equal(f.count(),0);
  assert.equal(a.get(saved).state.grill.answers[0],'Keep locally');
 }));
-test('a concurrent Confluence edit is never overwritten and both drafts are retained',()=>fixture(async f=>{
+test('latest shared draft is selected when the workspace opens and the local copy is retained',()=>fixture(async f=>{
  const a=f.client();
- const localRow=f.stage(a,f.row,'grill-save',{sourceChecksum:checksum,answers:['Private answer']});
- const remote=await f.store.save('1',f.row.revision,'grill-save',{sourceChecksum:checksum,answers:['Remote answer']});
- await assert.rejects(a.flush(localRow),{code:'ATGV_BR_SYNC_CONFLICT'});
+ const sourceChecksum=checksum,action='grill-save';
+ const localDraft={...change(f.row.state,actor,action,{sourceChecksum,answers:['Private answer']}),updatedAt:'2026-12-18T06:00:00.000Z'};
+ const saved=a.stage(f.row,localDraft);
+ const remoteDraft={...change(f.row.state,actor,action,{sourceChecksum,answers:['Remote answer']}),updatedAt:'2026-12-18T06:01:00.000Z'};
+ const remote=await f.store.syncDraftState('1',f.row.revision,f.row.state,remoteDraft,actor);
+ assert.equal(a.view(remote).syncConflict,false);
+ a.adoptNewerShared(remote);
+ assert.equal(a.get(saved),null);
+ assert.equal(a.view(remote).state.grill.answers[0],'Remote answer');
  assert.equal(f.count(),1);
- assert.equal((await f.store.read('1')).state.grill.answers[0],'Remote answer');
- assert.equal(a.view(remote).state.grill.answers[0],'Private answer');
- assert.equal(a.view(remote).syncConflict,true);
- const comparison=await a.compare(localRow);
- assert.match(comparison,/Grill questions and answers/);
- assert.match(comparison,/Private answer/);
- assert.match(comparison,/Remote answer/);
- assert.equal(f.count(),1);
- assert.throws(()=>f.stage(a,f.row,'grill-save',{sourceChecksum:checksum,answers:['Stale window']}),/Local draft changed/);
+ const entry=local.get(f.root,[...scope,f.row.pageId],'draft-confluence-outbox-v1');
+ assert.equal(entry.previousConflict.state.grill.answers[0],'Private answer');
+ assert.equal(entry.previousConflict.chosen,'shared');
+ await assert.rejects(a.flushApproved(saved),/review the latest/i);
 }));
 test('generated requirements and the exact editable Jira plan are persisted before remote sync',()=>fixture(async f=>{
  const a=f.client();f.offline();
@@ -225,9 +226,9 @@ test('a newer local or conflicting remote draft cannot be approved from a stale 
  await assert.rejects(client.flushApproved(shown),/review the latest/i);
  assert.equal(f.count(),0);
  await f.store.save('1',f.row.revision,'grill-save',{sourceChecksum:checksum,answers:['Remote']});
- await assert.rejects(client.flushApproved(latest),{code:'ATGV_BR_SYNC_CONFLICT'});
+ await assert.rejects(client.flushApproved(latest),/review the latest/i);
  assert.equal(f.count(),1);
- assert.equal(client.view(await f.store.read('1')).state.grill.answers[0],'Unreviewed');
+ assert.equal(client.view(await f.store.read('1')).state.grill.answers[0],'Remote');
 }));
 
 test('background sync leaves SQLite readable and approval reuses the same in-flight write',()=>fixture(async f=>{
@@ -248,48 +249,39 @@ test('background sync leaves SQLite readable and approval reuses the same in-fli
  assert.equal((await f.store.read('1')).state.grill.answers[0],'Retained');
 }));
 
-test('owner can choose the reviewed local draft, retaining Confluence evidence before approving Jira',()=>fixture(async f=>{
+test('the newer local draft is reconciled automatically, retaining the competing shared version',()=>fixture(async f=>{
  const a=f.client();
- const saved=f.stage(a,f.row,'grill-save',{sourceChecksum:checksum,answers:['Local chosen content']});
- await f.store.save('1',f.row.revision,'grill-save',{sourceChecksum:checksum,answers:['Shared competing content']});
- const compared=await a.inspectConflict(saved);
- assert.equal(compared.useLocal,true);
- assert.match(compared.content,/Shared competing content/);
- const recovered=await a.resolveConflict(saved,compared,'local');
- assert.equal(f.count(),1);
- assert.equal(a.get(saved).previousConflict.state.grill.answers[0],'Shared competing content');
- assert.notEqual(recovered.revision,saved.revision);
- await assert.rejects(a.flushApproved(saved),/review the latest/i);
- const verified=await a.flushApproved(recovered);
+ const action='grill-save',sourceChecksum=checksum;
+ const saved=a.stage(f.row,{...change(f.row.state,actor,action,{sourceChecksum,answers:['Latest local']}),updatedAt:'2026-12-18T06:02:00.000Z'});
+ const remoteDraft={...change(f.row.state,actor,action,{sourceChecksum,answers:['Shared competing content']}),updatedAt:'2026-12-18T06:01:00.000Z'};
+ const remote=await f.store.syncDraftState('1',f.row.revision,f.row.state,remoteDraft,actor);
+ assert.equal(a.view(remote).syncConflict,false);
+ const verified=await a.flushApproved(saved);
  assert.equal(f.count(),2);
- assert.equal(verified.state.grill.answers[0],'Local chosen content');
+ assert.equal(verified.state.grill.answers[0],'Latest local');
+ const entry=local.get(f.root,[...scope,f.row.pageId],'draft-confluence-outbox-v1');
+ assert.equal(entry.previousConflict.state.grill.answers[0],'Shared competing content');
  assert.ok(!verified.state.jiraPlanApproval&&!verified.state.publicationJournal);
 }));
-test('choosing Confluence retains a local recovery copy and makes no remote write',()=>fixture(async f=>{
+test('equal timestamps keep the shared version and invalidate an approval from the old local view',()=>fixture(async f=>{
  const a=f.client();
- const saved=f.stage(a,f.row,'grill-save',{sourceChecksum:checksum,answers:['Local draft']});
- await f.store.save('1',f.row.revision,'grill-save',{sourceChecksum:checksum,answers:['Shared draft']});
- const compared=await a.inspectConflict(saved);
- const current=await a.resolveConflict(saved,compared,'shared');
+ const action='grill-save',sourceChecksum=checksum,updatedAt='2026-12-18T06:01:00.000Z';
+ const saved=a.stage(f.row,{...change(f.row.state,actor,action,{sourceChecksum,answers:['Local draft']}),updatedAt});
+ const shared={...change(f.row.state,actor,action,{sourceChecksum,answers:['Shared draft']}),updatedAt};
+ await f.store.syncDraftState('1',f.row.revision,f.row.state,shared,actor);
+ await assert.rejects(a.flushApproved(saved),/review the latest/i);
  assert.equal(f.count(),1);
- assert.equal(current.state.grill.answers[0],'Shared draft');
+ assert.equal((await f.store.read('1')).state.grill.answers[0],'Shared draft');
  assert.equal(a.get(saved),null);
- const entry=local.get(f.root,[...scope,f.row.pageId],'draft-confluence-outbox-v1');
- assert.equal(entry.previousConflict.state.grill.answers[0],'Local draft');
- assert.equal(entry.clean,true);
 }));
-test('resolution refuses to replace outside edits or a draft changed since comparison',()=>fixture(async f=>{
+test('the latest draft never overwrites direct Confluence edits or crosses ownership boundaries',()=>fixture(async f=>{
  const a=f.client();
  const saved=f.stage(a,f.row,'grill-save',{sourceChecksum:checksum,answers:['Local draft']});
  f.changePageStorage('<p>Human review note</p>');
- const compared=await a.inspectConflict(saved);
- assert.equal(compared.useLocal,false);
- await assert.rejects(a.resolveConflict(saved,compared,'local'),/cannot safely replace/);
- const newer=f.stage(a,saved,'grill-save',{sourceChecksum:checksum,answers:['More local changes']});
- await assert.rejects(a.resolveConflict(newer,compared,'shared'),/local draft changed/);
- const current=await a.inspectConflict(newer);
- f.bumpRevision();
- await assert.rejects(a.resolveConflict(newer,current,'shared'),/Confluence changed after/);
+ await assert.rejects(a.flushApproved(saved),{code:'ATGV_BR_SYNC_CONFLICT'});
+ assert.match(await a.compare(saved),/Both drafts are retained/);
+ const outside=f.client('other',scope);
+ await assert.rejects(outside.flush(saved),{code:'ATGV_BR_SYNC_CONFLICT'});
  assert.equal(f.count(),0);
- assert.equal(a.get(newer).state.grill.answers[0],'More local changes');
+ assert.equal(a.get(saved).state.grill.answers[0],'Local draft');
 }));

@@ -13265,7 +13265,6 @@ function atgvIndependentBRRender(message){
   else if(w.writable&&w.autoGenerate&&get('generate'))sendAnswer(get('generate').index);
   else if(w.writable&&w.autoPreview&&get('jira-preview'))sendAnswer(get('jira-preview').index);
  }else if(message.mode==='pick'){
-  if(message.draftComparison)el('pre',message.draftComparison,root,'atgv-draft-comparison');
   const list=el('div',undefined,root,'atgv-independent-list');
   if(!message.items.length)el('p','No matching Business Requirements.',list,'muted');
   for(const [index,item] of message.items.entries()){const row=el('div',undefined,list,'atgv-independent-question');button(item.label,index,row,index===0);if(item.description)el('p',item.description,row,'muted');if(item.detail)el('p',item.detail,row,'muted');}
@@ -13273,7 +13272,7 @@ function atgvIndependentBRRender(message){
  }else if(message.mode==='input'){
   const a=el('textarea');a.value=message.value||'';a.maxLength=message.maxLength;a.setAttribute('aria-label',message.title);a.rows=8;
   const bar=el('div',undefined,root,'atgv-independent-toolbar');const b=el('button','Save',bar);b.type='button';b.addEventListener('click',()=>sendAnswer(a.value));button('Cancel',null,bar);if(!atgvIndependentBRDetached)a.focus();
- }else if(message.mode==='view'){el('pre',message.content);button('Back',true,root,true);}
+ }else if(message.mode==='view'){el('pre',message.content,root,'atgv-draft-comparison');button('Back',true,root,true);}
 }
 window.addEventListener('message',event=>{
  const m=event.data||{};
