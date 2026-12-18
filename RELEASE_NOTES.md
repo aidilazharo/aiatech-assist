@@ -5,11 +5,24 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2294**. Release groups: **907**.
+Tracked source commits: **2297**. Release groups: **908**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.79-package-build.26
+
+Status: **draft** · 3 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/28a8687a1d306d2f2c856434e4faac05653e7b9a)
+
+### Updates
+
+- Hide ATGV source processing diagnostics from the BR workspace
+- Remove manual Confluence sync from the BA workspace
+
+### Fixes
+
+- Recover harmless Confluence revisions before manual Jira publication
 
 ## v0.1.79-package-build.25
 

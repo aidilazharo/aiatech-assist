@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2294,
+  "total_commit_count": 2297,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -39646,6 +39646,55 @@
       "commits": [],
       "changes": [],
       "changes_by_category": {}
+    },
+    {
+      "source_sha": "28a8687a1d306d2f2c856434e4faac05653e7b9a",
+      "tags": [
+        "v0.1.79-package-build.26"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.26",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-f050dfe75542dc19e257"
+        }
+      ],
+      "commit_count": 3,
+      "commits": [
+        {
+          "sha": "0d817e438db3b080c22ed0e99867f8806519d7ec",
+          "date": "2026-12-18T14:15:54+08:00",
+          "subject": "Hide ATGV source processing diagnostics from the BR workspace"
+        },
+        {
+          "sha": "befc2210aab0708a780f2625e834fd7fcf111783",
+          "date": "2026-12-18T14:21:19+08:00",
+          "subject": "Recover harmless Confluence revisions before manual Jira publication"
+        },
+        {
+          "sha": "28a8687a1d306d2f2c856434e4faac05653e7b9a",
+          "date": "2026-12-18T14:24:48+08:00",
+          "subject": "Remove manual Confluence sync from the BA workspace"
+        }
+      ],
+      "changes": [
+        "Hide ATGV source processing diagnostics from the BR workspace",
+        "Recover harmless Confluence revisions before manual Jira publication",
+        "Remove manual Confluence sync from the BA workspace"
+      ],
+      "changes_by_category": {
+        "Updates": [
+          "Hide ATGV source processing diagnostics from the BR workspace",
+          "Remove manual Confluence sync from the BA workspace"
+        ],
+        "Fixes": [
+          "Recover harmless Confluence revisions before manual Jira publication"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -39698,6 +39747,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.79-package-build.26",
+      "target": "28a8687a1d306d2f2c856434e4faac05653e7b9a"
     }
   ],
   "unresolved_releases": [],
