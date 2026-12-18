@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2307,
+  "total_commit_count": 2310,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -39849,6 +39849,55 @@
           "Recover intact saved requirement history before Jira publication"
         ]
       }
+    },
+    {
+      "source_sha": "37da6e348adbd5c708547ff2e93854d18a157006",
+      "tags": [
+        "v0.1.79-package-build.30"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.30",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-c8117aa0ab527c909c2c"
+        }
+      ],
+      "commit_count": 3,
+      "commits": [
+        {
+          "sha": "040cfdd45c83dbc26e8cb9554df03544b1afeb7b",
+          "date": "2026-12-18T16:09:47+08:00",
+          "subject": "Recover ledger-verified Jira drafts after shared audit changes"
+        },
+        {
+          "sha": "35b56f1ea14ed723be549ee1b8a63b73bc21e1cd",
+          "date": "2026-12-18T16:27:10+08:00",
+          "subject": "Recover ledger-verified drafts without replacing Jira approval"
+        },
+        {
+          "sha": "37da6e348adbd5c708547ff2e93854d18a157006",
+          "date": "2026-12-18T16:28:26+08:00",
+          "subject": "Keep owned BR drafts visible during recovery"
+        }
+      ],
+      "changes": [
+        "Recover ledger-verified Jira drafts after shared audit changes",
+        "Recover ledger-verified drafts without replacing Jira approval",
+        "Keep owned BR drafts visible during recovery"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "Recover ledger-verified Jira drafts after shared audit changes",
+          "Recover ledger-verified drafts without replacing Jira approval"
+        ],
+        "Updates": [
+          "Keep owned BR drafts visible during recovery"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -39905,6 +39954,10 @@
     {
       "tag": "v0.1.79-package-build.29",
       "target": "c21fea4345140f4f39e1f5a5834a24bca1b365cb"
+    },
+    {
+      "tag": "v0.1.79-package-build.30",
+      "target": "37da6e348adbd5c708547ff2e93854d18a157006"
     }
   ],
   "unresolved_releases": [],

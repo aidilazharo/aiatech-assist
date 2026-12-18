@@ -5,11 +5,24 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2307**. Release groups: **911**.
+Tracked source commits: **2310**. Release groups: **912**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.79-package-build.30
+
+Status: **draft** · 3 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/37da6e348adbd5c708547ff2e93854d18a157006)
+
+### Fixes
+
+- Recover ledger-verified Jira drafts after shared audit changes
+- Recover ledger-verified drafts without replacing Jira approval
+
+### Updates
+
+- Keep owned BR drafts visible during recovery
 
 ## v0.1.79-package-build.29
 
