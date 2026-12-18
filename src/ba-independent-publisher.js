@@ -87,13 +87,21 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
   if(!plan.assessment.eligible)throw Error('Jira preview contains validation blockers.');
   if(row.state.jiraPlan?.binding!==plan.binding)row=await store.save(row.pageId,row.revision,'prepare-jira',{binding:plan.binding},actor);
   if(row.state.jiraPlanApproval?.binding!==plan.binding)row=await store.save(row.pageId,row.revision,'approve-jira-plan',{binding:plan.binding,warningsAccepted:true},actor);
-  await verify();
-  await onPhase('Live Jira field and permission preflight');
-  const report=await inspect({state:row.state,config,token,projectId,expectedActor:actor,request,check});
-  if(!report.checksPassed)throw Error('Jira field mapping or publication blocked: '+report.errors.slice(0,5).map(x=>x.problem).join('; '));
-  await verify();
-  await onPhase('Persist Jira preflight evidence');
-  row=await store.save(row.pageId,row.revision,'record-jira-preflight',{report},actor);
+  if(row.state.publicationIntent){
+   await onPhase('Verify saved Jira preflight');
+   const savedIntent=intentModule.validate(row.state,row.state.publicationIntent);
+   if(savedIntent.projectId!==projectId||savedIntent.projectKey!==projectKey||savedIntent.actor!==actor)
+    throw Error('Publication target changed. The saved Jira preflight was not replaced.');
+   await verify();
+  }else{
+   await verify();
+   await onPhase('Live Jira field and permission preflight');
+   const report=await inspect({state:row.state,config,token,projectId,expectedActor:actor,request,check});
+   if(!report.checksPassed)throw Error('Jira field mapping or publication blocked: '+report.errors.slice(0,5).map(x=>x.problem).join('; '));
+   await verify();
+   await onPhase('Persist Jira preflight evidence');
+   row=await store.save(row.pageId,row.revision,'record-jira-preflight',{report},actor);
+  }
   await onPhase('Reserve shared BR numbers');
   const assignments=await reserve(row);await verify();
   await onPhase('Initialize durable publication journal');

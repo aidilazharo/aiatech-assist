@@ -249,14 +249,20 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   const verify=()=>{signal.throwIfAborted();if(ui.closed&&!background)throw Error('BR webview closed.');check();};
   const started=Date.now();backgroundPublication=background;onBusy(true);await logBA('ba-workflow',title,'started','Operation started.');
   try{verify();const result=await work({signal,verify,progress});await logBA('ba-workflow',title,'complete','Operation completed.',Date.now()-started);return result;}
-  catch(error){await logBA('ba-workflow',title,signal.aborted?'cancelled':'failed',String(error.message||error).slice(0,1500),Date.now()-started);throw error;}
+  catch(error){
+   // Provider responses can echo requirement text or field values. Keep the
+   // full error in the workspace, never in the publication diagnostic export.
+   const detail=title==='Approved and Publish'?(error.publicationDiagnostics?.code||'ATGV_JIRA_PUBLICATION_STAGE_FAILED'):String(error.message||error).slice(0,1500);
+   await logBA('ba-workflow',title,signal.aborted?'cancelled':'failed',detail,Date.now()-started);
+   throw error;
+  }
   finally{backgroundPublication=false;onBusy(false);}
  },{background});
  // Keep generated drafts in the same private artifact namespace as the verified
  // cycle mirror; the remote cycle remains authoritative and owner-checked.
  const queueIdentity=row=>({project:sharedId,cycle:row.state.id,source:row.state.source.checksum,actor});
  const syncErrors=new Map(),scheduledSync=new Map(),publishingPages=new Set();
- const syncConflictMessage='ATGV could not verify the latest draft. Jira publishing is paused to protect the saved requirements.';
+ const syncConflictMessage='Draft sync could not reconcile the saved copies. Approved and Publish checks the selected Jira preview separately.';
  function syncDraft(row){
   if(publishingPages.has(row.pageId))return Promise.resolve();
   return drafts.flush(row).then(()=>{
@@ -583,7 +589,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const sourceWritable=!unsynced&&(sourceReplacementAllowed(s,actor)||writable&&!s.source);
    const revisionPending=reconciliation.requiresReconciliation(s)&&!publicationComplete;
    const syncConflict=unsynced&&(row.syncConflict||syncErrors.get(row.pageId)===syncConflictMessage);
-   const canPublish=own&&!syncConflict&&!cachedOnly&&!grillPending&&!s.archivedAt&&!s.transfer&&!publicationComplete&&!revisionPending&&!!s.jiraPlan;
+   const canPublish=own&&!cachedOnly&&!grillPending&&!s.archivedAt&&!s.transfer&&!publicationComplete&&!revisionPending&&!!s.jiraPlan;
    const items=[{label:'Select BR',action:'back'},{label:'New Business Requirements',action:'new'}];
    if(s.transfer)items.push({label:'Refresh ownership',action:'refresh-transfer'});
    const deleteBlocked=unsynced?'Deletion is available after the saved draft syncs automatically.':overviewRemovalBlocker(s,actor);
@@ -627,7 +633,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const stage=publicationComplete?4:!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;
    const ownerName=unsynced||cachedOnly?(ownerNames.get(s.ownerId)||'You'):await ownerDisplayName(s.ownerId);
    const choice=await pick(items,s.title,{workflow:{stage,draftSync:unsynced&&own?(syncConflict?syncConflictMessage:syncErrors.get(row.pageId)||''):cachedOnly?'Working locally. Jira publication requires a verified connection.':'',progress:cycleProgress(s),status:revisionPending&&s.requirements.length?'Revision — reconciliation required':status(s),revisionPending,writable,sourceWritable,mine:own,transferPending:!!s.transfer,transferAccepted:!!s.transfer?.acceptedAt,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,grillPending,grillError:own?grillErrors.get(row.pageId+':'+s.updatedAt)||'':'',grillFinishPreview:writable&&grillPending&&grillFinishPreview?.sourceChecksum===s.source.checksum?grillFinishPreview:null,grill:own||s.transfer?.to===actor?s.grill||null:null,
-    grillAnswered:own||s.transfer?.to===actor?grill.answeredQuestions(s.grill):[],jiraBAQuestions:own||s.transfer?.to===actor?jiraPreview.grillHandoff(s).filter(q=>grill.questionRole(q)==='business-analyst'):[],autoGrill:writable&&grillPending&&!s.grill&&!autoGrillAttempts.has(row.pageId+':'+row.revision),questions:questionEvidence,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraPreview:jiraDraft?{binding:jiraDraft.binding,items:jiraDraft.editorItems,errors:jiraDraft.assessment.errors,warnings:jiraDraft.assessment.warnings,editable:canEditJira}:null,autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,publicationDiff:own?publicationDiffs.get(row.pageId):undefined,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(syncConflict?syncConflictMessage:revisionPending?'Linked source revision: compare and reconcile existing Jira identities; duplicate publication is blocked.':publicationErrors.get(row.pageId)||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',canPublish,completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
+    grillAnswered:own||s.transfer?.to===actor?grill.answeredQuestions(s.grill):[],jiraBAQuestions:own||s.transfer?.to===actor?jiraPreview.grillHandoff(s).filter(q=>grill.questionRole(q)==='business-analyst'):[],autoGrill:writable&&grillPending&&!s.grill&&!autoGrillAttempts.has(row.pageId+':'+row.revision),questions:questionEvidence,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraPreview:jiraDraft?{binding:jiraDraft.binding,items:jiraDraft.editorItems,errors:jiraDraft.assessment.errors,warnings:jiraDraft.assessment.warnings,editable:canEditJira}:null,autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,publicationDiff:own?publicationDiffs.get(row.pageId):undefined,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(revisionPending?'Linked source revision: compare and reconcile existing Jira identities; duplicate publication is blocked.':publicationErrors.get(row.pageId)||(syncConflict?syncConflictMessage:'')||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',canPublish,completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
    if(ui.stopRequested)return;
@@ -806,11 +812,13 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      case 'jira-publish':{
       if(!canPublish||choice.manualPublish!==true)break;
       if(publishingPages.has(row.pageId))break;
+      publicationPhase='Approved and Publish';
       const approvedBinding=s.jiraPlan.binding;
+      if(choice.binding!==approvedBinding)
+       throw Error('The displayed Jira preview differs from the prepared plan. Reopen the BR and review the latest preview. [ATGV_JIRA_APPROVAL_WEBVIEW_BINDING_CHANGED]');
       publicationErrors.delete(row.pageId);
       publicationDetails.delete(row.pageId);
       publicationDiffs.delete(row.pageId);
-      publicationPhase='Approved and Publish';
       const publishingPage=row.pageId;
       publishingPages.add(publishingPage);
       row=await busy('Approved and Publish',async({verify,progress})=>{
@@ -818,24 +826,14 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
        const shown=row;
        const readCurrentApproval=async()=>{
         verify();
-        const current=await drafts.approveForPublication(shown,approvedBinding);
+        const current=await drafts.approveForPublication(shown,approvedBinding,{projectId:String(remoteProject.id),projectKey:jiraKey});
         verify();
-        if(!current.state.publicationJournal&&jiraPreview.prepare(current.state).binding!==approvedBinding)
+        if(current.state.jiraPlan?.binding!==approvedBinding||jiraPreview.prepare(current.state).binding!==approvedBinding)
          throw Error('Jira work items changed. Review the latest preview before publishing.');
         syncErrors.delete(row.pageId);
         return current;
        };
-       let approved;
-       const readRetry=async()=>{
-        if(!approved)return approved=await readCurrentApproval();
-        const current=await store.read(row.pageId);
-        if(drafts.get(row)||current.state.ownerId!==actor||current.state.jiraPlan?.binding!==approvedBinding||
-           current.state.transfer||current.state.archivedAt||
-           (!current.state.publicationJournal&&jiraPreview.prepare(current.state).binding!==approvedBinding))
-         throw Error('BR or Jira work items changed since publication was requested.');
-        return current;
-       };
-       return publisher.retryPublication({check:verify,read:readRetry,run:async()=>publisher.publish({row:approved=await readRetry(),store,actor,config,token,site:jiraSite,auth,projectId:String(remoteProject.id),projectKey:jiraKey,request:requestJson,guard,check:verify,
+       return publisher.retryPublication({check:verify,read:readCurrentApproval,run:async()=>publisher.publish({row:await readCurrentApproval(),store,actor,config,token,site:jiraSite,auth,projectId:String(remoteProject.id),projectKey:jiraKey,request:requestJson,guard,check:verify,
        reserve:async current=>{
         const record=await registrySetup.initializeMissing({...ledgerOptions,actor,identity:guard,verifyAdmin,createPage:storeOptions.createPage,readFloor,readRecovery:()=>Promise.all([store.list(),legacyStore.list()]),check:verify,
          onPhase:async phase=>{publicationPhase=phase;await logPublication('started','Scanning readable Jira and BR recovery inventory.');}});
@@ -955,13 +953,18 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     const observed=await store.readForDraftRecovery(row.pageId).catch(()=>null);
     const shared=observed?.state.ownerId===actor?observed:null;
     if(shared)row=shared;
+    const checkpoint=error.publicationDiagnostics;
+    if(checkpoint){
+     const fields=[...new Set([...checkpoint.localChangedFields,...checkpoint.sharedChangedFields])];
+     if(fields.length)publicationDiffs.set(shown.pageId,{fields});
+    }
     if(shared&&!shared.identityRecovery&&!shared.decisionRecovery&&!shared.state.transfer&&!shared.state.archivedAt){
      const latest=drafts.view(shared);
      try{
       const before=jiraPreview.prepare(shown.state),after=jiraPreview.prepare(latest.state);
       if(before.binding!==after.binding){
        const changes=jiraPreview.changes(before,after);
-       publicationDiffs.set(shown.pageId,{items:changes.slice(0,100),omitted:Math.max(0,changes.length-100)});
+       publicationDiffs.set(shown.pageId,{...publicationDiffs.get(shown.pageId),items:changes.slice(0,100),omitted:Math.max(0,changes.length-100)});
       }
      }catch{} // Unverified draft/preview input is never presented as a comparison.
     }
@@ -972,12 +975,25 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      decisionBinding:shared?(shared.decisionRecovery?'stale':'verified'):'unavailable',
      requirementHistory:shared?(shared.identityRecovery?'mismatch':'verified'):'unavailable',
      intent:!!(shared||shown).state.publicationIntent,journal:!!(shared||shown).state.publicationJournal,
-     reason:error.publicationReason||'publication-stage-failed',recovery:error.publicationRecoveryReason,
+     reason:error.publicationReason||'publication-stage-failed',recovery:error.publicationRecoveryReason,checkpoint,
      next:error.publicationRecoveryReason==='publication-journal-exists'?'Verify existing Jira items before any retry; do not recreate the BR.':
       error.publicationReason==='sqlite-preview-changed'||error.publicationReason==='latest-shared-preview-changed'?'Open the latest saved preview and review changed work items.':
       'Keep the current BR and use these diagnostics to investigate the failed stage.'
     });
-    await logPublication('failed',reason.slice(0,1500));
+    if(checkpoint){
+     // The event store truncates long details. Keep each safe group bounded
+     // so the revision and binding evidence remains usable in an export.
+     const {localChangedFields,sharedChangedFields,displayedDigest,localDigest,sharedDigest,baseDigest,
+      requestedBinding,displayedBinding,localBinding,sharedBinding,approvalBinding,intentBinding,journalBinding,...revisions}=checkpoint;
+     await logPublication('checkpoint-revisions',JSON.stringify(revisions));
+     await logPublication('checkpoint-digests',JSON.stringify({displayedDigest,localDigest,sharedDigest,baseDigest}));
+     await logPublication('checkpoint-bindings',JSON.stringify({requestedBinding,displayedBinding,localBinding,sharedBinding,approvalBinding,intentBinding,journalBinding}));
+     for(const [side,fields] of [['local',localChangedFields],['shared',sharedChangedFields]])
+      for(let i=0;i<fields.length;i+=4)await logPublication('checkpoint-fields',JSON.stringify({side,fields:fields.slice(i,i+4)}));
+    }
+    const shortCode=checkpoint?.code||(String(error.message||'').includes('[ATGV_JIRA_APPROVAL_WEBVIEW_BINDING_CHANGED]')?
+      'ATGV_JIRA_APPROVAL_WEBVIEW_BINDING_CHANGED':'ATGV_JIRA_PUBLICATION_STAGE_FAILED');
+    await logPublication('failed',shortCode+(error.publicationRecoveryReason?' [draft-recovery: '+error.publicationRecoveryReason+']':''));
    }await notify(String(error.message||error),true);}
   }}finally{clearInterval(retry);}
  }
@@ -1142,13 +1158,14 @@ function createBRWebview(panel,projectId,nonceFactory=()=>require('node:crypto')
    return finish(value);
   }
   if(mode==='pick'&&msg.value&&typeof msg.value==='object'&&!Array.isArray(msg.value)){
-   const {index,answers,manualPublish}=msg.value,action=data.items[index]?.action;
+   const {index,answers,manualPublish,binding}=msg.value,action=data.items[index]?.action;
    if(Number.isInteger(index)&&action==='jira-preview-save'&&data.workflow?.jiraPreview?.editable){
     const {binding,edits}=msg.value;
     if(binding!==data.workflow.jiraPreview.binding)return;
     return finish({index,binding,edits});
    }
-   if(Number.isInteger(index)&&action==='jira-publish'&&manualPublish===true&&data.workflow?.canPublish===true)return finish({index,manualPublish:true});
+   if(Number.isInteger(index)&&action==='jira-publish'&&manualPublish===true&&data.workflow?.canPublish===true&&
+      typeof binding==='string'&&binding===data.workflow.jiraPreview?.binding)return finish({index,manualPublish:true,binding});
    if(Number.isInteger(index)&&['discovery-save','discovery-continue'].includes(action)&&data.workflow?.writable&&data.workflow.source&&!data.workflow.grillPending&&!data.workflow.review&&!data.workflow.requirementCount&&discovery.validAnswerSubmission(answers))return finish({index,answers,pause:action==='discovery-save'&&msg.value.pause===true});
    if(!Number.isInteger(index)||!['grill-save','grill-complete','grill-impact','grill-done'].includes(action)||!data.workflow?.writable||!data.workflow?.grillPending||!data.workflow.grill)return;
    if(action==='grill-done'&&(msg.value.acknowledged!==true||!data.workflow.grillFinishPreview))return;

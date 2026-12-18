@@ -637,7 +637,7 @@ class CycleStore{
   if((await this.attachments(row.pageId)).length)return null;
   return this.save(row.pageId,row.revision,'auto-archive-empty',{},actor);
  }
- async syncDraftState(pageId,revision,base,next,expectedActor){
+ async syncDraftState(pageId,revision,base,next,expectedActor,canWrite=()=>true){
   const actor=await this.actor();
   if(!expectedActor||actor!==expectedActor)throw Error('Verified BR owner required for synchronization.');
   const current=await this.read(pageId);
@@ -645,6 +645,7 @@ class CycleStore{
    throw Error('Shared BR changed or the local draft is not eligible for synchronization.');
   assertDraftSyncCompatible(current.state,next,actor);
   if(await this.actor()!==actor)throw Error('Verified account changed before BR synchronization.');
+  if(!canWrite())return null; // A publication check started while this save was verifying identity.
   await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:updatedBody(current,next),version:current.revision});
   return this.readAfterSave(current.pageId,current.revision+1);
  }

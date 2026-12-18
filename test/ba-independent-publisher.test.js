@@ -16,13 +16,13 @@ test('embedded BR exposes preview and requires a manual publish click',()=>{
  assert.match(ui,/function atgvIndependentBRSectionsReady\(workflow\)\{return !!workflow;\}/);
  assert.match(ui,/Jira field mapping/);
  assert.doesNotMatch(ui,/w\.autoPublish/);
- assert.match(ui,/publish\.addEventListener\('click',\(\)=>\{if\(!jiraEditsPending\)sendAnswer\(\{index:publishAction\.index,manualPublish:true\}\)/);
+ assert.match(ui,/publish\.addEventListener\('click',\(\)=>\{if\(!jiraEditsPending\)sendAnswer\(\{index:publishAction\.index,manualPublish:true,binding:w\.jiraPreview\?\.binding\}\)/);
  assert.match(ui,/if\(!w\.publicationComplete\)\{/);
  assert.match(host,/const choice=await pick\(items,s\.title/);
  assert.match(host,/if\(!canPublish\|\|choice\.manualPublish!==true\)break/);
  assert.match(host,/current\.state\.jiraPlan\?\.binding!==approvedBinding/);
  assert.match(host,/if\(unsynced&&!localActions\.includes\(choice\.action\)&&!\[[^\]]*'jira-publish'[^\]]*\]\.includes\(choice\.action\)\)/);
- assert.match(host,/drafts\.approveForPublication\(shown,approvedBinding\)[\s\S]*?publisher\.publish\(/);
+ assert.match(host,/drafts\.approveForPublication\(shown,approvedBinding,[\s\S]*?publisher\.publish\(/);
  assert.match(host,/if\(mode==='pick'&&Number\.isInteger\(msg\.value\)&&\[[^\]]*'jira-publish'[^\]]*\]\.includes\(data\.items\[msg\.value\]\?\.action\)\)return;/);
 });
 

@@ -212,12 +212,12 @@ test('draft sync stays passive in the footer while manual Jira approval remains 
  assert.ok(start>=0&&end>start);
  assert.doesNotMatch(host,/compare-draft-versions|View Draft Details/);
  assert.doesNotMatch(host,/'sync-draft'|Sync to Confluence/);
- assert.match(host,/drafts\.approveForPublication\(shown,approvedBinding\)/);
+ assert.match(host,/drafts\.approveForPublication\(shown,approvedBinding,/);
  function render(conflict){
   const buttons=[],notes=[],answers=[];
-  const options={'sync-draft':{label:'Sync to Confluence'},...(conflict?{'compare-draft-versions':{label:'View Draft Details'}}:{'jira-publish':{index:1}})};
+  const options={'jira-publish':{index:1}};
   vm.runInNewContext(ui.slice(start,end),{
-   actions:{},w:{draftSync:conflict?'Compare versions':'Syncing automatically',canPublish:!conflict,grillPending:false,revisionPending:false},publishControl:null,jiraEditsPending:false,
+   actions:{},w:{draftSync:conflict?'Compare versions':'Syncing automatically',canPublish:true,jiraPreview:{binding:'exact-preview-binding'},grillPending:false,revisionPending:false},publishControl:null,jiraEditsPending:false,
    el:(tag,label)=>{const node={label,classList:{add(){}},setAttribute(){},addEventListener(_event,fn){this.click=fn;}};
     (tag==='button'?buttons:notes).push(node);return node;},
    action:name=>{if(options[name])buttons.push(options[name]);},get:name=>options[name],sendAnswer:choice=>answers.push(choice)
@@ -231,9 +231,12 @@ test('draft sync stays passive in the footer while manual Jira approval remains 
  assert.equal(waiting.answers.length,0);
  waiting.buttons[0].click();
  assert.equal(waiting.answers[0].manualPublish,true);
+ assert.equal(waiting.answers[0].binding,'exact-preview-binding');
  const conflict=render(true);
  assert.deepEqual(conflict.buttons.map(b=>b.label),['Approved and Publish']);
- assert.equal(conflict.buttons[0].disabled,true);
+ assert.equal(conflict.buttons[0].disabled,false);
+ conflict.buttons[0].click();
+ assert.equal(conflict.answers[0].binding,'exact-preview-binding');
 });
 
 test('completed Grill renders saved answers from every round as plain read-only text',()=>{

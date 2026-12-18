@@ -372,7 +372,7 @@ test('a different stale shared state is never silently overwritten to publish',(
  f.forceState({...change(f.row.state,actor,'grill-complete',{sourceChecksum:checksum,answers:['Only owners']}),decisionDraft:{binding:'f'.repeat(64)}});
  const stale=await f.store.readForView('1'),a=f.client(),shown=stageJiraPreview(f,a,stale);
  f.forceState({...stale.state,title:'Different shared draft'});
- await assert.rejects(a.approveForPublication(shown,shown.state.jiraPlan.binding),/review the latest/i);
+ await assert.rejects(a.approveForPublication(shown,shown.state.jiraPlan.binding),{code:'ATGV_JIRA_APPROVAL_STALE_SHARED_DECISION'});
  assert.equal(f.count(),0);
  assert.ok(a.get(stale));
 }));
@@ -591,7 +591,7 @@ test('recover damaged requirement content and obsolete decisions while retaining
  assert.equal(recovery.identityRecovery,true);
  assert.equal(recovery.decisionRecovery,true);
  assert.equal(a.canRecover(recovery),true);
- const saved=await a.approveForPublication(a.view(recovery),shown.state.jiraPlan.binding);
+ const saved=await a.approveForPublication(a.view(recovery),shown.state.jiraPlan.binding,{projectId:'101',projectKey:'DEMO'});
  assert.equal(saved.decisionRecovery,undefined);
  assert.equal(saved.identityRecovery,undefined);
  assert.deepEqual(saved.state.publicationIntent,remote.publicationIntent);
@@ -610,3 +610,235 @@ test('the recovery envelope rejects tampered preflight and leaves SQLite untouch
  assert.ok(a.get(shown));
  assert.equal(f.count(),0);
 }));
+
+const destination={projectId:'101',projectKey:'DEMO'};
+const approvalCode=part=>'ATGV_JIRA_APPROVAL_'+part;
+test('an intact SQLite draft with a legacy decision hash resumes past recovered shared preflight',()=>fixture(async f=>{
+ const a=f.client(),canonical=stageJiraPreview(f,a,f.row,true);
+ const {binding:decisionBinding}=require('../src/ba-discovery-decision-resolution');
+ const answers=canonical.state.answers;
+ const legacyBinding=decisionBinding(Object.fromEntries(Object.keys(answers).sort().map(k=>[k,answers[k]])));
+ assert.notEqual(legacyBinding,canonical.state.decisionDraft.binding);
+ const shown=a.stage(canonical,{...canonical.state,decisionDraft:{binding:legacyBinding}});
+ const state=approvalAndPreflight(shown),binding=state.jiraPlan.binding;
+ // A prior version left obsolete metadata on the shared record after preflight.
+ state.decisionDraft.binding='f'.repeat(64);
+ f.forceState(state);
+ const saved=await a.approveForPublication({...shown,syncPending:false},binding,destination);
+ assert.equal(saved.state.decisionDraft.binding,canonical.state.decisionDraft.binding);
+ assert.deepEqual(saved.state.publicationIntent,state.publicationIntent);
+ assert.deepEqual(saved.state.jiraPlanApproval,state.jiraPlanApproval);
+ assert.deepEqual(saved.state.source,shown.state.source);
+ assert.deepEqual(saved.state.grill,shown.state.grill);
+ assert.deepEqual(saved.state.requirementIdentities,shown.state.requirementIdentities);
+ assert.equal(a.get(shown),null);
+ const restarted=await f.client().approveForPublication(shown,binding,destination);
+ assert.equal(restarted.revision,saved.revision);
+ assert.equal(f.count(),1);
+}));
+
+test('a saved preflight with an unchanged snapshot is reused, but destination changes are rejected',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a),state=approvalAndPreflight(shown),binding=state.jiraPlan.binding;
+ f.forceState(state);
+ assert.equal(a.view(await f.store.read('1')).syncConflict,false);
+ await a.flush(shown);
+ assert.ok(a.get(shown));
+ await assert.rejects(a.approveForPublication(shown,binding,{projectId:'202',projectKey:'DEMO'}),{code:approvalCode('SAVED_JIRA_DESTINATION_MISMATCH')});
+ assert.ok(a.get(shown));
+ const saved=await a.approveForPublication({...shown,revision:f.row.revision,syncPending:false},binding,destination);
+ assert.deepEqual(saved.state.publicationIntent,state.publicationIntent);
+ assert.equal(a.get(shown),null);
+ assert.equal(f.count(),0);
+}));
+
+test('publisher reuses a verified preflight without overwriting it or rerunning prepare',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a),state=approvalAndPreflight(shown);
+ const phases=[],reserveReached=Error('test reached BR reservation');
+ const {publish}=require('../src/ba-independent-publisher');
+ await assert.rejects(publish({row:{...shown,state},store:{save:()=>assert.fail('unexpected state write')},actor,...destination,
+  guard:async()=>{},onPhase:async phase=>phases.push(phase),
+  inspect:()=>assert.fail('unexpected live preflight replacement'),reserve:()=>{throw reserveReached;}}),error=>error===reserveReached);
+ assert.ok(phases.includes('Verify saved Jira preflight'));
+}));
+
+test('a different saved approval returns diagnostic revisions and field paths without business content',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a),binding=shown.state.jiraPlan.binding;
+ const edited=f.stage(a,shown,'save-jira-preview-edits',{binding,edits:[{path:jira.prepare(shown.state).editorItems[0].path,
+  summary:'PRIVATE DIFFERENT SUMMARY',description:'PRIVATE DIFFERENT DESCRIPTION',acceptanceCriteria:'Accept',definitionOfDone:'Done'}]});
+ f.forceState(approvalAndPreflight(edited));
+ await assert.rejects(a.approveForPublication(shown,binding,destination),error=>{
+  const d=error.publicationDiagnostics;
+  assert.equal(error.code,approvalCode('SAVED_APPROVAL_CONTENT_MISMATCH'));
+  assert.equal(d.displayedRevision,shown.revision);
+  assert.equal(d.localRevision,edited.revision);
+  assert.equal(d.sharedRevision,f.row.revision+1);
+  assert.equal(d.baseRevision,f.row.revision);
+  assert.equal(d.syncPending,true);
+  assert.match(d.sharedDigest,/^[a-f0-9]{64}$/);
+  assert.equal(d.requestedBinding,binding);
+  assert.ok(d.sharedChangedFields.includes('jiraPreviewEdits[0].summary'));
+  assert.ok(d.localChangedFields.includes('jiraPreviewEdits[0].description'));
+  assert.doesNotMatch(JSON.stringify(d),/PRIVATE DIFFERENT/);
+  assert.match(error.message,/SAVED_APPROVAL_CONTENT_MISMATCH/);
+  return true;
+ });
+ assert.equal(a.get(shown).localRevision,edited.revision);
+ assert.equal(f.count(),0);
+}));
+
+test('approval locks pause autosave across windows while retaining an actual later user edit',()=>fixture(async f=>{
+ const a=f.client(),b=f.client(),shown=stageJiraPreview(f,a),binding=shown.state.jiraPlan.binding;
+ let entered,release;
+ const arrived=new Promise(r=>{entered=r;});
+ f.blockWrite({then(resolve){entered();release=resolve;}});
+ const approving=a.approveForPublication(shown,binding);
+ await arrived;
+ await assert.rejects(b.approveForPublication(shown,binding),{code:approvalCode('ALREADY_APPROVING')});
+ const newer=b.stage(shown,change(shown.state,actor,'save-jira-preview-edits',{binding,edits:[{path:jira.prepare(shown.state).editorItems[0].path,
+  summary:'Newer local summary',description:'Keep this draft',acceptanceCriteria:'Accept',definitionOfDone:'Done'}]}));
+ await b.flush(newer);
+ assert.equal(f.count(),0);
+ assert.equal(b.get(shown).localRevision,newer.revision);
+ release();
+ await assert.rejects(approving,{code:approvalCode('APPROVAL_SAVED_NEWER_EDIT')});
+ assert.equal(b.get(shown).localRevision,newer.revision);
+ assert.equal((await f.store.read('1')).state.jiraPlanApproval.binding,binding);
+ assert.equal(f.count(),1);
+}));
+
+test('legacy flush compares business content, not audit timestamps',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a);
+ await a.flush(shown);
+ const remote=await f.store.read('1');
+ f.forceState({...remote.state,updatedAt:'2099-01-01T00:00:00.000Z'});
+ assert.equal((await a.flushApproved(shown)).state.jiraPlan.binding,shown.state.jiraPlan.binding);
+ f.forceState({...remote.state,answers:{...remote.state.answers,scope:'New scope'}});
+ await assert.rejects(a.flushApproved(shown),{code:approvalCode('FLUSH_SHARED_CONTENT_CHANGED')});
+}));
+
+test('stale display binding, stale remote revision, and stale local selection have distinct diagnostics',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a),binding=shown.state.jiraPlan.binding;
+ await assert.rejects(a.approveForPublication(shown,'f'.repeat(64)),{code:approvalCode('DISPLAYED_BINDING_CHANGED')});
+ const original=f.store.read.bind(f.store);
+ f.store.read=async id=>({...await original(id),revision:f.row.revision-1});
+ await assert.rejects(a.approveForPublication(shown,binding),{code:approvalCode('SHARED_REVISION_OLDER_THAN_BASE')});
+ f.store.read=original;
+ const newer=f.stage(a,shown,'save-jira-preview-edits',{binding,edits:[{path:jira.prepare(shown.state).editorItems[0].path,
+  summary:'Different',description:'Different',acceptanceCriteria:'Accept',definitionOfDone:'Done'}]});
+ await assert.rejects(a.approveForPublication(shown,binding),{code:approvalCode('SQLITE_PREVIEW_CHANGED')});
+ await assert.rejects(a.flushApproved(shown),{code:approvalCode('FLUSH_SELECTION_CHANGED')});
+ assert.equal(a.get(shown).localRevision,newer.revision);
+}));
+
+test('a new edit during the legacy flush read is retained with a distinct diagnostic',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a),binding=shown.state.jiraPlan.binding;
+ await a.flush(shown);
+ const read=f.store.read.bind(f.store);
+ f.store.read=async id=>{
+  const remote=await read(id);
+  a.stage(shown,change(shown.state,actor,'save-jira-preview-edits',{binding,edits:[{path:jira.prepare(shown.state).editorItems[0].path,
+   summary:'Newer after flush',description:'Newer',acceptanceCriteria:'Accept',definitionOfDone:'Done'}]}));
+  return remote;
+ };
+ await assert.rejects(a.flushApproved(shown),{code:approvalCode('FLUSH_NEW_LOCAL_EDITS')});
+ assert.ok(a.get(shown));
+}));
+
+test('a changed selection before the Confluence CAS never writes an approval',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a),binding=shown.state.jiraPlan.binding;
+ const commit=f.store.commitJiraApproval.bind(f.store);
+ f.store.commitJiraApproval=(...args)=>{
+  f.stage(a,shown,'save-jira-preview-edits',{binding,edits:[{path:jira.prepare(shown.state).editorItems[0].path,
+   summary:'Different before CAS',description:'Different',acceptanceCriteria:'Accept',definitionOfDone:'Done'}]});
+  return commit(...args);
+ };
+ await assert.rejects(a.approveForPublication(shown,binding),{code:approvalCode('APPROVAL_SELECTION_CHANGED')});
+ assert.equal(f.count(),0);
+}));
+
+test('a draft without a matching SQLite checkpoint returns a distinct reason',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a),binding=shown.state.jiraPlan.binding;
+ await assert.rejects(f.client(actor,[...scope,'other-device']).approveForPublication(shown,binding),
+  {code:approvalCode('NO_MATCHING_SQLITE_CHECKPOINT')});
+ assert.equal(f.count(),0);
+}));
+
+test('ownership changes stop approval without exposing another owner’s draft digest',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a);
+ f.forceState({...f.row.state,ownerId:'another-owner'});
+ await assert.rejects(a.approveForPublication(shown,shown.state.jiraPlan.binding),error=>{
+  assert.equal(error.code,approvalCode('SHARED_LIFECYCLE_OR_IDENTITY'));
+  assert.equal(error.publicationDiagnostics.sharedDigest,null);
+  assert.deepEqual(error.publicationDiagnostics.sharedChangedFields,[]);
+  return true;
+ });
+ assert.equal(f.count(),0);
+}));
+
+function newerPreview(f,a,shown){
+ const binding=shown.state.jiraPlan.binding,edits=[{path:jira.prepare(shown.state).editorItems[0].path,
+  summary:'Newer editor change',description:'Keep for review',acceptanceCriteria:'Accept',definitionOfDone:'Done'}];
+ return f.stage(a,shown,'save-jira-preview-edits',{binding,edits});
+}
+
+test('existing journal or saved approval blocks an altered preview without replacing evidence',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a),approved=approvalAndPreflight(shown);
+ f.forceState(approved);
+ const remote=await f.store.read('1');
+ const newer=newerPreview(f,a,shown);
+ await assert.rejects(a.approveForPublication(shown,shown.state.jiraPlan.binding,destination),
+  {code:approvalCode('SAVED_APPROVAL_NEWER_LOCAL_EDIT')});
+ const journal=await f.store.startPublicationJournal('1',remote.revision,{expectedActor:actor,
+  verifyReservations:async({roots})=>roots.map(root=>({root,brId:'BR-021'}))});
+ const saved=journal.state.publicationJournal;
+ await assert.rejects(a.approveForPublication(newer,newer.state.jiraPlan.binding,destination),{code:approvalCode('JOURNAL_PLAN_MISMATCH')});
+ assert.deepEqual((await f.store.read('1')).state.publicationJournal,saved);
+ assert.equal(a.get(shown).localRevision,newer.revision);
+}));
+
+test('latest verified shared business changes require review',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a);
+ const remote={...shown.state,title:'Changed shared title',updatedAt:'2099-01-01T00:00:00.000Z'};
+ f.forceState(remote);
+ await assert.rejects(a.approveForPublication(shown,shown.state.jiraPlan.binding),{code:approvalCode('LATEST_SHARED_PREVIEW_CHANGED')});
+ assert.equal(f.count(),0);
+}));
+
+test('both history-repair checks leave newer SQLite changes untouched',async()=>{
+ for(const where of ['before','after'])await fixture(async f=>{
+  const a=f.client(),shown=stageJiraPreview(f,a),{remote,binding}=damagedApprovedState(shown);
+  f.forceState(remote);
+  const original=f.store.repairApprovedRequirementHistory.bind(f.store);
+  let newer;
+  f.store.repairApprovedRequirementHistory=async(...args)=>{
+   if(where==='before')newer=newerPreview(f,a,shown);
+   const durable=await original(...args);
+   if(where==='after')newer=newerPreview(f,a,shown);
+   return durable;
+  };
+  await assert.rejects(a.approveForPublication(shown,binding),
+   {code:approvalCode(where==='before'?'HISTORY_REPAIR_SELECTION_CHANGED':'HISTORY_REPAIR_NEWER_EDIT')});
+  assert.equal(a.get(shown).localRevision,newer.revision);
+  assert.equal(f.count(),where==='after'?1:0);
+ });
+});
+
+test('checkpoint cleanup is conditional on the same semantic state, including cross-window edits',async t=>{
+ for(const wasApproved of [false,true])await fixture(async f=>{
+  const a=f.client(),shown=stageJiraPreview(f,a),binding=shown.state.jiraPlan.binding;
+  f.forceState(wasApproved?approvalAndPreflight(shown):shown.state);
+  const original=local.updateCheckpoint;
+  let newer;
+  const mocked=t.mock.method(local,'updateCheckpoint',(...args)=>{
+   // Model another process committing to SQLite just before the conditional
+   // cleanup sees the current row. Restore first to avoid recursive hooks.
+   mocked.mock.restore();
+   newer=newerPreview(f,a,shown);
+   return original(...args);
+  });
+  await assert.rejects(a.approveForPublication(shown,binding,wasApproved?destination:null),
+   {code:approvalCode(wasApproved?'SAVED_APPROVAL_CHECKPOINT_MOVED':'SHARED_MATCH_CHECKPOINT_MOVED')});
+  assert.equal(a.get(shown).localRevision,newer.revision);
+  assert.equal(f.count(),0);
+ });
+});

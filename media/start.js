@@ -13231,9 +13231,10 @@ function atgvIndependentBRRender(message){
   if(w.publicationDiff){
    const comparison=el('details',undefined,publishBody);
    el('summary','What changed since your last approval attempt',comparison);
+   for(const field of w.publicationDiff.fields||[])el('p',field,comparison);
    for(const item of w.publicationDiff.items||[])el('p',item.path+' · '+item.change,comparison);
    if(w.publicationDiff.omitted)el('p',w.publicationDiff.omitted+' additional changed work items. Open the latest preview to review them.',comparison);
-   if(!w.publicationDiff.items?.length)el('p','The saved approval context changed without a visible work-item field change.',comparison);
+   if(!w.publicationDiff.items?.length&&!w.publicationDiff.fields?.length)el('p','The saved approval context changed without a visible work-item field change.',comparison);
   }
 
   el('strong','Completed Requirements',publishBody);
@@ -13258,7 +13259,7 @@ function atgvIndependentBRRender(message){
    publish.title=publish.disabled?(w.publicationBlocked||w.draftSync||'Complete preparation before approval.'):'Review the prepared requirements and click to approve and publish to Jira.';
    publishControl={button:publish,blocked:publish.disabled,title:publish.title};
    if(!publish.disabled){
-    publish.addEventListener('click',()=>{if(!jiraEditsPending)sendAnswer({index:publishAction.index,manualPublish:true});});
+    publish.addEventListener('click',()=>{if(!jiraEditsPending)sendAnswer({index:publishAction.index,manualPublish:true,binding:w.jiraPreview?.binding});});
    }
   }
   const autoReview=get('review');
