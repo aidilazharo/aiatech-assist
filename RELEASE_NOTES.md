@@ -5,15 +5,17 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2290**. Release groups: **902**.
+Tracked source commits: **2291**. Release groups: **902**.
 
 ## Unreleased
 
-No additional source commits.
+### Updates
+
+- Reopen stale BA decision drafts at the review stage
 
 ## v0.1.79-package-build.20
 
-Status: **draft** · 8 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/7ddd1924a22ebc65060bcea5e00c52c142a6367f)
+Status: **published** · 8 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/7ddd1924a22ebc65060bcea5e00c52c142a6367f)
 
 ### Updates
 

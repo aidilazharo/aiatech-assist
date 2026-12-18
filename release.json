@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2290,
+  "total_commit_count": 2291,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -39425,15 +39425,15 @@
       "tags": [
         "v0.1.79-package-build.20"
       ],
-      "status": "draft",
+      "status": "published",
       "platform_publications": [],
       "github_releases": [
         {
           "tag": "v0.1.79-package-build.20",
-          "draft": true,
+          "draft": false,
           "prerelease": false,
-          "published_at": null,
-          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-04790c40131b2c8f64a9"
+          "published_at": "2026-12-18T03:13:16Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.79-package-build.20"
         }
       ],
       "commit_count": 8,
@@ -39506,10 +39506,22 @@
     }
   ],
   "unreleased": {
-    "commit_count": 0,
-    "commits": [],
-    "changes": [],
-    "changes_by_category": {}
+    "commit_count": 1,
+    "commits": [
+      {
+        "sha": "7fc062ac135582778f5fea9886f77ab2de2e6b95",
+        "date": "2026-12-18T11:14:05+08:00",
+        "subject": "Reopen stale BA decision drafts at the review stage"
+      }
+    ],
+    "changes": [
+      "Reopen stale BA decision drafts at the review stage"
+    ],
+    "changes_by_category": {
+      "Updates": [
+        "Reopen stale BA decision drafts at the review stage"
+      ]
+    }
   },
   "draft_releases": [
     {
@@ -39555,10 +39567,6 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
-    },
-    {
-      "tag": "v0.1.79-package-build.20",
-      "target": "7ddd1924a22ebc65060bcea5e00c52c142a6367f"
     }
   ],
   "unresolved_releases": [],
