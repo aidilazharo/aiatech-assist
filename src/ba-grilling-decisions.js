@@ -4,8 +4,10 @@ const crypto=require('node:crypto'),rubric=require('./ba-grilling-rubric');
 const keys=rubric.CHECKS.map(([key])=>key);
 const {questionRole,isUnanswered}=require('./ba-independent-grill');
 const routing=require('./jira-role-routing');
+const {decode:plainGrillText}=require('../media/atgv-grill-text');
 const ranks={Critical:0,Important:1,Minor:2};
 const clean=(v,max=2000)=>{if(typeof v!=='string'||!v.trim()||v.length>max)throw Error('Invalid decision evidence.');return v.trim();};
+const modelText=v=>clean(plainGrillText(clean(v)));
 const parse=raw=>typeof raw==='string'?JSON.parse(raw.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,'')):raw;
 const hash=v=>crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const suggestionsFor=q=>Array.isArray(q.suggestions)?[...new Set(q.suggestions.filter(x=>typeof x==='string'&&x.trim()&&x.length<=2000).map(x=>x.trim()))].slice(0,3):[];
@@ -15,9 +17,9 @@ function questions(raw,selected){
  const seen=new Set();
  return data.questions.map(q=>{
   if(!q||!Object.hasOwn(ranks,q.severity)||!Array.isArray(q.sourceIds)||!q.sourceIds.length||new Set(q.sourceIds).size!==q.sourceIds.length||q.sourceIds.some(id=>!ids.has(id))||!Array.isArray(q.checks)||!q.checks.length||q.checks.some(k=>!keys.includes(k)))throw Error('Invalid decision source, severity or checks.');
-  const question=clean(q.question),sourceIds=q.sourceIds.slice().sort(),decisionKey=clean(q.decisionKey,120).toLowerCase(),id=hash(decisionKey);
+  const question=modelText(q.question),sourceIds=q.sourceIds.slice().sort(),decisionKey=clean(q.decisionKey,120).toLowerCase(),id=hash(decisionKey);
   if(seen.has(id))throw Error('Duplicate shared decision; group affected stories in one question.');seen.add(id);
-  return {id,decisionKey,sourceIds,reference:sourceIds.map(id=>selected.find(s=>s.id===id)?.reference||id).join(', '),question,suggestions:suggestionsFor(q),severity:q.severity,checks:[...new Set(q.checks)],why:clean(q.why),impact:clean(q.impact),...(q.projectImpact?{projectImpact:clean(q.projectImpact)}:{}),...(q.developmentImpact?{developmentImpact:clean(q.developmentImpact)}:{}),roleId:questionRole({...q,roleId:routing.normalizeRole(q.roleId)||'business-analyst'}),recommendation:clean(q.recommendation),tradeoff:clean(q.tradeoff)};
+  return {id,decisionKey,sourceIds,reference:sourceIds.map(id=>selected.find(s=>s.id===id)?.reference||id).join(', '),question,suggestions:[...new Set(suggestionsFor(q).map(plainGrillText).map(s=>s.trim()).filter(Boolean))],severity:q.severity,checks:[...new Set(q.checks)],why:modelText(q.why),impact:modelText(q.impact),...(q.projectImpact?{projectImpact:modelText(q.projectImpact)}:{}),...(q.developmentImpact?{developmentImpact:modelText(q.developmentImpact)}:{}),roleId:questionRole({...q,roleId:routing.normalizeRole(q.roleId)||'business-analyst'}),recommendation:modelText(q.recommendation),tradeoff:modelText(q.tradeoff)};
  }).sort((a,b)=>ranks[a.severity]-ranks[b.severity]);
 }
 function decisions(qs,answers,verification,confirmed=[]){
@@ -35,7 +37,7 @@ function verification(raw,qs){
  if(!Array.isArray(data?.decisions)||data.decisions.length!==qs.length||new Set(data.decisions.map(v=>v.id)).size!==qs.length)throw Error('Incomplete answer verification.');
  return data.decisions.map(v=>{
   if(!ids.has(v.id)||!['clear','ambiguous','contradictory','pending'].includes(v.status))throw Error('Invalid answer verification.');
-  return {id:v.id,status:v.status,followUp:v.status==='clear'?'':clean(v.followUp)};
+  return {id:v.id,status:v.status,followUp:v.status==='clear'?'':modelText(v.followUp)};
  });
 }
 function summary(ds,checks){

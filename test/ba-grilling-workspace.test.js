@@ -105,7 +105,7 @@ test('Grill controls require a separate impact preview before confirm and keep u
  assert.match(section,/Continue Grilling/);assert.match(section,/Confirm Grilling/);assert.match(section,/for\(const i of indices\)/);assert.match(section,/batchAnswers\(\)\.every\(a=>!atgvGrillUnanswered\(a\)\)/);
  const helperStart=ui.indexOf('function atgvGrillUnanswered('),helperEnd=ui.indexOf('function atgvGrillChoices(',helperStart);
  const vm=require('node:vm'),element=()=>({style:{},children:[],append(...items){this.children.push(...items);},appendChild(item){this.children.push(item);},setAttribute(){},addEventListener(_name,fn){this.click=fn;}});
- const helpers=vm.runInNewContext(ui.slice(helperStart,helperEnd)+';({atgvGrillUnanswered,atgvGrillFinishAction,atgvGrillImpactNotice,atgvSetGrillNotice,atgvGrillPreviewMatches})',{document:{createElement:element}});
+ const helpers=vm.runInNewContext(ui.slice(helperStart,helperEnd)+';({atgvGrillUnanswered,atgvGrillFinishAction,atgvGrillImpactNotice,atgvSetGrillNotice,atgvGrillPreviewMatches})',{document:{createElement:element},ATGVGrillText:require('../media/atgv-grill-text')});
  const btn=element();let previews=0,confirms=0,preview=null,answers=[''];helpers.atgvGrillFinishAction(btn,()=>helpers.atgvGrillPreviewMatches(preview,answers),()=>previews++,()=>confirms++);
  btn.click();assert.equal(previews,1);assert.equal(confirms,0);preview={answers:[''],impacts:[]};btn.click();assert.equal(confirms,1);
  answers=['New answer'];btn.click();assert.equal(previews,2);assert.equal(confirms,1);
@@ -129,12 +129,12 @@ test('Jira handoff renders pending approval distinctly from verified publication
  const ui=require('node:fs').readFileSync(require('node:path').join(__dirname,'../media/start.js'),'utf8');
  const start=ui.indexOf('function atgvRenderBAJiraHandoff('),end=ui.indexOf('function atgvGrillUnanswered(',start);
  const element=()=>({children:[],append(...items){this.children.push(...items);}});
- const render=require('node:vm').runInNewContext(ui.slice(start,end)+';atgvRenderBAJiraHandoff',{document:{createElement:element}});
- const pending=element(),published=element(),questions=[{question:'Who approves?'}];
+ const render=require('node:vm').runInNewContext(ui.slice(start,end)+';atgvRenderBAJiraHandoff',{document:{createElement:element},ATGVGrillText:require('../media/atgv-grill-text')});
+ const pending=element(),published=element(),questions=[{question:'Who approves &ldquo;Healthcare&rdquo;?'}];
  render(pending,questions,false);render(published,questions,true,'BR-1');
  assert.match(pending.children[1].textContent,/Nothing is sent before Approved and Publish/);
  assert.match(published.children[1].textContent,/Published.* BR-1/);
- assert.equal(pending.children[2].children[0].textContent,'Who approves?');
+ assert.equal(pending.children[2].children[0].textContent,'Who approves “Healthcare”?');
 });
 
 test('each Jira item renders editable sections and collects only saved changed items',()=>{

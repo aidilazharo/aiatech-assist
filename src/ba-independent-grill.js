@@ -1,6 +1,7 @@
 'use strict';
 // Source-bound clarification evidence. Model output is never treated as a user answer.
 const {QUESTIONS,MAX_ANSWER_LENGTH}=require('./ba-discovery');
+const {decode:plainGrillText}=require('../media/atgv-grill-text');
 const keys=new Set(QUESTIONS.map(([key])=>key));
 const MAX_QUESTIONS=500,MAX_ANSWER=12000,GRILL_BATCH_SIZE=5;
 const routing=require('./jira-role-routing');
@@ -30,7 +31,7 @@ function unansweredBatch(questions,answers,indices=batchIndices(questions)){
 function requireBatchAnswers(questions,answers,indices=batchIndices(questions)){
  if(unansweredBatch(questions,answers,indices).length)throw Error('Answer all questions in this batch before continuing.');
 }
-const questionKey=q=>q.question.trim().toLowerCase().replace(/\s+/g,' ');
+const questionKey=q=>plainGrillText(q.question).trim().toLowerCase().replace(/\s+/g,' ');
 function uniqueQuestions(items){const byText=new Map();for(const q of items){const k=questionKey(q);if(!byText.has(k))byText.set(k,q);}return normalizeQuestions([...byText.values()]);}
 function answeredKeys(history){
  return new Set(history.filter(x=>!isUnanswered(x.answer)&&questionRole(x.question)===BA).map(x=>questionKey(x.question)));
@@ -97,14 +98,14 @@ function parse(raw){
   const question=item.question??item.text;
   if(!key)throw Error('Invalid Grill question '+(index+1)+': unknown discovery key.');
   if(typeof question!=='string'||!question.trim()||question.length>2000)throw Error('Invalid Grill question '+(index+1)+': missing or oversized question text.');
-  const clean=question.trim(),token=clean.toLowerCase().replace(/\s+/g,' ');
+  const clean=plainGrillText(question).trim(),token=questionKey({question:clean});
   if(seen.has(token)){
    if(seen.get(token)!==key)throw Error('Invalid Grill question '+(index+1)+': conflicting categories for duplicate question.');
    continue;
   }
   const roleId=item.roleId===undefined?'':routing.normalizeRole(item.roleId);
   if(item.roleId!==undefined&&!roleId)throw Error('Invalid Grill question '+(index+1)+': unknown role.');
-  seen.set(token,key);result.push({key,question:clean,suggestions:suggestionsFor(item),...severityFor(item),...impactsFor(item),...(roleId?{roleId}:{})});
+  seen.set(token,key);result.push({key,question:clean,suggestions:suggestionsFor(item).map(plainGrillText),...severityFor(item),...Object.fromEntries(Object.entries(impactsFor(item)).map(([k,v])=>[k,plainGrillText(v)])),...(roleId?{roleId}:{})});
  }
  return normalizeQuestions(result);
 }
