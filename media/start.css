@@ -3350,11 +3350,11 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 /* Independent BRs share the existing discovery view and design tokens. */
 #discoveryView[data-independent-br="true"] > :not(#atgvIndependentBR):not(.ba-auto-heading):not(.ba-auto-progress){display:none!important}
 #discoveryView[data-independent-br="true"]:not([data-independent-mode="workflow"]) > .ba-auto-progress{display:none!important}
-#atgvIndependentBR .ba-auto-artifacts{display:grid;gap:8px}
+#atgvIndependentBR .ba-auto-artifacts{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
 #atgvIndependentBR .ba-auto-footer{justify-content:space-between}
 #atgvIndependentBR .ba-auto-body>p{margin:6px 0}
 #atgvIndependentBR[hidden]{display:none!important}
-#atgvIndependentBR{display:grid;gap:12px;width:100%;min-width:0;padding:0 0 16px}
+#atgvIndependentBR{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;width:100%;min-width:0;padding:0 0 16px}
 #atgvIndependentBR h2,#atgvIndependentBR h3,#atgvIndependentBR p{margin:0;overflow-wrap:anywhere}
 .atgv-independent-heading,.atgv-independent-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .atgv-independent-heading{justify-content:space-between}
@@ -3613,7 +3613,7 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #atgvIndependentBR progress:indeterminate,#baIndependentResumeProgress:indeterminate{background:linear-gradient(90deg,transparent 0%,#3fb950 50%,transparent 100%),var(--vscode-widget-border,#30363d);background-size:35% 100%,100% 100%;background-repeat:no-repeat;animation:atgvIndependentSweep 1.2s ease-in-out infinite}
 #atgvIndependentBR progress:indeterminate::-webkit-progress-bar,#baIndependentResumeProgress:indeterminate::-webkit-progress-bar{background:transparent}
 @keyframes atgvIndependentSweep{0%{background-position:-55% 0,0 0}100%{background-position:155% 0,0 0}}
-#atgvIndependentBR .ba-auto-footer{display:grid;align-items:center;grid-template-columns:minmax(max-content,1fr) minmax(0,2fr) minmax(max-content,1fr);grid-template-areas:'ownership note actions';gap:12px;width:100%}
+#atgvIndependentBR .ba-auto-footer{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) minmax(0,3fr);grid-template-areas:'note note' 'ownership actions';gap:12px;width:100%}
 #atgvIndependentBR .atgv-independent-footer-ownership{grid-area:ownership;justify-self:start;justify-content:flex-start;min-width:0;margin:0}
 #atgvIndependentBR .atgv-independent-lock-note{grid-area:note;min-width:0;max-width:100%;margin:0;text-align:center;justify-self:center;overflow-wrap:anywhere}
 #atgvIndependentBR .atgv-independent-lock-note[data-running="true"]{color:var(--vscode-foreground);font-variant-numeric:tabular-nums}
@@ -3621,7 +3621,11 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 #atgvIndependentBR .ba-auto-footer .atgv-independent-footer-actions{grid-area:actions;justify-self:end}
 @media(max-width:750px){#atgvIndependentBR .ba-auto-footer{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:'note note' 'ownership actions'}#atgvIndependentBR .atgv-independent-footer-ownership,#atgvIndependentBR .atgv-independent-footer-actions{flex-wrap:wrap;max-width:100%}}
 #atgvIndependentBR .ba-auto-badge[data-state="blocked"]{color:var(--vscode-errorForeground);border-color:var(--vscode-errorForeground)}
-#atgvIndependentBR .atgv-independent-footer-actions{margin-left:auto;justify-content:flex-end;flex:0 0 auto;max-width:100%}
+#atgvIndependentBR .atgv-independent-footer-actions{margin-left:auto;justify-content:flex-end;flex-wrap:wrap;min-width:0;max-width:100%}
+#atgvIndependentBR .atgv-independent-draft-status{flex:1 0 100%;max-width:100%;min-width:0;margin:0;overflow-wrap:anywhere}
+#atgvIndependentBR .atgv-independent-footer-actions>button{max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
+#atgvIndependentBR .atgv-draft-comparison{min-width:0;max-width:100%;max-height:48vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:520px){#atgvIndependentBR .ba-auto-footer{grid-template-columns:minmax(0,1fr);grid-template-areas:'note' 'ownership' 'actions';gap:8px}}
 #atgvIndependentBR .atgv-independent-missing{width:100%}
 #atgvIndependentBR .atgv-independent-missing button{margin:4px 6px 4px 0;white-space:normal;text-align:left}
 @media(prefers-reduced-motion:reduce){.atgv-independent-spinner{animation-duration:2s}#atgvIndependentBR progress:indeterminate,#baIndependentResumeProgress:indeterminate{animation-duration:3s}}
@@ -3772,5 +3776,5 @@ body:not(.gate-mode) #appHeader.app-header{position:relative;border-bottom:3px s
 .atgv-requirement-step-fields p{white-space:pre-wrap;overflow-wrap:anywhere}
 
 /* Keep approval at the trailing edge; use the separate footer note for explanatory text. */
-#atgvIndependentBR .atgv-independent-footer-actions .atgv-br-publish-button{margin-inline-start:auto;white-space:nowrap;flex-shrink:0}
+#atgvIndependentBR .atgv-independent-footer-actions .atgv-br-publish-button{margin-inline-start:auto;white-space:normal;flex-shrink:1}
 #atgvIndependentBR .ba-auto-badge[data-state="awaiting-publication"]{color:var(--vscode-editorWarning-foreground,#d99a32);border-color:var(--vscode-editorWarning-foreground,#d99a32);font-size:clamp(10px,1vw,12px);line-height:1.2;white-space:normal;text-align:center}

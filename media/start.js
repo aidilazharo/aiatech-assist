@@ -13238,7 +13238,7 @@ function atgvIndependentBRRender(message){
   if(w.transferAccepted)el('p','Ownership transfer accepted · synchronizing Jira',ownership,'muted');
   action('cancel',ownership);action('accept',ownership,true);action('reject',ownership);action('restore',ownership);
   const actions=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-actions');
-  if(w.draftSync){const syncNote=el('p',w.draftSync,actions,'muted');syncNote.setAttribute('role','status');}
+  if(w.draftSync){const syncNote=el('p',w.draftSync,actions,'muted');syncNote.classList.add('atgv-independent-draft-status');syncNote.setAttribute('role','status');}
   action('compare-draft-versions',actions);
   action('journal-view',actions);action('legacy-recovery',actions);action('compare-br-revision',actions,true);
   if(w.revisionPending)el('p','Source revision: review existing BR/Jira identities before publication. Duplicate creation is blocked.',actions,'muted');
@@ -13265,6 +13265,7 @@ function atgvIndependentBRRender(message){
   else if(w.writable&&w.autoGenerate&&get('generate'))sendAnswer(get('generate').index);
   else if(w.writable&&w.autoPreview&&get('jira-preview'))sendAnswer(get('jira-preview').index);
  }else if(message.mode==='pick'){
+  if(message.draftComparison)el('pre',message.draftComparison,root,'atgv-draft-comparison');
   const list=el('div',undefined,root,'atgv-independent-list');
   if(!message.items.length)el('p','No matching Business Requirements.',list,'muted');
   for(const [index,item] of message.items.entries()){const row=el('div',undefined,list,'atgv-independent-question');button(item.label,index,row,index===0);if(item.description)el('p',item.description,row,'muted');if(item.detail)el('p',item.detail,row,'muted');}

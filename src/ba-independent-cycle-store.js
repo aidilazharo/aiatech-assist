@@ -171,6 +171,19 @@ function assertWritable(state,actor){
  if(state.archivedAt)throw Error('This BR is archived. Restore it before editing.');
  if(state.publicationJournal)throw Error('Publication journal exists. Recover the publication before editing this BR.');
 }
+function assertDraftSyncCompatible(current,next,actor){
+ assertWritable(current,actor);
+ assertWritable(next,actor);
+ if(current.id!==next.id||current.createdBy!==next.createdBy||
+    current.source?.checksum!==next.source?.checksum||next.jiraPlanApproval||next.publicationIntent)
+  throw Error('Shared BR changed or the local draft is not eligible for synchronization.');
+ // Draft sync must never change shared identity, lifecycle, or publication evidence.
+ const draftFields=new Set(['answers','grill','decisionDraft','mappingCheckpoint','review','requirements','requirementIdentities',
+  'automaticGeneralization','jiraRoleCoverageVersion','jiraPlan','jiraPreviewEdits','jiraPlanApproval','publicationIntent','updatedAt','history']);
+ const sharedFields=state=>Object.fromEntries(Object.entries(state).filter(([key])=>!draftFields.has(key)));
+ if(!samePersistedState(sharedFields(current),sharedFields(next)))throw Error('The local draft cannot change shared identity, source, or lifecycle fields.');
+ validate(next,current.projectId,current.id);
+}
 function event(s,actor,action,extra={}){
  s.updatedAt=now();
  s.history=[...s.history,{at:s.updatedAt,actor,action,...extra}].slice(-100);
@@ -558,19 +571,9 @@ class CycleStore{
   const actor=await this.actor();
   if(!expectedActor||actor!==expectedActor)throw Error('Verified BR owner required for synchronization.');
   const current=await this.read(pageId);
-  assertWritable(current.state,actor);
-  assertWritable(next,actor);
-  if(current.revision!==revision||!samePersistedState(current.state,base)||
-     current.state.id!==next.id||current.state.createdBy!==next.createdBy||
-     current.state.source?.checksum!==next.source?.checksum||next.jiraPlanApproval||next.publicationIntent)
+  if(current.revision!==revision||!samePersistedState(current.state,base))
    throw Error('Shared BR changed or the local draft is not eligible for synchronization.');
-  // SQLite can stage draft content only, never lifecycle, visibility, owner,
-  // source metadata, numbering reservations or shared publication evidence.
-  const draftFields=new Set(['answers','grill','decisionDraft','mappingCheckpoint','review','requirements','requirementIdentities',
-   'automaticGeneralization','jiraRoleCoverageVersion','jiraPlan','jiraPreviewEdits','jiraPlanApproval','publicationIntent','updatedAt','history']);
-  const sharedFields=state=>Object.fromEntries(Object.entries(state).filter(([key])=>!draftFields.has(key)));
-  if(!samePersistedState(sharedFields(current.state),sharedFields(next)))throw Error('The local draft cannot change shared identity, source, or lifecycle fields.');
-  validate(next,this.projectId,current.state.id);
+  assertDraftSyncCompatible(current.state,next,actor);
   if(await this.actor()!==actor)throw Error('Verified account changed before BR synchronization.');
   await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:body(next),version:current.revision});
   return this.readAfterSave(current.pageId,current.revision+1);
@@ -722,4 +725,4 @@ class CycleStore{
   return bytes;
  }
 }
-module.exports={CycleStore,validateDraft,applyPreparation,blank,body,decode,change,status,progress,assertWritable,sourceReplacementAllowed,overviewRemovalBlocker,answersOf,titleFor,prefix,sharedProjectId};
+module.exports={CycleStore,validateDraft,applyPreparation,blank,body,decode,change,status,progress,assertWritable,assertDraftSyncCompatible,sourceReplacementAllowed,overviewRemovalBlocker,answersOf,titleFor,prefix,sharedProjectId};

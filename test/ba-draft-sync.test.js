@@ -247,3 +247,49 @@ test('background sync leaves SQLite readable and approval reuses the same in-fli
  assert.equal(f.count(),1);
  assert.equal((await f.store.read('1')).state.grill.answers[0],'Retained');
 }));
+
+test('owner can choose the reviewed local draft, retaining Confluence evidence before approving Jira',()=>fixture(async f=>{
+ const a=f.client();
+ const saved=f.stage(a,f.row,'grill-save',{sourceChecksum:checksum,answers:['Local chosen content']});
+ await f.store.save('1',f.row.revision,'grill-save',{sourceChecksum:checksum,answers:['Shared competing content']});
+ const compared=await a.inspectConflict(saved);
+ assert.equal(compared.useLocal,true);
+ assert.match(compared.content,/Shared competing content/);
+ const recovered=await a.resolveConflict(saved,compared,'local');
+ assert.equal(f.count(),1);
+ assert.equal(a.get(saved).previousConflict.state.grill.answers[0],'Shared competing content');
+ assert.notEqual(recovered.revision,saved.revision);
+ await assert.rejects(a.flushApproved(saved),/review the latest/i);
+ const verified=await a.flushApproved(recovered);
+ assert.equal(f.count(),2);
+ assert.equal(verified.state.grill.answers[0],'Local chosen content');
+ assert.ok(!verified.state.jiraPlanApproval&&!verified.state.publicationJournal);
+}));
+test('choosing Confluence retains a local recovery copy and makes no remote write',()=>fixture(async f=>{
+ const a=f.client();
+ const saved=f.stage(a,f.row,'grill-save',{sourceChecksum:checksum,answers:['Local draft']});
+ await f.store.save('1',f.row.revision,'grill-save',{sourceChecksum:checksum,answers:['Shared draft']});
+ const compared=await a.inspectConflict(saved);
+ const current=await a.resolveConflict(saved,compared,'shared');
+ assert.equal(f.count(),1);
+ assert.equal(current.state.grill.answers[0],'Shared draft');
+ assert.equal(a.get(saved),null);
+ const entry=local.get(f.root,[...scope,f.row.pageId],'draft-confluence-outbox-v1');
+ assert.equal(entry.previousConflict.state.grill.answers[0],'Local draft');
+ assert.equal(entry.clean,true);
+}));
+test('resolution refuses to replace outside edits or a draft changed since comparison',()=>fixture(async f=>{
+ const a=f.client();
+ const saved=f.stage(a,f.row,'grill-save',{sourceChecksum:checksum,answers:['Local draft']});
+ f.changePageStorage('<p>Human review note</p>');
+ const compared=await a.inspectConflict(saved);
+ assert.equal(compared.useLocal,false);
+ await assert.rejects(a.resolveConflict(saved,compared,'local'),/cannot safely replace/);
+ const newer=f.stage(a,saved,'grill-save',{sourceChecksum:checksum,answers:['More local changes']});
+ await assert.rejects(a.resolveConflict(newer,compared,'shared'),/local draft changed/);
+ const current=await a.inspectConflict(newer);
+ f.bumpRevision();
+ await assert.rejects(a.resolveConflict(newer,current,'shared'),/Confluence changed after/);
+ assert.equal(f.count(),0);
+ assert.equal(a.get(newer).state.grill.answers[0],'More local changes');
+}));
