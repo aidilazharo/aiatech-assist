@@ -444,16 +444,18 @@ class CycleStore{
  }
  // A Confluence GET immediately after a PUT can return the older revision.
  // Retry reads only, never the write, and never accept a different revision.
- async readAfterSave(pageId,expectedRevision){
+ async readAfterSave(pageId,expectedRevision,read=id=>this.read(id)){
   for(const delay of [0,100,250,500]){
    if(delay)await wait(delay);
-   const row=await this.read(pageId);
+   const row=await read(pageId);
    if(row.revision>=expectedRevision||delay===500)return row;
   }
  }
  async readForView(pageId){
   if(!PAGE.test(String(pageId)))throw Error('Invalid BR page ID.');
-  return decode(await this.readPage(String(pageId)),this.projectId,this.spaceId,{allowStaleDecision:true});
+  const page=await this.readPage(String(pageId));
+  if(String(page?.id||'')!==String(pageId))throw Error('Unverified BR page identity.');
+  return decode(page,this.projectId,this.spaceId,{allowStaleDecision:true});
  }
  // This narrow fallback is only for overview removal; normal edits still use read().
  async readForRemoval(pageId){
@@ -488,15 +490,30 @@ class CycleStore{
   if(actor!==expectedActor)throw Error('Verified BR owner required for decision recovery.');
   const row=await this.readForView(pageId),s=row.state;
   if(row.revision!==revision||s.ownerId!==actor||s.transfer||s.archivedAt)throw Error('BR changed or is not writable.');
-  // Never rewrite generated requirements, confirmed review, or publication evidence.
-  if(!row.decisionRecovery||!s.source||s.review||s.requirements.length||s.jiraPlan||s.jiraPlanApproval||s.publicationIntent||s.publicationJournal)return row;
-  const next=structuredClone(s);delete next.decisionDraft;
+  if(!row.decisionRecovery||!s.source||s.jiraPlanApproval||s.publicationIntent||s.publicationJournal)return row;
+  const next=structuredClone(s);
+  if(s.review||s.requirements.length||s.jiraPlan){
+   // A prepared plan hashes the original source, answers, review, requirements,
+   // editable work items and the configurable-draft warning. Recover only if it
+   // independently proves the saved inputs are unchanged. Never rebind blindly.
+   if(!s.review?.confirmed||!s.requirements.length||!s.jiraPlan)return row;
+   let prior;
+   try{prior=jiraPreview.prepare(s);}catch{return row;}
+   if(!prior.assessment.eligible||prior.binding!==s.jiraPlan.binding||prior.items.length!==s.jiraPlan.itemCount)return row;
+   const assessment=assess(s.answers);
+   if(assessment.canApprove)delete next.decisionDraft;
+   else if(assessment.canReview&&assessment.needsDecision)next.decisionDraft={binding:decisionResolution.binding(s.answers)};
+   else return row;
+   const verified=jiraPreview.prepare(next);
+   if(!verified.assessment.eligible||!isDeepStrictEqual(prior.items,verified.items))return row;
+   next.jiraPlan={...s.jiraPlan,binding:verified.binding};
+  }else delete next.decisionDraft;
   event(next,actor,'recover-stale-decision-draft');
   validate(next,this.projectId,s.id);
   if(await this.actor()!==actor)throw Error('Verified account changed before recovery.');
   await this.updatePage({pageId:row.pageId,title:titleFor(this.projectId,s.id),bodyHtml:body(next),version:row.revision});
-  const saved=await this.read(row.pageId);
-  if(saved.revision!==row.revision+1||JSON.stringify(saved.state)!==JSON.stringify(next))throw Error('Decision recovery could not be verified.');
+  const saved=await this.readAfterSave(row.pageId,row.revision+1,id=>this.readForView(id));
+  if(saved.decisionRecovery||saved.revision!==row.revision+1||!samePersistedState(saved.state,next))throw Error('Decision recovery could not be verified.');
   return saved;
  }
  async list({viewOnly=false,recoveryOverview=false}={}){

@@ -87,8 +87,11 @@ test('generated requirements and the exact editable Jira plan are persisted befo
  assert.equal(local.queue(f.root,scope,finalPlan.binding).length,finalPlan.items.length);
  assert.ok(local.queue(f.root,scope,finalPlan.binding).every(item=>item.jira_key===null));
  assert.equal(f.count(),0);
- f.online();await a.flush(row);
- const remote=await f.store.read('1');
+ await assert.rejects(a.flushApproved(row),/local edits are safe/);
+ assert.equal(f.count(),0);
+ f.online();
+ const remote=await a.flushApproved(row);
+ assert.equal(f.count(),1);
  assert.equal(remote.state.jiraPlan.binding,finalPlan.binding);
  assert.equal(remote.state.requirements[0].title,'Person names');
  assert.ok(!remote.state.jiraPlanApproval&&!remote.state.publicationJournal);
@@ -112,3 +115,46 @@ test('edits made during an in-flight sync are queued and sent in the next revisi
  assert.equal((await f.store.read('1')).state.grill.answers[0],'Second answer');
  assert.equal(a.get(latest),null);
 }));
+
+test('manual approval can use the exact draft already synced in the background',()=>fixture(async f=>{
+ const client=f.client();
+ const shown=f.stage(client,f.row,'grill-save',{sourceChecksum:checksum,answers:['Reviewed']});
+ await client.flush(shown);
+ assert.equal((await client.flushApproved(shown)).state.grill.answers[0],'Reviewed');
+ assert.equal(f.count(),1);
+ const remote=await f.store.read('1');
+ await f.store.save('1',remote.revision,'grill-save',{sourceChecksum:checksum,answers:['Unreviewed']});
+ await assert.rejects(client.flushApproved(shown),/review the latest/i);
+}));
+test('a newer local or conflicting remote draft cannot be approved from a stale screen',()=>fixture(async f=>{
+ const client=f.client();
+ const shown=f.stage(client,f.row,'grill-save',{sourceChecksum:checksum,answers:['Reviewed']});
+ const latest=f.stage(client,shown,'grill-save',{sourceChecksum:checksum,answers:['Unreviewed']});
+ await assert.rejects(client.flushApproved(shown),/review the latest/i);
+ assert.equal(f.count(),0);
+ await f.store.save('1',f.row.revision,'grill-save',{sourceChecksum:checksum,answers:['Remote']});
+ await assert.rejects(client.flushApproved(latest),{code:'ATGV_BR_SYNC_CONFLICT'});
+ assert.equal(f.count(),1);
+ assert.equal(client.view(await f.store.read('1')).state.grill.answers[0],'Unreviewed');
+}));
+
+test('slow manual sync returns control and preserves the in-flight draft without a duplicate write',()=>fixture(async f=>{
+ const a=f.client();
+ let release;
+ f.blockWrite(new Promise(resolve=>{release=resolve;}));
+ const row=f.stage(a,f.row,'grill-save',{sourceChecksum:checksum,answers:['Retained']});
+ const slow=a.flush(row);
+ try{
+  assert.deepEqual(await sync.waitForFeedback(()=>slow,{timeoutMs:10}),{status:'pending'});
+  assert.equal(a.view(f.row).state.grill.answers[0],'Retained');
+  assert.equal(a.flush(row),slow);
+ }finally{release();}
+ await slow;
+ assert.equal(f.count(),1);
+ assert.equal((await f.store.read('1')).state.grill.answers[0],'Retained');
+}));
+test('manual sync reports completion and respects cancellation without starting stopped work',async()=>{
+ assert.deepEqual(await sync.waitForFeedback(async()=>({status:'synced'})),{status:'synced'});
+ const controller=new AbortController();controller.abort();
+ await assert.rejects(sync.waitForFeedback(()=>assert.fail('Unexpected sync call'),{signal:controller.signal}),{name:'AbortError'});
+});

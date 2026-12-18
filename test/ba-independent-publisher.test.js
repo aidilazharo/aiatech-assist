@@ -21,6 +21,8 @@ test('embedded BR exposes preview and requires a manual publish click',()=>{
  assert.match(host,/const choice=await pick\(items,s\.title/);
  assert.match(host,/if\(!canPublish\|\|choice\.manualPublish!==true\)break/);
  assert.match(host,/current\.state\.jiraPlan\?\.binding!==approvedBinding/);
+ assert.match(host,/if\(unsynced&&!localActions\.includes\(choice\.action\)&&!\[[^\]]*'jira-publish'[^\]]*\]\.includes\(choice\.action\)\)/);
+ assert.match(host,/drafts\.flushApproved\(row\)[\s\S]*?publisher\.publish\(/);
  assert.match(host,/if\(mode==='pick'&&Number\.isInteger\(msg\.value\)&&\[[^\]]*'jira-publish'[^\]]*\]\.includes\(data\.items\[msg\.value\]\?\.action\)\)return;/);
 });
 

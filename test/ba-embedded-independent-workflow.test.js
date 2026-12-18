@@ -162,3 +162,18 @@ test('each discovery question can be skipped and undone, with explicit continuat
  const answers=Object.fromEntries(d.QUESTIONS.map(([key])=>[key,'Skipped by BA — information not provided; do not infer business rules.']));
  assert.equal(d.validAnswerSubmission(answers),true);assert.equal(d.assess(answers).canReview,true);assert.equal(d.assess(answers).needsDecision,true);assert.equal(d.assess(answers).canApprove,false);assert.equal(d.validAnswerSubmission({...answers,extra:'bad'}),false);assert.equal(d.validAnswerSubmission({...answers,problem:123}),false);
 });
+
+test('Jira preview editor sends the validated binding and edited fields to the save handler',async()=>{
+ const messages=[],listeners=new Set();
+ const panel={webview:{postMessage:async m=>{messages.push(m);return true;},onDidReceiveMessage(fn){listeners.add(fn);return{dispose:()=>listeners.delete(fn)};}},onDidDispose(){return{dispose(){}};}};
+ const ui=createBRWebview(panel,'project-a');
+ const result=ui.pick([{label:'Save Jira work item edits',action:'jira-preview-save'}],'BR',{workflow:{jiraPreview:{editable:true,binding:'preview-v1'}}});
+ const {session,projectId,id}=messages[0];
+ const send=(value)=>{for(const fn of listeners)fn({type:'atgvIndependentBRAnswer',session,projectId,id,value});};
+ const edits=[{path:'req/feature',summary:'Edited summary'}];
+ send({index:0,binding:'stale',edits});
+ send({index:0,binding:'preview-v1',edits});
+ const selected=await result;
+ assert.equal(selected.binding,'preview-v1');assert.deepEqual(selected.edits,edits);
+ ui.dispose();
+});

@@ -11,6 +11,7 @@ const digest=state=>createHash('sha256').update(JSON.stringify(json(state),(_key
 const matches=(row,point)=>point&&row.revision===point.revision&&digest(row.state)===point.hash;
 const pendingKey='draft-confluence-outbox-v1';
 const conflict=()=>Object.assign(Error('Confluence changed since this draft was opened. Local edits are retained; nothing was overwritten.'),{code:'ATGV_BR_SYNC_CONFLICT'});
+const approvalChanged=()=>Error('The saved draft changed. Review the latest Jira work items and approve again.');
 const point=(revision,state)=>({revision,hash:digest(state)});
 function create({root,scope,actor,store,verify}){
  const active=new Map();
@@ -83,6 +84,46 @@ function create({root,scope,actor,store,verify}){
   active.set(row.pageId,run);
   return run;
  }
- return {get,view,stage,flush};
+ async function flushApproved(row){
+  // The user's approval applies to the draft shown, not edits staged by
+  // another window while the Confluence write was in progress.
+  const pending=get(row);
+  if(pending){
+   if(!row.syncPending||pending.localRevision!==row.revision)throw approvalChanged();
+   try{await flush(row);}
+   catch(error){
+    if(error?.code==='ATGV_BR_SYNC_CONFLICT')throw error;
+    throw Error('Confluence could not verify the saved draft. Your local edits are safe. No Jira items were published by this attempt.');
+   }
+  }
+  if(row.syncPending){
+   await verify();
+   const remote=await store.read(row.pageId);
+   if(get(row)||digest(remote.state)!==digest(row.state))throw approvalChanged();
+   return remote;
+  }
+  if(get(row))throw approvalChanged();
+ }
+ return {get,view,stage,flush,flushApproved};
 }
-module.exports={create,digest};
+// Bound the manual UI wait without dropping the in-flight write or starting
+// another one. The outbox still reconciles the exact revision in the background.
+async function waitForFeedback(work,{timeoutMs=8000,signal}={}){
+ let timer;
+ let abort;
+ try{
+  signal?.throwIfAborted();
+  const limit=new Promise((resolve,reject)=>{
+   timer=setTimeout(()=>resolve({status:'pending'}),timeoutMs);
+   if(signal){
+    abort=()=>reject(signal.reason);
+    signal.addEventListener('abort',abort,{once:true});
+   }
+  });
+  return await Promise.race([limit,work()]);
+ }finally{
+  clearTimeout(timer);
+  if(abort)signal.removeEventListener('abort',abort);
+ }
+}
+module.exports={create,digest,waitForFeedback};
