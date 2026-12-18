@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2297,
+  "total_commit_count": 2298,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -39698,10 +39698,22 @@
     }
   ],
   "unreleased": {
-    "commit_count": 0,
-    "commits": [],
-    "changes": [],
-    "changes_by_category": {}
+    "commit_count": 1,
+    "commits": [
+      {
+        "sha": "6c1ab258a05e0b5c773df0c334b58a5778ea728d",
+        "date": "2026-12-18T14:37:00+08:00",
+        "subject": "Show saved BA Grill answers from every round"
+      }
+    ],
+    "changes": [
+      "Show saved BA Grill answers from every round"
+    ],
+    "changes_by_category": {
+      "Updates": [
+        "Show saved BA Grill answers from every round"
+      ]
+    }
   },
   "draft_releases": [
     {
