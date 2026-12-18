@@ -122,3 +122,18 @@ test('an uncertain child can only be released by explicit recovery evidence matc
  journal.items[1].observedKey='TC-11';
  assert.throws(()=>transition(journal,{...args,evidence}),/authorization required/);
 });
+
+test('recovery waits for a successful shared journal read before retrying',async()=>{
+ let executions=0,reads=0;
+ const value=await retryPublication({run:async()=>{
+  if(++executions===1)throw Error('HTTP 503');return 'done';
+ },read:async()=>{
+  if(++reads===1)throw Error('HTTP 503');return {state:{}};
+ },delay:async()=>{}});
+ assert.equal(value,'done');assert.equal(executions,2);assert.equal(reads,2);
+ executions=0;reads=0;
+ await assert.rejects(retryPublication({run:async()=>{executions++;throw Error('HTTP 503');},read:async()=>{
+  if(++reads===1)throw Error('HTTP 503');return {state:{publicationJournal:{items:[{status:'uncertain'}]}}};
+ },delay:async()=>{}}),/503/);
+ assert.equal(executions,1);assert.equal(reads,2);
+});

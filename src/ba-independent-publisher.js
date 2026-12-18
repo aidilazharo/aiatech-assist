@@ -14,7 +14,16 @@ async function retryPublication({run,read,check=()=>{},delay=ms=>new Promise(res
  for(let attempt=0;;attempt++){
   check();try{return await run();}catch(error){
    if(attempt>=2||!retryable(error))throw error;
-   const current=await read();
+   // The recovery read is also remote. Retry a transient read failure, but
+   // do not rerun the publisher without first checking the durable journal.
+   let current;
+   for(let probe=0;probe<3;probe++){
+    check();
+    try{current=await read();break;}catch(readError){
+     if(probe===2||!retryable(readError))throw readError;
+     await delay(1000*(probe+1));
+    }
+   }
    if(current.state.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))throw error;
    await delay(1000*(attempt+1));check();
   }

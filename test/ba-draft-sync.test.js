@@ -391,3 +391,34 @@ test('an audited background update does not invalidate an identical Jira preview
  assert.equal(verified.state.jiraPlan.binding,shown.state.jiraPlan.binding);
  assert.equal(f.count(),1);
 }));
+test('an audit-only SQLite save in another window does not reject the explicit Jira publish click',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a),binding=shown.state.jiraPlan.binding;
+ const later=f.client().stage(shown,{...shown.state,updatedAt:'2026-12-18T07:26:36.000Z',history:[...shown.state.history]});
+ assert.notEqual(later.revision,shown.revision);
+ const saved=await a.approveForPublication(shown,binding);
+ assert.equal(saved.state.jiraPlanApproval.binding,binding);
+ assert.equal(a.get(shown),null);
+ assert.equal(f.count(),1);
+}));
+test('an audit-only save during the shared approval write is reconciled without losing a draft',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a),binding=shown.state.jiraPlan.binding;
+ let entered,release;
+ const arrived=new Promise(r=>{entered=r;});
+ f.blockWrite({then(resolve){entered();release=resolve;}});
+ const publishing=a.approveForPublication(shown,binding);
+ await arrived;
+ f.client().stage(shown,{...shown.state,updatedAt:'2026-12-18T07:26:37.000Z'});
+ release();
+ const saved=await publishing;
+ assert.equal(saved.state.jiraPlanApproval.binding,binding);
+ assert.equal(a.get(shown),null);
+ assert.equal(f.count(),1);
+}));
+test('a shared audit-only change can complete an equivalent pending SQLite save before Jira',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a),binding=shown.state.jiraPlan.binding;
+ f.forceState({...shown.state,updatedAt:'2099-01-01T00:00:00.000Z'});
+ const saved=await a.approveForPublication(shown,binding);
+ assert.equal(saved.state.jiraPlan.binding,binding);
+ assert.equal(a.get(shown),null);
+ assert.equal(f.count(),0);
+}));

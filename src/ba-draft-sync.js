@@ -20,6 +20,13 @@ const alreadySaved=(_row,hash,pending)=>hash===digest(pending.state);
 const pendingKey='draft-confluence-outbox-v1';
 const conflict=()=>Object.assign(Error('Confluence changed since this draft was opened. Local edits are retained; nothing was overwritten.'),{code:'ATGV_BR_SYNC_CONFLICT'});
 const approvalChanged=reason=>Object.assign(Error('The saved draft changed. Review the latest Jira work items and approve again.'),reason?{publicationReason:reason}:{});
+// Ignore only audit metadata. Answers, source, requirements, edits and
+// additional draft material must still match the snapshot the user saw.
+function publicationDraftContent(state,{ignoreApproval=false}={}){
+ const {updatedAt,history,...content}=state;
+ if(ignoreApproval){delete content.jiraPlanApproval;delete content.publicationIntent;}
+ return digest(content);
+}
 const point=(revision,state,storageHash)=>({revision,hash:digest(state),storageHash});
 function create({root,scope,actor,store,verify}){
  const active=new Map();
@@ -194,27 +201,25 @@ function create({root,scope,actor,store,verify}){
    if(error?.code!=='ATGV_STALE_DECISION_DRAFT')throw error;
    return store.readForView(row.pageId);
   });
-  const pending=get(row),shown=digest(row.state),recoverable=recoverableBase(remote,pending);
+  const pending=get(row),shown=publicationDraftContent(row.state),recoverable=recoverableBase(remote,pending);
+  const identicalDraft=state=>publicationDraftContent(state)===shown;
   if(remote.state.ownerId!==actor||remote.state.transfer||remote.state.archivedAt||
      remote.identityRecovery||remote.state.id!==row.state.id||
      remote.state.projectId!==row.state.projectId||remote.state.source?.checksum!==row.state.source?.checksum||
      remote.state.jiraPlan?.binding!==binding&&remote.state.publicationJournal)throw approvalChanged('shared-lifecycle-or-identity');
   if(remote.decisionRecovery&&!recoverable)throw approvalChanged('stale-shared-decision');
-  if(digest(remote.state)===shown&&(!pending||digest(pending.state)===shown)){
+  if(!remote.decisionRecovery&&identicalDraft(remote.state)&&(!pending||identicalDraft(pending.state))){
    if(pending)markAccepted(remote,pending);
-   if(get(row))throw approvalChanged();
+   if(get(row))throw approvalChanged('sqlite-preview-changed-during-publish');
    return remote;
   }
   // Reconcile a previous atomic approval whose response was lost. The
   // approval transition changes only approval, intent and its audit event.
-  const comparable=s=>{
-   const {jiraPlanApproval,publicationIntent,updatedAt,history,...payload}=s;
-   return digest(payload);
-  };
   if(pending&&remote.state.jiraPlanApproval?.actor===actor&&remote.state.jiraPlanApproval.binding===binding&&
-     !remote.state.publicationJournal&&digest(pending.state)===shown&&comparable(remote.state)===comparable(row.state)){
+     !remote.state.publicationJournal&&identicalDraft(pending.state)&&
+     publicationDraftContent(remote.state,{ignoreApproval:true})===publicationDraftContent(row.state,{ignoreApproval:true})){
    markAccepted(remote,pending);
-   if(get(row))throw approvalChanged();
+   if(get(row))throw approvalChanged('sqlite-preview-changed-during-publish');
    return remote;
   }
   // A background save can advance the audit metadata without changing what
@@ -226,7 +231,7 @@ function create({root,scope,actor,store,verify}){
   };
   if(!pending&&!remote.decisionRecovery&&!remote.state.publicationJournal&&samePlan(remote.state)&&samePlan(row.state))
    return remote;
-  if(!pending||!row.syncPending||pending.localRevision!==row.revision||digest(pending.state)!==shown)
+  if(!pending||!row.syncPending||!identicalDraft(pending.state))
    throw approvalChanged('sqlite-preview-changed');
   if(remote.revision<pending.base.revision||remote.state.jiraPlanApproval||remote.state.publicationIntent||
      (!compatibleIdentity(remote,pending)&&!recoverable))throw approvalChanged('shared-checkpoint-protected');
@@ -234,16 +239,16 @@ function create({root,scope,actor,store,verify}){
    throw approvalChanged('latest-shared-preview-changed');
   const assertSelection=()=>{
    const latest=get(row);
-   if(latest?.localRevision!==pending.localRevision||digest(latest.state)!==shown)throw approvalChanged('sqlite-preview-changed-during-publish');
+   if(!latest||!identicalDraft(latest.state))throw approvalChanged('sqlite-preview-changed-during-publish');
   };
   const saved=await store.commitJiraApproval(remote,pending.state,binding,actor,assertSelection);
   markAccepted(saved,pending);
-  if(get(row))throw approvalChanged();
+  if(get(row))throw approvalChanged('sqlite-preview-changed-during-publish');
   return saved;
  }
  function markAccepted(saved,pending){
   update(saved,current=>{
-   if(!current||current.clean||current.localRevision!==pending.localRevision)return current;
+   if(!current||current.clean||publicationDraftContent(current.state)!==publicationDraftContent(pending.state))return current;
    const {previousConflict,...kept}=current;
    return {...kept,base:point(saved.revision,saved.state,saved.storageHash),flight:null,clean:true,state:saved.state};
   });

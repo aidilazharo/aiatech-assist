@@ -241,9 +241,10 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  // Keep generated drafts in the same private artifact namespace as the verified
  // cycle mirror; the remote cycle remains authoritative and owner-checked.
  const queueIdentity=row=>({project:sharedId,cycle:row.state.id,source:row.state.source.checksum,actor});
- const syncErrors=new Map(),scheduledSync=new Map();
+ const syncErrors=new Map(),scheduledSync=new Map(),publishingPages=new Set();
  const syncConflictMessage='ATGV could not verify the latest draft. Jira publishing is paused to protect the saved requirements.';
  function syncDraft(row){
+  if(publishingPages.has(row.pageId))return Promise.resolve();
   return drafts.flush(row).then(()=>{
    syncErrors.delete(row.pageId);
   },error=>{
@@ -777,6 +778,8 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       publicationErrors.delete(row.pageId);
       publicationPhase='Approved and Publish';
       await logPublication('started','User approved publication.');
+      const publishingPage=row.pageId;
+      publishingPages.add(publishingPage);
       row=await busy('Approved and Publish',async({verify,progress})=>{
        const shown=row;
        const readCurrentApproval=async()=>{
@@ -810,7 +813,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
        onCheckpoint:saveLocalPlan,
        onPhase:async phase=>{publicationPhase=phase;await logPublication('started','Publication stage started.');},
        onProgress:(n,total)=>progress.report({message:'Verified '+n+'/'+total+' Business Requirements',percent:total?100*n/total:0})})});
-      },4,{background:true});
+      },4,{background:true}).finally(()=>publishingPages.delete(publishingPage));
       publicationPhase='Approved and Publish';
       await logPublication('complete',publisher.completedRequirements(row.state).length+' BRs verified.');
       await notify('Approved and Publish completed: '+publisher.completedRequirements(row.state).length+' verified BRs.');
