@@ -126,3 +126,29 @@ test('guided Grill summary shows no more than five answered BA decisions without
  assert.deepEqual(evidence.jiraBAQuestions.map(q=>q.question),[unanswered.question]);
  assert.equal(decisions.length,9);
 });
+
+test('guided saved BR advances directly to readiness when AI finds no further BA questions',async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'atgv-epic-auto-grill-finish-'));
+ try{
+  const service=store({root,projectId:'demo',site:'https://example.atlassian.net',projectKey:'TC',actor:'ba'});
+  let record=await service.create('https://example.atlassian.net/browse/TC-1');
+  const item={id:'TC-1',reference:'TC-1',sourceType:'jira',status:'ready',summary:'Approval',text:'Approval is required.',type:'Epic'};
+  const [q]=require('../src/ba-grilling-decisions').questions({questions:[{decisionKey:'owner',question:'Who approves?',sourceIds:[item.id],severity:'Critical',checks:['scope'],why:'Owner missing',impact:'Cannot approve requests',recommendation:'Confirm owner',tradeoff:'Clarify owner'}]},[item]);
+  record=await service.save(record,{stage:'answers',items:[item],selectedIds:[item.id],questions:[q],answers:['']});
+  const steps=[];
+  const ai=async prompt=>{
+   assert.match(prompt,/Finance supervisor/);
+   return prompt.startsWith('Verify user answers')?{decisions:[{id:q.id,status:'clear'}]}:{questions:[]};
+  };
+  const ui={runProgress:async(_t,_s,fn)=>fn({signal:new AbortController().signal,progress:{report(){}}}),guided:async s=>{
+   steps.push(s.kind);
+   if(s.kind==='governed-questions')return {action:'continue',answers:['Finance supervisor']};
+   assert.equal(s.kind,'governed-readiness');assert.equal(s.verification[0].status,'clear');
+   return {action:'pause'};
+  }};
+  record=await run({record,store:service,ui,ai});
+  assert.deepEqual(steps,['governed-questions','governed-readiness']);
+  assert.equal(record.grillExhausted,true);
+  steps.length=0;await run({record,store:service,ui,ai});assert.deepEqual(steps,['governed-readiness']);
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});

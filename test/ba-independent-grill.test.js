@@ -168,3 +168,40 @@ test('the current BA round picks the top five material questions even if AI retu
  assert.deepEqual(s.grill.questions.map(q=>q.severity),['Critical','Critical','Critical','Important','Important']);
  assert.deepEqual(g.batchIndices([minor,api,critical[0]]),[2]);
 });
+
+test('a complete round is studied, needed deferred BA decisions can return, and answered questions cannot repeat',async()=>{
+ const question=(text,severity='Important')=>({key:'scope',question:text,severity});
+ const first=Array.from({length:5},(_,i)=>question('Which staff category handles stage '+i+'?', 'Critical'));
+ const reserved=question('Who can approve the exception?');
+ const technical=question('Which API endpoint handles exceptions?','Critical');
+ const answer=Array.from({length:5},(_,i)=>'Verified business answer '+i+' '+('a'.repeat(4700))+' END-ANSWER-'+i);
+ let s=change(blank('demo',actor),actor,'upload',{source:{checksum,name:'sample.pdf',attachment:'source-'+checksum+'.pdf'}});
+ s=change(s,actor,'grill-questions',{sourceChecksum:checksum,questions:[...first,reserved,technical],completeWhenEmpty:true});
+ assert.equal(s.grill.questions.length,5);
+ assert.throws(()=>g.requireBatchAnswers(s.grill.questions,[...answer.slice(0,4),'Not yet decided']),/Answer all/);
+ const followup=question('Which exceptions require a second approver?');
+ const next=await g.generateRound({doc:'Case approval workflow.',answers:g.roundEvidence(s.answers,s.grill,answer),ai:async prompt=>{
+  for(let i=0;i<5;i++)assert.ok(prompt.includes('END-ANSWER-'+i));
+  assert.match(prompt,/previously deferred material BA question/i);
+  return {questions:[{...first[0],question:'  WHICH staff category handles stage 0? '},reserved,technical,followup]};
+ }});
+ assert.deepEqual(next.questions.map(q=>q.question),[reserved.question,followup.question]);
+ s=change(s,actor,'grill-next',{sourceChecksum:checksum,answers:answer,...next});
+ assert.equal(s.grill.history[4].answer,answer[4]);
+ assert.equal(s.grill.deferred.some(q=>q.question===reserved.question),false);
+ const finalAnswers=['Finance Manager','High value requests'];
+ const last=await g.generateRound({doc:'Case approval workflow.',answers:g.roundEvidence(s.answers,s.grill,finalAnswers),ai:async()=>({questions:[first[3],reserved,technical]})});
+ assert.deepEqual(last.questions,[]);
+ s=change(s,actor,'grill-complete',{sourceChecksum:checksum,answers:finalAnswers,...last});
+ assert.equal(g.pending(s),false);
+ assert.deepEqual(g.deferredFor(s.grill).map(q=>q.question),[technical.question]);
+});
+
+test('an initial assessment with no material BA questions goes straight to the next stage',()=>{
+ let s=change(blank('demo',actor),actor,'upload',{source:{checksum,name:'sample.pdf',attachment:'source-'+checksum+'.pdf'}});
+ s=change(s,actor,'grill-questions',{sourceChecksum:checksum,questions:[{key:'scope',question:'Which API endpoint is required?'}],completeWhenEmpty:true});
+ assert.equal(s.grill.completed,true);
+ assert.equal(g.pending(s),false);
+ assert.equal(s.grill.questions.length,0);
+ assert.equal(g.deferredFor(s.grill)[0].roleId,'software-developer');
+});

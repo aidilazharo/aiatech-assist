@@ -13186,7 +13186,7 @@ function atgvIndependentBRRender(message){
     if(w.grillError){const note=el('p',w.grillError,panel,'muted');note.setAttribute('role','alert');}
     action('grill-generate',panel,true,w.grillError?'Retry Grill Questions':undefined);
    }else{
-    el('p',done?'Saved clarification evidence.':total?'Answer up to five highest-priority BA questions in this round. Finish Grilling to review the impact of unresolved questions and hand them off to Jira.':'AI identified no material clarification questions. Confirm to continue.',panel,'muted');
+    el('p',done?(record.stoppedEarly?'Grilling finished early. Unanswered questions and their impacts are saved for follow-up.':'No further BA questions are needed. Clarification saved.'):total?'Answer every question to continue. AI reviews this round before asking up to five more, and moves on when no more clarification is needed. To stop early, choose Finish Grilling to review the impact of each unanswered question.':'AI identified no material clarification questions. Confirm to continue.',panel,'muted');
     const fields=[],impacts=[];const finishPreview=w.grillFinishPreview,assessed=new Map((finishPreview?.impacts||[]).map(i=>[atgvGrillQuestionKey(i),i]));
     if(w.grillError){const note=el('p',w.grillError,panel,'muted');note.setAttribute('role','alert');}
     const categories=new Map((w.questions||[]).map(q=>[q.key,q.label]));

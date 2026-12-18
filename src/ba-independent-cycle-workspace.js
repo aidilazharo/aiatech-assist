@@ -617,7 +617,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
         const round=await grill.generateRound({ai,doc:doc.text,answers:s.answers,assessment,signal,verify,
          onAttempt:n=>progress.report({message:n===1?'Identifying source-specific decisions and gaps':'Correcting Grill question format ('+n+'/3)'})});
         await guard({force:true});verify();
-        return store.save(row.pageId,row.revision,'grill-questions',{sourceChecksum:s.source.checksum,...round,assessment},actor);
+        return store.save(row.pageId,row.revision,'grill-questions',{sourceChecksum:s.source.checksum,...round,assessment,completeWhenEmpty:true},actor);
        },'grill');
       }catch(error){
        grillErrors.set(attemptKey,'Grill generation did not complete. The uploaded source is saved. Select Retry Grill Questions.');
@@ -639,12 +639,12 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
        try{
         grillFinishPreview=await busy('Assessing detailed Grill question impacts',async({signal,verify,progress})=>{
          const {doc}=await extractedSource(row,verify);verify();
-         const history=[...(s.grill.history||[]),...s.grill.questions.map((question,i)=>({question,answer:answers[i]}))];
+         const evidence=grill.roundEvidence(s.answers,s.grill,answers);
          let additional=[],assessmentFailed=false;
-         try{const result=await grill.generateRound({ai,doc:doc.text,answers:{discovery:s.answers,priorGrill:history,deferred:s.grill.deferred||[]},assessment:s.grill.assessment,signal,verify,final:true,onAttempt:n=>progress.report({message:'Identifying remaining Jira questions ('+n+'/3)'})});additional=result.deferred;}
+         try{const result=await grill.generateRound({ai,doc:doc.text,answers:evidence,assessment:s.grill.assessment,signal,verify,final:true,onAttempt:n=>progress.report({message:'Identifying remaining Jira questions ('+n+'/3)'})});additional=result.deferred;}
          catch(error){signal?.throwIfAborted();verify();assessmentFailed=true;additional=[{key:'questions',roleId:'project-manager',question:'Complete the remaining source gap assessment and route outstanding business and technical decisions; automatic final assessment was unavailable.'}];}
          const open=grill.deferredFor({...s.grill,completed:true,answers,deferred:grill.uniqueQuestions([...(s.grill.deferred||[]),...additional])}).map(q=>({...q,roleId:grill.questionRole(q)}));
-         const impacts=await detailedGrillImpact.assess({questions:grill.unansweredBatch(s.grill.questions,answers),sources:[{id:s.source.checksum,reference:s.source.name,text:doc.text}],answers:{discovery:s.answers,priorGrill:history},ai,signal,verify,onProgress:report=>progress.report(report)});
+         const impacts=await detailedGrillImpact.assess({questions:grill.unansweredBatch(s.grill.questions,answers),sources:[{id:s.source.checksum,reference:s.source.name,text:doc.text}],answers:evidence,ai,signal,verify,onProgress:report=>progress.report(report)});
          const byId=new Map(impacts.map(i=>[i.id,i]));
          const deferred=open.map(q=>{const i=byId.get(detailedGrillImpact.idFor(q));return i?{...q,projectImpact:i.projectImpact,developmentImpact:i.developmentImpact}:q;});
          await guard({force:true});verify();
@@ -666,8 +666,8 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
        row=await store.save(row.pageId,row.revision,'grill-save',{sourceChecksum:s.source.checksum,answers},actor);
        row=await busy('Assessing remaining Grill information',async({signal,verify,progress})=>{
         const {doc}=await extractedSource(row,verify);verify();
-        const history=[...(s.grill.history||[]),...s.grill.questions.map((question,i)=>({question,answer:answers[i]}))];
-        const round=await grill.generateRound({ai,doc:doc.text,answers:{discovery:s.answers,priorGrill:history,deferred:s.grill.deferred||[]},assessment:s.grill.assessment,signal,verify,onAttempt:n=>progress.report({message:'Checking remaining information ('+n+'/3)'})});
+        const evidence=grill.roundEvidence(s.answers,s.grill,answers);
+        const round=await grill.generateRound({ai,doc:doc.text,answers:evidence,assessment:s.grill.assessment,signal,verify,onAttempt:n=>progress.report({message:'Checking remaining information ('+n+'/3)'})});
         await guard({force:true});verify();
         return store.save(row.pageId,row.revision,round.questions.length?'grill-next':'grill-complete',{sourceChecksum:s.source.checksum,answers,...round},actor);
        },'grill');

@@ -276,7 +276,7 @@ function change(s,actor,action,payload={}){
   case 'grill-questions':{
    if(!grill.pending(next)||next.grill||payload.sourceChecksum!==next.source.checksum)throw Error('Grill questions are stale or already saved.');
    const {questions,deferred}=grill.splitRound(grill.normalizeQuestions(payload.questions));
-   next.grill={sourceChecksum:next.source.checksum,questions,answers:questions.map(()=>''),completed:false,...(payload.deferred!==undefined||deferred.length?{deferred:grill.uniqueQuestions([...(payload.deferred||[]),...deferred])}:{}),...(payload.assessment?{assessment:payload.assessment}:{})};break;
+   next.grill={sourceChecksum:next.source.checksum,questions,answers:questions.map(()=>''),completed:payload.completeWhenEmpty===true&&!questions.length,...(payload.deferred!==undefined||deferred.length?{deferred:grill.uniqueQuestions([...(payload.deferred||[]),...deferred])}:{}),...(payload.assessment?{assessment:payload.assessment}:{})};break;
   }
   case 'grill-limit-round':{
    if(!grill.pending(next)||!next.grill||payload.sourceChecksum!==next.source.checksum)throw Error('Grill review changed.');
@@ -293,7 +293,9 @@ function change(s,actor,action,payload={}){
    const questions=grill.normalizeQuestions(payload.questions);
    if(!questions.length||grill.needsScope({questions}))throw Error('Invalid next Grill round.');
    const history=[...(next.grill.history||[]),...next.grill.questions.map((question,i)=>({question,answer:answers[i]}))];
-   next.grill={...next.grill,history,questions,answers:questions.map(()=>''),...(payload.deferred!==undefined?{deferred:grill.uniqueQuestions([...(next.grill.deferred||[]),...payload.deferred])}:{}),completed:false};break;
+   const inNextRound=new Set(questions.map(grill.questionKey));
+   const deferred=grill.uniqueQuestions([...(next.grill.deferred||[]),...(payload.deferred||[])]).filter(q=>!inNextRound.has(grill.questionKey(q)));
+   next.grill={...next.grill,history,questions,answers:questions.map(()=>''),...(next.grill.deferred!==undefined||payload.deferred!==undefined?{deferred}:{}),completed:false};break;
   }
   case 'grill-save':
   case 'grill-done':
@@ -304,13 +306,7 @@ function change(s,actor,action,payload={}){
    const answers=grill.answersFor(next.grill.questions,payload.answers,false);
    if(completed&&!stoppedEarly)grill.requireBatchAnswers(next.grill.questions,answers);
    next.grill={...next.grill,answers,completed,...(stoppedEarly?{stoppedEarly:true}:{}),...(payload.deferred!==undefined?{deferred:grill.uniqueQuestions(stoppedEarly?[...payload.deferred,...(next.grill.deferred||[])]:[...(next.grill.deferred||[]),...payload.deferred])}:{})};
-   if(completed&&(next.grill.deferred!==undefined||stoppedEarly)){
-    const questionKey=q=>q.question.trim().toLowerCase().replace(/\s+/g,' ');
-    // A new final assessment may repeat a question the BA already answered.
-    const answeredBA=new Set([...(next.grill.history||[]),...next.grill.questions.map((question,i)=>({question,answer:answers[i]}))]
-     .filter(x=>grill.questionRole(x.question)==='business-analyst'&&!grill.isUnanswered(x.answer)).map(x=>questionKey(x.question)));
-    next.grill.deferred=grill.deferredFor(next.grill).filter(q=>grill.questionRole(q)!=='business-analyst'||!answeredBA.has(questionKey(q)));
-   }
+   if(completed&&(next.grill.deferred!==undefined||stoppedEarly))next.grill.deferred=grill.deferredFor(next.grill);
    if(completed&&assess(next.answers).canReview){next.answers=answersOf(grill.merge(next.answers,next.grill));delete next.decisionDraft;delete next.mappingCheckpoint;invalidate(next);}
    break;
   }
