@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2310,
+  "total_commit_count": 2311,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -39896,6 +39896,39 @@
         ],
         "Updates": [
           "Keep owned BR drafts visible during recovery"
+        ]
+      }
+    },
+    {
+      "source_sha": "0c263651a75e7595c29432f9ca269b02d69d97e9",
+      "tags": [
+        "v0.1.79-package-build.31"
+      ],
+      "status": "published",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.31",
+          "draft": false,
+          "prerelease": false,
+          "published_at": "2026-12-18T09:05:12Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.79-package-build.31"
+        }
+      ],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "0c263651a75e7595c29432f9ca269b02d69d97e9",
+          "date": "2026-12-18T16:56:00+08:00",
+          "subject": "fix(ba): recover stale BR drafts without replacing Jira evidence"
+        }
+      ],
+      "changes": [
+        "fix(ba): recover stale BR drafts without replacing Jira evidence"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "fix(ba): recover stale BR drafts without replacing Jira evidence"
         ]
       }
     }
