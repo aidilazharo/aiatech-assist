@@ -751,15 +751,16 @@ def environment_preflight():
     if capture('gh','auth','status','--hostname','github.com',check=False,cwd=BASE).returncode:
         fail('PREFLIGHT_FAILED: GitHub CLI not authenticated. Run gh auth login and gh auth status.')
     log('PREFLIGHT_PASS: GitHub CLI authentication')
-    # Codex is required only for failure repair, not for a successful build.
-    if not shutil.which('codex'):
-        log('PREFLIGHT_WARNING: Codex CLI missing; automatic AI repair unavailable. Successful builds may continue.')
-    else:
-        try:
-            ai_ready()
-            log('PREFLIGHT_PASS: Codex ChatGPT authentication')
-        except Exception:
-            log('PREFLIGHT_WARNING: Codex ChatGPT authentication unavailable; run codex login. Successful builds may continue.')
+    if os.environ.get('ATGV_AUTOMATIC_DEVELOPMENT','1') == '1':
+        # Codex is required only for failure repair, not for a successful build.
+        if not shutil.which('codex'):
+            log('PREFLIGHT_WARNING: Codex CLI missing; automatic AI repair unavailable. Successful builds may continue.')
+        else:
+            try:
+                ai_ready()
+                log('PREFLIGHT_PASS: Codex ChatGPT authentication')
+            except Exception:
+                log('PREFLIGHT_WARNING: Codex ChatGPT authentication unavailable; run codex login. Successful builds may continue.')
 
 # Verify that Git author and committer identity are configured.
 def git_identity_preflight(checkout):
@@ -951,6 +952,9 @@ def verify_focused(checkout,failure,tests,paths):
 
 # Attempt one guarded source repair and push only verified changes.
 def repair_once(checkout,repository,source,pkg=None,failure=None,design=False):
+    if os.environ.get('ATGV_AUTOMATIC_DEVELOPMENT','1') != '1':
+        log('Automatic source repair disabled by central Runner policy.')
+        return False
     if BUILD_MODE == 'package' or seconds_until_test_cutoff()<=3:
         log('Package-only mode or operation deadline: automatic source repair deferred.')
         return False
@@ -1776,6 +1780,9 @@ def prove_user_regression(source, source_paths, tests):
 
 # Run one approved user repair; independently prove the fix and build before pushing.
 def repair_user_issue(key, reports, state, pkg, source, lib_source):
+    if os.environ.get('ATGV_AUTOMATIC_DEVELOPMENT','1') != '1':
+        log('Automatic issue development disabled by central Runner policy.')
+        return False
     previous = state.get(key, {})
     attempts = int(previous.get('attempts', 0)) + 1
     entry = {'status': 'ATTEMPTED', 'attempts': attempts, 'timestamp': dt.datetime.now(dt.timezone.utc).isoformat(),
