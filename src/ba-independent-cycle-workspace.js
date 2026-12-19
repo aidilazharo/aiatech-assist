@@ -554,12 +554,21 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     }
     const showEvidence=own||s.transfer?.to===actor,done=publisher.complete(s),completed=publisher.completedRequirements(s);
     const recoveryActions=[{label:'Select BR',action:'back'}];
+    if(own&&!unsynced)recoveryActions.push({label:'Resume BR',action:'resume-preparation'});
     if(own)recoveryActions.push({label:'Publication diagnostics',action:'publication-diagnostics'});
     const choice=await pick(recoveryActions,s.title,{workflow:{
-     stage:done?4:s.jiraPlan?3:s.requirements.length?2:1,progress:cycleProgress(s),status:'Decision draft recovery required',decisionRecovery:true,writable:false,sourceWritable:false,mine:own,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName:await ownerDisplayName(s.ownerId),
+     stage:done?4:s.jiraPlan?3:s.requirements.length?2:1,progress:cycleProgress(s),status:'Decision draft recovery required',pageId:row.pageId,decisionRecovery:true,writable:false,sourceWritable:false,mine:own,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName:await ownerDisplayName(s.ownerId),
      grill:showEvidence?s.grill||null:null,grillAnswered:showEvidence?grill.answeredQuestions(s.grill):[],jiraBAQuestions:showEvidence?jiraPreview.grillHandoff(s).filter(q=>grill.questionRole(q)==='business-analyst'):[],reviewConfirmed:!!s.review?.confirmed,questions:discovery.QUESTIONS.map(([key,label])=>({key,label,answer:showEvidence?s.answers[key]||'':''})),review:showEvidence?s.review?.text||'':'',
      requirements:showEvidence?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[],requirementCount:s.requirements.length,planPrepared:!!s.jiraPlan,publicationComplete:done,completedRequirements:own?completed:[],completedCount:completed.length,publicationBlocked:'Stale generalized decision draft; existing data retained. Publication and editing are blocked until the binding is verified.'
     }});
+    if(own&&choice?.action==='resume-preparation'){
+     try{
+      const recovered=await store.recoverDecisionDraft(row.pageId,row.revision,actor);
+      if(!recovered.decisionRecovery){row=recovered;continue;}
+      await notify('Saved decision could not be verified. The BR is retained; review publication diagnostics.',true);
+     }catch(error){await notify('Resume could not verify the saved decision: '+String(error.message||error),true);}
+     continue;
+    }
     if(own&&choice?.action==='publication-diagnostics'){
      await showPublicationDiagnostics({cycle:s.id,project:s.projectId,stage:'Verify saved decision',sharedRevision:row.revision,
       decisionBinding:'stale',approved:!!s.jiraPlanApproval,intent:!!s.publicationIntent,journal:!!s.publicationJournal,
@@ -600,6 +609,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    if(own&&publicationComplete&&!s.archivedAt&&!s.transfer)items.unshift({label:'Transfer ownership',action:'transfer'});
    if(publicationComplete&&sourceWritable)items.unshift({label:'Update Source Document',action:'replace-source'});
    if(own&&s.publicationJournal){items.unshift({label:'View publication recovery journal',action:'journal-view'});if(canPublish)items.unshift({label:'Resume BR',action:'resume-preparation'});if(canPublish&&publicationErrors.has(row.pageId)&&s.publicationJournal.items.some(i=>['in-flight','uncertain'].includes(i.status)&&!i.observedKey&&(i.parent===null||s.publicationJournal.items.some(p=>p.path===i.parent&&p.status==='confirmed'))))items.push({label:'Recover unresolved Jira write',action:'legacy-recovery'});}
+   if(writable&&s.source&&!publicationComplete&&!s.publicationJournal)items.unshift({label:'Resume BR',action:'resume-preparation'});
    if(writable){
     if(!s.source)items.unshift({label:'Upload business document',action:'upload'});
     else{
@@ -608,7 +618,6 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       if(!s.grill)items.unshift({label:'Generate Grill Questions',action:'grill-generate'});
       else items.unshift({label:'Save Grill Answers',action:'grill-save'},{label:'Continue Grilling',action:'grill-complete'},{label:'Finish Grilling',action:'grill-impact'},...(grillFinishPreview?.sourceChecksum===s.source.checksum?[{label:'Confirm Grilling',action:'grill-done'}]:[]));
      }else{
-     items.unshift({label:'Resume BR',action:'resume-preparation'});
      if(!discovery.assess(s.answers).canReview)items.unshift({label:'Retry source preparation',action:'map'});
      if(discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!s.decisionDraft)items.unshift({label:'Resolve outstanding decisions with AI',action:'resolve-decisions'});
      if(!s.review&&discovery.assess(s.answers).canReview&&!autoReviewAttempts.has(row.pageId+':'+row.revision))items.unshift({label:'AI Review',action:'review'});
@@ -632,7 +641,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    if(canEditJira)items.push({label:'Save Jira work item edits',action:'jira-preview-save'});
    const stage=publicationComplete?4:!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;
    const ownerName=unsynced||cachedOnly?(ownerNames.get(s.ownerId)||'You'):await ownerDisplayName(s.ownerId);
-   const choice=await pick(items,s.title,{workflow:{stage,draftSync:unsynced&&own?(syncConflict?syncConflictMessage:syncErrors.get(row.pageId)||''):cachedOnly?'Working locally. Jira publication requires a verified connection.':'',progress:cycleProgress(s),status:revisionPending&&s.requirements.length?'Revision — reconciliation required':status(s),revisionPending,writable,sourceWritable,mine:own,transferPending:!!s.transfer,transferAccepted:!!s.transfer?.acceptedAt,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,grillPending,grillError:own?grillErrors.get(row.pageId+':'+s.updatedAt)||'':'',grillFinishPreview:writable&&grillPending&&grillFinishPreview?.sourceChecksum===s.source.checksum?grillFinishPreview:null,grill:own||s.transfer?.to===actor?s.grill||null:null,
+   const choice=await pick(items,s.title,{workflow:{stage,pageId:row.pageId,draftSync:unsynced&&own?(syncConflict?syncConflictMessage:syncErrors.get(row.pageId)||''):cachedOnly?'Working locally. Jira publication requires a verified connection.':'',progress:cycleProgress(s),status:revisionPending&&s.requirements.length?'Revision — reconciliation required':status(s),revisionPending,writable,sourceWritable,mine:own,transferPending:!!s.transfer,transferAccepted:!!s.transfer?.acceptedAt,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,grillPending,grillError:own?grillErrors.get(row.pageId+':'+s.updatedAt)||'':'',grillFinishPreview:writable&&grillPending&&grillFinishPreview?.sourceChecksum===s.source.checksum?grillFinishPreview:null,grill:own||s.transfer?.to===actor?s.grill||null:null,
     grillAnswered:own||s.transfer?.to===actor?grill.answeredQuestions(s.grill):[],jiraBAQuestions:own||s.transfer?.to===actor?jiraPreview.grillHandoff(s).filter(q=>grill.questionRole(q)==='business-analyst'):[],autoGrill:writable&&grillPending&&!s.grill&&!autoGrillAttempts.has(row.pageId+':'+row.revision),questions:questionEvidence,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&!s.jiraPlan&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraPreview:jiraDraft?{binding:jiraDraft.binding,items:jiraDraft.editorItems,errors:jiraDraft.assessment.errors,warnings:jiraDraft.assessment.warnings,editable:canEditJira}:null,autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:!!s.jiraPlan,planApproved:!!s.jiraPlanApproval,publicationDiff:own?publicationDiffs.get(row.pageId):undefined,preflightSaved:!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(revisionPending?'Linked source revision: compare and reconcile existing Jira identities; duplicate publication is blocked.':publicationErrors.get(row.pageId)||(syncConflict?syncConflictMessage:'')||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',canPublish,completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
@@ -778,7 +787,14 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       if((!writable&&!canPublish)||!s.source)break;
       publicationErrors.delete(row.pageId);
       for(const attempts of [autoReviewAttempts,autoGenerateAttempts,autoDecisionAttempts,autoMapAttempts,autoPreviewAttempts,autoConfirmAttempts])attempts.clear();
-      if(writable&&!s.requirements.length)row=await prepareLocal(row);
+      // Resume only unfinished preparation. A saved Grill stays open for the BA,
+      // and an existing Jira journal is resumed through explicit publication.
+      if(writable&&!grillPending&&!s.requirements.length)row=await prepareLocal(row);
+      else if(writable&&!grillPending&&s.requirements.length&&!s.jiraPlan){
+       const plan=jiraPreview.prepare(s);
+       if(plan.assessment.eligible)row=saveDraft(row,'prepare-jira',{binding:plan.binding});
+       else await notify('Saved requirements need Jira preview corrections. No Jira items were published.',true);
+      }
       break;
      }
      case 'discovery-evidence':break; // Read-only evidence; never prompt for a BA answer.

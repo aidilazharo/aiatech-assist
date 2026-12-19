@@ -12621,6 +12621,8 @@ $('baRequirementVisibilityToggle')?.addEventListener('click',()=>{
  atgvBRSpecVisible=!atgvBRSpecVisible;syncBRSpecToggle(true);
 });
 let atgvIndependentBRDetached=false,atgvIndependentBRLastWorkflow=null,atgvIndependentBRLastTitle='',atgvIndependentBRProgress=null,atgvIndependentBRStopping=false;
+const atgvBRResumeRecords=new Map();
+let atgvBRResumeRequest=null;
 // A screen transition is not a cancellation. A pending operation or its next
 // manual interaction remains attached to the same verified project session.
 function atgvIndependentBRNavigation({sessionProject,project,view,role,opened,working,detached}){
@@ -12711,6 +12713,19 @@ function atgvIndependentBRSourceEnabled(workflow,items=[]){
 }
 function atgvIndependentBRHeader(workflow,items=[]){
  const b=$('baNewRequirement');
+ let resume=$('baIndependentHeaderResume');
+ if(!resume){
+  resume=document.createElement('button');resume.id='baIndependentHeaderResume';resume.type='button';resume.className='secondary ba-heading-icon';
+  resume.title='Resume saved BR';resume.setAttribute('aria-label',resume.title);resume.dataset.noActionIcon='true';
+  resume.replaceChildren(sourceActionIcon('resume'));
+  resume.addEventListener('click',()=>{
+   if(resume.disabled||!atgvIndependentBRDispatch||atgvIndependentBRSession?.projectId!==activeId)return;
+   atgvIndependentBRHeaderAction('resume-preparation');
+  });
+  b.after(resume);
+ }
+ const canResume=workflow?.mine===true&&items.some(i=>i.action==='resume-preparation');
+ resume.hidden=!canResume;resume.disabled=!canResume||!atgvIndependentBRDispatch||atgvIndependentBRStopping;
  let transfer=$('baIndependentTransferOwnership');
  if(!transfer){
   transfer=document.createElement('button');transfer.id='baIndependentTransferOwnership';transfer.type='button';transfer.className='secondary ba-heading-icon';
@@ -12841,7 +12856,12 @@ function atgvIndependentBRRender(message){
  // even while the user is viewing another screen in the verified project.
  const root=$('atgvIndependentBR'),page=$('discoveryView');
  atgvIndependentBRSession=message;atgvIndependentBRProgress=null;atgvIndependentBRPause=null;
- if(message.workflow){atgvIndependentBRLastWorkflow=message.workflow;atgvIndependentBRLastTitle=message.title;}
+ if(message.workflow){
+  atgvIndependentBRLastWorkflow=message.workflow;atgvIndependentBRLastTitle=message.title;
+  const w=message.workflow;
+  if(w.createdByMe&&w.mine&&w.pageId&&!w.publicationComplete)atgvBRResumeRecords.set(message.projectId,{pageId:w.pageId,title:message.title,workflow:w});
+  else if(w.publicationComplete)atgvBRResumeRecords.delete(message.projectId);
+ }
  else if(message.guidedStep?.epicDraft){const d=message.guidedStep.epicDraft;atgvIndependentBRLastWorkflow={...d,createdByMe:true,mine:true,canDelete:false};atgvIndependentBRLastTitle=d.title;}
  page.dataset.independentBr='true';page.dataset.independentMode=message.workflow?'workflow':message.mode;root.hidden=false;
  // A detached manual review or confirmation is rendered but never steals
@@ -12855,6 +12875,7 @@ function atgvIndependentBRRender(message){
  function renderBROverallCircle(parent,value){const percent=Math.round(Math.max(0,Math.min(100,Number(value)||0)));parent.style.position='relative';parent.style.paddingRight='76px';parent.style.minHeight='64px';const ring=el('span',undefined,parent,'atgv-br-overall-percent');ring.setAttribute('role','progressbar');ring.setAttribute('aria-label','Overall Business Requirements progress');ring.setAttribute('aria-valuemin','0');ring.setAttribute('aria-valuemax','100');ring.setAttribute('aria-valuenow',String(percent));Object.assign(ring.style,{position:'absolute',right:'12px',top:'50%',transform:'translateY(-50%)',width:'48px',height:'48px',borderRadius:'50%',display:'grid',placeItems:'center',background:'conic-gradient(#218963 '+percent+'%, var(--vscode-editorWidget-border, #888) 0)'});const center=el('span',percent+'%',ring);Object.assign(center.style,{width:'40px',height:'40px',borderRadius:'50%',display:'grid',placeItems:'center',background:'var(--vscode-editor-background)',color:'var(--vscode-editor-foreground)',fontWeight:'600',fontSize:'12px'});}
  function sendAnswer(value){
   if(sent||atgvIndependentBRSession!==message)return;sent=true;closeIndependentBRTransferDialog();atgvIndependentBRDispatch=null;$('baNewRequirement').disabled=true;
+  if($('baIndependentHeaderResume'))$('baIndependentHeaderResume').disabled=true;
   renderBAIndependentResume();
   if(message.workflow){
    root.setAttribute('aria-busy','true');$('baAutoSteps').setAttribute('aria-busy','true');
@@ -12888,6 +12909,12 @@ function atgvIndependentBRRender(message){
  if(message.mode==='confirm'){renderIndependentBRConfirmDialog(message,sendAnswer);return;}
  syncBRSpecToggle(message.mode==='guided'||message.mode==='pick'&&!!message.workflow);
  atgvIndependentBRHeader(message.workflow,message.items);
+ if(atgvBRResumeRequest&&message.workflow&&atgvBRResumeRequest.projectId===message.projectId){
+  const request=atgvBRResumeRequest;atgvBRResumeRequest=null;
+  if(request.pageId===message.workflow.pageId&&message.items?.some(i=>i.action==='resume-preparation')){
+   atgvIndependentBRHeaderAction('resume-preparation');return;
+  }
+ }
  if(!message.workflow)$('baNewRequirement').disabled=!message.items?.some(i=>i.action==='new');
  $('baAutoTitle').textContent=message.workflow?String(message.title||'').replace(/\.(?:pdf|docx?|xlsx?|txt|md|rtf|odt|csv)$/i,''):'';
  const owner=$('baAutoOwnership');owner.textContent=message.workflow?'BR owner: '+(message.workflow.ownerName||'Name unavailable')+(message.workflow.writable?'':' · Read-only'):'';owner.hidden=!message.workflow;
@@ -13360,12 +13387,13 @@ function renderBAIndependentResume(){
  const active=!!atgvIndependentBRSession&&atgvIndependentBRSession.projectId===activeId;
  const finished=atgvIndependentBRLastWorkflow?.publicationComplete===true&&!!atgvIndependentBRDispatch;
  if(active&&finished&&view==='baOverview'){atgvIndependentBRClose(true);return;}
- const visible=active&&atgvIndependentBRLastWorkflow?.createdByMe===true&&atgvIndependentBRLastWorkflow?.mine===true&&!finished&&view==='baOverview'&&selectedRole==='business-analyst';
+ const saved=!active?atgvBRResumeRecords.get(activeId):null;
+ const visible=(active&&atgvIndependentBRLastWorkflow?.createdByMe===true&&atgvIndependentBRLastWorkflow?.mine===true&&!finished||!!saved)&&view==='baOverview'&&selectedRole==='business-analyst';
  panel.hidden=!visible;
  syncBAIndependentOverviewActions();
  if(!visible)return;
- const w=atgvIndependentBRLastWorkflow,working=!atgvIndependentBRDispatch;
- $('baIndependentResumeTitle').textContent=atgvIndependentBRLastTitle||'Business Requirement in progress';
+ const w=active?atgvIndependentBRLastWorkflow:saved.workflow,working=active&&!atgvIndependentBRDispatch;
+ $('baIndependentResumeTitle').textContent=(active?atgvIndependentBRLastTitle:saved.title)||'Business Requirement in progress';
  const p=atgvIndependentBRProgress;
  $('baIndependentResumeStatus').textContent=working&&p?.running?[p.title,p.message,Number.isFinite(p.percent)?Math.round(p.percent)+'%':''].filter(Boolean).join(' · '):(working?'Waiting for workflow response · ':'Paused · ')+(w?.status||'Business Requirements')+(w?' · Last saved '+w.progress+'%':'');
  $('baIndependentResumeSpinner').hidden=!(working&&p?.running);
@@ -13383,10 +13411,21 @@ $('baIndependentResumeDelete')?.addEventListener('click',()=>{
  if(Number.isInteger(index)&&index>=0)atgvIndependentBRDispatch(index);
 });
 $('baIndependentResumeView')?.addEventListener('click',()=>{
- if($('baIndependentResumeView').disabled||view!=='baOverview'||selectedRole!=='business-analyst'||atgvIndependentBRSession?.projectId!==activeId||atgvIndependentBRLastWorkflow?.createdByMe!==true)return;
+ if($('baIndependentResumeView').disabled||view!=='baOverview'||selectedRole!=='business-analyst')return;
+ const saved=atgvBRResumeRecords.get(activeId);
+ if(!atgvIndependentBRSession&&saved){send('baIndependentOpenRecord',{projectId:activeId,roleId:'business-analyst',pageId:saved.pageId});return;}
+ if(atgvIndependentBRSession?.projectId!==activeId||atgvIndependentBRLastWorkflow?.createdByMe!==true)return;
  navigate('br-record');
 });
 $('baIndependentResumeButton').addEventListener('click',()=>{
+ if(!atgvIndependentBRSession){
+  const saved=atgvBRResumeRecords.get(activeId);
+  if(!saved||selectedRole!=='business-analyst'||brDeletionBusy||baIndependentDeletePending||atgvBRResumeRequest)return;
+  atgvBRResumeRequest={projectId:activeId,pageId:saved.pageId};
+  const request=atgvBRResumeRequest;
+  setTimeout(()=>{if(atgvBRResumeRequest===request)atgvBRResumeRequest=null;},30000);
+  send('baIndependentOpenRecord',{projectId:activeId,roleId:'business-analyst',pageId:saved.pageId});return;
+ }
  if(!atgvIndependentBRSession||atgvIndependentBRSession.projectId!==activeId||brDeletionBusy||baIndependentDeletePending||atgvIndependentBRStopping)return;
  if(!atgvIndependentBRDispatch){atgvIndependentBRStopping=true;vscode.postMessage({type:'atgvIndependentBRStop',session:atgvIndependentBRSession.session,projectId:activeId});renderBAIndependentResume();return;}
  navigate('br-record');

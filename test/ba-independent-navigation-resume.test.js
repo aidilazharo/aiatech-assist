@@ -34,3 +34,31 @@ test('only selected records can enter the workspace; old project links return to
  assert.match(s,/navigate\('br-record'\);\n if\(atgvIndependentBRSession\?\.mode!=='guided'\)/);
  assert.match(s,/send\('baIndependentOpenRecord',\{projectId:m\.projectId,roleId:'business-analyst',pageId:item\.pageId/);
 });
+
+test('BR header resume dispatches only an available saved preparation action',()=>{
+ const start=s.indexOf('function atgvIndependentBRHeader(workflow,items=[]){');
+ const end=s.indexOf('function atgvIndependentBRHeaderAction(',start);
+ const nodes=new Map(),calls=[];
+ const make=()=>({dataset:{},setAttribute(){},replaceChildren(){},addEventListener(type,fn){this[type]=fn;},after(node){nodes.set(node.id,node);}});
+ const source=make();nodes.set('baNewRequirement',source);
+ const context={document:{createElement:make},$:id=>nodes.get(id),sourceActionIcon:()=>({}),
+  atgvIndependentBRDispatch:()=>{},atgvIndependentBRStopping:false,activeId:'p',
+  atgvIndependentBRSession:{projectId:'p'},atgvIndependentBRHeaderAction:a=>calls.push(a),
+  atgvIndependentBRSourceAction:()=> 'replace-source',atgvIndependentBRSourceEnabled:()=>true,
+  atgvIndependentBRHeaderOriginal:null};
+ source.innerHTML='';source.getAttribute=()=>null;
+ const header=new Function('ctx','with(ctx){return function(){'+s.slice(start,end)+';return atgvIndependentBRHeader;}}')(context)();
+ header({mine:true},[{action:'resume-preparation'}]);
+ const resume=nodes.get('baIndependentHeaderResume');
+ assert.equal(resume.hidden,false);assert.equal(resume.disabled,false);resume.click();
+ assert.deepEqual(calls,['resume-preparation']);
+ header({mine:false},[{action:'resume-preparation'}]);assert.equal(resume.hidden,true);
+});
+test('stopped BRs reopen by saved page identity and never automatically publish',()=>{
+ const host=fs.readFileSync(path.join(__dirname,'../src/ba-independent-cycle-workspace.js'),'utf8');
+ assert.match(s,/send\('baIndependentOpenRecord',\{projectId:activeId,roleId:'business-analyst',pageId:saved\.pageId\}\)/);
+ assert.match(s,/request\.pageId===message\.workflow\.pageId/);
+ const resume=host.slice(host.indexOf("case 'resume-preparation':"),host.indexOf("case 'discovery-evidence':",host.indexOf("case 'resume-preparation':")));
+ assert.doesNotMatch(resume,/publisher\.publish|jiraCreateIssue/);
+ assert.match(resume,/!grillPending/);
+});
