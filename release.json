@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2318,
+  "total_commit_count": 2319,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -41601,6 +41601,39 @@
           "Respect central Runner automatic development switch"
         ]
       }
+    },
+    {
+      "source_sha": "4c55185710d40c4626a3933645bf68f995982084",
+      "tags": [
+        "v0.1.79-package-build.20261281"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.20261281",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-01e903b50690add4db28"
+        }
+      ],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "4c55185710d40c4626a3933645bf68f995982084",
+          "date": "2026-12-20T05:16:18+08:00",
+          "subject": "Recover owned unpublished BR history and enable new BR creation"
+        }
+      ],
+      "changes": [
+        "Recover owned unpublished BR history and enable new BR creation"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "Recover owned unpublished BR history and enable new BR creation"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -41653,6 +41686,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.79-package-build.20261281",
+      "target": "4c55185710d40c4626a3933645bf68f995982084"
     },
     {
       "tag": "v0.1.79-package-build.29",
