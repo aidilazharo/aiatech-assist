@@ -19,20 +19,22 @@ async function fixture(fn){
   let state=change(blank(projectId,actor),actor,'upload',{source});
   state=change(state,actor,'grill-questions',{sourceChecksum:checksum,questions});
   const page={id:'1',spaceId:'2',title:titleFor(projectId,state.id),status:'current',version:{number:9},body:{storage:{value:body(state)}}};
-  let count=0,ready=true,failAfterWrite=false,failBeforeWrite=false,block=null,staleRead=null;
+  let count=0,ready=true,failAfterWrite=false,failBeforeWrite=false,block=null,staleRead=null,lagAfterWrite=0,laggedPage=null;
   const store=new CycleStore({projectId,spaceId:'2',identity:async()=>({scope:'jira-confluence',me:actor}),
    listPages:async()=>[structuredClone(page)],
-   readPage:async()=>{if(!ready)throw Error('provider down');return structuredClone(staleRead||page);},
+   readPage:async()=>{if(!ready)throw Error('provider down');if(laggedPage&&lagAfterWrite-->0)return structuredClone(laggedPage);return structuredClone(staleRead||page);},
    updatePage:async({version,bodyHtml})=>{
     if(block)await block;
     if(failBeforeWrite){failBeforeWrite=false;throw Error('write unavailable');}
     assert.equal(version,page.version.number);
+    if(lagAfterWrite>0)laggedPage=structuredClone(page);
     count++;page.version.number++;page.body.storage.value=bodyHtml;
     if(failAfterWrite){failAfterWrite=false;throw Error('response lost');}
    }});
   const client=(who=actor,key=scope)=>sync.create({root,actor:who,scope:()=>key,store,verify:async()=>{}});
   const stage=(client,row,action,payload)=>client.stage(row,change(row.state,actor,action,payload));
   await fn({store,client,stage,row:await store.read('1'),root,count:()=>count,offline:()=>{ready=false;},online:()=>{ready=true;},loseResponse:()=>{failAfterWrite=true;},rejectWrite:()=>{failBeforeWrite=true;},blockWrite:p=>{block=p;},
+  lagNextWrite:reads=>{lagAfterWrite=reads;},
   bumpRevision:()=>{page.version.number++;},storage:()=>page.body.storage.value,
   changePageStorage:value=>{page.body.storage.value+=value;page.version.number++;},
   forceState:value=>{page.body.storage.value=body(value);page.version.number++;},
@@ -366,6 +368,27 @@ test('Jira publish can recover a verified legacy base from the intact SQLite pre
  assert.equal(saved.state.jiraPlanApproval.binding,shown.state.jiraPlan.binding);
  assert.equal(saved.state.decisionDraft,undefined);
  assert.equal(a.get(stale),null);
+ assert.equal(f.count(),1);
+}));
+test('approval waits for the new shared revision when a read replica returns a stale decision',()=>fixture(async f=>{
+ f.forceState({...change(f.row.state,actor,'grill-complete',{sourceChecksum:checksum,answers:['Only owners']}),decisionDraft:{binding:'f'.repeat(64)}});
+ const stale=await f.store.readForView('1'),a=f.client(),shown=stageJiraPreview(f,a,stale);
+ f.lagNextWrite(2);
+ const saved=await a.approveForPublication(shown,shown.state.jiraPlan.binding);
+ assert.equal(saved.state.jiraPlanApproval.binding,shown.state.jiraPlan.binding);
+ assert.equal(saved.decisionRecovery,undefined);
+ assert.equal(f.count(),1);
+ assert.equal(a.get(stale),null);
+}));
+test('persistent stale reads fail closed and a later retry reconciles the existing approval',()=>fixture(async f=>{
+ f.forceState({...change(f.row.state,actor,'grill-complete',{sourceChecksum:checksum,answers:['Only owners']}),decisionDraft:{binding:'f'.repeat(64)}});
+ const stale=await f.store.readForView('1'),a=f.client(),shown=stageJiraPreview(f,a,stale);
+ f.lagNextWrite(4);
+ await assert.rejects(a.approveForPublication(shown,shown.state.jiraPlan.binding),{code:'ATGV_STALE_DECISION_DRAFT'});
+ assert.equal(f.count(),1);
+ assert.ok(a.get(shown));
+ const saved=await a.approveForPublication(shown,shown.state.jiraPlan.binding);
+ assert.equal(saved.state.jiraPlanApproval.binding,shown.state.jiraPlan.binding);
  assert.equal(f.count(),1);
 }));
 test('a different stale shared state is never silently overwritten to publish',()=>fixture(async f=>{

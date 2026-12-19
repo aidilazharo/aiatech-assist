@@ -546,11 +546,21 @@ class CycleStore{
  // A Confluence GET immediately after a PUT can return the older revision.
  // Retry reads only, never the write, and never accept a different revision.
  async readAfterSave(pageId,expectedRevision,read=id=>this.read(id)){
+  let lastError;
   for(const delay of [0,100,250,500]){
    if(delay)await wait(delay);
-   const row=await read(pageId);
-   if(row.revision>=expectedRevision||delay===500)return row;
+   try{
+    const row=await read(pageId);
+    if(row.revision>=expectedRevision||delay===500)return row;
+    lastError=null;
+   }catch(error){
+    // A read replica may still return the pre-write, stale checkpoint.
+    // Retry reads only. Never accept an invalid record or repeat the write.
+    if(!['ATGV_STALE_DECISION_DRAFT','ATGV_REQUIREMENT_IDENTITY_MISMATCH'].includes(error?.code))throw error;
+    lastError=error;
+   }
   }
+  if(lastError)throw lastError;
  }
  async readForView(pageId){
   if(!PAGE.test(String(pageId)))throw Error('Invalid BR page ID.');
