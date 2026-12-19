@@ -41501,15 +41501,15 @@
       "tags": [
         "v0.1.79-package-build.20261278"
       ],
-      "status": "draft",
+      "status": "published",
       "platform_publications": [],
       "github_releases": [
         {
           "tag": "v0.1.79-package-build.20261278",
-          "draft": true,
+          "draft": false,
           "prerelease": false,
-          "published_at": null,
-          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-51eeb0713b15dd21c73c"
+          "published_at": "2026-12-19T19:56:11Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.79-package-build.20261278"
         }
       ],
       "commit_count": 1,
@@ -41580,10 +41580,6 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
-    },
-    {
-      "tag": "v0.1.79-package-build.20261278",
-      "target": "521ff13229fd2db93943ba4f978e1686e595e604"
     },
     {
       "tag": "v0.1.79-package-build.29",
