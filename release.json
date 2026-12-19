@@ -41667,6 +41667,27 @@
           "Fix combined Jira approval draft recovery"
         ]
       }
+    },
+    {
+      "source_sha": "659cb112571c2686eaec00ff545a005f2de84a70",
+      "tags": [
+        "v0.1.79-package-build.20261283"
+      ],
+      "status": "published",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.20261283",
+          "draft": false,
+          "prerelease": false,
+          "published_at": "2026-12-19T22:23:03Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.79-package-build.20261283"
+        }
+      ],
+      "commit_count": 0,
+      "commits": [],
+      "changes": [],
+      "changes_by_category": {}
     }
   ],
   "unreleased": {
