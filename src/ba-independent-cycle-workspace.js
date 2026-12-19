@@ -235,7 +235,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   }
   await guard();
   const pending=new Set(retained.filter(row=>row.mine&&drafts.get(row)).map(row=>String(row.pageId)));
-  const rowsForOwner=overviewRows(retained,actor,drafts.canRecover).map(row=>pending.has(row.pageId)?{...row,canDelete:false,deleteBlocked:'Local edits have not synced.'}:row);
+  const rowsForOwner=overviewRows(retained,actor,row=>drafts.canRecover(row)||(!drafts.get(row)&&cycleRecords.canRecoverUnpublishedHistory(row,actor))).map(row=>pending.has(row.pageId)?{...row,canDelete:false,deleteBlocked:'Local edits have not synced.'}:row);
   return {rows:rowsForOwner,hiddenKeys:retained.filter(r=>r.state.visibility==='hide').flatMap(r=>(r.state.publicationJournal?.items||[]).filter(i=>i.status==='confirmed'&&i.key).map(i=>i.key)),incomplete:errors.length>0,unreadablePageIds:errors.map(e=>e.pageId)};
  }
  ui=createBRWebview(dashboardPanel,projectId);
@@ -505,6 +505,12 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  }
  async function workspace(row,autoUpload=false,personalOnly=false){
   await guard();row=await readActiveDraft(row.pageId);await guard();
+  if(row.identityRecovery&&!drafts.canRecover(row)&&!drafts.get(row)&&cycleRecords.canRecoverUnpublishedHistory(row,actor)){
+   if(await confirm('This draft has inconsistent requirement history. Recover it by assigning new IDs to changed requirements? Existing history is retained. Any Jira preview approval will need review again. No Jira issues will be created.','Recover draft')){
+    await guard({force:true});check();
+    row=await store.recoverUnpublishedHistory(row,actor,check);
+   }
+  }
   if(row.identityRecovery&&!drafts.canRecover(row)){
    const content=ownedHistoryView(row,actor);
    if(!content)throw Error('This BR snapshot is unavailable to this account.');

@@ -8167,7 +8167,7 @@ function beginNewBusinessRequirement(event,{fromChat=false}={}){
  // record is rendered only after the host creates and verifies its own state.
  baNewRequestProject=activeId;
  status('Opening a new empty Business Requirement…');
- send('createBusinessRequirements',{projectId:activeId,revision:brState?.revision||'',resolveCurrent:fromChat||!brState,openUploadImmediately:false});
+ send('createBusinessRequirements',{projectId:activeId,revision:brState?.revision||'',resolveCurrent:fromChat||!brState,openUploadImmediately:false,independentNew:true});
 }
 window.addEventListener('message',event=>{
  const m=event.data||{};
@@ -12608,7 +12608,7 @@ requestNetworkHealth();
 /* Independent BR state is rendered in the existing BA workflow, not a second tab.
  * Legacy controls remain mounted but are hidden and never receive independent
  * state. Only the host resolves the selected page, ownership and revision. */
-let atgvIndependentBRSession=null,atgvIndependentBRDispatch=null,atgvIndependentBRPause=null,baIndependentClosingProject='';
+let atgvIndependentBRSession=null,atgvIndependentBRDispatch=null,atgvIndependentBRPause=null,baIndependentClosingProject='',baNewAfterPauseProject='';
 let atgvBRSpecVisible=false;
 function syncBRSpecToggle(available){
  const root=$('atgvIndependentBR'),toggle=$('baRequirementVisibilityToggle');if(!root||!toggle)return;
@@ -13380,7 +13380,7 @@ function syncBAIndependentOverviewActions(){
   const sameOrUnknown=!!atgvIndependentBRSession&&(!currentDraft||button.dataset.brRecordId===currentDraft);
   button.disabled=brDeletionBusy||!!baIndependentDeletePending||sameOrUnknown||button.dataset.canDelete!=='true';
  }
- const newButton=$('baIndependentOverviewNew');if(newButton)newButton.disabled=active;
+ const newButton=$('baIndependentOverviewNew');if(newButton)newButton.disabled=!!baNewAfterPauseProject||baNewRequestProject===activeId||baIndependentClosingProject===activeId||!!baIndependentDeletePending||brDeletionBusy||!!atgvIndependentBRSession&&(!atgvIndependentBRDispatch||!atgvIndependentBRPause||atgvIndependentBRStopping);
 }
 function renderBAIndependentResume(){
  const panel=$('baIndependentResumePanel');if(!panel)return;
@@ -13500,12 +13500,28 @@ function renderBAIndependentOverview(m){
 
 $('baIndependentOverviewRefresh').addEventListener('click',refreshBAIndependentOverview);
 
-$('baIndependentOverviewNew').addEventListener('click',()=>{if(!atgvIndependentBRSession&&!baIndependentDeletePending&&!brDeletionBusy&&view==='baOverview'&&activeId&&selectedRole==='business-analyst')beginNewBusinessRequirement();});
+$('baIndependentOverviewNew').addEventListener('click',()=>{
+ if(baIndependentDeletePending||brDeletionBusy||view!=='baOverview'||!activeId||selectedRole!=='business-analyst')return;
+ if(atgvIndependentBRSession){
+  if(!atgvIndependentBRDispatch||!atgvIndependentBRPause||baNewAfterPauseProject)return;
+  baNewAfterPauseProject=activeId;syncBAIndependentOverviewActions();
+  atgvIndependentBRPause();return;
+ }
+ beginNewBusinessRequirement();
+});
 window.addEventListener('atgv:viewchange',()=>{if(view==='baOverview')refreshBAIndependentOverview();else{baIndependentOverviewSequence++;setHeaderReadSync('br',false,activeId);}});
 window.addEventListener('message',event=>{
  const m=event.data;
  if(m?.type==='baIndependentOverviewResult')renderBAIndependentOverview(m);
- if(m?.type==='baIndependentWorkspaceReleased'){if(baIndependentClosingProject===m.projectId)baIndependentClosingProject='';if(m.projectId===activeId&&view==='baOverview')refreshBAIndependentOverview();}
+ if(m?.type==='baIndependentWorkspaceReleased'){
+  if(baIndependentClosingProject===m.projectId)baIndependentClosingProject='';
+  if(baNewAfterPauseProject===m.projectId){
+   baNewAfterPauseProject='';
+   if(atgvIndependentBRSession?.projectId===m.projectId)atgvIndependentBRClose();
+   if(m.projectId===activeId&&view==='baOverview'&&selectedRole==='business-analyst')beginNewBusinessRequirement();
+  }
+  if(m.projectId===activeId&&view==='baOverview')refreshBAIndependentOverview();
+ }
  if(m?.type==='baIndependentVisibilityResult'&&m.projectId===activeId){status(m.error?'BR visibility could not be saved: '+m.error:'Shared Business Requirement visibility saved.',!!m.error);refreshBAIndependentOverview();ensureBAJiraInventory(true);}
  if(m?.type==='baIndependentDeleteResult'&&baIndependentDeletePending?.projectId===m.projectId&&baIndependentDeletePending.requestId===m.requestId){
   baIndependentDeletePending=null;

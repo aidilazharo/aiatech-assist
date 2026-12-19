@@ -303,6 +303,38 @@ function requirementHashes(row){
 function matchesRequirementHash(row,expected){
  return !!expected&&(requirementHash(row)===expected||legacyRequirementHash(row)===expected||requirementHashes(row).has(expected));
 }
+// Recover only an owned draft with no Jira write evidence. Historical
+// identities remain immutable and changed content receives a fresh identity.
+function canRecoverUnpublishedHistory(row,actor){
+ const s=row?.state;
+ return !!(row?.identityRecovery&&actor&&s?.ownerId===actor&&s.createdBy===actor&&
+  s.source&&s.requirements?.length&&Array.isArray(s.requirementIdentities)&&
+  !s.transfer&&!s.archivedAt&&!s.publicationIntent&&!s.publicationJournal&&!s.publishedDeletion);
+}
+function recoverUnpublishedHistory(row,actor){
+ if(!canRecoverUnpublishedHistory(row,actor))throw Error('Only an owned unpublished draft can be recovered.');
+ const next=structuredClone(row.state),ledger=next.requirementIdentities;
+ const index=new Map(ledger.map(item=>[item.id,item.hash])),mapping=new Map();
+ let max=Math.max(0,...ledger.map(item=>requirementNumber(next,item.id)),...next.requirements.map(item=>requirementNumber(next,item.id)));
+ for(const req of next.requirements){
+  if(matchesRequirementHash(req,index.get(req.id)))continue;
+  if(ledger.length>=2000||!Number.isSafeInteger(max+1))throw Error('Requirement identity history limit reached.');
+  const oldId=req.id,newId=next.id+'/R-'+String(++max).padStart(3,'0');
+  req.id=newId;ledger.push({id:newId,hash:requirementHash(req)});mapping.set(oldId,newId);
+ }
+ if(!mapping.size)throw Error('No mismatched requirement identities found.');
+ if(next.jiraPreviewEdits){
+  next.jiraPreviewEdits=jiraPreview.normalizeEdits(next.jiraPreviewEdits.map(edit=>{
+   const oldId=[...mapping.keys()].find(id=>edit.path===id||edit.path.startsWith(id+'/'));
+   return oldId?{...edit,path:mapping.get(oldId)+edit.path.slice(oldId.length)}:edit;
+  }));
+ }
+ const previousApproval=next.jiraPlanApproval?.binding;
+ delete next.jiraPlan;delete next.jiraPlanApproval;
+ event(next,actor,'recover-unpublished-requirement-history',{identities:[...mapping].map(([from,to])=>({from,to})),...(previousApproval?{previousApproval}:{})});
+ validate(next,next.projectId,next.id,{allowStaleDecision:true});
+ return next;
+}
 function identityLedger(s){
  return s.requirementIdentities||(s.requirementIdentities=s.requirements.map(r=>({id:r.id,hash:requirementHash(r)})));
 }
@@ -627,6 +659,21 @@ class CycleStore{
   if(saved.identityRecovery||saved.revision!==row.revision+1||JSON.stringify(saved.state)!==JSON.stringify(next))throw Error('Identity mismatch archive could not be verified.');
   return saved;
  }
+ async recoverUnpublishedHistory(current,expectedActor,assertSelection){
+  const actor=await this.actor();
+  if(!expectedActor||actor!==expectedActor||typeof assertSelection!=='function')throw Error('Verified BR owner required.');
+  const live=await this.readForDraftRecovery(current.pageId);
+  if(live.revision!==current.revision||live.storageHash!==current.storageHash||!canRecoverUnpublishedHistory(live,actor))
+   throw Error('Shared BR changed or cannot be recovered. Reopen the current draft.');
+  const next=recoverUnpublishedHistory(live,actor);
+  if(await this.actor()!==actor)throw Error('Verified account changed before history recovery.');
+  assertSelection();
+  await this.updatePage({pageId:live.pageId,title:titleFor(this.projectId,next.id),bodyHtml:updatedBody(live,next),version:live.revision});
+  const saved=await this.readAfterSave(live.pageId,live.revision+1,id=>this.readForDraftRecovery(id));
+  if(saved.identityRecovery||saved.revision!==live.revision+1||!samePersistedState(saved.state,next))
+   throw Error('Recovered history could not be verified. Refresh the BR before continuing.');
+  return saved;
+ }
  async recoverDecisionDraft(pageId,revision,expectedActor,{expectedBinding}={}){
   const actor=await this.actor();
   if(actor!==expectedActor)throw Error('Verified BR owner required for decision recovery.');
@@ -916,4 +963,4 @@ class CycleStore{
   return bytes;
  }
 }
-module.exports={CycleStore,validateDraft,applyPreparation,blank,body,decode,change,status,progress,assertWritable,assertDraftSyncCompatible,assertRequirementRecovery,repairApprovedRequirements,repairApprovedAnswers,sourceReplacementAllowed,overviewRemovalBlocker,answersOf,titleFor,prefix,sharedProjectId};
+module.exports={canRecoverUnpublishedHistory,recoverUnpublishedHistory,CycleStore,validateDraft,applyPreparation,blank,body,decode,change,status,progress,assertWritable,assertDraftSyncCompatible,assertRequirementRecovery,repairApprovedRequirements,repairApprovedAnswers,sourceReplacementAllowed,overviewRemovalBlocker,answersOf,titleFor,prefix,sharedProjectId};

@@ -178,3 +178,12 @@ test('an owned stale decision draft opens recovery but cannot be deleted from th
  assert.equal(current.decisionRecovery,true);
  assert.deepEqual(rest,[]);
 });
+
+test('new BR opens an independent record after pausing an existing workspace',()=>{
+ const read=f=>require('node:fs').readFileSync(require('node:path').join(__dirname,'..',f),'utf8');
+ const ui=read('media/start.js'),host=read('src/lib/runtime/extension-runtime.js');
+ assert.match(ui,/independentNew:true/);
+ assert.match(ui,/baNewAfterPauseProject=activeId/);
+ assert.match(ui,/baIndependentWorkspaceReleased[\s\S]*?beginNewBusinessRequirement\(\)/);
+ assert.match(host,/if\(msg\.independentNew===true\)[\s\S]*?openIndependentBACycles\(projectId,\{createImmediately:true,openUpload:false\}\)/);
+});

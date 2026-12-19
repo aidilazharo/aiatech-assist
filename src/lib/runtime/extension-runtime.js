@@ -16174,6 +16174,11 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          if(!settings.enabled.includes('business-analyst'))throw Error('Business Analyst is disabled for this project.');
          const epoch=activationEpoch;
          const check=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed during requirement review.');};
+         if(msg.independentNew===true){
+          if(coordinationProvider()!=='jira-confluence')throw Error('Configure Jira and Confluence before creating a Business Requirement.');
+          await openIndependentBACycles(projectId,{createImmediately:true,openUpload:false});
+          break;
+         }
          // Only source selection is modal. All processing uses the BR workspace.
          const choice=await askHostDialog('requirement-source','Choose your requirement source.');
          check();

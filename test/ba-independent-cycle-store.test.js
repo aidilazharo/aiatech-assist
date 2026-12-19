@@ -643,3 +643,30 @@ test('new requirement identities use a stable recursive JSON order',async()=>{
  const {id,...content}=x.state.requirements[0];
  assert.equal(x.state.requirementIdentities[0].hash,crypto.createHash('sha256').update(JSON.stringify(canonical(content))).digest('hex'));
 });
+test('owned unpublished mismatches can be recovered without rewriting historical identities',async()=>{
+ const records=require('../src/ba-independent-cycle-store');
+ const {store,pages}=fixture(),a=store('a');
+ let x=await preparedDecisionDraft(a);
+ const original=structuredClone(x.state),changed=structuredClone(x.state);
+ changed.requirements[0].scope='Updated scope after saving';
+ pages.get(x.pageId).body.storage.value=records.body(changed);
+ const broken=await a.readForDraftRecovery(x.pageId);
+ assert.equal(broken.identityRecovery,true);
+ assert.equal(records.canRecoverUnpublishedHistory(broken,'a'),true);
+ assert.equal(records.canRecoverUnpublishedHistory(broken,'other'),false);
+ for(const field of ['publicationIntent','publicationJournal','transfer','archivedAt']){
+  const protectedRow=structuredClone(broken);protectedRow.state[field]={};
+  assert.equal(records.canRecoverUnpublishedHistory(protectedRow,'a'),false);
+ }
+ await assert.rejects(store('other').recoverUnpublishedHistory(broken,'other',()=>{}),/cannot be recovered/);
+ await assert.rejects(a.recoverUnpublishedHistory({...broken,revision:broken.revision+1},'a',()=>{}),/changed/);
+ const recovered=await a.recoverUnpublishedHistory(broken,'a',()=>{});
+ assert.ok(!recovered.identityRecovery);
+ assert.deepEqual(recovered.state.requirementIdentities.slice(0,original.requirementIdentities.length),original.requirementIdentities);
+ assert.notEqual(recovered.state.requirements[0].id,original.requirements[0].id);
+ assert.equal(recovered.state.requirements[0].scope,'Updated scope after saving');
+ assert.equal(recovered.state.jiraPlanApproval,undefined);
+ assert.equal(recovered.state.jiraPlan,undefined);
+ assert.equal(recovered.state.history.at(-1).action,'recover-unpublished-requirement-history');
+ assert.deepEqual((await a.read(x.pageId)).state,recovered.state);
+});
