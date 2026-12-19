@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2314,
+  "total_commit_count": 2315,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -41495,6 +41495,39 @@
           "fix: retry stale Confluence reads after BR approval"
         ]
       }
+    },
+    {
+      "source_sha": "521ff13229fd2db93943ba4f978e1686e595e604",
+      "tags": [
+        "v0.1.79-package-build.20261278"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.20261278",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-51eeb0713b15dd21c73c"
+        }
+      ],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "521ff13229fd2db93943ba4f978e1686e595e604",
+          "date": "2026-12-20T03:55:10+08:00",
+          "subject": "feat: add saved BR resume icon to workspace header"
+        }
+      ],
+      "changes": [
+        "feat: add saved BR resume icon to workspace header"
+      ],
+      "changes_by_category": {
+        "Features": [
+          "feat: add saved BR resume icon to workspace header"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -41547,6 +41580,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.79-package-build.20261278",
+      "target": "521ff13229fd2db93943ba4f978e1686e595e604"
     },
     {
       "tag": "v0.1.79-package-build.29",

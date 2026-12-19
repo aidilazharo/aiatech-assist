@@ -5,11 +5,19 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2314**. Release groups: **986**.
+Tracked source commits: **2315**. Release groups: **987**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.79-package-build.20261278
+
+Status: **draft** · 1 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/521ff13229fd2db93943ba4f978e1686e595e604)
+
+### Features
+
+- feat: add saved BR resume icon to workspace header
 
 ## v0.1.79-local.9cd49a8b91ec28a130df84928b731bdd6db82ae6
 
