@@ -612,6 +612,57 @@ function approvedWithAlteredSharedAnswers(shown){
  remote.answers.businessRules+=' (shared storage differs)';
  return remote;
 }
+test('approved retry recovers both damaged answers and requirement content together',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a,f.row,true),binding=shown.state.jiraPlan.binding;
+ const remote=approvedWithAlteredSharedAnswers(shown);
+ remote.requirements[0].objective='Damaged shared requirement';
+ f.forceState(remote);
+ const recovery=await f.store.readForDraftRecovery('1');
+ assert.equal(recovery.identityRecovery,true);
+ assert.equal(recovery.decisionRecovery,true);
+ assert.equal(a.canRecover(recovery),true);
+ const saved=await a.approveForPublication(a.view(recovery),binding,destination);
+ assert.deepEqual(saved.state.answers,shown.state.answers);
+ assert.deepEqual(saved.state.requirements,shown.state.requirements);
+ assert.deepEqual(saved.state.requirementIdentities,remote.requirementIdentities);
+ assert.deepEqual(saved.state.jiraPlanApproval,remote.jiraPlanApproval);
+ assert.equal(jira.prepare(saved.state).binding,binding);
+ assert.equal(saved.state.publicationJournal,undefined);
+ assert.equal(a.get(shown),null);
+ assert.equal(f.count(),1);
+}));
+test('combined recovery retains local work and refuses unrelated edits or altered approval',async()=>{
+ for(const tamper of ['review','ledger','approval','actor','intent'])await fixture(async f=>{
+  const a=f.client(),shown=stageJiraPreview(f,a,f.row,true),binding=shown.state.jiraPlan.binding;
+  const remote=approvedWithAlteredSharedAnswers(shown);
+  remote.requirements[0].objective='Damaged shared requirement';
+  if(tamper==='review')remote.review.text='Different shared review';
+  if(tamper==='ledger')remote.requirementIdentities[0].hash='e'.repeat(64);
+  if(tamper==='approval')remote.jiraPlanApproval.binding='e'.repeat(64);
+  if(tamper==='actor')remote.jiraPlanApproval.actor='other-user';
+  if(tamper==='intent'){
+   const preflight=approvalAndPreflight(shown);
+   remote.publicationIntent=preflight.publicationIntent;
+  }
+  f.forceState(remote);
+  await assert.rejects(a.approveForPublication(shown,binding,destination));
+  assert.ok(a.get(shown),tamper);
+  assert.equal(f.count(),0,tamper);
+ });
+});
+test('a lost combined recovery response is reconciled without a second write',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a,f.row,true),binding=shown.state.jiraPlan.binding;
+ const remote=approvedWithAlteredSharedAnswers(shown);
+ remote.requirements[0].objective='Damaged shared requirement';
+ f.forceState(remote);f.loseResponse();
+ await assert.rejects(a.approveForPublication(shown,binding,destination),/response lost/);
+ const saved=await a.approveForPublication(shown,binding,destination);
+ assert.deepEqual(saved.state.answers,shown.state.answers);
+ assert.deepEqual(saved.state.requirements,shown.state.requirements);
+ assert.deepEqual(saved.state.jiraPlanApproval,remote.jiraPlanApproval);
+ assert.equal(a.get(shown),null);
+ assert.equal(f.count(),1);
+}));
 test('a stale approved shared answer checkpoint restores the exact SQLite snapshot without reapproval',()=>fixture(async f=>{
  const a=f.client(),shown=stageJiraPreview(f,a,f.row,true),binding=shown.state.jiraPlan.binding;
  const remote=approvedWithAlteredSharedAnswers(shown);
@@ -936,3 +987,4 @@ test('checkpoint cleanup is conditional on the same semantic state, including cr
   assert.equal(f.count(),0);
  });
 });
+

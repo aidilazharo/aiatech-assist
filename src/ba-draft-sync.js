@@ -115,13 +115,18 @@ function create({root,scope,actor,store,verify}){
   return {...state,decisionDraft:metadata};
  };
  const approvedRepairPossible=(remote,pending)=>{
+  const combined=remote.decisionRecovery&&remote.identityRecovery&&!remote.state.publicationIntent;
+  const compareRemote=combined?{...remote.state,answers:pending?.state?.answers}:remote.state;
   if(!remote.identityRecovery||!pending||pending.clean||
      remote.state.publicationJournal||!remote.state.jiraPlanApproval||
      remote.revision<pending.base.revision||
-     withoutRequirementContent(remote.decisionRecovery?withoutDecisionBinding(remote.state):remote.state,{ignoreApproval:true})!==
+     withoutRequirementContent(remote.decisionRecovery?withoutDecisionBinding(compareRemote):compareRemote,{ignoreApproval:true})!==
      withoutRequirementContent(remote.decisionRecovery?withoutDecisionBinding(pending.state):pending.state,{ignoreApproval:true}))
    return false;
-  try{repairApprovedRequirements(remote.state,pending.state,actor);return true;}catch{return false;}
+  try{
+   const repaired=repairApprovedRequirements(remote.state,pending.state,actor);
+   return sameBusiness(repaired,pending.state,remote.state.jiraPlanApproval.binding);
+  }catch{return false;}
  };
  // Prefer a verified, newer SQLite draft over a stale shared draft with the
  // same immutable identity. Never override newer/equal unanchored shared
@@ -430,3 +435,4 @@ function create({root,scope,actor,store,verify}){
  return {get,view,stage,adoptNewerShared,flush,flushApproved,approveForPublication,canRecover};
 }
 module.exports={create,digest};
+

@@ -231,9 +231,16 @@ function repairApprovedRequirements(current,local,actor){
     !samePersistedState(current.requirementIdentities,local.requirementIdentities)||
     !samePersistedState(current.requirements.map(r=>r.id),local.requirements.map(r=>r.id)))
   throw Error('The local draft does not match the approved requirement history.');
- const repaired={...current,requirements:structuredClone(local.requirements)};
+ const restoreAnswers=staleDecision(current)&&!samePersistedState(current.answers,local.answers);
+ // An approval-only checkpoint binds both the answers and requirements. Once
+ // preflight or publication begins, never replace its discovery evidence.
+ if(restoreAnswers&&(current.publicationIntent||current.jiraPlanApproval.actor!==actor||
+    local.jiraPlan?.binding!==current.jiraPlanApproval.binding))
+  throw Error('The approved discovery answers cannot be recovered from this checkpoint.');
+ const repaired={...current,requirements:structuredClone(local.requirements),
+  ...(restoreAnswers?{answers:structuredClone(local.answers)}:{})};
  if(staleDecision(current)&&current.decisionDraft!==undefined)
-  repaired.decisionDraft={...current.decisionDraft,binding:decisionResolution.binding(current.answers)};
+  repaired.decisionDraft={...current.decisionDraft,binding:decisionResolution.binding(repaired.answers)};
  validateDraft(repaired);
  const plan=jiraPreview.prepare(repaired);
  if(!plan.assessment.eligible||plan.binding!==current.jiraPlanApproval.binding)
@@ -964,3 +971,4 @@ class CycleStore{
  }
 }
 module.exports={canRecoverUnpublishedHistory,recoverUnpublishedHistory,CycleStore,validateDraft,applyPreparation,blank,body,decode,change,status,progress,assertWritable,assertDraftSyncCompatible,assertRequirementRecovery,repairApprovedRequirements,repairApprovedAnswers,sourceReplacementAllowed,overviewRemovalBlocker,answersOf,titleFor,prefix,sharedProjectId};
+
