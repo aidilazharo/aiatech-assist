@@ -5,11 +5,19 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2313**. Release groups: **985**.
+Tracked source commits: **2314**. Release groups: **986**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.79-local.9cd49a8b91ec28a130df84928b731bdd6db82ae6
+
+Status: **published** · 1 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/9cd49a8b91ec28a130df84928b731bdd6db82ae6)
+
+### Fixes
+
+- fix: retry stale Confluence reads after BR approval
 
 ## v0.1.79-package-build.20261277
 
