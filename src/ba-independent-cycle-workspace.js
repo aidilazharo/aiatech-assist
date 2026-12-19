@@ -32,6 +32,18 @@ function personalLanding(rows,actor,errors=[]){
 }
 // Unpublished documents are private to their verified creator; published BRs remain shared.
 function canViewCycle(state,actor){return publisher.complete(state)?state.visibility!=='hide'||!!actor&&(state.ownerId===actor||state.transfer?.to===actor):!!actor&&state.createdBy===actor&&state.ownerId===actor;}
+// A history mismatch prevents mutations, but the verified owner can inspect
+// the retained snapshot. Never use this view as publication or recovery evidence.
+function ownedHistoryView(row,actor){
+ const s=row?.state;
+ if(!row?.identityRecovery||!actor||s?.ownerId!==actor||!canViewCycle(s,actor))return null;
+ const requirements=(s.requirements||[]).map(r=>
+  '### '+r.id+' · '+r.title+'\n\n'+r.objective+'\n\n'+r.scope+'\n\n'+r.acceptanceCriteria).join('\n\n');
+ return '# '+s.title+'\n\nRead-only saved snapshot. Requirement history could not be verified. Editing and Jira publication remain blocked.\n\n'+
+  'Cycle: '+s.id+'\n\nSource: '+(s.source?.name||'Not uploaded')+'\n\n## Discovery\n\n'+
+  discovery.asMarkdown(s.answers,s.updatedAt)+'\n## AI Review\n\n'+(s.review?.text||'Not generated')+
+  '\n\n## Saved requirements\n\n'+(requirements||'No saved requirements.');
+}
 // Only the verified recipient receives a notification, including across workspaces.
 function transferNotices(rows,actor){
  if(!actor)return [];
@@ -189,7 +201,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   catch(error){
    if(error?.code!=='ATGV_REQUIREMENT_IDENTITY_MISMATCH')throw error;
    const candidate=await store.readForDraftRecovery(pageId);
-   if(!drafts.canRecover(candidate))throw error;
+   if(!drafts.canRecover(candidate)&&(candidate.state.ownerId!==actor||!canViewCycle(candidate.state,actor)))throw error;
    return candidate;
   }
  };
@@ -493,6 +505,11 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
  }
  async function workspace(row,autoUpload=false,personalOnly=false){
   await guard();row=await readActiveDraft(row.pageId);await guard();
+  if(row.identityRecovery&&!drafts.canRecover(row)){
+   const content=ownedHistoryView(row,actor);
+   if(!content)throw Error('This BR snapshot is unavailable to this account.');
+   ui.setActivePage(row.pageId);await view(content);return;
+  }
   if(!canViewCycle(row.state,actor))throw Error('This unpublished Business Requirement is private to its creator.');
   let personal=row.state.ownerId===actor;
   if(personalOnly&&(!personal||row.state.archivedAt)){
@@ -1121,7 +1138,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   const {rows,errors}=await store.list({viewOnly:true,recoveryOverview:true});
   await guard();
   if(errors.length)await notify(errors.length+' BR record(s) need review; valid BRs remain available.',true);
-  const visible=rows.filter(r=>canViewCycle(r.state,actor)&&(!r.identityRecovery||r.mine&&drafts.canRecover(r))).filter(r=>choice.action==='archived'?r.mine&&!!r.state.archivedAt:!r.state.archivedAt&&(choice.action==='mine'?r.mine:choice.action==='transfers'?r.state.transfer&&(r.state.transfer.to===actor||r.state.transfer.from===actor):true));
+  const visible=rows.filter(r=>canViewCycle(r.state,actor)&&(!r.identityRecovery||r.mine&&canViewCycle(r.state,actor))).filter(r=>choice.action==='archived'?r.mine&&!!r.state.archivedAt:!r.state.archivedAt&&(choice.action==='mine'?r.mine:choice.action==='transfers'?r.state.transfer&&(r.state.transfer.to===actor||r.state.transfer.from===actor):true));
   const selected=await pick(visible.map(r=>({label:r.state.title,description:(r.mine?'Mine':'Read-only')+' · '+r.progress+'% · '+r.status,detail:r.state.id+' · '+r.state.ownerId,row:r})),visible.length?'Select Business Requirement':'No matching Business Requirements');
   if(selected)await workspace(selected.row,false,choice.action==='mine'&&!selected.row.state.archivedAt);
  }
@@ -1275,4 +1292,4 @@ function publishedInventory(rows,readErrors,remoteProjectId,jiraKey){
   const unique=roots.filter(root=>roots.filter(r=>r.id===root.id||r.key===root.key||r.marker===root.marker).length===1);
   return {roots:unique,hidden,incomplete:errors.length>0||unique.length!==roots.length,warnings:[...(errors.length?['Some independent BR journal pages could not be read.']:[]),...(quarantined?['Unpublished drafts needing recovery were excluded.']:[]),...(unique.length!==roots.length?['Conflicting independent BR publication identities excluded.']:[])]};
 }
-module.exports={publishedInventory,transferNotices,openWorkspace,createBRWebview,personalLanding,closeDashboardWorkspace,overviewRows,removeOverviewRecord,canViewCycle};
+module.exports={publishedInventory,transferNotices,openWorkspace,createBRWebview,personalLanding,closeDashboardWorkspace,overviewRows,removeOverviewRecord,canViewCycle,ownedHistoryView};

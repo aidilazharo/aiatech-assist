@@ -13374,7 +13374,7 @@ let baOverviewDisplayProject='',baOverviewDisplayCached=false;
 function syncBAIndependentOverviewActions(){
  const active=!!atgvIndependentBRSession||baNewRequestProject===activeId||baIndependentClosingProject===activeId||!!baIndependentDeletePending||brDeletionBusy;
  const root=$('baIndependentOverviewList');
- for(const button of root?.querySelectorAll('button[data-br-overview-open]')||[]){button.disabled=active||button.dataset.recoveryOnly==='true';button.title=button.dataset.recoveryOnly==='true'?'The saved record cannot be opened yet. Refresh to retry.':active?'Close the active BR workspace before opening another document.':button.classList.contains('ba-overview-resume')?'Resume draft':'View BR';}
+ for(const button of root?.querySelectorAll('button[data-br-overview-open]')||[]){button.disabled=active||button.dataset.recoveryOnly==='true';button.title=button.dataset.recoveryOnly==='true'?'The saved record cannot be opened yet. Refresh to retry.':active?'Close the active BR workspace before opening another document.':button.classList.contains('ba-overview-resume')?'Resume draft':button.dataset.historyView==='true'?'View saved BR (read-only)':'View BR';}
  const currentDraft=atgvIndependentBRSession?.projectId===activeId?atgvIndependentBRLastWorkflow?.id:'';
  for(const button of root?.querySelectorAll('button[data-br-overview-delete]')||[]){
   const sameOrUnknown=!!atgvIndependentBRSession&&(!currentDraft||button.dataset.brRecordId===currentDraft);
@@ -13471,8 +13471,8 @@ function renderBAIndependentOverview(m){
   const meter=brElement('progress','ba-overview-row-progress');meter.max=100;meter.value=percent;meter.setAttribute('aria-label',name+' saved progress');
   progress.append(meter,brElement('span','ba-overview-percent',percent+'%'));
   const resumeDraft=item.canResume&&!completed;
-  const button=brElement('button',resumeDraft?'secondary ba-overview-resume':'secondary ba-overview-view');button.type='button';button.dataset.brOverviewOpen='true';button.dataset.recoveryOnly=String(!!item.unverified||!!item.identityRecovery&&!item.canResume);button.dataset.noActionIcon='true';
-  button.append(sourceActionIcon(resumeDraft?'resume':'view'));button.title=resumeDraft?(item.decisionRecovery?'Recover draft':'Resume draft'):'View BR';button.setAttribute('aria-label',button.title+' — '+name);
+  const button=brElement('button',resumeDraft?'secondary ba-overview-resume':'secondary ba-overview-view');button.type='button';button.dataset.brOverviewOpen='true';button.dataset.recoveryOnly=String(!!item.unverified);button.dataset.historyView=String(!!item.identityRecovery&&!item.canResume);button.dataset.noActionIcon='true';
+  button.append(sourceActionIcon(resumeDraft?'resume':'view'));button.title=resumeDraft?(item.decisionRecovery?'Recover draft':'Resume draft'):item.identityRecovery?'View saved BR (read-only)':'View BR';button.setAttribute('aria-label',button.title+' — '+name);
   button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();if(button.disabled||view!=='baOverview'||activeId!==m.projectId)return;send('baIndependentOpenRecord',{projectId:m.projectId,roleId:'business-analyst',pageId:item.pageId});});
   const remove=brElement('button','secondary ba-overview-delete');remove.type='button';remove.dataset.brOverviewDelete='true';remove.dataset.brRecordId=item.id;remove.dataset.canDelete=String(item.mine===true&&item.canDelete===true&&(!m.cached||item.localOnly===true));remove.dataset.noActionIcon='true';
   remove.title=item.localOnly?'Remove from My BRs on this device':item.canDelete?(item.identityRecovery?'Delete affected BR (retain Jira and source)':'Delete'):item.deleteBlocked||'This BR cannot be deleted.';remove.setAttribute('aria-label',remove.title+' — '+name);remove.append(sourceActionIcon('delete'));
