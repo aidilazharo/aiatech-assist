@@ -274,16 +274,34 @@ function requirementNumber(s,id){
  if(typeof id!=='string'||!id.startsWith(prefix)||!/^\d{3,}$/.test(id.slice(prefix.length)))return NaN;
  const n=Number(id.slice(prefix.length));return n>0&&String(n).padStart(3,'0')===id.slice(prefix.length)?n:NaN;
 }
-function requirementHash(row){const {id,...content}=row;return digest(JSON.stringify(content));}
-function matchesRequirementHash(row,expected){
- if(!expected)return false;
- if(requirementHash(row)===expected)return true;
- // Older history hashes used the proposal's field order. Only accept a
- // reordered object when every value and array order is exactly unchanged.
- // Never normalize away edits, extra fields, or replace a stored hash.
+// Object property order is not part of a requirement's identity. Preserve
+// array order and every value, including optional fields, in the hash.
+function canonicalRequirement(value){
+ if(Array.isArray(value))return value.map(canonicalRequirement);
+ if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonicalRequirement(value[key])]));
+ return value;
+}
+function legacyRequirementHash(row){const {id,...content}=row;return digest(JSON.stringify(content));}
+function requirementHash(row){
  const {id,...content}=row;
- const [ordered]=validateProposal([content]);
- return isDeepStrictEqual(content,ordered)&&requirementHash(ordered)===expected;
+ return digest(JSON.stringify(canonicalRequirement(content)));
+}
+function requirementHashes(row){
+ const hashes=new Set([requirementHash(row),legacyRequirementHash(row)]);
+ // Existing ledgers may use either historical proposal field order. Verify
+ // exact content before trying those layouts. Never rewrite the saved ledger.
+ const {id,...content}=row;
+ let ordered;
+ try{[ordered]=validateProposal([content]);}catch{return hashes;}
+ if(!isDeepStrictEqual(content,ordered))return hashes;
+ const {title,objective,scope,acceptanceCriteria,features,jiraPlacement}=ordered;
+ const priorOrder={title,objective,scope,acceptanceCriteria,features,...(Object.hasOwn(ordered,'jiraPlacement')?{jiraPlacement}:{})};
+ hashes.add(legacyRequirementHash(ordered));
+ hashes.add(legacyRequirementHash(priorOrder));
+ return hashes;
+}
+function matchesRequirementHash(row,expected){
+ return !!expected&&(requirementHash(row)===expected||legacyRequirementHash(row)===expected||requirementHashes(row).has(expected));
 }
 function identityLedger(s){
  return s.requirementIdentities||(s.requirementIdentities=s.requirements.map(r=>({id:r.id,hash:requirementHash(r)})));
@@ -293,7 +311,8 @@ function assignRequirements(s,proposal){
  let max=Math.max(0,...ledger.map(r=>requirementNumber(s,r.id)));
  return rows.map(row=>{
   const hash=requirementHash(row);if(hashes.has(hash))throw Error('Duplicate identical requirements; merge or distinguish them before generation.');hashes.add(hash);
-  const prior=ledger.filter(r=>r.hash===hash&&!used.has(r.id));
+  const compatibleHashes=requirementHashes(row);
+  const prior=ledger.filter(r=>!used.has(r.id)&&compatibleHashes.has(r.hash));
   let id;
   if(prior.length===1)id=prior[0].id;
   else{

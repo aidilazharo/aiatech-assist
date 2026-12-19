@@ -608,3 +608,38 @@ test('new Jira plan hashes ignore JSON key order and historical approved hashes 
  assert.notEqual(legacy,plan.binding);
  assert.equal(preview.prepare({...state,jiraPlan:{...state.jiraPlan,binding:legacy}}).binding,legacy);
 });
+
+test('legacy requirement hashes survive reordered nested fields and Jira placement',async()=>{
+ const {store,pages}=fixture(),a=store('a');
+ let x=await a.create();x=await a.attach(x.pageId,x.revision,'source.pdf',bytes);
+ x=await a.save(x.pageId,x.revision,'discovery',{answers});
+ x=await a.save(x.pageId,x.revision,'review',{text:'Reviewed source.'});
+ x=await a.save(x.pageId,x.revision,'complete-ai-review');
+ x=await a.save(x.pageId,x.revision,'generate',{requirements:[{...requirement,jiraPlacement:'Existing Epic',features:[{title:'Profile',description:'Manage profile',stories:[]}]}]});
+ const legacy=structuredClone(x.state);
+ const {id,title,objective,scope,acceptanceCriteria,features,jiraPlacement}=legacy.requirements[0];
+ const oldOrder={title,objective,scope,acceptanceCriteria,features,jiraPlacement};
+ const oldHash=crypto.createHash('sha256').update(JSON.stringify(oldOrder)).digest('hex');
+ legacy.requirementIdentities[0].hash=oldHash;
+ legacy.requirements[0]={id,...Object.fromEntries(Object.entries(oldOrder).reverse())};
+ legacy.requirements[0].features=features.map(feature=>Object.fromEntries(Object.entries(feature).reverse()));
+ const page=pages.get(x.pageId);
+ page.body.storage.value=require('../src/ba-independent-cycle-store').body(legacy);
+ const read=await a.read(x.pageId);
+ assert.equal(read.state.requirementIdentities[0].hash,oldHash);
+ assert.equal(read.state.requirements[0].jiraPlacement,'Existing Epic');
+ const altered=structuredClone(legacy);altered.requirements[0].scope='Different scope';
+ page.body.storage.value=require('../src/ba-independent-cycle-store').body(altered);
+ await assert.rejects(a.read(x.pageId),{code:'ATGV_REQUIREMENT_IDENTITY_MISMATCH'});
+});
+test('new requirement identities use a stable recursive JSON order',async()=>{
+ const {store}=fixture(),a=store('a');
+ let x=await a.create();x=await a.attach(x.pageId,x.revision,'source.pdf',bytes);
+ x=await a.save(x.pageId,x.revision,'discovery',{answers});
+ x=await a.save(x.pageId,x.revision,'review',{text:'Reviewed source.'});
+ x=await a.save(x.pageId,x.revision,'complete-ai-review');
+ x=await a.save(x.pageId,x.revision,'generate',{requirements:[requirement]});
+ const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+ const {id,...content}=x.state.requirements[0];
+ assert.equal(x.state.requirementIdentities[0].hash,crypto.createHash('sha256').update(JSON.stringify(canonical(content))).digest('hex'));
+});
