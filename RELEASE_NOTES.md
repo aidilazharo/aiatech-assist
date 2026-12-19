@@ -5,11 +5,20 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2315**. Release groups: **987**.
+Tracked source commits: **2317**. Release groups: **988**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.79-package-build.20261279
+
+Status: **draft** · 2 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/3d7f9bc574e06be77492bdc8a2d4b934df29d000)
+
+### Fixes
+
+- fix: allow owners to view BR snapshots with mismatched history
+- fix: make BR requirement identity hashes independent of JSON field order
 
 ## v0.1.79-package-build.20261278
 

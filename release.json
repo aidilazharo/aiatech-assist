@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2315,
+  "total_commit_count": 2317,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -41528,6 +41528,46 @@
           "feat: add saved BR resume icon to workspace header"
         ]
       }
+    },
+    {
+      "source_sha": "3d7f9bc574e06be77492bdc8a2d4b934df29d000",
+      "tags": [
+        "v0.1.79-package-build.20261279"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.20261279",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-1d89bf677b196bbeb502"
+        }
+      ],
+      "commit_count": 2,
+      "commits": [
+        {
+          "sha": "f3cb1ddd6d0d0d68b52768d045d9ef90b8eabfaa",
+          "date": "2026-12-20T04:04:41+08:00",
+          "subject": "fix: allow owners to view BR snapshots with mismatched history"
+        },
+        {
+          "sha": "3d7f9bc574e06be77492bdc8a2d4b934df29d000",
+          "date": "2026-12-20T04:09:54+08:00",
+          "subject": "fix: make BR requirement identity hashes independent of JSON field order"
+        }
+      ],
+      "changes": [
+        "fix: allow owners to view BR snapshots with mismatched history",
+        "fix: make BR requirement identity hashes independent of JSON field order"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "fix: allow owners to view BR snapshots with mismatched history",
+          "fix: make BR requirement identity hashes independent of JSON field order"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -41580,6 +41620,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.79-package-build.20261279",
+      "target": "3d7f9bc574e06be77492bdc8a2d4b934df29d000"
     },
     {
       "tag": "v0.1.79-package-build.29",
