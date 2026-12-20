@@ -21,7 +21,7 @@
    if(!keyPattern.test(key)||!key.startsWith(keyPrefix+'-')||seen.has(key))continue;
    seen.add(key);
    issues.push({key,type:String(raw.type||''),summary:String(raw.summary||'').slice(0,250),status:String(raw.status||'').slice(0,80),
-    reporter:String(raw.reporter||''),reporterId:String(raw.reporterId||''),
+    reporter:String(raw.reporter||''),reporterId:String(raw.reporterId||''),...(raw.verifiedOwnedPublication===true?{verifiedOwnedPublication:true}:{}),
     parentKey:String(raw.parentKey||'').toUpperCase(),sourceStoryKey:String(raw.sourceStoryKey||'').toUpperCase()});
   }
   const children=new Map();
@@ -40,7 +40,7 @@
   }
   return issues.filter(issue=>issue.type.trim().toLowerCase()==='epic'&&!linked.has(issue.key)).map(issue=>({
    key:issue.key,summary:issue.summary,status:issue.status,brId:brFromSummary(issue.summary),
-   reporter:issue.reporter,reporterId:issue.reporterId,linkedIssueCount:descendants(issue.key)
+   reporter:issue.reporter,reporterId:issue.reporterId,...(issue.verifiedOwnedPublication?{verifiedOwnedPublication:true}:{}),linkedIssueCount:descendants(issue.key)
   })).sort((a,b)=>a.key.localeCompare(b.key,undefined,{numeric:true}));
  }
  // Merge the local BR register with Jira's actual project inventory for display.
@@ -78,7 +78,7 @@
   // Jira-only Epics retain their own identity and cannot inherit local answers.
   const unlinked=unlinkedEpics(issues,known,projectKey);
   for(const epic of unlinked){
-   const ref={kind:'jira',id:epic.brId,scopeId:'jira:'+epic.key,label:epic.brId||'Jira-only Epic',title:epic.summary,
+   const ref={kind:'jira',id:epic.brId,scopeId:'jira:'+epic.key,label:epic.brId||(epic.verifiedOwnedPublication?epic.key:'Jira-only Epic'),title:epic.summary,...(epic.verifiedOwnedPublication?{verifiedOwnedPublication:true}:{}),
     hasAnswers:false,linkedIssueCount:epic.linkedIssueCount,rootKey:epic.key,keys:[epic.key]};
    refs.push(ref);addRoot(epic.key,ref);
   }

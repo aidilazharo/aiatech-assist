@@ -13722,10 +13722,40 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           let hiddenKeys;
           try{hiddenKeys=new Set((await sharedBRVisibility(config,token,independentSourceDocuments)).filter(item=>msg.roleId!=='business-analyst'||item.ownerId!==viewer.accountId).map(item=>item.key));}
           catch(visibilityError){
+            // The BA's own confirmed local Jira publications do not depend on
+            // shared Confluence visibility. Check them directly, even if Jira
+            // search has not indexed the newly published issues yet.
+            let own=null;
+            const assertBinding=async()=>{
+              if(!currentRequest())throw Error('Jira inventory request changed.');
+              const live=effectiveConfig(activeProject),liveToken=await getAtlassianToken(activeProject);
+              if(!currentRequest()||validProjectKey(live.get('jira.projectKey'))!==key||projectReadCache.binding(live,key,liveToken)!==binding)throw Error('Jira inventory connection changed.');
+            };
+            if(msg.roleId==='business-analyst'&&(await getRoleSettings(registry,projectId)).enabled.includes('business-analyst')){
+              try{own=await jiraProjectInventory.readOwnedPublished({root:require('node:path').dirname(registry.fileFor(projectId)),config,token,projectKey:key,accountId:viewer.accountId,shouldContinue:currentRequest,assertBinding});}
+              catch(error){report('Owned Jira publication inventory unavailable: '+String(error.message||error).slice(0,250));}
+            }
+            await assertBinding();
+            if(!currentRequest())break;
+            if(own&&(own.items.length||own.unavailable)){
+              // Do not poison full-project caches, completion-order checks or PM
+              // forecasts with an owner-only view. No role repair or Jira writes.
+              pmLatestSnapshot=null;
+              const missing=own.notFound+own.unavailable;
+              const limitedScope='Showing only your verified published BR items; shared BR visibility is unavailable.'+(missing?' '+missing+' saved item(s) could not be verified.':'');
+              await dashboard?.webview.postMessage({type:'jiraInventoryCompleted',projectId,requestId,count:own.items.length,truncated:false,items:own.items,sourceDocuments:own.sourceDocuments,completionOrderProblems:{},limitedScope});
+              break;
+            }
             // A verified empty live list can safely replace the old projection
             // without exposing any row or relaxing the shared BR visibility gate.
             const verifiedEmpty=await jiraProjectInventory.confirmEmptyProject({config,token,projectKey:key,accountId:viewer.accountId,shouldContinue:currentRequest}).catch(()=>false);
-            if(!verifiedEmpty)throw visibilityError;
+            await assertBinding();
+            if(!verifiedEmpty){
+              if(!own)throw visibilityError;
+              pmLatestSnapshot=null;
+              await dashboard?.webview.postMessage({type:'jiraInventoryCompleted',projectId,requestId,count:0,truncated:false,items:[],sourceDocuments:{},completionOrderProblems:{},limitedScope:'No current issues verified for your published BRs; shared BR visibility is unavailable.'});
+              break;
+            }
             if(!currentRequest())break;
             const value={items:[],accountId:String(viewer.accountId),sourceDocuments:{},completionOrderProblems:{},visibilityVerified:true};
             try{

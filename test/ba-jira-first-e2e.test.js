@@ -214,6 +214,27 @@ test('Approved and Publish reconciles a lost Jira create after restart and recor
  assert.equal(issues.get('TC-42').fields.parent.key,'TC-41');
  assert.equal(issues.get('TC-44').fields.parent.key,'TC-43');
  assert.ok(issues.get('TC-44').fields.labels.includes('atgv-role-business-analyst'));
+ // A fresh local publication must be visible even when the project JQL
+ // index is empty and the separate Confluence receipt cannot be read.
+ const inventory=require('../src/jira-project-inventory');
+ const read=()=>inventory.readOwnedPublished({root,config,token:'fixture',projectKey:project.key,accountId:actor});
+ indexReady=false;
+ const own=await read();
+ assert.deepEqual(own.items.map(i=>i.key),[...issues.keys()]);
+ assert.equal(own.sourceDocuments['TC-41'].name,'private.md');
+ assert.ok(own.items.every(i=>i.verifiedOwnedPublication));
+ assert.equal(confluenceCalls,1);assert.equal(posts,plan.items.length);
+ const combination=require('../media/ba-jira-epics').combine(own.items.map((item,i)=>({...item,type:['Epic','Feature','Story','Sub-task'][i]})),[],project.key);
+ assert.equal(combination.refs[0].label,'TC-41');assert.equal(combination.refs[0].verifiedOwnedPublication,true);
+ assert.ok(combination.rows.every(item=>item._brRefs.some(ref=>ref.rootKey==='TC-41')));
+ // Neither transferred/mismatched reporter nor unrelated issues qualify.
+ issues.get('TC-44').fields.reporter.accountId='different-account';
+ const restricted=await read();
+ assert.equal(restricted.items.length,plan.items.length-1);assert.equal(restricted.unavailable,1);
+ issues.get('TC-44').fields.reporter.accountId=actor;
+ await assert.rejects(inventory.readOwnedPublished({root,config,token:'fixture',projectKey:project.key,accountId:'different-account'}),/account changed/);
+ indexReady=true;
+
  confReady=true;
  await run('Retry Confluence record');
  await run('Retry Confluence record');

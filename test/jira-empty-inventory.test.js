@@ -35,23 +35,31 @@ test('real BA search handler replaces a stale projection only for confirmed empt
  assert.ok(start>=0);
  const end=source.indexOf("case 'openAtgvAi':",start);
  const actual=source.slice(start,end);
- const run=async confirmed=>{
+ const run=async (confirmed,owned=null,roleId='business-analyst')=>{
   const cached={value:{items:[{key:'TC-1234'},{key:'TC-1233'}],visibilityVerified:true},age:10};
   const events=[],writes=[],raw=[],network=[];
-  const context={msg:{command:'searchProjectJiraInventory',projectId:'fixture-project',requestId:1,roleId:'business-analyst'},
+  const context={msg:{command:'searchProjectJiraInventory',projectId:'fixture-project',requestId:1,roleId},
    activeProject:{id:'fixture-project'},openingFlow:{phase:'open'},activationEpoch:1,jiraInventoryCurrentRequest:0,
-   openingOffline:false,registry:{},Date,
+   openingOffline:false,registry:{fileFor:()=>'/fixture/project.json'},Date,require,getRoleSettings:async()=>({enabled:['business-analyst']}),
    requireOpened(){},requireOnline(){},effectiveConfig:()=>config,getAtlassianToken:async()=>auth.token,
    validProjectKey:k=>k,baseAtlassian:()=>site,report(){},pmLatestSnapshot:{items:cached.value.items},
    dashboard:{webview:{postMessage:async m=>events.push(m)}},
    projectReadCache:{binding:()=> 'bound',read:()=>cached,save:(_r,_p,row)=>writes.push(row)},
    requestJson:async()=>({accountId:'signed-in'}),
    sharedBRVisibility:async()=>{throw Error('Shared BR visibility inventory incomplete; refresh before processing.');},
-   jiraProjectInventory:{confirmEmptyProject:async opts=>{network.push(opts);return confirmed;},
+   jiraProjectInventory:{confirmEmptyProject:async opts=>{network.push(opts);return confirmed;},readOwnedPublished:async opts=>{await opts.assertBinding();return owned;},
     scanProject:()=>assert.fail('no rows should be fetched for display without visibility')},
    jiraLocalStore:{clearEmptyProjectIssues:(_r,_p,scope)=>raw.push(scope)}};
   await vm.runInNewContext("(async()=>{switch(msg.command){"+actual+"}})()",context);
   assert.equal(events[0].type,'jiraInventoryCached');
+  if(owned&&roleId==='business-analyst'){
+   assert.equal(network.length,0);
+   assert.equal(events.at(-1).type,'jiraInventoryCompleted');
+   assert.match(events.at(-1).limitedScope,/only your verified published BR/);
+   assert.equal(events.at(-1).items[0].key,'TC-77');
+   assert.equal(writes.length,0);assert.equal(raw.length,0);assert.equal(context.pmLatestSnapshot,null);
+   return;
+  }
   assert.equal(network[0].accountId,'signed-in');
   if(confirmed){
    assert.deepEqual(JSON.parse(JSON.stringify(events.at(-1).items)),[]);
@@ -66,4 +74,8 @@ test('real BA search handler replaces a stale projection only for confirmed empt
   }
  };
  await run(true);await run(false);
+ const own={items:[{key:'TC-77',verifiedOwnedPublication:true}],sourceDocuments:{},notFound:0,unavailable:0};
+ await run(true,own); // even an apparently empty index cannot override directly verified results
+ await run(false,own,'project-manager'); // never expose the BA-only exception to other roles
+
 });
