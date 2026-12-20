@@ -92,7 +92,21 @@
       "dependsOn": [],
       "sources": [
         "Owner-provided New Requirement Functional Specification, FR-01–FR-09, AC01–AC11 (2026-12-16)"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BA-NEW-REQUIREMENT",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "BUILD-001",
@@ -120,7 +134,21 @@
         "https://github.com/aidilazharo/aiatech-assist/issues/165",
         "https://github.com/aidilazharo/aiatech-assist/commit/868d2f80e1b5bdfded7ff6eaae572a20480e093c",
         "https://github.com/aidilazharo/aiatech-assist/commit/3a79a9988232c10e033f404717ead5898ecee446"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BUILD-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "HEADLESS-001",
@@ -155,6 +183,20 @@
           "scripts/server-headless.sh launches isolated actual VS Code host, verifies activation, commands and SQLite."
         ],
         "note": "Existing activation smoke only. Per-task assertions, closure evidence and acceptance runner are missing; do not recreate smoke harness."
+      },
+      "execution": {
+        "schema": 1,
+        "taskId": "HEADLESS-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
       }
     },
     {
@@ -176,7 +218,21 @@
         "Persist detailed fields, comments, history and attachment metadata with incremental paging; keep attachment binaries outside SQLite unless explicitly required."
       ],
       "dependsOn": [],
-      "sources": []
+      "sources": [],
+      "execution": {
+        "schema": 1,
+        "taskId": "SQLITE-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "SQLITE-002",
@@ -196,7 +252,21 @@
         "Migrate JSON snapshots and outbox transactionally; preserve queued ownership requests and remote revision conflict checks."
       ],
       "dependsOn": [],
-      "sources": []
+      "sources": [],
+      "execution": {
+        "schema": 1,
+        "taskId": "SQLITE-002",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "BR-007",
@@ -224,7 +294,21 @@
         "src/ba-independent-cycle-workspace.js",
         "src/ba-independent-cycle-store.js",
         "src/ba-shared-number-ledger.js"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BR-007",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "BR-008",
@@ -252,7 +336,21 @@
         "src/ba-independent-cycle-workspace.js",
         "src/ba-independent-cycle-store.js",
         "src/ba-shared-number-ledger.js"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BR-008",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "BR-001",
@@ -279,7 +377,21 @@
         "src/ba-independent-cycle-workspace.js",
         "src/ba-independent-cycle-store.js",
         "src/ba-shared-number-ledger.js"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BR-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-01",
@@ -302,7 +414,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#01"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-01",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-04",
@@ -327,7 +453,21 @@
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#04",
         "src/lib/runtime/extension-runtime.js"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-04",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-10",
@@ -350,7 +490,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#10"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-10",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-03",
@@ -377,7 +531,21 @@
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#03",
         "src/developer-model-recovery.js",
         "test/developer-model-recovery.test.js"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-03",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "AI-001",
@@ -403,7 +571,21 @@
       ],
       "sources": [
         "https://github.com/aidilazharo/aiatech-assist/blob/23e1e1c834c402a951abd408cb04f6e63c1e1e67/.memory/implementation-backlog.json"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "AI-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "BA-QUEUE-001",
@@ -429,7 +611,21 @@
       ],
       "sources": [
         "https://github.com/aidilazharo/aiatech-assist/blob/23e1e1c834c402a951abd408cb04f6e63c1e1e67/.memory/implementation-backlog.json"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BA-QUEUE-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-06",
@@ -452,7 +648,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#06"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-06",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "BR-004",
@@ -481,7 +691,21 @@
         "src/ba-independent-cycle-workspace.js",
         "src/ba-independent-cycle-store.js",
         "src/ba-shared-number-ledger.js"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BR-004",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "JIRA-003",
@@ -508,7 +732,21 @@
       ],
       "sources": [
         "https://github.com/aidilazharo/aiatech-assist/blob/23e1e1c834c402a951abd408cb04f6e63c1e1e67/.memory/implementation-backlog.json"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "JIRA-003",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "SYNC-002",
@@ -534,7 +772,21 @@
       ],
       "sources": [
         "https://github.com/aidilazharo/aiatech-assist/blob/23e1e1c834c402a951abd408cb04f6e63c1e1e67/.memory/implementation-backlog.json"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "SYNC-002",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "SQLITE-003",
@@ -555,7 +807,21 @@
         "Expose cached shared UI/UX handoffs and project activity locally before attempting background refresh."
       ],
       "dependsOn": [],
-      "sources": []
+      "sources": [],
+      "execution": {
+        "schema": 1,
+        "taskId": "SQLITE-003",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-07",
@@ -578,7 +844,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#07"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-07",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-08",
@@ -601,7 +881,21 @@
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#08",
         "docs/OUTSTANDING_15_ITEM_AUDIT.md#17-18"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-08",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-09",
@@ -632,6 +926,20 @@
           "src/architect-stack-approval.js: requireDualVerification; src/lib/runtime/extension-runtime.js: both approval handlers call requireArchitectPairLive."
         ],
         "note": "Dual live gate exists, but standard versus custom test/approval semantics and exact saved revision checks need parity audit."
+      },
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-09",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
       }
     },
     {
@@ -659,7 +967,21 @@
         "src/developer-model-recovery.js",
         "src/project-artifacts.js",
         "src/developer-diagnostic-report.js"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-02",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "JIRA-001",
@@ -685,7 +1007,21 @@
       "sources": [
         "docs/V0.1.17_30_ITEM_STATUS.md#14-16",
         "docs/OUTSTANDING_15_ITEM_AUDIT.md#25"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "JIRA-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UXDEV-001",
@@ -711,7 +1047,21 @@
       "sources": [
         "src/developer-visual-regression.js",
         "src/stack-dependency-helper.js"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UXDEV-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UXDEV-002",
@@ -740,7 +1090,21 @@
         "test/ux-shared-crud-component.test.js",
         "test/developer-approved-ui.test.js",
         "https://github.com/aidilazharo/aiatech-assist/commit/8b2f8cdb5772682d3b60a6a96d0d020a59ab3ac4"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UXDEV-002",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UXDEV-003",
@@ -768,7 +1132,21 @@
         "src/project-ux-prototype.js",
         "src/ux-prototype-export.js",
         "src/developer-approved-ui.js"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UXDEV-003",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UXDEV-004",
@@ -795,7 +1173,21 @@
         "src/developer-approved-ui.js",
         "src/ux-frontend-code.js",
         "src/developer-final-ui.js"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UXDEV-004",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UXDEV-005",
@@ -822,7 +1214,21 @@
         "src/git-handoff-coordinator.js",
         "src/developer-approved-ui.js",
         "src/developer-revision-baseline.js"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UXDEV-005",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UXDEV-006",
@@ -850,7 +1256,21 @@
         "src/ux-approved-snapshot.js",
         "src/visual-evidence-store.js",
         "src/ux-design-pipeline.js"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UXDEV-006",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UXDEV-007",
@@ -879,7 +1299,21 @@
       "sources": [
         "src/developer-visual-regression.js",
         "src/visual-evidence-store.js"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UXDEV-007",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-05",
@@ -901,7 +1335,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#05"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-05",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "SQLITE-006",
@@ -921,7 +1369,21 @@
         "Run local relevant regression and VSIX checks, including headless VS Code offline/reconnect and account switch; validate stale cache controls and incomplete responses. Use local platform fixtures where other operating systems are unavailable."
       ],
       "dependsOn": [],
-      "sources": []
+      "sources": [],
+      "execution": {
+        "schema": 1,
+        "taskId": "SQLITE-006",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "SQLITE-005",
@@ -942,7 +1404,21 @@
         "Expose a single provider-specific synchronization health view and preserve canonical source files while migrating structured registers."
       ],
       "dependsOn": [],
-      "sources": []
+      "sources": [],
+      "execution": {
+        "schema": 1,
+        "taskId": "SQLITE-005",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ARCH-001",
@@ -967,7 +1443,21 @@
       ],
       "sources": [
         "docs/INTEGRATION_AUDIT_0.1.59.md#5"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "ARCH-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-24",
@@ -990,7 +1480,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#24"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-24",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-26",
@@ -1022,6 +1526,20 @@
           "src/architect-custom-workflow.js: dependency reuse, runtime scan, mock fallback; src/stack-dependency-helper.js: existing module checks and SQLite cache; src/project-development-sandbox.js: preserve existing dependencies."
         ],
         "note": "Keep outstanding actual full-stack/runtime verification and remaining parallel startup work; avoid rebuilding dependency reuse."
+      },
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-26",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
       }
     },
     {
@@ -1049,7 +1567,21 @@
       ],
       "sources": [
         "https://github.com/aidilazharo/aiatech-assist/blob/23e1e1c834c402a951abd408cb04f6e63c1e1e67/.memory/implementation-backlog.json"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "OUTPUT-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "BR-009",
@@ -1079,7 +1611,21 @@
         "src/ba-independent-cycle-workspace.js",
         "src/ba-independent-cycle-store.js",
         "src/ba-shared-number-ledger.js"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BR-009",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "BA-READINESS-001",
@@ -1113,7 +1659,21 @@
         "src/ba-independent-cycle-workspace.js",
         "src/ba-independent-publisher.js",
         "src/live-published-br.js"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BA-READINESS-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-AUDIT",
@@ -1138,7 +1698,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 1,
-      "targetDate": "2026-12-17"
+      "targetDate": "2026-12-17",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-AUDIT",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-CONTRACTS",
@@ -1165,7 +1739,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 2,
-      "targetDate": "2026-12-19"
+      "targetDate": "2026-12-19",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-CONTRACTS",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-SERVER",
@@ -1192,7 +1780,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 3,
-      "targetDate": "2026-12-22"
+      "targetDate": "2026-12-22",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-SERVER",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-QUEUE",
@@ -1219,7 +1821,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 4,
-      "targetDate": "2026-12-24"
+      "targetDate": "2026-12-24",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-QUEUE",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-HARNESS",
@@ -1246,7 +1862,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 5,
-      "targetDate": "2026-12-27"
+      "targetDate": "2026-12-27",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-HARNESS",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-MODEL-SERVE",
@@ -1273,7 +1903,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 6,
-      "targetDate": "2026-12-29"
+      "targetDate": "2026-12-29",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-MODEL-SERVE",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-MODEL-DATA",
@@ -1300,7 +1944,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 7,
-      "targetDate": "2026-12-31"
+      "targetDate": "2026-12-31",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-MODEL-DATA",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-MODEL-TRAIN",
@@ -1327,7 +1985,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 8,
-      "targetDate": "2027-01-03"
+      "targetDate": "2027-01-03",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-MODEL-TRAIN",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-MODEL-EVAL",
@@ -1354,7 +2026,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 9,
-      "targetDate": "2027-01-05"
+      "targetDate": "2027-01-05",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-MODEL-EVAL",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-SKILLS",
@@ -1381,7 +2067,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 10,
-      "targetDate": "2027-01-08"
+      "targetDate": "2027-01-08",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-SKILLS",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-EXEC",
@@ -1408,7 +2108,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 11,
-      "targetDate": "2027-01-11"
+      "targetDate": "2027-01-11",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-EXEC",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-CLIENT",
@@ -1435,7 +2149,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 12,
-      "targetDate": "2027-01-13"
+      "targetDate": "2027-01-13",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-CLIENT",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-RESILIENCE",
@@ -1462,7 +2190,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 13,
-      "targetDate": "2027-01-15"
+      "targetDate": "2027-01-15",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-RESILIENCE",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-SYNC",
@@ -1489,7 +2231,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 14,
-      "targetDate": "2027-01-18"
+      "targetDate": "2027-01-18",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-SYNC",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-TRIAGE",
@@ -1516,7 +2272,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 15,
-      "targetDate": "2027-01-20"
+      "targetDate": "2027-01-20",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-TRIAGE",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-GATES",
@@ -1543,7 +2313,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 17,
-      "targetDate": "2027-01-24"
+      "targetDate": "2027-01-24",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-GATES",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-DEV",
@@ -1570,7 +2354,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 21,
-      "targetDate": "2027-02-02"
+      "targetDate": "2027-02-02",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-DEV",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-ACCEPT",
@@ -1597,7 +2395,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 26,
-      "targetDate": "2027-02-12"
+      "targetDate": "2027-02-12",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-ACCEPT",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "SQLITE-004",
@@ -1617,7 +2429,21 @@
         "Cache repo/branch/PR/issue/release/build catalog views with credential scoping and verified revisions; keep git source and large artifacts outside SQLite."
       ],
       "dependsOn": [],
-      "sources": []
+      "sources": [],
+      "execution": {
+        "schema": 1,
+        "taskId": "SQLITE-004",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "BR-006",
@@ -1644,7 +2470,21 @@
         "src/ba-independent-cycle-workspace.js",
         "src/ba-independent-cycle-store.js",
         "src/ba-shared-number-ledger.js"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BR-006",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "JIRA-002",
@@ -1668,7 +2508,21 @@
       ],
       "sources": [
         "docs/OUTSTANDING_15_ITEM_AUDIT.md#A3"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "JIRA-002",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "SEC-001",
@@ -1692,7 +2546,21 @@
       ],
       "sources": [
         "docs/INTEGRATION_AUDIT_0.1.59.md#5"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "SEC-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "SYNC-001",
@@ -1716,7 +2584,21 @@
       ],
       "sources": [
         "docs/OUTSTANDING_15_ITEM_AUDIT.md#A1"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "SYNC-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-15",
@@ -1739,7 +2621,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#15"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-15",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UXDEV-008",
@@ -1768,7 +2664,21 @@
         "src/lib/runtime/extension-runtime.js",
         "test/visual-evidence-store.test.js",
         "https://github.com/aidilazharo/aiatech-assist/commit/4412a51d19c3b69cf9a7fcbc3a1aeafb2ee41901"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UXDEV-008",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UXDEV-009",
@@ -1797,7 +2707,21 @@
         "src/ux-design-pipeline.js",
         "src/ux-revision-comparison.js",
         "src/developer-approved-ui.js"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UXDEV-009",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UXDEV-010",
@@ -1825,7 +2749,21 @@
         "src/ux-frontend-code.js",
         "src/ux-screen-contract.js",
         "src/project-ux-prototype.js"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UXDEV-010",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UXDEV-011",
@@ -1852,7 +2790,21 @@
         "src/visual-evidence-store.js",
         "src/developer-diagnostic-report.js",
         "test/visual-evidence-store.test.js"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UXDEV-011",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "GIT-CUMULATIVE-001",
@@ -1880,7 +2832,21 @@
       "dependsOn": [],
       "sources": [
         "2026-12-01 user request: cumulative A, A+B, A+B+C, A+B+C+D integration"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "GIT-CUMULATIVE-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "BR-ORDER-001",
@@ -1907,7 +2873,21 @@
       "sources": [
         "2026-12-01 user request: BR-001-A1 labels and first-created BR completed before later BRs",
         "2026-12-01 user approved dependency-based parallel BR execution instead of strict chronological locks"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BR-ORDER-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "SKILLS-001",
@@ -1930,7 +2910,21 @@
       "dependsOn": [],
       "sources": [
         "https://github.com/aidilazharo/aiatech-assist/blob/23e1e1c834c402a951abd408cb04f6e63c1e1e67/.memory/implementation-backlog.json"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "SKILLS-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-11",
@@ -1952,7 +2946,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#11"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-11",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-12",
@@ -1974,7 +2982,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#12"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-12",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-13",
@@ -1998,7 +3020,21 @@
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#13",
         "docs/OUTSTANDING_15_ITEM_AUDIT.md#2-5"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-13",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-14",
@@ -2021,7 +3057,21 @@
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#14",
         "docs/OUTSTANDING_15_ITEM_AUDIT.md#8-10"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-14",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-16",
@@ -2044,7 +3094,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#16"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-16",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-17",
@@ -2066,7 +3130,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#17"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-17",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-18",
@@ -2090,7 +3168,21 @@
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#18",
         "docs/OUTSTANDING_15_ITEM_AUDIT.md#23"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-18",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-19",
@@ -2112,7 +3204,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#19"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-19",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-20",
@@ -2134,7 +3240,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#20"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-20",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "REL-001",
@@ -2160,7 +3280,21 @@
       ],
       "sources": [
         "https://github.com/aidilazharo/aiatech-assist/blob/23e1e1c834c402a951abd408cb04f6e63c1e1e67/.memory/implementation-backlog.json"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "REL-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "PM-001",
@@ -2187,7 +3321,21 @@
       ],
       "sources": [
         "https://github.com/aidilazharo/aiatech-assist/blob/23e1e1c834c402a951abd408cb04f6e63c1e1e67/.memory/implementation-backlog.json"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "PM-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "DIAG-001",
@@ -2213,7 +3361,21 @@
       ],
       "sources": [
         "https://github.com/aidilazharo/aiatech-assist/blob/23e1e1c834c402a951abd408cb04f6e63c1e1e67/.memory/implementation-backlog.json"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "DIAG-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "PROTOTYPE-001",
@@ -2244,7 +3406,21 @@
         "Owner specification: ATGV – Offline Prototype Build with Mock API, 2026-12-11",
         "src/offline-prototype-source.js",
         "test/offline-prototype-source.test.js"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "PROTOTYPE-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-TRM",
@@ -2271,7 +3447,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 16,
-      "targetDate": "2027-01-22"
+      "targetDate": "2027-01-22",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-TRM",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-BA",
@@ -2298,7 +3488,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 18,
-      "targetDate": "2027-01-26"
+      "targetDate": "2027-01-26",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-BA",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-UX",
@@ -2325,7 +3529,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 19,
-      "targetDate": "2027-01-28"
+      "targetDate": "2027-01-28",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-UX",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-TECHLEAD",
@@ -2352,7 +3570,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 20,
-      "targetDate": "2027-01-30"
+      "targetDate": "2027-01-30",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-TECHLEAD",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-RTM",
@@ -2379,7 +3611,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 22,
-      "targetDate": "2027-02-04"
+      "targetDate": "2027-02-04",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-RTM",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-QA",
@@ -2406,7 +3652,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 23,
-      "targetDate": "2027-02-06"
+      "targetDate": "2027-02-06",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-QA",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-UAT",
@@ -2433,7 +3693,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 24,
-      "targetDate": "2027-02-08"
+      "targetDate": "2027-02-08",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-UAT",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-PM",
@@ -2460,7 +3734,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 25,
-      "targetDate": "2027-02-10"
+      "targetDate": "2027-02-10",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-PM",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-AUDITPACK",
@@ -2487,7 +3775,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 27,
-      "targetDate": "2027-02-13"
+      "targetDate": "2027-02-13",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-AUDITPACK",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-22",
@@ -2509,7 +3811,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#22"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-22",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-23",
@@ -2532,7 +3848,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#23"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-23",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-21",
@@ -2561,7 +3891,21 @@
       ],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#21"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-21",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-25",
@@ -2584,7 +3928,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#25"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-25",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-27",
@@ -2616,6 +3974,20 @@
           "src/architect-stack-approval.js: evidence and dual runtime gate; src/lib/runtime/extension-runtime.js: source/output startup, live health and approval gate."
         ],
         "note": "Runtime readiness exists. Custom development mock does not necessarily prove actual backend build/run; verify exact scope and consistency."
+      },
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-27",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
       }
     },
     {
@@ -2638,7 +4010,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#28"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-28",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-29",
@@ -2660,7 +4046,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#29"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-29",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-30",
@@ -2692,6 +4092,20 @@
           "media/start.js: pre-development button and contextual Run Application / Full Development; src/lib/runtime/extension-runtime.js: developerBrPreviewDraft, developerBrRun, developerBrStartServer."
         ],
         "note": "Distinct workflows exist. Retain outstanding source, test and publication action coverage and approved UI preservation audit."
+      },
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-30",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
       }
     },
     {
@@ -2714,7 +4128,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#31"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-31",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-33",
@@ -2736,7 +4164,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#33"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-33",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-35",
@@ -2758,7 +4200,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#35"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-35",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-36",
@@ -2781,7 +4237,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#36"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-36",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-34",
@@ -2804,7 +4274,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#34"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-34",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-37",
@@ -2827,7 +4311,21 @@
       "dependsOn": [],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#37"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-37",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "MAINT-STYLE-001",
@@ -2853,7 +4351,21 @@
       "sources": [
         "https://github.com/aidilazharo/aiatech-assist/blob/main/docs/development-manual/README.md",
         "https://github.com/aidilazharo/tech-stacks-skills/blob/main/docs/development-manual/README.md"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "MAINT-STYLE-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-38",
@@ -2883,7 +4395,21 @@
       ],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#38"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-38",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-39",
@@ -2912,7 +4438,21 @@
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#39",
         "docs/OUTSTANDING_15_ITEM_AUDIT.md#28-30",
         "docs/INTEGRATION_AUDIT_0.1.59.md#7"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-39",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "UI-40",
@@ -2937,7 +4477,21 @@
       ],
       "sources": [
         ".memory/ATGV-UIUX-IMPLEMENTATION.md#40"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-40",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "ATGV-NEXT-RELEASE",
@@ -3052,7 +4606,21 @@
         ".memory/implementation-backlog.json#programme2027"
       ],
       "programmePhase": 28,
-      "targetDate": "2027-02-15"
+      "targetDate": "2027-02-15",
+      "execution": {
+        "schema": 1,
+        "taskId": "ATGV-NEXT-RELEASE",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "BA-GRILL-01",
@@ -3077,7 +4645,21 @@
       "dependsOn": [],
       "sources": [
         "Owner-provided RequirementGrilling-Requiremen.docx: FR-10.1–10.3, FR-11; AC12.3, AC13f"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BA-GRILL-01",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "BA-GRILL-02",
@@ -3102,7 +4684,21 @@
       "dependsOn": [],
       "sources": [
         "Owner-provided RequirementGrilling-Requiremen.docx: FR-10.1–10.4; AC13a–c, AC13f"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BA-GRILL-02",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "BA-GRILL-03",
@@ -3127,7 +4723,21 @@
       "dependsOn": [],
       "sources": [
         "Owner-provided RequirementGrilling-Requiremen.docx: FR-10.5; AC13d–e"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BA-GRILL-03",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "BA-GRILL-04",
@@ -3152,7 +4762,21 @@
       "dependsOn": [],
       "sources": [
         "Owner-provided RequirementGrilling-Requiremen.docx: FR-11; AC12.1–3, AC14b"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BA-GRILL-04",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "BA-GRILL-05",
@@ -3177,7 +4801,21 @@
       "dependsOn": [],
       "sources": [
         "Owner-provided RequirementGrilling-Requiremen.docx: FR-11; AC12.2, AC14"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BA-GRILL-05",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "BA-GRILL-06",
@@ -3202,7 +4840,21 @@
       "dependsOn": [],
       "sources": [
         "Owner-provided RequirementGrilling-Requiremen.docx: FR-12; AC15a–b, AC16a"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BA-GRILL-06",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "BA-GRILL-07",
@@ -3227,7 +4879,21 @@
       "dependsOn": [],
       "sources": [
         "Owner-provided RequirementGrilling-Requiremen.docx: FR-13; AC14b, AC16a"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BA-GRILL-07",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "BA-GRILL-08",
@@ -3252,7 +4918,21 @@
       "dependsOn": [],
       "sources": [
         "Owner-provided RequirementGrilling-Requiremen.docx: FR-12–13; AC12.2, AC16a"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BA-GRILL-08",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "BA-GRILL-09",
@@ -3277,7 +4957,21 @@
       "dependsOn": [],
       "sources": [
         "Owner-provided RequirementGrilling-Requiremen.docx: FR-13; AC16b"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BA-GRILL-09",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     },
     {
       "id": "BA-GRILL-10",
@@ -3302,7 +4996,21 @@
       "dependsOn": [],
       "sources": [
         "Owner-provided RequirementGrilling-Requiremen.docx: FR-10–13 and owner pause/resume requirement"
-      ]
+      ],
+      "execution": {
+        "schema": 1,
+        "taskId": "BA-GRILL-10",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
+      }
     }
   ],
   "commitTracking": {
@@ -3384,6 +5092,20 @@
           "test/ba-number-registry-setup.test.js; test/ba-shared-number-ledger.test.js"
         ],
         "note": "Existing implementation; acceptance still must cover client cutover, common space and legacy in-flight scenarios."
+      },
+      "execution": {
+        "schema": 1,
+        "taskId": "BR-002",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
       }
     },
     {
@@ -3423,6 +5145,20 @@
           "src/ba-independent-write-journal.js; test/ba-independent-publisher.test.js; test/ba-independent-write-journal.test.js"
         ],
         "note": "Actual host journal-backed Jira publication exists; execution and provider fixture acceptance remain pending."
+      },
+      "execution": {
+        "schema": 1,
+        "taskId": "BR-003",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
       }
     },
     {
@@ -3463,6 +5199,20 @@
           "src/ba-independent-write-journal.js: durable transition and validation"
         ],
         "note": "Existing bounded recovery implementation; negative and concurrent acceptance not executed."
+      },
+      "execution": {
+        "schema": 1,
+        "taskId": "BR-005",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
       }
     },
     {
@@ -3503,6 +5253,20 @@
           "aidilazharo/tech-stacks-skills main roles/personas.json: inspected 18 valid persona records"
         ],
         "note": "Previously recorded completed implementation; recorded SHA verified ancestor of current main. Headless role and older-client coverage remain pending."
+      },
+      "execution": {
+        "schema": 1,
+        "taskId": "PERSONA-001",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
       }
     },
     {
@@ -3537,6 +5301,20 @@
           "media/start.js: Generate UAT Tests from Repository; test/project-role-repository.test.js"
         ],
         "note": "UAT draft generation and traceability implemented; no test execution or pass results claimed."
+      },
+      "execution": {
+        "schema": 1,
+        "taskId": "UI-32",
+        "startedAt": null,
+        "endedAt": null,
+        "attemptCount": null,
+        "attemptCountSince": null,
+        "lastAttemptStartedAt": null,
+        "lastAttemptEndedAt": null,
+        "attemptStatus": "not_observed",
+        "developmentPlan": null,
+        "testPlan": null,
+        "testErrorLogs": null
       }
     }
   ],
