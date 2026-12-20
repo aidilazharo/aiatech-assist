@@ -1,18 +1,17 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
 const workspace=require('../src/repo-sync-workspace');
-test('one Workspace page provides three independent sets of form IDs',()=>{
+test('one Workspace page provides two independent sets of form IDs',()=>{
  const html=workspace.workspaceHtml({nonce:'dual',version:'0.1.6',cspSource:'vscode-resource:'});
  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(row=>row[1]);
  assert.equal(new Set(ids).size,ids.length);
- for(const id of ['sourceSavedRepos','destinationSavedRepos','selectRepoB','destinationLabel','reviewPanel','publishReviewed']){assert.ok(ids.includes(id));assert.ok(ids.includes('library-'+id));assert.ok(ids.includes('project-'+id));}
+ for(const id of ['sourceSavedRepos','destinationSavedRepos','selectRepoB','destinationLabel','reviewPanel','publishReviewed']){assert.ok(ids.includes(id));assert.ok(ids.includes('library-'+id));}
  assert.doesNotThrow(()=>new Function(html.match(/<script nonce="dual">([\s\S]*?)<\/script>/)[1]));
  assert.equal(workspace.profileKey('saved','extension'),'saved');
  assert.equal(workspace.profileKey('saved','library'),'saved.library');
- assert.equal(workspace.profileKey('saved','project'),'saved.project');
- assert.match(html,/<h2>Project Repository<\/h2><form id="project-repoSyncForm">/);
- assert.match(html,/id="project-releaseQueueCard" hidden/);
- assert.match(html,/initProfile\('project'\)/);
+ assert.match(html,/<h2>ATGV Extension<\/h2><form id="repoSyncForm">/);
+ assert.match(html,/<h2>SDLC Library<\/h2><form id="library-repoSyncForm">/);
+ assert.doesNotMatch(html,/Project Repository|project-repoSyncForm|initProfile\('project'\)|transferBranchBatch|developProjectBR|copilotContributed/);
 });
 test('only a clean managed checkout with a successful matching PR is cleared',async t=>{
  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'atgv-dual-')));
@@ -31,7 +30,7 @@ test('only a clean managed checkout with a successful matching PR is cleared',as
  assert.equal(await fs.readFile(path.join(root,'user.txt'),'utf8'),'keep');
 });
 
-test('project connections and destination folder are restored independently; forgetting a shared PAT preserves other profiles',async t=>{
+test('retired project profile messages are ignored without deleting saved connections',async t=>{
  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'atgv-project-sync-')));
  t.after(()=>fs.rm(root,{recursive:true,force:true}));
  const source='https://github.com/Acme/project', library='https://github.com/Acme/library';
@@ -52,13 +51,15 @@ test('project connections and destination folder are restored independently; for
  workspace.open(vscode,{preferences,secrets});
  try{
   await handler({profile:'project',command:'getRepoSyncSaved'});
-  assert.ok(messages.some(m=>m.profile==='project'&&m.type==='repoSyncSaved'&&m.safeUrl===source));
-  assert.ok(messages.some(m=>m.profile==='project'&&m.type==='repoBSelected'&&m.folder===root));
-  assert.ok(!messages.some(m=>m.profile==='project'&&m.safeUrl===library));
   await handler({profile:'project',command:'forgetRepoConnection',kind:'Source',url:source});
+  await handler({profile:'project',command:'transferBranchBatch'});
+  await handler({profile:'project',command:'developProjectBR'});
+  assert.deepEqual(messages,[]);
   assert.deepEqual(deleted,[]);
-  assert.deepEqual(values.get('atgvAssist.repoSync.savedSourceUrls.project'),[]);
+  assert.deepEqual(values.get('atgvAssist.repoSync.savedSourceUrls.project'),[source]);
+  assert.equal(values.get('atgvAssist.repoSync.lastDestinationFolder.project'),root);
+  await handler({profile:'library',command:'getRepoSyncSaved'});
+  assert.ok(messages.some(m=>m.profile==='library'&&m.type==='repoSyncSaved'&&m.safeUrl===library));
   assert.deepEqual(values.get('atgvAssist.repoSync.savedSourceUrls.library'),[library,source]);
-  assert.ok(messages.some(m=>m.profile==='project'&&m.type==='repoSyncForgetResult'&&m.success));
  }finally{dispose();}
 });

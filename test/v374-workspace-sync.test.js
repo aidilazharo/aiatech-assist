@@ -183,13 +183,26 @@ test('sync excludes source GitHub configuration and preserves destination workfl
  const pushed=await sync.sync({...opts,approvedReview:first.review,branchOnly:true});assert.equal(pushed.branch,'development');
  const firstSha=git(['rev-parse','HEAD'],target);
  assert.equal(git(['rev-parse','refs/heads/development'],targetBare),firstSha);
- fs.writeFileSync(path.join(source,'src','main.js'),'module.exports=43;\n');git(['add','src/main.js'],source);git(['commit','-m','Update inventory calculation'],source);
+ fs.writeFileSync(path.join(source,'src','main.js'),'module.exports=43;\n');git(['add','src/main.js'],source);const trailer='Co-authored-by: Copilot <copilot@github.com>';
+ git(['commit','-m','Update inventory calculation','-m',trailer],source);
  const second=await sync.sync({...opts,previewOnly:true});assert.equal(second.review.developmentSha,firstSha);
  await assert.rejects(sync.sync({...opts,approvedReview:{...second.review,branch:'main'},branchOnly:true}),/must push to development/);
- const updated=await sync.sync({...opts,approvedReview:second.review,branchOnly:true});assert.equal(updated.branch,'development');
+ assert.equal(second.review.copilotContributed,true);
+ const updated=await sync.sync({...opts,approvedReview:{...second.review,commitMessage:'Update reviewed inventory without a trailer'},branchOnly:true});assert.equal(updated.branch,'development');
  assert.equal(git(['rev-parse','HEAD^'],target),firstSha);
  assert.equal(git(['rev-parse','refs/heads/main'],targetBare),originalTargetSha);
  assert.equal(fs.readFileSync(path.join(target,'src','main.js'),'utf8'),'module.exports=43;\n');
+ const secondSha=git(['rev-parse','HEAD'],target);
+ assert.doesNotMatch(git(['log','-1','--format=%B','development'],targetBare),/Co-authored-by/);
+ fs.writeFileSync(path.join(source,'src','main.js'),'module.exports=44;\n');
+ git(['add','src/main.js'],source);git(['commit','-m','Refine inventory calculation'],source);
+ const third=await sync.sync({...opts,previewOnly:true});
+ const reviewedMessage='Refine reviewed inventory\n\n'+trailer;
+ await sync.sync({...opts,approvedReview:{...third.review,commitMessage:reviewedMessage},branchOnly:true});
+ assert.equal(git(['log','-1','--format=%B','development'],targetBare),reviewedMessage);
+ assert.equal(git(['rev-parse','development^'],targetBare),secondSha);
+ assert.equal(git(['rev-parse','main'],targetBare),originalTargetSha);
+
 });
 
 test('Repo Sync protects PATs in subprocess environment variables',async()=>{
