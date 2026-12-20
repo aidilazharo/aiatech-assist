@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2323,
+  "total_commit_count": 2324,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -42060,6 +42060,39 @@
       "commits": [],
       "changes": [],
       "changes_by_category": {}
+    },
+    {
+      "source_sha": "b8c5415f6ddd35d6b15ffc06d9d4e18b6ff39bac",
+      "tags": [
+        "v0.1.79-package-build.20261300"
+      ],
+      "status": "published",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.20261300",
+          "draft": false,
+          "prerelease": false,
+          "published_at": "2026-12-20T05:57:08Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.79-package-build.20261300"
+        }
+      ],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "b8c5415f6ddd35d6b15ffc06d9d4e18b6ff39bac",
+          "date": "2026-12-20T13:36:47+08:00",
+          "subject": "Limit independent Jira plans to BA work and unblock draft archival"
+        }
+      ],
+      "changes": [
+        "Limit independent Jira plans to BA work and unblock draft archival"
+      ],
+      "changes_by_category": {
+        "Updates": [
+          "Limit independent Jira plans to BA work and unblock draft archival"
+        ]
+      }
     }
   ],
   "unreleased": {

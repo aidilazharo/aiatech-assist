@@ -5,11 +5,19 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2323**. Release groups: **1008**.
+Tracked source commits: **2324**. Release groups: **1009**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.79-package-build.20261300
+
+Status: **published** · 1 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/b8c5415f6ddd35d6b15ffc06d9d4e18b6ff39bac)
+
+### Updates
+
+- Limit independent Jira plans to BA work and unblock draft archival
 
 ## v0.1.79-package-build.20261299
 
