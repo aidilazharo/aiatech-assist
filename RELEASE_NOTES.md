@@ -5,11 +5,19 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2328**. Release groups: **1011**.
+Tracked source commits: **2329**. Release groups: **1012**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.79-package-build.20261303
+
+Status: **published** · 1 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/ee665eb5234569c98584e21bd348e2c84aa6de89)
+
+### Updates
+
+- Show a Copilot credit-limit banner above the ATGV logo
 
 ## v0.1.79-package-build.20261302
 

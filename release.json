@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2328,
+  "total_commit_count": 2329,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -42166,6 +42166,39 @@
           "Evict unavailable Jira cache items and archive fully unavailable BRs",
           "Remove the Project Repository profile from ATGV Workspace",
           "Expect two Workspace credential forms"
+        ]
+      }
+    },
+    {
+      "source_sha": "ee665eb5234569c98584e21bd348e2c84aa6de89",
+      "tags": [
+        "v0.1.79-package-build.20261303"
+      ],
+      "status": "published",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.20261303",
+          "draft": false,
+          "prerelease": false,
+          "published_at": "2026-12-20T07:17:01Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.79-package-build.20261303"
+        }
+      ],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "ee665eb5234569c98584e21bd348e2c84aa6de89",
+          "date": "2026-12-20T15:03:10+08:00",
+          "subject": "Show a Copilot credit-limit banner above the ATGV logo"
+        }
+      ],
+      "changes": [
+        "Show a Copilot credit-limit banner above the ATGV logo"
+      ],
+      "changes_by_category": {
+        "Updates": [
+          "Show a Copilot credit-limit banner above the ATGV logo"
         ]
       }
     }
