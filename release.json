@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2332,
+  "total_commit_count": 2335,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -42387,10 +42387,38 @@
     }
   ],
   "unreleased": {
-    "commit_count": 0,
-    "commits": [],
-    "changes": [],
-    "changes_by_category": {}
+    "commit_count": 3,
+    "commits": [
+      {
+        "sha": "4cd1b979b90e7d38d229ca2cb3fda09343461ba7",
+        "date": "2026-12-20T18:30:37+08:00",
+        "subject": "Stop automated GitHub issue creation for ATGV build failures"
+      },
+      {
+        "sha": "6ff8470f6f4ff968b957555f59bae2854f8d38a7",
+        "date": "2026-12-20T19:21:41+08:00",
+        "subject": "chore: clear ATGV implementation and verification backlog"
+      },
+      {
+        "sha": "bb64221b3b8c8c4fc24d2887bb1bcdc904e1a06d",
+        "date": "2026-12-20T19:46:30+08:00",
+        "subject": "Keep scheduled VSIX previews local until exact-source regression passes"
+      }
+    ],
+    "changes": [
+      "Stop automated GitHub issue creation for ATGV build failures",
+      "chore: clear ATGV implementation and verification backlog",
+      "Keep scheduled VSIX previews local until exact-source regression passes"
+    ],
+    "changes_by_category": {
+      "Updates": [
+        "Stop automated GitHub issue creation for ATGV build failures",
+        "Keep scheduled VSIX previews local until exact-source regression passes"
+      ],
+      "Build, testing and maintenance": [
+        "chore: clear ATGV implementation and verification backlog"
+      ]
+    }
   },
   "draft_releases": [
     {

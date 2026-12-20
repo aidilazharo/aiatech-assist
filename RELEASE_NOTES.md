@@ -5,11 +5,18 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2332**. Release groups: **1019**.
+Tracked source commits: **2335**. Release groups: **1019**.
 
 ## Unreleased
 
-No additional source commits.
+### Updates
+
+- Stop automated GitHub issue creation for ATGV build failures
+- Keep scheduled VSIX previews local until exact-source regression passes
+
+### Build, testing and maintenance
+
+- chore: clear ATGV implementation and verification backlog
 
 ## v0.1.79-package-build.20261310
 
