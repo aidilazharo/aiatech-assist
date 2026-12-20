@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2324,
+  "total_commit_count": 2326,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -42117,10 +42117,29 @@
     }
   ],
   "unreleased": {
-    "commit_count": 0,
-    "commits": [],
-    "changes": [],
-    "changes_by_category": {}
+    "commit_count": 2,
+    "commits": [
+      {
+        "sha": "1eeae6b93bb469f590f285dba907b46d52b5d2fe",
+        "date": "2026-12-20T14:28:38+08:00",
+        "subject": "Archive BR recovery records without rebuilding historical Jira approval"
+      },
+      {
+        "sha": "962f063b5d8db82f6e21ae3c08cfc491fc2feb77",
+        "date": "2026-12-20T14:37:17+08:00",
+        "subject": "Evict unavailable Jira cache items and archive fully unavailable BRs"
+      }
+    ],
+    "changes": [
+      "Archive BR recovery records without rebuilding historical Jira approval",
+      "Evict unavailable Jira cache items and archive fully unavailable BRs"
+    ],
+    "changes_by_category": {
+      "Updates": [
+        "Archive BR recovery records without rebuilding historical Jira approval",
+        "Evict unavailable Jira cache items and archive fully unavailable BRs"
+      ]
+    }
   },
   "draft_releases": [
     {
