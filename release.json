@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2320,
+  "total_commit_count": 2321,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -41835,6 +41835,39 @@
       "commits": [],
       "changes": [],
       "changes_by_category": {}
+    },
+    {
+      "source_sha": "a49d06e39cde7db7731083f87323003b9aec75ac",
+      "tags": [
+        "v0.1.79-package-build.20261291"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.20261291",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-2438a75d617d3b402bb7"
+        }
+      ],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "a49d06e39cde7db7731083f87323003b9aec75ac",
+          "date": "2026-12-20T09:55:44+08:00",
+          "subject": "Handle delayed Jira approval repair readback"
+        }
+      ],
+      "changes": [
+        "Handle delayed Jira approval repair readback"
+      ],
+      "changes_by_category": {
+        "Fixes": [
+          "Handle delayed Jira approval repair readback"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -41887,6 +41920,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.79-package-build.20261291",
+      "target": "a49d06e39cde7db7731083f87323003b9aec75ac"
     },
     {
       "tag": "v0.1.79-package-build.29",
