@@ -428,6 +428,55 @@ test('identity mismatch is removable only through the verified owner archive pat
  await assert.rejects(a.save(x.pageId,saved.revision,'restore',{},'a'),/cannot be restored/);
 });
 
+test('overview archives a mismatched published recovery row without rewriting its Jira evidence',async()=>{
+ const {store,pages}=fixture(),a=store('a'),b=store('b'),preview=require('../src/ba-independent-jira-preview');
+ const {body}=require('../src/ba-independent-cycle-store');
+ const {removeOverviewRecord,overviewRows,publishedInventory}=require('../src/ba-independent-cycle-workspace');
+ let row=await a.create();
+ row=await a.attach(row.pageId,row.revision,'source.pdf',bytes);
+ row=await a.save(row.pageId,row.revision,'discovery',{answers});
+ row=await a.save(row.pageId,row.revision,'review',{text:'Reviewed'});
+ row=await a.save(row.pageId,row.revision,'confirm-review');
+ row=await a.save(row.pageId,row.revision,'generate',{requirements:[requirement]});
+ const plan=preview.prepare(row.state);
+ row=await a.save(row.pageId,row.revision,'prepare-jira',{binding:plan.binding});
+ row=await a.save(row.pageId,row.revision,'approve-jira-plan',{binding:plan.binding,warningsAccepted:true});
+ const [root]=plan.items;
+ const report={binding:plan.binding,actor:'a',projectId:'101',projectKey:'DEMO',checkedAt:new Date().toISOString(),checksPassed:true,publicationEnabled:false,errors:[],rows:[{path:root.path,marker:root.marker,parent:null,kind:'Epic',issueTypeId:'1',issueType:'Epic',subtask:false,schema:{},fields:[],blocking:[],existing:[]}]};
+ row=await a.save(row.pageId,row.revision,'record-jira-preflight',{report});
+ row=await a.startPublicationJournal(row.pageId,row.revision,{expectedActor:'a',verifyReservations:async()=>[{root:root.path,brId:'BR-021'}]});
+ const attemptId='attempt-recovery-0001',path=root.path;
+ row=await a.advancePublicationJournal(row.pageId,row.revision,{expectedActor:'a',action:'begin',path,attemptId});
+ row=await a.advancePublicationJournal(row.pageId,row.revision,{expectedActor:'a',action:'confirm',path,attemptId,verifyIssue:async()=>({verified:true,attemptId,projectId:'101',reporterId:'a',issueTypeId:'1',key:'DEMO-21',markers:[root.marker],parentKey:''})});
+ const damaged=clone(row.state);
+ damaged.requirements[0].title='Different title no longer matching the saved plan and history';
+ const page=pages.get(row.pageId);
+ page.body.storage.value=body(damaged);
+ const request={pageId:row.pageId,id:row.state.id,revision:row.revision};
+ const opts={request,store:a,actor:'a',confirm:async message=>{assert.match(message,/no Jira issue will be deleted/);return true;},deletePublished:()=>assert.fail('recovery archive must not call Jira deletion')};
+ assert.equal((await a.readForRemoval(row.pageId)).identityRecovery,true);
+ await assert.rejects(removeOverviewRecord({...opts,store:b,actor:'b'}),/Read-only/);
+ await assert.rejects(removeOverviewRecord({...opts,request:{...request,revision:request.revision-1}}),/changed/);
+ page.body.storage.value=body({...damaged,publicationIntent:{...damaged.publicationIntent,fingerprint:'0'.repeat(64)}});
+ await assert.rejects(removeOverviewRecord(opts),/fingerprint mismatch/);
+ page.body.storage.value=body(damaged);
+ const result=await removeOverviewRecord(opts);
+ assert.deepEqual(result,{archived:true,recoveryArchived:true,pageId:row.pageId});
+ const saved=await a.read(row.pageId);
+ assert.equal(saved.revision,row.revision+1);
+ assert.equal(saved.state.identityMismatchArchive.actor,'a');
+ assert.deepEqual(saved.state.requirements,damaged.requirements);
+ assert.deepEqual(saved.state.publicationIntent,damaged.publicationIntent);
+ assert.deepEqual(saved.state.publicationJournal,damaged.publicationJournal);
+ assert.deepEqual(await a.original(saved),bytes);
+ assert.equal(overviewRows([saved],'a').length,0);
+ const inventory=publishedInventory([saved],[],'101','DEMO');
+ assert.equal(inventory.incomplete,true);
+ assert.deepEqual(inventory.roots,[]);
+ await assert.rejects(a.save(row.pageId,saved.revision,'restore',{},'a'),/cannot be restored/);
+ await assert.rejects(a.advancePublicationJournal(row.pageId,saved.revision,{expectedActor:'a',action:'begin',path,attemptId}),/ownership or revision/);
+});
+
 test('Grill verifies a delayed Confluence read-back without repeating the write',async()=>{
  const {store,io}=fixture(),owner=store('owner');
  let row=await owner.create();

@@ -1395,7 +1395,7 @@ function publishedInventory(rows,readErrors,remoteProjectId,jiraKey){
   let quarantined=0;
   for(const {state,identityRecovery,decisionRecovery} of rows){
    const journal=state.publicationJournal;
-   if(identityRecovery||decisionRecovery){
+   if(identityRecovery||decisionRecovery||state.identityMismatchArchive){
     // An independently validated draft without any publication evidence
     // cannot contribute a published root. Potentially published pages must
     // still block visibility rather than letting hidden Jira work leak.

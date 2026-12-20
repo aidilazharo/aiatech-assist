@@ -114,9 +114,10 @@ function validate(s,projectId,id,{allowStaleDecision=false,allowIdentityMismatch
   const ledger=s.requirementIdentities;
   if(!Array.isArray(ledger)||ledger.length>2000||new Set(ledger.map(x=>x?.id)).size!==ledger.length||ledger.some(x=>!x||!SHA.test(x.hash)||!Number.isSafeInteger(requirementNumber(s,x.id))))throw Error('Invalid requirement identity history.');
   const index=new Map(ledger.map(x=>[x.id,x.hash]));
-  identityMismatch=!recovery&&s.requirements.some(r=>!matchesRequirementHash(r,index.get(r.id)));
-  if(!allowIdentityMismatch&&identityMismatch){const error=Error('Current requirement identity does not match the history.');error.code='ATGV_REQUIREMENT_IDENTITY_MISMATCH';throw error;}
+  identityMismatch=s.requirements.some(r=>!matchesRequirementHash(r,index.get(r.id)));
+  if(!recovery&&!allowIdentityMismatch&&identityMismatch){const error=Error('Current requirement identity does not match the history.');error.code='ATGV_REQUIREMENT_IDENTITY_MISMATCH';throw error;}
  }
+ if(recovery&&!identityMismatch)throw Error('Identity mismatch archive requires retained mismatched history.');
  // Completed publication evidence is historical. Keep the original publisher's
  // immutable binding even when the current document owner changes.
  const publicationOwner=publicationComplete(s)?s.publicationJournal.actor:s.ownerId;
@@ -132,7 +133,10 @@ function validate(s,projectId,id,{allowStaleDecision=false,allowIdentityMismatch
   // A preflight by itself has never written to Jira. An obsolete approval
   // must not make a draft unreadable or prevent local archive. The exact live
   // plan is still required explicitly before starting a publication journal.
-  if(!s.publicationJournal||allowIdentityMismatch&&identityMismatch)publicationIntent.validateEnvelope(intentState,s.publicationIntent);
+  // A recovery archive retains the original journal, not a replacement plan.
+  // Verify its saved evidence and journal below without rebuilding approval
+  // from the damaged requirement. The archived record cannot publish or restore.
+  if(!s.publicationJournal||identityMismatch&&(allowIdentityMismatch||recovery))publicationIntent.validateEnvelope(intentState,s.publicationIntent);
   else publicationIntent.validate(intentState,s.publicationIntent);
  }
  if(s.publicationJournal!==undefined)writeJournal.validate(s.publicationIntent,s.publicationJournal);
