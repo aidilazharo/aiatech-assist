@@ -100,6 +100,7 @@ async function removeOverviewRecord({store,actor,request,confirm,deletePublished
  return {archived:true,pageId:row.pageId};
 }
 async function openWorkspace({vscode,dashboardPanel,projectId,config,token,registry,identity,check,ai,clients,sourceVault,eligibleBAs,verifyConfluence=async()=>{},jiraFirst=false,createImmediately=false,openUpload=false,sourceBundle=null,overviewOnly=false,onLocalOverview=null,publishedRootsOnly=false,transferNoticesOnly=false,openPageId='',deleteRecord=null,visibilityRecord=null,confirmDelete=async()=>false,deletePublished,remember=async()=>{},lastPage='',notify=async()=>{},diagnostic=async()=>{},onPublished=null,onBusy=()=>{}}){
+ ai=require('./copilot-credit-status').monitorCopilotCredits(ai,dashboardPanel);
  let ui,backgroundPublication=false;
  const verifyAccount=jiraFirst?verifyJiraIdentity:verifyIdentity;
  const actor=verifyAccount(await identity());

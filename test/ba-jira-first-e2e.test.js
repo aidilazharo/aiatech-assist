@@ -18,11 +18,12 @@ async function fixture(t){
  const local=(owner=actor,jiraProjectId=project.id)=>create({root,site,jiraProjectId,actor:owner,identity:async()=>({me:owner,scope:'jira'})});
  return {root,local};
 }
-function panel(onState){
+function panel(onState,onMessage=()=>{}){
  const listeners=new Set();
  return {onDidDispose(){return {dispose(){}};},webview:{
   onDidReceiveMessage(fn){listeners.add(fn);return {dispose:()=>listeners.delete(fn)};},
   async postMessage(msg){
+   onMessage(msg);
    if(msg.type==='atgvIndependentBRState')setImmediate(()=>onState(msg,value=>{
     for(const fn of listeners)fn({type:'atgvIndependentBRAnswer',session:msg.session,projectId:msg.projectId,id:msg.id,value});
    }));
@@ -47,6 +48,26 @@ test('New Business Requirements creates and reopens a private SQLite record with
  await assert.rejects(local('other').read(row.pageId),/not found/);
  await assert.rejects(local(actor,'101').read(row.pageId),/not found/);
  assert.throws(()=>local().saveLocalDraft({...row,revision:1},actor,'discovery',{answers:{}}),/version conflict/);
+});
+test('a Grill credit limit posts the global banner and retains the uploaded BR document',async t=>{
+ const {root,local}=await fixture(t);
+ let row=await local().create();const id=row.pageId;
+ row=await local().attach(id,row.revision,'requirements.md',source,actor);
+ const events=[];let clicked=false,reported;
+ const dashboardPanel=panel((m,reply)=>{
+  const i=m.items?.findIndex(item=>item.action==='grill-generate')??-1;
+  if(!clicked&&i>=0){clicked=true;reply(i);return;}
+  reported=m.workflow?.grillError;reply(null);
+ },m=>{if(m.type==='atgvCopilotCreditLimit')events.push(m);});
+ await openWorkspace({vscode:{},dashboardPanel,projectId:'example',openPageId:id,config,token:'fixture',
+  registry:{fileFor:()=>path.join(root,'atgv.project.json')},identity,check:()=>{},jiraFirst:true,
+  clients:{...clients,requestJson:async url=>url.includes('/user?')?{accountId:actor,displayName:'Fixture BA'}:project},
+  ai:async()=>{throw Error("You've reached your credit limit. Contact your organization's Copilot admin.");}
+ });
+ assert.equal(clicked,true);
+ assert.match(reported,/Retry Grill Questions/);
+ assert.deepEqual(events,[{type:'atgvCopilotCreditLimit',visible:true}]);
+ assert.deepEqual(await local().original(await local().read(id)),source);
 });
 test('Approved and Publish reconciles a lost Jira create after restart and records Confluence separately',async t=>{
  const {root,local}=await fixture(t);

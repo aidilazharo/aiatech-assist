@@ -2,6 +2,22 @@
 
 (function(){
  const get=id=>document.getElementById(id);
+ const header=get('appHeader');
+ if(header){
+  const banner=document.createElement('div');
+  banner.id='atgvCopilotCreditBanner';
+  banner.setAttribute('role','alert');
+  banner.setAttribute('aria-atomic','true');
+  banner.hidden=true;
+  header.before(banner);
+  window.addEventListener('message',event=>{
+   const message=event.data;
+   if(message?.type!=='atgvCopilotCreditLimit'||typeof message.visible!=='boolean')return;
+   if(message.visible===!banner.hidden)return;
+   banner.hidden=!message.visible;
+   banner.textContent=message.visible?'Copilot credit limit reached':'';
+  });
+ }
  const root=get('discoveryView');
  if(!root?.classList.contains('ba-automatic-view'))return;
  const stages=['source','requirements','jira','publish'];

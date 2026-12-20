@@ -35,3 +35,14 @@
 .acr-modal-backdrop{position:fixed;z-index:1000;inset:0;background:rgba(0,0,0,.6);display:grid;place-items:center;padding:16px}
 .acr-modal{width:min(380px,95%);background:var(--vscode-editorWidget-background,var(--vscode-editor-background));color:var(--vscode-foreground);border:1px solid var(--vscode-focusBorder);border-radius:8px;padding:20px;box-shadow:0 9px 30px rgba(0,0,0,.3)}
 .acr-modal p{font-size:12px;line-height:1.6;margin:12px 0}
+
+#atgvCopilotCreditBanner {
+  width: 100%;
+  flex: 0 0 auto;
+  padding: 6px 16px;
+  background: #a11220;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
