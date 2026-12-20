@@ -237,7 +237,7 @@ test('logical Jira preview rejects duplicate child paths',()=>{
 });
 
  test('independent Jira preflight evidence persists, rejects stale or foreign results and invalidates on transfer',async()=>{
- const {store}=fixture(),a=store('a'),b=store('b'),preview=require('../src/ba-independent-jira-preview');
+ const {store,pages}=fixture(),a=store('a'),b=store('b'),preview=require('../src/ba-independent-jira-preview');
  let x=await a.create();x=await a.attach(x.pageId,x.revision,'source.pdf',bytes);
  x=await a.save(x.pageId,x.revision,'discovery',{answers});
  x=await a.save(x.pageId,x.revision,'review',{text:'Reviewed source-backed requirements.'});
@@ -254,6 +254,24 @@ test('logical Jira preview rejects duplicate child paths',()=>{
  assert.equal(x.state.publicationIntent.status,'prepared-only');
  assert.equal((await a.read(x.pageId)).state.publicationIntent.fingerprint,x.state.publicationIntent.fingerprint);
  assert.equal(status(x.state),'Jira preflight saved · publication pending');
+ // Reproduce the deletion error: an intact saved preflight whose logical plan
+ // no longer matches its old approval must not hold an unpublished draft hostage.
+ const {removeOverviewRecord}=require('../src/ba-independent-cycle-workspace');
+ const {body}=require('../src/ba-independent-cycle-store');
+ const page=pages.get(x.pageId);
+ page.body.storage.value=body({...x.state,review:{...x.state.review,text:'Updated review after old preflight'}});
+ await assert.rejects(a.startPublicationJournal(x.pageId,x.revision,{expectedActor:'a',verifyReservations:()=>assert.fail('stale approval cannot start a journal')}),/current approved Jira plan/);
+ await assert.rejects(removeOverviewRecord({store:a,actor:'b',request:{pageId:x.pageId,id:x.state.id,revision:x.revision},confirm:()=>assert.fail('not owner')}),/Read-only/);
+ const staleArchived=await removeOverviewRecord({store:a,actor:'a',request:{pageId:x.pageId,id:x.state.id,revision:x.revision},
+  confirm:async()=>true,deletePublished:()=>assert.fail('unpublished archive must never touch Jira')});
+ assert.equal(staleArchived.archived,true);
+ const archived=await a.read(x.pageId);
+ assert.equal(archived.state.publicationJournal,undefined);
+ assert.equal(archived.state.publicationIntent.fingerprint,x.state.publicationIntent.fingerprint);
+ assert.deepEqual(await a.original(archived),bytes);
+ // Restore the test's valid snapshot before checking the ordinary archive path.
+ page.body.storage.value=body(x.state);
+ page.version.number=x.revision;
  const savedIntent=clone(x.state.publicationIntent);
  x=await a.save(x.pageId,x.revision,'archive-overview');
  assert.ok(x.state.archivedAt);assert.deepEqual((await a.read(x.pageId)).state.publicationIntent,savedIntent);
@@ -576,9 +594,9 @@ test('pre-upgrade Jira handoff reconstructs the exact prepared payload without r
  row=await a.save(row.pageId,row.revision,'review',{text:'Reviewed'});
  row=await a.save(row.pageId,row.revision,'confirm-review');
  row=await a.save(row.pageId,row.revision,'generate',{requirements:[requirement]});
- const old={...row.state,grill:{sourceChecksum:row.state.source.checksum,completed:true,questions:[],answers:[],deferred:[{key:'scope',question:'Which API endpoint is required?',roleId:'software-developer'},{key:'scope',question:'Which font family is required?',roleId:'business-analyst'}]}};
+ const old={...row.state,jiraRoleCoverageVersion:3,grill:{sourceChecksum:row.state.source.checksum,completed:true,questions:[],answers:[],deferred:[{key:'scope',question:'Which API endpoint is required?',roleId:'software-developer'},{key:'scope',question:'Which font family is required?',roleId:'business-analyst'}]}};
  const drafted=preview.prepare(old);
- const historical=preview.prepare({...old,jiraPlan:{}});
+ const historical=preview.prepare({...old,jiraPlan:{}},{preserveSaved:true});
  assert.notEqual(historical.binding,drafted.binding);
  assert.match(historical.items[0].description,/Which API endpoint/);
  assert.match(historical.items[0].description,/\[business-analyst\] Which font family/);
@@ -586,10 +604,14 @@ test('pre-upgrade Jira handoff reconstructs the exact prepared payload without r
  old.jiraPlan={binding:historical.binding,preparedBy:'a',itemCount:historical.items.length,at:new Date().toISOString()};
  pages.get(row.pageId).body.storage.value=body(old);
  const reloaded=await a.read(row.pageId);
- assert.deepEqual(preview.prepare(reloaded.state),historical);
+ assert.deepEqual(preview.prepare(reloaded.state,{preserveSaved:true}),historical);
+ assert.deepEqual(preview.prepare(reloaded.state),drafted);
  await assert.rejects(a.save(row.pageId,row.revision,'approve-jira-plan',{binding:drafted.binding,warningsAccepted:true}),/stale/);
- const approved=await a.save(row.pageId,row.revision,'approve-jira-plan',{binding:historical.binding,warningsAccepted:true});
- assert.equal(approved.state.jiraPlanApproval.binding,historical.binding);
+ await assert.rejects(a.save(row.pageId,row.revision,'approve-jira-plan',{binding:historical.binding,warningsAccepted:true}),/stale/);
+ const updated=await a.save(row.pageId,row.revision,'prepare-jira',{binding:drafted.binding});
+ assert.equal(updated.state.jiraRoleCoverageVersion,preview.BA_SCOPE_VERSION);
+ const approved=await a.save(row.pageId,updated.revision,'approve-jira-plan',{binding:drafted.binding,warningsAccepted:true});
+ assert.equal(approved.state.jiraPlanApproval.binding,drafted.binding);
 });
 
 test('new Jira plan hashes ignore JSON key order and historical approved hashes remain verifiable',async()=>{

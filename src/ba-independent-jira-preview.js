@@ -14,6 +14,11 @@ function grillHandoff(state,{legacy=false}={}){
  const record=state.grill;
  return record?.completed&&(record.deferred!==undefined||record.stoppedEarly)?grill.deferredFor(record,{legacy}):[];
 }
+const BA_SCOPE_VERSION=4;
+function isBAPlanItem(item){
+ return ['Epic','Feature','Story'].includes(item.kind)||
+  (['Role','Task'].includes(item.kind)&&roleRouting.normalizeRole(item.roleId)==='business-analyst');
+}
 const editableFields=['summary','description','acceptanceCriteria','definitionOfDone'];
 function normalizeEdits(edits){
  if(!Array.isArray(edits)||edits.length>500)throw Error('Invalid Jira work item edits.');
@@ -31,24 +36,28 @@ function normalizeEdits(edits){
  return clean;
 }
 // Read-only reconstruction is also needed when validating preserved archived evidence.
-function prepare(state,{validateArchived=false}={}){
+function prepare(state,{validateArchived=false,preserveSaved=false}={}){
  if(!state.source||!state.review?.confirmed||!state.requirements?.length)throw Error('Automatic discovery, AI review and requirement generation must complete first.');
  if((state.archivedAt&&!validateArchived)||state.transfer)throw Error('Restore the draft or finish its transfer before preparing Jira work.');
  const rows=state.requirements.map(r=>({id:r.id,status:'approved',approvedContent:r,jiraHierarchyVersion:2}));
  // The approved flag is used ONLY in this temporary projection to reuse
  // the legacy hierarchy builder. It does not approve or mutate the BR.
+ // Keep recorded publications reproducible. Unpublished drafts always
+ // project the current BA-only scope unless we are checking historical evidence.
+ const baOnly=state.jiraRoleCoverageVersion===BA_SCOPE_VERSION||(!state.publicationJournal&&!preserveSaved);
  const roots=new Map(state.requirements.map(r=>[r.id,r]));
- const items=workflow.flattenApproved(rows,{expandedUX:state.jiraRoleCoverageVersion>=2}).map(item=>{
+ const items=workflow.flattenApproved(rows,{expandedUX:state.jiraRoleCoverageVersion>=2,baOnly}).map(item=>{
   const root=[...roots.keys()].find(id=>item.path===id||item.path.startsWith(id+'/'));
   // Version 3 applies PM triage only to new plans; preserve prior publication fingerprints.
-  if(state.jiraRoleCoverageVersion===3&&item.kind==='Task'&&!item.roleId&&!item.roleLabel)item={...item,roleId:'project-manager',roleLabel:'atgv-role-project-manager'};
+  if(!baOnly&&state.jiraRoleCoverageVersion===3&&item.kind==='Task'&&!item.roleId&&!item.roleLabel)item={...item,roleId:'project-manager',roleLabel:'atgv-role-project-manager'};
   const jiraDetails=details.generalize(item,roots.get(root)||{},undefined,state.automaticGeneralization===true);
   return {...item,action:'create',jiraDetails,marker:'atgv-'+hash([state.projectId,item.path]).slice(0,24)};
  });
  // Only new/migrated Grill records affect the preview; historical approved bindings stay unchanged.
  // Existing saved plans must reconstruct the exact Jira payload they were bound to.
- const legacy=!!state.jiraPlan&&!state.jiraPlan.grillHandoffScope;
- const open=grillHandoff(state,{legacy}),lockedDescriptions=new Map();
+ const legacy=!baOnly&&!!state.jiraPlan&&!state.jiraPlan.grillHandoffScope;
+ const handoff=grillHandoff(state,{legacy});
+ const open=baOnly?grill.onlyBA(handoff):handoff,lockedDescriptions=new Map();
  const appendHandoff=(item,text)=>{lockedDescriptions.set(item.path,text);item.description+=text;};
  if(open.length){
   const groups=new Map();for(const q of open){const role=grill.questionRole(q);if(!groups.has(role))groups.set(role,[]);groups.get(role).push(q);}
@@ -58,7 +67,7 @@ function prepare(state,{validateArchived=false}={}){
   const format=qs=>qs.map(q=>'- ['+grill.questionRole(q)+'] '+q.question).join('\n');
   appendHandoff(epic,'\n\n'+section+'\nScope: entire BR cycle '+state.id+'; confirm the affected stories before implementation.\n'+format(open));
   for(const [role,qs] of groups){
-   const target=items.find(i=>i.roleId===role&&i.kind==='Role')||items.find(i=>i.roleId===role&&i.kind==='Task');
+   const target=items.find(i=>(baOnly?roleRouting.normalizeRole(i.roleId):i.roleId)===role&&i.kind==='Role')||items.find(i=>i.roleId===role&&i.kind==='Task');
    if(target){appendHandoff(target,'\n\n'+section+'\n'+format(qs)+'\nRecord the confirmed answer and evidence before affected work is completed.');continue;}
    const story=items.find(i=>i.kind==='Story'&&i.issueLevel==='standard');
    if(!story)continue; // Epic remains the canonical fallback when no valid subtask parent exists.
@@ -86,9 +95,9 @@ function prepare(state,{validateArchived=false}={}){
   }
   return {...(edit||original),kind:item.kind,parent:item.parent,roleId:item.roleId,prefix,locked:locked.trim(),maxSummary:254-prefix.length,maxDescription};
  });
- if(edits.size)throw Error('A Jira work item changed. Reopen the current preview before editing.');
+ if(edits.size&&(!baOnly||state.jiraRoleCoverageVersion===BA_SCOPE_VERSION))throw Error('A Jira work item changed. Reopen the current preview before editing.');
  const assessment=quality.assess(items,{});
- if(open.length)assessment.warnings.push({path:state.id,problem:open.length+' unresolved Grill questions will be published in the Jira Epic decision register and role work items where available. Resolve before affected implementation or acceptance.'});
+ if(open.length)assessment.warnings.push({path:state.id,problem:open.length+' unresolved Grill questions will be published in the Jira Epic decision register and '+(baOnly?'BA work items':'role work items')+' where available. Resolve before affected implementation or acceptance.'});
  if(state.decisionDraft)assessment.warnings.push({path:state.id,problem:'Configurable draft requirements: unresolved policies are not approved facts. Affected business execution must remain blocked until authorized configuration is available.'});
  const seen=new Set(),markers=new Set();
  for(const item of items){
@@ -132,4 +141,4 @@ function markdown(state,plan){
  for(const i of plan.items)out.push('### '+i.kind+' · '+i.title,'','Path: '+i.path,'','Parent: '+(i.parent||'None'),'','Role: '+(i.roleId||'Not assigned'),'','Traceability marker: '+i.marker,'',i.description,'',...(i.jiraDetails.acceptanceCriteria?['Acceptance criteria: '+i.jiraDetails.acceptanceCriteria,'']:[]),...(i.jiraDetails.definitionOfDone?['Definition of done: '+i.jiraDetails.definitionOfDone,'']:[]));
  return out.join('\n');
 }
-module.exports={prepare,changes,markdown,grillHandoff,normalizeEdits};
+module.exports={BA_SCOPE_VERSION,isBAPlanItem,prepare,changes,markdown,grillHandoff,normalizeEdits};

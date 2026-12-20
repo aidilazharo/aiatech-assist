@@ -141,6 +141,10 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
  for(let index=0;index<plan.items.length;index++){
   await verify();const item=plan.items[index],prepared=intent.items[index];
   if(journal.items[index].status!=='pending')continue;
+  if(!preview.isBAPlanItem(item)){
+   blocked.set(item.path,'outside BA scope; no new Jira issue will be created');
+   continue;
+  }
   if(!cache.has(prepared.issueTypeId))cache.set(prepared.issueTypeId,await loadMetadata(config,token,{issueTypeId:prepared.issueTypeId}));
   const metadata=cache.get(prepared.issueTypeId),root=state.requirements.find(r=>item.path===r.id||item.path.startsWith(r.id+'/'));
   const assigned=journal.assignments.find(a=>a.root===root?.id);
@@ -211,9 +215,10 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
   }
  }
  const pending=row.state.publicationJournal.items.filter(i=>i.status==='pending');
- if(pending.length){
-  const matches=await readMarkers({request,site,auth,projectKey,projectId,markers:pending.map(i=>i.marker),check});
-  for(const i of pending)if(matches.get(i.marker)?.length)blocked.set(i.path,'existing Jira marker requires reconciliation');
+ if(pending.some(i=>!blocked.has(i.path))){
+  const eligible=pending.filter(i=>!blocked.has(i.path));
+  const matches=await readMarkers({request,site,auth,projectKey,projectId,markers:eligible.map(i=>i.marker),check});
+  for(const i of eligible)if(matches.get(i.marker)?.length)blocked.set(i.path,'existing Jira marker requires reconciliation');
  }
  await onPhase('Create and independently verify Jira issues');
  for(const initial of journal.items){

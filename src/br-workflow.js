@@ -1507,7 +1507,7 @@ function generatedJiraChecks(node){
  const checks=jiraPreviewDetails.issueChecks(node);
  return Object.keys(checks).length?{issueChecks:checks}:{};
 }
-function flattenApproved(brs,{ignoreExternalBlocks=false,expandedUX=false}={}){
+function flattenApproved(brs,{ignoreExternalBlocks=false,expandedUX=false,baOnly=false}={}){
  const items=[];
  for(const br of brs){
   if(br.status!=='approved'||br.needsRefresh||!br.approvedContent||(!ignoreExternalBlocks&&(br.externalReviewRequired||br.roleReviewRequired||br.dependencyReviewRequired)))continue;
@@ -1523,13 +1523,16 @@ function flattenApproved(brs,{ignoreExternalBlocks=false,expandedUX=false}={}){
     items.push({path:storyPath,kind:'Story',title:story.title,
      description:modern?['Feature: '+feature.title,'Feature identity: '+featurePath,'',story.description].join('\n'):story.description,
      parent:modern?br.id:featurePath,...generatedJiraChecks(story),...(modern?{issueLevel:'standard'}:{})});
+    let hasBATask=false;
     for(let k=0;k<(story.tasks||[]).length;k++){
-     const task=story.tasks[k];
-     items.push({path:storyPath+'/'+(task.id||'T-'+(k+1)),kind:'Task',title:task.title,description:['BR story: '+story.title,'ATGV story reference: '+storyPath,'',task.description].join('\n'),parent:modern?storyPath:featurePath,storyPath,...generatedJiraChecks(task),...jiraTaskRole(task)});
+     const task=story.tasks[k],role=jiraTaskRole(task);
+     if(baOnly&&role.roleId!=='business-analyst')continue;
+     hasBATask ||= role.roleId==='business-analyst';
+     items.push({path:storyPath+'/'+(task.id||'T-'+(k+1)),kind:'Task',title:task.title,description:['BR story: '+story.title,'ATGV story reference: '+storyPath,'',task.description].join('\n'),parent:modern?storyPath:featurePath,storyPath,...generatedJiraChecks(task),...role});
     }
     if(modern){
      const {ROLES,applicable}=require('./jira-role-task-repair');
-     for(const roleId of applicable(story,feature,{expandedUX})){
+     for(const roleId of (baOnly?(hasBATask?[]:['ba']):applicable(story,feature,{expandedUX}))){
       const role=ROLES[roleId];
       items.push({path:storyPath+'/ROLE-'+roleId.toUpperCase(),kind:'Role',title:role.title+' — '+story.title.slice(0,170),
        description:['ATGV SDLC role: '+role.role,'Approved Business Requirement: '+br.id,'Source Story: '+storyPath,'',story.description||story.title].join('\n'),

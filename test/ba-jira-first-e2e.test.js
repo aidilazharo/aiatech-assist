@@ -56,9 +56,16 @@ test('Approved and Publish reconciles a lost Jira create after restart and recor
  save('discovery',{answers:Object.fromEntries(QUESTIONS.map(([key])=>[key,key==='questions'?'NONE':'Source-backed '+key]))});
  save('review',{text:'Source-backed readiness evidence.'});
  save('complete-ai-review',{});
- save('generate',{requirements:[{title:'Customer names',objective:'Maintain names',scope:'Create and edit customer names',acceptanceCriteria:'Saved names are visible',features:[{title:'Record customer names',description:'Maintain customer names',function:'Record names',acceptanceCriteria:'Names are persisted',definitionOfDone:'Tests verify persistence',stories:[]}]}]});
+ save('generate',{requirements:[{title:'Customer names',objective:'Maintain names',scope:'Create and edit customer names',acceptanceCriteria:'Saved names are visible',features:[{title:'Record customer names',description:'Maintain customer names',function:'Record names',acceptanceCriteria:'Names are persisted',definitionOfDone:'Tests verify persistence',stories:[
+  {title:'Edit specified content',description:'A permitted user can edit specified content',tasks:[
+   {title:'UAT verification',description:'Verify updates as a tester',roleId:'uat'},
+   {title:'Review scope',description:'Confirm the editable fields with the business owner',roleId:'ba'}
+  ]}
+ ]}]}]});
  save('prepare-jira',{binding:prepare(row.state).binding});
  const plan=prepare(row.state);
+ assert.deepEqual(plan.items.map(i=>i.kind),['Epic','Feature','Story','Task']);
+ assert.ok(plan.items.every(i=>!i.roleLabel||i.roleLabel==='atgv-role-business-analyst'));
  const fieldIds=['project','issuetype','summary','description','labels','parent'];
  const fields=[...fieldIds.map(fieldId=>({fieldId,name:fieldId,operations:['set']})),{fieldId:'customfield_10001',name:'BR reference',schema:{type:'string'},operations:['set']}];
  const issues=new Map(),notices=[];
@@ -70,12 +77,14 @@ test('Approved and Publish reconciles a lost Jira create after restart and recor
   if(p.endsWith('/project/TC'))return Response.json(project);
   if(p.endsWith('/mypermissions'))return Response.json(permissions);
   if(p.endsWith('/user'))return Response.json({accountId:actor,displayName:'Fixture BA'});
-  if(p.endsWith('/createmeta/TC/issuetypes'))return Response.json({issueTypes:[{id:'1',name:'Epic'},{id:'2',name:'Feature'}]});
-  if(/\/createmeta\/TC\/issuetypes\/[12]$/.test(p))return Response.json({fields});
+  if(p.endsWith('/createmeta/TC/issuetypes'))return Response.json({issueTypes:[{id:'1',name:'Epic'},{id:'2',name:'Feature'},{id:'3',name:'Story'},{id:'4',name:'Sub-task',subtask:true}]});
+  if(/\/createmeta\/TC\/issuetypes\/[1-4]$/.test(p))return Response.json({fields});
   if(p.endsWith('/search/jql'))return Response.json({isLast:true,issues:indexReady?[...issues.values()].filter(i=>i.fields.labels.some(label=>body.jql.includes(label))):[]});
   if(p==='/rest/api/3/issue'&&arg.method==='POST'){
    const f=body.fields,key='TC-'+(41+posts++);
    assert.equal(Object.hasOwn(f,'customfield_10001'),false);
+   assert.ok(f.labels.every(label=>!label.startsWith('atgv-role-')||label==='atgv-role-business-analyst'));
+   assert.doesNotMatch(f.summary,/UAT|User Acceptance Testing/);
    issues.set(key,{key,fields:{project,issuetype:f.issuetype,reporter:{accountId:actor},labels:f.labels,parent:f.parent}});
    if(interrupted){interrupted=false;throw Error('response lost after create');}
    return Response.json({key});
@@ -120,6 +129,8 @@ test('Approved and Publish reconciles a lost Jira create after restart and recor
  const journal=(await local().read(id)).state.publicationJournal;
  assert.equal(journal.schema,2);assert.deepEqual(journal.assignments,[]);
  assert.equal(issues.get('TC-42').fields.parent.key,'TC-41');
+ assert.equal(issues.get('TC-44').fields.parent.key,'TC-43');
+ assert.ok(issues.get('TC-44').fields.labels.includes('atgv-role-business-analyst'));
  confReady=true;
  await run('Retry Confluence record');
  await run('Retry Confluence record');

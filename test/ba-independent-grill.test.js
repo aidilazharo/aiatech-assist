@@ -138,7 +138,7 @@ test('unanswered BA questions reach the related Jira Epic payload without duplic
  // prepared plan must never include the historical technical question.
  const history={...prepared,grill:{...prepared.grill,deferred:[...prepared.grill.deferred,technical]}};
  assert.doesNotMatch(preview.prepare(history).items[0].description,/Which API endpoint/);
- assert.match(preview.prepare({...history,jiraPlan:{}}).items[0].description,/Which API endpoint/);
+ assert.match(preview.prepare({...history,jiraPlan:{}},{preserveSaved:true}).items[0].description,/Which API endpoint/);
  assert.doesNotMatch(preview.prepare({...history,jiraPlan:{grillHandoffScope:'ba-only'}}).items[0].description,/Which API endpoint/);
  assert.doesNotMatch(description,/Who can submit a request/i);
  assert.deepEqual(s.grill.answers,['Staff','TBD','']); // preserve the original evidence

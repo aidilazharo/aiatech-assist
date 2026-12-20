@@ -93,7 +93,7 @@ function validate(s,projectId,id,{allowStaleDecision=false,allowIdentityMismatch
  answersOf(s.answers);
  if(s.mappingCheckpoint!==undefined){const cp=s.mappingCheckpoint;if(!s.source||cp.sourceChecksum!==s.source.checksum||!Number.isSafeInteger(cp.total)||cp.total<1||cp.total>500||!Array.isArray(cp.parts)||cp.parts.length>cp.total||cp.parts.some(part=>!SHA.test(part.sectionHash)||Object.values(answersOf(part.answers)).some(value=>value.length>5000)))throw Error('Invalid source mapping checkpoint.');}
  if(s.automaticGeneralization!==undefined&&s.automaticGeneralization!==true)throw Error('Invalid automatic generalization mode.');
- if(s.jiraRoleCoverageVersion!==undefined&&![2,3].includes(s.jiraRoleCoverageVersion))throw Error('Invalid Jira role coverage version.');
+ if(s.jiraRoleCoverageVersion!==undefined&&![2,3,jiraPreview.BA_SCOPE_VERSION].includes(s.jiraRoleCoverageVersion))throw Error('Invalid Jira role coverage version.');
  const stale=staleDecision(s);
  if(stale&&!allowStaleDecision){const error=Error('Stale generalized decision draft.');error.code='ATGV_STALE_DECISION_DRAFT';throw error;}
  if(s.source&&(!SHA.test(s.source.checksum)||!/^source-[a-f0-9]{64}\.[a-z0-9]{1,16}$/.test(s.source.attachment)||
@@ -129,7 +129,10 @@ function validate(s,projectId,id,{allowStaleDecision=false,allowIdentityMismatch
  if(s.jiraPlanApproval!==undefined&&(!s.jiraPlan||s.jiraPlanApproval?.binding!==s.jiraPlan.binding||s.jiraPlanApproval.actor!==publicationOwner||typeof s.jiraPlanApproval.at!=='string'||s.jiraPlanApproval.warningsAccepted!==true))throw Error('Invalid independent Jira plan approval.');
  if(s.publicationIntent!==undefined){
   const intentState=publicationComplete(s)?{...s,ownerId:publicationOwner,transfer:null}:s;
-  if(allowIdentityMismatch&&identityMismatch)publicationIntent.validateEnvelope(intentState,s.publicationIntent);
+  // A preflight by itself has never written to Jira. An obsolete approval
+  // must not make a draft unreadable or prevent local archive. The exact live
+  // plan is still required explicitly before starting a publication journal.
+  if(!s.publicationJournal||allowIdentityMismatch&&identityMismatch)publicationIntent.validateEnvelope(intentState,s.publicationIntent);
   else publicationIntent.validate(intentState,s.publicationIntent);
  }
  if(s.publicationJournal!==undefined)writeJournal.validate(s.publicationIntent,s.publicationJournal);
@@ -505,7 +508,7 @@ function change(s,actor,action,payload={}){
    if(!next.review?.confirmed)throw Error('Confirm the current AI review first.');
    if(!decisionResolution.canDraft(next))throw Error('Resolve or generalize outstanding discovery decisions before generating requirements.');
    if(next.requirements.length)throw Error('Generated requirements are already checkpointed.');
-   next.requirements=assignRequirements(next,payload.requirements);next.automaticGeneralization=true;next.jiraRoleCoverageVersion=3;clearJiraPlan(next);
+   next.requirements=assignRequirements(next,payload.requirements);next.automaticGeneralization=true;next.jiraRoleCoverageVersion=jiraPreview.BA_SCOPE_VERSION;clearJiraPlan(next);
    break;
   case 'enable-automatic-generalization':{
    if(!next.requirements.length||next.automaticGeneralization)throw Error('Automatic generalization is already enabled or requirements are missing.');
@@ -515,6 +518,9 @@ function change(s,actor,action,payload={}){
    const preview=jiraPreview.prepare(next);
    if(!preview.assessment.eligible)throw Error('Jira preview contains blockers: '+preview.assessment.errors.map(x=>x.problem).slice(0,5).join('; '));
    if(payload.binding!==preview.binding)throw Error('Jira preview changed before saving.');
+   const paths=new Set(preview.items.map(item=>item.path));
+   if(next.jiraPreviewEdits)next.jiraPreviewEdits=next.jiraPreviewEdits.filter(edit=>paths.has(edit.path));
+   next.jiraRoleCoverageVersion=jiraPreview.BA_SCOPE_VERSION;
    clearJiraPlan(next);
    next.jiraPlan={binding:preview.binding,itemCount:preview.items.length,...(preview.grillHandoffScope?{grillHandoffScope:preview.grillHandoffScope}:{}),preparedBy:actor,at:now()};
    break;
@@ -697,13 +703,13 @@ class CycleStore{
    // independently proves the saved inputs are unchanged. Never rebind blindly.
    if(!s.review?.confirmed||!s.requirements.length||!s.jiraPlan)return row;
    let prior;
-   try{prior=jiraPreview.prepare(s);}catch{return row;}
+   try{prior=jiraPreview.prepare(s,{preserveSaved:true});}catch{return row;}
    if(!prior.assessment.eligible||prior.binding!==s.jiraPlan.binding||prior.items.length!==s.jiraPlan.itemCount)return row;
    const assessment=assess(s.answers);
    if(assessment.canApprove)delete next.decisionDraft;
    else if(assessment.canReview&&assessment.needsDecision)next.decisionDraft={...s.decisionDraft,binding:decisionResolution.binding(s.answers)};
    else return row;
-   const verified=jiraPreview.prepare(next);
+   const verified=jiraPreview.prepare(next,{preserveSaved:true});
    if(!verified.assessment.eligible||!isDeepStrictEqual(prior.items,verified.items)||
        protectedBinding&&verified.binding!==s.jiraPlan.binding)return row;
    next.jiraPlan={...s.jiraPlan,binding:verified.binding};
