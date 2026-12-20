@@ -1,15 +1,39 @@
 'use strict';
 
-// Jira returns the same 404 for deleted and invisible issues. Move unavailable
-// published data out of the active register, retaining a recoverable copy, and
-// restore it when Jira can see the same issue again. Never mutate remote Jira.
+// A Jira 404 can also mean the account cannot see the issue. Evict the
+// active local cache entry after a scoped recheck; keep all BR/Jira history.
 const crypto=require('node:crypto');
 const {requestJson,baseAtlassian}=require('./clients');
 const {jiraReadIssue,validIssueKey,validProjectKey}=require('./remote-actions');
 const workflow=require('./br-workflow');
+const jiraCache=require('./jira-local-store');
+const {isIssue404}=require('./jira-deletion-404');
+const {projectLocation}=require('./workspace-memory');
+const path=require('node:path');
 const AUTO_REASON='startup-jira-not-found-or-not-visible';
 const MAX_ISSUES=250;
-const is404=error=>/^HTTP 404\b/.test(String(error?.message||error||''));
+function isIssueRead404(error,site,key){
+ const host=new URL(site).host;
+ return isIssue404(error,key)&&String(error?.message||'').startsWith('HTTP 404 from '+host+' GET /rest/api/3/issue/'+key+':');
+}
+function roleProjectionBinding(config,site,projectKey,token){
+ return crypto.createHash('sha256').update(JSON.stringify([site,projectKey,String(config.get('jira.email')||'').trim().toLowerCase(),
+  String(config.get('confluence.baseUrl')||''),String(config.get('confluence.spaceKey')||''),String(config.get('confluence.spaceId')||''),token])).digest('hex');
+}
+async function localPublications(registry,projectId,site,remoteProjectId,projectKey,accountId){
+ const root=path.dirname(registry.fileFor(projectId));
+ if(projectLocation(root)?.projectId!==projectId)return null;
+ const local=require('./ba-local-cycle-store').create({root,site,jiraProjectId:remoteProjectId,actor:accountId,identity:async()=>({me:accountId,scope:'jira'})});
+ const {rows}=await local.list({viewOnly:true,recoveryOverview:true});
+ const linked=rows.filter(({state,identityRecovery,decisionRecovery})=>{
+  const journal=state.publicationJournal;
+  return !identityRecovery&&!decisionRecovery&&journal?.projectId===remoteProjectId&&journal.projectKey===projectKey&&
+   journal.actor===accountId&&state.ownerId===accountId&&!state.transfer&&!state.publishedDeletion;
+ });
+ const keys=linked.flatMap(({state})=>state.publicationJournal.items.filter(item=>item.status==='confirmed'&&item.key)
+  .map(item=>validIssueKey(item.key)).filter(key=>key.split('-')[0]===projectKey));
+ return {store:local,rows:linked,keys,remoteProjectId,accountId};
+}
 const own=(p,id)=>p===id||p.startsWith(id+'/');
 const empty=()=>({schema:1,brs:{},links:{},verification:{}});
 const copy=x=>structuredClone(x);
@@ -70,27 +94,33 @@ function candidates(register,{site,projectKey}){
  }
  return result;
 }
-async function inspect({register,config,token,request=requestJson,readIssue=jiraReadIssue,shouldContinue=()=>true}){
+async function inspect({register,config,token,request=requestJson,readIssue=jiraReadIssue,readLocalLinks,shouldContinue=()=>true}){
  if(!token)throw Error('Jira authentication is required for startup reconciliation.');
  const site=baseAtlassian(config),projectKey=validProjectKey(config.get('jira.projectKey'));
  const items=candidates(register,{site,projectKey});
- if(!items.length)return {site,projectKey,items:[],status:new Map()};
- const keys=[...new Set(items.flatMap(x=>x.rows.map(r=>r.key)))];
- if(keys.length>MAX_ISSUES)throw Error('Startup reconciliation exceeds the 250-issue safety limit.');
+ if(!items.length&&!readLocalLinks)return {site,projectKey,items:[],status:new Map()};
  const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
  const project=await request(site+'/rest/api/3/project/'+encodeURIComponent(projectKey),auth);
- if(project?.key!==projectKey)throw Error('Jira project identity changed; startup reconciliation stopped.');
- const perms=await request(site+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+'&permissions=BROWSE_PROJECTS',auth);
+ const remoteProjectId=String(project?.id||'');
+ if(project?.key!==projectKey||!/^\d+$/.test(remoteProjectId))throw Error('Jira project identity changed; startup reconciliation stopped.');
+ const [self,perms]=await Promise.all([
+  request(site+'/rest/api/3/myself',auth),
+  request(site+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+'&permissions=BROWSE_PROJECTS',auth)
+ ]);
  if(perms?.permissions?.BROWSE_PROJECTS?.havePermission!==true)throw Error('Jira Browse Projects permission is required for startup reconciliation.');
+ if(typeof self?.accountId!=='string'||!self.accountId.trim())throw Error('Jira account identity could not be verified for startup reconciliation.');
+ const local=readLocalLinks?await readLocalLinks({site,projectKey,remoteProjectId,accountId:self.accountId}):null;
+ const keys=[...new Set([...items.flatMap(x=>x.rows.map(r=>r.key)),...(local?.keys||[])])];
+ if(keys.length>MAX_ISSUES)throw Error('Startup reconciliation exceeds the 250-issue safety limit.');
  const status=new Map();let index=0;
  const worker=async()=>{while(index<keys.length){
   if(!shouldContinue())throw Error('Project changed during startup Jira reconciliation.');
   const key=keys[index++];
   try{
    const issue=await readIssue(config,token,key);
-   if(issue?.key!==key||issue?.fields?.project?.key!==projectKey)throw Error('Jira identity changed for '+key+'.');
+   if(issue?.key!==key||issue?.fields?.project?.key!==projectKey||String(issue.fields.project.id||'')!==remoteProjectId)throw Error('Jira identity changed for '+key+'.');
    status.set(key,'available');
-  }catch(error){if(!is404(error))throw error;status.set(key,'unavailable');}
+  }catch(error){if(!isIssueRead404(error,site,key))throw error;status.set(key,'unavailable');}
  }};
  await Promise.all(Array.from({length:Math.min(5,keys.length)},worker));
  // Recheck missing issues before changing any local state.
@@ -100,12 +130,16 @@ async function inspect({register,config,token,request=requestJson,readIssue=jira
   const key=missing[index++];
   try{
    const issue=await readIssue(config,token,key);
-   if(issue?.key!==key||issue?.fields?.project?.key!==projectKey)throw Error('Jira identity changed for '+key+'.');
+   if(issue?.key!==key||issue?.fields?.project?.key!==projectKey||String(issue.fields.project.id||'')!==remoteProjectId)throw Error('Jira identity changed for '+key+'.');
    status.set(key,'available');
-  }catch(error){if(!is404(error))throw error;}
+  }catch(error){if(!isIssueRead404(error,site,key))throw error;}
  }};
  await Promise.all(Array.from({length:Math.min(5,missing.length)},recheck));
- return {site,projectKey,items,status};
+ if([...status.values()].includes('unavailable')){
+  const live=await request(site+'/rest/api/3/project/'+encodeURIComponent(projectKey),auth);
+  if(live?.key!==projectKey||String(live.id||'')!==remoteProjectId)throw Error('Jira project changed during startup reconciliation.');
+ }
+ return {site,projectKey,items,status,local};
 }
 function takeScoped(map,id){const saved={};for(const [p,v] of Object.entries(map||{}))if(own(p,id)){saved[p]=v;delete map[p];}return saved;}
 function archiveBR(next,item,plan,meta){
@@ -172,15 +206,20 @@ function restoreLink(next,saved,meta){
  return true;
 }
 function apply(next,plan){
- // Jira 404 means "deleted OR not visible". Never remove approved BRs or
- // published mappings automatically on the basis of a 404, even after retry.
- // Keep verified evidence and track unresolved links for an explicit review.
+ // A single missing issue does not invalidate the published BR. Archive the
+ // local BR only when all of its linked issues are unavailable, retaining the
+ // existing recovery copy so visibility can be restored if Jira returns 200.
  const meta=next.startupJiraReconciliation=copy(stateOf(next));
  meta.verification=meta.verification||{};
  const result={brsRemoved:0,linksRemoved:0,brsRestored:0,linksRestored:0,
    pendingVerification:0,verificationCleared:0,conflicts:0,changed:false};
  for(const item of plan.items){
   if(confirmedDeleted(next,item.brId,item.root))continue;
+  const hasDetachedLinks=(next.jiraLinkReconciliations||[]).some(entry=>entry.brId===item.brId&&entry.reason!==AUTO_REASON&&entry.rows?.length);
+  if(!item.archived&&!hasDetachedLinks&&item.rows.length&&item.rows.every(row=>plan.status.get(row.key)==='unavailable')){
+   archiveBR(next,item,plan,meta);
+   result.brsRemoved++;result.changed=true;
+  }
   if(item.archived){
    const saved=meta.brs[item.brId];
    if(saved&&item.rows.some(row=>plan.status.get(row.key)==='available')){
@@ -209,23 +248,37 @@ function apply(next,plan){
  if(result.changed){
   next.events=(next.events||[]).concat({at:new Date().toISOString(),
    action:'startup-jira-visibility-checked',pendingVerification:result.pendingVerification,
-   verificationCleared:result.verificationCleared,brsRestored:result.brsRestored,
+   verificationCleared:result.verificationCleared,brsArchived:result.brsRemoved,brsRestored:result.brsRestored,
    linksRestored:result.linksRestored}).slice(-200);
  }
  return result;
 }
 async function run({registry,projectId,config,token,request,readIssue,shouldContinue=()=>true}){
  const register=await workflow.load(registry,projectId);
- const plan=await inspect({register,config,token,request,readIssue,shouldContinue});
+ const scanStartedAt=Date.now();
+ const readLocalLinks=projectLocation(path.dirname(registry.fileFor(projectId)))?.projectId===projectId
+  ?({site,remoteProjectId,projectKey,accountId})=>localPublications(registry,projectId,site,remoteProjectId,projectKey,accountId)
+  :undefined;
+ const plan=await inspect({register,config,token,request,readIssue,readLocalLinks,shouldContinue});
  if(!shouldContinue())return {cancelled:true};
- // Calculate against a clone first so a clean scan does not churn the register.
  const preview=apply(copy(register),plan);
- if(!preview.changed)return {...preview,changed:false};
- let result;
- const updated=await workflow.write(registry,projectId,register.revision,next=>{
+ let result=preview,updated;
+ if(preview.changed)updated=await workflow.write(registry,projectId,register.revision,next=>{
   if(!shouldContinue())throw Error('Project changed during startup Jira reconciliation.');
   result=apply(next,plan);
  });
- return {...result,changed:true,register:updated};
+ if(!shouldContinue())return {cancelled:true};
+ if(plan.local)for(const row of plan.local.rows){
+  const outcome=await plan.local.store.reconcileJournalAvailability(row,{expectedActor:plan.local.accountId,
+   projectId:plan.local.remoteProjectId,projectKey:plan.projectKey,status:plan.status,shouldContinue});
+  if(outcome==='archived')result.brsRemoved++;
+  if(outcome==='restored')result.brsRestored++;
+ }
+ if(!shouldContinue())return {cancelled:true};
+ const keys=[...plan.status].filter(([,status])=>status==='unavailable').map(([key])=>key);
+ const cache=jiraCache.evictUnavailableIssues(registry,projectId,{site:plan.site,projectKey:plan.projectKey,keys,
+  binding:roleProjectionBinding(config,plan.site,plan.projectKey,token),scanStartedAt});
+ const changed=preview.changed||result.brsRemoved>0||result.brsRestored>0||cache.issuesRemoved>0||cache.projectionRemoved>0;
+ return {...result,cache,changed,...(changed?{register:updated||await workflow.load(registry,projectId)}:{})};
 }
-module.exports={AUTO_REASON,MAX_ISSUES,candidates,inspect,apply,run};
+module.exports={AUTO_REASON,MAX_ISSUES,candidates,inspect,apply,run,roleProjectionBinding};

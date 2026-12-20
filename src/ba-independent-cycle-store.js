@@ -141,6 +141,10 @@ function validate(s,projectId,id,{allowStaleDecision=false,allowIdentityMismatch
  }
  if(s.publicationJournal!==undefined)writeJournal.validate(s.publicationIntent,s.publicationJournal);
  if(s.publishedDeletion!==undefined&&(!s.archivedAt||!s.publicationJournal||s.publishedDeletion.fingerprint!==s.publicationJournal.fingerprint||s.publishedDeletion.actor!==s.archivedBy||s.publishedDeletion.at!==s.archivedAt))throw Error('Invalid published BR deletion audit.');
+ const unavailable=s.jiraUnavailableArchive;
+ if(unavailable!==undefined&&(!s.archivedAt||!publicationComplete(s)||s.publishedDeletion||recovery||
+  unavailable?.fingerprint!==s.publicationJournal.fingerprint||unavailable.actor!==s.ownerId||
+  unavailable.actor!==s.archivedBy||unavailable.at!==s.archivedAt))throw Error('Invalid Jira unavailable archive audit.');
  if(s.archivedAt!==undefined&&(typeof s.archivedAt!=='string'||!s.archivedAt||typeof s.archivedBy!=='string'||!s.archivedBy||s.transfer))throw Error('Invalid archived draft state.');
  if(s.migratedFrom!==undefined&&(!PROJECT.test(s.migratedFrom)||s.migratedFrom===projectId))throw Error('Invalid migration source scope.');
  return s;
@@ -421,7 +425,7 @@ function change(s,actor,action,payload={}){
   if(next.identityMismatchArchive)throw Error('Identity mismatch archive cannot be restored; start a new BR instead.');
   if(next.publishedDeletion)throw Error('Published Jira items were deleted; start a new BR instead.');
   if(next.ownerId!==actor||!next.archivedAt||next.transfer)throw Error('Only the owner can restore this archived draft.');
-  delete next.archivedAt;delete next.archivedBy;event(next,actor,'restore');return next;
+  delete next.archivedAt;delete next.archivedBy;delete next.jiraUnavailableArchive;event(next,actor,'restore');return next;
  }
  assertWritable(next,actor);
  switch(action){
@@ -677,6 +681,34 @@ class CycleStore{
   const saved=await this.readForRemoval(row.pageId);
   if(saved.identityRecovery||saved.revision!==row.revision+1||JSON.stringify(saved.state)!==JSON.stringify(next))throw Error('Identity mismatch archive could not be verified.');
   return saved;
+ }
+ // Local-only, reversible archive of an exact previously published BR.
+ // The caller supplies same-account, same-project direct-read observations.
+ async reconcileJournalAvailability(shown,{expectedActor,projectId,projectKey,status,shouldContinue=()=>true}){
+  if(!this.local||!expectedActor||await this.actor()!==expectedActor||!shouldContinue())return '';
+  const row=await this.read(shown.pageId),s=row.state,j=s.publicationJournal;
+  if(row.revision!==shown.revision||s.id!==shown.state.id||s.ownerId!==expectedActor||
+   !publicationComplete(s)||j.actor!==expectedActor||j.projectId!==projectId||j.projectKey!==projectKey||
+   j.fingerprint!==shown.state.publicationJournal?.fingerprint||s.transfer||s.publishedDeletion||s.identityMismatchArchive)return '';
+  const issues=j.items.map(item=>item.key);
+  if(issues.some(key=>!key||!key.startsWith(projectKey+'-')))return '';
+  const next=structuredClone(s);
+  let outcome='';
+  if(!s.archivedAt&&issues.every(key=>status.get(key)==='unavailable')){
+   next.archivedAt=now();next.archivedBy=expectedActor;
+   next.jiraUnavailableArchive={fingerprint:j.fingerprint,actor:expectedActor,at:next.archivedAt};
+   outcome='archived';
+  }else if(s.jiraUnavailableArchive&&issues.some(key=>status.get(key)==='available')){
+   delete next.jiraUnavailableArchive;delete next.archivedAt;delete next.archivedBy;
+   outcome='restored';
+  }else return '';
+  event(next,expectedActor,'jira-visibility-'+outcome,{journalRetained:true});
+  validate(next,this.projectId,next.id);
+  if(await this.actor()!==expectedActor||!shouldContinue())return '';
+  await this.updatePage({pageId:row.pageId,title:titleFor(this.projectId,next.id),bodyHtml:updatedBody(row,next),version:row.revision});
+  const saved=await this.read(row.pageId);
+  if(saved.revision!==row.revision+1||!samePersistedState(saved.state,next))throw Error('Local Jira availability archive could not be verified.');
+  return outcome;
  }
  async recoverUnpublishedHistory(current,expectedActor,assertSelection){
   const actor=await this.actor();

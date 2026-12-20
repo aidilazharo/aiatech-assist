@@ -84,6 +84,40 @@ function saveIssuePage(registry,projectId,{site,projectKey,issues}){
   return {stored,file:store.file};
  });}finally{store.db.close();}
 }
+// A scoped direct 404 invalidates the local display, not the BR mapping.
+// Keep the role projection credential-bound and its original observation time.
+function evictUnavailableIssues(registry,projectId,{site,projectKey,keys,binding,scanStartedAt}){
+ const origin=canonicalSite(site),project=validProjectKey(projectKey);
+ if(!Array.isArray(keys)||keys.length>250||!/^[a-f0-9]{64}$/.test(binding)||!Number.isSafeInteger(scanStartedAt)||scanStartedAt<0)throw Error('Invalid Jira cache eviction scope.');
+ const unavailable=new Set(keys.map(validIssueKey));
+ if([...unavailable].some(key=>key.split('-')[0]!==project))throw Error('Cross-project Jira cache eviction is not allowed.');
+ if(!unavailable.size)return {issuesRemoved:0,projectionRemoved:0};
+ const store=open(registry,projectId);if(!store)return {issuesRemoved:0,projectionRemoved:0,legacy:true};
+ try{return atomic(store.db,()=>{
+  const drop=store.db.prepare('DELETE FROM jira_issues WHERE site=? AND project_key=? AND issue_key=? AND seen_at<=?');
+  const cutoff=new Date(scanStartedAt).toISOString();
+  let issuesRemoved=0,projectionRemoved=0;
+  for(const key of unavailable)issuesRemoved+=Number(drop.run(origin,project,key,cutoff).changes);
+  if(store.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='connected_read_projections'").get()){
+   const scope='role-jira-issues';
+   const saved=store.db.prepare('SELECT payload,saved_at FROM connected_read_projections WHERE scope=? AND binding=? AND saved_at<=?').get(scope,binding,scanStartedAt);
+   if(saved){
+    const value=JSON.parse(saved.payload);
+    if(Array.isArray(value?.items)){
+     const kept=value.items.filter(row=>!unavailable.has(row?.key));
+     projectionRemoved=value.items.length-kept.length;
+     if(projectionRemoved){
+      // A shortened tree is not evidence that a whole role scope is actionable.
+      value.items=kept.map(row=>row.roleScopes?{...row,roleScopes:Object.fromEntries(Object.entries(row.roleScopes)
+       .filter(([,role])=>!Array.isArray(role?.keys)||!role.keys.some(key=>unavailable.has(key))))}:row);
+      store.db.prepare('UPDATE connected_read_projections SET payload=? WHERE scope=? AND binding=? AND saved_at=?').run(JSON.stringify(value),scope,binding,saved.saved_at);
+     }
+    }
+   }
+  }
+  return {issuesRemoved,projectionRemoved};
+ });}finally{store.db.close();}
+}
 function saveMappings(registry,projectId,{site,register,onlyBrId=''}){
  if(onlyBrId&&(!/^BR-\d{1,6}$/.test(onlyBrId)||!register?.synced?.[onlyBrId]?.key))throw Error('Invalid selected BR mapping scope.');
  const origin=canonicalSite(site),store=open(registry,projectId);
@@ -146,4 +180,4 @@ function publishedSnapshots(registry,projectId,{site,projectKey,snapshots}){
   return latest;
  }finally{store.db.close();}
 }
-module.exports={open,saveIssuePage,saveMappings,finishScan,snapshot,canonicalSite,publishedSnapshots};
+module.exports={open,saveIssuePage,evictUnavailableIssues,saveMappings,finishScan,snapshot,canonicalSite,publishedSnapshots};
