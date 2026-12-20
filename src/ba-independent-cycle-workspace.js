@@ -270,23 +270,30 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   return {visibility:saved.state.visibility};
  }
  if(deleteRecord){const result=await removeOverviewRecord({store,actor,request:deleteRecord,confirm:confirmDelete,deletePublished,guard,busy:()=>{const session=activeDashboardSessions.get(dashboardPanel);return !!session&&(!session.activePageId||session.activePageId===String(deleteRecord.pageId));}});if(result.archived&&lastPage===result.pageId)await remember('');return result;}
- // On overview refresh, clear abandoned owned empty records, never the currently open upload.
- if(overviewOnly){
-  if(localStore&&onLocalOverview){
-   const local=await localStore.list({viewOnly:true,recoveryOverview:true});await guard();
-   await onLocalOverview({rows:overviewRows(local.rows,actor),incomplete:local.errors.length>0,syncing:true});
-  }
-  const {rows,errors}=await store.list({viewOnly:true,recoveryOverview:true});await guard();
+ // Older versions left untouched upload placeholders behind. Reconcile them
+ // after a grace period, never while this dashboard has a BR session open.
+ async function reconcileEmptyRows(rows,errors,eligible=()=>true){
   const retained=[];
   for(const row of rows){
-   if(!isLocal(row.pageId)&&!row.identityRecovery&&!activeDashboardSessions.has(dashboardPanel)&&row.mine&&!drafts.get(row)&&row.progress===0&&!row.state.archivedAt){
+   if(eligible(row)&&!row.identityRecovery&&!row.decisionRecovery&&!activeDashboardSessions.has(dashboardPanel)&&row.mine&&!drafts.get(row)&&row.progress===0&&!row.state.archivedAt){
     try{
-     const archived=await store.archiveEmpty(row,actor,{minAgeMs:120000});
-     if(archived){if(lastPage===row.pageId)await remember('');continue;}
+     const archived=await store.archiveEmpty(row,actor,{minAgeMs:120000,canArchive:()=>!activeDashboardSessions.has(dashboardPanel)});
+     if(archived){if(lastPage===row.pageId){await remember('');lastPage='';}continue;}
     }catch(error){errors.push({pageId:row.pageId,message:String(error.message||error).slice(0,240)});}
    }
    retained.push(row);
   }
+  return retained;
+ }
+ if(overviewOnly){
+  if(localStore&&onLocalOverview){
+   const local=await localStore.list({viewOnly:true,recoveryOverview:true});await guard();
+   const rows=await reconcileEmptyRows(local.rows,local.errors);
+   await guard();
+   await onLocalOverview({rows:overviewRows(rows,actor),incomplete:local.errors.length>0,syncing:true});
+  }
+  const {rows,errors}=await store.list({viewOnly:true,recoveryOverview:true});await guard();
+  const retained=await reconcileEmptyRows(rows,errors,row=>!isLocal(row.pageId)||!onLocalOverview);
   await guard();
   const pending=new Set(retained.filter(row=>row.mine&&drafts.get(row)).map(row=>String(row.pageId)));
   const rowsForOwner=overviewRows(retained,actor,row=>drafts.canRecover(row)||(!drafts.get(row)&&cycleRecords.canRecoverUnpublishedHistory(row,actor))).map(row=>pending.has(row.pageId)?{...row,canDelete:false,deleteBlocked:'Local edits have not synced.'}:row);
@@ -550,9 +557,20 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   },'jira-items');
  }
  async function mapAndReview(row){return prepareLocal(row);}
+ async function discardEmptyUpload(row){
+  if(ui.closed||row.identityRecovery||row.decisionRecovery||row.state.ownerId!==actor||cycleProgress(row.state)!==0||drafts.get(row))return null;
+  try{
+   const archived=await store.archiveEmpty(row,actor);
+   if(archived&&lastPage===row.pageId){await remember('');lastPage='';}
+   return archived;
+  }catch(error){await notify('Empty BR cleanup could not be verified. Refresh Business Requirements to retry.',true);return null;}
+ }
  async function upload(row,{replace=false,publishedRevision=false,selectedFile=null,deferMapping=true}={}){
   const picked=selectedFile?[selectedFile]:await vscode.window.showOpenDialog({title:'Upload source for '+row.state.id,canSelectMany:false,canSelectFiles:true,canSelectFolders:false});
-  if(!picked?.length)return row;
+  if(!picked?.length){
+   if(!replace)return (await discardEmptyUpload(row))||row;
+   return row;
+  }
   await guard();const file=picked[0].fsPath,stat=await fs.lstat(file);
   if(!stat.isFile()||stat.isSymbolicLink()||stat.size>12*1024*1024)throw Error('Select a regular source file of 12 MB or less.');
   const saved=await busy('Uploading source document',async({verify})=>{
@@ -616,7 +634,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
   }
   ui.setActivePage(row.pageId);
   if(personal&&!row.state.archivedAt){await remember(row.pageId);lastPage=row.pageId;}
-  if(autoUpload&&personal&&!row.state.transfer&&!row.state.archivedAt&&!row.state.source)row=await upload(row);
+  if(autoUpload&&personal&&!row.state.transfer&&!row.state.archivedAt&&!row.state.source){row=await upload(row);if(row.state.archivedAt)return;}
   let publicationPhase='Approved and Publish';
   const impactScope=current=>[current.state.projectId,...queueScope(current),current.pageId];
   const impactKey='grill-finish-preview-v1';
@@ -773,12 +791,8 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    if(ui.stopRequested)return;
    if(choice?.action==='refresh-transfer')continue;
    if(!choice||choice.action==='back'){
-    // Explicitly leaving an untouched record cleans it up immediately; a closed UI
-    // cannot safely perform writes, so the next overview refresh handles that case.
-    if(!local&&!ui.closed&&own&&cycleProgress(s)===0){
-     try{if(await store.archiveEmpty(row,actor)&&lastPage===row.pageId){await remember('');lastPage='';}}
-     catch(error){await notify('Empty BR cleanup will be retried: '+String(error.message||error),true);}
-    }
+    // Leaving the untouched upload step discards its placeholder, not real work.
+    await discardEmptyUpload(row);
     return;
    }
    try{
@@ -788,7 +802,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     if(ui.stopRequested)return;
     switch(choice.action){
      case 'new':{
-      if(!local&&own&&cycleProgress(s)===0)await store.archiveEmpty(row,actor);
+      await discardEmptyUpload(row);
       row=await createBlankRecord();ui.setActivePage(row.pageId);personal=true;await remember(row.pageId);lastPage=row.pageId;break;
      }
      case 'delete-overview':{
@@ -804,7 +818,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       break;
      case 'view':await view(details(row));break;
      case 'view-review':await view(s.review.text);break;
-     case 'upload':row=await upload(row);break;
+     case 'upload':row=await upload(row);if(row.state.archivedAt){ui.dispose();return;}break;
      case 'replace-source':{
       if(!sourceReplacementAllowed(s,actor))throw Error('Only the current owner can replace the source when no transfer or unresolved publication is pending.');
       if(publicationComplete){
@@ -1149,7 +1163,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       'ATGV_JIRA_APPROVAL_WEBVIEW_BINDING_CHANGED':'ATGV_JIRA_PUBLICATION_STAGE_FAILED');
     await logPublication('failed',shortCode+(error.publicationRecoveryReason?' [draft-recovery: '+error.publicationRecoveryReason+']':''));
    }await notify(String(error.message||error),true);}
-  }}finally{clearInterval(retry);}
+  }}finally{clearInterval(retry);if(ui.stopRequested)await discardEmptyUpload(row);}
  }
  if(sourceBundle){
   await guard({force:true});

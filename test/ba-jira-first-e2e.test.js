@@ -24,8 +24,8 @@ function panel(onState,onMessage=()=>{}){
   onDidReceiveMessage(fn){listeners.add(fn);return {dispose:()=>listeners.delete(fn)};},
   async postMessage(msg){
    onMessage(msg);
-   if(msg.type==='atgvIndependentBRState')setImmediate(()=>onState(msg,value=>{
-    for(const fn of listeners)fn({type:'atgvIndependentBRAnswer',session:msg.session,projectId:msg.projectId,id:msg.id,value});
+   if(msg.type==='atgvIndependentBRState')setImmediate(()=>onState(msg,(value,type='atgvIndependentBRAnswer')=>{
+    for(const fn of listeners)fn({type,session:msg.session,projectId:msg.projectId,id:msg.id,value});
    }));
    return true;
   }
@@ -37,17 +37,79 @@ test('New Business Requirements creates and reopens a private SQLite record with
  const notices=[];let confluenceCalls=0,shown;
  const options={vscode:{},projectId:'example',config,token:'fixture',registry:{fileFor:()=>path.join(root,'atgv.project.json')},identity,check:()=>{},jiraFirst:true,
   clients:{...clients,getConfluenceSpace:async()=>{confluenceCalls++;throw Error('unavailable');},requestJson:async url=>url.includes('/user?')?{accountId:actor,displayName:'Fixture BA'}:project},notify:async message=>notices.push(message),eligibleBAs:async()=>[]};
- await openWorkspace({...options,createImmediately:true,dashboardPanel:panel((m,reply)=>{shown=m.workflow;reply(null);})});
- assert.ok(localPageId(shown?.pageId));assert.equal(shown.writable,true);assert.equal(confluenceCalls,0);
- let row=await local().read(shown.pageId);
- row=await local().attach(row.pageId,row.revision,'private.md',source,actor);
- const opened=shown.pageId;
+ const input=path.join(root,'private.md');
+ await fs.writeFile(input,source);
+ await openWorkspace({...options,createImmediately:true,vscode:{window:{showOpenDialog:async()=>[{fsPath:input}]}},
+  dashboardPanel:panel((m,reply)=>{
+   shown=m.workflow;
+   assert.ok(localPageId(shown?.pageId));assert.equal(shown.writable,true);
+   reply(shown.source?null:m.items.findIndex(item=>item.action==='upload'));
+  })});
+ assert.equal(confluenceCalls,0);
+ const row=await local().read(shown.pageId),opened=shown.pageId;
  await openWorkspace({...options,openPageId:opened,dashboardPanel:panel((m,reply)=>{shown=m.workflow;reply(null);})});
  assert.equal(shown.pageId,opened);assert.equal(shown.source,'private.md');assert.equal(confluenceCalls,0);
  assert.deepEqual(await local().original(row),source);
  await assert.rejects(local('other').read(row.pageId),/not found/);
  await assert.rejects(local(actor,'101').read(row.pageId),/not found/);
  assert.throws(()=>local().saveLocalDraft({...row,revision:1},actor,'discovery',{answers:{}}),/version conflict/);
+});
+test('leaving Upload, Stop, or cancelling the picker discards only the empty owned SQLite drafts',async t=>{
+ const {root,local}=await fixture(t);
+ let remembered='',pickerCalls=0;
+ const options={projectId:'example',config,token:'fixture',registry:{fileFor:()=>path.join(root,'atgv.project.json')},identity,check:()=>{},jiraFirst:true,
+  clients:{...clients,requestJson:async url=>url.includes('/user?')?{accountId:actor,displayName:'Fixture BA'}:project},
+  vscode:{window:{showOpenDialog:async()=>{pickerCalls++;return undefined;}}},
+  verifyConfluence:async()=>{throw Error('No Confluence access');},
+  remember:async pageId=>{remembered=pageId;}};
+ for(const kind of ['back','stop','picker']){
+  let pageId;
+  await openWorkspace({...options,createImmediately:true,dashboardPanel:panel((msg,reply)=>{
+   pageId=msg.workflow.pageId;
+   assert.equal(msg.workflow.progress,0);assert.equal(remembered,pageId);
+   if(kind==='stop')reply(null,'atgvIndependentBRStop');
+   else if(kind==='picker')reply(msg.items.findIndex(item=>item.action==='upload'));
+   else reply(null);
+  })});
+  const discarded=await local().read(pageId);
+  assert.equal(discarded.state.archivedBy,actor);
+  assert.equal(discarded.state.history.at(-1).action,'auto-archive-empty');
+  assert.equal(remembered,'');
+ }
+ assert.equal(pickerCalls,1);
+});
+test('Refresh Business Requirements clears old blank placeholders, not fresh drafts or attachment evidence',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.now()});
+ const {root,local}=await fixture(t),store=local();
+ const abandoned=await store.create(),inFlight=await store.create(),other=await local('other').create();
+ // Recovery evidence may be attached while the draft page still displays 0%.
+ await store.upload(inFlight.pageId,'recover.md',source);
+ t.mock.timers.tick(125000);
+ const fresh=await store.create();
+ const snapshots=[],result=await openWorkspace({
+  vscode:{},projectId:'example',config,token:'fixture',registry:{fileFor:()=>path.join(root,'atgv.project.json')},identity,check:()=>{},jiraFirst:true,
+  clients:{...clients,requestJson:async()=>project},verifyConfluence:async()=>{throw Error('No Confluence access');},
+  dashboardPanel:panel(()=>{}),overviewOnly:true,onLocalOverview:r=>snapshots.push(r)
+ });
+ for(const value of [...snapshots,result]){
+  assert.ok(!value.rows.some(row=>row.pageId===abandoned.pageId));
+  assert.ok(value.rows.some(row=>row.pageId===inFlight.pageId));
+  assert.ok(value.rows.some(row=>row.pageId===fresh.pageId));
+ }
+ assert.ok((await store.read(abandoned.pageId)).state.archivedAt);
+ assert.equal((await store.read(inFlight.pageId)).state.archivedAt,undefined);
+ assert.equal((await local('other').read(other.pageId)).state.archivedAt,undefined);
+});
+test('an attachment arriving at the archive commit wins over empty-placeholder cleanup',async t=>{
+ const {local}=await fixture(t),store=local(),row=await store.create();
+ const write=store.updatePage;
+ store.updatePage=async args=>{
+  await store.upload(row.pageId,'late.md',source);
+  return write(args);
+ };
+ await assert.rejects(store.archiveEmpty(row,actor),/version conflict/);
+ assert.equal((await store.read(row.pageId)).state.archivedAt,undefined);
+ assert.equal((await store.attachments(row.pageId)).length,1);
 });
 test('a Grill credit limit posts the global banner and retains the uploaded BR document',async t=>{
  const {root,local}=await fixture(t);

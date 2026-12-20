@@ -23,7 +23,7 @@ function create({root,site,jiraProjectId,actor,identity}){
    return {id};
   },
   listPages:()=>pages.list(),
-  readPage,updatePage:({pageId,title,bodyHtml,version})=>pages.update(pageId,title,bodyHtml,version),
+  readPage,updatePage:({pageId,title,bodyHtml,version,emptyOnly})=>pages.update(pageId,title,bodyHtml,version,{emptyOnly}),
   attachments:id=>pages.attachments(id),
   upload:(id,title,bytes)=>{
    const digest=crypto.createHash('sha256').update(bytes).digest('hex');

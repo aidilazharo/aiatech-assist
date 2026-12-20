@@ -76,7 +76,8 @@ function progress(s){
 }
 // Only genuinely empty owned drafts may be automatically removed from the active worklist.
 function emptyDraft(s,actor){
- return s.ownerId===actor&&!s.archivedAt&&!s.transfer&&!s.source&&!s.sourceHistory?.length&&
+ return s.ownerId===actor&&s.createdBy===actor&&!s.archivedAt&&!s.transfer&&!s.source&&!s.sourceHistory?.length&&
+  !s.revisionOf&&!s.grill&&!s.mappingCheckpoint&&!s.decisionDraft&&
   !s.review&&!s.requirements?.length&&!s.requirementIdentities?.length&&
   !Object.values(s.answers||{}).some(value=>String(value||'').trim())&&
   !s.jiraPlan&&!s.jiraPlanApproval&&!s.publicationIntent&&!s.publicationJournal;
@@ -786,7 +787,7 @@ class CycleStore{
   return {rows,errors};
  }
  // Archive abandoned 0% placeholders with the same optimistic revision and account safeguards as other edits.
- async archiveEmpty(row,expectedActor='',{minAgeMs=0}={}){
+ async archiveEmpty(row,expectedActor='',{minAgeMs=0,canArchive=()=>true}={}){
   const actor=await this.actor();
   if(expectedActor&&actor!==expectedActor)throw Error('Verified account changed during empty BR cleanup.');
   if(!emptyDraft(row.state,actor))return null;
@@ -795,7 +796,7 @@ class CycleStore{
   const current=await this.read(row.pageId);
   if(current.revision!==row.revision||!emptyDraft(current.state,actor))return null;
   if((await this.attachments(row.pageId)).length)return null;
-  return this.save(row.pageId,row.revision,'auto-archive-empty',{},actor);
+  return this.save(row.pageId,row.revision,'auto-archive-empty',{},actor,{canWrite:canArchive});
  }
  async syncDraftState(pageId,revision,base,next,expectedActor,canWrite=()=>true){
   const actor=await this.actor();
@@ -889,7 +890,7 @@ class CycleStore{
   if(saved.revision!==current.revision+1||!samePersistedState(saved.state,next))throw Error('Local BR synchronization could not be verified. Checkpoint retained.');
   return saved;
  }
- async save(pageId,revision,action,payload={},expectedActor=''){
+ async save(pageId,revision,action,payload={},expectedActor='',{canWrite=()=>true}={}){
   const actor=await this.actor();
   if(expectedActor&&actor!==expectedActor)throw Error('Verified account changed during the BR operation.');
   const current=await this.read(pageId);
@@ -898,9 +899,10 @@ class CycleStore{
   const next=change(current.state,actor,action,payload);
   validate(next,this.projectId,current.state.id);
   if(await this.actor()!==actor)throw Error('Verified account changed before saving the BR.');
-  await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:updatedBody(current,next),version:current.revision});
+  if(!canWrite())return null;
+  await this.updatePage({pageId:current.pageId,title:titleFor(this.projectId,next.id),bodyHtml:updatedBody(current,next),version:current.revision,emptyOnly:action==='auto-archive-empty'});
   const saved=await this.readAfterSave(pageId,current.revision+1);
-  if(['archive-overview','archive-published-deleted'].includes(action)&&(saved.revision<=current.revision||saved.state.id!==current.state.id||saved.state.archivedBy!==actor||!saved.state.archivedAt))throw Error('Draft removal could not be verified. Refresh Business Requirements.');
+  if(['auto-archive-empty','archive-overview','archive-published-deleted'].includes(action)&&(saved.revision<=current.revision||saved.state.id!==current.state.id||saved.state.archivedBy!==actor||!saved.state.archivedAt))throw Error('Draft removal could not be verified. Refresh Business Requirements.');
   const grillSave=action.startsWith('grill-');
   if((grillSave||['transfer','begin-transfer-acceptance','accept','reject','cancel'].includes(action))&&(saved.revision!==current.revision+1||!samePersistedState(saved.state,next)))throw Error((grillSave?'Grill checkpoint':'Ownership change')+' could not be verified. Reopen the BR before retrying.');
   if(action==='record-jira-preflight'&&(saved.revision<=current.revision||saved.state.publicationIntent?.fingerprint!==next.publicationIntent.fingerprint))throw Error('Saved Jira preparation could not be verified. Reopen the BR before retrying.');

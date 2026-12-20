@@ -114,8 +114,10 @@ function localPages(root,scope){
    return {id,title:row.title,spaceId:'0',status:'current',body:{storage:{value:row.body}},version:{number:row.revision}};
   }),
   list:()=>run((db,key)=>db.prepare('SELECT id,title FROM ba_local_pages WHERE scope=?').all(key)),
-  update:(id,title,body,revision)=>run((db,key)=>{
-   if(db.prepare('UPDATE ba_local_pages SET title=?,body=?,revision=revision+1 WHERE scope=? AND id=? AND title=? AND revision=?').run(title,body,key,id,title,revision).changes!==1)
+  update:(id,title,body,revision,{emptyOnly=false}={})=>run((db,key)=>{
+   // Recheck attachment evidence atomically with the page revision update.
+   const whereEmpty=emptyOnly?' AND NOT EXISTS (SELECT 1 FROM ba_local_attachments WHERE scope=ba_local_pages.scope AND id=ba_local_pages.id)':'';
+   if(db.prepare('UPDATE ba_local_pages SET title=?,body=?,revision=revision+1 WHERE scope=? AND id=? AND title=? AND revision=?'+whereEmpty).run(title,body,key,id,title,revision).changes!==1)
     throw Error('Local BR version conflict. Reopen the latest saved draft.');
   }),
   attachments:id=>run((db,key)=>db.prepare('SELECT title,digest FROM ba_local_attachments WHERE scope=? AND id=?').all(key,id)),
