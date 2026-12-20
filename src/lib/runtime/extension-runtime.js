@@ -9470,7 +9470,7 @@ const myBRs=require('../../ba-my-br-overview');
 let displayedMyBRs=null;
 const foregroundBAProcessing=new Set();
 const baForegroundBusy=projectId=>foregroundBAProcessing.has(projectId)||baPreparationRun?.projectId===projectId||baPublicationRun?.projectId===projectId;
-async function openIndependentBACycles(projectId,{createImmediately=false,openUpload=false,sourceBundle=null,overviewOnly=false,publishedRootsOnly=false,transferNoticesOnly=false,openPageId='',deleteRecord=null,visibilityRecord=null}={}){
+async function openIndependentBACycles(projectId,{createImmediately=false,openUpload=false,sourceBundle=null,overviewOnly=false,onLocalOverview=null,publishedRootsOnly=false,transferNoticesOnly=false,openPageId='',deleteRecord=null,visibilityRecord=null}={}){
  requireOpened();
  if(activeProject?.id!==projectId)throw Error('Project changed. Reopen Business Analyst My Work.');
  const opensSession=!overviewOnly&&!publishedRootsOnly&&!transferNoticesOnly&&!deleteRecord&&!visibilityRecord;
@@ -9481,19 +9481,17 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
  try{
   const settings=await getRoleSettings(registry,projectId);
   if(!publishedRootsOnly&&!settings.enabled.includes('business-analyst'))throw Error('Business Analyst is disabled for this project.');
-  if(coordinationProvider()!=='jira-confluence')throw Error('Connect Jira and Confluence to use independent Business Requirements.');
   check();
   const project=await registry.read(projectId),config=effectiveConfig(project),token=await getAtlassianToken(project);
-  // Independent creation depends on live identity and Confluence space
-  // permission, not the legacy single-cycle ownership reconciliation.
+  // Local Business Requirements are bound to the live Jira account/project.
+  // Confluence is resolved separately for historical records and receipts.
   let identityEvidence=null,identityFlight=null;
   const identity=async({force=false}={})=>{
    check();
    const latestProject=await registry.read(projectId),latestConfig=effectiveConfig(latestProject);
    const latestToken=await getAtlassianToken(latestProject);
-   if(latestToken!==token||baseAtlassian(latestConfig)!==baseAtlassian(config)||baseConfluence(latestConfig)!==baseConfluence(config)||
-      latestConfig.get('jira.email')!==config.get('jira.email')||latestConfig.get('jira.projectKey')!==config.get('jira.projectKey')||
-      latestConfig.get('confluence.spaceKey')!==config.get('confluence.spaceKey')||latestConfig.get('confluence.spaceId')!==config.get('confluence.spaceId'))
+   if(latestToken!==token||baseAtlassian(latestConfig)!==baseAtlassian(config)||
+      latestConfig.get('jira.email')!==config.get('jira.email')||latestConfig.get('jira.projectKey')!==config.get('jira.projectKey'))
     throw Error('Project connection changed. Reopen the independent BR workspace.');
    if(!publishedRootsOnly&&!(await getRoleSettings(registry,projectId)).enabled.includes('business-analyst'))throw Error('Business Analyst is disabled for this project.');
    const auth={token,basicEmail:String(config.get('jira.email')||'').trim()},jiraKey=validProjectKey(config.get('jira.projectKey'));
@@ -9509,7 +9507,7 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
       requestJson(baseAtlassian(config)+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(jiraKey)+'&permissions=BROWSE_PROJECTS',auth)
      ]);check();
      if(!me?.accountId||permissions?.permissions?.BROWSE_PROJECTS?.havePermission!==true)throw Error('Live Jira identity and Browse Projects permission are required for independent BRs.');
-     const value={me:String(me.accountId),scope:'jira-confluence',cached:false,offline:false};
+     const value={me:String(me.accountId),scope:'jira',cached:false,offline:false};
      identityEvidence={value,until:started+15000};return value;
     })();
     identityFlight=flight;
@@ -9517,12 +9515,22 @@ async function openIndependentBACycles(projectId,{createImmediately=false,openUp
    }
    const value=await identityFlight;check();return {...value};
   };
-  const account=require('../../ba-independent-intake').verifyIdentity(await identity());
+  const account=require('../../ba-independent-intake').verifyJiraIdentity(await identity());
   const key='atgvAssist.baIndependentLast.'+projectId+'.'+sha(account).slice(0,32);
-  const sourceVault=new ConfluenceSourceVault({registry,projectId,config,token});
+  let remoteVault;
+  const vault=()=>remoteVault??=new ConfluenceSourceVault({registry,projectId,config,token});
+  const sourceVault={upload:(...args)=>vault().upload(...args),download:(...args)=>vault().download(...args),attachments:(...args)=>vault().attachments(...args)};
+  const verifyConfluence=async()=>{
+   check();
+   const latest=effectiveConfig(await registry.read(projectId));
+   await identity();
+   if(baseConfluence(latest)!==baseConfluence(config)||['spaceId','spaceKey','parentPageId'].some(k=>latest.get('confluence.'+k)!==config.get('confluence.'+k)))
+    throw Error('Confluence destination changed. Reopen the BR to record the publication.');
+   check();
+  };
   let baPersona;
   return await require('../../ba-independent-cycle-workspace').openWorkspace({
-   vscode,dashboardPanel:dashboard,projectId,config,token,registry,identity,check,sourceVault,createImmediately,openUpload,sourceBundle,overviewOnly,publishedRootsOnly,transferNoticesOnly,openPageId,deleteRecord,visibilityRecord,
+   vscode,dashboardPanel:dashboard,projectId,config,token,registry,identity,check,sourceVault,verifyConfluence,jiraFirst:true,createImmediately,openUpload,sourceBundle,overviewOnly,onLocalOverview,publishedRootsOnly,transferNoticesOnly,openPageId,deleteRecord,visibilityRecord,
    onBusy:busy=>{if(busy)foregroundBAProcessing.add(projectId);else foregroundBAProcessing.delete(projectId);},
    confirmDelete:async(message,label)=>label==='Delete'?(await uiInput({prompt:message+' Type DELETE to confirm.',placeHolder:'DELETE',ignoreFocusOut:true}))==='DELETE':(await uiWarning(message,{modal:true},label))===label,
    deletePublished:async({row,journal,actor,guard})=>{
@@ -16078,7 +16086,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          if(cached?.value?.visibilityVerified&&Array.isArray(cached.value.rows))await post({...cached.value,cached:true,syncing:!openingOffline,cacheAge:cached.age});
          else cached=null;
          if(openingOffline){await post({error:cached?'Offline; showing saved SQLite records.':'No verified saved BR overview. Reconnect to synchronize.'});break;}
-         const result=await openIndependentBACycles(projectId,{overviewOnly:true});
+         const result=await openIndependentBACycles(projectId,{overviewOnly:true,onLocalOverview:value=>post({...value,hiddenKeys:cached?.value?.hiddenKeys||[]})});
          if(!current())break;
          if(result.incomplete&&cached){
           // Retain only unreadable cached rows, never disable verified live rows
@@ -16175,7 +16183,6 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
          const epoch=activationEpoch;
          const check=()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch)throw Error('Project changed during requirement review.');};
          if(msg.independentNew===true){
-          if(coordinationProvider()!=='jira-confluence')throw Error('Configure Jira and Confluence before creating a Business Requirement.');
           await openIndependentBACycles(projectId,{createImmediately:true,openUpload:false});
           break;
          }

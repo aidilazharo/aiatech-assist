@@ -1,12 +1,12 @@
 'use strict';
 const {encodeJsonBlock,readJsonBlock,replaceJsonBlock}=require('./confluence-json-record');
-// Each independent cycle is a separate versioned Confluence page. Never write
-// the legacy project-wide BR register from this module.
+// Independent cycles use a revisioned record adapter (SQLite or historical
+// Confluence). Never write the legacy project-wide BR register here.
 const crypto=require('node:crypto');
 const path=require('node:path');
 const {isDeepStrictEqual}=require('node:util');
 const {setTimeout:wait}=require('node:timers/promises');
-const {verifyIdentity}=require('./ba-independent-intake');
+const {verifyIdentity,verifyJiraIdentity}=require('./ba-independent-intake');
 const {QUESTIONS,MAX_ANSWER_LENGTH,assess}=require('./ba-discovery');
 const decisionResolution=require('./ba-discovery-decision-resolution');
 const grill=require('./ba-independent-grill');
@@ -572,11 +572,11 @@ function applyPreparation(state,actor,actions){
  return next;
 }
 class CycleStore{
- constructor({projectId,spaceId,identity,createPage,readPage,updatePage,listPages,upload,download,attachments,uuid}){
+ constructor({projectId,spaceId,identity,createPage,readPage,updatePage,listPages,upload,download,attachments,uuid,local=false}){
   if(!PROJECT.test(projectId)||!PAGE.test(String(spaceId)))throw Error('Invalid project or Confluence space.');
-  Object.assign(this,{projectId,spaceId:String(spaceId),identity,createPage,readPage,updatePage,listPages,upload,download,attachments,uuid});
+  Object.assign(this,{projectId,spaceId:String(spaceId),identity,createPage,readPage,updatePage,listPages,upload,download,attachments,uuid,local});
  }
- async actor(){return verifyIdentity(await this.identity());}
+ async actor(){return (this.local?verifyJiraIdentity:verifyIdentity)(await this.identity());}
  async create({revisionOf=null,expectedActor=''}={}){
   const actor=await this.actor(),state=blank(this.projectId,actor,this.uuid);
   if(expectedActor&&actor!==expectedActor)throw Error('Verified account changed before creating a BR revision.');
@@ -592,7 +592,7 @@ class CycleStore{
   }else event(state,actor,'create');
   if(await this.actor()!==actor)throw Error('Verified account changed before creating the BR.');
   const page=await this.createPage({spaceId:this.spaceId,title:titleFor(this.projectId,state.id),bodyHtml:body(state)});
-  if(!PAGE.test(String(page?.id||'')))throw Error('Confluence did not confirm the created draft page.');
+  if(!PAGE.test(String(page?.id||'')))throw Error('The BR store did not confirm the created draft identity.');
   return this.read(String(page.id));
  }
  async read(pageId){
@@ -864,11 +864,11 @@ class CycleStore{
   if(action==='record-jira-preflight'&&(saved.revision<=current.revision||saved.state.publicationIntent?.fingerprint!==next.publicationIntent.fingerprint))throw Error('Saved Jira preparation could not be verified. Reopen the BR before retrying.');
   return saved;
  }
- // Host-only journal persistence. The caller must obtain canonical shared
- // reservations independently; neither webview input nor a search hit is proof.
+ // Host-only journal persistence. Historical journals still require canonical
+ // shared reservations. New local journals wait for Jira-assigned keys.
  async startPublicationJournal(pageId,revision,{expectedActor,verifyReservations}={}){
   const actor=await this.actor();
-  if(!expectedActor||actor!==expectedActor||typeof verifyReservations!=='function')throw Error('Verified publication host required.');
+  if(!expectedActor||actor!==expectedActor||!this.local&&typeof verifyReservations!=='function')throw Error('Verified publication host required.');
   const current=await this.read(pageId);
   if(current.revision!==revision)throw Error('This BR changed before journal initialization.');
   assertWritable(current.state,actor);
@@ -877,9 +877,9 @@ class CycleStore{
   const checked=Date.parse(intent.checkedAt);
   if(checked>Date.now()+5000||Date.now()-checked>300000)throw Error('Refresh live Jira preflight before initializing the journal.');
   const roots=intent.items.filter(i=>i.kind==='Epic').map(i=>i.path);
-  const assignments=await verifyReservations({intent:structuredClone(intent),roots,actor});
+  const assignments=this.local?[]:await verifyReservations({intent:structuredClone(intent),roots,actor});
   const next=structuredClone(current.state);
-  next.publicationJournal=writeJournal.start(intent,assignments);
+  next.publicationJournal=writeJournal.start(intent,assignments,{jiraAssigned:this.local});
   event(next,actor,'initialize-publication-journal');
   return this.persistPublicationJournal(current,next,actor);
  }

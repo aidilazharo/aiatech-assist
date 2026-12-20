@@ -1,6 +1,6 @@
 'use strict';
-// Private local BA state. Confluence remains the shared ownership/CAS journal;
-// a local database must never independently authorize a remote Jira write.
+// Private local BA state; remote Jira writes still require verified live identity,
+// permissions, explicit approval and a durable write journal.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const memory=require('./workspace-memory');
 const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -15,6 +15,8 @@ function open(root){
  const Database=memory.databaseSync(),db=new Database(file);
  try{
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=8000; PRAGMA foreign_keys=ON;
+   CREATE TABLE IF NOT EXISTS ba_local_pages(scope TEXT NOT NULL,id TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,revision INTEGER NOT NULL,PRIMARY KEY(scope,id));
+   CREATE TABLE IF NOT EXISTS ba_local_attachments(scope TEXT NOT NULL,id TEXT NOT NULL,title TEXT NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(scope,id,title),FOREIGN KEY(scope,id) REFERENCES ba_local_pages(scope,id));
    CREATE TABLE IF NOT EXISTS ba_checkpoints(scope TEXT NOT NULL, name TEXT NOT NULL, payload TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(scope,name));
    CREATE TABLE IF NOT EXISTS ba_sources(scope TEXT NOT NULL, digest TEXT NOT NULL, name TEXT NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY(scope,digest));
    CREATE TABLE IF NOT EXISTS ba_cycles(scope TEXT NOT NULL, binding TEXT NOT NULL, revision TEXT NOT NULL, state TEXT NOT NULL, plan TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(scope,binding));
@@ -96,4 +98,28 @@ function savePlan(root,scope,row,plan){
 function queue(root,scope,binding){
  return scoped(root,scope,(db,key)=>db.prepare('SELECT local_id,node_path,parent_local_id,kind,status,jira_key,observed_key,attempt_id FROM ba_publication_queue WHERE scope=? AND binding=? ORDER BY position').all(key,binding));
 }
-module.exports={get,put,updateCheckpoint,saveSource,source,savePlan,queue,uuid};
+function localPages(root,scope){
+ const run=fn=>{
+  // A managed SQLite store is a hard prerequisite; never fall back to an
+  // in-memory journal or to Confluence for a local draft.
+  const value=scoped(root,scope,fn);
+  if(value===null)throw Error('Managed SQLite BR storage is unavailable.');
+  return value;
+ };
+ return {
+  create:(id,title,body)=>run((db,key)=>db.prepare('INSERT INTO ba_local_pages VALUES(?,?,?,?,1)').run(key,id,title,body)),
+  read:id=>run((db,key)=>{
+   const row=db.prepare('SELECT title,body,revision FROM ba_local_pages WHERE scope=? AND id=?').get(key,id);
+   if(!row)throw Error('Local BR not found for this Jira account and project.');
+   return {id,title:row.title,spaceId:'0',status:'current',body:{storage:{value:row.body}},version:{number:row.revision}};
+  }),
+  list:()=>run((db,key)=>db.prepare('SELECT id,title FROM ba_local_pages WHERE scope=?').all(key)),
+  update:(id,title,body,revision)=>run((db,key)=>{
+   if(db.prepare('UPDATE ba_local_pages SET title=?,body=?,revision=revision+1 WHERE scope=? AND id=? AND title=? AND revision=?').run(title,body,key,id,title,revision).changes!==1)
+    throw Error('Local BR version conflict. Reopen the latest saved draft.');
+  }),
+  attachments:id=>run((db,key)=>db.prepare('SELECT title,digest FROM ba_local_attachments WHERE scope=? AND id=?').all(key,id)),
+  attach:(id,title,digest)=>run((db,key)=>db.prepare('INSERT OR IGNORE INTO ba_local_attachments VALUES(?,?,?,?)').run(key,id,title,digest))
+ };
+}
+module.exports={get,put,updateCheckpoint,saveSource,source,savePlan,queue,uuid,localPages};

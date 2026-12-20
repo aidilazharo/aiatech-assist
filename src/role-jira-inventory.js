@@ -13,7 +13,7 @@ function publishedRoots(issues,register,{projectKey='',verifyMarker=()=>false,in
  const live=new Map((issues||[]).filter(x=>typeof x.key==='string'&&x.key.startsWith(prefix+'-')&&/^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/.test(x.key)).map(x=>[x.key,x]));
  const known=new Map(),deleted=new Set((register?.deletedRequirements||[]).map(x=>x.id));
  // A confirmed shared publication journal carries the canonical BR identity even if Jira's summary was edited or the local BA register is empty.
- const shared=independentRoots.filter(row=>/^BR-\d{1,6}$/.test(row?.id||'')&&/^atgv-[a-f0-9]{24}$/.test(row?.marker||'')&&live.has(row.key));
+ const shared=independentRoots.filter(row=>(/^BR-\d{1,6}$/.test(row?.id||'')||row?.id===row?.key)&&/^atgv-[a-f0-9]{24}$/.test(row?.marker||'')&&live.has(row.key));
  const uniqueShared=shared.filter(row=>shared.filter(other=>other.id===row.id||other.key===row.key||other.marker===row.marker).length===1);
  const sharedByKey=new Map(uniqueShared.map(row=>[row.key,row]));
  const sharedKeys=new Set(shared.map(row=>row.key));

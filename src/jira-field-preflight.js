@@ -73,6 +73,12 @@ function planFields(item, metadata, context={}){
    status='planned';
    source='Approved BR and Jira hierarchy';
    display=id==='summary'?item.title:id==='description'?'Jira description': 'ATGV managed Jira field';
+  }else if(context.jiraAssigned&&/^(business requirement id|br id|br reference)$/.test(normalize(name))){
+   // Jira cannot supply its own assigned key before creation. Do not send a
+   // temporary draft UUID, a placeholder, or a manually entered number as it.
+   status='jira-assigned';source='Jira assigns the key after create';
+   display='Jira assigns the key after create';
+   if(required)blocking.push(name+' ('+id+') requires a BR reference before Jira can assign the issue key.');
   }else if(editable&&Object.hasOwn(overrides,id)){
    try{
     value=fieldValues.encode(raw,overrides[id]);

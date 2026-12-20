@@ -126,7 +126,7 @@ async function scanLegacyChild({request,site,auth,projectKey,projectId,parentKey
  }
  throw Error('Child recovery inventory exceeds the page limit.');
 }
-async function inspect({state,config,token,projectId,expectedActor,check=()=>{},request=requestJson,loadTypes=jiraIssueTypes,loadMetadata=jiraIssueFieldMetadata,onProgress=()=>{}}){
+async function inspect({state,config,token,projectId,expectedActor,jiraAssigned=false,check=()=>{},request=requestJson,loadTypes=jiraIssueTypes,loadMetadata=jiraIssueFieldMetadata,onProgress=()=>{}}){
  const plan=preview.prepare(state);
  if(!plan.assessment.eligible||state.jiraPlan?.binding!==plan.binding||state.jiraPlanApproval?.binding!==plan.binding||state.jiraPlanApproval.actor!==expectedActor||state.ownerId!==expectedActor)throw Error('An approved current logical Jira plan owned by the signed-in BA is required.');
  const key=validProjectKey(config.get('jira.projectKey')),site=baseAtlassian(config),auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
@@ -167,12 +167,12 @@ async function inspect({state,config,token,projectId,expectedActor,check=()=>{},
    }
    const root=roots.find(r=>item.path===r.id||item.path.startsWith(r.id+'/'));
    if(!root)throw Error('Missing BR source for this work item.');
-   const fp=fields.planFields(item,metadata,{approvedBR:root,discoveryAnswers:state.answers,automaticGeneralization:state.automaticGeneralization===true});
+   const fp=fields.planFields(item,metadata,{approvedBR:root,discoveryAnswers:state.answers,jiraAssigned,automaticGeneralization:state.automaticGeneralization===true});
    row.fields=fp.fields.map(f=>({id:f.id,name:f.name,required:f.required,status:f.status,display:f.display}));
    row.schema=fp.schema;row.blocking.push(...fp.blocking);
    // Existing helper derives the BR reference from the first path segment,
    // which is a cycle UUID here. Never present that as a published numeric ID.
-   for(const f of metadata)if(f.required&&/^(business requirement id|br id|br reference)$/i.test(String(f.name||'').trim()))row.blocking.push(f.name+' requires a verified published BR identifier.');
+   for(const f of metadata)if(!jiraAssigned&&f.required&&/^(business requirement id|br id|br reference)$/i.test(String(f.name||'').trim()))row.blocking.push(f.name+' requires a verified published BR identifier.');
    if(['Task','Role'].includes(item.kind)&&(!routing.normalizeRole(item.roleId)||routing.roleLabel(item.roleId)!==item.roleLabel))row.blocking.push('Responsible SDLC role is not verified.');
    if(row.existing.length>1)row.blocking.push('Multiple Jira issues have the same traceability marker.');
    else if(row.existing.length===1){
@@ -187,7 +187,7 @@ async function inspect({state,config,token,projectId,expectedActor,check=()=>{},
   for(const problem of row.blocking)errors.push({path:row.path,problem});
   byPath.set(row.path,row);rows.push(row);
  }
- warnings.push({path:state.id,problem:'Numeric published BR allocation and durable publication recovery are not integrated. Jira search visibility is not a uniqueness lock.'});
+ warnings.push({path:state.id,problem:jiraAssigned?'Jira assigns issue keys at creation. Empty search results alone never permit retrying an uncertain create.':'Jira search visibility is not sufficient proof of a shared BR reservation or a failed create.'});
  guard();
  return {binding:plan.binding,projectId:String(projectId),projectKey:key,actor:expectedActor,checkedAt:new Date().toISOString(),errors,warnings,rows,checksPassed:errors.length===0,publicationEnabled:false};
 }

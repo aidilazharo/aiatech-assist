@@ -39,7 +39,7 @@ const complete=s=>!!s.publicationJournal?.items?.length&&s.publicationJournal.it
 function completedRequirements(s){
  const j=s.publicationJournal;
  if(!j?.items?.length)return [];
- return j.assignments.filter(a=>j.items.some(i=>i.path===a.root)&&j.items.filter(i=>i.path===a.root||i.path.startsWith(a.root+'/')).every(i=>i.status==='confirmed')).map(a=>({id:a.brId,title:s.requirements.find(r=>r.id===a.root)?.title||a.brId,key:j.items.find(i=>i.path===a.root).key}));
+ return journalModule.rootIdentities(j).filter(a=>j.items.some(i=>i.path===a.root)&&j.items.filter(i=>i.path===a.root||i.path.startsWith(a.root+'/')).every(i=>i.status==='confirmed')).map(a=>({id:a.brId,title:s.requirements.find(r=>r.id===a.root)?.title||a.brId,key:j.items.find(i=>i.path===a.root).key}));
 }
 function blockedByCheckpoint(item,items,blocked){
  return item.status==='in-flight'||item.status==='uncertain'||blocked.has(item.path)||!!(item.parent&&items.find(i=>i.path===item.parent)?.status!=='confirmed');
@@ -52,7 +52,7 @@ function rejectedCreate(error){return [400,401,403,404,422,429].includes(error?.
 async function persistCheckpoint({store,row,actor,transition,verify=async()=>{}}){
  const initial=row.state.publicationJournal,prior=initial.items.find(i=>i.path===transition.path);
  const unchanged=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
- const sameScope=j=>j&&['actor','projectId','projectKey','binding','fingerprint','assignments'].every(k=>unchanged(j[k],initial[k]));
+ const sameScope=j=>j&&['schema','actor','projectId','projectKey','binding','fingerprint','assignments'].every(k=>unchanged(j[k],initial[k]));
  const already=current=>{
   if(!current)return false;
   if(transition.action==='begin')return current.status==='in-flight'&&current.attemptId===transition.attemptId&&!current.observedKey;
@@ -74,7 +74,7 @@ async function persistCheckpoint({store,row,actor,transition,verify=async()=>{}}
   }
  }
 }
-async function publish({row,store,actor,config,token,site,auth,projectId,projectKey,reserve,verifyReservations,request,guard,check=()=>{},onProgress=()=>{},onPhase=async()=>{},onCheckpoint=async()=>{},loadMetadata=remote.jiraIssueFieldMetadata,createIssue=remote.jiraCreateIssue,inspect=preflight.inspect,readMarkers=preflight.readMarkers,readReservedRootCandidates=preflight.readReservedRootCandidates,scanLegacyRoot=preflight.scanLegacyRoot,scanLegacyChild=preflight.scanLegacyChild}){
+async function publish({row,store,actor,config,token,site,auth,projectId,projectKey,jiraAssigned=false,reserve,verifyReservations,request,guard,check=()=>{},onProgress=()=>{},onPhase=async()=>{},onCheckpoint=async()=>{},loadMetadata=remote.jiraIssueFieldMetadata,createIssue=remote.jiraCreateIssue,inspect=preflight.inspect,readMarkers=preflight.readMarkers,readReservedRootCandidates=preflight.readReservedRootCandidates,scanLegacyRoot=preflight.scanLegacyRoot,scanLegacyChild=preflight.scanLegacyChild}){
  const verify=async()=>{check();await guard();check();};
  await onPhase('Verify BR ownership');
  await verify();
@@ -87,6 +87,8 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
   if(!plan.assessment.eligible)throw Error('Jira preview contains validation blockers.');
   if(row.state.jiraPlan?.binding!==plan.binding)row=await store.save(row.pageId,row.revision,'prepare-jira',{binding:plan.binding},actor);
   if(row.state.jiraPlanApproval?.binding!==plan.binding)row=await store.save(row.pageId,row.revision,'approve-jira-plan',{binding:plan.binding,warningsAccepted:true},actor);
+  if(jiraAssigned&&row.state.publicationIntent&&Date.now()-Date.parse(row.state.publicationIntent.checkedAt)>300000)
+   row=await store.save(row.pageId,row.revision,'clear-jira-preflight',{},actor);
   if(row.state.publicationIntent){
    await onPhase('Verify saved Jira preflight');
    const savedIntent=intentModule.validate(row.state,row.state.publicationIntent);
@@ -96,29 +98,36 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
   }else{
    await verify();
    await onPhase('Live Jira field and permission preflight');
-   const report=await inspect({state:row.state,config,token,projectId,expectedActor:actor,request,check});
+   const report=await inspect({state:row.state,config,token,projectId,expectedActor:actor,jiraAssigned,request,check});
    if(!report.checksPassed)throw Error('Jira field mapping or publication blocked: '+report.errors.slice(0,5).map(x=>x.problem).join('; '));
    await verify();
    await onPhase('Persist Jira preflight evidence');
    row=await store.save(row.pageId,row.revision,'record-jira-preflight',{report},actor);
   }
-  await onPhase('Reserve shared BR numbers');
-  const assignments=await reserve(row);await verify();
+  let verifyAssignment;
+  if(!jiraAssigned){
+   await onPhase('Reserve shared BR numbers');
+   const assignments=await reserve(row);await verify();
+   verifyAssignment=async({roots})=>{
+    await verify();const canonical=await verifyReservations(roots);
+    if(JSON.stringify(canonical)!==JSON.stringify(assignments))throw Error('Shared BR reservations changed.');
+    return canonical;
+   };
+  }
   await onPhase('Initialize durable publication journal');
-  row=await store.startPublicationJournal(row.pageId,row.revision,{expectedActor:actor,verifyReservations:async({roots})=>{
-   await verify();const canonical=await verifyReservations(roots);
-   if(JSON.stringify(canonical)!==JSON.stringify(assignments))throw Error('Shared BR reservations changed.');
-   return canonical;
-  }});
+  row=await store.startPublicationJournal(row.pageId,row.revision,{expectedActor:actor,verifyReservations:verifyAssignment});
  }
- await onPhase('Validate saved journal and reservations');
+ await onPhase(jiraAssigned?'Validate saved local Jira journal':'Validate saved journal and reservations');
  await onCheckpoint(row);
  const checkpoint=async transition=>{row=await persistCheckpoint({store,row,actor,transition,verify});await onCheckpoint(row);return row;};
  const state=row.state,intent=intentModule.validate(state,state.publicationIntent),journal=journalModule.validate(intent,state.publicationJournal);
  if(intent.projectId!==projectId||intent.projectKey!==projectKey||intent.actor!==actor)throw Error('Publication target changed.');
  // An attempted create is reconciled by independently verified marker identity below; never blindly retry.
- const canonical=await verifyReservations(journal.assignments.map(a=>a.root));
- if(JSON.stringify(canonical)!==JSON.stringify(journal.assignments))throw Error('Shared BR reservations no longer match the journal.');
+ if((journal.schema===2)!==jiraAssigned)throw Error('Saved Jira journal uses a different publication mode.');
+ if(!jiraAssigned){
+  const canonical=await verifyReservations(journal.assignments.map(a=>a.root));
+  if(JSON.stringify(canonical)!==JSON.stringify(journal.assignments))throw Error('Shared BR reservations no longer match the journal.');
+ }
  await verify();
  await onPhase('Recheck Jira identity and permissions');
  const [me,project,permissions]=await Promise.all([
@@ -135,12 +144,12 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
   if(!cache.has(prepared.issueTypeId))cache.set(prepared.issueTypeId,await loadMetadata(config,token,{issueTypeId:prepared.issueTypeId}));
   const metadata=cache.get(prepared.issueTypeId),root=state.requirements.find(r=>item.path===r.id||item.path.startsWith(r.id+'/'));
   const assigned=journal.assignments.find(a=>a.root===root?.id);
-  if(!root||!assigned)throw Error('Missing canonical BR number.');
-  const fp=fieldPlanner.planFields(item,metadata,{approvedBR:root,discoveryAnswers:state.answers,automaticGeneralization:state.automaticGeneralization===true});
+  if(!root||!jiraAssigned&&!assigned)throw Error('Missing canonical BR identity.');
+  const fp=fieldPlanner.planFields(item,metadata,{approvedBR:root,discoveryAnswers:state.answers,jiraAssigned,automaticGeneralization:state.automaticGeneralization===true});
   const fields=fp.fields.map(f=>({id:f.id,name:f.name,required:f.required,status:f.status,display:f.display}));
   if(fp.blocking.length||hash([fp.schema,fields])!==prepared.fieldSchemaHash)throw Error('Jira field metadata or values changed since preflight.');
-  const translated={...item,path:item.path.replace(root.id,assigned.brId),title:item.title.replaceAll(root.id,assigned.brId),description:item.description.replaceAll(root.id,assigned.brId)};
-  const mapped=fieldPlanner.planFields(translated,metadata,{approvedBR:root,discoveryAnswers:state.answers,automaticGeneralization:state.automaticGeneralization===true});
+  const translated=jiraAssigned?item:{...item,path:item.path.replace(root.id,assigned.brId),title:item.title.replaceAll(root.id,assigned.brId),description:item.description.replaceAll(root.id,assigned.brId)};
+  const mapped=fieldPlanner.planFields(translated,metadata,{approvedBR:root,discoveryAnswers:state.answers,jiraAssigned,automaticGeneralization:state.automaticGeneralization===true});
   if(mapped.blocking.length||translated.title.length>254)throw Error('Published BR number or fields could not be mapped.');
   remote.safeExtraFields(mapped.extraFields,metadata);
   payloads.set(item.path,{summary:translated.title,description:mapped.description,issueType:prepared.issueType,
@@ -245,7 +254,7 @@ async function publish({row,store,actor,config,token,site,auth,projectId,project
   }
   onProgress(completedRequirements(row.state).length,row.state.requirements.length);
  }
- if(!complete(row.state)){const outstanding=row.state.publicationJournal.items.filter(i=>i.status!=='confirmed');throw Error('Publication checkpoint saved: '+completedRequirements(row.state).length+'/'+row.state.requirements.length+' BRs verified; '+outstanding.length+' items remaining; '+[...blocked].slice(0,3).map(([path,reason])=>path.split('/').slice(1).join('/')+': '+reason).join('; ')+'. Uncertain items and their descendants were not recreated. Open View publication recovery journal. If no response key or Jira candidate exists, the BR owner may use the one-item recovery action after verifying the live inventory and acknowledging duplicate risk.');}
+ if(!complete(row.state)){const outstanding=row.state.publicationJournal.items.filter(i=>i.status!=='confirmed');throw Error('Publication checkpoint saved: '+completedRequirements(row.state).length+'/'+row.state.requirements.length+' BRs verified; '+outstanding.length+' items remaining; '+[...blocked].slice(0,3).map(([path,reason])=>path.split('/').slice(1).join('/')+': '+reason).join('; ')+'. Uncertain items and their descendants were not recreated. Open View publication recovery journal.'+(!jiraAssigned?' If no response key or Jira candidate exists, the BR owner may use the one-item recovery action after verifying the live inventory and acknowledging duplicate risk.':''));}
  return row;
 }
 // Explicit last resort for a legacy root or descendant with no saved response key.

@@ -1,19 +1,20 @@
 'use strict';
-// Pure durable journal transitions for a future independent Jira publisher.
+// Pure durable journal transitions for independent Jira publication.
 // Persist each transition using CAS before issuing the corresponding write.
 // An uncertain write never becomes retryable just because search is empty.
 const SHA=/^[a-f0-9]{64}$/;
 const MARKER=/^atgv-[a-f0-9]{24}$/;
 const KEY=/^[A-Z][A-Z0-9_]{1,20}-[1-9][0-9]*$/;
-function start(intent,assignments){
+function start(intent,assignments,{jiraAssigned=false}={}){
  if(intent?.status!=='prepared-only'||!SHA.test(intent.fingerprint)||!SHA.test(intent.binding)||
   !/^[1-9][0-9]*$/.test(intent.projectId)||!/^[A-Z][A-Z0-9_]{1,20}$/.test(intent.projectKey)||
   typeof intent.actor!=='string'||!intent.actor||!Array.isArray(intent.items)||!intent.items.length||
   !Array.isArray(assignments))throw Error('Verified preparation and BR reservations required.');
  const roots=intent.items.filter(i=>i.kind==='Epic');
- if(roots.length!==assignments.length||new Set(assignments.map(a=>a.root)).size!==roots.length||
+ if(jiraAssigned&&assignments.length)throw Error('A Jira-assigned journal cannot contain shared BR reservations.');
+ if(!jiraAssigned&&(roots.length!==assignments.length||new Set(assignments.map(a=>a.root)).size!==roots.length||
   new Set(assignments.map(a=>a.brId)).size!==roots.length||
-  assignments.some(a=>!/^BR-[0-9]{3,}$/.test(a.brId)||!roots.some(r=>r.path===a.root)))throw Error('Missing or conflicting numeric BR reservations.');
+  assignments.some(a=>!/^BR-[0-9]{3,}$/.test(a.brId)||!roots.some(r=>r.path===a.root))))throw Error('Missing or conflicting numeric BR reservations.');
  const known=new Set(),markers=new Set();
  const items=intent.items.map(i=>{
   if(typeof i.path!=='string'||!i.path||known.has(i.path)||!MARKER.test(i.marker)||markers.has(i.marker)||
@@ -22,11 +23,11 @@ function start(intent,assignments){
   known.add(i.path);markers.add(i.marker);
   return {path:i.path,marker:i.marker,parent:i.parent,issueTypeId:i.issueTypeId,status:'pending'};
  });
- return {schema:1,actor:intent.actor,projectId:intent.projectId,projectKey:intent.projectKey,
+ return {schema:jiraAssigned?2:1,actor:intent.actor,projectId:intent.projectId,projectKey:intent.projectKey,
   binding:intent.binding,fingerprint:intent.fingerprint,assignments:structuredClone(assignments),items};
 }
 function transition(journal,{action,path,actor,attemptId,evidence,observedKey,observedStatus}){
- if(journal?.schema!==1||journal.actor!==actor||!Array.isArray(journal.items))throw Error('Journal actor or state is invalid.');
+ if(![1,2].includes(journal?.schema)||journal.actor!==actor||!Array.isArray(journal.items))throw Error('Journal actor or state is invalid.');
  const next=structuredClone(journal),row=next.items.find(i=>i.path===path);
  if(!row)throw Error('Unknown journal work item.');
  const parent=row.parent===null?null:next.items.find(i=>i.path===row.parent);
@@ -65,7 +66,7 @@ function transition(journal,{action,path,actor,attemptId,evidence,observedKey,ob
  row.status='confirmed';row.key=evidence.key;delete row.observedKey;return next;
 }
 function validate(intent,journal){
- const expected=start(intent,journal?.assignments);
+ const expected=start(intent,journal?.assignments,{jiraAssigned:journal?.schema===2});
  for(const key of ['schema','actor','projectId','projectKey','binding','fingerprint']){
   if(journal[key]!==expected[key])throw Error('Journal binding or owner mismatch.');
  }
@@ -91,4 +92,7 @@ function validate(intent,journal){
  }
  return journal;
 }
-module.exports={start,transition,validate};
+function rootIdentities(journal){
+ return journal.schema===2?journal.items.filter(item=>item.parent===null&&item.status==='confirmed').map(item=>({root:item.path,brId:item.key})):journal.assignments;
+}
+module.exports={start,transition,validate,rootIdentities};

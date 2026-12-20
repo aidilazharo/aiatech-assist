@@ -4,6 +4,11 @@
 const crypto=require('node:crypto');
 const path=require('node:path');
 const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function verifyJiraIdentity(identity){
+ if(!identity?.me||identity.cached||identity.offline||!['jira','jira-confluence'].includes(identity.scope))
+  throw Error('A live verified Jira account is required for independent BRs.');
+ return String(identity.me);
+}
 function verifyIdentity(identity){
  if(!identity?.me||identity.cached||identity.offline||identity.scope!=='jira-confluence')
   throw Error('A live verified Jira and Confluence account is required to create an independent BR.');
@@ -42,4 +47,4 @@ async function create({projectId,identity,filename,bytes,createPage,upload,downl
  }
  return {cycleId,pageId,ownerId:owner,checksum,status:'intake'};
 }
-module.exports={create,requiresIndependentDraft,verifyIdentity};
+module.exports={create,requiresIndependentDraft,verifyIdentity,verifyJiraIdentity};

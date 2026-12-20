@@ -13266,7 +13266,7 @@ function atgvIndependentBRRender(message){
 
   el('strong','Completed Requirements',publishBody);
   el('p',(w.completedCount||0)+' of '+(w.requirementCount||0)+' requirements verified in Jira.',publishBody,'muted');
-  for(const r of w.completedRequirements||[])el('p',r.id+' · '+r.title+' · '+r.key,publishBody);
+  for(const r of w.completedRequirements||[])el('p',r.id+' · '+r.title+(r.id===r.key?'':' · '+r.key),publishBody);
   independentBRProgressPanel(root);
   const footer=el('div',undefined,root,'ba-auto-footer atgv-independent-toolbar');
   const idleNote=w.canPublish&&!w.publicationComplete?(w.journalExists?'Review saved publication progress before retrying.':'Ready to publish the saved Jira work items.') : '';
@@ -13276,7 +13276,7 @@ function atgvIndependentBRRender(message){
   action('cancel',ownership);action('accept',ownership,true);action('reject',ownership);action('restore',ownership);
   const actions=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-actions');
   if(w.draftSync){const syncNote=el('p',w.draftSync,actions,'muted');syncNote.classList.add('atgv-independent-draft-status');syncNote.setAttribute('role','status');}
-  action('journal-view',actions);action('legacy-recovery',actions);action('compare-br-revision',actions,true);
+  action('journal-view',actions);action('confluence-receipt',actions);action('legacy-recovery',actions);action('compare-br-revision',actions,true);
   if(w.revisionPending)el('p','Source revision: review existing BR/Jira identities before publication. Duplicate creation is blocked.',actions,'muted');
   // The final publication action is explicit and available only for the reviewed plan.
   if(!w.publicationComplete){

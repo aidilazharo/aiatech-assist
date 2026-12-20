@@ -680,6 +680,8 @@
       "verificationGitHash": null,
       "acceptance": [
         "Wire one approved action to safe journal-backed publication; publish actual hierarchy using verified Jira fields and parent mappings.",
+        "Keep newly created independent BR drafts in project SQLite. Use Jira-assigned issue keys without a shared reservation. Write a retryable Confluence receipt only after all Jira items are verified.",
+        "Preserve historical shared BRs and in-flight journals; do not copy or republish a prior attempt without verified migration evidence.",
         "No duplicate confirmation or false published state; retain legacy flow until parity verified.",
         "Verify automatic dispatch and explicit approval-label persistence on new Epics; repair missing historical approval metadata only from verified approved source/journal evidence."
       ],
@@ -690,7 +692,10 @@
       "sources": [
         "src/ba-independent-cycle-workspace.js",
         "src/ba-independent-cycle-store.js",
-        "src/ba-shared-number-ledger.js"
+        "src/ba-shared-number-ledger.js",
+        "src/ba-local-cycle-store.js",
+        "src/ba-publication-receipt.js",
+        "test/ba-jira-first-e2e.test.js"
       ],
       "execution": {
         "schema": 1,
@@ -702,9 +707,9 @@
         "lastAttemptStartedAt": null,
         "lastAttemptEndedAt": null,
         "attemptStatus": "not_observed",
-        "developmentPlan": null,
-        "testPlan": null,
-        "testErrorLogs": null
+        "developmentPlan": "Add Jira-first SQLite storage for new BRs, retain legacy shared records, and isolate the post-publication Confluence receipt.",
+        "testPlan": "Exercise New BR and Approved and Publish through the dashboard host with isolated SQLite/API fixtures, including Confluence failure, uncertain create, restart, and duplicate prevention. Headless VS Code extension-host acceptance remains pending.",
+        "testErrorLogs": "Baseline smoke reproduces bootstrap test fixture path/timeout and UI-shell sourceActionIcon failures; no live Jira or Confluence was used."
       }
     },
     {
