@@ -5,11 +5,19 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2329**. Release groups: **1012**.
+Tracked source commits: **2330**. Release groups: **1013**.
 
 ## Unreleased
 
 No additional source commits.
+
+## v0.1.79-package-build.20261304
+
+Status: **draft** · 1 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/e2e309eaa83c06f1ed389ab41a612b89e017443d)
+
+### Updates
+
+- Replace stale local Jira inventory after a verified empty project scan
 
 ## v0.1.79-package-build.20261303
 

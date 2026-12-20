@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2329,
+  "total_commit_count": 2330,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -42201,6 +42201,39 @@
           "Show a Copilot credit-limit banner above the ATGV logo"
         ]
       }
+    },
+    {
+      "source_sha": "e2e309eaa83c06f1ed389ab41a612b89e017443d",
+      "tags": [
+        "v0.1.79-package-build.20261304"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.20261304",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-74802b21de8cfaff2656"
+        }
+      ],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "e2e309eaa83c06f1ed389ab41a612b89e017443d",
+          "date": "2026-12-20T15:29:09+08:00",
+          "subject": "Replace stale local Jira inventory after a verified empty project scan"
+        }
+      ],
+      "changes": [
+        "Replace stale local Jira inventory after a verified empty project scan"
+      ],
+      "changes_by_category": {
+        "Updates": [
+          "Replace stale local Jira inventory after a verified empty project scan"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -42253,6 +42286,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.79-package-build.20261304",
+      "target": "e2e309eaa83c06f1ed389ab41a612b89e017443d"
     },
     {
       "tag": "v0.1.79-package-build.29",
