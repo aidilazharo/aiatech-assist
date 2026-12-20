@@ -1023,8 +1023,12 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      // The event store truncates long details. Keep each safe group bounded
      // so the revision and binding evidence remains usable in an export.
      const {localChangedFields,sharedChangedFields,displayedDigest,localDigest,sharedDigest,baseDigest,
-      requestedBinding,displayedBinding,localBinding,sharedBinding,approvalBinding,intentBinding,journalBinding,...revisions}=checkpoint;
+      requestedBinding,displayedBinding,localBinding,sharedBinding,approvalBinding,intentBinding,journalBinding,
+      repairExpectedRevision,repairActualRevision,repairIdentityRecovery,repairDecisionRecovery,repairContentMatches,...revisions}=checkpoint;
      await logPublication('checkpoint-revisions',JSON.stringify(revisions));
+     if(repairExpectedRevision!==undefined){
+      await logPublication('checkpoint-repair-readback',JSON.stringify({repairExpectedRevision,repairActualRevision,repairIdentityRecovery,repairDecisionRecovery,repairContentMatches}));
+     }
      await logPublication('checkpoint-digests',JSON.stringify({displayedDigest,localDigest,sharedDigest,baseDigest}));
      await logPublication('checkpoint-bindings',JSON.stringify({requestedBinding,displayedBinding,localBinding,sharedBinding,approvalBinding,intentBinding,journalBinding}));
      for(const [side,fields] of [['local',localChangedFields],['shared',sharedChangedFields]])
@@ -1299,3 +1303,4 @@ function publishedInventory(rows,readErrors,remoteProjectId,jiraKey){
   return {roots:unique,hidden,incomplete:errors.length>0||unique.length!==roots.length,warnings:[...(errors.length?['Some independent BR journal pages could not be read.']:[]),...(quarantined?['Unpublished drafts needing recovery were excluded.']:[]),...(unique.length!==roots.length?['Conflicting independent BR publication identities excluded.']:[])]};
 }
 module.exports={publishedInventory,transferNotices,openWorkspace,createBRWebview,personalLanding,closeDashboardWorkspace,overviewRows,removeOverviewRecord,canViewCycle,ownedHistoryView};
+

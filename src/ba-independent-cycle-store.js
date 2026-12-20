@@ -603,13 +603,15 @@ class CycleStore{
  }
  // A Confluence GET immediately after a PUT can return the older revision.
  // Retry reads only, never the write, and never accept a different revision.
- async readAfterSave(pageId,expectedRevision,read=id=>this.read(id)){
+ async readAfterSave(pageId,expectedRevision,read=id=>this.read(id),accept=()=>true){
   let lastError;
   for(const delay of [0,100,250,500]){
    if(delay)await wait(delay);
    try{
     const row=await read(pageId);
-    if(row.revision>=expectedRevision||delay===500)return row;
+    // Some providers can expose the new revision before its storage body is
+    // visible. Retry reads only; a later competing revision is never accepted.
+    if(row.revision>expectedRevision||row.revision===expectedRevision&&accept(row)||delay===500)return row;
     lastError=null;
    }catch(error){
     // A read replica may still return the pre-write, stale checkpoint.
@@ -818,9 +820,14 @@ class CycleStore{
   if(await this.actor()!==actor)throw Error('Verified account changed before history repair.');
   assertSelection();
   await this.updatePage({pageId:live.pageId,title:titleFor(this.projectId,next.id),bodyHtml:updatedBody(live,next),version:live.revision});
-  const saved=await this.readAfterSave(live.pageId,live.revision+1,id=>this.readForDraftRecovery(id));
-  if(saved.identityRecovery||saved.decisionRecovery||saved.revision!==live.revision+1||!samePersistedState(saved.state,next))
-   throw Error('Approved requirement history repair could not be verified. No Jira items were sent.');
+  const matches=row=>!row.identityRecovery&&!row.decisionRecovery&&samePersistedState(row.state,next);
+  const saved=await this.readAfterSave(live.pageId,live.revision+1,id=>this.readForDraftRecovery(id),matches);
+  if(saved.revision!==live.revision+1||!matches(saved))
+   throw Object.assign(Error('Approved requirement history repair could not be verified. No Jira items were sent.'),{repairReadback:{
+    expectedRevision:live.revision+1,actualRevision:saved.revision,
+    identityRecovery:saved.identityRecovery===true,decisionRecovery:saved.decisionRecovery===true,
+    contentMatches:samePersistedState(saved.state,next)
+   }});
   return saved;
  }
  async syncPreparation(pageId,revision,{actions,sourceChecksum,preparePlan=true}={},expectedActor=''){

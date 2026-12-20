@@ -310,8 +310,16 @@ function create({root,scope,actor,store,verify}){
   const trace={};
   try{return await approveSelected(row,binding,destination,trace);}
   catch(error){
-   if(error&&typeof error==='object'&&!error.publicationDiagnostics)
+   if(error&&typeof error==='object'&&!error.publicationDiagnostics){
     error.publicationDiagnostics=approvalChanged('approval-check-interrupted','Approval verification did not complete.',row,get(row),trace.remote,binding).publicationDiagnostics;
+    if(error.repairReadback){
+     const {expectedRevision,actualRevision,identityRecovery,decisionRecovery,contentMatches}=error.repairReadback;
+     Object.assign(error.publicationDiagnostics,{
+      repairExpectedRevision:safeRevision(expectedRevision),repairActualRevision:safeRevision(actualRevision),
+      repairIdentityRecovery:identityRecovery===true,repairDecisionRecovery:decisionRecovery===true,repairContentMatches:contentMatches===true
+     });
+    }
+   }
    throw error;
   }
   finally{approvalLocks.delete(lock);}

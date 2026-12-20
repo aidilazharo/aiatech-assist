@@ -663,6 +663,43 @@ test('a lost combined recovery response is reconciled without a second write',()
  assert.equal(a.get(shown),null);
  assert.equal(f.count(),1);
 }));
+test('combined repair retries reads when the new revision initially exposes stale content',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a,f.row,true),binding=shown.state.jiraPlan.binding;
+ const remote=approvedWithAlteredSharedAnswers(shown);
+ remote.requirements[0].objective='Damaged shared requirement';
+ f.forceState(remote);
+ const stale=await f.store.readForDraftRecovery('1'),read=f.store.readForDraftRecovery.bind(f.store);
+ let delayed=0;
+ f.store.readForDraftRecovery=async id=>{
+  if(f.count()&&delayed++<2)return {...stale,revision:stale.revision+1};
+  return read(id);
+ };
+ const saved=await a.approveForPublication(shown,binding,destination);
+ assert.deepEqual(saved.state.answers,shown.state.answers);
+ assert.deepEqual(saved.state.requirements,shown.state.requirements);
+ assert.equal(f.count(),1);
+ assert.equal(a.get(shown),null);
+}));
+test('unverified combined repair reports safe readback evidence and keeps the local draft',()=>fixture(async f=>{
+ const a=f.client(),shown=stageJiraPreview(f,a,f.row,true),binding=shown.state.jiraPlan.binding;
+ const remote=approvedWithAlteredSharedAnswers(shown);
+ remote.requirements[0].objective='Damaged shared requirement';
+ f.forceState(remote);
+ const stale=await f.store.readForDraftRecovery('1'),read=f.store.readForDraftRecovery.bind(f.store);
+ f.store.readForDraftRecovery=async id=>f.count()?{...stale,revision:stale.revision+1}:read(id);
+ await assert.rejects(a.approveForPublication(shown,binding,destination),error=>{
+  assert.match(error.message,/repair could not be verified/);
+  assert.equal(error.publicationDiagnostics.repairExpectedRevision,stale.revision+1);
+  assert.equal(error.publicationDiagnostics.repairActualRevision,stale.revision+1);
+  assert.equal(error.publicationDiagnostics.repairIdentityRecovery,true);
+  assert.equal(error.publicationDiagnostics.repairDecisionRecovery,true);
+  assert.equal(error.publicationDiagnostics.repairContentMatches,false);
+  assert.ok(!JSON.stringify(error.publicationDiagnostics).includes('Damaged shared requirement'));
+  return true;
+ });
+ assert.equal(f.count(),1);
+ assert.ok(a.get(shown));
+}));
 test('a stale approved shared answer checkpoint restores the exact SQLite snapshot without reapproval',()=>fixture(async f=>{
  const a=f.client(),shown=stageJiraPreview(f,a,f.row,true),binding=shown.state.jiraPlan.binding;
  const remote=approvedWithAlteredSharedAnswers(shown);
