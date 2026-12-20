@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2322,
+  "total_commit_count": 2323,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -42006,6 +42006,39 @@
       "commits": [],
       "changes": [],
       "changes_by_category": {}
+    },
+    {
+      "source_sha": "86f037b0dfaf7ee34a178763ee32097c8a935cf7",
+      "tags": [
+        "v0.1.79-package-build.20261298"
+      ],
+      "status": "draft",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.20261298",
+          "draft": true,
+          "prerelease": false,
+          "published_at": null,
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/untagged-582ef2204ddd37f68f3e"
+        }
+      ],
+      "commit_count": 1,
+      "commits": [
+        {
+          "sha": "86f037b0dfaf7ee34a178763ee32097c8a935cf7",
+          "date": "2026-12-20T12:40:40+08:00",
+          "subject": "Publish new independent BRs to Jira before recording in Confluence"
+        }
+      ],
+      "changes": [
+        "Publish new independent BRs to Jira before recording in Confluence"
+      ],
+      "changes_by_category": {
+        "Updates": [
+          "Publish new independent BRs to Jira before recording in Confluence"
+        ]
+      }
     }
   ],
   "unreleased": {
@@ -42058,6 +42091,10 @@
     {
       "tag": "v0.1.77-package-build.25",
       "target": "f0eab101e93911263d138cca21830491a946c8f7"
+    },
+    {
+      "tag": "v0.1.79-package-build.20261298",
+      "target": "86f037b0dfaf7ee34a178763ee32097c8a935cf7"
     },
     {
       "tag": "v0.1.79-package-build.29",
