@@ -42093,6 +42093,27 @@
           "Limit independent Jira plans to BA work and unblock draft archival"
         ]
       }
+    },
+    {
+      "source_sha": "ee665e952aebaa6d997677ac1ae3e9b381dd2c05",
+      "tags": [
+        "v0.1.79-package-build.20261301"
+      ],
+      "status": "published",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.20261301",
+          "draft": false,
+          "prerelease": false,
+          "published_at": "2026-12-20T06:23:12Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.79-package-build.20261301"
+        }
+      ],
+      "commit_count": 0,
+      "commits": [],
+      "changes": [],
+      "changes_by_category": {}
     }
   ],
   "unreleased": {
