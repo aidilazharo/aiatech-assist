@@ -42267,6 +42267,27 @@
           "Show each BR once and discard untouched cancelled upload drafts"
         ]
       }
+    },
+    {
+      "source_sha": "2a2268add83e7443e8f7c3a1d6da962d0f611a44",
+      "tags": [
+        "v0.1.79-package-build.20261306"
+      ],
+      "status": "published",
+      "platform_publications": [],
+      "github_releases": [
+        {
+          "tag": "v0.1.79-package-build.20261306",
+          "draft": false,
+          "prerelease": false,
+          "published_at": "2026-12-20T08:34:15Z",
+          "url": "https://github.com/aidilazharo/aiatech-assist/releases/tag/v0.1.79-package-build.20261306"
+        }
+      ],
+      "commit_count": 0,
+      "commits": [],
+      "changes": [],
+      "changes_by_category": {}
     }
   ],
   "unreleased": {
