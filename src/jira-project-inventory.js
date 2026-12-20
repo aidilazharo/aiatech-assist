@@ -82,4 +82,21 @@ async function scanProject({config,token,projectKey,onPage,request=requestJson,s
     }
     return {count:scanned,truncated:true};
 }
-module.exports={PAGE_SIZE,MAX_ISSUES,normalizeIssue,repairRoleLabel,scanProject};
+// An explicit terminal, empty search can replace a stale display even when
+// shared BR visibility cannot be resolved. Never use this to authorize writes.
+async function confirmEmptyProject({config,token,projectKey,accountId,request=requestJson,shouldContinue=()=>true}){
+ const key=validProjectKey(projectKey),site=baseAtlassian(config);
+ if(!token||!accountId||!shouldContinue())return false;
+ const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
+ const [project,permissions]=await Promise.all([
+  request(site+'/rest/api/3/project/'+encodeURIComponent(key),auth),
+  request(site+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(key)+'&permissions=BROWSE_PROJECTS',auth)
+ ]);
+ if(!shouldContinue()||project?.key!==key||!/^\d+$/.test(String(project.id||''))||
+  permissions?.permissions?.BROWSE_PROJECTS?.havePermission!==true)return false;
+ const result=await request(site+'/rest/api/3/search/jql',{...auth,method:'POST',
+  data:{jql:`project = "${key}"`,maxResults:1,fields:['project']}});
+ return shouldContinue()&&Array.isArray(result?.issues)&&result.issues.length===0&&
+  result.isLast===true&&!result.nextPageToken;
+}
+module.exports={PAGE_SIZE,MAX_ISSUES,normalizeIssue,repairRoleLabel,scanProject,confirmEmptyProject};

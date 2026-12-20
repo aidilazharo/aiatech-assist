@@ -118,6 +118,16 @@ function evictUnavailableIssues(registry,projectId,{site,projectKey,keys,binding
   return {issuesRemoved,projectionRemoved};
  });}finally{store.db.close();}
 }
+// A verified empty live project invalidates its old display rows, not
+// historical mappings or issues stored under a different local scope.
+function clearEmptyProjectIssues(registry,projectId,{site,projectKey,scanStartedAt}){
+ const origin=canonicalSite(site),project=validProjectKey(projectKey);
+ if(!Number.isSafeInteger(scanStartedAt)||scanStartedAt<0)throw Error('Invalid empty Jira scan timestamp.');
+ const cutoff=new Date(scanStartedAt).toISOString();
+ const store=open(registry,projectId);if(!store)return 0;
+ try{return Number(store.db.prepare('DELETE FROM jira_issues WHERE site=? AND project_key=? AND seen_at<=?').run(origin,project,cutoff).changes);}
+ finally{store.db.close();}
+}
 function saveMappings(registry,projectId,{site,register,onlyBrId=''}){
  if(onlyBrId&&(!/^BR-\d{1,6}$/.test(onlyBrId)||!register?.synced?.[onlyBrId]?.key))throw Error('Invalid selected BR mapping scope.');
  const origin=canonicalSite(site),store=open(registry,projectId);
@@ -180,4 +190,4 @@ function publishedSnapshots(registry,projectId,{site,projectKey,snapshots}){
   return latest;
  }finally{store.db.close();}
 }
-module.exports={open,saveIssuePage,evictUnavailableIssues,saveMappings,finishScan,snapshot,canonicalSite,publishedSnapshots};
+module.exports={open,saveIssuePage,evictUnavailableIssues,clearEmptyProjectIssues,saveMappings,finishScan,snapshot,canonicalSite,publishedSnapshots};

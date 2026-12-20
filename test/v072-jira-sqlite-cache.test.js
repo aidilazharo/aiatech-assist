@@ -84,3 +84,17 @@ test('targeted BR mapping repair preserves other BR mappings and clears only obs
  assert.equal(rows.get('BR-002').active,1);assert.equal(rows.get('BR-001/F-1').active,0);assert.equal(rows.get('BR-001/F-2').active,1);
  assert.throws(()=>cache.saveMappings(registry,projectId,{site,register:{synced:{}},onlyBrId:'BR-001'}),/Invalid selected BR/);
 }));
+
+test('verified empty inventory clears only old Jira rows for the same site and project, not BR links',()=>fixture(async({registry,projectId})=>{
+ cache.saveIssuePage(registry,projectId,{site,projectKey:'TC',issues:[issue('101','TC-100')]});
+ cache.saveIssuePage(registry,projectId,{site,projectKey:'OTHER',issues:[issue('102','OTHER-100')]});
+ const other='https://another.atlassian.net';
+ cache.saveIssuePage(registry,projectId,{site:other,projectKey:'TC',issues:[issue('101','TC-100')]});
+ cache.saveMappings(registry,projectId,{site,register:{synced:{'BR-001':{key:'TC-100'}}}});
+ assert.equal(cache.clearEmptyProjectIssues(registry,projectId,{site,projectKey:'TC',scanStartedAt:0}),0);
+ assert.equal(cache.clearEmptyProjectIssues(registry,projectId,{site,projectKey:'TC',scanStartedAt:Date.now()}),1);
+ assert.equal(cache.snapshot(registry,projectId,site,'TC').issues.length,0);
+ assert.equal(cache.snapshot(registry,projectId,site,'TC').mappings.length,1);
+ assert.equal(cache.snapshot(registry,projectId,site,'OTHER').issues.length,1);
+ assert.equal(cache.snapshot(registry,projectId,other,'TC').issues.length,1);
+}));

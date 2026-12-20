@@ -13719,7 +13719,24 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           if(!viewer?.accountId)throw Error('Jira identity could not be verified for the inventory.');
           const completeItems=[],jiraSite=baseAtlassian(config);
           const independentSourceDocuments={};
-          const hiddenKeys=new Set((await sharedBRVisibility(config,token,independentSourceDocuments)).filter(item=>msg.roleId!=='business-analyst'||item.ownerId!==viewer?.accountId).map(item=>item.key));
+          let hiddenKeys;
+          try{hiddenKeys=new Set((await sharedBRVisibility(config,token,independentSourceDocuments)).filter(item=>msg.roleId!=='business-analyst'||item.ownerId!==viewer.accountId).map(item=>item.key));}
+          catch(visibilityError){
+            // A verified empty live list can safely replace the old projection
+            // without exposing any row or relaxing the shared BR visibility gate.
+            const verifiedEmpty=await jiraProjectInventory.confirmEmptyProject({config,token,projectKey:key,accountId:viewer.accountId,shouldContinue:currentRequest}).catch(()=>false);
+            if(!verifiedEmpty)throw visibilityError;
+            if(!currentRequest())break;
+            const value={items:[],accountId:String(viewer.accountId),sourceDocuments:{},completionOrderProblems:{},visibilityVerified:true};
+            try{
+              jiraLocalStore.clearEmptyProjectIssues(registry,projectId,{site:jiraSite,projectKey:key,scanStartedAt:scanStarted});
+              for(const inventoryScope of ['ba-jira-inventory','shared-jira-inventory'])
+                projectReadCache.save(registry,projectId,{scope:inventoryScope,binding,value,now:scanStarted});
+            }catch(error){report('Jira empty inventory SQLite update unavailable: '+error.message);}
+            pmLatestSnapshot=null;
+            if(currentRequest())await dashboard?.webview.postMessage({type:'jiraInventoryCompleted',projectId,requestId,count:0,truncated:false,...value});
+            break;
+          }
           if(!currentRequest())break;
           await dashboard?.webview.postMessage({type:'jiraInventoryVisibility',projectId,requestId,hiddenKeys:[...hiddenKeys]});
           try{jiraLocalStore.saveMappings(registry,projectId,{site:jiraSite,register:await brWorkflow.load(registry,projectId)});}
