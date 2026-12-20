@@ -355,6 +355,18 @@ assert 'design-system/atgv-ui-theme.json' not in design_env['DESIGN_REPAIR_PATHS
 assert 'repair_once(REPO,EXT,ext_source,pkg,failure=e,design=True)' in body
 assert body.index('ext_source=advance_weekday(ext_source)') < body.index('            design_consistency_gate()',body.index('    def before_version_increment():'))
 print("Mandatory design gate and fail-closed repair scope: PASS")
+# Strict cron policy keeps the pre-regression package private and does not write
+# remote publication checkpoints. Exercise the function with no publisher/paths.
+preview_node=next(n for n in ast.walk(ast.parse(body)) if isinstance(n,ast.FunctionDef) and n.name=='publish_priority_preview')
+strict_logs=[]
+strict_scope={'REQUIRE_TESTED_RELEASE':True,'EXT':'extension','log':strict_logs.append}
+exec(compile(ast.Module(body=[preview_node],type_ignores=[]),'<strict-preview>','exec'),strict_scope)
+strict_scope['publish_priority_preview']([], 'revision')
+assert any('no GitHub upload before regression' in line for line in strict_logs)
+assert "if REQUIRE_TESTED_RELEASE and not exact_tested:" in body
+assert "TESTED_RELEASE_DEFERRED: local artifacts retained" in body
+print("Tested-only cron release policy: PASS")
+
 CHECK_PY
     exit 0
 fi
@@ -386,6 +398,7 @@ import zipfile
 EXT = 'aidilazharo/aiatech-assist'
 LIB = 'aidilazharo/tech-stacks-skills'
 BUILD_MODE = os.environ.get('ATGV_BUILD_MODE', 'auto')
+REQUIRE_TESTED_RELEASE = os.environ.get('ATGV_REQUIRE_TESTED_RELEASE','0' if BUILD_MODE=='package' else '1') == '1'
 IDLE_ISSUES_ONLY = os.environ.get('ATGV_IDLE_ISSUES_ONLY','0') == '1'
 if BUILD_MODE not in ('auto','full','package'): sys.exit('Invalid ATGV_BUILD_MODE.')
 if IDLE_ISSUES_ONLY and BUILD_MODE != 'auto': sys.exit('Idle issue mode cannot build or increment versions.')
@@ -1987,12 +2000,18 @@ try:
         completed_release=True
         sys.exit(0)
     saved_evidence=read_checkpoint(tested_marker).split()
+    exact_tested=(len(saved_evidence)==3 and ' '.join(saved_evidence[:2])==pair and saved_evidence[2] in ('full','pre-version'))
+    if REQUIRE_TESTED_RELEASE and BUILD_MODE=='package':
+        fail('Tested release policy does not permit package-only publication.')
+    if REQUIRE_TESTED_RELEASE and not exact_tested:
+        daily_full=True
+        log('TESTED_RELEASE_REQUIRED: exact current source needs full regression.')
     stable_ready=(BUILD_MODE!='package' and len(saved_evidence)==3 and ' '.join(saved_evidence[:2])==pair and saved_evidence[2] in ('full','pre-version') and not daily_full_blocked(test_day,attempt_marker,passed_marker))
     weekend_rebuild=weekend_package_due(test_now,passed_marker,weekend_marker)
-    if weekend_rebuild and not daily_full:
+    if weekend_rebuild and not daily_full and not REQUIRE_TESTED_RELEASE:
         # Publish a fresh same-base weekend package even with older exact-source test evidence.
         stable_ready=False
-    if BUILD_MODE!='package' and not daily_full and not stable_ready and not weekend_rebuild and read_checkpoint(preview_marker)==pair:
+    if not REQUIRE_TESTED_RELEASE and BUILD_MODE!='package' and not daily_full and not stable_ready and not weekend_rebuild and read_checkpoint(preview_marker)==pair:
         if latest_release_valid(REPO,EXT,'extension',ext_source,pkg['version']):
             log('NO NEW CODE: remote package-only release verified; full regression remains scheduled.')
             completed_release=True
@@ -2001,7 +2020,10 @@ try:
     clean_generated()
     # Determine the daily gate before optional issue work so queued repairs
     # cannot starve the scheduled calendar-day regression run.
-    log('VSIX_PRIORITY: package-only release before daily regression; optional issue investigations deferred until tested publication.')
+    if REQUIRE_TESTED_RELEASE:
+        log('VSIX_PRIORITY: local package first; publish only after exact-source regression.')
+    else:
+        log('VSIX_PRIORITY: package-only release before daily regression; optional issue investigations deferred until tested publication.')
     # The daily test schedule is independent of version changes or weekends.
     before_source=ext_source
     lib_result=None
@@ -2009,6 +2031,9 @@ try:
     def publish_priority_preview(assets,revision):
         global failure_repository,failure_phase
         failure_repository=EXT
+        if REQUIRE_TESTED_RELEASE:
+            log('VSIX_PREVIEW_LOCAL_ONLY: verified package retained locally, no GitHub upload before regression.')
+            return
         # Package-only previews carry no regression-test claims; security tests run separately.
         failure_phase='publish'
         reports=tuple(REPO/'dist'/name for name in ('vsix-size-report.json','vsix-size-report.md'))
@@ -2077,7 +2102,8 @@ try:
         failure_phase='package'
         priority_assets,priority_revision=save_verified_extension(pkg,ext_source,priority_output)
         publish_priority_preview(priority_assets,priority_revision)
-        log('VSIX_PRIORITY: verified package-only release published before full regression.')
+        if not REQUIRE_TESTED_RELEASE:
+            log('VSIX_PRIORITY: verified package-only release published before full regression.')
         before_version_increment()
         if seconds_until_test_cutoff()<=3: defer_nightly_work()
         # The daily version was advanced before packaging and testing.
@@ -2126,6 +2152,8 @@ try:
     ext_assets,revision=save_verified_extension(pkg, ext_source, output)
     log('VSIX_PRIORITY: verified extension artifacts saved locally.')
     if not stable_ready or daily_full_blocked(test_day,attempt_marker,passed_marker):
+        if REQUIRE_TESTED_RELEASE:
+            fail('TESTED_RELEASE_DEFERRED: local artifacts retained; exact-source regression not certified.')
         publish_priority_preview(ext_assets,revision)
         log('PACKAGE_ONLY_COMPLETE: verified release available; regression certification and issue closure await exact-source full regression.')
         completed_release=True
@@ -2191,3 +2219,4 @@ finally:
     WORK.cleanup()
     os.close(lock_fd)
 PY
+
