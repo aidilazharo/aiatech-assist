@@ -5,14 +5,22 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2326**. Release groups: **1010**.
+Tracked source commits: **2328**. Release groups: **1011**.
 
 ## Unreleased
+
+No additional source commits.
+
+## v0.1.79-package-build.20261302
+
+Status: **draft** · 4 commits · [Source](https://github.com/aidilazharo/aiatech-assist/commit/663c56faf27c36d35519f12dee132a2e6193d233)
 
 ### Updates
 
 - Archive BR recovery records without rebuilding historical Jira approval
 - Evict unavailable Jira cache items and archive fully unavailable BRs
+- Remove the Project Repository profile from ATGV Workspace
+- Expect two Workspace credential forms
 
 ## v0.1.79-package-build.20261301
 
