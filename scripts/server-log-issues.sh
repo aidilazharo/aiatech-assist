@@ -46,13 +46,8 @@ for meta in sorted(root.glob('*.log.json')):
             matches=[r for r in rows if marker_valid(r,title,marker)]
             if matches:number=matches[0]['number']
             else:
-                body='\n'.join((marker,'Automated server failure metadata. Raw logs, credentials, and BR content remain on the server.',
-                    'Mode: '+d['mode'],'Source/launcher revision: '+d['revision'],'Exit code: '+str(d['exit']),
-                    'Fingerprint: '+fp,'Reproduce the failure and verify the fix before closing as completed.'))
-                url=call('issue','create','--repo',repo,'--title',title,'--body',body)
-                match=re.fullmatch(r'https://github\.com/'+re.escape(repo)+r'/issues/([1-9]\d*)',url)
-                if not match:raise RuntimeError('Issue creation response not verified.')
-                number=int(match[1])
+                print('No matching existing GitHub issue; evidence retained locally.')
+                continue
             if type(number) is not int or number<1:raise RuntimeError('Invalid issue number.')
             row=get(number)
             if not marker_valid(row,title,marker):raise RuntimeError('Issue identity mismatch.')

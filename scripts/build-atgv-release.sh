@@ -910,8 +910,7 @@ def repair_issue(repository,source,state):
             must('gh','issue','edit',str(matches[0]['number']),'--repo',repository,'--body',body,cwd=BASE)
             log('FALLBACK_ISSUE_UPDATED: '+repository+'#'+str(matches[0]['number']))
         else:
-            url=val('gh','issue','create','--repo',repository,'--title',title,'--body',body,cwd=BASE)
-            log('FALLBACK_ISSUE_CREATED: '+url)
+            log('FALLBACK_ISSUE_SKIPPED: no existing match; diagnostics retained locally.')
     except Exception as e: log('FALLBACK_ISSUE_FAILED: '+redact(str(e)))
 
 # Classify the outcome of a Codex repair attempt.
