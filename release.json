@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2337,
+  "total_commit_count": 2338,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -42387,7 +42387,7 @@
     }
   ],
   "unreleased": {
-    "commit_count": 5,
+    "commit_count": 6,
     "commits": [
       {
         "sha": "4cd1b979b90e7d38d229ca2cb3fda09343461ba7",
@@ -42413,6 +42413,11 @@
         "sha": "1a7ee9d0239e632b27bbb6d5ad3c04007979f068",
         "date": "2026-12-21T15:36:01+08:00",
         "subject": "Repair stale startup, role settings and webview regression fixtures"
+      },
+      {
+        "sha": "88949648f9147330fa94ab9dcfa594b6431a7d3e",
+        "date": "2026-12-22T00:20:04+08:00",
+        "subject": "release: advance scheduled version 2026-12-22 [skip ci]"
       }
     ],
     "changes": [
@@ -42420,7 +42425,8 @@
       "chore: clear ATGV implementation and verification backlog",
       "Keep scheduled VSIX previews local until exact-source regression passes",
       "release: advance scheduled version 2026-12-21 [skip ci]",
-      "Repair stale startup, role settings and webview regression fixtures"
+      "Repair stale startup, role settings and webview regression fixtures",
+      "release: advance scheduled version 2026-12-22 [skip ci]"
     ],
     "changes_by_category": {
       "Updates": [
@@ -42429,7 +42435,8 @@
       ],
       "Build, testing and maintenance": [
         "chore: clear ATGV implementation and verification backlog",
-        "release: advance scheduled version 2026-12-21 [skip ci]"
+        "release: advance scheduled version 2026-12-21 [skip ci]",
+        "release: advance scheduled version 2026-12-22 [skip ci]"
       ],
       "Fixes": [
         "Repair stale startup, role settings and webview regression fixtures"
