@@ -5,7 +5,7 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2336**. Release groups: **1019**.
+Tracked source commits: **2337**. Release groups: **1019**.
 
 ## Unreleased
 
@@ -18,6 +18,10 @@ Tracked source commits: **2336**. Release groups: **1019**.
 
 - chore: clear ATGV implementation and verification backlog
 - release: advance scheduled version 2026-12-21 [skip ci]
+
+### Fixes
+
+- Repair stale startup, role settings and webview regression fixtures
 
 ## v0.1.79-package-build.20261310
 
