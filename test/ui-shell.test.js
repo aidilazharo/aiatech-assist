@@ -36,7 +36,7 @@ test('roles are consolidated to one left navigation item and moved into the cont
   assert.doesNotMatch(html,/id="workDiscovery"/);
   assert.match(script,/textContent='Open Business Requirement'/);
   const ids=new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]));
-  // The independent BR header mounts its transfer button when it renders a workflow.
+  // The independent BR header mounts both resume and transfer controls.
   assert.match(html,/<button id="baNewRequirement"/);
   const headerStart=script.indexOf('let atgvIndependentBRHeaderOriginal');
   const headerEnd=script.indexOf('function atgvIndependentBRHeaderAction(',headerStart);
@@ -47,11 +47,15 @@ test('roles are consolidated to one left navigation item and moved into the cont
     setAttribute(){},
     after(control){mounted.set(control.id,control);}
   };
-  const renderHeader=vm.runInNewContext(script.slice(headerStart,headerEnd)+'\natgvIndependentBRHeader',{
+  const iconStart=script.indexOf('function sourceActionIcon(');
+  const iconEnd=script.indexOf('function renderSourceDocuments(',iconStart);
+  assert.ok(iconStart>=0&&iconEnd>iconStart,'Missing source action icon renderer');
+  const element=tagName=>({tagName,dataset:{},children:[],setAttribute(){},addEventListener(){},
+    append(...children){this.children.push(...children);},replaceChildren(...children){this.children=children;}});
+  const renderHeader=vm.runInNewContext(script.slice(iconStart,iconEnd)+script.slice(headerStart,headerEnd)+'\natgvIndependentBRHeader',{
     $:id=>id==='baNewRequirement'?newRequirement:mounted.get(id),
-    document:{
-      createElement(tagName){return {tagName,dataset:{},setAttribute(){},addEventListener(){}};}
-    }
+    atgvIndependentBRDispatch:true,atgvIndependentBRStopping:false,
+    document:{createElement:element,createElementNS(_namespace,tagName){return element(tagName);}}
   });
   const workflow={mine:true,publicationComplete:true,writable:true};
   const transferAction=[{action:'transfer'}];
@@ -63,9 +67,40 @@ test('roles are consolidated to one left navigation item and moved into the cont
   renderHeader({...workflow,mine:false},transferAction);
   assert.equal(transfer.hidden,true);
   assert.equal(transfer.disabled,true);
-  ids.add(transfer.id);
+  const resume=mounted.get('baIndependentHeaderResume');
+  assert.equal(resume?.tagName,'button','The independent BR header must mount its resume button');
+  assert.equal(resume.children[0]?.tagName,'svg');
+  assert.equal(resume.hidden,true);
+  renderHeader(workflow,[...transferAction,{action:'resume-preparation'}]);
+  assert.equal(resume.hidden,false);
+  assert.equal(resume.disabled,false);
+  renderHeader({...workflow,mine:false},[{action:'resume-preparation'}]);
+  assert.equal(resume.hidden,true);
+  assert.equal(resume.disabled,true);
+  ids.add(resume.id);ids.add(transfer.id);
+  // Requirement review creates its inputs only when the corresponding
+  // modal step is rendered. Exercise the actual renderer rather than
+  // treating dynamic IDs as removed or requiring them in static HTML.
+  const stepStart=script.indexOf('function renderRequirementStep(');
+  const stepEnd=script.indexOf('function hostDialogNext(',stepStart);
+  assert.ok(stepStart>=0&&stepEnd>stepStart,'Missing requirement step renderer');
+  const fields=element('div'),actions=element('div'),confirm=element('button');
+  const stepControls={hostRequirementStepFields:fields,hostRequirementStepActions:actions,hostDialogConfirm:confirm};
+  const renderStep=vm.runInNewContext(script.slice(stepStart,stepEnd)+'\nrenderRequirementStep',{
+    $:id=>stepControls[id],document:{createElement:element}
+  });
+  renderStep({requirementStep:{kind:'draft',draft:'Reviewed requirements'}});
+  const draft=fields.children.find(c=>c.id==='hostRequirementDraft');
+  assert.equal(draft?.tagName,'textarea');
+  assert.equal(draft.value,'Reviewed requirements');
+  renderStep({requirementStep:{kind:'destination'}});
+  const destination=fields.children.find(c=>c.id==='hostRequirementDestination');
+  assert.equal(destination?.tagName,'input');
+  assert.equal(fields.children.includes(draft),false,'Previous modal inputs must be cleared');
+  assert.equal(destination.maxLength,2048);
+  ids.add(draft.id);ids.add(destination.id);
   for(const found of script.matchAll(/\$\('([^']+)'\)/g)){const removed=new Set(['devSecondaryWorkspace','developerWorkbench','workGithub','devAssignedJiraStatus','devAssignedJiraList','devJiraKey','devRepoStatus','devTarget','devJiraInfo','devTransitionSelect','opsBranch','devExecutionStatus','processActivityRows','roleProcessRows']);assert.ok(ids.has(found[1])||removed.has(found[1]),'Missing webview element '+found[1]);}
-  assert.deepEqual(require('../package.json').contributes.commands.map(c=>c.title),['ATGV: Start','ATGV: Workspace','ATGV: AI','ATGV: Refresh Shared Project Artifacts','ATGV: Restart','ATGV: Reset','ATGV: Report an Issue','ATGV: Operation']);
+  assert.deepEqual(require('../package.json').contributes.commands.map(c=>c.title),['ATGV: Start','ATGV: Workspace','ATGV: AI','ATGV: Refresh Shared Project Artifacts','ATGV: Restart','ATGV: Reset','ATGV: Report an Issue']);
 });
 
 test('ATGV Start is a search gate; full SDLC shell is only visible after verified open',()=>{

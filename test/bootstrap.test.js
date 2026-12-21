@@ -80,23 +80,32 @@ test('installation identity distinguishes version changes and same-version reins
 });
 
 test('installation identity distinguishes replacements with the same change timestamp',async t=>{
-  const original={dev:1n,ino:2n,birthtimeNs:1000n,ctimeNs:2000n,ctimeMs:0.002};
-  let metadata=original;
-  t.mock.method(fs,'stat',async()=>metadata);
-  const signature=()=>installationSignature(__dirname,'0.0.6');
-  const old=await signature();
+  const root=await temp();
+  try{
+    const manifest=path.join(root,'package.json');
+    await fs.writeFile(manifest,'{}');
+    const original={dev:1n,ino:2n,birthtimeNs:1000n,ctimeNs:2000n,ctimeMs:0.002};
+    let metadata=original;
+    t.mock.method(fs,'stat',async()=>metadata);
+    const signature=()=>installationSignature(root,'0.0.6');
+    const old=await signature();
 
-  metadata={...original,ino:3n};
-  assert.notEqual(await signature(),old,'a different file ID identifies a replacement');
+    metadata={...original,ino:3n};
+    assert.notEqual(await signature(),old,'a different file ID identifies a replacement');
 
-  metadata={...original,birthtimeNs:1500n};
-  assert.notEqual(await signature(),old,'creation time distinguishes a reused file ID');
+    metadata={...original,birthtimeNs:1500n};
+    assert.notEqual(await signature(),old,'creation time distinguishes a reused file ID');
+
+    metadata=original;
+    await fs.writeFile(manifest,'{"version":"0.0.6"}');
+    assert.notEqual(await signature(),old,'manifest content distinguishes identical file metadata');
+  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
 
-test('install notification reloads on approval then opens ATGV: Start after reload',async()=>{
+test('external installation opens ATGV: Start without reloading the current window',async()=>{
   const root=await temp();
   const state=new Map(), workspaceState=new Map(), registered=new Map(), calls=[];
-  let panel,decision='Reload Window & Start';
+  let panel;
   const uri=p=>({fsPath:p,toString:()=>`file://${p}`});
   const fake={
     TreeItem:class{constructor(label,collapsible){this.label=label;this.collapsibleState=collapsible;}},
@@ -106,7 +115,7 @@ test('install notification reloads on approval then opens ATGV: Start after relo
     commands:{registerCommand(n,fn){registered.set(n,fn);return {dispose(){}};},async executeCommand(n,...args){calls.push(n);if(registered.has(n))return registered.get(n)(...args);return true;}},
     window:{registerTreeDataProvider(){return {dispose(){}};},createOutputChannel(){return {appendLine(){},dispose(){}};},
       createWebviewPanel(type,title,column,options){panel={type,title,options,reveal(){},onDidDispose(){},webview:{cspSource:'x',asWebviewUri:u=>u.fsPath,postMessage:async()=>true,onDidReceiveMessage(){}}};return panel;},
-      async showInformationMessage(){return decision;},async showErrorMessage(e){throw Error(e);},async showWarningMessage(){},async withProgress(_,fn){return fn();}},
+      async showInformationMessage(){return undefined;},async showErrorMessage(e){throw Error(e);},async showWarningMessage(){},async withProgress(_,fn){return fn();}},
     authentication:{async getSession(){}}
   };
   const original=Module._load;
@@ -119,12 +128,8 @@ test('install notification reloads on approval then opens ATGV: Start after relo
       workspaceState:{get:k=>workspaceState.get(k),update:async(k,v)=>workspaceState.set(k,v)},
       secrets:{get:async()=>undefined,store:async()=>{},delete:async()=>{}},subscriptions:[]};
     extension.activate(ctx);
-    await until(()=>calls.includes('workbench.action.reloadWindow'));
-    assert.equal(state.get('atgvAssist.pendingStartAfterReload'),true);
-    assert.equal(panel,undefined,'do not open ATGV until reload');
-    decision=undefined;
-    extension.activate(ctx);                                                             
-    await until(()=>Boolean(panel));
+    await until(()=>Boolean(panel)&&state.has('atgvAssist.installationSignature'));
+    assert.ok(!calls.includes('workbench.action.reloadWindow'),'external installation must not reload the current window');
     assert.equal(panel.title,'ATGV: Start');
     assert.equal(state.has('atgvAssist.pendingStartAfterReload'),false);
     assert.equal(await exists(path.join(root,'.atgv','library','templates','tech-stacks','react.json')),false,'Start must not initialize files before connection test');

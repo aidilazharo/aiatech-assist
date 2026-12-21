@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
 const {ProjectRegistry}=require('../src/projects');
-const {createProjectRole,loadProjectRoles}=require('../src/sdlc-catalog');
+const {createProjectRole,loadProjectRoles,getRoleSettings,saveRoleSettings}=require('../src/sdlc-catalog');
 const {workState,toggleTask}=require('../src/sdlc-work');
 const {loadDocument,saveDocument}=require('../src/document-editor');
 const {createTimeline,readTimeline,readDiagram,saveDiagramModel}=require('../src/planning');
@@ -13,7 +13,11 @@ async function fixture(cb){const ws=await fs.mkdtemp(path.join(os.tmpdir(),'atgv
 test('legacy custom SDLC roles stay readable and editable',()=>fixture(async({ws,registry})=>{
   const role=await createProjectRole(registry,'omega',{label:'Compliance Specialist',stage:'Compliance Review',documents:'Threat Model\nSecurity Assessment'});
   assert.equal(role.tasks.length,2);assert.equal(role.id,'compliance-specialist');
-  assert.ok((await loadProjectRoles(registry,'omega')).some(r=>r.id===role.id));
+  const settings=await getRoleSettings(registry,'omega');
+  assert.ok(settings.roles.some(r=>r.id===role.id),'legacy role definition remains available');
+  assert.ok(!(await loadProjectRoles(registry,'omega')).some(r=>r.id===role.id),'additional role is disabled by default');
+  await saveRoleSettings(registry,'omega',[...settings.enabled,role.id],settings.revision);
+  assert.ok((await loadProjectRoles(registry,'omega')).some(r=>r.id===role.id),'explicitly enabled role is available');
   assert.ok((await fs.readFile(path.join(ws,'projects/omega/sdlc/processes/compliance-review.json'),'utf8')).includes('Compliance Review'));
   const document=await loadDocument(registry,'omega','compliance-specialist','threat-model');assert.match(document.markdown,/Threat Model/);
   const result=await saveDocument(registry,'omega','compliance-specialist','threat-model',{ops:[{insert:'Threat review\n'}]},document.revision);
@@ -29,7 +33,8 @@ test('SDLC role definitions cannot traverse project files or use symlinks',()=>f
   await assert.rejects(loadProjectRoles(registry,'omega'),/regular file/);
 }));
 test('project Gantt and architecture files are local, editable and preserve author edits',()=>fixture(async({registry,ws,project})=>{
-  const initial=await readTimeline(registry,'omega');assert.ok(initial.tasks.length>=6);
+  const initial=await readTimeline(registry,'omega');
+  assert.deepEqual(initial.tasks.map(t=>t.id),['business-analyst','solution-architect','ux-designer','software-developer']);
   const file=path.join(ws,'projects/omega/sdlc/timeline.json');await fs.writeFile(file,JSON.stringify({tasks:[{id:'a',name:'New phase',start:'2026-11-01',end:'2026-11-05',progress:20}] }));
   await createTimeline(registry,'omega');await scaffoldProject(ws,project);
   assert.ok((await readTimeline(registry,'omega')).tasks.some(t=>t.name==='New phase'));
