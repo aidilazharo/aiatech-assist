@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2335,
+  "total_commit_count": 2336,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -42387,7 +42387,7 @@
     }
   ],
   "unreleased": {
-    "commit_count": 3,
+    "commit_count": 4,
     "commits": [
       {
         "sha": "4cd1b979b90e7d38d229ca2cb3fda09343461ba7",
@@ -42403,12 +42403,18 @@
         "sha": "bb64221b3b8c8c4fc24d2887bb1bcdc904e1a06d",
         "date": "2026-12-20T19:46:30+08:00",
         "subject": "Keep scheduled VSIX previews local until exact-source regression passes"
+      },
+      {
+        "sha": "e1344ec480952b7c1cab07434520277077117577",
+        "date": "2026-12-21T07:04:13+08:00",
+        "subject": "release: advance scheduled version 2026-12-21 [skip ci]"
       }
     ],
     "changes": [
       "Stop automated GitHub issue creation for ATGV build failures",
       "chore: clear ATGV implementation and verification backlog",
-      "Keep scheduled VSIX previews local until exact-source regression passes"
+      "Keep scheduled VSIX previews local until exact-source regression passes",
+      "release: advance scheduled version 2026-12-21 [skip ci]"
     ],
     "changes_by_category": {
       "Updates": [
@@ -42416,7 +42422,8 @@
         "Keep scheduled VSIX previews local until exact-source regression passes"
       ],
       "Build, testing and maintenance": [
-        "chore: clear ATGV implementation and verification backlog"
+        "chore: clear ATGV implementation and verification backlog",
+        "release: advance scheduled version 2026-12-21 [skip ci]"
       ]
     }
   },
