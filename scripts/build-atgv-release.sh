@@ -246,6 +246,8 @@ with tempfile.TemporaryDirectory() as folder:
 assert body.index("copy(published_checkpoint,BASE/'.atgv-last-published-sources')") < body.index('    post_release_issue_work(pkg, ext_source, lib_source)')
 assert 'return repair_user_issue(key, group, user_state, pkg, ext_source, lib_source)' in body
 assert 'VSIX_PRIORITY: package-only release before daily regression' in body
+assert "os.environ.get('ATGV_REQUIRE_TESTED_RELEASE','0') == '1'" in body
+assert body.index('        publish_priority_preview(ext_assets,revision)') < body.index('            lib_result=build_library(lib_source, full_tests=False)')
 assert body.index('priority_output=build_extension(pkg, full_tests=False)') < body.index('save_verified_extension(pkg,ext_source,priority_output)') < body.index('        publish_priority_preview(priority_assets,priority_revision)') < body.index('        before_version_increment()')
 assert 'TEST_ONLY_REPAIR_REJECTED' in body and 'EXISTING_TEST_EDIT_REJECTED' in body
 assert 'def is_test_command(args,env):' in body and 'if remaining<=0: defer_nightly_work()' in body
@@ -398,7 +400,9 @@ import zipfile
 EXT = 'aidilazharo/aiatech-assist'
 LIB = 'aidilazharo/tech-stacks-skills'
 BUILD_MODE = os.environ.get('ATGV_BUILD_MODE', 'auto')
-REQUIRE_TESTED_RELEASE = os.environ.get('ATGV_REQUIRE_TESTED_RELEASE','0' if BUILD_MODE=='package' else '1') == '1'
+# Prioritize a verified package-only release in every mode by default.
+# Deployments may still explicitly require regression before any publication.
+REQUIRE_TESTED_RELEASE = os.environ.get('ATGV_REQUIRE_TESTED_RELEASE','0') == '1'
 IDLE_ISSUES_ONLY = os.environ.get('ATGV_IDLE_ISSUES_ONLY','0') == '1'
 if BUILD_MODE not in ('auto','full','package'): sys.exit('Invalid ATGV_BUILD_MODE.')
 if IDLE_ISSUES_ONLY and BUILD_MODE != 'auto': sys.exit('Idle issue mode cannot build or increment versions.')
@@ -2028,8 +2032,9 @@ try:
     before_source=ext_source
     lib_result=None
     priority_output=None
+    priority_published=False
     def publish_priority_preview(assets,revision):
-        global failure_repository,failure_phase
+        global failure_repository,failure_phase,priority_published
         failure_repository=EXT
         if REQUIRE_TESTED_RELEASE:
             log('VSIX_PREVIEW_LOCAL_ONLY: verified package retained locally, no GitHub upload before regression.')
@@ -2042,6 +2047,7 @@ try:
         checkpoint=RUN/'preview-sources'
         checkpoint.write_text(ext_source+' '+lib_source+'\n',encoding='utf-8')
         copy(checkpoint,preview_marker)
+        priority_published=True
         if weekend_rebuild:
             weekend_checkpoint=RUN/'package-weekend-day'
             weekend_checkpoint.write_text(test_day+'\n',encoding='utf-8')
@@ -2151,10 +2157,13 @@ try:
     failure_phase='package'
     ext_assets,revision=save_verified_extension(pkg, ext_source, output)
     log('VSIX_PRIORITY: verified extension artifacts saved locally.')
+    # Publish the verified VSIX before any Library packaging, including when
+    # an earlier run already certified this exact source.
+    if not REQUIRE_TESTED_RELEASE and not priority_published:
+        publish_priority_preview(ext_assets,revision)
     if not stable_ready or daily_full_blocked(test_day,attempt_marker,passed_marker):
         if REQUIRE_TESTED_RELEASE:
             fail('TESTED_RELEASE_DEFERRED: local artifacts retained; exact-source regression not certified.')
-        publish_priority_preview(ext_assets,revision)
         log('PACKAGE_ONLY_COMPLETE: verified release available; regression certification and issue closure await exact-source full regression.')
         completed_release=True
         sys.exit(0)
