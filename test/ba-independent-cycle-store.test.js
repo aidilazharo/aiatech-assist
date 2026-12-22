@@ -530,7 +530,7 @@ test('Jira preview edits are durable, owner-only and force fresh approval of exa
  await assert.rejects(other.save(x.pageId,x.revision,'save-jira-preview-edits',change),/Read-only/);
  await assert.rejects(a.save(x.pageId,x.revision,'save-jira-preview-edits',{...change,edits:[{...edit,parent:'another'}]}),/Invalid Jira work item edit/);
  await assert.rejects(a.save(x.pageId,x.revision,'save-jira-preview-edits',{...change,edits:[{...edit,path:'foreign'}]}),/work item changed/i);
- await assert.rejects(a.save(x.pageId,x.revision,'save-jira-preview-edits',{...change,edits:[{...edit,summary:'X'.repeat(254)}]}),/blockers/);
+ await assert.rejects(a.save(x.pageId,x.revision,'save-jira-preview-edits',{...change,edits:[{...edit,summary:'X'.repeat(255)}]}),/summary must be/);
  x=await a.save(x.pageId,x.revision,'save-jira-preview-edits',change);
  x=await a.read(x.pageId);
  const revised=preview.prepare(x.state);
@@ -538,7 +538,7 @@ test('Jira preview edits are durable, owner-only and force fresh approval of exa
  assert.equal(revised.binding,x.state.jiraPlan.binding);
  assert.equal(x.state.jiraPlan.grillHandoffScope,'ba-only');
  assert.equal(x.state.jiraPlanApproval,undefined);assert.equal(x.state.publicationIntent,undefined);assert.equal(x.state.publicationJournal,undefined);
- assert.equal(revised.items[0].title,edit.path+': '+edit.summary);
+ assert.equal(revised.items[0].title,edit.summary);
  assert.equal(revised.items[0].marker,first.items[0].marker);
  assert.equal(revised.items[0].parent,null);
  const payload=planFields(revised.items[0],[{id:'description',name:'Description'}],{approvedBR:x.state.requirements[0]});
