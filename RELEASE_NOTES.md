@@ -5,7 +5,7 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2338**. Release groups: **1019**.
+Tracked source commits: **2340**. Release groups: **1019**.
 
 ## Unreleased
 
@@ -13,6 +13,8 @@ Tracked source commits: **2338**. Release groups: **1019**.
 
 - Stop automated GitHub issue creation for ATGV build failures
 - Keep scheduled VSIX previews local until exact-source regression passes
+- Clarify Jira inventory visibility failure and prevent refresh writes
+- Allow verified owned Jira issue details during visibility outages
 
 ### Build, testing and maintenance
 
