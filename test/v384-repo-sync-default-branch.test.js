@@ -17,14 +17,20 @@ test('source API reads the real default branch without requiring write access',a
  await assert.rejects(()=>api.getSourceRepository(repo,srcPat,async()=>({status:200,body:{full_name:'Acme/repo-a',default_branch:'',permissions:{pull:true}}})),/no default branch/);
 });
 
-test('Repo Sync UI uses automatic GitHub Source branch, not hard-coded main',()=>{
+test('Workspace defaults both profiles to development while generic sync can use the default branch',()=>{
  const html=workspace.workspaceHtml({nonce:'test-safe',version:'0.3.84',cspSource:'vscode-resource:'});
- assert.match(html,/Source branch \(optional\)/);
- assert.match(html,/id="sourceBranch"[^>]*placeholder="Auto: GitHub default branch/);
- assert.doesNotMatch(html,/id="sourceBranch"[^>]*value="main"/);
+ assert.match(html,/id="sourceBranch"[^>]*value="development"/);
+ assert.match(html,/id="library-sourceBranch"[^>]*value="development"/);
  assert.match(html,/sourceBranch:get\('sourceBranch'\)\.value\.trim\(\)/);
  const implementation=fs.readFileSync(path.join(__dirname,'../src/repo-sync-workspace.js'),'utf8');
- assert.match(implementation,/sourceBranch=input\.sourceBranch\?repoSync\.baseName\(input\.sourceBranch\):''/);
+ assert.match(implementation,/sourceBranch=repoSync\.baseName\(input\.sourceBranch\|\|'development'\)/);
+});
+
+test('official distribution accepts full development source and keeps the main PR target',()=>{
+ assert.doesNotThrow(()=>sync.validateDistributionSource(true,'development','main','.'));
+ for(const args of [['main','main','.'],['development','development','.'],['development','main','src']])
+  assert.throws(()=>sync.validateDistributionSource(true,...args),/full development source/);
+ assert.doesNotThrow(()=>sync.validateDistributionSource(false,'main','main','src'));
 });
 
 test('blank Source branch resolves master; existing destination main remains intact',async t=>{

@@ -137,7 +137,7 @@ ol{line-height:1.85;padding-left:20px}
 <div class="connection-action"><button id="forgetSource" type="button" class="secondary" disabled>Forget selected</button></div>
 <label for="sourceUrl">GitHub repository URL with PAT</label><input id="sourceUrl" type="password" required placeholder="https://USERNAME:TOKEN@github.com/OWNER/repo-a" autocomplete="off" spellcheck="false">
 <div class="connection-action"><button id="testSource" type="button" class="secondary">Test Connection</button><span id="sourceConnection" class="connection-status" role="status" aria-live="polite">Not tested</span></div>
-<label for="sourceBranch">Source branch (optional)</label><input id="sourceBranch" type="text" maxlength="110" placeholder="Auto: GitHub default branch, or choose another branch">
+<label for="sourceBranch">Source branch</label><input id="sourceBranch" type="text" maxlength="110" value="development" placeholder="development">
 <label for="sourcePrNumber">Source PR number (optional)</label><input id="sourcePrNumber" type="number" min="1" step="1" placeholder="e.g. 2 · use original PR metadata as the initial suggestion">
 
 <label for="copyScope">Copy scope</label><input id="copyScope" type="text" maxlength="280" value="." placeholder="src/components or .">
@@ -165,7 +165,7 @@ ol{line-height:1.85;padding-left:20px}
 <div id="sourceAnalysis" class="status" role="status"></div>
 <label for="reviewBranch">Destination push branch</label><input id="reviewBranch" type="text" maxlength="110" value="development" readonly>
 <label for="reviewCommit">Commit message</label><textarea id="reviewCommit" rows="3" maxlength="12000"></textarea>
-<p class="muted">The reviewed commit message is used as written. Keep any applicable co-author trailer in this message.</p><label for="reviewTitle">PR title (for pull requests)</label><input id="reviewTitle" type="text" maxlength="110">
+<label><input id="reviewCopilot" type="checkbox"> GitHub Copilot contributed to these code changes</label><p class="muted">When selected, the Copilot co-author trailer is included in the destination commit. Source-commit attribution is retained.</p><label for="reviewTitle">PR title (for pull requests)</label><input id="reviewTitle" type="text" maxlength="110">
 <label for="reviewDescription">PR description (for pull requests)</label><textarea id="reviewDescription" rows="4" maxlength="4000"></textarea>
 <div class="actions"><button id="pushBranchOnly" type="button">Push Reviewed Branch</button><button id="publishReviewed" type="button" class="secondary">Push & Create PR</button><button id="redoReview" type="button" class="secondary">Pull & Study Again</button></div>
 </section>
@@ -279,7 +279,7 @@ function publishReviewed(branchOnly){
  }
  busy=true;buttons();show('Confirm final publication in VS Code. Source SHA is pinned to your review.');
  send({command:'publishReviewedSync',branchOnly,branch:get('reviewBranch').value.trim(),
-  commitMessage:get('reviewCommit').value.trim(),prTitle:get('reviewTitle').value.trim(),
+  commitMessage:get('reviewCommit').value.trim(),copilotContributed:get('reviewCopilot').checked,prTitle:get('reviewTitle').value.trim(),
   prDescription:get('reviewDescription').value.trim()});
 }
 get('publishReviewed').addEventListener('click',()=>publishReviewed(false));
@@ -316,6 +316,7 @@ window.addEventListener('message',e=>{
   const review=data.review||{};
   get('reviewBranch').value=review.branch||'';
   get('reviewCommit').value=review.commitMessage||'';
+  get('reviewCopilot').checked=review.copilotContributed===true;
   get('reviewTitle').value=review.prTitle||'';
   get('reviewDescription').value=review.prDescription||'';
   const analysis=review.sourceCode||{};
@@ -605,14 +606,14 @@ function open(vscode,{version='0.0.0',onLog=()=>{},secrets=null,preferences=null
    source=repoCredentials.parseCredentialUrl(input.sourceUrl);
    destination=repoCredentials.parseCredentialUrl(input.destinationUrl);
    const scope=repoSync.scopeName(input.copyScope||'.');
-   const sourceBranch=input.sourceBranch?repoSync.baseName(input.sourceBranch):'';
+   const sourceBranch=repoSync.baseName(input.sourceBranch||'development');
    const sourcePrNumber=input.sourcePrNumber?String(input.sourcePrNumber).trim():'';
    if(sourcePrNumber&&(!/^[1-9][0-9]*$/.test(sourcePrNumber)||Number(sourcePrNumber)>1000000000))
     throw Error('Enter a valid positive source PR number.');
    const base=input.baseBranch?repoSync.baseName(input.baseBranch):'';
    if(isPublish&&message.branch!==pendingReview.review.branch)throw Error('ATGV: Workspace always pushes to development. Pull & Study Again.');
    const reviewed=isPublish?{...pendingReview.review,branch:pendingReview.review.branch,
-    commitMessage:message.commitMessage,prTitle:message.prTitle,
+    commitMessage:message.commitMessage,copilotContributed:message.copilotContributed===true||pendingReview.review.copilotContributed===true,prTitle:message.prTitle,
     prDescription:message.prDescription}:null;
    if(reviewed)repoSync.validateReviewPresentation(reviewed,reviewed.sourceSha,{branchOnly});
    let distribution=false;try{releasePublisher.pairFor(source,destination);distribution=true;}catch{}

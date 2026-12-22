@@ -66,11 +66,12 @@ test('ATGV Workspace handles separate panel, local folder selection, review and 
    assert.equal(args.fixedDevelopment,true);
    if(args.previewOnly)return {preview:true,review:{branch:'development',sourceSha:'b'.repeat(40),commitMessage:'Sync source code',prTitle:'Sync source code',prDescription:'- Sync source code'}};
    assert.equal(args.approvedReview.branch,'development');
+   assert.equal(args.approvedReview.copilotContributed,true);
    git(['init','-b','development'],args.destinationFolder);
    git(['config','user.name','ATGV Test'],args.destinationFolder);
    git(['config','user.email','atgv@example.invalid'],args.destinationFolder);
    fs.writeFileSync(path.join(args.destinationFolder,'README.md'),'temporary checkout\n');
-   git(['add','.'],args.destinationFolder);git(['commit','-m','test checkout'],args.destinationFolder);assert.equal(args.copyScope,'src');assert.equal(args.sourceBranch,'');assert.ok(args.sourcePat.startsWith('ghp_'));assert.ok(args.destPat.startsWith('ghp_'));return {prUrl:'https://github.com/Acme/repo-b/pull/12',sourceRepo:'Acme/repo-a',sourceSha:'b'.repeat(40),destinationRepo:'Acme/repo-b',base:'main',branch:'development',fileCount:1};};
+   git(['add','.'],args.destinationFolder);git(['commit','-m','test checkout'],args.destinationFolder);assert.equal(args.copyScope,'src');assert.equal(args.sourceBranch,'development');assert.ok(args.sourcePat.startsWith('ghp_'));assert.ok(args.destPat.startsWith('ghp_'));return {prUrl:'https://github.com/Acme/repo-b/pull/12',sourceRepo:'Acme/repo-a',sourceSha:'b'.repeat(40),destinationRepo:'Acme/repo-b',base:'main',branch:'development',fileCount:1};};
   const first=workspace.open(fake,{version:pkg.version,secrets,workspaceRoot:'/another/atgv',testConnection:async(repo,pat,kind)=>({repo:repo.name,permission:kind==='Source'?'pull':'push'})});
   assert.equal(first,panel);
   assert.equal(workspace.open(fake),panel);
@@ -83,7 +84,7 @@ test('ATGV Workspace handles separate panel, local folder selection, review and 
   assert.ok(messages.some(m=>m.type==='sourceReviewReady'&&m.review.branch==='development'));
   await handler({command:'publishReviewedSync',branch:'main',commitMessage:'Sync source code',prTitle:'Sync source code',prDescription:'- Sync source code'});
   assert.ok(messages.some(m=>m.type==='repoSyncResult'&&!m.success&&/always pushes to development/.test(m.message)));
-  await handler({command:'publishReviewedSync',branch:'development',commitMessage:'Sync source code',prTitle:'Sync source code',prDescription:'- Sync source code'});
+  await handler({command:'publishReviewedSync',branch:'development',commitMessage:'Sync source code',copilotContributed:true,prTitle:'Sync source code',prDescription:'- Sync source code'});
   const success=messages.find(m=>m.type==='repoSyncResult'&&m.success&&m.prUrl.endsWith('/12'));
   assert.ok(success,JSON.stringify(messages.filter(m=>m.type==='repoSyncResult')));
   assert.match(success.message,/Source A retained/);
@@ -181,6 +182,7 @@ test('sync excludes source GitHub configuration and preserves destination workfl
  const opts={sourceUrl:'https://github.com/Acme/repo-a',sourceBranch:'main',destinationUrl:'https://github.com/Acme/repo-b',destinationFolder:target,sourcePat:'ghp_'+'s'.repeat(40),destPat:'ghp_'+'d'.repeat(40),runner,githubApi,fixedDevelopment:true};
  const first=await sync.sync({...opts,previewOnly:true});assert.equal(first.review.branch,'development');assert.equal(first.review.developmentSha,'');
  const pushed=await sync.sync({...opts,approvedReview:first.review,branchOnly:true});assert.equal(pushed.branch,'development');
+ assert.doesNotMatch(git(['log','-1','--format=%B','development'],targetBare),/Co-authored-by/);
  const firstSha=git(['rev-parse','HEAD'],target);
  assert.equal(git(['rev-parse','refs/heads/development'],targetBare),firstSha);
  fs.writeFileSync(path.join(source,'src','main.js'),'module.exports=43;\n');git(['add','src/main.js'],source);const trailer='Co-authored-by: Copilot <copilot@github.com>';
@@ -193,7 +195,7 @@ test('sync excludes source GitHub configuration and preserves destination workfl
  assert.equal(git(['rev-parse','refs/heads/main'],targetBare),originalTargetSha);
  assert.equal(fs.readFileSync(path.join(target,'src','main.js'),'utf8'),'module.exports=43;\n');
  const secondSha=git(['rev-parse','HEAD'],target);
- assert.doesNotMatch(git(['log','-1','--format=%B','development'],targetBare),/Co-authored-by/);
+ assert.match(git(['log','-1','--format=%B','development'],targetBare),/Co-authored-by: Copilot <copilot@github\.com>/);
  fs.writeFileSync(path.join(source,'src','main.js'),'module.exports=44;\n');
  git(['add','src/main.js'],source);git(['commit','-m','Refine inventory calculation'],source);
  const third=await sync.sync({...opts,previewOnly:true});
@@ -202,6 +204,11 @@ test('sync excludes source GitHub configuration and preserves destination workfl
  assert.equal(git(['log','-1','--format=%B','development'],targetBare),reviewedMessage);
  assert.equal(git(['rev-parse','development^'],targetBare),secondSha);
  assert.equal(git(['rev-parse','main'],targetBare),originalTargetSha);
+
+ fs.writeFileSync(path.join(source,'src','main.js'),'module.exports=45;\n');git(['add','src/main.js'],source);git(['commit','-m','Add account validation'],source);
+ const fourth=await sync.sync({...opts,previewOnly:true});assert.equal(fourth.review.copilotContributed,false);
+ await sync.sync({...opts,approvedReview:{...fourth.review,copilotContributed:true},branchOnly:true});
+ assert.equal(git(['log','-1','--format=%B','development'],targetBare).split(trailer).length-1,1);
 
 });
 

@@ -606,6 +606,10 @@ function sourceCopyMessage(message,sourceName,sourceBranch,sha,copilotContribute
  const body=String(message||'').trim().split(/\r?\n/).filter(line=>!/^Co-authored-by:\s*Copilot\s*<copilot@github\.com>\s*$/i.test(line)).join('\n').trim();
  return body+'\n\nReason: Synchronize reviewed source code from '+sourceName+'/'+sourceBranch+'.\nSource-commit: '+sha+(copilotContributed?'\n\n'+COPILOT_TRAILER:'');
 }
+function validateDistributionSource(distribution,sourceBranch,prBase,scope){
+ if(distribution&&(sourceBranch!=='development'||prBase!=='main'||scope!=='.'))
+  throw Error('ATGV distribution requires full development source and main as the PR target.');
+}
 async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder='',approveSourceDeletions=async()=>false,copyScope='.',sourceBranch='',sourcePrNumber='',baseBranch='',sourcePat,destPat,workspaceRoot='',onProgress=()=>{},runner=run,githubApi=githubApiDefault,describePr=async()=>'',planSync=async()=>null,previewOnly=false,approvedReview=null,branchOnly=false,fixedDevelopment=false,matchSourceBranch=false}){
  if(matchSourceBranch)fixedDevelopment=true;
  if(fixedDevelopment&&!previewOnly&&!approvedReview)throw Error('Pull & Study Source before pushing development.');
@@ -724,7 +728,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   let newerSourceHead='';
   try{
    if(sourceRoot){
-    const behind=await prepareSourceCheckout({root:cloned,source,branch:chosenBranch,runner,env:sourceEnv,previewOnly,approvedReview,allowBranchSwitch:matchSourceBranch,onUpstreamAdvance:async remote=>{
+    const behind=await prepareSourceCheckout({root:cloned,source,branch:chosenBranch,runner,env:sourceEnv,previewOnly,approvedReview,allowBranchSwitch:fixedDevelopment,onUpstreamAdvance:async remote=>{
      newerSourceHead=remote;
      await notify('source','Repo A advanced to '+remote.slice(0,12)+'. Publishing the unchanged reviewed Folder A snapshot '+approvedReview.sourceSha.slice(0,12)+'.');
     }});
@@ -756,7 +760,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
    }else if(typeof githubApi.getLatestRelease==='function')release=await githubApi.getLatestRelease(source,sourcePat);
   }
   catch(error){releaseNotice='Release lookup failed: '+String(error.message||error).slice(0,200);releaseBlocked=releaseNotice;await notify('release',releaseNotice);}
-  // The official distribution pairs require an exact published main release.
+  // Official distribution takes reviewed development source and preserves the release gate.
   const official={ 'aidilazharo/aiatech-assist':'aiamalaysia/my-fow-technology-app-techassists-dev-sdlc','aidilazharo/tech-stacks-skills':'aiamalaysia/my-fow-technology-app-techassists-enterprise-skills' };
   const distribution=official[source.name.toLowerCase()]===destination.name.toLowerCase();
   const mirror=!!sourceRoot,flatRelease=mirror&&distribution;
@@ -769,8 +773,7 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
      throw Error('Unsupported or missing tracked source entry: '+rel+'. Mirror aborted.');
    }
   }
-  if(distribution&&(chosenBranch!=='main'||prBase!=='main'||scope!=='.'))
-   throw Error('ATGV distribution requires full main-to-main source sync.');
+  validateDistributionSource(distribution,chosenBranch,prBase,scope);
   const commitPaths=await runner('git',['show','--format=','--name-only','HEAD'],{cwd:cloned}).catch(()=> '');
   const eligible=new Set(files);
   const sourceCommitPaths=[...new Set(String(commitPaths||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];
@@ -1119,9 +1122,10 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   }
   let commitMessage=approvedReview?String(approvedReview.commitMessage).trim():sourceChangeCommit(sourceMessage,namingFiles,namingMetadata);
   if(matchSourceBranch)commitMessage=sourceCopyMessage(commitMessage,source.name,chosenBranch,sha,hasCopilotTrailer(sourceMessage)||approvedReview?.copilotContributed===true);
+  else if(fixedDevelopment&&(hasCopilotTrailer(sourceMessage)||approvedReview?.copilotContributed===true)&&!hasCopilotTrailer(commitMessage))commitMessage+='\n\n'+COPILOT_TRAILER;
   await notify('commit','Committing the reviewed change…');
   await runner('git',['commit','-m',commitMessage],{cwd:destRoot,timeout:180000});
-  if(matchSourceBranch&&String(await runner('git',['log','-1','--format=%B'],{cwd:destRoot})).trim()!==commitMessage)throw Error('Destination commit attribution or source provenance changed. No push made.');
+  if(fixedDevelopment&&String(await runner('git',['log','-1','--format=%B'],{cwd:destRoot})).trim()!==commitMessage)throw Error('Destination commit attribution or source provenance changed. No push made.');
   if(mirror){
    const committed=parseTreeEntries(await runner('git',['ls-tree','-r','-z','HEAD'],{cwd:destRoot}));
    verifyMirrorEntries(files,sourceEntries,committed);
@@ -1185,4 +1189,4 @@ async function sync({sourceUrl,destinationUrl='',destinationFolder,sourceFolder=
   throw Error(e.message+suffix);
  }finally{await fs.rm(temp,{recursive:true,force:true}).catch(()=>{});}
 }
-module.exports={assertSourceFileSize,sourceCopyMessage,hasCopilotTrailer,stageExactSourceBlob,verifyMirrorEntries,releaseInventory,readManagedSourceRelease,restoreManagedSourceRelease,materializeSourceRelease,downloadVerifiedRelease,mirrorCodePath,mirrorRemovalPlan,parseTreeEntries,sourceDeletions,fastForwardCleanCheckout,prepareSourceCheckout,releaseBasedName,sourceChangeCommit,githubUrl,baseName,scopeName,isAllowedPath,commitSubject,genericMessage,meaningfulSubject,readableTitle,branchType,branchName,stripCommitHashSuffix,formatSubject,formatCommitMessage,formatPrDetails,validateReviewPresentation,prDetails,patEnvironment,aiSyncPlan,readSourceFacts,inspectSourceCode,sync,pruneManagedReleaseArtifacts};
+module.exports={assertSourceFileSize,sourceCopyMessage,hasCopilotTrailer,validateDistributionSource,stageExactSourceBlob,verifyMirrorEntries,releaseInventory,readManagedSourceRelease,restoreManagedSourceRelease,materializeSourceRelease,downloadVerifiedRelease,mirrorCodePath,mirrorRemovalPlan,parseTreeEntries,sourceDeletions,fastForwardCleanCheckout,prepareSourceCheckout,releaseBasedName,sourceChangeCommit,githubUrl,baseName,scopeName,isAllowedPath,commitSubject,genericMessage,meaningfulSubject,readableTitle,branchType,branchName,stripCommitHashSuffix,formatSubject,formatCommitMessage,formatPrDetails,validateReviewPresentation,prDetails,patEnvironment,aiSyncPlan,readSourceFacts,inspectSourceCode,sync,pruneManagedReleaseArtifacts};
