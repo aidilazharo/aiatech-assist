@@ -13184,7 +13184,7 @@ function atgvIndependentBRRender(message){
   const source=section('Business Documents','',w.source?'ready':'not-started',w.source?100:0);
   if(w.source){el('p',w.source,source);}
   else el('p','No business documents uploaded.',source,'muted');
-  const sourceActions=el('div',undefined,source,'atgv-independent-toolbar');action('upload',sourceActions,true);action('replace-source',sourceActions);
+  const sourceActions=el('div',undefined,source,'atgv-independent-toolbar');action('upload',sourceActions,true);action('replace-source',sourceActions);action('rerun-completed-br',sourceActions);
   const assessment=section('Complexity Assessment','',w.grill?.assessment?'ready':'not-started',w.grill?.assessment?100:0);
   if(w.grill?.assessment)showAssessments([w.grill.assessment],assessment);else el('p','Assessment is recorded when Grill questions are generated.',assessment,'muted');
   const jiraBAQuestions=w.jiraBAQuestions||[];

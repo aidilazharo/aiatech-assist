@@ -749,6 +749,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     if(own&&publicationComplete&&!s.archivedAt&&!s.transfer)items.unshift({label:'Transfer ownership',action:'transfer'});
    }
    if(publicationComplete&&sourceWritable)items.unshift({label:'Update Source Document',action:'replace-source'});
+   if(publicationComplete&&sourceWritable)items.unshift({label:'Re-run BR from saved source',action:'rerun-completed-br'});
    if(own&&s.publicationJournal){items.unshift({label:'View publication recovery journal',action:'journal-view'});if(canPublish)items.unshift({label:'Resume BR',action:'resume-preparation'});if(!local&&canPublish&&publicationErrors.has(row.pageId)&&s.publicationJournal.items.some(i=>['in-flight','uncertain'].includes(i.status)&&!i.observedKey&&(i.parent===null||s.publicationJournal.items.some(p=>p.path===i.parent&&p.status==='confirmed'))))items.push({label:'Recover unresolved Jira write',action:'legacy-recovery'});}
    if(writable&&s.source&&!publicationComplete&&!s.publicationJournal)items.unshift({label:'Resume BR',action:'resume-preparation'});
    if(writable){
@@ -819,6 +820,19 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      case 'view':await view(details(row));break;
      case 'view-review':await view(s.review.text);break;
      case 'upload':row=await upload(row);if(row.state.archivedAt){ui.dispose();return;}break;
+     case 'rerun-completed-br':{
+      const confirmed=await confirm('Re-run this completed BR using its saved source? The original BR and Jira issues remain unchanged. The new revision can be compared with the original; Jira updates are not yet available.','Re-run BR');
+      if(!confirmed)break;
+      row=await busy('Preparing BR rerun',async({verify})=>{
+       await guard({force:true});verify();
+       return require('./ba-independent-rerun').start({store,row,actor,verify,
+        onCreated:async draft=>{ui.setActivePage(draft.pageId);await remember(draft.pageId);lastPage=draft.pageId;},
+        saveSource:async(draft,source,bytes)=>{localSQLite.saveSource(queueRoot,queueScope(draft),source.checksum,source.name,bytes);}});
+      },0);
+      await mirrorArtifacts(row);
+      await notify('BR rerun started. The original Jira issues remain unchanged; compare the linked revision after preparation.');
+      break;
+     }
      case 'replace-source':{
       if(!sourceReplacementAllowed(s,actor))throw Error('Only the current owner can replace the source when no transfer or unresolved publication is pending.');
       if(publicationComplete){
