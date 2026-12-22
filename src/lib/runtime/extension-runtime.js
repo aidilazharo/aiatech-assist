@@ -11189,25 +11189,54 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         };
         try{
           if(openingOffline)throw Error('Connect online to verify shared BR visibility.');
-          const hidden=await sharedBRVisibility(config,token),entry=hidden.find(item=>item.key===key);
-          if(entry){const me=await requestJson(baseAtlassian(config)+'/rest/api/3/myself',{token,basicEmail:config.get('jira.email')});if(msg.roleId!=='business-analyst'||entry.ownerId!==me?.accountId)throw Error('Business Requirement is hidden by its owner.');}
-          else await require('../../jira-completion-order').assertVisible(config,token,key);
+          let ownedFallback=null;
+          try{
+           const hidden=await sharedBRVisibility(config,token),entry=hidden.find(item=>item.key===key);
+           if(entry){const me=await requestJson(baseAtlassian(config)+'/rest/api/3/myself',{token,basicEmail:config.get('jira.email')});if(msg.roleId!=='business-analyst'||entry.ownerId!==me?.accountId)throw Error('Business Requirement is hidden by its owner.');}
+           else await require('../../jira-completion-order').assertVisible(config,token,key);
+          }catch(visibilityError){
+           // Only the verified BA's own Jira-first publications are eligible;
+           // a missing shared visibility inventory never authorizes other rows.
+           if(msg.roleId!=='business-analyst'||!(await getRoleSettings(registry,projectId)).enabled.includes('business-analyst'))throw visibilityError;
+           const binding=projectReadCache.binding(config,validProjectKey(config.get('jira.projectKey')),token);
+           const assertBinding=async()=>{
+            if(!current()||openingOffline)throw Error('Jira inventory request changed.');
+            const live=effectiveConfig(activeProject),liveToken=await getAtlassianToken(activeProject);
+            if(!current()||projectReadCache.binding(live,validProjectKey(live.get('jira.projectKey')),liveToken)!==binding)throw Error('Jira inventory connection changed.');
+           };
+           const me=await requestJson(baseAtlassian(config)+'/rest/api/3/myself',{token,basicEmail:config.get('jira.email')});
+           if(!me?.accountId)throw visibilityError;
+           const own=await jiraProjectInventory.readOwnedPublished({root:path.dirname(registry.fileFor(projectId)),config,token,projectKey:validProjectKey(config.get('jira.projectKey')),accountId:me.accountId,shouldContinue:current,assertBinding});
+           const item=own?.items.find(row=>row.key===key);
+           if(!item)throw visibilityError;
+           ownedFallback={item,accountId:me.accountId,keys:new Set(own.items.map(row=>row.key)),assertBinding};
+          }
           const [issue,editMeta]=await Promise.all([
            jiraReadIssueAllFields(config,token,key),
-           jiraIssueFieldMetadata(config,token,{key}).then(fields=>({fields})).catch(error=>({message:String(error.message||error).slice(0,350)}))
+           ownedFallback?Promise.resolve({fields:[]}):jiraIssueFieldMetadata(config,token,{key}).then(fields=>({fields})).catch(error=>({message:String(error.message||error).slice(0,350)}))
           ]);
+          if(ownedFallback){
+           await ownedFallback.assertBinding();
+           if(!require('../../jira-owned-detail').verified(issue,ownedFallback.item,validProjectKey(config.get('jira.projectKey')),ownedFallback.accountId))throw Error('Jira issue ownership could not be verified. Refresh the inventory.');
+          }
           if(issue.fields?.project?.key!==validProjectKey(config.get('jira.projectKey')))throw Error('This ticket belongs to a different Jira project.');
           const fields=issue.fields||{};
           const schema=editMeta.fields||[];
           const editors=schema.map(field=>jiraFieldValues.editorField(field,fields[field.id])).filter(Boolean);
           const coreEditable=Object.fromEntries(['summary','description'].map(id=>[id,schema.some(field=>field.id===id&&jiraFieldValues.canSet(field))]));
-          const transitions=await jiraAvailableTransitions(config,token,key).catch(()=>[]);
+          const transitions=ownedFallback?[]:await jiraAvailableTransitions(config,token,key).catch(()=>[]);
           const registered=await brWorkflow.load(registry,activeProject.id);
           const matched=Object.entries(registered.synced||{}).find(([,row])=>row?.key===key);
           const linkedBrId=matched?matched[0].split('/')[0]:'';
           const value={key,linkedBrId,transitions,editors,coreEditable,editError:editMeta.message||'',summary:String(fields.summary||''),description:jiraFieldValues.richTextValue(fields.description),type:String(fields.issuetype?.name||''),status:String(fields.status?.name||''),priority:String(fields.priority?.name||'Unspecified'),assignee:String(fields.assignee?.displayName||'Unassigned'),assigneeId:String(fields.assignee?.accountId||''),reporter:String(fields.reporter?.displayName||'Unknown'),parent:fields.parent?{key:String(fields.parent.key||''),summary:String(fields.parent.fields?.summary||'')}:null,subtasks:(fields.subtasks||[]).slice(0,150).map(sub=>({key:String(sub.key||''),summary:String(sub.fields?.summary||''),status:String(sub.fields?.status?.name||'')})),labels:(fields.labels||[]).slice(0,35).filter(x=>typeof x==='string'),created:fields.created||'',updated:fields.updated||'',dueDate:fields.duedate||'',components:(fields.components||[]).map(x=>x.name).filter(Boolean).slice(0,30),fixVersions:(fields.fixVersions||[]).map(x=>x.name).filter(Boolean).slice(0,30),url:baseAtlassian(config)+'/browse/'+encodeURIComponent(key)};
+          if(ownedFallback){
+           value.limitedScope='Your verified published BR · Read-only while shared visibility is unavailable';
+           if(value.parent&&!ownedFallback.keys.has(value.parent.key))value.parent=null;
+           value.subtasks=value.subtasks.filter(row=>ownedFallback.keys.has(row.key));
+           await ownedFallback.assertBinding();
+          }
           if(current()){
-           saveRemoteView(projectId,config,token,scope,projectReadCache.readOnlyIssue(value));
+           if(!ownedFallback)saveRemoteView(projectId,config,token,scope,projectReadCache.readOnlyIssue(value));
            await dashboard?.webview.postMessage({type:'roleJiraIssueDetails',projectId,key,requestId:msg.requestId,value});
           }
         }catch(error){
