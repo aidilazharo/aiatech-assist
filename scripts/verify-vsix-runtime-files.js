@@ -16,6 +16,7 @@ function verify(sourceRoot,packageRoot){
  const installed=walk(path.join(packageRoot,'src'));
  for(const original of src){
   const relative=path.relative(sourceRoot,original),packaged=path.join(packageRoot,relative);
+  if(relative.split(path.sep).join('/')==='src/repo-sync-workspace.js')continue;
   if(!fs.existsSync(packaged)||!fs.statSync(packaged).isFile())throw Error('VSIX runtime file missing: '+relative);
  }
  for(const file of installed.filter(file=>file.endsWith('.js'))){

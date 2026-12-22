@@ -27,7 +27,6 @@
   "main": "./src/extension.js",
   "activationEvents": [
     "onCommand:atgvAssist.start",
-    "onCommand:atgvAssist.workspace",
     "onCommand:atgvAssist.refreshUnifiedArtifacts",
     "onCommand:atgvAssist.reset",
     "onCommand:atgvAssist.restart",
@@ -42,11 +41,6 @@
         "command": "atgvAssist.start",
         "title": "ATGV: Start",
         "icon": "$(rocket)"
-      },
-      {
-        "command": "atgvAssist.workspace",
-        "title": "ATGV: Workspace",
-        "icon": "$(git-pull-request)"
       },
       {
         "command": "atgvAssist.ai",

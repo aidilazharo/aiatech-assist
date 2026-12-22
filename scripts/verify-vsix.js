@@ -55,9 +55,11 @@ async function main() {
         const sourceCommands = pkg.contributes.commands.map(c => c.command);
         const expected = [...sourceCommands].sort();
         assert.equal(new Set(expected).size, expected.length, 'Duplicate commands in source manifest');
-        for (const required of ['atgvAssist.ai', 'atgvAssist.refreshUnifiedArtifacts', 'atgvAssist.reportIssue', 'atgvAssist.reset', 'atgvAssist.restart', 'atgvAssist.start', 'atgvAssist.workspace']) {
+        for (const required of ['atgvAssist.ai', 'atgvAssist.refreshUnifiedArtifacts', 'atgvAssist.reportIssue', 'atgvAssist.reset', 'atgvAssist.restart', 'atgvAssist.start']) {
             assert.ok(expected.includes(required), 'Missing required ATGV command: ' + required);
         }
+        assert.ok(!expected.includes('atgvAssist.workspace'), 'Development build must not expose ATGV: Workspace');
+        assert.ok(!fs.existsSync(path.join(root, 'src/repo-sync-workspace.js')), 'Development build must not bundle ATGV: Workspace');
         assert.deepEqual(manifest.contributes.commands, pkg.contributes.commands, 'Packaged command contributions differ from source package.json');
         assert.deepEqual(manifest.activationEvents, pkg.activationEvents, 'Packaged activation events differ from source package.json');
         assert.ok(!expected.includes('atgvAssist.devWorkspace'), 'Retired Dev Workspace command must not be packaged');

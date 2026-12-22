@@ -26,6 +26,7 @@ async function run(){
  let optimized=0,bytesSaved=0;
  for(const file of candidates.sort()){
   const relative=normalized(path.relative(root,file));
+  if(relative==='src/repo-sync-workspace.js')continue; // Not shipped in development builds.
   const input=await fs.readFile(file,'utf8');
   if(!input.trim())continue;
   let result;

@@ -134,7 +134,7 @@ test('external installation opens ATGV: Start without reloading the current wind
     assert.equal(state.has('atgvAssist.pendingStartAfterReload'),false);
     assert.equal(await exists(path.join(root,'.atgv','library','templates','tech-stacks','react.json')),false,'Start must not initialize files before connection test');
     assert.equal(await exists(path.join(root,'projects')),false,'Start must not create the projects folder');
-    assert.deepEqual([...registered.keys()].sort(),['atgvAssist.ai','atgvAssist.refreshUnifiedArtifacts','atgvAssist.reportIssue','atgvAssist.reset','atgvAssist.restart','atgvAssist.start','atgvAssist.workspace']);
+    assert.deepEqual([...registered.keys()].sort(),['atgvAssist.ai','atgvAssist.refreshUnifiedArtifacts','atgvAssist.reportIssue','atgvAssist.reset','atgvAssist.restart','atgvAssist.start']);
   }finally{
     Module._load=original;
     await fs.rm(root,{recursive:true,force:true});
