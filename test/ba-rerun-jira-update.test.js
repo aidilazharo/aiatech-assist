@@ -103,3 +103,49 @@ test('workspace action confirms the selected mapping and requires live Jira edit
  await run();assert.equal(executions,1);assert.match(confirmed,/Existing Jira edits.*replaced/);assert.match(notice,/existing Jira items verified/);
  allowed=false;await assert.rejects(run(),/Edit Issues permissions/);assert.equal(executions,1);
 });
+
+test('explicit mapping supports renamed items and leaves skipped or removed Jira items unchanged',async()=>{
+ const {original,revised}=fixture(),next=structuredClone(revised);
+ next.state.requirements[0].title='Renamed requirement';
+ next.state.requirements[0].features[0].stories[0].title='Renamed story';
+ const p=preview.prepare({...next.state,jiraPlan:undefined});
+ next.state.jiraPlan={binding:p.binding,itemCount:p.items.length};
+ const oldItems=preview.prepare(original.state).items,newItems=p.items;
+ const selected=Object.fromEntries(newItems.map((item,i)=>[item.path,oldItems[i].path]));
+ const plan=update.prepareMapping(original,next,'owner','TC','100',selected);
+ assert.equal(plan.rows.length,newItems.length);
+ assert.equal(plan.skippedRevised,0);assert.equal(plan.untouchedOriginal,0);
+ assert.deepEqual(plan.rows.map(x=>x.key),oldItems.map((_,i)=>'TC-'+(i+1)));
+ const skip={...selected,[newItems.at(-1).path]:null};
+ const partial=update.prepareMapping(original,next,'owner','TC','100',skip);
+ assert.equal(partial.rows.length,newItems.length-1);
+ assert.equal(partial.skippedRevised,1);assert.equal(partial.untouchedOriginal,1);
+ const invalid={...selected,[newItems.at(-1).path]:oldItems[0].path};
+ assert.throws(()=>update.prepareMapping(original,next,'owner','TC','100',invalid),/invalid or duplicated/);
+ const choices=[];
+ const manual=await update.selectMapping(original,next,async options=>{choices.push(options);return options[0];});
+ assert.deepEqual({...manual},selected);
+ assert.ok(choices.every(options=>options.some(x=>x.oldPath===null)));
+ assert.equal(await update.selectMapping(original,next,async()=>undefined),null);
+});
+
+test('workspace requests explicit matches for renamed BRs before any Jira write',async()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../src/ba-independent-cycle-workspace.js'),'utf8');
+ const start=source.indexOf("case 'jira-rerun-update':{");const end=source.indexOf("case 'grill-generate':{",start);
+ const {original,revised}=fixture(),next=structuredClone(revised);
+ next.state.requirements[0].title='Renamed requirement';
+ const prepared=preview.prepare({...next.state,jiraPlan:undefined});next.state.jiraPlan={binding:prepared.binding,itemCount:prepared.items.length};
+ let confirmations=[],writes=0,picks=0;
+ const context={canUpdateRerun:true,s:next.state,actor:'owner',jiraKey:'TC',remoteProject:{id:'100'},row:next,
+  reconciliation:require('../src/ba-independent-reconciliation'),remoteActions:{validProjectKey:x=>x},
+  store:{read:async id=>id===original.pageId?original:next},guard:async()=>{},
+  require:id=>{assert.equal(id,'./ba-rerun-jira-update');return {...update,execute:async options=>{writes++;assert.equal(options.plan.rows.length,prepared.items.length);return {count:prepared.items.length};}};},
+  confirm:async text=>{confirmations.push(text);return true;},pick:async options=>{picks++;assert.equal(writes,0);return options[0];},
+  busy:async(_title,work)=>work({verify(){},progress:{report(){}}}),
+  requestJson:async url=>url.endsWith('/myself')?{accountId:'owner'}:url.includes('/project/')?{key:'TC',id:'100'}:{permissions:{BROWSE_PROJECTS:{havePermission:true},EDIT_ISSUES:{havePermission:true}}},
+  jiraSite:'https://example.invalid',auth:{},notify:async()=>{},queueRoot:'/tmp',queueScope:()=>[],localSQLite:{}
+ };
+ const run=vm.runInNewContext(`(async()=>{switch('jira-rerun-update'){${source.slice(start,end)}}})`,context);
+ await run();assert.equal(writes,1);assert.equal(picks,prepared.items.length);assert.equal(confirmations.length,2);
+ assert.match(confirmations[0],/cannot be matched automatically/);assert.match(confirmations[1],/Skipped revised items: 0/);
+});

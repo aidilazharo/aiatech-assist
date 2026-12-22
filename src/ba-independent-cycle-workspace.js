@@ -861,8 +861,17 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       await guard({force:true});
       const original=await store.read(link.priorPageId),latest=await store.read(row.pageId);
       if(latest.revision!==row.revision)throw Error('BR revision changed. Reopen the current revision.');
-      const plan=updater.prepareMapping(original,latest,actor,projectKey,String(remoteProject.id));
-      const approved=await confirm('Overwrite the summaries, descriptions, acceptance criteria and definition of done on '+plan.rows.length+' existing Jira items?\n\n'+plan.rows.map(r=>r.key+' — '+r.item.title).join('\n').slice(0,5000)+'\n\nExisting Jira edits in those fields will be replaced. Statuses, assignees, comments and issue keys remain unchanged.','Update Existing Jira Items');
+      let plan;
+      try{plan=updater.prepareMapping(original,latest,actor,projectKey,String(remoteProject.id));}
+      catch(error){
+       if(error.code!=='BR_MAPPING_REQUIRED')throw error;
+       const choose=await confirm('Some revised requirements or Jira work items cannot be matched automatically. Select an existing issue for each revised item, or skip it. Unmatched existing issues remain unchanged; no issues are created or deleted.','Match Existing Jira Items');
+       if(!choose)break;
+       const selected=await updater.selectMapping(original,latest,pick);
+       if(!selected)break;
+       plan=updater.prepareMapping(original,latest,actor,projectKey,String(remoteProject.id),selected);
+      }
+      const approved=await confirm('Overwrite the summaries, descriptions, acceptance criteria and definition of done on '+plan.rows.length+' existing Jira items?\n\n'+plan.rows.map(r=>r.key+' — '+r.item.title).join('\n').slice(0,5000)+'\n\nSkipped revised items: '+plan.skippedRevised+'. Original Jira items left unchanged: '+plan.untouchedOriginal+'. No Jira items are created or deleted.\n\nExisting Jira edits in those fields will be replaced. Statuses, assignees, comments and issue keys remain unchanged.','Update Existing Jira Items');
       if(!approved)break;
       const result=await busy('Updating existing Jira items',async({verify,progress})=>{
        const verifyActive=async()=>{
