@@ -5,7 +5,7 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2340**. Release groups: **1019**.
+Tracked source commits: **2350**. Release groups: **1019**.
 
 ## Unreleased
 
@@ -15,6 +15,15 @@ Tracked source commits: **2340**. Release groups: **1019**.
 - Keep scheduled VSIX previews local until exact-source regression passes
 - Clarify Jira inventory visibility failure and prevent refresh writes
 - Allow verified owned Jira issue details during visibility outages
+- Remove internal draft identifiers from new Jira previews
+- Update verified Jira items from completed BR reruns
+- Use development sources and preserve Copilot attribution in Workspace
+- Prioritize verified VSIX publication before regression
+- Download latest VSIX and reuse existing Windows checkout
+- Clone ATGV source when automatic build checkout is missing
+- Remove PowerShell dependency from Windows VSIX builder
+- Allow reviewed Jira mappings for renamed BR revisions
+- Normalize Windows batch source line endings
 
 ### Build, testing and maintenance
 
@@ -25,6 +34,10 @@ Tracked source commits: **2340**. Release groups: **1019**.
 ### Fixes
 
 - Repair stale startup, role settings and webview regression fixtures
+
+### Features
+
+- Add linked rerun draft for completed BRs
 
 ## v0.1.79-package-build.20261310
 

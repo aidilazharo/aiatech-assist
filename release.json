@@ -4,7 +4,7 @@
   "branch": "main",
   "history_complete": true,
   "scope": "All commits reachable from main or commit tags; self-generated ledger commits excluded; unmerged untagged branches excluded.",
-  "total_commit_count": 2340,
+  "total_commit_count": 2350,
   "releases": [
     {
       "source_sha": "13083e8d2880de87947430a37b9e8fcbe09e98bd",
@@ -42387,7 +42387,7 @@
     }
   ],
   "unreleased": {
-    "commit_count": 8,
+    "commit_count": 18,
     "commits": [
       {
         "sha": "4cd1b979b90e7d38d229ca2cb3fda09343461ba7",
@@ -42428,6 +42428,56 @@
         "sha": "92f2023d7689da0d184262f547bc4bac2266c864",
         "date": "2026-12-22T09:37:40+08:00",
         "subject": "Allow verified owned Jira issue details during visibility outages"
+      },
+      {
+        "sha": "059361baf3acb64571cf328fc4a259de6f7a7584",
+        "date": "2026-12-22T09:41:37+08:00",
+        "subject": "Remove internal draft identifiers from new Jira previews"
+      },
+      {
+        "sha": "eb69e2d734d204e3d7b4f72a52d697a7bd417ae8",
+        "date": "2026-12-22T10:14:21+08:00",
+        "subject": "Add linked rerun draft for completed BRs"
+      },
+      {
+        "sha": "0563893366f5212b6e62bf0956425b1cd1f040d3",
+        "date": "2026-12-22T10:31:36+08:00",
+        "subject": "Update verified Jira items from completed BR reruns"
+      },
+      {
+        "sha": "fbe15583350eacdf0ca25bbd059d6955a453bff1",
+        "date": "2026-12-22T14:03:21+08:00",
+        "subject": "Use development sources and preserve Copilot attribution in Workspace"
+      },
+      {
+        "sha": "259c5e7fccb00374041454faa487d762c08fd495",
+        "date": "2026-12-22T14:21:57+08:00",
+        "subject": "Prioritize verified VSIX publication before regression"
+      },
+      {
+        "sha": "94e69cddaf2389959d4848fc649115d597eb7670",
+        "date": "2026-12-22T15:16:50+08:00",
+        "subject": "Download latest VSIX and reuse existing Windows checkout"
+      },
+      {
+        "sha": "dc5e53bf83e26979dd7b5fb576d5f3231d1f9d4b",
+        "date": "2026-12-22T15:19:17+08:00",
+        "subject": "Clone ATGV source when automatic build checkout is missing"
+      },
+      {
+        "sha": "8beadc5583983113234f69baf08e01e2d2c3ce79",
+        "date": "2026-12-22T15:24:56+08:00",
+        "subject": "Remove PowerShell dependency from Windows VSIX builder"
+      },
+      {
+        "sha": "a79f8f21838286953295b817bb453132091ae09c",
+        "date": "2026-12-22T15:51:39+08:00",
+        "subject": "Allow reviewed Jira mappings for renamed BR revisions"
+      },
+      {
+        "sha": "74bf2310fc45c1d8bf77d83af198db4848947183",
+        "date": "2026-12-22T17:10:13+08:00",
+        "subject": "Normalize Windows batch source line endings"
       }
     ],
     "changes": [
@@ -42438,14 +42488,33 @@
       "Repair stale startup, role settings and webview regression fixtures",
       "release: advance scheduled version 2026-12-22 [skip ci]",
       "Clarify Jira inventory visibility failure and prevent refresh writes",
-      "Allow verified owned Jira issue details during visibility outages"
+      "Allow verified owned Jira issue details during visibility outages",
+      "Remove internal draft identifiers from new Jira previews",
+      "Add linked rerun draft for completed BRs",
+      "Update verified Jira items from completed BR reruns",
+      "Use development sources and preserve Copilot attribution in Workspace",
+      "Prioritize verified VSIX publication before regression",
+      "Download latest VSIX and reuse existing Windows checkout",
+      "Clone ATGV source when automatic build checkout is missing",
+      "Remove PowerShell dependency from Windows VSIX builder",
+      "Allow reviewed Jira mappings for renamed BR revisions",
+      "Normalize Windows batch source line endings"
     ],
     "changes_by_category": {
       "Updates": [
         "Stop automated GitHub issue creation for ATGV build failures",
         "Keep scheduled VSIX previews local until exact-source regression passes",
         "Clarify Jira inventory visibility failure and prevent refresh writes",
-        "Allow verified owned Jira issue details during visibility outages"
+        "Allow verified owned Jira issue details during visibility outages",
+        "Remove internal draft identifiers from new Jira previews",
+        "Update verified Jira items from completed BR reruns",
+        "Use development sources and preserve Copilot attribution in Workspace",
+        "Prioritize verified VSIX publication before regression",
+        "Download latest VSIX and reuse existing Windows checkout",
+        "Clone ATGV source when automatic build checkout is missing",
+        "Remove PowerShell dependency from Windows VSIX builder",
+        "Allow reviewed Jira mappings for renamed BR revisions",
+        "Normalize Windows batch source line endings"
       ],
       "Build, testing and maintenance": [
         "chore: clear ATGV implementation and verification backlog",
@@ -42454,6 +42523,9 @@
       ],
       "Fixes": [
         "Repair stale startup, role settings and webview regression fixtures"
+      ],
+      "Features": [
+        "Add linked rerun draft for completed BRs"
       ]
     }
   },
