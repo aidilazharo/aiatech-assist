@@ -13274,12 +13274,12 @@ function atgvIndependentBRRender(message){
   action('cancel',ownership);action('accept',ownership,true);action('reject',ownership);action('restore',ownership);
   const actions=el('div',undefined,footer,'atgv-independent-toolbar atgv-independent-footer-actions');
   if(w.draftSync){const syncNote=el('p',w.draftSync,actions,'muted');syncNote.classList.add('atgv-independent-draft-status');syncNote.setAttribute('role','status');}
-  action('journal-view',actions);action('confluence-receipt',actions);action('legacy-recovery',actions);action('compare-br-revision',actions,true);
+  action('journal-view',actions);action('confluence-receipt',actions);action('legacy-recovery',actions);action('compare-br-revision',actions,true);action('jira-rerun-update',actions,true);
   if(w.revisionPending)el('p','Source revision: review existing BR/Jira identities before publication. Duplicate creation is blocked.',actions,'muted');
   // The final publication action is explicit and available only for the reviewed plan.
   if(!w.publicationComplete){
    const publishAction=get('jira-publish');
-   const publish=el('button',w.revisionPending?'Reconciliation Required':'Approved and Publish',actions);
+   const publish=el('button',w.revisionPending?(w.canUpdateRerun?'Use Update Existing Jira Items':'Reconciliation Required'):'Approved and Publish',actions);
    publish.type='button';publish.classList.add('atgv-br-publish-button');publish.disabled=!publishAction||w.canPublish!==true||w.grillPending||w.revisionPending;
    publish.title=publish.disabled?(w.publicationBlocked||w.draftSync||'Complete preparation before approval.'):'Review the prepared requirements and click to approve and publish to Jira.';
    publishControl={button:publish,blocked:publish.disabled,title:publish.title};

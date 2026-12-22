@@ -745,6 +745,8 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
     items.push({label:'Retry Confluence record',action:'confluence-receipt'});
    if(own&&publicationDetails.has(row.pageId))items.push({label:'Publication diagnostics',action:'publication-diagnostics'});
    if(own&&reconciliation.requiresReconciliation(s)&&s.requirements.length)items.unshift({label:'Compare BR Revision',action:'compare-br-revision'});
+   const canUpdateRerun=local&&own&&!unsynced&&!cachedOnly&&!grillPending&&revisionPending&&planCurrent&&isLocal(reconciliation.revisionLink(s)?.priorPageId);
+   if(canUpdateRerun)items.unshift({label:'Update Existing Jira Items',action:'jira-rerun-update'});
    if(!local){
     if(own&&publicationComplete&&!s.archivedAt&&!s.transfer)items.unshift({label:'Transfer ownership',action:'transfer'});
    }
@@ -786,7 +788,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
    const stage=publicationComplete?4:!s.source?0:!s.requirements.length?1:!s.jiraPlan?2:3;
    const ownerName=unsynced||cachedOnly?(ownerNames.get(s.ownerId)||'You'):await ownerDisplayName(s.ownerId);
    const choice=await pick(items,s.title,{workflow:{stage,pageId:row.pageId,draftSync:unsynced&&own?(syncConflict?syncConflictMessage:syncErrors.get(row.pageId)||''):cachedOnly?'Working locally. Jira publication requires a verified connection.':'',progress:cycleProgress(s),status:revisionPending&&s.requirements.length?'Revision — reconciliation required':status(s),revisionPending,writable,sourceWritable,mine:own,transferPending:!!s.transfer,transferAccepted:!!s.transfer?.acceptedAt,createdByMe:s.createdBy===actor,canDelete:!deleteBlocked,deleteBlocked,source:s.source?.name||'',id:s.id,ownerId:s.ownerId,ownerName,reviewConfirmed:!!s.review?.confirmed,grillPending,grillError:own?grillErrors.get(row.pageId+':'+s.updatedAt)||'':'',grillFinishPreview:writable&&grillPending&&grillFinishPreview?.sourceChecksum===s.source.checksum?grillFinishPreview:null,grill:(own||s.transfer?.to===actor)&&s.grill?{...s.grill,deferred:grill.onlyBA(s.grill.deferred||[])}:null,
-    grillAnswered:own||s.transfer?.to===actor?grill.answeredQuestions(s.grill):[],jiraBAQuestions:own||s.transfer?.to===actor?jiraPreview.grillHandoff(s).filter(q=>grill.questionRole(q)==='business-analyst'):[],autoGrill:writable&&grillPending&&!s.grill&&!autoGrillAttempts.has(row.pageId+':'+row.revision),questions:questionEvidence,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&needsPreview&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraPreview:jiraDraft?{binding:jiraDraft.binding,items:jiraDraft.editorItems.filter(jiraPreview.isBAPlanItem),errors:jiraDraft.assessment.errors,warnings:jiraDraft.assessment.warnings,editable:canEditJira}:null,autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:planCurrent,planApproved:planCurrent&&!!s.jiraPlanApproval,publicationDiff:own?publicationDiffs.get(row.pageId):undefined,preflightSaved:planCurrent&&!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(revisionPending?'Linked source revision: compare and reconcile existing Jira identities; duplicate publication is blocked.':publicationErrors.get(row.pageId)||(syncConflict?syncConflictMessage:'')||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',canPublish,completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&planCurrent&&s.jiraRoleCoverageVersion===jiraPreview.BA_SCOPE_VERSION&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
+    grillAnswered:own||s.transfer?.to===actor?grill.answeredQuestions(s.grill):[],jiraBAQuestions:own||s.transfer?.to===actor?jiraPreview.grillHandoff(s).filter(q=>grill.questionRole(q)==='business-analyst'):[],autoGrill:writable&&grillPending&&!s.grill&&!autoGrillAttempts.has(row.pageId+':'+row.revision),questions:questionEvidence,discoveryReadiness:discovery.assess(s.answers),generalizedDraft:!!s.decisionDraft,autoMap:writable&&!!s.source&&!discovery.assess(s.answers).canReview&&!autoMapAttempts.has(row.pageId+':'+row.revision),autoPreview:writable&&!!s.requirements.length&&needsPreview&&!autoPreviewAttempts.has(row.pageId+':'+row.revision),jiraPreview:jiraDraft?{binding:jiraDraft.binding,items:jiraDraft.editorItems.filter(jiraPreview.isBAPlanItem),errors:jiraDraft.assessment.errors,warnings:jiraDraft.assessment.warnings,editable:canEditJira}:null,autoResolve:writable&&!s.decisionDraft&&!!s.source&&discovery.assess(s.answers).canReview&&discovery.assess(s.answers).needsDecision&&!autoDecisionAttempts.has(row.pageId+':'+row.revision),decisionFeedback:own?decisionFeedback.get(row.pageId+':'+row.revision)||[]:[],autoGenerate:writable&&!!s.review?.confirmed&&!s.requirements.length&&decisionResolution.canDraft(s)&&!autoGenerateAttempts.has(row.pageId+':'+row.revision),planPrepared:planCurrent,planApproved:planCurrent&&!!s.jiraPlanApproval,publicationDiff:own?publicationDiffs.get(row.pageId):undefined,preflightSaved:planCurrent&&!!s.publicationIntent,journalExists:!!s.publicationJournal,publicationComplete,publicationBlocked:own&&!publicationComplete?(revisionPending?(canUpdateRerun?'Linked revision ready: use Update Existing Jira Items to overwrite verified existing issues.':'Linked source revision: prepare and compare existing Jira identities; duplicate publication is blocked.'):publicationErrors.get(row.pageId)||(syncConflict?syncConflictMessage:'')||((s.publicationJournal?.items.some(i=>['in-flight','uncertain'].includes(i.status)))?'Prior Jira write will be reconciled before any new Jira creation.':'')||''):'',canPublish,canUpdateRerun,completedRequirements:own?completed:[],completedCount:completed.length,requirementCount:s.requirements.length,jiraFieldMapping:own&&planCurrent&&s.jiraRoleCoverageVersion===jiraPreview.BA_SCOPE_VERSION&&s.publicationIntent?publicationIntent.markdown(s.publicationIntent):'',
     review:own||s.transfer?.to===actor?s.review?.text||'':'',requirements:own||s.transfer?.to===actor?s.requirements.map(r=>({title:r.title,objective:r.objective,scope:r.scope,acceptanceCriteria:r.acceptanceCriteria})):[]}});
 
    if(ui.stopRequested)return;
@@ -821,7 +823,7 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
      case 'view-review':await view(s.review.text);break;
      case 'upload':row=await upload(row);if(row.state.archivedAt){ui.dispose();return;}break;
      case 'rerun-completed-br':{
-      const confirmed=await confirm('Re-run this completed BR using its saved source? The original BR and Jira issues remain unchanged. The new revision can be compared with the original; Jira updates are not yet available.','Re-run BR');
+      const confirmed=await confirm('Re-run this completed BR using its saved source? The original BR and Jira issues remain unchanged until you choose to update the existing Jira items.','Re-run BR');
       if(!confirmed)break;
       row=await busy('Preparing BR rerun',async({verify})=>{
        await guard({force:true});verify();
@@ -851,6 +853,37 @@ async function openWorkspace({vscode,dashboardPanel,projectId,config,token,regis
       const latest=await store.read(row.pageId);
       if(latest.revision!==row.revision)throw Error('BR revision changed; refresh before comparing.');
       await view(reconciliation.markdown(reconciliation.compare(original,latest)));
+      break;
+     }
+     case 'jira-rerun-update':{
+      if(!canUpdateRerun)throw Error('Prepare the linked local BR revision before updating Jira.');
+      const updater=require('./ba-rerun-jira-update'),link=reconciliation.revisionLink(s),projectKey=remoteActions.validProjectKey(jiraKey);
+      await guard({force:true});
+      const original=await store.read(link.priorPageId),latest=await store.read(row.pageId);
+      if(latest.revision!==row.revision)throw Error('BR revision changed. Reopen the current revision.');
+      const plan=updater.prepareMapping(original,latest,actor,projectKey,String(remoteProject.id));
+      const approved=await confirm('Overwrite the summaries, descriptions, acceptance criteria and definition of done on '+plan.rows.length+' existing Jira items?\n\n'+plan.rows.map(r=>r.key+' — '+r.item.title).join('\n').slice(0,5000)+'\n\nExisting Jira edits in those fields will be replaced. Statuses, assignees, comments and issue keys remain unchanged.','Update Existing Jira Items');
+      if(!approved)break;
+      const result=await busy('Updating existing Jira items',async({verify,progress})=>{
+       const verifyActive=async()=>{
+        verify();await guard({force:true});verify();
+        const [current,prior]=await Promise.all([store.read(row.pageId),store.read(link.priorPageId)]);verify();
+        if(current.revision!==latest.revision||prior.revision!==original.revision||current.state.ownerId!==actor||prior.state.ownerId!==actor||current.state.transfer||prior.state.transfer||current.state.archivedAt||prior.state.archivedAt)
+         throw Error('BR revision or ownership changed during the update.');
+       };
+       await verifyActive();
+       const [me,project,permissions]=await Promise.all([
+        requestJson(jiraSite+'/rest/api/3/myself',auth),requestJson(jiraSite+'/rest/api/3/project/'+encodeURIComponent(projectKey),auth),
+        requestJson(jiraSite+'/rest/api/3/mypermissions?projectKey='+encodeURIComponent(projectKey)+'&permissions=BROWSE_PROJECTS%2CEDIT_ISSUES',auth)]);
+       if(me?.accountId!==actor||project?.key!==projectKey||String(project?.id)!==String(remoteProject.id)||['BROWSE_PROJECTS','EDIT_ISSUES'].some(p=>permissions?.permissions?.[p]?.havePermission!==true))throw Error('Verified Jira account and Browse Projects and Edit Issues permissions are required.');
+       await verifyActive();
+       return updater.execute({plan,automatic:s.automaticGeneralization===true,guard:verifyActive,
+        read:key=>remoteActions.jiraReadIssueAllFields(config,token,key),metadata:key=>remoteActions.jiraIssueFieldMetadata(config,token,{key}),
+        write:(key,target,schema)=>remoteActions.jiraUpdateIssue(config,token,{key,summary:target.summary,description:target.description,extraFields:target.extraFields,fieldMetadata:schema}),
+        checkpoint:change=>localSQLite.updateCheckpoint(queueRoot,queueScope(row),'jira-rerun-update-v1',change),
+        onProgress:(done,total,key)=>progress.report({message:done+'/'+total+' Jira items verified · '+key,percent:100*done/total})});
+      },4);
+      await notify(result.count+' existing Jira items verified with the BR rerun results.');
       break;
      }
      case 'grill-generate':{
