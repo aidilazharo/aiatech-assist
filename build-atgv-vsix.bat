@@ -1,8 +1,8 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
-rem Download the latest published VSIX and build from an existing checkout.
+rem Download the latest published VSIX and build from the latest main source.
 rem Usage: build-atgv-vsix.bat [--download ^| --build ^| --both] [checkout-path]
-rem ATGV_SOURCE_DIR may also identify the existing checkout. Never clones.
+rem ATGV_SOURCE_DIR may identify a checkout; clone it if its path does not exist.
 set "REPOSITORY=https://github.com/aidilazharo/aiatech-assist.git"
 set "BRANCH=main"
 set "MODE=both"
@@ -17,19 +17,21 @@ call :download_release
 if errorlevel 1 goto :fail
 if /i "%MODE%"=="download" goto :done
 :locate_source
-set "STEP=Locate existing ATGV checkout"
+set "STEP=Locate ATGV checkout"
 set "SOURCE=%~2"
 if not defined SOURCE if defined ATGV_SOURCE_DIR set "SOURCE=%ATGV_SOURCE_DIR%"
 if not defined SOURCE if exist "%~dp0package.json" if exist "%~dp0scripts\build-vsix.js" set "SOURCE=%~dp0"
-if not defined SOURCE if exist "%~dp0aiatech-assist\scripts\build-vsix.js" set "SOURCE=%~dp0aiatech-assist"
-if not defined SOURCE echo No existing checkout found. Provide its path to build; no repository was cloned.
-if not defined SOURCE if /i "%MODE%"=="both" goto :done
-if not defined SOURCE goto :usage
+if not defined SOURCE set "SOURCE=%~dp0aiatech-assist"
 for %%D in ("%SOURCE%") do set "SOURCE=%%~fD"
 echo Source repository: %REPOSITORY%
 echo Source folder: "%SOURCE%"
 set "STEP=Install Git if missing"
 where git.exe >nul 2>&1 || call :install Git.Git || goto :fail
+set "STEP=Clone ATGV checkout if missing"
+if exist "%SOURCE%" goto :checkout_exists
+echo Cloning main into "%SOURCE%"...
+git clone --branch main --single-branch "%REPOSITORY%" "%SOURCE%" || goto :fail
+:checkout_exists
 set "STEP=Install Node.js and npm if missing or outdated"
 call :node_ready || call :install OpenJS.NodeJS.LTS || goto :fail
 call :node_ready || goto :fail
@@ -135,7 +137,7 @@ exit /b 0
 
 :usage
 echo Usage: "%~nx0" [--download ^| --build ^| --both] [checkout-path]
-echo Set ATGV_SOURCE_DIR or pass an existing checkout path to build. No clone is performed.
+echo Set ATGV_SOURCE_DIR or pass a checkout path. Missing paths are cloned.
 if /i not "%ATGV_NO_PAUSE%"=="1" pause
 exit /b 1
 
