@@ -69,7 +69,8 @@ test('real BA search handler replaces a stale projection only for confirmed empt
    assert.equal(raw.length,1);assert.equal(raw[0].projectKey,'TC');assert.equal(context.pmLatestSnapshot,null);
   }else{
    assert.equal(events.at(-1).type,'jiraInventoryError');
-   assert.match(events.at(-1).message,/visibility inventory incomplete/);
+   assert.match(events.at(-1).message,/shared BR visibility could not be verified/);
+   assert.match(events.at(-1).message,/Jira itself may still be connected/);
    assert.deepEqual(writes,[]);assert.deepEqual(raw,[]);
   }
  };

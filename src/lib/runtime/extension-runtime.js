@@ -13709,8 +13709,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
            await dashboard?.webview.postMessage({type:'jiraInventoryError',projectId,requestId,message:cached?'Offline; showing saved SQLite records.':'No verified saved Jira inventory. Reconnect to synchronize.'});break;
           }
           requireOnline();
-          // Resolve the connected Jira account using the same credentials and project scope.
-          // Identity lookup is read-only and optional: Jira search still works when /myself is unavailable.
+          // Resolve the connected Jira account for owner-sensitive visibility checks.
           const viewer=await requestJson(`${baseAtlassian(config)}/rest/api/3/myself`,{
             token,basicEmail:config.get('jira.email')
           }).catch(()=>null);
@@ -13751,7 +13750,10 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
             const verifiedEmpty=await jiraProjectInventory.confirmEmptyProject({config,token,projectKey:key,accountId:viewer.accountId,shouldContinue:currentRequest}).catch(()=>false);
             await assertBinding();
             if(!verifiedEmpty){
-              if(!own)throw visibilityError;
+              if(!own){
+                report('Jira inventory visibility check failed: '+String(visibilityError.message||visibilityError).slice(0,250));
+                throw Error('Jira inventory cannot be displayed because shared BR visibility could not be verified. Check the Confluence connection and refresh; Jira itself may still be connected.');
+              }
               pmLatestSnapshot=null;
               await dashboard?.webview.postMessage({type:'jiraInventoryCompleted',projectId,requestId,count:0,truncated:false,items:[],sourceDocuments:{},completionOrderProblems:{},limitedScope:'No current issues verified for your published BRs; shared BR visibility is unavailable.'});
               break;
@@ -13771,7 +13773,7 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           await dashboard?.webview.postMessage({type:'jiraInventoryVisibility',projectId,requestId,hiddenKeys:[...hiddenKeys]});
           try{jiraLocalStore.saveMappings(registry,projectId,{site:jiraSite,register:await brWorkflow.load(registry,projectId)});}
           catch(error){report('Jira SQLite mapping index unavailable: '+String(error.message||error));}
-          const result=await jiraProjectInventory.scanProject({config,token,projectKey:key,
+          const result=await jiraProjectInventory.scanProject({config,token,projectKey:key,repairRoleLabels:false,
             shouldContinue:currentRequest,
             onPage:async batch=>{if(currentRequest()){
               const visibleIssues=batch.issues.filter(issue=>!hiddenKeys.has(issue.key));completeItems.push(...visibleIssues);

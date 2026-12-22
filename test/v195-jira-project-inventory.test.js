@@ -31,6 +31,22 @@ test('invalid project key and missing Jira credentials fail closed',async()=>{
  assert.equal(inventory.normalizeIssue(issue('OTHER-20','Other'),'TC'),null);
 });
 
+test('project inventory view disables Jira role-label repair',async()=>{
+ const runtime=fs.readFileSync(path.join(base,'src/lib/runtime/extension-runtime.js'),'utf8');
+ const start=runtime.indexOf("case 'searchProjectJiraInventory':");
+ const end=runtime.indexOf("case 'openAtgvAi':",start);
+ assert.ok(start>=0&&end>start);
+ assert.match(runtime.slice(start,end),/scanProject\(\{config,token,projectKey:key,repairRoleLabels:false/);
+ const requests=[];
+ await inventory.scanProject({config,token:'fixture',projectKey:'TC',repairRoleLabels:false,request:async(url,options)=>{
+  requests.push({url,method:options.method});
+  return {issues:[{...issue('TC-101','Creator'),fields:{...issue('TC-101','Creator').fields,issuetype:{name:'Software Developer'}}}],isLast:true};
+ }});
+ assert.equal(requests.length,1);
+ assert.match(requests[0].url,/\/search\/jql$/);
+ assert.equal(requests[0].method,'POST');
+});
+
 test('search detects repeated nextPageToken and respects cancellation and item limits',async()=>{
  const repeated={issues:[issue('TC-10','User')],nextPageToken:'repeat'};
  await assert.rejects(inventory.scanProject({config,token:'private',projectKey:'TC',request:async()=>repeated}),/repeated pagination token/);
