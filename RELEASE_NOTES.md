@@ -5,7 +5,7 @@ Repository: `aidilazharo/aiatech-assist`
 Generated from Git ancestry. Published means a GitHub release exists; tagged or draft is not proof of deployment.
 Schoolday platform markers are listed separately and do not imply store approval.
 
-Tracked source commits: **2350**. Release groups: **1019**.
+Tracked source commits: **2352**. Release groups: **1019**.
 
 ## Unreleased
 
@@ -24,6 +24,7 @@ Tracked source commits: **2350**. Release groups: **1019**.
 - Remove PowerShell dependency from Windows VSIX builder
 - Allow reviewed Jira mappings for renamed BR revisions
 - Normalize Windows batch source line endings
+- Keep diagnostic page summaries current during synchronization
 
 ### Build, testing and maintenance
 
@@ -34,6 +35,7 @@ Tracked source commits: **2350**. Release groups: **1019**.
 ### Fixes
 
 - Repair stale startup, role settings and webview regression fixtures
+- Recover verified legacy Confluence records during scoped workflows
 
 ### Features
 
