@@ -200,3 +200,13 @@ test('legacy diagnostic migration refuses an account change before writing',asyn
  await assert.rejects(syncLogs({config,token:'test',project:'TC',content:'npm ERR! ERESOLVE',source:'installation',request,spaceProvider:async()=>({id:'12'}),site:'https://example.atlassian.net/wiki'}),/account changed/);
  assert.equal(writes,0);
 });
+
+test('diagnostic sync refreshes its generated summary while preserving team notes',async()=>{
+ const {syncLogs}=require('../src/developer-my-work-git');const {encodeJsonBlock}=require('../src/confluence-json-record');
+ const marker='ATGV_DEVELOPER_LOG_V1:',title='ATGV Unified Diagnostic Log [TC]',prefix='<p>Sanitized unified diagnostic signatures. Raw logs remain local.</p>';
+ let page={id:'42',spaceId:'12',status:'current',title,version:{number:7},body:{storage:{value:prefix+'<p>Team notes remain</p>'+encodeJsonBlock(marker,JSON.stringify({schema:1,sources:{}}),37500)}}};
+ const request=async(url,options={})=>{if(url.includes('/api/v2/pages?'))return {results:[{id:'42',title,status:'current'}]};if(url.includes('/api/v2/pages/42?'))return structuredClone(page);if(options.method==='PUT'){page.body.storage.value=options.data.body.value;page.version.number++;return {};}throw Error('Unexpected request '+url);};
+ const config={get:k=>({'jira.baseUrl':'https://example.atlassian.net'})[k]||''};
+ await syncLogs({config,token:'test',project:'TC',content:'npm ERR! ERESOLVE',source:'installation',request,spaceProvider:async()=>({id:'12'}),site:'https://example.atlassian.net/wiki'});
+ assert.match(page.body.storage.value,/npm dependency \/ lockfile: 1/);assert.match(page.body.storage.value,/<p>Team notes remain<\/p>/);
+});

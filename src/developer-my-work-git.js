@@ -188,6 +188,8 @@ function summarize(content){
 const marker='ATGV_DEVELOPER_LOG_V1:';
 function safeRows(rows){return (Array.isArray(rows)?rows:[]).filter(x=>signatures.some(([label])=>label===x?.label)&&Number.isSafeInteger(x.count)&&x.count>0&&x.count<=100000).slice(0,20);}
 function decode(body){const v=JSON.parse(readJsonBlock(body,marker,37500,{missing:'Unrecognized unified diagnostic page.'}));if(v.schema!==1||!v.sources||typeof v.sources!=='object'||Array.isArray(v.sources))throw Error('Invalid diagnostic page.');return v;}
+function priorityRows(record){const merged=new Map();for(const v of Object.values(record.sources))for(const row of safeRows(v.rows))merged.set(row.label,(merged.get(row.label)||0)+row.count);return [...merged].map(([label,count])=>({label,count})).sort((a,b)=>b.count-a.count);}
+function prioritySummary(rows){return '<p>Sanitized unified diagnostic signatures. Raw logs remain local.</p>'+rows.map(x=>'<p>'+x.label+': '+x.count+'</p>').join('');}
 async function syncLogs({config,token,project,content,source,request,spaceProvider,site,check=async()=>{}}){
  if(!/^[A-Z][A-Z0-9_]{0,29}$/.test(project))throw Error('Valid Jira project key required.');
  const title='ATGV Unified Diagnostic Log ['+project+']',space=await spaceProvider(config,token),auth={token,basicEmail:config.get('jira.email')};
@@ -211,12 +213,14 @@ async function syncLogs({config,token,project,content,source,request,spaceProvid
     record=decode(full.body?.storage?.value);
    }
   }
+  const previousSummary=prioritySummary(priorityRows(record));
   const old=record.sources[id],changed=rows.length>0&&JSON.stringify(safeRows(old?.rows))!==JSON.stringify(rows);
   if(changed){record.sources[id]={rows,at:new Date().toISOString()};const ordered=Object.entries(record.sources).filter(([k,v])=>/^[a-f0-9]{20}$/.test(k)&&v&&Array.isArray(v.rows)).sort((a,b)=>String(b[1].at).localeCompare(String(a[1].at))).slice(0,25);record.sources=Object.fromEntries(ordered);}
-  const merged=new Map();for(const v of Object.values(record.sources))for(const row of safeRows(v.rows))merged.set(row.label,(merged.get(row.label)||0)+row.count);
-  const priorities=[...merged].map(([label,count])=>({label,count})).sort((a,b)=>b.count-a.count);
+  const priorities=priorityRows(record);
   if(!changed)return {available:true,priorities,title,uploaded:false};
-  const body=full?replaceJsonBlock(full.body.storage.value,marker,JSON.stringify(record),37500):'<p>Sanitized unified diagnostic signatures. Raw logs remain local.</p>'+priorities.map(x=>'<p>'+x.label+': '+x.count+'</p>').join('')+encodeJsonBlock(marker,JSON.stringify(record),37500);
+  let body=full?replaceJsonBlock(full.body.storage.value,marker,JSON.stringify(record),37500):prioritySummary(priorities)+encodeJsonBlock(marker,JSON.stringify(record),37500);
+  // Replace only the exact summary generated from the previous record; keep all other page content.
+  if(full&&body.startsWith(previousSummary))body=prioritySummary(priorities)+body.slice(previousSummary.length);
   try{if(full)await request(site+'/api/v2/pages/'+encodeURIComponent(full.id),{...auth,method:'PUT',data:{id:full.id,status:'current',title,body:{representation:'storage',value:body},version:{number:Number(full.version.number)+1,message:'ATGV diagnostic synchronization'}}});else await request(site+'/api/v2/pages',{...auth,method:'POST',data:{spaceId:String(space.id),status:'current',title,body:{representation:'storage',value:body}}});return {available:true,priorities,title,uploaded:true};}
   catch(err){if(!/HTTP (409|412)/.test(String(err.message))||attempt===2)throw err;}
  }
