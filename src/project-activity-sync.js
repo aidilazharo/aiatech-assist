@@ -1,5 +1,6 @@
 'use strict';
-const {encodeJsonBlock,readJsonBlock}=require('./confluence-json-record');
+const {encodeJsonBlock,readJsonBlock,replaceJsonBlock}=require('./confluence-json-record');
+const {recoverJsonPage}=require('./confluence-json-migration');
 // Shared cross-user status, not the authority for Jira issues, Git commits or BR approvals.
 // Store only bounded metadata, never source documents, credentials, AI prompts or artifacts.
 const crypto=require('node:crypto');
@@ -101,7 +102,7 @@ class ProjectActivitySync{
   if(!me?.accountId)throw Error('Jira did not verify the activity author.');
   return {id:me.accountId,name:me.displayName||'Jira user'};
  }
- async snapshot(){
+ async snapshot({migrateLegacy=false,check=async()=>{}}={}){
   const space=await this.spaceProvider(this.config,this.token);
   const title=pageTitle(this.project);
   const url=this.site+'/api/v2/pages?space-id='+encodeURIComponent(String(space.id))+
@@ -110,22 +111,36 @@ class ProjectActivitySync{
   const matches=(index.results||[]).filter(p=>p.title===title&&p.status!=='trashed');
   if(matches.length>1)throw Error('Multiple Confluence activity pages exist for this project. Resolve duplicates before synchronizing.');
   if(!matches.length)return {space,page:null,state:empty(this.project)};
-  const full=await this.request(this.site+'/api/v2/pages/'+encodeURIComponent(matches[0].id)+'?body-format=storage',this.auth);
+  const readPage=id=>this.request(this.site+'/api/v2/pages/'+encodeURIComponent(id)+'?body-format=storage',this.auth);
+  let full=await readPage(matches[0].id);
   if(full.title!==title||String(full.spaceId)!==String(space.id))throw Error('Confluence activity page identity changed.');
   const version=Number(full.version?.number);
   if(!Number.isSafeInteger(version)||version<1)throw Error('Confluence activity page version missing.');
-  return {space,page:{id:String(full.id),version},state:decode(full.body?.storage?.value,this.project)};
+  let state;
+  try{state=decode(full.body?.storage?.value,this.project);}
+  catch(error){
+   if(!migrateLegacy||error.code!=='ATGV_CONFLUENCE_JSON_MIGRATION_REQUIRED')throw error;
+   full=await recoverJsonPage({page:full,spaceId:String(space.id),pageId:String(matches[0].id),title,readPage,
+    validatePage:page=>decode(page.body?.storage?.value,this.project),
+    check:async()=>{await check();await this.identity();await check();},
+    updatePage:args=>this.request(this.site+'/api/v2/pages/'+encodeURIComponent(args.pageId),{
+     ...this.auth,method:'PUT',data:{id:args.pageId,status:'current',title:args.title,
+      body:{representation:'storage',value:args.bodyHtml},
+      version:{number:args.version+1,message:'ATGV project activity JSON migration'}}})});
+   state=decode(full.body?.storage?.value,this.project);
+  }
+  return {space,page:{id:String(full.id),version:Number(full.version.number),bodyHtml:full.body.storage.value},state};
  }
  async appendMany(items,{expectedStackId}={}){
   if(!Array.isArray(items)||!items.length||items.length>60)throw Error('Invalid project activity batch.');
   const events=items.map(normalize),actor=await this.identity(),stamp=new Date().toISOString();
   for(let attempt=0;attempt<4;attempt++){
-   const current=await this.snapshot();
+   const current=await this.snapshot({migrateLegacy:true,check:async()=>{const currentActor=await this.identity();if(currentActor.id!==actor.id)throw Error('Jira account changed during activity migration.');}});
    if(expectedStackId!==undefined&&String(current.state.records.STACK?.id||'')!==expectedStackId)
     throw Error('Shared technology stack changed. Refresh before synchronizing again.');
    const next=merge(current.state,events,actor,stamp);
    if(!next.changed)return {changed:0};
-   const body=encode(next.state),title=pageTitle(this.project);
+   const body=current.page?replaceJsonBlock(current.page.bodyHtml,MARKER,JSON.stringify(next.state),MAX_BYTES):encode(next.state),title=pageTitle(this.project);
    try{
     if(current.page){
      await this.request(this.site+'/api/v2/pages/'+encodeURIComponent(current.page.id),{

@@ -1,5 +1,7 @@
 'use strict';
 const {encodeJsonBlock,readJsonBlock}=require('./confluence-json-record');
+const {recoverJsonPage}=require('./confluence-json-migration');
+const {baseAtlassian}=require('./clients');
 // Source-aware, opt-in TRM-style Story AC / Definition of Done suggestions.
 // Templates are suggestions until an authorized BA explicitly approves them.
 const fs=require('node:fs/promises');const path=require('node:path');const crypto=require('node:crypto');
@@ -80,7 +82,7 @@ async function persistApproved(root,approved){
   const temp=dest+'.'+crypto.randomUUID()+'.tmp';await fs.writeFile(temp,body,{flag:'wx',mode:0o600});await fs.rename(temp,dest);
  }
 }
-async function syncConfluence(root,{projectId,projectKey,config,token,clients}){
+async function syncConfluence(root,{projectId,projectKey,config,token,clients,check=async()=>{}}){
  if(!/^[A-Za-z0-9_-]{1,100}$/.test(String(projectId||''))||!/^[A-Z][A-Z0-9_]{1,20}$/.test(String(projectKey||'')))throw Error('Verified project identity required for Confluence template sync.');
  if(!token||!clients||typeof clients.getConfluenceSpace!=='function')throw Error('Confluence connection is required.');
  const space=await clients.getConfluenceSpace(config,token), title='ATGV Approved Jira DoD - '+projectKey+' - '+hash(projectId).slice(0,10);
@@ -90,9 +92,21 @@ async function syncConfluence(root,{projectId,projectKey,config,token,clients}){
  if(matches.length>1)throw Error('Multiple Confluence Jira template pages found. Manual reconciliation required.');
  const current=await load(root);
  if(matches.length){
-  const page=await clients.getConfluencePage(config,token,matches[0].id);
+  let page=await clients.getConfluencePage(config,token,matches[0].id);
   if(page.title!==title||page.spaceId&&String(page.spaceId)!==String(space.id))throw Error('Confluence project template identity changed.');
-  const remote=parseRemoteBody(page.body?.storage?.value,projectId);
+  let remote;
+  try{remote=parseRemoteBody(page.body?.storage?.value,projectId);}
+  catch(error){
+   if(error.code!=='ATGV_CONFLUENCE_JSON_MIGRATION_REQUIRED')throw error;
+   const auth={token,basicEmail:String(config.get('jira.email')||'').trim()};
+   await check();const me=await clients.requestJson(baseAtlassian(config)+'/rest/api/3/myself',auth);await check();
+   if(!me?.accountId)throw Error('Jira did not verify the template sync account.');
+   const verify=async()=>{await check();const actual=await clients.requestJson(baseAtlassian(config)+'/rest/api/3/myself',auth);if(actual?.accountId!==me.accountId)throw Error('Jira account changed during template migration.');await check();};
+   const validatePage=value=>{const parsed=parseRemoteBody(value.body?.storage?.value,projectId);if(current.status==='approved'&&templateValid(current).sourceHash!==parsed.sourceHash)throw Error('Confluence template differs from local approved template. Compare and reapprove; no overwrite.');};
+   page=await recoverJsonPage({page,spaceId:String(space.id),pageId:String(matches[0].id),title,
+    readPage:id=>clients.getConfluencePage(config,token,id),updatePage:args=>clients.writeConfluence(config,token,args),validatePage,check:verify});
+   remote=parseRemoteBody(page.body?.storage?.value,projectId);
+  }
   if(current.status==='approved'){
    templateValid(current);
    if(current.sourceHash!==remote.sourceHash)throw Error('Confluence template differs from local approved template. Compare and reapprove; no overwrite.');

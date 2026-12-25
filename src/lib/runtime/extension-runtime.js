@@ -1781,7 +1781,7 @@ async function developerChatLogs(projectId){
    if(activeProject?.id!==projectId)return {available:false,priorities:[]};
    const installation=context.globalState.get('atgvAssist.diagnosticSourceId')||crypto.randomUUID();
    if(!context.globalState.get('atgvAssist.diagnosticSourceId'))await context.globalState.update('atgvAssist.diagnosticSourceId',installation);
-   const result=await developerMyWorkGit.syncLogs({config,token,project:validProjectKey(config.get('jira.projectKey')),content,source:installation,request:requestJson,spaceProvider:getConfluenceSpace,site:baseConfluence(config)});
+   const result=await developerMyWorkGit.syncLogs({config,token,project:validProjectKey(config.get('jira.projectKey')),content,source:installation,request:requestJson,spaceProvider:getConfluenceSpace,site:baseConfluence(config),check:()=>{if(activeProject?.id!==projectId||openingOffline)throw Error('Project changed during diagnostic synchronization.');}});
    return {...result,localStartup:developerMyWorkGit.summarize(startup)};
   }catch(error){return {available:false,priorities:[],message:'Confluence diagnostic log unavailable. Check connection or page permissions.'};}
  })();
@@ -11588,7 +11588,17 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
           await sharedStackReads.get(projectId);
           checkResetSession();
           const {client,config,token}=await sharedStackClient(current);
-          const snapshot=await client.snapshot(),remote=sharedStack.decode(snapshot.state.records.STACK);
+          let snapshot;
+          try{snapshot=await client.snapshot();}
+          catch(error){
+            if(error.code!=='ATGV_CONFLUENCE_JSON_MIGRATION_REQUIRED')throw error;
+            const action='Migrate Activity Record';
+            const consent=await uiWarning('The shared project activity record uses a legacy format. Convert this one Confluence page to JSON while preserving its activity data and other page content? The stack reset will still require separate confirmation.',{modal:true},action);
+            if(consent!==action){await dashboard?.webview.postMessage({type:'architectStackCancelled',projectId,message:'Reset cancelled; shared activity record unchanged.'});break;}
+            const checkMigration=()=>{checkResetSession();if(openingOffline||developerBrRun||architectInstallAbort)throw Error('Active work changed during migration. Retry.');};
+            checkMigration();snapshot=await client.snapshot({migrateLegacy:true,check:checkMigration});checkMigration();
+          }
+          const remote=sharedStack.decode(snapshot.state.records.STACK);
           const approved=remote?.approved?remote:local.approved?local:null;
           if(approved){
             if(approved.stackId!==msg.stackId||approved.sha!==msg.approvedSha||
@@ -16605,9 +16615,10 @@ async function handleDashboardMessage(msg,verifiedIndependentDeletion=null){
         const action='Sync Approved Template';
         const confirmation=await uiWarning('Sync the verified, project-approved Jira Definition of Done template with the configured Confluence space? Existing differing approved templates are never overwritten; changes require review. Approved Confluence templates may be imported to this computer.',{modal:true},action);
         if(confirmation!==action)break;
-        const projectId=activeProject.id,root=path.dirname(registry.fileFor(projectId));
+        const projectId=activeProject.id,epoch=activationEpoch,root=path.dirname(registry.fileFor(projectId));
         const config=effectiveConfig(activeProject),token=await getAtlassianToken(activeProject);
         const result=await jiraTemplateKnowledge.syncConfluence(root,{projectId,projectKey:validProjectKey(config.get('jira.projectKey')),config,token,
+          check:()=>{if(activeProject?.id!==projectId||activationEpoch!==epoch||openingOffline)throw Error('Project changed during template synchronization.');},
           clients:{getConfluenceSpace,baseConfluence,requestJson,getConfluencePage,writeConfluence}});
         const value=result.template;
         await store.replace('ApprovedJiraTemplate',[{id:'jira-trm-template:'+projectId,provider:'ApprovedJiraTemplate',title:'Approved TRM Story AC / DoD template',text:value.items.join('\n'),url:'file://'+path.join(root,'knowledge','jira-approved-trm-story-template.md'),approvedAt:value.approvedAt,sourceRefs:[value.origin]}]);

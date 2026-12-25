@@ -85,3 +85,47 @@ test('rejects invalid activity subjects and batches',async()=>{
  await assert.rejects(service.append({type:'br_changed',subject:'../../secrets',status:'draft'}),/Invalid activity subject/);
  await assert.rejects(service.appendMany([]),/Invalid project activity batch/);
 });
+
+function legacyActivityFixture(){
+ const payload={schema:1,project:'TC',records:{STACK:{id:'stack-1',status:'approved',title:'custom',revision:'abc'}},events:[]};
+ let page={id:'55',spaceId:'10',title:pageTitle('TC'),status:'current',version:{number:3},body:{storage:{value:'<p>Preserve team notes</p><p>ATGV_PROJECT_ACTIVITY_V1:'+Buffer.from(JSON.stringify(payload)).toString('base64')+'</p>'}}};
+ let writes=0,reads=0,deny=false,changeOnSecondRead=false;
+ const request=async(url,options={})=>{
+  if(url.endsWith('/rest/api/3/myself')){if(deny)throw Error('HTTP 403');return {accountId:'architect',displayName:'Architect'};}
+  if(url.includes('/api/v2/pages?'))return {results:[{id:'55',title:page.title,status:'current'}]};
+  if(url.includes('/api/v2/pages/55?')){reads++;if(changeOnSecondRead&&reads===2)page.version.number++;return structuredClone(page);}
+  if(options.method==='PUT'&&url.endsWith('/api/v2/pages/55')){writes++;assert.equal(options.data.version.number,page.version.number+1);page.version.number++;page.body.storage.value=options.data.body.value;return {};}
+  throw Error('Unexpected request '+url);
+ };
+ return {client:new ProjectActivitySync({config:cfg,token:'test-token',project:'TC',request,spaceProvider:async()=>({id:'10',key:'TEST'})}),
+  payload,get page(){return page;},get writes(){return writes;},deny:()=>{deny=true;},changeOnSecondRead:()=>{changeOnSecondRead=true;}};
+}
+test('legacy activity migration is explicit, preserves page content and verifies readback',async()=>{
+ const f=legacyActivityFixture();
+ await assert.rejects(f.client.snapshot(),{code:'ATGV_CONFLUENCE_JSON_MIGRATION_REQUIRED'});
+ assert.equal(f.writes,0);
+ const result=await f.client.snapshot({migrateLegacy:true});
+ assert.equal(f.writes,1);assert.equal(result.page.version,4);assert.deepEqual(result.state,f.payload);
+ assert.match(f.page.body.storage.value,/Preserve team notes/);assert.match(f.page.body.storage.value,/ATGV_PROJECT_ACTIVITY_V1_JSON:/);
+ await f.client.snapshot({migrateLegacy:true});assert.equal(f.writes,1);
+ await f.client.append({type:'br_changed',subject:'BR-001',status:'draft',title:'Test',revision:'r1',role:'business-analyst'});
+ assert.equal(f.writes,2);assert.match(f.page.body.storage.value,/Preserve team notes/);
+});
+test('legacy migration does not overwrite changed pages or proceed after session or identity failure',async()=>{
+ const changed=legacyActivityFixture();changed.changeOnSecondRead();
+ await assert.rejects(changed.client.snapshot({migrateLegacy:true}),{code:'ATGV_CONFLUENCE_JSON_MIGRATION_REQUIRED'});assert.equal(changed.writes,0);
+ const denied=legacyActivityFixture();denied.deny();
+ await assert.rejects(denied.client.snapshot({migrateLegacy:true}),/HTTP 403/);assert.equal(denied.writes,0);
+ const stopped=legacyActivityFixture();
+ await assert.rejects(stopped.client.snapshot({migrateLegacy:true,check:async()=>{throw Error('Project changed');}}),/Project changed/);assert.equal(stopped.writes,0);
+ const invalid=legacyActivityFixture();const payload={...invalid.payload,project:'OTHER'};
+ invalid.page.body.storage.value='<p>ATGV_PROJECT_ACTIVITY_V1:'+Buffer.from(JSON.stringify(payload)).toString('base64')+'</p>';
+ await assert.rejects(invalid.client.snapshot({migrateLegacy:true}),/schema or project identity/);assert.equal(invalid.writes,0);
+});
+
+test('an activity write recovers its own legacy page before synchronizing',async()=>{
+ const f=legacyActivityFixture();
+ await f.client.append({type:'br_changed',subject:'BR-001',status:'draft',title:'Test',revision:'r1',role:'business-analyst'});
+ assert.equal(f.writes,2);assert.match(f.page.body.storage.value,/Preserve team notes/);
+ assert.equal((await f.client.snapshot()).state.records['BR-001'].title,'Test');
+});

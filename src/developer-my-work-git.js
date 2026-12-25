@@ -1,5 +1,7 @@
 'use strict';
-const {encodeJsonBlock,readJsonBlock}=require('./confluence-json-record');
+const {encodeJsonBlock,readJsonBlock,replaceJsonBlock}=require('./confluence-json-record');
+const {recoverJsonPage}=require('./confluence-json-migration');
+const {baseAtlassian}=require('./clients');
 const {isPocPath}=require('./project-poc-policy');
 const path=require('node:path'),fs=require('node:fs/promises'),crypto=require('node:crypto');
 const {execFile}=require('node:child_process'),{promisify}=require('node:util');
@@ -186,7 +188,7 @@ function summarize(content){
 const marker='ATGV_DEVELOPER_LOG_V1:';
 function safeRows(rows){return (Array.isArray(rows)?rows:[]).filter(x=>signatures.some(([label])=>label===x?.label)&&Number.isSafeInteger(x.count)&&x.count>0&&x.count<=100000).slice(0,20);}
 function decode(body){const v=JSON.parse(readJsonBlock(body,marker,37500,{missing:'Unrecognized unified diagnostic page.'}));if(v.schema!==1||!v.sources||typeof v.sources!=='object'||Array.isArray(v.sources))throw Error('Invalid diagnostic page.');return v;}
-async function syncLogs({config,token,project,content,source,request,spaceProvider,site}){
+async function syncLogs({config,token,project,content,source,request,spaceProvider,site,check=async()=>{}}){
  if(!/^[A-Z][A-Z0-9_]{0,29}$/.test(project))throw Error('Valid Jira project key required.');
  const title='ATGV Unified Diagnostic Log ['+project+']',space=await spaceProvider(config,token),auth={token,basicEmail:config.get('jira.email')};
  const rows=summarize(content),id=crypto.createHash('sha256').update(String(source)).digest('hex').slice(0,20);
@@ -194,13 +196,27 @@ async function syncLogs({config,token,project,content,source,request,spaceProvid
   const index=await request(site+'/api/v2/pages?space-id='+encodeURIComponent(space.id)+'&title='+encodeURIComponent(title)+'&status=current&limit=100',auth);
   const matches=(index.results||[]).filter(x=>x.title===title&&x.status!=='trashed');if(matches.length>1)throw Error('Duplicate unified diagnostic pages.');
   let full=null,record={schema:1,sources:{}};
-  if(matches.length){full=await request(site+'/api/v2/pages/'+encodeURIComponent(matches[0].id)+'?body-format=storage',auth);if(full.title!==title||String(full.spaceId)!==String(space.id))throw Error('Diagnostic page identity mismatch.');record=decode(full.body?.storage?.value);}
+  if(matches.length){
+   const readPage=pageId=>request(site+'/api/v2/pages/'+encodeURIComponent(pageId)+'?body-format=storage',auth);
+   full=await readPage(matches[0].id);if(full.title!==title||String(full.spaceId)!==String(space.id))throw Error('Diagnostic page identity mismatch.');
+   try{record=decode(full.body?.storage?.value);}
+   catch(error){
+    if(error.code!=='ATGV_CONFLUENCE_JSON_MIGRATION_REQUIRED')throw error;
+    await check();const actor=await request(baseAtlassian(config)+'/rest/api/3/myself',auth);await check();
+    if(!actor?.accountId)throw Error('Jira did not verify the diagnostic sync account.');
+    const verify=async()=>{await check();const me=await request(baseAtlassian(config)+'/rest/api/3/myself',auth);if(me?.accountId!==actor.accountId)throw Error('Jira account changed during diagnostic migration.');await check();};
+    full=await recoverJsonPage({page:full,spaceId:String(space.id),pageId:String(matches[0].id),title,readPage,check:verify,
+     validatePage:page=>decode(page.body?.storage?.value),
+     updatePage:args=>request(site+'/api/v2/pages/'+encodeURIComponent(args.pageId),{...auth,method:'PUT',data:{id:args.pageId,status:'current',title:args.title,body:{representation:'storage',value:args.bodyHtml},version:{number:args.version+1,message:'ATGV diagnostic JSON migration'}}})});
+    record=decode(full.body?.storage?.value);
+   }
+  }
   const old=record.sources[id],changed=rows.length>0&&JSON.stringify(safeRows(old?.rows))!==JSON.stringify(rows);
   if(changed){record.sources[id]={rows,at:new Date().toISOString()};const ordered=Object.entries(record.sources).filter(([k,v])=>/^[a-f0-9]{20}$/.test(k)&&v&&Array.isArray(v.rows)).sort((a,b)=>String(b[1].at).localeCompare(String(a[1].at))).slice(0,25);record.sources=Object.fromEntries(ordered);}
   const merged=new Map();for(const v of Object.values(record.sources))for(const row of safeRows(v.rows))merged.set(row.label,(merged.get(row.label)||0)+row.count);
   const priorities=[...merged].map(([label,count])=>({label,count})).sort((a,b)=>b.count-a.count);
   if(!changed)return {available:true,priorities,title,uploaded:false};
-  const body='<p>Sanitized unified diagnostic signatures. Raw logs remain local.</p>'+priorities.map(x=>'<p>'+x.label+': '+x.count+'</p>').join('')+encodeJsonBlock(marker,JSON.stringify(record),37500);
+  const body=full?replaceJsonBlock(full.body.storage.value,marker,JSON.stringify(record),37500):'<p>Sanitized unified diagnostic signatures. Raw logs remain local.</p>'+priorities.map(x=>'<p>'+x.label+': '+x.count+'</p>').join('')+encodeJsonBlock(marker,JSON.stringify(record),37500);
   try{if(full)await request(site+'/api/v2/pages/'+encodeURIComponent(full.id),{...auth,method:'PUT',data:{id:full.id,status:'current',title,body:{representation:'storage',value:body},version:{number:Number(full.version.number)+1,message:'ATGV diagnostic synchronization'}}});else await request(site+'/api/v2/pages',{...auth,method:'POST',data:{spaceId:String(space.id),status:'current',title,body:{representation:'storage',value:body}}});return {available:true,priorities,title,uploaded:true};}
   catch(err){if(!/HTTP (409|412)/.test(String(err.message))||attempt===2)throw err;}
  }

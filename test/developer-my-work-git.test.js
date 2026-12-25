@@ -170,3 +170,33 @@ test('dev-tools exit is local and normal chat does not retain selected extension
  assert.match(css,/select\{[^}]*height:32px;min-height:32px/);
  assert.match(css,/button\{height:32px;min-height:32px/);
 });
+
+test('legacy diagnostic synchronization verifies and preserves the existing page',async()=>{
+ const {syncLogs}=require('../src/developer-my-work-git');const {readJsonBlock}=require('../src/confluence-json-record');
+ const payload={schema:1,sources:{}};
+ let page={id:'42',spaceId:'12',status:'current',title:'ATGV Unified Diagnostic Log [TC]',version:{number:7},body:{storage:{value:'<p>Keep diagnostics notes</p><p>ATGV_DEVELOPER_LOG_V1:'+Buffer.from(JSON.stringify(payload)).toString('base64')+'</p>'}}},writes=0;
+ const request=async(url,options={})=>{
+  if(url.endsWith('/rest/api/3/myself'))return {accountId:'architect'};
+  if(url.includes('/api/v2/pages?'))return {results:[{id:'42',title:page.title,status:'current'}]};
+  if(url.includes('/api/v2/pages/42?'))return structuredClone(page);
+  if(url.endsWith('/api/v2/pages/42')&&options.method==='PUT'){
+   assert.equal(options.data.version.number,page.version.number+1);writes++;page.version.number++;page.body.storage.value=options.data.body.value;return {};
+  }
+  throw Error('Unexpected request '+url);
+ };
+ const config={get:k=>({'jira.baseUrl':'https://example.atlassian.net','jira.email':'person@example.invalid'})[k]||''};
+ const args={config,token:'test',project:'TC',content:'npm ERR! ERESOLVE',source:'installation',request,spaceProvider:async()=>({id:'12'}),site:'https://example.atlassian.net/wiki'};
+ const result=await syncLogs(args);assert.equal(result.uploaded,true);assert.equal(writes,2);
+ assert.match(page.body.storage.value,/Keep diagnostics notes/);
+ const data=JSON.parse(readJsonBlock(page.body.storage.value,'ATGV_DEVELOPER_LOG_V1:',37500));assert.equal(Object.keys(data.sources).length,1);
+});
+
+test('legacy diagnostic migration refuses an account change before writing',async()=>{
+ const {syncLogs}=require('../src/developer-my-work-git');
+ const payload={schema:1,sources:{}},title='ATGV Unified Diagnostic Log [TC]';let calls=0,writes=0;
+ const page={id:'42',spaceId:'12',status:'current',title,version:{number:7},body:{storage:{value:'<p>ATGV_DEVELOPER_LOG_V1:'+Buffer.from(JSON.stringify(payload)).toString('base64')+'</p>'}}};
+ const request=async(url,options={})=>{if(url.endsWith('/rest/api/3/myself'))return {accountId:++calls===1?'first':'other'};if(url.includes('/api/v2/pages?'))return {results:[{id:'42',title,status:'current'}]};if(url.includes('/api/v2/pages/42?'))return structuredClone(page);if(options.method==='PUT')writes++;throw Error('Unexpected request');};
+ const config={get:k=>({'jira.baseUrl':'https://example.atlassian.net'})[k]||''};
+ await assert.rejects(syncLogs({config,token:'test',project:'TC',content:'npm ERR! ERESOLVE',source:'installation',request,spaceProvider:async()=>({id:'12'}),site:'https://example.atlassian.net/wiki'}),/account changed/);
+ assert.equal(writes,0);
+});

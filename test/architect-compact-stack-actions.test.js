@@ -228,3 +228,18 @@ test('approval milestones and primary button share the persisted approval state'
  assert.match(ui,/save\.setAttribute\('aria-busy',String\(state\.phase==='busy'\)\)/);
  assert.match(ui,/live\.completed\.add\('approval'\);[\s\S]{0,400}architectServerBusy=false;architectPrototypeBusy=false/);
 });
+
+test('Reset Stack asks before legacy activity migration and cancellation performs no migration',async()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../src/lib/runtime/extension-runtime.js'),'utf8');
+ const start=source.indexOf('          let snapshot;',source.indexOf("case 'architectResetStack':{"));
+ const last='          const remote=sharedStack.decode(snapshot.state.records.STACK);';
+ const end=source.indexOf(last,start)+last.length;assert.ok(start>0&&end>start);
+ let migrations=0,allow=false,notices=[];
+ const legacy=Object.assign(Error('Legacy migration required'),{code:'ATGV_CONFLUENCE_JSON_MIGRATION_REQUIRED'});
+ const context={client:{snapshot:async options=>{if(!options)throw legacy;migrations++;await options.check();return {state:{records:{STACK:{id:'x'}}}};}},
+  uiWarning:async()=>allow?'Migrate Activity Record':undefined,checkResetSession:()=>{},openingOffline:false,developerBrRun:false,architectInstallAbort:false,
+  dashboard:{webview:{postMessage:async value=>notices.push(value)}},projectId:'demo',sharedStack:{decode:x=>x}};
+ const run=vm.runInNewContext(`(async()=>{for(const item of [1]){${source.slice(start,end)}return remote;}return null;})`,context);
+ assert.equal(await run(),null);assert.equal(migrations,0);assert.match(notices[0].message,/cancelled/);
+ allow=true;const remote=await run();assert.equal(remote.id,'x');assert.equal(migrations,1);
+});
